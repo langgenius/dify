@@ -2,22 +2,14 @@ import type { ExternalKnowledgeApiResponse } from '@dify/contracts/api/console/d
 import { ORPCError } from '@orpc/client'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createExternalKnowledgeBase } from '@/service/datasets'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import ExternalKnowledgeBaseConnector from '../index'
 
-const mockRouterBack = vi.fn()
-const mockReplace = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    back: mockRouterBack,
-    replace: mockReplace,
-    push: vi.fn(),
-    refresh: vi.fn(),
-  }),
-}))
+const testNavigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
 
 // Mock useDocLink hook
 vi.mock('@/context/i18n', () => ({
@@ -39,9 +31,9 @@ vi.mock('@/app/notifications', async (importOriginal) => {
 })
 
 // Mock API service
-vi.mock('@/service/datasets', () => ({
-  createExternalKnowledgeBase: vi.fn(),
-}))
+const createExternalKnowledgeBase = vi.hoisted(() =>
+  vi.fn<typeof import('@/service/console').consoleClient.datasets.external.post>(),
+)
 
 // Factory function to create mock ExternalAPIItem
 const createMockExternalAPIItem = (
@@ -84,6 +76,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'datasets.externalKnowledgeApi.get': () => ({ data: mockExternalKnowledgeApiList }),
+      'datasets.external.post': createExternalKnowledgeBase,
     }),
   }
 })
@@ -115,9 +108,7 @@ describe('ExternalKnowledgeBaseConnector', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockExternalKnowledgeApiList = createDefaultMockApiList()
-    vi.mocked(createExternalKnowledgeBase).mockResolvedValue(
-      createDatasetFixture({ id: 'new-kb-id' }),
-    )
+    createExternalKnowledgeBase.mockResolvedValue(createDatasetFixture({ id: 'new-kb-id' }))
   })
 
   // Tests for rendering with real ExternalKnowledgeBaseCreate component
@@ -132,22 +123,19 @@ describe('ExternalKnowledgeBaseConnector', () => {
 
       // Verify API was called with form data
       await waitFor(() => {
-        expect(createExternalKnowledgeBase).toHaveBeenCalledWith(
-          {
-            body: expect.objectContaining({
-              name: 'Test Knowledge Base',
-              external_knowledge_id: 'kb-123',
-              external_knowledge_api_id: 'api-1',
-              provider: 'external',
-              external_retrieval_model: {
-                top_k: 4,
-                score_threshold: 0.5,
-                score_threshold_enabled: false,
-              },
-            }),
-          },
-          { silent: true },
-        )
+        expect(createExternalKnowledgeBase).toHaveBeenCalledWith({
+          body: expect.objectContaining({
+            name: 'Test Knowledge Base',
+            external_knowledge_id: 'kb-123',
+            external_knowledge_api_id: 'api-1',
+            provider: 'external',
+            external_retrieval_model: {
+              top_k: 4,
+              score_threshold: 0.5,
+              score_threshold_enabled: false,
+            },
+          }),
+        })
       })
 
       // Verify success notification
@@ -156,7 +144,7 @@ describe('ExternalKnowledgeBaseConnector', () => {
       )
 
       // Verify navigation back
-      expect(mockRouterBack).toHaveBeenCalledTimes(1)
+      expect(testNavigation.router.back).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -177,7 +165,7 @@ describe('ExternalKnowledgeBaseConnector', () => {
     ])('shows one error and keeps the form open when $scenario', async ({ error, message }) => {
       const user = userEvent.setup()
       const consoleErrorSpy = suppressConsoleError()
-      vi.mocked(createExternalKnowledgeBase).mockRejectedValue(error)
+      createExternalKnowledgeBase.mockRejectedValue(error)
 
       render(<ExternalKnowledgeBaseConnector />)
 
@@ -189,7 +177,7 @@ describe('ExternalKnowledgeBaseConnector', () => {
       })
 
       // Verify no navigation
-      expect(mockRouterBack).not.toHaveBeenCalled()
+      expect(testNavigation.router.back).not.toHaveBeenCalled()
 
       consoleErrorSpy.mockRestore()
     })
@@ -203,7 +191,7 @@ describe('ExternalKnowledgeBaseConnector', () => {
       // Create a promise that won't resolve immediately
       const { promise, resolve: resolvePromise } =
         createDeferred<Awaited<ReturnType<typeof createExternalKnowledgeBase>>>()
-      vi.mocked(createExternalKnowledgeBase).mockReturnValue(promise)
+      createExternalKnowledgeBase.mockReturnValue(promise)
 
       render(<ExternalKnowledgeBaseConnector />)
 
@@ -261,7 +249,7 @@ describe('ExternalKnowledgeBaseConnector', () => {
 
       await user.click(screen.getByRole('button', { name: 'common.operation.back' }))
 
-      expect(mockReplace).toHaveBeenCalledWith('/datasets')
+      expect(testNavigation.router.replace).toHaveBeenCalledWith('/datasets')
     })
   })
 })

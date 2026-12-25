@@ -1,9 +1,6 @@
-'use client'
-
+import type { NavigateFunction } from 'react-router'
 import type { LoginRedirectTarget } from './login-redirect'
 import { resolveLoginRedirectTarget } from './login-redirect'
-
-type RouterReplace = (href: string) => void
 
 function normalizeBasePath(value: string) {
   if (!value || value === '/') return ''
@@ -26,7 +23,7 @@ function removeBasePathOnce(href: string, basePath: string) {
 
 export function replaceLoginRedirect(
   target: LoginRedirectTarget,
-  routerReplace: RouterReplace,
+  navigate: NavigateFunction,
   basePath: string,
 ) {
   if (target.kind === 'absolute') {
@@ -36,5 +33,5 @@ export function replaceLoginRedirect(
 
   const hrefWithoutBasePath = removeBasePathOnce(target.href, basePath)
   const safeTarget = resolveLoginRedirectTarget(hrefWithoutBasePath)
-  routerReplace(safeTarget?.kind === 'internal' ? safeTarget.href : '/')
+  void navigate(safeTarget?.kind === 'internal' ? safeTarget.href : '/', { replace: true })
 }

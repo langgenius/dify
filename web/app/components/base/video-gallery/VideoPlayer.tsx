@@ -1,7 +1,8 @@
-import * as React from 'react'
+import type { KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import styles from './VideoPlayer.module.css'
 
 type VideoPlayerProps = {
   src?: string // Keep backward compatibility
@@ -82,7 +83,7 @@ const FullscreenIcon = () => (
   </svg>
 )
 
-const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
+const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
   const { t } = useTranslation(['common'])
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -96,7 +97,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
   const progressRef = useRef<HTMLDivElement>(null)
   const volumeRef = useRef<HTMLDivElement>(null)
   const volumeDragCleanupRef = useRef<(() => void) | null>(null)
-  const controlsTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const controlsTimeout = useTimeout()
   const [isSmallSize, setIsSmallSize] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const playPauseLabel = t(($) => $[isPlaying ? 'operation.pause' : 'operation.play'], {
@@ -136,17 +137,14 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
 
   useEffect(() => {
     return () => {
-      if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current)
       volumeDragCleanupRef.current?.()
     }
   }, [])
 
   const showControls = useCallback(() => {
     setIsControlsVisible(true)
-    if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current)
-
-    controlsTimeoutRef.current = setTimeout(() => setIsControlsVisible(false), 3000)
-  }, [])
+    controlsTimeout.start(3000, () => setIsControlsVisible(false))
+  }, [controlsTimeout])
 
   const togglePlayPause = useCallback(() => {
     const video = videoRef.current
@@ -208,7 +206,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
   )
 
   const handleMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+    (e: ReactMouseEvent<HTMLDivElement>) => {
       updateVideoProgress(e.clientX)
     },
     [updateVideoProgress],
@@ -219,7 +217,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
   }, [isDragging])
 
   const handleProgressClick = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+    (e: ReactMouseEvent<HTMLDivElement>) => {
       e.preventDefault()
       updateVideoProgress(e.clientX, true)
     },
@@ -227,7 +225,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
   )
 
   const handleMouseDown = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+    (e: ReactMouseEvent<HTMLDivElement>) => {
       e.preventDefault()
       setIsDragging(true)
       updateVideoProgress(e.clientX, true)
@@ -268,7 +266,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
     return () => window.removeEventListener('resize', checkSize)
   }, [checkSize])
 
-  const handleVolumeChange = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+  const handleVolumeChange = useCallback((e: ReactMouseEvent<HTMLDivElement>) => {
     const volumeBar = volumeRef.current
     const video = videoRef.current
     /* v8 ignore next -- defensive check for ref availability during drag/click lifecycle transitions. @preserve */
@@ -283,41 +281,142 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
     }
   }, [])
 
+  const seekBy = useCallback((deltaSeconds: number) => {
+    const video = videoRef.current
+    /* v8 ignore next -- defensive check when keyboard seek runs without a mounted or loaded video element. @preserve */
+    if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return
+    const nextTime = Math.max(0, Math.min(video.duration, video.currentTime + deltaSeconds))
+    video.currentTime = nextTime
+    setCurrentTime(nextTime)
+  }, [])
+
+  const handleProgressKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLDivElement>) => {
+      const video = videoRef.current
+      const maxDuration = video && Number.isFinite(video.duration) ? video.duration : duration
+      switch (e.key) {
+        case 'ArrowRight':
+        case 'ArrowUp':
+          e.preventDefault()
+          seekBy(5)
+          break
+        case 'ArrowLeft':
+        case 'ArrowDown':
+          e.preventDefault()
+          seekBy(-5)
+          break
+        case 'PageUp':
+          e.preventDefault()
+          seekBy(15)
+          break
+        case 'PageDown':
+          e.preventDefault()
+          seekBy(-15)
+          break
+        case 'Home':
+          e.preventDefault()
+          if (video) {
+            video.currentTime = 0
+            setCurrentTime(0)
+          }
+          break
+        case 'End':
+          e.preventDefault()
+          if (video && Number.isFinite(maxDuration)) {
+            video.currentTime = maxDuration
+            setCurrentTime(maxDuration)
+          }
+          break
+      }
+    },
+    [duration, seekBy],
+  )
+
+  const handleVolumeKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLDivElement>) => {
+      const video = videoRef.current
+      let nextVolume: number | null = null
+      switch (e.key) {
+        case 'ArrowRight':
+        case 'ArrowUp':
+          nextVolume = Math.min(1, Number((volume + 0.1).toFixed(2)))
+          break
+        case 'ArrowLeft':
+        case 'ArrowDown':
+          nextVolume = Math.max(0, Number((volume - 0.1).toFixed(2)))
+          break
+        case 'Home':
+          nextVolume = 0
+          break
+        case 'End':
+          nextVolume = 1
+          break
+      }
+      if (nextVolume === null) return
+      e.preventDefault()
+      if (video) {
+        video.volume = nextVolume
+        video.muted = nextVolume === 0
+      }
+      setVolume(nextVolume)
+      setIsMuted(nextVolume === 0)
+    },
+    [volume],
+  )
+
+  const controlButtonClassName = cn(
+    'flex items-center justify-center border-none bg-transparent text-white hover:rounded-full hover:bg-white/10',
+    isSmallSize ? 'me-1 p-0.5 [&_svg]:size-4' : 'me-2.5 p-1',
+  )
+
   return (
     <div
       ref={containerRef}
-      className={styles.videoPlayer}
+      className="relative mx-auto w-full max-w-200 overflow-hidden rounded-lg"
       onMouseMove={showControls}
       onMouseEnter={showControls}
       data-testid="video-player-container"
     >
-      <video ref={videoRef} src={src} className={styles.video} data-testid="video-element">
+      <video ref={videoRef} src={src} className="block w-full" data-testid="video-element">
         {/* If srcs array is provided, render multiple source elements */}
         {srcs && srcs.map((srcUrl, index) => <source key={index} src={srcUrl} />)}
+        <track kind="captions" />
       </video>
       <div
-        className={`${styles.controls} ${isControlsVisible ? styles.visible : styles.hidden} ${isSmallSize ? styles.smallSize : ''}`}
+        className={cn(
+          'absolute inset-x-0 bottom-0 flex size-full flex-col justify-end transition-opacity duration-300 ease-in-out',
+          isControlsVisible ? 'opacity-100' : 'opacity-0',
+        )}
         data-testid="video-controls"
         data-is-visible={isControlsVisible}
       >
-        <div className={styles.overlay}>
-          <div className={styles.progressBarContainer}>
+        <div className="flex flex-col bg-linear-to-t from-black/70 to-transparent p-5">
+          <div className={cn('w-full', isSmallSize ? 'mb-1' : 'mb-2.5')}>
             <div
               ref={progressRef}
-              className={styles.progressBar}
+              dir="ltr"
+              role="slider"
+              tabIndex={0}
+              aria-label={t(($) => $['operation.playbackProgress'], { ns: 'common' })}
+              aria-valuemin={0}
+              aria-valuemax={Number.isFinite(duration) ? duration : 0}
+              aria-valuenow={Number.isFinite(currentTime) ? currentTime : 0}
+              aria-valuetext={`${formatTime(currentTime)} / ${formatTime(duration || 0)}`}
+              className="relative h-1 w-full overflow-visible rounded-xs bg-white/30 transition-[height] duration-200 ease-in-out hover:h-1.5 focus-visible:h-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               onClick={handleProgressClick}
+              onKeyDown={handleProgressKeyDown}
               onMouseMove={handleMouseMove}
               onMouseLeave={handleMouseLeave}
               onMouseDown={handleMouseDown}
               data-testid="video-progress-bar"
             >
               <div
-                className={styles.progress}
+                className="h-full bg-white transition-[width] duration-100 ease-in-out"
                 style={{ width: `${(currentTime / duration) * 100}%` }}
               />
               {hoverTime !== null && (
                 <div
-                  className={styles.hoverTimeIndicator}
+                  className="pointer-events-none absolute bottom-full mb-2 -translate-x-1/2 rounded-sm bg-black/70 px-2 py-1 text-xs whitespace-nowrap text-white after:absolute after:inset-s-1/2 after:top-full after:-ms-1 after:border-4 after:border-solid after:border-transparent after:border-t-black/70 after:content-['']"
                   style={{ left: `${(hoverTime / duration) * 100}%` }}
                   data-testid="video-hover-time"
                 >
@@ -326,43 +425,52 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
               )}
             </div>
           </div>
-          <div className={styles.controlsContent}>
-            <div className={styles.leftControls}>
+          <div className="flex items-center justify-between">
+            <div className={cn('flex items-center', isSmallSize && 'flex-none')}>
               <button
                 type="button"
                 aria-label={playPauseLabel}
-                className={styles.playPauseButton}
+                className={controlButtonClassName}
                 onClick={togglePlayPause}
               >
                 {isPlaying ? <PauseIcon /> : <PlayIcon />}
               </button>
               {!isSmallSize && (
-                <span className={styles.time} data-testid="video-time-display">
+                <span className="ms-2 text-sm text-white" data-testid="video-time-display">
                   {formatTime(currentTime)} / {formatTime(duration)}
                 </span>
               )}
             </div>
-            <div className={styles.rightControls}>
+            <div className={cn('flex items-center', isSmallSize && 'flex-none justify-end')}>
               <button
                 type="button"
                 aria-label={toggleMuteLabel}
                 aria-pressed={isMuted}
-                className={styles.muteButton}
+                className={cn(controlButtonClassName, isSmallSize && '-order-1')}
                 onClick={toggleMute}
               >
                 {isMuted ? <UnmuteIcon /> : <MuteIcon />}
               </button>
               {!isSmallSize && (
-                <div className={styles.volumeControl}>
+                <div className="me-4 flex items-center">
                   <div
                     ref={volumeRef}
-                    className={styles.volumeSlider}
+                    dir="ltr"
+                    role="slider"
+                    tabIndex={0}
+                    aria-label={t(($) => $['operation.volume'], { ns: 'common' })}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(volume * 100)}
+                    aria-valuetext={`${Math.round(volume * 100)}%`}
+                    className="relative ms-3 h-1 w-15 rounded-xs bg-white/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                     onClick={handleVolumeChange}
+                    onKeyDown={handleVolumeKeyDown}
                     onMouseDown={(e) => {
                       volumeDragCleanupRef.current?.()
                       handleVolumeChange(e)
                       const handleMouseMove = (e: MouseEvent) =>
-                        handleVolumeChange(e as unknown as React.MouseEvent<HTMLDivElement>)
+                        handleVolumeChange(e as unknown as ReactMouseEvent<HTMLDivElement>)
                       const handleMouseUp = () => {
                         document.removeEventListener('mousemove', handleMouseMove)
                         document.removeEventListener('mouseup', handleMouseUp)
@@ -374,14 +482,17 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
                     }}
                     data-testid="video-volume-slider"
                   >
-                    <div className={styles.volumeLevel} style={{ width: `${volume * 100}%` }} />
+                    <div
+                      className="absolute inset-s-0 top-0 h-full rounded-xs bg-white"
+                      style={{ width: `${volume * 100}%` }}
+                    />
                   </div>
                 </div>
               )}
               <button
                 type="button"
                 aria-label={toggleFullscreenLabel}
-                className={styles.fullscreenButton}
+                className={controlButtonClassName}
                 onClick={toggleFullscreen}
               >
                 <FullscreenIcon />

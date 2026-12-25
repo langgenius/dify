@@ -1,6 +1,7 @@
 import type { NodeKey, SerializedLexicalNode } from 'lexical'
 import type { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import { DecoratorNode } from 'lexical'
+import { CURRENT_BLOCK_NODE_TYPE } from './commands'
 import CurrentBlockComponent from './component'
 
 type SerializedNode = SerializedLexicalNode & { generatorType: GeneratorType }
@@ -8,7 +9,7 @@ type SerializedNode = SerializedLexicalNode & { generatorType: GeneratorType }
 export class CurrentBlockNode extends DecoratorNode<React.JSX.Element> {
   __generatorType: GeneratorType
   static override getType(): string {
-    return 'current-block'
+    return CURRENT_BLOCK_NODE_TYPE
   }
 
   static override clone(node: CurrentBlockNode): CurrentBlockNode {

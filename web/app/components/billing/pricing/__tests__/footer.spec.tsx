@@ -13,10 +13,13 @@ it.each<[Locale, string]>([
   ['zh-Hans', '/zh'],
   ['ja-JP', '/ja'],
   ['ko-KR', '/ko'],
-  ['de-DE', ''],
+  ['de-DE', '/de'],
+  ['fr-FR', ''],
 ])('links to the current website comparison pages for %s', (language, prefix) => {
   locale = language
   render(<PricingFooter />)
-  const link = screen.getByRole('link', { name: 'billing.plansCommon.comparePlanAndFeatures' })
+  const link = screen.getByRole('link', {
+    name: 'billing.plansCommon.comparePlanAndFeatures common.operation.opensInNewTab',
+  })
   expect(link).toHaveAttribute('href', `https://dify.ai${prefix}/pricing/dify-cloud#compare`)
 })

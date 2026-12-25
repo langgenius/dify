@@ -1,3 +1,4 @@
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
@@ -7,14 +8,9 @@ import { DocumentContext } from '../../context'
 import { SegmentDetail } from '../segment-detail'
 
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: { dataset: { indexing_technique: string; runtime_mode: string } }) => unknown,
-  ) => selector({ dataset: { indexing_technique: 'high_quality', runtime_mode: 'general' } }),
-}))
-
-vi.mock('../index', () => ({
-  useSegmentListContext: (selector: (state: { fullScreen: boolean }) => unknown) =>
-    selector({ fullScreen: false }),
+  useDatasetDetailContext: () => ({
+    dataset: { indexing_technique: 'high_quality', runtime_mode: 'general' },
+  }),
 }))
 
 vi.mock('@/app/components/base/markdown', () => ({
@@ -31,16 +27,19 @@ const signContent = '![image](/files/image-id/file-preview?timestamp=123&sign=si
 
 function detail(canEdit: boolean, docForm: ChunkingMode = ChunkingMode.text) {
   return (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector contexts are not React 19 context components.
-    <DocumentContext.Provider value={{ canEdit, docForm, parentMode: 'paragraph' }}>
-      <SegmentDetail
-        segInfo={{ id: 'segment-1', content, sign_content: signContent, word_count: 40 }}
-        onUpdate={onUpdate}
-        onCancel={vi.fn()}
-        isEditMode
-        docForm={docForm}
-      />
-    </DocumentContext.Provider>
+    <DocumentContext value={{ canEdit, docForm, parentMode: 'paragraph' }}>
+      <Sheet open>
+        <SheetContent>
+          <SegmentDetail
+            segInfo={{ id: 'segment-1', content, sign_content: signContent, word_count: 40 }}
+            onUpdate={onUpdate}
+            onCancel={vi.fn()}
+            isEditMode
+            docForm={docForm}
+          />
+        </SheetContent>
+      </Sheet>
+    </DocumentContext>
   )
 }
 

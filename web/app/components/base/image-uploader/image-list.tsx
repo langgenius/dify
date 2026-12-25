@@ -1,10 +1,8 @@
-import type { FC } from 'react'
 import type { ImageFile } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ImagePreview from '@/app/components/base/image-uploader/image-preview'
+import { Lightbox, LightboxContent, LightboxTrigger } from '@/app/components/base/lightbox'
 import { TransferMethod } from '@/types/app'
 
 type ImageListProps = {
@@ -16,16 +14,18 @@ type ImageListProps = {
   onImageLinkLoadError?: (imageFileId: string) => void
 }
 
-const ImageList: FC<ImageListProps> = ({
+const getImageSource = (item: ImageFile) =>
+  (item.type === TransferMethod.remote_url ? item.url : item.base64Url) ?? ''
+
+const ImageList = ({
   list,
   readonly,
   onRemove,
   onReUpload,
   onImageLinkLoadSuccess,
   onImageLinkLoadError,
-}) => {
+}: ImageListProps) => {
   const { t } = useTranslation(['common'])
-  const [imagePreviewUrl, setImagePreviewUrl] = useState('')
 
   const handleImageLinkLoadSuccess = (item: ImageFile) => {
     if (item.type === TransferMethod.remote_url && onImageLinkLoadSuccess && item.progress !== -1) {
@@ -42,23 +42,26 @@ const ImageList: FC<ImageListProps> = ({
       alt={item.progress === 100 ? '' : (item.file?.name ?? '')}
       onLoad={() => handleImageLinkLoadSuccess(item)}
       onError={() => handleImageLinkLoadError(item)}
-      src={item.type === TransferMethod.remote_url ? item.url : item.base64Url}
+      src={getImageSource(item)}
     />
   )
 
   return (
-    <>
+    <Lightbox
+      items={list
+        .filter((item) => item.progress === 100)
+        .map((item) => ({ value: item._id, src: getImageSource(item), name: item.file?.name }))}
+    >
       <ul
         className="flex flex-wrap"
         // Safari list semantics: Dify's preflight removes list markers.
-        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Keep lists exposed to VoiceOver.
         role="list"
         aria-label={t(($) => $['imageUploader.imageList'], { ns: 'common' })}
       >
         {list.map((item, index) => (
           <li
             key={item._id}
-            className="group relative mr-1 rounded-lg border-[0.5px] border-black/5"
+            className="group relative me-1 rounded-lg border-[0.5px] border-black/5"
           >
             {item.type === TransferMethod.local_file && item.progress !== 100 && (
               <>
@@ -70,7 +73,7 @@ const ImageList: FC<ImageListProps> = ({
                     <button
                       type="button"
                       aria-label={t(($) => $['operation.retry'], { ns: 'common' })}
-                      className="size-5 border-none bg-transparent p-0 text-white focus-visible:ring-1 focus-visible:ring-white focus-visible:outline-hidden"
+                      className="size-5 border-none bg-transparent p-0 text-white focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-white focus-visible:outline-solid"
                       onClick={() => onReUpload?.(item._id)}
                     >
                       <span
@@ -81,7 +84,7 @@ const ImageList: FC<ImageListProps> = ({
                   )}
                 </div>
                 {item.progress > -1 && (
-                  <span className="absolute top-[50%] left-[50%] z-1 translate-x-[-50%] translate-y-[-50%] text-sm text-white mix-blend-lighten">
+                  <span className="absolute inset-s-[50%] top-[50%] z-1 translate-x-[-50%] translate-y-[-50%] text-sm text-white mix-blend-lighten">
                     {item.progress}%
                   </span>
                 )}
@@ -120,22 +123,17 @@ const ImageList: FC<ImageListProps> = ({
               </div>
             )}
             {item.progress === 100 ? (
-              <button
-                type="button"
+              <LightboxTrigger
+                value={item._id}
                 aria-label={t(($) => $['imageGallery.previewImage'], {
                   ns: 'common',
                   index: index + 1,
                   total: list.length,
                 })}
-                className="block cursor-pointer appearance-none rounded-lg border-0 bg-transparent p-0 leading-none"
-                onClick={() =>
-                  setImagePreviewUrl(
-                    (item.type === TransferMethod.remote_url ? item.url : item.base64Url) as string,
-                  )
-                }
+                className="block appearance-none rounded-lg border-0 bg-transparent p-0 leading-none"
               >
                 {renderImage(item)}
-              </button>
+              </LightboxTrigger>
             ) : (
               renderImage(item)
             )}
@@ -143,7 +141,7 @@ const ImageList: FC<ImageListProps> = ({
               <button
                 type="button"
                 className={cn(
-                  'absolute -top-2.25 -right-2.25 z-10 h-4.5 w-4.5 items-center justify-center border-none bg-transparent p-0',
+                  'absolute -inset-e-2.25 -top-2.25 z-10 h-4.5 w-4.5 items-center justify-center border-none bg-transparent p-0',
                   'rounded-2xl shadow-lg hover:bg-state-base-hover',
                   item.progress === -1 ? 'flex' : 'hidden group-hover:flex',
                 )}
@@ -156,10 +154,8 @@ const ImageList: FC<ImageListProps> = ({
           </li>
         ))}
       </ul>
-      {imagePreviewUrl && (
-        <ImagePreview url={imagePreviewUrl} onCancel={() => setImagePreviewUrl('')} title="" />
-      )}
-    </>
+      <LightboxContent />
+    </Lightbox>
   )
 }
 

@@ -174,7 +174,7 @@ describe('FilterCondition', () => {
 
     await waitFor(() =>
       expect(
-        JSON.parse(screen.getByRole('status', { name: 'Saved condition' }).textContent!),
+        JSON.parse(screen.getByRole('status', { name: 'Saved condition' }).textContent),
       ).toEqual({
         key: 'name',
         comparison_operator: ComparisonOperator.equal,

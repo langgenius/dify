@@ -8,6 +8,7 @@ import pytest
 from elastic_transport import ApiResponseMeta, HttpHeaders, NodeConfig
 from elasticsearch import BadRequestError
 from weaviate.classes.config import Configure, ConsistencyLevel, Tokenization
+from weaviate.classes.query import BM25Operator
 
 from services.knowledge_fs.text_store import TextScope, execute_text_request
 from services.knowledge_fs.text_store_native import ElasticsearchTextStore, WeaviateTextStore
@@ -371,3 +372,90 @@ def test_missing_native_fulltext_indexes_fail_closed_on_search(
             execute_text_request(store, payload)
     else:
         assert execute_text_request(store, payload) == {"points": [], "matches": []}
+
+
+def test_raw_es_native_analyzer_and_query_keep_original_content(es: EsHarness) -> None:
+    from tests.unit_tests.services.knowledge_fs.test_text_store import raw_request
+
+    store, client = es
+    payload = raw_request("upsert", points=[point(text="Refund 如何申请退款？")])
+    name = payload.scope.collection_name
+    client.indices.exists_result = False
+    client.indices.mapping_result[name] = {"mappings": {"properties": {"text": {"type": "text", "analyzer": "cjk"}}}}
+    execute_text_request(store, payload)
+    assert client.indices.create_calls[-1]["mappings"] == {
+        "dynamic": "strict",
+        "properties": {
+            "generation_id": {"type": "keyword"},
+            "content_hash": {"type": "keyword"},
+            "text": {"type": "text", "analyzer": "cjk"},
+        },
+    }
+    assert client.bulk_calls[-1]["operations"] == [
+        {"index": {"_index": name, "_id": A}},
+        payload.points[0].model_dump(exclude={"id"}),
+    ]
+    client.indices.exists_result = True
+    result = execute_text_request(store, raw_request("search", ids=[A], query="申请退款 Refund", limit=64))
+    assert result["matches"] == [{"id": A, "score": 2.0}]
+    args = client.search_calls[-1]
+    for hit in [{"_id": A}, {"_id": A, "_score": None}]:
+        client.search_result = {"hits": {"hits": [hit]}}
+        without_scores = execute_text_request(store, raw_request("search", ids=[A], query="申请退款 Refund", limit=64))
+        assert without_scores["matches"] == [{"id": A}]
+        with pytest.raises(VectorStoreUnavailableError):
+            execute_text_request(store, request("search", ids=[A], query="退 款"))
+    assert args["size"] == 64
+    assert args["query"] == {
+        "bool": {
+            "must": [{"match": {"text": {"query": "申请退款 Refund", "operator": "or"}}}],
+            "filter": [{"ids": {"values": [A]}}],
+        }
+    }
+    client.indices.mapping_result[name]["mappings"]["properties"]["text"]["analyzer"] = "whitespace"
+    with pytest.raises(VectorStoreUnavailableError):
+        execute_text_request(store, payload)
+
+
+def test_raw_weaviate_native_tokenizer_and_query(wv: WeaviateHarness) -> None:
+    from tests.unit_tests.services.knowledge_fs.test_text_store import raw_request
+
+    store, client, collection = wv
+    client.collections.exists_result = False
+    current = collection.config.current
+    current.description = "KnowledgeFS full-text v2 (word, gse_ch)"
+    current.properties[0].tokenization = Tokenization.WORD
+    current.properties.append(WeaviateProperty(name="text_zh", tokenization=Tokenization.GSE_CH))
+    execute_text_request(store, raw_request("upsert", points=[point(text="Refund 如何申请退款？")]))
+    client.collections.exists_result = True
+    results = execute_text_request(store, raw_request("search", ids=[A], query="申请退款 Refund", limit=64))
+    assert results["matches"] == [{"id": A, "score": 2.0}]
+    args = collection.query.bm25_calls[-1]
+    assert args["query"] == "申请退款 Refund"
+    assert args["filters"] is not None
+    assert args["limit"] == 64
+    assert args["query_properties"] == ["text", "text_zh"]
+    assert args["operator"] == BM25Operator.and_()
+    for query, prop in [("退款", "text_zh"), ("Refund", "text")]:
+        execute_text_request(store, raw_request("search", ids=[A], query=query))
+        args = collection.query.bm25_calls[-1]
+        assert args["query"] == query
+        assert args["query_properties"] == [prop]
+        assert args["operator"] == BM25Operator.or_(minimum_match=1)
+    collection.query.bm25_result.objects[0].metadata.score = None
+    without_scores = execute_text_request(store, raw_request("search", ids=[A], query="退款"))
+    assert without_scores["matches"] == [{"id": A}]
+    content = point(text="Refund 如何申请退款？")
+    properties = {k: v for k, v in content.items() if k != "id"}
+    collection.query.fetch_result = WeaviateQueryResult(
+        objects=[WeaviateObject(uuid=A, properties={**properties, "text_zh": content["text"]})]
+    )
+    assert execute_text_request(store, raw_request("get", ids=[A]))["points"] == [content]
+    collection.query.fetch_result = WeaviateQueryResult(
+        objects=[WeaviateObject(uuid=A, properties={**properties, "text_zh": "altered"})]
+    )
+    with pytest.raises(VectorStoreUnavailableError):
+        execute_text_request(store, raw_request("get", ids=[A]))
+    current.properties[1].tokenization = Tokenization.WHITESPACE
+    with pytest.raises(VectorStoreUnavailableError):
+        execute_text_request(store, raw_request("search", ids=[A], query="退款"))

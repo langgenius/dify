@@ -19,9 +19,7 @@ const documentRevisionsQueryAtom = atomWithInfiniteQuery((get) =>
           control_space_id: get(documentDetailKnowledgeSpaceIdAtom),
           document_id: get(documentDetailDocumentIdAtom),
         },
-        query: {
-          ...(typeof pageParam === 'string' ? { cursor: pageParam } : {}),
-        },
+        query: typeof pageParam === 'string' ? { cursor: pageParam } : {},
       }),
       getNextPageParam: (lastPage) => lastPage.next_cursor,
       initialPageParam: null as string | null,

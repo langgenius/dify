@@ -1,10 +1,9 @@
-'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { FileScanSetting } from '@/features/file-scan/file-scan-setting'
 import { useFileScanPolicyController } from '@/features/file-scan/use-file-scan-policy'
 import BasicInfoSection from './components/basic-info-section'
@@ -83,12 +82,12 @@ const DatasetSettingsForm = ({
   const saveAll = async () => {
     // The scan policy has its own endpoint; it goes first so a rejected policy stops the save.
     const fileScanResult = await fileScan.save()
-    if (fileScanResult === 'invalid') {
+    if (fileScanResult.status === 'invalid') {
       toast.error(tFileScan(($) => $['policy.scannerRequired']))
       return
     }
-    if (fileScanResult === 'failed') {
-      toast.error(tFileScan(($) => $['policy.saveFailed']))
+    if (fileScanResult.status === 'failed') {
+      toast.error(fileScanResult.errorMessage ?? tFileScan(($) => $['policy.saveFailed']))
       return
     }
     await handleSave()
@@ -169,7 +168,7 @@ const DatasetSettingsForm = ({
 }
 
 const Form = () => {
-  const currentDataset = useDatasetDetailContextWithSelector((state) => state.dataset)
+  const { dataset: currentDataset } = useDatasetDetailContext()
   if (!currentDataset) return null
   return <DatasetSettingsForm key={currentDataset.id} currentDataset={currentDataset} />
 }

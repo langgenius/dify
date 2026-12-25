@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "このメールアドレスに一時的な認証コードを送信し、再認証を行います。",
   "members.transferModal.verifyEmail": "現在のメールアドレスを確認",
   "members.transferModal.warning": "「{{workspace}}」の所有権を移しようとしています。この操作は即時に有効となり、元に戻すことはできません。",
-  "members.transferModal.warningTip": "あなたは管理者メンバーになり、新しいオーナーがすべての権限を持つことになります。",
+  "members.transferModal.warningTip": "移転後はこのワークスペースのオーナー権限を失い、移転先のメンバーが新しいオーナーになります。",
   "members.transferOwnership": "所有権の移転",
   "members.you": "(あなた)"
 }

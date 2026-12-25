@@ -8,14 +8,15 @@ import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import SegmentList from '../segment-list'
 
 vi.mock('../../context', () => ({
-  useDocumentContext: (
-    select: (state: { docForm: ChunkingMode; parentMode: string; canEdit: boolean }) => unknown,
-  ) => select({ docForm: ChunkingMode.text, parentMode: 'paragraph', canEdit: true }),
+  useDocumentContext: () => ({
+    docForm: ChunkingMode.text,
+    parentMode: 'paragraph',
+    canEdit: true,
+  }),
 }))
-vi.mock('../index', () => ({
-  useSegmentListContext: (
-    select: (state: { currSegment: null; currChildChunk: null }) => unknown,
-  ) => select({ currSegment: null, currChildChunk: null }),
+vi.mock('../segment-list-context', () => ({
+  useSegmentListCollapsed: () => true,
+  useSegmentListSelection: () => ({ currSegment: null, currChildChunk: null }),
 }))
 const segment: SegmentResponse = {
   id: 'segment-1',
@@ -100,8 +101,26 @@ it('clears a search with no matching chunks', async () => {
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
 })
 
+it('waits for the next search instead of showing an empty previous result', () => {
+  render(<SegmentList {...props} items={[]} isPlaceholderData />)
+  expect(
+    screen.queryByRole('button', { name: 'datasetDocuments.segment.clearFilter' }),
+  ).not.toBeInTheDocument()
+})
+
 it('withholds stale chunk actions while loading', () => {
   render(<SegmentList {...props} isLoading />)
+  expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
   expect(screen.queryByText('Chunk content')).not.toBeInTheDocument()
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+})
+
+it('keeps previous chunks visible with aria-busy when showing placeholder data', () => {
+  const { container } = render(<SegmentList {...props} isPlaceholderData />)
+  expect(screen.getByText('Chunk content')).toBeInTheDocument()
+  expect(
+    screen.getByRole('checkbox', { name: 'datasetDocuments.segment.chunk 1' }),
+  ).toBeInTheDocument()
+  const region = container.querySelector('[aria-busy="true"]')
+  expect(region).toHaveClass('opacity-60')
 })

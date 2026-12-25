@@ -1,10 +1,10 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DatasetConfigs } from '@/models/debug'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { DATASET_DEFAULT } from '@/config'
 import { RETRIEVE_TYPE } from '@/types/app'
 
-export function useDatasetConfigurationState() {
+export function useDatasetConfiguration() {
   const [datasetConfigs, setDatasetConfigs] = useState<DatasetConfigs>({
     retrieval_model: RETRIEVE_TYPE.multiWay,
     reranking_model: {
@@ -25,11 +25,14 @@ export function useDatasetConfigurationState() {
   }, [])
   const [dataSets, setDataSets] = useState<DatasetDetailWithPartialMembersResponse[]>([])
 
-  return {
-    dataSets,
-    datasetConfigs,
-    datasetConfigsRef,
-    setDataSets,
-    setDatasetConfigs: updateDatasetConfigs,
-  }
+  return useMemo(
+    () => ({
+      dataSets,
+      datasetConfigs,
+      datasetConfigsRef,
+      setDataSets,
+      setDatasetConfigs: updateDatasetConfigs,
+    }),
+    [dataSets, datasetConfigs, updateDatasetConfigs],
+  )
 }

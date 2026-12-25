@@ -1,26 +1,24 @@
-'use client'
-import type { FC } from 'react'
 import {
   DialogBody,
   DialogHeader,
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import KeyValueItem from '../base/key-value-item'
 import { convertRepoToUrl } from '../install-plugin/utils'
 
 const i18nPrefix = 'pluginInfoModal'
-type Props = Readonly<{
+type Props = {
   repository?: string
   release?: string
   packageName?: string
-}>
+}
 
-const PluginInfoContent: FC<Props> = ({ repository, release, packageName }) => {
+const PluginInfoContent = ({ repository, release, packageName }: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
-  const labelWidthClassName = 'w-[96px]'
+  const labelWidthClassName = 'w-24'
   return (
     <>
       <DialogHeader>
@@ -33,7 +31,7 @@ const PluginInfoContent: FC<Props> = ({ repository, release, packageName }) => {
             label={t(($) => $[`${i18nPrefix}.repository`], { ns: 'plugin' })}
             labelWidthClassName={labelWidthClassName}
             value={`${convertRepoToUrl(repository)}`}
-            valueMaxWidthClassName="max-w-[190px]"
+            valueMaxWidthClassName="max-w-47.5"
           />
         )}
         {release && (
@@ -54,4 +52,4 @@ const PluginInfoContent: FC<Props> = ({ repository, release, packageName }) => {
     </>
   )
 }
-export default React.memo(PluginInfoContent)
+export default memo(PluginInfoContent)

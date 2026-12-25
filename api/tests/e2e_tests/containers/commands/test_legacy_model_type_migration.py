@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 import pytest
 import sqlalchemy as sa
 
+from tests.helpers.db_containers import separate_database
 from tests.helpers.legacy_model_type_migration import (
     assert_tenant_rows_use_only_canonical_model_types,
     count_rows,
@@ -132,24 +133,8 @@ def migration_module():
 
 @pytest.fixture(params=("postgresql", "mysql"), scope="session")
 def container_engine(request: pytest.FixtureRequest) -> Generator[tuple[str, sa.Engine]]:
-    backend_name = request.param
-    if backend_name == "postgresql":
-        testcontainers_postgres = pytest.importorskip("testcontainers.postgres")
-        container = testcontainers_postgres.PostgresContainer("postgres:15-alpine")
-    else:
-        testcontainers_mysql = pytest.importorskip("testcontainers.mysql")
-        container = testcontainers_mysql.MySqlContainer("mysql:8.0")
-
-    container.start()
-    raw_url = container.get_connection_url()
-    engine_url = raw_url.replace("mysql://", "mysql+pymysql://", 1)
-    engine = sa.create_engine(engine_url)
-
-    try:
-        yield backend_name, engine
-    finally:
-        engine.dispose()
-        container.stop()
+    with separate_database(request, request.param) as engine:
+        yield request.param, engine
 
 
 def test_legacy_model_type_migration_end_to_end_across_supported_backends(

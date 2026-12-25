@@ -1,5 +1,3 @@
-'use client'
-
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { ReactNode } from 'react'
 import type {
@@ -19,8 +17,8 @@ import {
 } from '@langgenius/dify-ui/breadcrumb'
 import { cn } from '@langgenius/dify-ui/cn'
 import { iconButtonVariants } from '@langgenius/dify-ui/icon-button'
+import { Link } from 'react-router'
 import { useTranslation } from '#i18n'
-import Link from '@/next/link'
 import DefaultCreatorBackground from './assets/default-background.png'
 import CreatorContent from './creator-content'
 import CreatorSidebar from './creator-sidebar'
@@ -67,7 +65,7 @@ export default function CreatorProfileView({
           <BreadcrumbList className="h-full items-end gap-2">
             <BreadcrumbItem className="shrink-0">
               <BreadcrumbLink
-                render={<Link href={homeHref} />}
+                render={<Link to={homeHref} />}
                 aria-label={t(($) => $['marketplace.creatorProfile.home'], { ns: 'plugin' })}
                 className={iconButtonVariants({ size: 'md' })}
               >
@@ -86,7 +84,7 @@ export default function CreatorProfileView({
         <div className="w-full pt-5 pb-8">
           <div
             className="relative h-40 w-full overflow-hidden rounded-xl border-0 bg-cover bg-center bg-no-repeat md:h-60"
-            style={{ backgroundImage: `url("${DefaultCreatorBackground.src}")` }}
+            style={{ backgroundImage: `url("${DefaultCreatorBackground}")` }}
           >
             {profile.profile.backgroundUrl && (
               <img
@@ -104,7 +102,7 @@ export default function CreatorProfileView({
           <div
             className={cn(
               'grid min-w-0 grid-cols-1 gap-8 md:grid-cols-[234px_minmax(0,1fr)]',
-              isMarketplacePlatform ? 'md:pl-4' : 'md:pl-9',
+              isMarketplacePlatform ? 'md:ps-4' : 'md:ps-9',
             )}
           >
             <CreatorSidebar profile={profile.profile} />

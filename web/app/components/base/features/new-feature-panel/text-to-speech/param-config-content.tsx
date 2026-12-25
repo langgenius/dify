@@ -1,9 +1,9 @@
-'use client'
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -12,17 +12,18 @@ import {
   SelectPortal,
   SelectPositioner,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router'
 import { replace } from 'string-ts'
 import { AudioBtn } from '@/app/components/base/audio-btn'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { languages } from '@/i18n/language'
-import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { TtsAutoPlay } from '@/types/app'
 
@@ -38,7 +39,7 @@ type VoiceParamConfigProps = {
 const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
   const languageLabelId = useId()
 
-  const { t } = useTranslation(['appApi', 'appDebug', 'common'])
+  const { t } = useTranslation(['appDebug', 'common'])
   const params = useParams<{ appId?: string; agentId?: string }>()
   const text2speech = useFeatures((state) => state.features.text2speech)
   const featuresStore = useFeaturesStore()
@@ -130,9 +131,11 @@ const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
         >
           <SelectTrigger
             aria-label={t(($) => $['voice.voiceSettings.language'], { ns: 'appDebug' })}
-            className="w-full"
           >
-            {languageItem ? formatLanguageName(languageItem) : localLanguagePlaceholder}
+            <SelectValue>
+              {languageItem ? formatLanguageName(languageItem) : localLanguagePlaceholder}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectPortal>
             <SelectPositioner>
@@ -168,9 +171,9 @@ const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
             <div className="grow">
               <SelectTrigger
                 aria-label={t(($) => $['voice.voiceSettings.voice'], { ns: 'appDebug' })}
-                className="w-full"
               >
-                {voiceItem?.name ?? localVoicePlaceholder}
+                <SelectValue>{voiceItem?.name ?? localVoicePlaceholder}</SelectValue>
+                <SelectIcon />
               </SelectTrigger>
               <SelectPortal>
                 <SelectPositioner>
@@ -189,13 +192,12 @@ const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
             </div>
           </Select>
           {languageItem?.example && (
-            <div
-              className="h-8 shrink-0 rounded-lg bg-components-button-tertiary-bg p-1"
-              role="group"
-              aria-label={t(($) => $.play, { ns: 'appApi', defaultValue: 'Play' })}
-            >
-              <AudioBtn value={languageItem?.example} isAudition voice={voiceItem?.value} />
-            </div>
+            <AudioBtn
+              variant="audition"
+              className="shrink-0"
+              value={languageItem.example}
+              voice={voiceItem?.value}
+            />
           )}
         </div>
       </div>

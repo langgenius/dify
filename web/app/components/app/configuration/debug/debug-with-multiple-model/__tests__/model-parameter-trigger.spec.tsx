@@ -77,8 +77,8 @@ const renderComponent = ({
   function Owner() {
     const [configs, setConfigs] = useState(models)
     return (
-      <DebugConfigurationContext.Provider value={createDebugConfigurationFixture()}>
-        <DebugWithMultipleModelContext.Provider
+      <DebugConfigurationContext value={createDebugConfigurationFixture()}>
+        <DebugWithMultipleModelContext
           value={{
             multipleModelConfigs: configs,
             onOpenLog: vi.fn(),
@@ -90,8 +90,8 @@ const renderComponent = ({
           }}
         >
           <ModelParameterTrigger modelAndParameter={configs[index]!} />
-        </DebugWithMultipleModelContext.Provider>
-      </DebugConfigurationContext.Provider>
+        </DebugWithMultipleModelContext>
+      </DebugConfigurationContext>
     )
   }
   const render = createNuqsTestRenderer((ui) => renderWithConsoleQuery(ui, { queryClient }))

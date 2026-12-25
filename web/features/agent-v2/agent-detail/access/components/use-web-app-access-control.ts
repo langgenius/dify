@@ -1,13 +1,12 @@
-'use client'
-
 import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
 import type { SelectorParam } from 'i18next'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
+import { hasWhitelistSubjects } from '@/app/components/app/app-access-control/whitelist-subjects'
+import { useAgentACLCapabilities } from '@/features/agent-v2/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { AccessMode, isAccessMode } from '@/models/access-control'
-import { useAppWhiteListSubjects } from '@/service/access-control/use-app-access-control'
+import { consoleQuery } from '@/service/console'
 import { useWebAppAccessPermission } from '../../web-app-access'
 
 const ACCESS_MODE_ICON_MAP: Record<AccessMode, string> = {
@@ -35,17 +34,20 @@ export function useWebAppAccessControl(
     ...systemFeaturesQueryOptions(),
     select: (systemFeatures) => systemFeatures.webapp_auth.enabled,
   })
-  const { canManageAccessPoint: canManage } = getAgentACLCapabilities(agent?.permission_keys)
+  const { canManageAccessPoint: canManage } = useAgentACLCapabilities(agent?.permission_keys)
   const hasAccessControl = Boolean(webAppAuthEnabled && appId && accessMode)
   const accessPermission = useWebAppAccessPermission(agent)
-  const { data: accessSubjects } = useAppWhiteListSubjects(
-    appId,
-    hasAccessControl && canManage && accessMode === AccessMode.SPECIFIC_GROUPS_MEMBERS,
+  const { data: hasAccessSubjects } = useQuery(
+    consoleQuery.apps.byAppId.webappAccess.subjects.get.queryOptions({
+      input:
+        appId && hasAccessControl && canManage && accessMode === AccessMode.SPECIFIC_GROUPS_MEMBERS
+          ? { params: { app_id: appId } }
+          : skipToken,
+      select: hasWhitelistSubjects,
+    }),
   )
   const accessConfigured =
-    !accessSubjects ||
-    accessMode !== AccessMode.SPECIFIC_GROUPS_MEMBERS ||
-    Boolean(accessSubjects.groups.length || accessSubjects.members.length)
+    accessMode !== AccessMode.SPECIFIC_GROUPS_MEMBERS || hasAccessSubjects !== false
 
   if (!webAppAuthEnabled) return { ...accessPermission, state: 'hidden' as const }
   if (isLoading) return { ...accessPermission, state: 'loading' as const }

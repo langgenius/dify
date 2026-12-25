@@ -20,8 +20,19 @@ export type AgentThought = {
   position: number
   thought?: string | null
   tool?: string | null
+  tool_activity?: AgentToolActivity | null
   tool_input?: string | null
   tool_labels: AnyJsonValue
+}
+
+export type AgentToolActivity = {
+  call_limit?: ToolCallLimitMetadata | null
+  error?: string | null
+  id: string
+  run_id: string
+  status: 'cancelled' | 'failed' | 'not_executed' | 'running' | 'started' | 'succeeded'
+  tool_call_id: string
+  tool_name: string
 }
 
 export type AgentVersionNotFoundError = ErrorResponse & {
@@ -618,6 +629,11 @@ export type DatasetBoundTagResponse = {
   name: string
 }
 
+export type DatasetConcurrentUpdateError = ErrorResponse & {
+  code: 'dataset_concurrent_update'
+  status: 409
+}
+
 export type DatasetCreatePayload = {
   description?: string
   embedding_model?: string | null
@@ -810,6 +826,11 @@ export type DatasetMetadataResponse = {
 export type DatasetNameDuplicateError = ErrorResponse & {
   code: 'dataset_name_duplicate'
   status: 409
+}
+
+export type DatasetNotInitializedError = ErrorResponse & {
+  code: 'dataset_not_initialized'
+  status: 400
 }
 
 export type DatasetRerankingModelResponse = {
@@ -1154,6 +1175,15 @@ export type EventStreamResponse = string
 
 export type ExecutionContentType = 'human_input'
 
+export type ExternalHitTestingRecordResponse = {
+  content?: string | null
+  metadata?: {
+    [key: string]: unknown
+  } | null
+  score?: number | null
+  title?: string | null
+}
+
 export type FeedbackListQuery = {
   limit?: number
   page?: number
@@ -1263,6 +1293,12 @@ export type HitTestingDocument = {
   name: string
 }
 
+export type HitTestingExternalRetrievalModel = {
+  score_threshold?: number | null
+  score_threshold_enabled?: boolean | null
+  top_k?: number | null
+}
+
 export type HitTestingFile = {
   extension: string
   id: string
@@ -1274,11 +1310,7 @@ export type HitTestingFile = {
 
 export type HitTestingPayload = {
   attachment_ids?: Array<string> | null
-  external_retrieval_model?: {
-    score_threshold?: number
-    score_threshold_enabled?: boolean
-    top_k?: number
-  } | null
+  external_retrieval_model?: HitTestingExternalRetrievalModel | null
   query: string
   retrieval_model?: RetrievalModel | null
 }
@@ -1298,7 +1330,7 @@ export type HitTestingRecord = {
 
 export type HitTestingResponse = {
   query: HitTestingQuery
-  records: Array<HitTestingRecord>
+  records: Array<HitTestingRecord | ExternalHitTestingRecordResponse>
 }
 
 export type HitTestingSegment = {
@@ -1501,6 +1533,7 @@ export type KnowledgeFsActiveProfileRevisions = {
 export type KnowledgeFsAdmittedQueryRequest = {
   activeDocumentIds?: Array<string>
   activeEntityIds?: Array<string>
+  filters?: KnowledgeFsRetrievalMetadataFilters | null
   knowledgeSpaceId: string
   mode?: 'auto' | 'deep' | 'fast' | 'research' | null
   query?: string | null
@@ -2322,6 +2355,7 @@ export type KnowledgeFsQueryAdmissionResponse = {
 export type KnowledgeFsQueryCreatePayload = {
   activeDocumentIds?: Array<string>
   activeEntityIds?: Array<string>
+  filters?: KnowledgeFsRetrievalMetadataFilters | null
   mode?: 'auto' | 'deep' | 'fast' | 'research' | null
   query?: string | null
   queryImages?: Array<KnowledgeFsQueryImageReference>
@@ -2475,6 +2509,49 @@ export type KnowledgeFsResearchTaskRetrievalPlanResponse = {
 export type KnowledgeFsResolvedDocumentReferenceResponse = {
   document_id: string
   revision: number
+}
+
+export type KnowledgeFsRetrievalCustomMetadataCondition = {
+  comparisonOperator:
+    | '<'
+    | '='
+    | '>'
+    | 'after'
+    | 'before'
+    | 'contains'
+    | 'empty'
+    | 'end with'
+    | 'in'
+    | 'is'
+    | 'is not'
+    | 'not contains'
+    | 'not empty'
+    | 'not in'
+    | 'start with'
+    | '≠'
+    | '≤'
+    | '≥'
+  fieldType: 'number' | 'string' | 'time'
+  name: string
+  value?: string | number | number | null
+}
+
+export type KnowledgeFsRetrievalCustomMetadataFilter = {
+  conditions?: Array<KnowledgeFsRetrievalCustomMetadataCondition>
+  logicalOperator?: 'and' | 'or'
+}
+
+export type KnowledgeFsRetrievalMetadataFilters = {
+  createdAfter?: string | null
+  createdBefore?: string | null
+  customMetadata?: KnowledgeFsRetrievalCustomMetadataFilter | null
+  documentTypes?: Array<string> | null
+  entities?: Array<string> | null
+  freshnessStatuses?: Array<string> | null
+  languages?: Array<string> | null
+  nodeKinds?: Array<'chunk' | 'image' | 'section' | 'summary' | 'table'> | null
+  sourceIds?: Array<string> | null
+  tags?: Array<string> | null
 }
 
 export type KnowledgeFsRetrievalSettingsResponse = {
@@ -3966,11 +4043,6 @@ export type ProviderNotInitializeError = ErrorResponse & {
   status: 400
 }
 
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
-  status: 400
-}
-
 export type ProviderQuotaExceededError = ErrorResponse & {
   code: 'provider_quota_exceeded'
   status: 400
@@ -4174,6 +4246,49 @@ export type SelectInputConfig = {
   type?: 'select'
 }
 
+export type ServiceSpeechPayload = (
+  | {
+      message_id: string
+      streaming?: boolean | null
+      text?: string | null
+      voice?: string | null
+    }
+  | {
+      message_id?: string | null
+      streaming?: boolean | null
+      text: string
+      voice?: string | null
+    }
+) & {
+  message_id?: string | null
+  streaming?: boolean | null
+  text?: string | null
+  voice?: string | null
+}
+
+export type ServiceSpeechPayloadWithUser = (
+  | {
+      message_id: string
+      streaming?: boolean | null
+      text?: string | null
+      user?: string
+      voice?: string | null
+    }
+  | {
+      message_id?: string | null
+      streaming?: boolean | null
+      text: string
+      user?: string
+      voice?: string | null
+    }
+) & {
+  message_id?: string | null
+  streaming?: boolean | null
+  text?: string | null
+  user?: string
+  voice?: string | null
+}
+
 export type SimpleAccountResponse = {
   email: string
   id: string
@@ -4285,24 +4400,17 @@ export type TagUpdatePayload = {
   tag_id: string
 }
 
-export type TextToAudioPayload = {
-  message_id?: string | null
-  streaming?: boolean | null
-  text?: string | null
-  voice?: string | null
-}
-
-export type TextToAudioPayloadWithUser = {
-  message_id?: string | null
-  streaming?: boolean | null
-  text?: string | null
-  user?: string
-  voice?: string | null
-}
-
 export type TooManyFilesError = ErrorResponse & {
   code: 'too_many_files'
   status: 400
+}
+
+export type ToolCallLimitMetadata = {
+  execution_status: 'executed' | 'not_executed' | 'unconfirmed'
+  limit: number
+  reason?: 'call_limit_reached' | 'duplicate_tool_call' | null
+  tool_identity: string
+  used: number
 }
 
 export type ToolIcon = {
@@ -4928,12 +5036,18 @@ export type PostAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
   401: ErrorResponse
-  403: ErrorResponse
+  403:
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
   415: UnsupportedAudioTypeError | ErrorResponse
   500: ErrorResponse
@@ -5024,7 +5138,7 @@ export type PostCompletionMessagesErrors = {
     | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
-  429: ErrorResponse
+  429: RateLimitError | ErrorResponse
   500: ErrorResponse
   default: ErrorResponse
 }
@@ -5527,6 +5641,7 @@ export type PatchDatasetsByDatasetIdErrors = {
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
+  409: DatasetConcurrentUpdateError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -5555,8 +5670,10 @@ export type PostDatasetsByDatasetIdDocumentCreateByFileData = {
 export type PostDatasetsByDatasetIdDocumentCreateByFileErrors = {
   400:
     | FilenameNotExistsError
+    | ModelCurrentlyNotSupportError
     | NoFileUploadedError
     | ProviderNotInitializeError
+    | ProviderQuotaExceededError
     | TooManyFilesError
     | ErrorResponse
   401: ErrorResponse
@@ -5587,7 +5704,11 @@ export type PostDatasetsByDatasetIdDocumentCreateByTextData = {
 }
 
 export type PostDatasetsByDatasetIdDocumentCreateByTextErrors = {
-  400: ProviderNotInitializeError | ErrorResponse
+  400:
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -5620,8 +5741,10 @@ export type PostDatasetsByDatasetIdDocumentCreateByFile2Data = {
 export type PostDatasetsByDatasetIdDocumentCreateByFile2Errors = {
   400:
     | FilenameNotExistsError
+    | ModelCurrentlyNotSupportError
     | NoFileUploadedError
     | ProviderNotInitializeError
+    | ProviderQuotaExceededError
     | TooManyFilesError
     | ErrorResponse
   401: ErrorResponse
@@ -5652,7 +5775,11 @@ export type PostDatasetsByDatasetIdDocumentCreateByText2Data = {
 }
 
 export type PostDatasetsByDatasetIdDocumentCreateByText2Errors = {
-  400: ProviderNotInitializeError | ErrorResponse
+  400:
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -5880,7 +6007,13 @@ export type PatchDatasetsByDatasetIdDocumentsByDocumentIdData = {
 }
 
 export type PatchDatasetsByDatasetIdDocumentsByDocumentIdErrors = {
-  400: FilenameNotExistsError | ProviderNotInitializeError | TooManyFilesError | ErrorResponse
+  400:
+    | FilenameNotExistsError
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | TooManyFilesError
+    | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -6059,7 +6192,7 @@ export type PostDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdData 
 }
 
 export type PostDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdErrors = {
-  400: ProviderNotInitializeError | ErrorResponse
+  400: InvalidActionError | ProviderNotInitializeError | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -6220,7 +6353,13 @@ export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByFileData = {
 }
 
 export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByFileErrors = {
-  400: FilenameNotExistsError | ProviderNotInitializeError | TooManyFilesError | ErrorResponse
+  400:
+    | FilenameNotExistsError
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | TooManyFilesError
+    | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -6251,7 +6390,11 @@ export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextData = {
 }
 
 export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextErrors = {
-  400: ProviderNotInitializeError | ErrorResponse
+  400:
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -6283,7 +6426,13 @@ export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByFile2Data = {
 }
 
 export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByFile2Errors = {
-  400: FilenameNotExistsError | ProviderNotInitializeError | TooManyFilesError | ErrorResponse
+  400:
+    | FilenameNotExistsError
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | TooManyFilesError
+    | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -6314,7 +6463,11 @@ export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByText2Data = {
 }
 
 export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByText2Errors = {
-  400: ProviderNotInitializeError | ErrorResponse
+  400:
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -6344,6 +6497,7 @@ export type PostDatasetsByDatasetIdHitTestingData = {
 export type PostDatasetsByDatasetIdHitTestingErrors = {
   400:
     | CompletionRequestError
+    | DatasetNotInitializedError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
@@ -6352,6 +6506,7 @@ export type PostDatasetsByDatasetIdHitTestingErrors = {
   403: ErrorResponse
   404: ErrorResponse
   500: ErrorResponse
+  503: ErrorResponse
   default: ErrorResponse
 }
 
@@ -6623,6 +6778,7 @@ export type PostDatasetsByDatasetIdRetrieveData = {
 export type PostDatasetsByDatasetIdRetrieveErrors = {
   400:
     | CompletionRequestError
+    | DatasetNotInitializedError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
@@ -6631,6 +6787,7 @@ export type PostDatasetsByDatasetIdRetrieveErrors = {
   403: ErrorResponse
   404: ErrorResponse
   500: ErrorResponse
+  503: ErrorResponse
   default: ErrorResponse
 }
 
@@ -9224,7 +9381,7 @@ export type GetSiteResponses = {
 export type GetSiteResponse = GetSiteResponses[keyof GetSiteResponses]
 
 export type PostTextToAudioData = {
-  body: TextToAudioPayloadWithUser
+  body: ServiceSpeechPayloadWithUser
   path?: never
   query?: never
   url: '/text-to-audio'
@@ -9239,7 +9396,15 @@ export type PostTextToAudioErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: ErrorResponse
-  403: ErrorResponse
+  403:
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  422: ErrorResponse
   500: ErrorResponse
   default: ErrorResponse
 }
@@ -9247,7 +9412,7 @@ export type PostTextToAudioErrors = {
 export type PostTextToAudioError = PostTextToAudioErrors[keyof PostTextToAudioErrors]
 
 export type PostTextToAudioResponses = {
-  200: Blob | File
+  200: null | Blob | File
 }
 
 export type PostTextToAudioResponse = PostTextToAudioResponses[keyof PostTextToAudioResponses]

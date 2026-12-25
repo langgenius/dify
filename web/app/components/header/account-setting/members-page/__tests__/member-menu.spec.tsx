@@ -1,8 +1,12 @@
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ReactElement } from 'react'
 import type { Role } from '@/models/access-control'
+import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { MemberMenu } from '../member-menu'
 
 const { mockWorkspaceRoleListHook, mockUpdateRolesOfMember } = vi.hoisted(() => ({
@@ -54,6 +58,12 @@ const member: AccountWithRoleResponse = {
   status: 'active',
 }
 
+const renderMemberMenu = (ui: ReactElement, options?: ConsoleQueryTestOptions) => {
+  const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper()
+  const view = renderWithConsoleQuery(<UrlProvider>{ui}</UrlProvider>, options)
+  return { ...view, onUrlUpdate }
+}
+
 describe('MemberMenu', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -67,12 +77,12 @@ describe('MemberMenu', () => {
   it('should submit only one selected role from the assign modal when RBAC is disabled', async () => {
     const user = userEvent.setup()
 
-    renderWithConsoleQuery(
+    renderMemberMenu(
       <MemberMenu
         onRemove={vi.fn()}
         member={member}
         isCurrentUser={false}
-        allowMultipleRoles={false}
+        roleAssignment="single"
       />,
       {
         systemFeatures: {
@@ -92,6 +102,25 @@ describe('MemberMenu', () => {
     })
   })
 
+  it('opens pricing instead of the assign modal when roleAssignment is upgrade', async () => {
+    const user = userEvent.setup()
+    const { onUrlUpdate } = renderMemberMenu(
+      <MemberMenu
+        onRemove={vi.fn()}
+        member={member}
+        isCurrentUser={false}
+        roleAssignment="upgrade"
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /members\.memberActions/i }))
+    await user.click(screen.getByRole('menuitem', { name: /members\.editRole/i }))
+
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(mockUpdateRolesOfMember).not.toHaveBeenCalled()
+  })
+
   it('keeps the role draft and loading state until the request succeeds, with retryable inline errors', async () => {
     const user = userEvent.setup()
     let rejectSave!: (error: Error) => void
@@ -101,12 +130,12 @@ describe('MemberMenu', () => {
           rejectSave = reject
         }),
     )
-    renderWithConsoleQuery(
+    renderMemberMenu(
       <MemberMenu
         onRemove={vi.fn()}
         member={member}
         isCurrentUser={false}
-        allowMultipleRoles={false}
+        roleAssignment="single"
       />,
     )
     await user.click(screen.getByRole('button', { name: /members\.memberActions/ }))
@@ -124,8 +153,15 @@ describe('MemberMenu', () => {
     expect(second).toHaveAttribute('aria-selected', 'true')
     expect(mockUpdateRolesOfMember).toHaveBeenCalledOnce()
     expect(screen.getByRole('button', { name: 'common.operation.cancel' })).toBeEnabled()
-    await act(async () => rejectSave(new Error('Save failed')))
-    expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    await act(async () =>
+      rejectSave(
+        createHttpError(new Response(null, { status: 400 }), {
+          code: 'invalid_role',
+          message: 'Server says why',
+        }),
+      ),
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent('requestErrors.code.invalid_role')
     expect(confirm).not.toHaveAttribute('aria-disabled', 'true')
     expect(second).toHaveAttribute('aria-selected', 'true')
     await user.click(confirm)
@@ -145,12 +181,12 @@ describe('MemberMenu', () => {
           rejectSave = reject
         }),
     )
-    renderWithConsoleQuery(
+    renderMemberMenu(
       <MemberMenu
         onRemove={vi.fn()}
         member={member}
         isCurrentUser={false}
-        allowMultipleRoles={false}
+        roleAssignment="single"
       />,
     )
     const more = screen.getByRole('button', { name: /members\.memberActions/ })
@@ -181,12 +217,12 @@ describe('MemberMenu', () => {
   it('resets a failed mutation when the dialog closes and starts a fresh session on reopen', async () => {
     const user = userEvent.setup()
     mockUpdateRolesOfMember.mockRejectedValueOnce(new Error('Save failed'))
-    renderWithConsoleQuery(
+    renderMemberMenu(
       <MemberMenu
         onRemove={vi.fn()}
         member={member}
         isCurrentUser={false}
-        allowMultipleRoles={false}
+        roleAssignment="single"
       />,
     )
     const open = async () => {
@@ -211,7 +247,7 @@ describe('MemberMenu', () => {
   it('asks the list to confirm removal of this member', async () => {
     const onRemove = vi.fn()
     const user = userEvent.setup()
-    renderWithConsoleQuery(<MemberMenu member={member} isCurrentUser={false} onRemove={onRemove} />)
+    renderMemberMenu(<MemberMenu member={member} isCurrentUser={false} onRemove={onRemove} />)
     const trigger = screen.getByRole('button', { name: /members\.memberActions/i })
     await user.click(trigger)
     await user.click(screen.getByRole('menuitem', { name: /members\.removeFromTeam/i }))

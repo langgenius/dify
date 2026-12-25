@@ -4,9 +4,9 @@ import type { DatasetListItemResponse } from '@dify/contracts/api/console/datase
 import type { SkillResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { keepPreviousData } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import type { TypeWithI18N } from '../../base/form/types'
-import type { Plugin } from '../../plugins/types'
-import type { CommonNodeType } from '../../workflow/types'
+import type { TypeWithI18N } from '@/app/components/base/form/types'
+import type { Plugin } from '@/app/components/plugins/types'
+import type { CommonNodeType } from '@/app/components/workflow/types'
 
 type SearchResultType =
   | 'app'

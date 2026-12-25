@@ -4,10 +4,10 @@ import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { motion, useReducedMotion } from 'motion/react'
-import * as React from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { consoleQuery } from '@/service/console'
+import { canChangePlanAtom } from '../permissions'
 import { PricingFooter } from './footer'
 import Header from './header'
 import { CloudPlanCard } from './plan-card'
@@ -17,16 +17,16 @@ import styles from './pricing.module.css'
 type BillingInterval = GetBillingSubscriptionData['query']['interval']
 
 const intervalOptionClassName =
-  'group/interval relative flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-center gap-1 rounded-full px-3 py-1 text-lg leading-6 font-medium text-(--pricing-subdued) outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-offset-2 forced-colors:data-checked:underline data-checked:text-(--pricing-ink) sm:min-w-[190px] sm:flex-none sm:px-6 sm:text-2xl sm:leading-[30px]'
+  'group/interval relative flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-center gap-1 rounded-full px-3 py-1 text-lg leading-6 font-medium text-(--pricing-subdued) outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-offset-2 forced-colors:data-checked:underline data-checked:text-(--pricing-ink) sm:min-w-47.5 sm:flex-none sm:px-6 sm:text-2xl sm:leading-7.5'
 
 export function PricingContent() {
-  const { t } = useTranslation(['appApi', 'billing', 'common'])
+  const { t } = useTranslation(['billing', 'common'])
   const featuresQuery = useQuery(consoleQuery.features.get.queryOptions())
   const { data: features } = featuresQuery
-  const canManageBilling = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const canChangePlan = useAtomValue(canChangePlanAtom)
   const currentCloudPlan = features?.billing.subscription.plan
   const checkEducationEligibility =
-    canManageBilling &&
+    canChangePlan &&
     currentCloudPlan === 'sandbox' &&
     features?.education.enabled === true &&
     !features.education.activated
@@ -46,12 +46,12 @@ export function PricingContent() {
   const defaultBillingInterval: BillingInterval =
     paidInterval === 'year' || paidInterval === 'month'
       ? paidInterval
-      : canManageBilling && isEducationDiscountEligible
+      : canChangePlan && isEducationDiscountEligible
         ? 'year'
         : 'month'
-  const [selectedBillingInterval, setSelectedBillingInterval] = React.useState<BillingInterval>()
+  const [selectedBillingInterval, setSelectedBillingInterval] = useState<BillingInterval>()
   const billingInterval = selectedBillingInterval ?? defaultBillingInterval
-  const indicatorId = React.useId()
+  const indicatorId = useId()
   const reducedMotion = useReducedMotion()
   const intervalIndicator = (
     <motion.span
@@ -72,7 +72,7 @@ export function PricingContent() {
 
   return (
     <div
-      className={`${styles.content} relative isolate min-h-full bg-background-default px-4 py-6 text-(--pricing-ink) sm:px-6 xl:px-13 xl:pt-10`}
+      className={`${styles.content} relative isolate bg-background-default px-4 py-6 text-(--pricing-ink) sm:px-6 xl:px-13 xl:pt-10`}
     >
       <Header />
       <RadioGroup
@@ -94,7 +94,7 @@ export function PricingContent() {
         </RadioItem>
       </RadioGroup>
       <div>
-        {pricingError ? (
+        {pricingError && (
           <div
             role="alert"
             className="flex w-full items-center justify-center gap-3 border-b border-divider-accent p-3"
@@ -109,15 +109,12 @@ export function PricingContent() {
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           </div>
-        ) : (
-          !isCheckoutReady && (
-            <span role="status" className="sr-only">
-              {t(($) => $.loading, { ns: 'appApi' })}
-            </span>
-          )
         )}
         <PlanFeatureInfotip>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div
+            aria-busy={!pricingError && !isCheckoutReady}
+            className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+          >
             <CloudPlanCard plan="sandbox" billingInterval={billingInterval} billing={billing} />
             <CloudPlanCard
               plan="professional"

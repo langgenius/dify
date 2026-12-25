@@ -10,6 +10,7 @@ from functools import partial
 from threading import Event, get_ident
 from types import TracebackType
 from typing import override
+from unittest.mock import create_autospec
 
 import pytest
 from flask import current_app, g
@@ -102,7 +103,7 @@ from graphon.engine_events.graph import (
 from graphon.engine_events.node import NodeRunPauseRequestedEvent
 from graphon.entities import WorkflowNodeExecution
 from graphon.entities.base_node_data import BaseNodeData, DefaultValue, DefaultValueType
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import (
     BuiltinNodeTypes,
     ErrorStrategy,
@@ -140,10 +141,17 @@ from models import Account, ToolFile, UploadFile, WorkflowRun
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.model import AppMode
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
+from services.file_adapters import build_file_service
+from services.file_service import UploadFileCreator
 from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
 from services.workflow_run_index import WorkflowRunIndex
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params, build_test_run_context
+
+
+def _knowledge_index_files() -> UploadFileCreator:
+    return create_autospec(UploadFileCreator, instance=True)
 
 
 def _workflow_tool_container_workflow_tool_node(
@@ -215,7 +223,7 @@ def _workflow_tool_container_workflow_tool_node(
     )
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(tool, "prepare_container_inputs", lambda *_args, **_kwargs: (payload.inputs, []))
-    runtime = DifyToolNodeRuntime(init_params.run_context)
+    runtime = DifyToolNodeRuntime(init_params.run_context, knowledge_retrieval=make_knowledge_retriever())
     monkeypatch.setattr(runtime, "get_runtime", lambda **_kwargs: ToolRuntimeHandle(raw=tool))
     node = DifyWorkflowToolNode(
         node_id="tool",
@@ -236,7 +244,14 @@ def _workflow_tool_container_outer_graph(node: DifyWorkflowToolNode) -> Graph:
         init_params=node.init_params,
         runtime_state=node.runtime_state,
     )
-    return Graph.new().add_root(start).add_node(node, from_node_id=start.id).build()
+    graph = Graph.new().add_root(start).add_node(node, from_node_id=start.id).build()
+    graph.node_factory = DifyNodeFactory(
+        node.init_params,
+        node.runtime_state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=_knowledge_index_files(),
+    )
+    return graph
 
 
 def _workflow_tool_container_workflow_tool_source() -> WorkflowToolSource:
@@ -582,7 +597,13 @@ class TestWorkflowToolContainerCases:
     @staticmethod
     def test_node_factory_can_keep_workflow_tool_direct_for_single_step_debug() -> None:
         node, _, _ = _workflow_tool_container_workflow_tool_node()
-        factory = DifyNodeFactory(node.init_params, node.runtime_state, use_workflow_tool_containers=True)
+        factory = DifyNodeFactory(
+            node.init_params,
+            node.runtime_state,
+            knowledge_retrieval=make_knowledge_retriever(),
+            knowledge_index_files=_knowledge_index_files(),
+            use_workflow_tool_containers=True,
+        )
         assert (
             factory._resolve_node_class_for_factory(
                 node_type=BuiltinNodeTypes.TOOL,
@@ -795,6 +816,61 @@ class TestWorkflowToolContainerCases:
         assert len(persisted) == 1
 
     @staticmethod
+    def test_workflow_tool_handlers_forward_v2_form_presentation_without_hidden_side_effects() -> None:
+        from core.workflow.nodes.human_input_v2.events import (
+            NodeRunHumanInputV2FormFilledEvent,
+            NodeRunHumanInputV2FormTimeoutEvent,
+        )
+
+        _, frame_registry, _, request, repository = _workflow_tool_container_container_handler()
+        persisted: list[_workflow_tool_container_NodeEvent] = []
+        hidden_events: list[_workflow_tool_container_NodeEvent] = []
+        event_listeners: dict[str, Callable[[_workflow_tool_container_NodeEvent], None]] = {}
+        workflow_tool_handler = WorkflowToolContainerHandler(
+            frame_registry,
+            sources=repository,
+            hidden_event_listener=hidden_events.append,
+            event_listener_factory=lambda *_: persisted.append,
+            event_listeners=event_listeners,
+        )
+        workflow_tool_handler.handle_request(invocation_id="invocation", request=request)
+        nested_handler = WorkflowToolNestedContainerHandler(
+            frame_registry,
+            handler_factory=LoopContainerHandler,
+            hidden_event_listener=hidden_events.append,
+            event_listeners=event_listeners,
+        )
+        filled_event = NodeRunHumanInputV2FormFilledEvent(
+            id="child-exec",
+            node_id="child-approval",
+            node_type=BuiltinNodeTypes.HUMAN_INPUT,
+            node_version="2",
+            form_id="form-1",
+            node_title="Child approval",
+            rendered_content="Approved",
+            action_id="approve",
+            action_text="Approve",
+            submitted_data={},
+        )
+        timeout_event = NodeRunHumanInputV2FormTimeoutEvent(
+            id="child-exec-2",
+            node_id="child-approval",
+            node_type=BuiltinNodeTypes.HUMAN_INPUT,
+            node_version="2",
+            form_id="form-2",
+            node_title="Child approval",
+            expiration_time=datetime.now(UTC).replace(tzinfo=None),
+        )
+        frame = frame_registry["invocation:workflow-tool"]
+        for presentation_event in (filled_event, timeout_event):
+            workflow_tool_handler.prepare_frame_event(frame=frame, event=presentation_event)
+            assert workflow_tool_handler.should_emit(event=presentation_event) is True
+            assert nested_handler.should_emit(event=presentation_event) is True
+
+        assert persisted == []
+        assert hidden_events == []
+
+    @staticmethod
     @pytest.mark.parametrize(
         "source_metadata",
         [{}, {WorkflowNodeExecutionMetadataKey.LOOP_ID: "source-loop", WorkflowNodeExecutionMetadataKey.LOOP_INDEX: 1}],
@@ -964,6 +1040,12 @@ class TestWorkflowToolContainerCases:
             )
             .build()
         )
+        graph.node_factory = DifyNodeFactory(
+            node.init_params,
+            node.runtime_state,
+            knowledge_retrieval=make_knowledge_retriever(),
+            knowledge_index_files=_knowledge_index_files(),
+        )
         persisted: list[_workflow_tool_container_NodeEvent] = []
         engine = Engine(
             graph=graph,
@@ -1066,7 +1148,11 @@ class TestWorkflowToolContainerCases:
         initial_node, _, _ = _workflow_tool_container_workflow_tool_node(initial_state, app_id="intermediate-app")
         initial_graph = _workflow_tool_container_outer_graph(initial_node)
         initial_owner_factory = DifyNodeFactory(
-            initial_node.init_params, initial_state, human_input_run_context=build_test_run_context(app_id="outer-app")
+            initial_node.init_params,
+            initial_state,
+            knowledge_retrieval=make_knowledge_retriever(),
+            knowledge_index_files=_knowledge_index_files(),
+            human_input_run_context=build_test_run_context(app_id="outer-app"),
         )
         initial_graph.node_factory = initial_owner_factory
         initial_events = list(
@@ -1086,6 +1172,7 @@ class TestWorkflowToolContainerCases:
         assert isinstance(paused, GraphRunPausedEvent)
         assert len(paused.reasons) == 1
         reason = paused.reasons[0]
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         assert isinstance(reason, HitlRequired)
         assert reason.node_id == "source-human"
         assert reason.node_title == "Approval"
@@ -1121,6 +1208,8 @@ class TestWorkflowToolContainerCases:
         restored_owner_factory = DifyNodeFactory(
             restored_node.init_params,
             restored_state,
+            knowledge_retrieval=make_knowledge_retriever(),
+            knowledge_index_files=_knowledge_index_files(),
             human_input_run_context=initial_owner_factory.human_input_run_context,
         )
         restored_graph.node_factory = restored_owner_factory
@@ -1496,6 +1585,8 @@ class TestWorkflowToolEventDeliveryCases:
             node_factory=DifyNodeFactory(
                 init_params=build_test_graph_init_params(workflow_id="outer-workflow", graph_config=outer_graph),
                 runtime_state=state,
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=_knowledge_index_files(),
             ),
             root_node_id="start",
         )
@@ -1754,6 +1845,7 @@ class TestWorkflowToolEventDeliveryCases:
                 user=user,
                 app_id="outer-app",
                 triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                files=build_file_service(session_factory=sqlite_session_factory),
             ),
             trace_scope=None,
         )
@@ -1821,7 +1913,6 @@ _workflow_tool_file_access_workflow_tool_node = _workflow_tool_container_workflo
 
 class TestWorkflowToolFileAccessCases:
     @staticmethod
-    @pytest.mark.parametrize("input_kind", ["system_files", "file", "file-list"])
     @pytest.mark.parametrize("container_type", [None, "loop", "iteration"])
     @pytest.mark.parametrize(
         ("transfer_method", "permission"),
@@ -1836,7 +1927,6 @@ class TestWorkflowToolFileAccessCases:
     def test_workflow_tool_dispatcher_enforces_file_ownership(
         sqlite_session: Session,
         monkeypatch: pytest.MonkeyPatch,
-        input_kind: str,
         container_type: str | None,
         transfer_method: str,
         permission: str,
@@ -1877,133 +1967,138 @@ class TestWorkflowToolFileAccessCases:
             invoke_from=InvokeFrom.SERVICE_API,
             granted_upload_file_ids=frozenset({stored_file.id}) if permission == "granted" else frozenset(),
         )
-        with bind_file_access_scope(scope):
-            execution_context_layer = ExecutionContextLayer()
-            runtime_state = RuntimeState(
-                workflow_id="outer-workflow",
-                variable_pool=VariablePool(),
-                start_at=1,
-            )
-        template_node, runtime, payload = _workflow_tool_file_access_workflow_tool_node(runtime_state)
-        monkeypatch.setattr("core.workflow.node_factory.DifyToolNodeRuntime", lambda _, **_kwargs: runtime)
-        tool_data = template_node.node_data.model_dump(mode="python")
-        nodes = [
-            {"id": "start", "data": {"type": "start", "title": "Start", "variables": list[object]()}},
-            {"id": "tool", "data": tool_data},
-        ]
-        edges = [{"id": "outer", "source": "start", "target": "tool"}]
-        if container_type is not None:
-            tool_data[f"{container_type}_id"] = container_type
-            container_data: dict[str, object] = {
-                "type": container_type,
-                "title": container_type,
-                "start_node_id": "body-start",
-            }
-            if container_type == "loop":
-                container_data.update(loop_count=1, break_conditions=[], logical_operator="and")
-            else:
-                runtime_state.variable_pool.add(("start", "items"), ["one"])
-                container_data.update(
-                    iterator_selector=["start", "items"], output_selector=["tool", "text"], output_type="array[string]"
+        for input_kind in ("system_files", "file", "file-list"):
+            with bind_file_access_scope(scope):
+                execution_context_layer = ExecutionContextLayer()
+                runtime_state = RuntimeState(
+                    workflow_id="outer-workflow",
+                    variable_pool=VariablePool(),
+                    start_at=1,
                 )
-            nodes.extend(
-                [
-                    {"id": container_type, "data": container_data},
-                    {
-                        "id": "body-start",
-                        "data": {
-                            "type": f"{container_type}-start",
-                            "title": "Body start",
-                            f"{container_type}_id": container_type,
+            template_node, runtime, payload = _workflow_tool_file_access_workflow_tool_node(runtime_state)
+            monkeypatch.setattr("core.workflow.node_factory.DifyToolNodeRuntime", lambda _, _r=runtime, **_kwargs: _r)
+            tool_data = template_node.node_data.model_dump(mode="python")
+            nodes = [
+                {"id": "start", "data": {"type": "start", "title": "Start", "variables": list[object]()}},
+                {"id": "tool", "data": tool_data},
+            ]
+            edges = [{"id": "outer", "source": "start", "target": "tool"}]
+            if container_type is not None:
+                tool_data[f"{container_type}_id"] = container_type
+                container_data: dict[str, object] = {
+                    "type": container_type,
+                    "title": container_type,
+                    "start_node_id": "body-start",
+                }
+                if container_type == "loop":
+                    container_data.update(loop_count=1, break_conditions=[], logical_operator="and")
+                else:
+                    runtime_state.variable_pool.add(("start", "items"), ["one"])
+                    container_data.update(
+                        iterator_selector=["start", "items"],
+                        output_selector=["tool", "text"],
+                        output_type="array[string]",
+                    )
+                nodes.extend(
+                    [
+                        {"id": container_type, "data": container_data},
+                        {
+                            "id": "body-start",
+                            "data": {
+                                "type": f"{container_type}-start",
+                                "title": "Body start",
+                                f"{container_type}_id": container_type,
+                            },
                         },
-                    },
+                    ]
+                )
+                edges = [
+                    {"id": "outer", "source": "start", "target": container_type},
+                    {"id": "inner", "source": "body-start", "target": "tool"},
                 ]
-            )
-            edges = [
-                {"id": "outer", "source": "start", "target": container_type},
-                {"id": "inner", "source": "body-start", "target": "tool"},
-            ]
-        graph_config = {"nodes": nodes, "edges": edges}
-        node_factory = DifyNodeFactory(
-            init_params=template_node.init_params.model_copy(
-                update={
-                    "graph_config": graph_config,
-                    "run_context": build_test_run_context(
-                        app_id="outer-app", user_from=UserFrom.END_USER, invoke_from=InvokeFrom.SERVICE_API
-                    ),
-                }
-            ),
-            runtime_state=runtime_state,
-        )
-        variables: list[dict[str, object]] = []
-        if input_kind == "system_files":
-            payload = payload.model_copy(update={"system_files": [mapping], "inputs": {}})
-            output_selector = ["sys", "files"]
-        else:
-            variables = [
-                {
-                    "variable": "attachment",
-                    "label": "Attachment",
-                    "type": input_kind,
-                    "allowed_file_types": ["document"],
-                    "allowed_file_upload_methods": ["local_file"],
-                }
-            ]
-            value = mapping if input_kind == "file" else [mapping]
-            payload = payload.model_copy(update={"inputs": {"attachment": value}})
-            output_selector = ["source-start", "attachment"]
-        monkeypatch.setattr(runtime, "build_workflow_tool_container_payload", lambda **_kwargs: payload)
-        source = WorkflowToolSource(
-            app_id="source-app",
-            workflow_id="source-workflow",
-            graph_config={
-                "nodes": [
-                    {"id": "source-start", "data": {"type": "start", "title": "Start", "variables": variables}},
-                    {
-                        "id": "source-end",
-                        "data": {
-                            "type": "end",
-                            "title": "End",
-                            "outputs": [{"variable": "accepted", "value_selector": output_selector}],
-                        },
-                    },
-                ],
-                "edges": [{"id": "source-edge", "source": "source-start", "target": "source-end"}],
-            },
-            features_dict={},
-            environment_variables=[],
-            workflow_kind=WorkflowKind.STANDARD,
-        )
-        sources = {source.workflow_id: source}
-        engine = Engine(
-            graph=Graph.init(graph_config=graph_config, node_factory=node_factory, root_node_id="start"),
-            runtime_state=runtime_state,
-            command_channel=InMemoryChannel(),
-            workers=1,
-            container_handler_factories=(
-                partial(
-                    WorkflowToolContainerHandler,
-                    sources=sources,
-                    execution_context_factory=execution_context_layer.enter_context,
+            graph_config = {"nodes": nodes, "edges": edges}
+            node_factory = DifyNodeFactory(
+                init_params=template_node.init_params.model_copy(
+                    update={
+                        "graph_config": graph_config,
+                        "run_context": build_test_run_context(
+                            app_id="outer-app", user_from=UserFrom.END_USER, invoke_from=InvokeFrom.SERVICE_API
+                        ),
+                    }
                 ),
-            ),
-        )
-        engine.add_layer(execution_context_layer)
+                runtime_state=runtime_state,
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=_knowledge_index_files(),
+            )
+            variables: list[dict[str, object]] = []
+            if input_kind == "system_files":
+                payload = payload.model_copy(update={"system_files": [mapping], "inputs": {}})
+                output_selector = ["sys", "files"]
+            else:
+                variables = [
+                    {
+                        "variable": "attachment",
+                        "label": "Attachment",
+                        "type": input_kind,
+                        "allowed_file_types": ["document"],
+                        "allowed_file_upload_methods": ["local_file"],
+                    }
+                ]
+                value = mapping if input_kind == "file" else [mapping]
+                payload = payload.model_copy(update={"inputs": {"attachment": value}})
+                output_selector = ["source-start", "attachment"]
+            monkeypatch.setattr(runtime, "build_workflow_tool_container_payload", lambda _p=payload, **_kwargs: _p)
+            source = WorkflowToolSource(
+                app_id="source-app",
+                workflow_id="source-workflow",
+                graph_config={
+                    "nodes": [
+                        {"id": "source-start", "data": {"type": "start", "title": "Start", "variables": variables}},
+                        {
+                            "id": "source-end",
+                            "data": {
+                                "type": "end",
+                                "title": "End",
+                                "outputs": [{"variable": "accepted", "value_selector": output_selector}],
+                            },
+                        },
+                    ],
+                    "edges": [{"id": "source-edge", "source": "source-start", "target": "source-end"}],
+                },
+                features_dict={},
+                environment_variables=[],
+                workflow_kind=WorkflowKind.STANDARD,
+            )
+            sources = {source.workflow_id: source}
+            engine = Engine(
+                graph=Graph.init(graph_config=graph_config, node_factory=node_factory, root_node_id="start"),
+                runtime_state=runtime_state,
+                command_channel=InMemoryChannel(),
+                workers=1,
+                container_handler_factories=(
+                    partial(
+                        WorkflowToolContainerHandler,
+                        sources=sources,
+                        execution_context_factory=execution_context_layer.enter_context,
+                    ),
+                ),
+            )
+            engine.add_layer(execution_context_layer)
 
-        if permission == "other-user":
-            expected_error = (
-                "Invalid upload file" if transfer_method == "local_file" else f"ToolFile {stored_file.id} not found"
-            )
-            with pytest.raises(RuntimeError, match=expected_error):
-                list(engine.run())
-        else:
-            events = list(engine.run())
-            assert isinstance(events[-1], _workflow_tool_file_access_GraphRunSucceededEvent)
-            tool_completed = next(
-                event for event in events if isinstance(event, NodeRunSucceededEvent) and event.node_id == "tool"
-            )
-            files_output = tool_completed.node_run_result.outputs["files"]
-            assert isinstance(files_output, ArrayFileSegment)
-            accepted_files = files_output.value
-            assert len(accepted_files) == 1
-            assert accepted_files[0].filename == stored_file.name
+            if permission == "other-user":
+                expected_error = (
+                    "Invalid upload file" if transfer_method == "local_file" else f"ToolFile {stored_file.id} not found"
+                )
+                with pytest.raises(RuntimeError, match=expected_error):
+                    list(engine.run())
+            else:
+                events = list(engine.run())
+                assert isinstance(events[-1], _workflow_tool_file_access_GraphRunSucceededEvent)
+                tool_completed = next(
+                    event for event in events if isinstance(event, NodeRunSucceededEvent) and event.node_id == "tool"
+                )
+                files_output = tool_completed.node_run_result.outputs["files"]
+                assert isinstance(files_output, ArrayFileSegment)
+                accepted_files = files_output.value
+                assert len(accepted_files) == 1
+                assert accepted_files[0].filename == stored_file.name

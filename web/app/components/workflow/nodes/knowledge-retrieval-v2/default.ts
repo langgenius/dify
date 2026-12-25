@@ -3,7 +3,7 @@ import type { NodeDefault } from '../../types'
 import type { KnowledgeRetrievalV2NodeType } from './types'
 import { MetadataFilteringModeEnum } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 import { KNOWLEDGE_RETRIEVAL_V2_OUTPUT_STRUCT } from './constants'
 
 const metaData = genNodeMetaData({

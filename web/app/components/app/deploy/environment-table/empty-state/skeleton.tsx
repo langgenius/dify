@@ -2,6 +2,7 @@ import type { SkeletonRow } from './data'
 import { cn } from '@langgenius/dify-ui/cn'
 import { ACCESS_POINT_ICONS, SKELETON_HEADER_LABELS, SKELETON_ROWS } from './data'
 
+// oxlint-disable-next-line dify/no-handwritten-skeleton -- Decorates the empty and failed table; nothing is loading.
 const SKELETON_CLASS_NAME = 'bg-text-quaternary opacity-20'
 
 function HiddenSkeletonText({ children, className }: { children: string; className: string }) {
@@ -20,9 +21,9 @@ function EmptyTableHeader() {
           <th
             key={label}
             className={cn(
-              'pr-2 pl-3 text-left',
-              index === 0 && 'rounded-l-lg',
-              index === SKELETON_HEADER_LABELS.length - 1 && 'rounded-r-lg',
+              'ps-3 pe-2',
+              index === 0 && 'rounded-s-lg',
+              index === SKELETON_HEADER_LABELS.length - 1 && 'rounded-e-lg',
             )}
           >
             <div className="flex h-7 items-center">
@@ -144,22 +145,22 @@ function ActionsSkeleton() {
 function EmptyTableRow({ row }: { row: SkeletonRow }) {
   return (
     <tr className="h-14">
-      <td className="border-b border-divider-subtle pr-2 pl-3">
+      <td className="border-b border-divider-subtle ps-3 pe-2">
         <EnvironmentSkeleton name={row.environment} width={row.environmentWidth} />
       </td>
-      <td className="border-b border-divider-subtle pr-2 pl-3">
+      <td className="border-b border-divider-subtle ps-3 pe-2">
         <VersionSkeleton badge={row.versionBadge} version={row.version} />
       </td>
       <td className="border-b border-divider-subtle px-2">
         <StatusSkeleton label={row.status} />
       </td>
-      <td className="border-b border-divider-subtle pr-2 pl-3">
+      <td className="border-b border-divider-subtle ps-3 pe-2">
         <ActivitySkeleton activity={row.activity} actor={row.actor} />
       </td>
-      <td className="border-b border-divider-subtle pr-2 pl-3">
+      <td className="border-b border-divider-subtle ps-3 pe-2">
         <AccessPointSkeleton activeCount={row.accessPointCount} />
       </td>
-      <td className="border-b border-divider-subtle pr-2 pl-3">
+      <td className="border-b border-divider-subtle ps-3 pe-2">
         <ActionsSkeleton />
       </td>
     </tr>
@@ -185,7 +186,7 @@ export function EmptyTableSkeleton() {
           ))}
         </tbody>
       </table>
-      <div className="pointer-events-none absolute inset-0 z-10 bg-linear-to-b from-components-panel-bg-transparent to-components-panel-bg" />
+      <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-components-panel-bg-transparent to-components-panel-bg" />
     </div>
   )
 }

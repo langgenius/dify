@@ -1,9 +1,7 @@
-import type { FC } from 'react'
-import type { SegmentListContextValue } from '..'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { Markdown } from '@/app/components/base/markdown'
-import { useSegmentListContext } from '..'
+import { useSegmentListCollapsed } from '../segment-list-context'
 
 type ChunkContentProps = {
   detail: {
@@ -15,11 +13,9 @@ type ChunkContentProps = {
   className?: string
 }
 
-const selectIsCollapsed = (s: SegmentListContextValue) => s.isCollapsed
-
-const ChunkContent: FC<ChunkContentProps> = ({ detail, isFullDocMode, className }) => {
+const ChunkContent = ({ detail, isFullDocMode, className }: ChunkContentProps) => {
   const { answer, content, sign_content } = detail
-  const isCollapsed = useSegmentListContext(selectIsCollapsed)
+  const isCollapsed = useSegmentListCollapsed()
 
   if (answer) {
     return (
@@ -62,4 +58,4 @@ const ChunkContent: FC<ChunkContentProps> = ({ detail, isFullDocMode, className 
   )
 }
 
-export default React.memo(ChunkContent)
+export default memo(ChunkContent)

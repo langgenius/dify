@@ -1,7 +1,6 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { DebugWithMultipleModelContextType } from './context'
+import { useMemo } from 'react'
 import { DebugWithMultipleModelContext } from './context'
 
 type DebugWithMultipleModelContextProviderProps = {
@@ -15,17 +14,22 @@ export const DebugWithMultipleModelContextProvider = ({
   checkCanSend,
   onOpenLog,
 }: DebugWithMultipleModelContextProviderProps) => {
-  return (
-    <DebugWithMultipleModelContext.Provider
-      value={{
-        onMultipleModelConfigsChange,
-        multipleModelConfigs,
-        onDebugWithMultipleModelChange,
-        checkCanSend,
-        onOpenLog,
-      }}
-    >
-      {children}
-    </DebugWithMultipleModelContext.Provider>
+  const value = useMemo<DebugWithMultipleModelContextType>(
+    () => ({
+      onMultipleModelConfigsChange,
+      multipleModelConfigs,
+      onDebugWithMultipleModelChange,
+      checkCanSend,
+      onOpenLog,
+    }),
+    [
+      onMultipleModelConfigsChange,
+      multipleModelConfigs,
+      onDebugWithMultipleModelChange,
+      checkCanSend,
+      onOpenLog,
+    ],
   )
+
+  return <DebugWithMultipleModelContext value={value}>{children}</DebugWithMultipleModelContext>
 }

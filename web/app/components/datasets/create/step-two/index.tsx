@@ -1,12 +1,10 @@
-'use client'
-
-import type { FC, MouseEvent } from 'react'
+import type { MouseEvent } from 'react'
 import type { StepTwoProps } from './types'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import {
@@ -16,33 +14,27 @@ import {
   toSummaryIndexSetting,
 } from '@/app/components/datasets/dataset-fields'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { LanguagesSupported } from '@/i18n/language'
 import { DataSourceProvider } from '@/models/common'
-import { ChunkingMode, ProcessMode } from '@/models/datasets'
+import { ChunkingMode, IndexingType, ProcessMode } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
-import {
-  GeneralChunkingOptions,
-  IndexingModeSection,
-  ParentChildOptions,
-  PreviewPanel,
-  StepTwoFooter,
-} from './components'
-import {
-  IndexingType,
-  MAXIMUM_CHUNK_TOKEN_LENGTH,
-  useDocumentCreation,
-  useIndexingConfig,
-  useIndexingEstimate,
-  usePreviewState,
-  useSegmentationState,
-} from './hooks'
+import { GeneralChunkingOptions } from './components/general-chunking-options'
+import { IndexingModeSection } from './components/indexing-mode-section'
+import { ParentChildOptions } from './components/parent-child-options'
+import { PreviewPanel } from './components/preview-panel'
+import { StepTwoFooter } from './components/step-two-footer'
+import { useDocumentCreation } from './hooks/use-document-creation'
+import { useIndexingConfig } from './hooks/use-indexing-config'
+import { useIndexingEstimate } from './hooks/use-indexing-estimate'
+import { usePreviewState } from './hooks/use-preview-state'
+import { MAXIMUM_CHUNK_TOKEN_LENGTH, useSegmentationState } from './hooks/use-segmentation-state'
 import { isProcessMode, toSegmentationRules } from './process-rule'
 
-// oxlint-disable-next-line no-barrel-files/no-barrel-files
-export { IndexingType }
+const EMPTY_NOTION_PAGES: StepTwoProps['notionPages'] = []
+const EMPTY_WEBSITE_PAGES: StepTwoProps['websitePages'] = []
 
-const StepTwo: FC<StepTwoProps> = ({
+const StepTwo = ({
   isSetting,
   documentDetail,
   isAPIKeySet,
@@ -50,9 +42,9 @@ const StepTwo: FC<StepTwoProps> = ({
   indexingType: propsIndexingType,
   dataSourceType: inCreatePageDataSourceType,
   files,
-  notionPages = [],
+  notionPages = EMPTY_NOTION_PAGES,
   notionCredentialId,
-  websitePages = [],
+  websitePages = EMPTY_WEBSITE_PAGES,
   crawlOptions,
   websiteCrawlProvider = DataSourceProvider.jinaReader,
   websiteCrawlJobId = '',
@@ -63,7 +55,7 @@ const StepTwo: FC<StepTwoProps> = ({
   onSave,
   onCancel,
   updateRetrievalMethodCache,
-}) => {
+}: StepTwoProps) => {
   const generalChunkingModes: readonly ChunkingMode[] = [ChunkingMode.text, ChunkingMode.qa]
 
   const { t } = useTranslation(['datasetCreation'])
@@ -71,8 +63,7 @@ const StepTwo: FC<StepTwoProps> = ({
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
   const previewTriggerRef = useRef<HTMLButtonElement | null>(null)
-  const currentDataset = useDatasetDetailContextWithSelector((s) => s.dataset)
-  const mutateDatasetRes = useDatasetDetailContextWithSelector((s) => s.mutateDatasetRes)
+  const { dataset: currentDataset, mutateDatasetRes } = useDatasetDetailContext()
 
   // Computed flags
   const isInUpload = Boolean(currentDataset)
@@ -166,25 +157,26 @@ const StepTwo: FC<StepTwoProps> = ({
     crawlOptions,
     websiteCrawlProvider,
     websiteCrawlJobId,
-    indexingTechnique: indexing.getIndexingTechnique() as IndexingType,
+    indexingTechnique: indexing.getIndexingTechnique(),
     processRule: segmentation.getProcessRule(currentDocForm),
   })
 
   // Fetch default process rule
-  const fetchDefaultProcessRuleMutation = useMutation({
-    ...consoleQuery.datasets.processRule.get.mutationOptions(),
-    onSuccess(data) {
-      const defaultRules = data.rules ? toSegmentationRules(data.rules) : undefined
-      if (defaultRules) {
-        segmentation.setSegmentIdentifier(defaultRules.segmentation.separator)
-        segmentation.setMaxChunkLength(defaultRules.segmentation.max_tokens)
-        segmentation.setOverlap(defaultRules.segmentation.chunk_overlap!)
-        segmentation.setRules(defaultRules.pre_processing_rules)
-        segmentation.setDefaultConfig(defaultRules)
-      }
-      segmentation.setLimitMaxChunkLength(data.limits.indexing_max_segmentation_tokens_length)
-    },
-  })
+  const fetchDefaultProcessRuleMutation = useMutation(
+    consoleQuery.datasets.processRule.get.mutationOptions({
+      onSuccess(data) {
+        const defaultRules = data.rules ? toSegmentationRules(data.rules) : undefined
+        if (defaultRules) {
+          segmentation.setSegmentIdentifier(defaultRules.segmentation.separator)
+          segmentation.setMaxChunkLength(defaultRules.segmentation.max_tokens)
+          segmentation.setOverlap(defaultRules.segmentation.chunk_overlap!)
+          segmentation.setRules(defaultRules.pre_processing_rules)
+          segmentation.setDefaultConfig(defaultRules)
+        }
+        segmentation.setLimitMaxChunkLength(data.limits.indexing_max_segmentation_tokens_length)
+      },
+    }),
+  )
 
   // Event handlers
   const handleDocFormChange = useCallback(
@@ -271,8 +263,9 @@ const StepTwo: FC<StepTwoProps> = ({
     setDocForm(ChunkingMode.qa)
   }, [indexing])
 
-  // Initialize rules
-  useEffect(() => {
+  // Initialize rules once on mount; ref guard prevents duplicate setup under Strict Mode.
+  const hasInitializedRulesRef = useRef(false)
+  const initializeProcessRules = useEffectEvent(() => {
     if (!isSetting) {
       fetchDefaultProcessRuleMutation.mutate({})
     } else if (documentDetail?.dataset_process_rule) {
@@ -286,7 +279,12 @@ const StepTwo: FC<StepTwoProps> = ({
       }
       if (isProcessMode(mode)) segmentation.setSegmentationType(mode)
     }
-    // oxlint-disable-next-line react/exhaustive-deps
+  })
+
+  useEffect(() => {
+    if (hasInitializedRulesRef.current) return
+    hasInitializedRulesRef.current = true
+    initializeProcessRules()
   }, [])
 
   // Show options conditions

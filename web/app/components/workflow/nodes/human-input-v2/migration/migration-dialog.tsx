@@ -1,3 +1,7 @@
+import type {
+  AlertDialogChangeEventDetails,
+  AlertDialogProps,
+} from '@langgenius/dify-ui/alert-dialog'
 import {
   AlertDialog,
   AlertDialogBody,
@@ -9,15 +13,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
-import { memo, useCallback } from 'react'
+import { useCallback, useLayoutEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useHumanInputMigration } from './context'
 
-type HumanInputMigrationDialogProps = {
-  open: boolean
+export type HumanInputMigrationDialogProps = Required<
+  Pick<AlertDialogProps, 'open' | 'onOpenChange'>
+> & {
   pending: boolean
   nodeCount: number
   error?: string
-  onOpenChange: (open: boolean) => void
   onConfirm: () => void
 }
 
@@ -31,9 +36,12 @@ const HumanInputMigrationDialog = ({
 }: HumanInputMigrationDialogProps) => {
   const { t } = useTranslation(['workflow', 'common'])
   const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      if (pending) return
-      onOpenChange(nextOpen)
+    (nextOpen: boolean, details: AlertDialogChangeEventDetails) => {
+      if (pending) {
+        details.cancel()
+        return
+      }
+      onOpenChange(nextOpen, details)
     },
     [onOpenChange, pending],
   )
@@ -48,21 +56,15 @@ const HumanInputMigrationDialog = ({
               count: nodeCount,
             })}
           </AlertDialogTitle>
-          <div className="mt-3">
-            <AlertDialogDescription>
-              <span>
-                {t(($) => $['nodes.humanInputMigration.dialog.description'], {
-                  ns: 'workflow',
-                })}{' '}
-              </span>
-              <span className="font-medium">
-                {t(($) => $['nodes.humanInputMigration.dialog.review'], { ns: 'workflow' })}
-              </span>
-              <span className="mt-3 block">
-                {t(($) => $['nodes.humanInputMigration.dialog.draftNotice'], { ns: 'workflow' })}
-              </span>
-            </AlertDialogDescription>
-          </div>
+          <AlertDialogDescription>
+            {t(($) => $['nodes.humanInputMigration.dialog.description'], { ns: 'workflow' })}{' '}
+            <span className="font-medium text-text-primary">
+              {t(($) => $['nodes.humanInputMigration.dialog.review'], { ns: 'workflow' })}
+            </span>
+            <span className="mt-2 block">
+              {t(($) => $['nodes.humanInputMigration.dialog.draftNotice'], { ns: 'workflow' })}
+            </span>
+          </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogBody>
           {error && (
@@ -92,4 +94,19 @@ const HumanInputMigrationDialog = ({
   )
 }
 
-export default memo(HumanInputMigrationDialog)
+export default HumanInputMigrationDialog
+
+export function HumanInputMigrationConfirmation({ ownerId }: { ownerId: string }) {
+  const migration = useHumanInputMigration()
+  const releaseDialogOwner = migration?.releaseDialogOwner
+  useLayoutEffect(() => () => releaseDialogOwner?.(ownerId), [ownerId, releaseDialogOwner])
+  if (!migration) return null
+  const { ownerId: activeOwner, ...props } = migration.dialog
+  return (
+    <HumanInputMigrationDialog
+      {...props}
+      pending={migration.pending}
+      open={ownerId === activeOwner}
+    />
+  )
+}

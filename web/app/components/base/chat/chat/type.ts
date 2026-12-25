@@ -1,4 +1,8 @@
-import type { KnowledgeFsCitation } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  AgentToolActivity,
+  ConsoleCallLogDetail,
+  KnowledgeFsCitation,
+} from '@dify/contracts/api/console/agent/types.gen'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { TypeWithI18N } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { InputVarType } from '@/app/components/workflow/types'
@@ -34,9 +38,11 @@ export type ThoughtItem = {
   thought: string
   answer?: string
   tool_input: string
+  tool_activity?: AgentToolActivity | null
   tool_labels?: { [key: string]: TypeWithI18N }
   message_id: string
   conversation_id: string
+  created_at?: number | null
   observation: string
   position: number
   files?: string[]
@@ -47,6 +53,10 @@ type AgentResponsePart =
   | {
       type: 'thought'
       thought: ThoughtItem
+    }
+  | {
+      type: 'agent_call'
+      callId: string
     }
   | {
       type: 'message'
@@ -120,6 +130,7 @@ export type IChatItem = {
   suggestedQuestions?: string[]
   log?: { role: string; text: string; files?: FileEntity[] }[]
   agent_thoughts?: ThoughtItem[]
+  agent_calls?: ConsoleCallLogDetail[]
   agent_response_parts?: AgentResponsePart[]
   // for LLM reasoning (chain-of-thought) in "separated" mode, keyed by LLM node id
   reasoningContent?: Record<string, string>

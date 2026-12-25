@@ -1,10 +1,9 @@
-import type { FC } from 'react'
 import { basePath } from '@/utils/var'
 
 type LogoEmbeddedChatAvatarProps = {
   className?: string
 }
-const LogoEmbeddedChatAvatar: FC<LogoEmbeddedChatAvatarProps> = ({ className }) => {
+const LogoEmbeddedChatAvatar = ({ className }: LogoEmbeddedChatAvatarProps) => {
   return (
     <img
       src={`${basePath}/logo/logo-embedded-chat-avatar.png`}

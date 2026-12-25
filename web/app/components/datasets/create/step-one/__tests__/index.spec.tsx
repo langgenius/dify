@@ -6,17 +6,21 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { DataSourceType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
-import { createEmptyDataset } from '@/service/datasets'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import StepOne from '../index'
 
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  createEmptyDataset: vi.fn(),
-}))
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
+
+const createEmptyDataset = vi.hoisted(() =>
+  vi.fn<typeof import('@/service/console').consoleClient.datasets.post>(),
+)
 
 const vectorSpace = vi.hoisted(() =>
   vi.fn<typeof import('@/service/console').consoleClient.features.vectorSpace.get>(),
@@ -30,6 +34,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'features.vectorSpace.get': vectorSpace,
+      'datasets.post': createEmptyDataset,
       'files.upload.get': async () => createFileUploadConfigFixture(),
       'files.supportType.get': async () => ({ allowed_extensions: ['txt'] }),
       'files.byFileId.preview.get': async () => ({ content: 'Uploaded file contents' }),
@@ -58,10 +63,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: vi.fn() }),
-}))
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
   ENABLE_WEBSITE_FIRECRAWL: true,
@@ -264,7 +265,7 @@ it('starts a fresh empty-dataset draft after cancellation', async () => {
 it('keeps a pending creation open until it succeeds', async () => {
   const dataset = createDatasetFixture({ id: 'created-dataset', name: 'New Dataset' })
   const pending = createDeferred<typeof dataset>()
-  vi.mocked(createEmptyDataset).mockReturnValueOnce(pending.promise)
+  createEmptyDataset.mockReturnValueOnce(pending.promise)
   const { user } = setup()
   await user.click(
     screen.getByRole('button', { name: 'datasetCreation.stepOne.emptyDatasetCreation' }),

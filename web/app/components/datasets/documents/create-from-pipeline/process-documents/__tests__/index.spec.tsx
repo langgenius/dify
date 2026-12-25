@@ -43,11 +43,9 @@ function renderProcess({ loading = false, isRunning = false } = {}) {
   const ref = createRef<{ submit: () => void }>()
   const callbacks = { onProcess: vi.fn(), onPreview: vi.fn(), onBack: vi.fn(), onSubmit: vi.fn() }
   renderWithConsoleQuery(
-    <DatasetDetailContext.Provider
-      value={{ dataset: createDatasetFixture({ pipeline_id: 'pipeline-1' }) }}
-    >
+    <DatasetDetailContext value={{ dataset: createDatasetFixture({ pipeline_id: 'pipeline-1' }) }}>
       <ProcessDocuments ref={ref} dataSourceNodeId="node-1" isRunning={isRunning} {...callbacks} />
-    </DatasetDetailContext.Provider>,
+    </DatasetDetailContext>,
     { queryClient },
   )
   return { ref, ...callbacks }
@@ -62,27 +60,33 @@ it.each([
   await user.click(screen.getByRole('button', { name }))
   expect(callbacks[action]).toHaveBeenCalledOnce()
 })
-it.each([false, true])(
-  'disables processing while parameters load (running=%s)',
-  async (isRunning) => {
-    const pending = createDeferred<typeof parameters>()
-    getParameters.mockReturnValueOnce(pending.promise)
-    renderProcess({ loading: true, isRunning })
-    const process = screen.getByRole('button', {
-      name: 'datasetPipeline.operations.saveAndProcess',
-    })
-    expect(process).toBeDisabled()
-    await act(async () => pending.resolve(parameters))
-    await waitFor(() =>
-      expect(getParameters).toHaveBeenCalledWith({
-        params: { pipeline_id: 'pipeline-1' },
-        query: { node_id: 'node-1' },
-      }),
-    )
-    if (isRunning) expect(process).toBeDisabled()
-    else await waitFor(() => expect(process).toBeEnabled())
-  },
-)
+async function renderPendingParametersAndResolve(isRunning: boolean) {
+  const pending = createDeferred<typeof parameters>()
+  getParameters.mockReturnValueOnce(pending.promise)
+  renderProcess({ loading: true, isRunning })
+  const process = screen.getByRole('button', {
+    name: 'datasetPipeline.operations.saveAndProcess',
+  })
+  expect(process).toBeDisabled()
+  await act(async () => pending.resolve(parameters))
+  await waitFor(() =>
+    expect(getParameters).toHaveBeenCalledWith({
+      params: { pipeline_id: 'pipeline-1' },
+      query: { node_id: 'node-1' },
+    }),
+  )
+  return process
+}
+
+it('enables processing once parameters finish loading when not running', async () => {
+  const process = await renderPendingParametersAndResolve(false)
+  await waitFor(() => expect(process).toBeEnabled())
+})
+
+it('keeps processing disabled after parameters load while already running', async () => {
+  const process = await renderPendingParametersAndResolve(true)
+  expect(process).toBeDisabled()
+})
 it('converts published variables to editable defaults and submits the edited values', async () => {
   const user = userEvent.setup()
   const { ref, onSubmit } = renderProcess()

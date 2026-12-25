@@ -1,9 +1,10 @@
 import { TabsPanel, Tabs as TabsRoot } from '@langgenius/dify-ui/tabs'
 import { memo, useState } from 'react'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { EmptyTracing } from '@/app/components/workflow/run/empty-tracing'
 import ResultPanel from '@/app/components/workflow/run/result-panel'
 import TracingPanel from '@/app/components/workflow/run/tracing-panel'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import ResultPreview from './result-preview'
 import Tabs from './tabs'
@@ -57,7 +58,7 @@ const Result = () => {
           />
           {!workflowRunningData?.tracing?.length && (
             <div className="flex grow items-center justify-center">
-              <LoadingPlaceholder />
+              <EmptyTracing status={workflowRunningData?.result?.status} />
             </div>
           )}
         </TabsPanel>

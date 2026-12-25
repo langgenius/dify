@@ -1,9 +1,12 @@
 from datetime import datetime
+from enum import StrEnum
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
+from fields.app_fields import Tag
 from fields.base import ResponseModel
+from fields.conversation_fields import AgentThought
 from libs.helper import to_timestamp
 from models.agent import (
     AgentConfigDraftType,
@@ -25,8 +28,10 @@ from models.agent_config_entities import (
     WorkflowNodeJobConfig,
     WorkflowPreviousNodeOutputRef,
 )
+from services.agent.prompt_mentions import invalid_agent_mention_ids
 from services.entities.agent_entities import (
     ComposerCandidateCapabilities,
+    ComposerCandidateReceipt,
     ComposerSaveStrategy,
     ComposerVariant,
 )
@@ -106,6 +111,7 @@ class AgentRosterResponse(ResponseModel):
 
 
 class AgentInviteOptionResponse(AgentRosterResponse):
+    tags: list[Tag] = Field(default_factory=list, description="Workspace Agent tags, independent of Studio App tags")
     is_in_current_workflow: bool = False
     in_current_workflow_count: int = 0
     existing_node_ids: list[str] = Field(default_factory=list)
@@ -156,11 +162,21 @@ class AgentLogConversationItemResponse(ResponseModel):
     conversation_id: str
     title: str | None = None
     end_user_id: str | None = None
+    end_user_session_id: str | None = None
+    account_id: str | None = None
     message_count: int
     user_rate: float | None = None
     operation_rate: float | None = None
     unread: bool
     source: AgentLogSourceResponse | None = None
+    is_sub_agent: bool = Field(
+        description="True only for a conversation delegated by a parent agent to a configured Dify Agent."
+    )
+    caller_agent_name: str | None = Field(
+        default=None,
+        description="Current display name of the Agent that directly delegated this conversation. "
+        "Null for direct runs or when the calling Agent's name is unavailable.",
+    )
     status: Literal["success", "failed", "paused"]
     created_at: int | None = None
     updated_at: int | None = None
@@ -178,7 +194,8 @@ class AgentLogFeedbackResponse(ResponseModel):
 
 
 class AgentLogMessageItemResponse(ResponseModel):
-    id: str
+    # Console exposes the same identifier under both names.
+    id: str = Field(validation_alias="message_id")
     message_id: str
     conversation_id: str
     query: str
@@ -189,6 +206,7 @@ class AgentLogMessageItemResponse(ResponseModel):
     from_account_id: str | None = None
     feedback_enabled: bool = False
     feedbacks: list[AgentLogFeedbackResponse] = Field(default_factory=list)
+    agent_thoughts: list[AgentThought] = Field(default_factory=list)
     message_tokens: int
     answer_tokens: int
     total_tokens: int
@@ -364,13 +382,27 @@ class AgentComposerImpactResponse(ResponseModel):
     bindings: list[AgentComposerImpactBindingResponse] = Field(default_factory=list)
 
 
-class WorkflowAgentComposerResponse(ResponseModel):
+class ComposerDraftResponse(ResponseModel):
+    """Return current draft state separately from the original candidate operation receipt."""
+
+    agent_soul: AgentSoulConfig
+    config_revision: str = Field(default_factory=lambda: "0")
+    candidate_operation: ComposerCandidateReceipt | None = None
+    invalid_call_agent_ids: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def mark_invalid_call_agents(self) -> "ComposerDraftResponse":
+        """Derive unresolved membership when serializing existing draft responses."""
+        self.invalid_call_agent_ids = invalid_agent_mention_ids(self.agent_soul)
+        return self
+
+
+class WorkflowAgentComposerResponse(ComposerDraftResponse):
     variant: Literal[ComposerVariant.WORKFLOW]
     agent: AgentComposerAgentResponse | None = None
     active_config_snapshot: AgentConfigSnapshotSummaryResponse | None = None
     binding: AgentComposerBindingResponse | None = None
     soul_lock: AgentComposerSoulLockResponse
-    agent_soul: AgentSoulConfig
     node_job: WorkflowNodeJobConfig
     effective_declared_outputs: list[DeclaredOutputConfig] = Field(default_factory=list)
     save_options: list[ComposerSaveStrategy]
@@ -387,13 +419,12 @@ class WorkflowAgentComposerResponse(ResponseModel):
     node_id: str | None = None
 
 
-class AgentAppComposerResponse(ResponseModel):
+class AgentAppComposerResponse(ComposerDraftResponse):
     variant: Literal[ComposerVariant.AGENT_APP]
     agent: AgentComposerAgentResponse
     active_config_snapshot: AgentConfigSnapshotSummaryResponse | None = None
     active_config_is_published: bool
     draft: AgentConfigDraftSummaryResponse | None = None
-    agent_soul: AgentSoulConfig
     save_options: list[ComposerSaveStrategy]
     validation: "ComposerValidationFindingsResponse | None" = None
     app_id: str | None = None
@@ -420,8 +451,25 @@ class ComposerValidationFindingsResponse(ResponseModel):
     knowledge_retrieval_placeholder: list[ComposerKnowledgePlaceholderResponse] = Field(default_factory=list)
 
 
+class ComposerValidationResult(StrEnum):
+    SUCCESS = "success"
+    INVALID = "invalid"
+
+
+class AgentToolIssueResponse(ResponseModel):
+    code: str
+    severity: str
+    provider_type: str
+    provider_id: str
+    tool_name: str | None
+    parameter: str | None
+    retryable: bool
+    remediation: str
+
+
 class AgentComposerValidateResponse(ResponseModel):
-    result: Literal["success"]
+    result: ComposerValidationResult
+    tool_issues: list[AgentToolIssueResponse] = Field(default_factory=list, exclude_if=lambda issues: not issues)
     errors: list[str] = Field(default_factory=list)
     warnings: list[ComposerValidationWarningResponse] = Field(default_factory=list)
     knowledge_retrieval_placeholder: list[ComposerKnowledgePlaceholderResponse] = Field(default_factory=list)

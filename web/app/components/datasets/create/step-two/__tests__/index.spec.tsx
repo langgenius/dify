@@ -6,6 +6,7 @@ import type {
 import type { StepTwoProps } from '../types'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
 import { assert } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
@@ -13,18 +14,25 @@ import DatasetDetailContext from '@/context/dataset-detail'
 import { DataSourceProvider } from '@/models/common'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
+import { TEST_DATASET_ID } from '@/test/console/ids'
 import {
   createCatalogModelFixture,
   createDefaultModelFixture,
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { resetViewportWidth, setViewportWidth } from '@/test/viewport'
 import StepTwo from '../index'
+
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const api = vi.hoisted(() => ({
   create: vi.fn<typeof import('@/service/console').consoleClient.datasets.init.post>(),
@@ -62,13 +70,18 @@ const document: DocumentDetailResponse = {
     },
   },
 }
-const saved = { batch: 'batch-1', dataset: { id: 'dataset-1', name: 'Handbook' }, documents: [] }
+const saved = {
+  batch: 'batch-1',
+  dataset: { id: TEST_DATASET_ID, name: 'Handbook' },
+  documents: [],
+}
 const render = createNuqsTestRenderer(renderWithConsoleQuery)
 
 async function setup(
   props: Partial<StepTwoProps> = {},
   dataset?: DatasetDetailWithPartialMembersResponse,
   defaultModels: { embedding?: boolean; rerank?: boolean } = {},
+  strictMode = false,
 ) {
   const queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient, [
@@ -113,8 +126,7 @@ async function setup(
   const onSave = vi.fn()
   const onCancel = vi.fn()
   const tree = (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector contexts require their Provider rather than React 19 context rendering.
-    <DatasetDetailContext.Provider value={{ dataset }}>
+    <DatasetDetailContext value={{ dataset }}>
       <AppToaster timeout={0} />
       <StepTwo
         dataSourceType={DataSourceType.FILE}
@@ -127,10 +139,11 @@ async function setup(
         datasetId={dataset?.id}
         {...props}
       />
-    </DatasetDetailContext.Provider>
+    </DatasetDetailContext>
   )
+  const root = strictMode ? <StrictMode>{tree}</StrictMode> : tree
   const view = await act(async () =>
-    render(tree, { queryClient, systemFeatures: { deployment_edition: 'COMMUNITY' } }),
+    render(root, { queryClient, systemFeatures: { deployment_edition: 'COMMUNITY' } }),
   )
   return {
     ...view,
@@ -218,7 +231,7 @@ it('initializes document settings from saved rules and saves edits before notify
   expect(save).toHaveAttribute('aria-disabled', 'true')
   await user.click(save)
   expect(api.save).toHaveBeenCalledExactlyOnceWith({
-    params: { dataset_id: 'dataset-1' },
+    params: { dataset_id: TEST_DATASET_ID },
     body: expect.objectContaining({
       original_document_id: 'doc-1',
       doc_form: ChunkingMode.text,
@@ -582,7 +595,7 @@ it('keeps the existing dataset retrieval configuration when saving document chun
   await user.click(screen.getByRole('button', { name: 'datasetCreation.stepTwo.save' }))
   await waitFor(() => expect(api.save).toHaveBeenCalledOnce())
   expect(api.save).toHaveBeenCalledWith({
-    params: { dataset_id: 'dataset-1' },
+    params: { dataset_id: TEST_DATASET_ID },
     body: expect.objectContaining({ indexing_technique: 'economy', retrieval_model: retrieval }),
   })
 })
@@ -723,7 +736,7 @@ it('restores stored parent-child rules and saves edited child chunking', async (
   await user.click(screen.getByRole('button', { name: 'datasetCreation.stepTwo.save' }))
   await waitFor(() => expect(api.save).toHaveBeenCalledOnce())
   expect(api.save).toHaveBeenCalledWith({
-    params: { dataset_id: 'dataset-1' },
+    params: { dataset_id: TEST_DATASET_ID },
     body: expect.objectContaining({
       original_document_id: 'doc-1',
       doc_form: ChunkingMode.parentChild,
@@ -736,4 +749,22 @@ it('restores stored parent-child rules and saves edited child chunking', async (
       }),
     }),
   })
+})
+
+it('initializes default process rules once under Strict Mode', async () => {
+  await setup({}, undefined, {}, true)
+
+  expect(api.rules).toHaveBeenCalledOnce()
+  expect(screen.getByRole('textbox', { name: 'datasetCreation.stepTwo.maxLength' })).toHaveValue(
+    '500',
+  )
+})
+
+it('initializes saved document rules once under Strict Mode without fetching defaults', async () => {
+  await setup({ isSetting: true, documentDetail: document }, createDatasetFixture(), {}, true)
+
+  expect(api.rules).not.toHaveBeenCalled()
+  expect(screen.getByRole('textbox', { name: 'datasetCreation.stepTwo.maxLength' })).toHaveValue(
+    '1,024',
+  )
 })

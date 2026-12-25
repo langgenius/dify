@@ -8,23 +8,38 @@ import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
+import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
-import { createDataSourceStore } from '../../store'
-import { DataSourceContext } from '../../store/provider'
+import { createDataSourceStore, DataSourceContext } from '../../store'
 import OnlineDocuments from '../index'
+import { onlineDocumentsQueryOptions } from '../query'
 
-const { ssePost, toastError } = vi.hoisted(() => ({ ssePost: vi.fn(), toastError: vi.fn() }))
+const runNode = vi.hoisted(() => vi.fn())
+const getCredentials = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-virtual')
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  ssePost,
-}))
-vi.mock('@/app/notifications', () => ({ toast: { error: toastError } }))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'auth.plugin.datasource.byProviderId.get': getCredentials,
+    }),
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'rag.pipelines.byPipelineId.workflows.draft.datasource.nodes.byNodeId.run.post': (
+        input: unknown,
+      ) => runNode('draft', input),
+      'rag.pipelines.byPipelineId.workflows.published.datasource.nodes.byNodeId.run.post': (
+        input: unknown,
+      ) => runNode('published', input),
+    }),
+  }
+})
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    select: (state: { dataset: { pipeline_id: string } }) => unknown,
-  ) => select({ dataset: { pipeline_id: 'pipeline-123' } }),
+  useDatasetDetailContext: () => ({ dataset: { pipeline_id: 'pipeline-123' } }),
 }))
 const onUrlUpdate = vi.fn()
 const render = createNuqsTestRenderer(renderWithConsoleQuery, () => ({ onUrlUpdate }))
@@ -83,16 +98,32 @@ const credentials: DatasourceCredentialResponse[] = [
     credential: {},
   },
 ]
-function setup({ cached = true, credential = 'credential-1', single = false, draft = false } = {}) {
+const credentialsKey = consoleQuery.auth.plugin.datasource.byProviderId.get.queryKey({
+  input: { params: { provider_id: 'plugin-123/notion' } },
+})
+function setup({
+  cached = true,
+  credential = 'credential-1',
+  single = false,
+  draft = false,
+  seedCredentials = true,
+} = {}) {
   const store = createDataSourceStore()
-  store.setState({ documentsData: cached ? documents : undefined, currentCredentialId: credential })
+  store.setState({ currentCredentialId: credential })
   const queryClient = createConsoleQueryClient()
-  queryClient.setQueryData(
-    consoleQuery.auth.plugin.datasource.byProviderId.get.queryOptions({
-      input: { params: { provider_id: 'plugin-123/notion' } },
-    }).queryKey,
-    { result: credential ? credentials : [] },
-  )
+  if (cached)
+    queryClient.setQueryData(
+      onlineDocumentsQueryOptions({
+        pipelineId: 'pipeline-123',
+        nodeId: 'node-1',
+        isInPipeline: draft,
+        parameters: nodeData.datasource_parameters,
+        credentialId: credential,
+      }).queryKey,
+      documents,
+    )
+  if (seedCredentials)
+    queryClient.setQueryData(credentialsKey, { result: credential ? credentials : [] })
   const onCredentialChange = vi.fn((id: string) => store.getState().setCurrentCredentialId(id))
   render(
     <DataSourceContext value={store}>
@@ -106,48 +137,72 @@ function setup({ cached = true, credential = 'credential-1', single = false, dra
     </DataSourceContext>,
     { queryClient },
   )
-  return { store, onCredentialChange }
+  return { store, queryClient, onCredentialChange }
 }
-function callbacks(): {
-  onDataSourceNodeCompleted: (data: DataSourceNodeCompletedResponse) => void
-  onDataSourceNodeError: (data: DataSourceNodeErrorResponse) => void
-} {
-  return ssePost.mock.lastCall![2]
+type RunResult = DataSourceNodeCompletedResponse | DataSourceNodeErrorResponse
+const completed = (data: DataSourceNotionWorkspace[]): RunResult => ({
+  event: 'datasource_completed',
+  time_consuming: 1,
+  data,
+})
+/** Answers the next run of the node with the events up to its result. */
+function nextRun() {
+  const result = createDeferred<RunResult>()
+  runNode.mockImplementationOnce(async () =>
+    (async function* () {
+      yield { event: 'datasource_processing' }
+      yield await result.promise
+    })(),
+  )
+  return result
 }
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  runNode.mockReturnValue(new Promise(() => {}))
+  getCredentials.mockImplementation(() => new Promise(() => {}))
+})
 
 it.each([true, false])(
   'loads documents through the draft=%s route using resolved node parameters',
   async (draft) => {
-    const { store } = setup({ cached: false, draft })
-    await waitFor(() => expect(ssePost).toHaveBeenCalledOnce())
-    expect(ssePost).toHaveBeenCalledWith(
-      `/rag/pipelines/pipeline-123/workflows/${draft ? 'draft' : 'published'}/datasource/nodes/node-1/run`,
+    const run = nextRun()
+    setup({ cached: false, draft })
+    await waitFor(() => expect(runNode).toHaveBeenCalledOnce())
+    expect(runNode.mock.lastCall).toEqual([
+      draft ? 'draft' : 'published',
       {
+        params: { pipeline_id: 'pipeline-123', node_id: 'node-1' },
         body: {
           inputs: { workspace: 'workspace-1' },
           credential_id: 'credential-1',
           datasource_type: DatasourceType.onlineDocument,
         },
       },
-      expect.any(Object),
-    )
-    act(() =>
-      callbacks().onDataSourceNodeCompleted({
-        event: 'datasource_completed',
-        time_consuming: 1,
-        data: documents,
-      }),
-    )
+    ])
+    await act(async () => run.resolve(completed(documents)))
     expect(await screen.findByRole('checkbox', { name: 'Report' })).toBeInTheDocument()
-    expect(store.getState().documentsData).toEqual(documents)
     expect(screen.queryByTestId('notion-page-preview-report') !== null).toBe(!draft)
   },
 )
 
-it('waits for a credential before requesting documents', () => {
+it('offers the configuration instead of loading when nothing is connected', async () => {
+  const user = userEvent.setup()
   setup({ cached: false, credential: '' })
-  expect(ssePost).not.toHaveBeenCalled()
+  expect(runNode).not.toHaveBeenCalled()
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  await user.click(screen.getByText(/^datasetPipeline\.configurationTip/))
+  await waitFor(() =>
+    expect(onUrlUpdate.mock.lastCall![0].searchParams.get('settings')).toBe('data-source'),
+  )
+})
+
+it('says so when the credential gives access to no page', async () => {
+  const run = nextRun()
+  setup({ cached: false })
+  expect(screen.getByRole('progressbar')).toBeInTheDocument()
+  await act(async () => run.resolve(completed([])))
+  expect(await screen.findByText('common.noData')).toBeInTheDocument()
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
 })
 
 it('selects pages with their workspace and removes only the deselected page', async () => {
@@ -202,27 +257,69 @@ it('filters documents without losing selection and previews the chosen page', as
 it('requests documents again with the credential selected in the header', async () => {
   const user = userEvent.setup()
   const { onCredentialChange } = setup()
-  await waitFor(() => expect(ssePost).toHaveBeenCalledOnce())
+  await waitFor(() => expect(runNode).toHaveBeenCalledOnce())
   await user.click(screen.getByRole('button', { name: /First credential/ }))
   await user.click(await screen.findByText('Second credential'))
   expect(onCredentialChange).toHaveBeenCalledExactlyOnceWith('credential-2')
-  await waitFor(() => expect(ssePost).toHaveBeenCalledTimes(2))
-  expect(ssePost.mock.lastCall![1].body.credential_id).toBe('credential-2')
+  await waitFor(() => expect(runNode).toHaveBeenCalledTimes(2))
+  expect(runNode.mock.lastCall![1]).toMatchObject({ body: { credential_id: 'credential-2' } })
 })
 
-it('reports stream failures and opens data-source configuration', async () => {
+it('shows why the node failed in place of the pages and recovers after a retry', async () => {
   const user = userEvent.setup()
+  const failedRun = nextRun()
   setup({ cached: false })
-  await waitFor(() => expect(ssePost).toHaveBeenCalledOnce())
-  act(() =>
-    callbacks().onDataSourceNodeError({
-      event: 'datasource_error',
-      error: 'Notion request failed',
-    }),
+  await act(async () =>
+    failedRun.resolve({ event: 'datasource_error', error: 'Notion request failed' }),
   )
-  expect(toastError).toHaveBeenCalledExactlyOnceWith('Notion request failed')
-  await user.click(screen.getByRole('button', { name: /^datasetPipeline\.configurationTip/ }))
-  await waitFor(() =>
-    expect(onUrlUpdate.mock.lastCall![0].searchParams.get('settings')).toBe('data-source'),
+  expect(await screen.findByRole('alert')).toHaveTextContent('Notion request failed')
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+
+  const run = nextRun()
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+  await act(async () => run.resolve(completed(documents)))
+  expect(await screen.findByRole('checkbox', { name: 'Report' })).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('explains a request that never reached the node', async () => {
+  runNode.mockRejectedValueOnce(
+    createHttpError(new Response(null, { status: 500 }), { message: 'Plugin daemon is down' }),
   )
+  setup({ cached: false })
+  expect(await screen.findByRole('alert')).toHaveTextContent('Plugin daemon is down')
+})
+
+it('keeps the listed pages below the error when reading them again fails', async () => {
+  const run = nextRun()
+  setup()
+  expect(screen.getByRole('checkbox', { name: 'Report' })).toBeInTheDocument()
+  await act(async () => run.resolve({ event: 'datasource_error', error: 'Credential expired' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Credential expired')
+  expect(screen.getByRole('checkbox', { name: 'Report' })).toBeInTheDocument()
+})
+
+it('tells a failed credential request from having no credential', async () => {
+  const user = userEvent.setup()
+  getCredentials
+    .mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 500 }), { message: 'Credentials unavailable' }),
+    )
+    .mockResolvedValueOnce({ result: [] })
+  setup({ cached: false, credential: '', seedCredentials: false })
+  expect(await screen.findByRole('alert')).toHaveTextContent('Credentials unavailable')
+  expect(screen.queryByText(/^datasetPipeline\.configurationTip/)).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+  expect(await screen.findByText(/^datasetPipeline\.configurationTip/)).toBeInTheDocument()
+})
+
+it('does not report a failed credential refresh while the pages can still be read', async () => {
+  getCredentials.mockRejectedValueOnce(new Error('offline'))
+  const { queryClient } = setup()
+  await act(async () => {
+    await queryClient.refetchQueries({ queryKey: credentialsKey })
+  })
+  expect(queryClient.getQueryState(credentialsKey)?.status).toBe('error')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: 'Report' })).toBeInTheDocument()
 })

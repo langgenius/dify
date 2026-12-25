@@ -13,7 +13,7 @@ Run backend checks from the repository root:
 
 Run direct Python commands through `uv run --project api`. Docker-backed integration suites are normally CI-owned. Do not start long-running services as part of routine agent work.
 
-Follow the backend developer guide's [test layout and naming requirements](README.md#testing) when adding or moving unit tests.
+Follow the backend developer guide's [test layout and naming requirements](README.md#testing) and the [API tests guide](tests/AGENTS.md) when adding, modifying, or consolidating tests.
 
 ## Architecture And Boundaries
 
@@ -36,6 +36,11 @@ New SQLAlchemy models must inherit from `models.base.TypeBase`. The ast-grep
 guard rejects new `Base` subclasses. Existing `Base` subclasses may be edited
 or migrated without adding more legacy inheritance. `make lint` checks local
 changes, and CI checks the PR against its target revision.
+
+The deployment edition guard rejects new `DeploymentEdition` imports and direct
+edition checks outside feature policy modules. Reuse or add a named capability in
+`services/feature_service.py`, or use `services/system_feature_service.py` for
+deployment-wide system policies.
 
 ## Billing And SaaS Calls
 

@@ -22,7 +22,7 @@ from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, TenantAccountRole
-from services.app.agent_app_contracts import AgentAppNotFoundError
+from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.tracing.collection import TraceRunStatus
 from services.tracing.errors import TraceCollectionConflictError, TraceCollectionError, TraceCollectionNotFoundError
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -291,8 +291,16 @@ def test_run_endpoints_enforce_resource_permissions(
     assert isinstance(check.locator, locator)
 
 
-@pytest.mark.parametrize("method", [tracing_runs.AgentTraceRunRetryApi.post, tracing_runs.AppTraceRunRetryApi.post])
-def test_retry_rejects_readonly_members_without_rbac(
+@pytest.mark.parametrize(
+    "method",
+    [
+        tracing_runs.AgentTraceRunApi.get,
+        tracing_runs.AppTraceRunApi.get,
+        tracing_runs.AgentTraceRunRetryApi.post,
+        tracing_runs.AppTraceRunRetryApi.post,
+    ],
+)
+def test_trace_reads_and_retry_reject_readonly_members_without_rbac(
     app: Flask, monkeypatch: pytest.MonkeyPatch, method: Callable[..., object]
 ) -> None:
     account = Account(name="Reader", email="reader@example.com", status=AccountStatus.ACTIVE)

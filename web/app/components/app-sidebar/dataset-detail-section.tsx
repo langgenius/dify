@@ -1,22 +1,19 @@
-'use client'
-
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useEvaluationAccess } from '@/app/components/billing/use-evaluation-access'
+import { useLocation } from 'react-router'
 import ExtraInfo from '@/app/components/datasets/extra-info'
+import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { usePathname } from '@/next/navigation'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
-import DatasetInfo from './dataset-info'
+import DatasetInfo, { DatasetInfoSkeleton } from './dataset-info'
 import NavLink from './nav-link'
+import { NavLinkSkeleton } from './nav-link/skeleton'
 
 const getDatasetIdFromPathname = (pathname: string) => {
   const [, section, datasetId] = pathname.split('/')
@@ -29,42 +26,26 @@ type DatasetDetailSectionProps = {
 
 const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
   const { t } = useTranslation(['common', 'navigation', 'evaluation'])
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const datasetId = getDatasetIdFromPathname(pathname)
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isRbacEnabled = systemFeatures.rbac_enabled
-  const { data: datasetRes, refetch: mutateDatasetRes } = useQuery(
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const {
+    data: datasetRes,
+    isPending: isDatasetPending,
+    refetch: mutateDatasetRes,
+  } = useQuery(
     consoleQuery.datasets.byDatasetId.get.queryOptions({
-      input: { params: { dataset_id: datasetId ?? '' } },
-      enabled: !!datasetId,
+      input: datasetId ? { params: { dataset_id: datasetId } } : skipToken,
     }),
   )
   const { data: relatedApps } = useQuery(
     consoleQuery.datasets.byDatasetId.relatedApps.get.queryOptions({
-      input: { params: { dataset_id: datasetId ?? '' } },
-      enabled: !!datasetId && !!datasetRes,
+      input: datasetId && datasetRes ? { params: { dataset_id: datasetId } } : skipToken,
     }),
   )
   const datasetACLCapabilities = useMemo(
-    () =>
-      getDatasetACLCapabilities(datasetRes?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: datasetRes?.maintainer,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      }),
-    [
-      currentUserId,
-      datasetRes?.maintainer,
-      datasetRes?.permission_keys,
-      isRbacEnabled,
-      workspacePermissionKeys,
-    ],
+    () => getDatasetACLCapabilities(datasetRes, permissionContext),
+    [datasetRes, permissionContext],
   )
 
   const isButtonDisabledWithPipeline = useMemo(() => {
@@ -74,8 +55,9 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
     return !datasetRes.is_published
   }, [datasetRes])
 
-  const { isVisible: isEvaluationVisible, requiresUpgrade: evaluationRequiresUpgrade } =
-    useEvaluationAccess()
+  const { data: isEvaluationVisible = false } = useQuery(
+    consoleQuery.features.get.queryOptions({ select: selectEvaluationEntryVisible }),
+  )
   const navigation = useMemo(() => {
     if (!datasetId) return []
 
@@ -121,13 +103,7 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
           href: `/datasets/${datasetId}/evaluation`,
           icon: 'i-ri-flask-line',
           selectedIcon: 'i-ri-flask-fill',
-          disabled:
-            evaluationRequiresUpgrade ||
-            isButtonDisabledWithPipeline ||
-            !datasetACLCapabilities.canPipelineTest,
-          disabledReason: evaluationRequiresUpgrade
-            ? t(($) => $['compliance.sandboxUpgradeTooltip'], { ns: 'common' })
-            : undefined,
+          disabled: isButtonDisabledWithPipeline || !datasetACLCapabilities.canPipelineTest,
         })
       }
       baseNavigation.unshift({
@@ -154,37 +130,56 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
     datasetRes?.provider,
     datasetACLCapabilities,
     isEvaluationVisible,
-    evaluationRequiresUpgrade,
   ])
 
-  if (!datasetRes) return null
+  const sectionClassName = cn('flex min-h-0 flex-1 flex-col', expand ? 'px-2 pb-2' : 'pb-2')
+  const navClassName = cn('mt-3 flex flex-col gap-y-0.5 pb-2', expand ? 'px-1' : 'px-3')
+  const collapsedDivider = (
+    <div className="flex w-full shrink-0 justify-center px-3.5 pt-0.5 pb-0.75">
+      <Separator
+        decorative
+        orientation="horizontal"
+        variant="solid"
+        className="my-0 w-6.75 bg-divider-subtle"
+      />
+    </div>
+  )
+
+  const datasetDetailContextValue = useMemo(
+    () => ({
+      dataset: datasetRes,
+      mutateDatasetRes,
+    }),
+    [datasetRes, mutateDatasetRes],
+  )
+
+  if (!datasetRes) {
+    if (!isDatasetPending) return null
+    return (
+      <div
+        role="status"
+        aria-label={t(($) => $.loading, { ns: 'common' })}
+        className={sectionClassName}
+      >
+        {!expand && collapsedDivider}
+        <div className="py-2">
+          <DatasetInfoSkeleton expand={expand} />
+        </div>
+        <div className={navClassName}>
+          <NavLinkSkeleton expand={expand} />
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <DatasetDetailContext.Provider
-      value={{
-        indexingTechnique: datasetRes.indexing_technique ?? undefined,
-        dataset: datasetRes,
-        mutateDatasetRes,
-      }}
-    >
-      <div className={cn('flex min-h-0 flex-1 flex-col', expand ? 'px-2 pb-2' : 'pb-2')}>
-        {!expand && (
-          <div className="flex w-full shrink-0 justify-center px-3.5 pt-0.5 pb-0.75">
-            <Separator
-              decorative
-              orientation="horizontal"
-              variant="solid"
-              className="my-0 w-6.75 bg-divider-subtle"
-            />
-          </div>
-        )}
+    <DatasetDetailContext value={datasetDetailContextValue}>
+      <div className={sectionClassName}>
+        {!expand && collapsedDivider}
         <div className="py-2">
           <DatasetInfo expand={expand} />
         </div>
-        <nav
-          aria-label={datasetRes.name}
-          className={cn('mt-3 flex flex-col gap-y-0.5 pb-2', expand ? 'px-1' : 'px-3')}
-        >
+        <nav aria-label={datasetRes.name} className={navClassName}>
           {navigation.map((item) => (
             <NavLink
               key={item.href}
@@ -208,7 +203,7 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
           </div>
         )}
       </div>
-    </DatasetDetailContext.Provider>
+    </DatasetDetailContext>
   )
 }
 

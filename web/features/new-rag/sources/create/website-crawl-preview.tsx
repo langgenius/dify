@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { DatasourceParameters } from '../setup/datasource-parameter-model'
 import type { InstalledSourceProviderOption } from '../setup/provider-options'
@@ -14,13 +12,16 @@ import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
+import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useRouter } from '@/next/navigation'
-import { consoleClient } from '@/service/console'
+import { useNavigate } from 'react-router'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { createRequestId } from '../../request-id'
 import { newKnowledgeDetailPath } from '../../routes'
+import { CrawlPageSkeletonRows, CrawlPreviewProgress } from '../setup/crawl-selection'
 import { WebsiteDatasourceParameterForm } from '../setup/datasource-parameter-form'
 import {
   datasourceIncludeSubpages,
@@ -298,7 +299,7 @@ async function findProvisionalSource(knowledgeSpaceId: string, clientRequestId: 
     if (pageCount > MAX_CURSOR_PAGES) throw new Error('Source cursor limit exceeded')
     const response = await consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.get({
       params: { control_space_id: knowledgeSpaceId },
-      query: { ...(cursor ? { cursor } : {}) },
+      query: cursor ? { cursor } : {},
     })
     const source = response.data
       .map((source) => sourceFromApi(source))
@@ -330,8 +331,8 @@ const CrawlPageList = memo(
     return (
       <ul
         className={cn(
-          'max-h-64 overflow-y-auto',
-          loading ? 'flex min-h-0 flex-1 flex-col gap-3.5' : 'divide-y divide-divider-subtle',
+          'overflow-y-auto',
+          loading ? 'min-h-0 flex-1' : 'max-h-64 divide-y divide-divider-subtle',
         )}
         aria-live="polite"
       >
@@ -339,8 +340,8 @@ const CrawlPageList = memo(
           <li
             key={page.pageId}
             className={cn(
-              'flex items-start gap-2.5 [contain-intrinsic-size:auto_40px] [content-visibility:auto]',
-              loading ? 'py-1' : 'px-4 py-2.5',
+              'flex items-start gap-2.5 py-2.5 [contain-intrinsic-size:auto_48px] [content-visibility:auto]',
+              loading ? 'px-3' : 'px-4',
             )}
           >
             <Checkbox
@@ -360,36 +361,7 @@ const CrawlPageList = memo(
             </span>
           </li>
         ))}
-        {loading &&
-          [
-            { id: 'short', sourceWidth: 'w-22.5', titleWidth: 'w-37.5' },
-            { id: 'medium', sourceWidth: 'w-26', titleWidth: 'w-42.5' },
-            { id: 'long', sourceWidth: 'w-29.5', titleWidth: 'w-47.5' },
-            { id: 'longest', sourceWidth: 'w-33', titleWidth: 'w-52.5' },
-          ].map(({ id, sourceWidth, titleWidth }) => (
-            <li
-              key={id}
-              data-testid="crawl-page-skeleton"
-              aria-hidden
-              className="flex h-8 shrink-0 items-center gap-2.5 py-1"
-            >
-              <span className="size-4 animate-pulse rounded bg-util-colors-gray-gray-200" />
-              <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <span
-                  className={cn(
-                    'block h-2.5 animate-pulse rounded bg-util-colors-gray-gray-200',
-                    titleWidth,
-                  )}
-                />
-                <span
-                  className={cn(
-                    'block h-2 animate-pulse rounded bg-background-section-burn',
-                    sourceWidth,
-                  )}
-                />
-              </span>
-            </li>
-          ))}
+        {loading && <CrawlPageSkeletonRows />}
       </ul>
     )
   },
@@ -430,7 +402,13 @@ export function WebsiteCrawlPreview({
   syncPolicyField?: ReactNode
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'dataset', 'knowledgeSources'])
-  const router = useRouter()
+  const describeRequestError = useRequestErrorDescriber()
+  const navigate = useNavigate()
+  const { mutateAsync: createSource } = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
   const primaryActionLabelId = useId()
   const stopButtonLabelId = useId()
   const parameterSchemas = useMemo(
@@ -470,9 +448,10 @@ export function WebsiteCrawlPreview({
   const [starting, setStarting] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [pollPaused, setPollPaused] = useState(false)
-  const [requestError, setRequestError] = useState<string>()
+  const [requestFailure, setRequestFailure] = useState<{ code: string; error?: unknown }>()
+  const requestError = requestFailure?.code
   const [discarding, setDiscarding] = useState(false)
-  const [discardError, setDiscardError] = useState(false)
+  const [discardError, setDiscardError] = useState<{ error?: unknown } | false>(false)
   const [workflowUncertain, setWorkflowUncertain] = useState(false)
   const [selectionUncertain, setSelectionUncertain] = useState(false)
   const [selectionInteractionLocked, setSelectionInteractionLocked] = useState(false)
@@ -691,18 +670,21 @@ export function WebsiteCrawlPreview({
       if (draft.creationAttempted) {
         const reconciled = await findProvisionalSource(knowledgeSpaceId, draft.clientRequestId)
         if (reconciled) {
-          draft.source = reconciled
+          const reconciledDraft = { ...draft, source: reconciled }
+          draftRef.current = reconciledDraft
           updateWorkflowUncertain(false)
-          return draft
+          return reconciledDraft
         }
         updateWorkflowUncertain(true)
         throw new Error('Provisional source creation is still reconciling')
       }
 
-      draft.creationAttempted = true
+      draft = { ...draft, creationAttempted: true }
+      draftRef.current = draft
+      let source: Source
       try {
-        draft.source = sourceFromApi(
-          await consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.post({
+        source = sourceFromApi(
+          await createSource({
             body: {
               connectionId: connection.id,
               metadata: {
@@ -728,10 +710,9 @@ export function WebsiteCrawlPreview({
             params: { control_space_id: knowledgeSpaceId },
           }),
         )
-        updateWorkflowUncertain(false)
       } catch (error) {
         if (isDefinitiveRequestFailure(error)) {
-          draft.creationAttempted = false
+          draftRef.current = { ...draft, creationAttempted: false }
           updateWorkflowUncertain(false)
           throw error
         }
@@ -740,12 +721,21 @@ export function WebsiteCrawlPreview({
           updateWorkflowUncertain(true)
           throw error
         }
-        draft.source = reconciled
-        updateWorkflowUncertain(false)
+        source = reconciled
       }
-      return draft
+      const createdDraft = { ...draft, source }
+      draftRef.current = createdDraft
+      updateWorkflowUncertain(false)
+      return createdDraft
     },
-    [connection.id, connection.providerId, knowledgeSpaceId, providerName, updateWorkflowUncertain],
+    [
+      connection.id,
+      connection.providerId,
+      createSource,
+      knowledgeSpaceId,
+      providerName,
+      updateWorkflowUncertain,
+    ],
   )
 
   const startPreview = useCallback(
@@ -754,7 +744,7 @@ export function WebsiteCrawlPreview({
       actionPendingRef.current = true
       const request = (async () => {
         setStarting(true)
-        setRequestError(undefined)
+        setRequestFailure(undefined)
         setPollPaused(false)
         resetPreviewPages()
         updateRun(undefined)
@@ -797,7 +787,7 @@ export function WebsiteCrawlPreview({
             uncertainWorkflowRef.current = undefined
             updateWorkflowUncertain(false)
           }
-          setRequestError('START_FAILED')
+          setRequestFailure({ code: 'START_FAILED', error })
           return undefined
         } finally {
           actionPendingRef.current = false
@@ -829,7 +819,7 @@ export function WebsiteCrawlPreview({
     actionPendingRef.current = true
     const request = (async () => {
       setStarting(true)
-      setRequestError(undefined)
+      setRequestFailure(undefined)
       setPollPaused(false)
       const acceptRun = (nextRun: SourceWorkflowRun) => {
         uncertainWorkflowRef.current = undefined
@@ -848,12 +838,12 @@ export function WebsiteCrawlPreview({
           try {
             const reconciled = await getSourceWorkflow(knowledgeSpaceId, run.id)
             if (!isRetryConfirmed(run, reconciled)) {
-              setRequestError('RETRY_FAILED')
+              setRequestFailure({ code: 'RETRY_FAILED' })
               return undefined
             }
             return acceptRun(reconciled)
-          } catch {
-            setRequestError('RETRY_FAILED')
+          } catch (error) {
+            setRequestFailure({ code: 'RETRY_FAILED', error })
             return undefined
           }
         }
@@ -877,14 +867,14 @@ export function WebsiteCrawlPreview({
               uncertainWorkflowRef.current = undefined
               updateWorkflowUncertain(false)
             }
-            setRequestError('RETRY_FAILED')
+            setRequestFailure({ code: 'RETRY_FAILED', error })
             return undefined
           }
           uncertainWorkflowRef.current = reconcileRetry
           updateWorkflowUncertain(true)
           const reconciled = await reconcileRetry()
           if (!reconciled) {
-            setRequestError('RETRY_FAILED')
+            setRequestFailure({ code: 'RETRY_FAILED', error })
             return undefined
           }
           return acceptRun(reconciled)
@@ -943,7 +933,7 @@ export function WebsiteCrawlPreview({
               cancelFingerprintRef.current = undefined
             updateRun(nextRun)
             setPagesLoaded(true)
-            setRequestError(undefined)
+            setRequestFailure(undefined)
             return
           }
           throw error
@@ -978,11 +968,11 @@ export function WebsiteCrawlPreview({
         updateRun(nextRun)
         if (pagesChanged) setPages([...pageMapRef.current.values()])
         setPagesLoaded(true)
-        setRequestError(undefined)
+        setRequestFailure(undefined)
         if (!isTerminal(nextRun.state)) timer = setTimeout(() => void poll(), POLL_INTERVAL_MS)
-      } catch {
+      } catch (error) {
         if (disposed) return
-        setRequestError('POLL_FAILED')
+        setRequestFailure({ code: 'POLL_FAILED', error })
         setPollPaused(true)
       }
     }
@@ -1001,20 +991,20 @@ export function WebsiteCrawlPreview({
     const cancelAlreadySent = cancelFingerprintRef.current === attemptKey
     actionPendingRef.current = true
     setStopping(true)
-    setRequestError(undefined)
+    setRequestFailure(undefined)
     try {
       if (cancelAlreadySent) {
         try {
           const reconciled = await getSourceWorkflow(knowledgeSpaceId, targetRun.id)
           if (!isCancelConfirmed(targetRun, reconciled)) {
-            setRequestError('CANCEL_FAILED')
+            setRequestFailure({ code: 'CANCEL_FAILED' })
             return false
           }
           cancelFingerprintRef.current = undefined
           updateRun(reconciled)
           return true
-        } catch {
-          setRequestError('CANCEL_FAILED')
+        } catch (error) {
+          setRequestFailure({ code: 'CANCEL_FAILED', error })
           return false
         }
       }
@@ -1028,21 +1018,21 @@ export function WebsiteCrawlPreview({
       } catch (error) {
         if (isDefinitiveRequestFailure(error)) {
           cancelFingerprintRef.current = undefined
-          setRequestError('CANCEL_FAILED')
+          setRequestFailure({ code: 'CANCEL_FAILED', error })
           return false
         }
         try {
           const reconciled = await getSourceWorkflow(knowledgeSpaceId, targetRun.id)
           if (!isCancelConfirmed(targetRun, reconciled)) {
-            setRequestError('CANCEL_FAILED')
+            setRequestFailure({ code: 'CANCEL_FAILED', error })
             return false
           } else {
             cancelFingerprintRef.current = undefined
             updateRun(reconciled)
             return true
           }
-        } catch {
-          setRequestError('CANCEL_FAILED')
+        } catch (error) {
+          setRequestFailure({ code: 'CANCEL_FAILED', error })
           return false
         }
       }
@@ -1058,7 +1048,7 @@ export function WebsiteCrawlPreview({
       return
     }
     if (requestError === 'POLL_FAILED' && run) {
-      setRequestError(undefined)
+      setRequestFailure(undefined)
       setPollPaused(false)
       return
     }
@@ -1135,7 +1125,7 @@ export function WebsiteCrawlPreview({
     ) {
       discardRequestedRef.current = false
       setDiscarding(false)
-      setDiscardError(true)
+      setDiscardError({})
       return
     }
     if (pendingRun) {
@@ -1150,17 +1140,17 @@ export function WebsiteCrawlPreview({
       setPollPaused(false)
       updateRun(runToCancel)
       setDiscarding(false)
-      setDiscardError(true)
+      setDiscardError({})
       return
     }
     const previewDraft = draftRef.current
     if (previewDraft) {
       try {
         await deletePreviewDraftSource(previewDraft)
-      } catch {
+      } catch (error) {
         discardRequestedRef.current = false
         setDiscarding(false)
-        setDiscardError(true)
+        setDiscardError({ error })
         return
       }
     }
@@ -1168,7 +1158,7 @@ export function WebsiteCrawlPreview({
     retryPredecessorRef.current = undefined
     submittedRef.current = true
     onDraftFinished?.()
-    router.push(newKnowledgeDetailPath(knowledgeSpaceId))
+    void navigate(newKnowledgeDetailPath(knowledgeSpaceId))
   }
 
   const cancel = () => void discardAndCancel()
@@ -1185,7 +1175,7 @@ export function WebsiteCrawlPreview({
               <Field name="sourceName" className="gap-1.5">
                 <FieldLabel>
                   {t(($) => $.sourceName, { ns: 'knowledgeSources' })}
-                  <span className="ml-0.5 text-text-destructive">*</span>
+                  <span className="ms-0.5 text-text-destructive">*</span>
                 </FieldLabel>
                 <Input
                   ref={sourceNameInputRef}
@@ -1228,25 +1218,13 @@ export function WebsiteCrawlPreview({
       <div className="mt-4">
         {(!run || staleSuccessfulPreview) && !requestError && <EmptyPreview />}
         {run && active && !pollPaused && (
-          <div className="flex h-60 flex-col gap-3.5 overflow-hidden rounded-xl border border-divider-deep bg-background-default-subtle p-3.75">
-            <div className="flex h-6 shrink-0 items-center gap-2">
-              <span
-                aria-hidden
-                className="i-ri-loader-4-line size-4 animate-spin text-text-accent"
-              />
-              <span
-                role="status"
-                aria-live="polite"
-                className="min-w-0 flex-1 truncate system-xs-medium text-text-primary"
-                title={crawlingStatusText}
-              >
-                {crawlingStatusText}
-              </span>
+          <CrawlPreviewProgress
+            status={crawlingStatusText}
+            action={
               <Button
                 type="button"
                 variant="ghost-accent"
-                size="small"
-                className="ml-auto shrink-0"
+                size="sm"
                 loading={stopping}
                 aria-labelledby={stopButtonLabelId}
                 onClick={() => void stop()}
@@ -1257,10 +1235,17 @@ export function WebsiteCrawlPreview({
                     : t(($) => $.stopCrawl)}
                 </span>
               </Button>
-            </div>
+            }
+          >
             {requestError === 'CANCEL_FAILED' && (
-              <p role="alert" className="px-4 pb-3 system-xs-regular text-text-destructive">
-                {t(($) => $.crawlFailedDescription, { ns: 'knowledgeSources' })}
+              <p
+                role="alert"
+                className="shrink-0 px-3 pt-2.5 system-xs-regular text-text-destructive"
+              >
+                {describeRequestError(
+                  requestFailure?.error,
+                  t(($) => $.crawlFailedDescription, { ns: 'knowledgeSources' }),
+                )}
               </p>
             )}
             {run.progressTotal !== undefined && run.progressTotal > 0 && (
@@ -1277,7 +1262,7 @@ export function WebsiteCrawlPreview({
               selectedPageIds={selectedPageIds}
               onTogglePage={stopping ? undefined : togglePreviewPage}
             />
-          </div>
+          </CrawlPreviewProgress>
         )}
         {showSuccess && run && draftRef.current?.source && configuration && (
           <CrawlSelectionForm
@@ -1343,9 +1328,12 @@ export function WebsiteCrawlPreview({
                         ns: 'knowledgeSources',
                         provider: providerName,
                       })
-                    : requestError === 'START_FAILED'
-                      ? t(($) => $.crawlStartFailed)
-                      : t(($) => $.crawlFailedDescription, { ns: 'knowledgeSources' })}
+                    : describeRequestError(
+                        requestFailure?.error,
+                        requestError === 'START_FAILED'
+                          ? t(($) => $.crawlStartFailed)
+                          : t(($) => $.crawlFailedDescription, { ns: 'knowledgeSources' }),
+                      )}
             </p>
           </div>
         )}
@@ -1383,7 +1371,10 @@ export function WebsiteCrawlPreview({
       )}
       {discardError && requestError !== 'CANCEL_FAILED' && (
         <p role="alert" className="mt-3 system-sm-regular text-text-destructive">
-          {t(($) => $.crawlFailedDescription, { ns: 'knowledgeSources' })}
+          {describeRequestError(
+            discardError.error,
+            t(($) => $.crawlFailedDescription, { ns: 'knowledgeSources' }),
+          )}
         </p>
       )}
     </section>

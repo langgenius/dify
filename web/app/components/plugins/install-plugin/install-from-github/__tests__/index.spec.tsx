@@ -1,7 +1,10 @@
 import type { ComponentProps } from 'react'
+import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { consoleQuery } from '@/service/console'
+import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
 import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -46,22 +49,19 @@ const { fetchReleases, upload, install, pollTask, refresh, notify, installed, up
     refresh: vi.fn(),
     notify: vi.fn(),
   }))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  uploadGitHub: upload,
-  updateFromGitHub: upgrade,
-  checkTaskStatus: pollTask,
-}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
     await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.upload.github.post': upload,
+      'workspaces.current.plugin.upgrade.github.post': upgrade,
+      'workspaces.current.plugin.tasks.byTaskId.get': pollTask,
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.list.installations.ids.post': installed,
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.plugin.install.github.post': install,
     }),
@@ -90,11 +90,17 @@ const releases = [
     assets: [{ downloadUrl: 'https://github.com/owner/repo/releases/download/v0.9.0/old.difypkg' }],
   },
 ]
-const renderInstaller = (props: Partial<ComponentProps<typeof InstallFromGitHub>> = {}) => {
+const renderInstaller = (
+  props: Partial<ComponentProps<typeof InstallFromGitHub>> = {},
+  options: ConsoleQueryTestOptions = { workspacePermissionKeys: ['plugin.install'] },
+) => {
   const onSuccess = vi.fn()
   const onClose = vi.fn()
-  renderWithConsoleQuery(<InstallFromGitHub onSuccess={onSuccess} onClose={onClose} {...props} />)
-  return { onSuccess, onClose }
+  const { queryClient } = renderWithConsoleQuery(
+    <InstallFromGitHub onSuccess={onSuccess} onClose={onClose} {...props} />,
+    options,
+  )
+  return { onSuccess, onClose, queryClient }
 }
 const nextButton = () => screen.getByRole('button', { name: 'plugin.installModal.next' })
 const versionSelect = () =>
@@ -143,8 +149,8 @@ it('submits the URL with Enter, installs the selected release, and waits for asy
   expect(nextButton()).toBeDisabled()
   const button = await loadPackage(user)
   expect(fetchReleases).toHaveBeenCalledExactlyOnceWith('https://ungh.cc/repos/owner/repo/releases')
-  expect(upload).toHaveBeenCalledExactlyOnceWith('owner/repo', 'v1.0.0', 'plugin.difypkg', {
-    silent: true,
+  expect(upload).toHaveBeenCalledExactlyOnceWith({
+    body: { repo: 'owner/repo', version: 'v1.0.0', package: 'plugin.difypkg' },
   })
   await user.click(button)
   await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
@@ -281,38 +287,50 @@ it.each([
   expect(onClose).toHaveBeenCalledOnce()
 })
 
-it.each([TaskStatus.success, TaskStatus.failed])(
-  'shows the asynchronous install result: %s',
-  async (status) => {
-    const user = userEvent.setup()
-    install.mockResolvedValue({ all_installed: false, task_id: 'github-task' })
-    pollTask.mockResolvedValue({
-      task: {
-        plugins: [
-          {
-            plugin_unique_identifier: 'test/github:1.0.0',
-            status,
-            message: 'Plugin initialization failed',
-          },
-        ],
-      },
-    })
-    const { onSuccess } = renderInstaller()
-    await user.click(await loadPackage(user))
-    await screen.findByRole('dialog', {
-      name:
-        status === TaskStatus.success
-          ? 'plugin.installFromGitHub.installedSuccessfully'
-          : 'plugin.installFromGitHub.installFailed',
-    })
-    expect(pollTask).toHaveBeenCalledExactlyOnceWith('github-task')
-    if (status === TaskStatus.failed) {
-      expect(screen.getByText('Plugin initialization failed')).toBeInTheDocument()
-      expect(onSuccess).not.toHaveBeenCalled()
-    } else expect(onSuccess).toHaveBeenCalledOnce()
-    expect(refresh).not.toHaveBeenCalled()
-  },
-)
+const runAsyncInstall = async (status: TaskStatus, dialogName: string) => {
+  const user = userEvent.setup()
+  install.mockResolvedValue({ all_installed: false, task_id: 'github-task' })
+  pollTask.mockResolvedValue({
+    task: {
+      plugins: [
+        {
+          plugin_unique_identifier: 'test/github:1.0.0',
+          status,
+          message: 'Plugin initialization failed',
+        },
+      ],
+    },
+  })
+  const { onSuccess, queryClient } = renderInstaller()
+  await user.click(await loadPackage(user))
+  await screen.findByRole('dialog', { name: dialogName })
+  expect(pollTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'github-task' } })
+  expect(
+    queryClient.getQueryData(
+      startedTaskIconOptions('github-task', uploadedPackage.unique_identifier).queryKey,
+    ),
+  ).toMatchObject({ category: manifest.category, icon: expect.stringContaining('test-icon.png') })
+  return { onSuccess }
+}
+
+it('shows the asynchronous install success result', async () => {
+  const { onSuccess } = await runAsyncInstall(
+    TaskStatus.success,
+    'plugin.installFromGitHub.installedSuccessfully',
+  )
+  expect(onSuccess).toHaveBeenCalledOnce()
+  expect(refresh).not.toHaveBeenCalled()
+})
+
+it('shows the asynchronous install failure result', async () => {
+  const { onSuccess } = await runAsyncInstall(
+    TaskStatus.failed,
+    'plugin.installFromGitHub.installFailed',
+  )
+  expect(screen.getByText('Plugin initialization failed')).toBeInTheDocument()
+  expect(onSuccess).not.toHaveBeenCalled()
+  expect(refresh).not.toHaveBeenCalled()
+})
 
 it.each([
   [new Error('Connection failed'), 'plugin.installModal.installFailedDesc'],
@@ -353,8 +371,8 @@ it('blocks repeated upload and backward navigation until the selected package fi
   expect(back).toBeDisabled()
   await user.click(next)
   await user.click(back)
-  expect(upload).toHaveBeenCalledExactlyOnceWith('owner/repo', 'v1.0.0', 'plugin.difypkg', {
-    silent: true,
+  expect(upload).toHaveBeenCalledExactlyOnceWith({
+    body: { repo: 'owner/repo', version: 'v1.0.0', package: 'plugin.difypkg' },
   })
   expect(
     screen.queryByRole('button', { name: 'plugin.installModal.install' }),
@@ -375,10 +393,6 @@ it('waits for the installed version before upgrading the package selected from G
   existing.declaration.version = '0.9.0'
   const lookup = createDeferred<{ plugins: ReturnType<typeof createPluginEntity>[] }>()
   installed.mockReturnValueOnce(lookup.promise)
-  upload.mockResolvedValueOnce({
-    ...uploadedPackage,
-    manifest: { ...manifest, plugin_id: 'test/github' },
-  })
   const { onSuccess } = renderInstaller()
   const button = await loadPackage(user)
   expect(button).toBeDisabled()
@@ -391,15 +405,34 @@ it('waits for the installed version before upgrading the package selected from G
   expect(onSuccess).not.toHaveBeenCalled()
   await user.click(button)
   await screen.findByRole('dialog', { name: 'plugin.installFromGitHub.installedSuccessfully' })
-  expect(upgrade).toHaveBeenCalledExactlyOnceWith(
-    'owner/repo',
-    'v1.0.0',
-    'plugin.difypkg',
-    'test/github:0.9.0',
-    'test/github:1.0.0',
-  )
+  expect(upgrade).toHaveBeenCalledExactlyOnceWith({
+    body: {
+      repo: 'owner/repo',
+      version: 'v1.0.0',
+      package: 'plugin.difypkg',
+      original_plugin_unique_identifier: 'test/github:0.9.0',
+      new_plugin_unique_identifier: 'test/github:1.0.0',
+    },
+  })
   expect(onSuccess).toHaveBeenCalledOnce()
   expect(install).not.toHaveBeenCalled()
+})
+
+it('does not upgrade an installed package for a member who may not update', async () => {
+  const user = userEvent.setup()
+  const existing = createPluginEntity({
+    plugin_id: 'test/github',
+    plugin_unique_identifier: 'test/github:0.9.0',
+  })
+  existing.declaration.version = '0.9.0'
+  installed.mockResolvedValue({ plugins: [existing] })
+  renderInstaller(
+    {},
+    { systemFeatures: { rbac_enabled: true }, workspacePermissionKeys: ['plugin.install'] },
+  )
+  const button = await loadPackage(user)
+  expect(await screen.findByText('0.9.0 -> 1.0.0')).toBeInTheDocument()
+  expect(button).toBeDisabled()
 })
 
 it('finishes without an install or upgrade when the selected GitHub package is already installed', async () => {
@@ -412,10 +445,6 @@ it('finishes without an install or upgrade when the selected GitHub package is a
       }),
     ],
   })
-  upload.mockResolvedValueOnce({
-    ...uploadedPackage,
-    manifest: { ...manifest, plugin_id: 'test/github' },
-  })
   const { onSuccess } = renderInstaller()
   await submitRepo(user)
   await selectPackage(user)
@@ -424,4 +453,36 @@ it('finishes without an install or upgrade when the selected GitHub package is a
   expect(onSuccess).toHaveBeenCalledOnce()
   expect(upgrade).not.toHaveBeenCalled()
   expect(install).not.toHaveBeenCalled()
+})
+
+it('reports a finished upgrade once when the installed version refreshes before the dialog moves on', async () => {
+  const user = userEvent.setup()
+  const existing = (identifier: string, version: string) => {
+    const plugin = createPluginEntity({
+      plugin_id: 'test/github',
+      plugin_unique_identifier: identifier,
+    })
+    plugin.declaration.version = version
+    return { plugins: [plugin] }
+  }
+  installed.mockResolvedValue(existing('test/github:0.9.0', '0.9.0'))
+  const saved = createDeferred<void>()
+  const onSuccess = vi.fn(() => saved.promise)
+  const { queryClient } = renderInstaller({ onSuccess })
+  const button = await loadPackage(user)
+  await waitFor(() => expect(button).toBeEnabled())
+  expect(screen.getByText('0.9.0 -> 1.0.0')).toBeInTheDocument()
+  await user.click(button)
+  await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+
+  installed.mockResolvedValue(existing(uploadedPackage.unique_identifier, '1.0.0'))
+  await act(() =>
+    queryClient.invalidateQueries({
+      queryKey: consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
+    }),
+  )
+  await waitFor(() => expect(screen.queryByText('0.9.0 -> 1.0.0')).not.toBeInTheDocument())
+  await act(async () => saved.resolve())
+  await screen.findByRole('dialog', { name: 'plugin.installFromGitHub.installedSuccessfully' })
+  expect(onSuccess).toHaveBeenCalledOnce()
 })

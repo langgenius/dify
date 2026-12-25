@@ -1,13 +1,12 @@
-import type { FC } from 'react'
 import type { StartNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputVarTypeIcon from '../_base/components/input-var-type-icon'
 
 const i18nPrefix = 'nodes.start'
 
-const Node: FC<NodeProps<StartNodeType>> = ({ data }) => {
+const Node = ({ data }: NodeProps<StartNodeType>) => {
   const { t } = useTranslation(['workflow'])
   const { variables } = data
 
@@ -31,7 +30,7 @@ const Node: FC<NodeProps<StartNodeType>> = ({ data }) => {
               </span>
             </div>
 
-            <div className="ml-1 flex items-center space-x-1">
+            <div className="ms-1 flex items-center space-x-1">
               {variable.required && (
                 <span className="system-2xs-regular-uppercase text-text-tertiary">
                   {t(($) => $[`${i18nPrefix}.required`], { ns: 'workflow' })}
@@ -46,4 +45,4 @@ const Node: FC<NodeProps<StartNodeType>> = ({ data }) => {
   )
 }
 
-export default React.memo(Node)
+export default memo(Node)

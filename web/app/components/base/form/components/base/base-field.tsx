@@ -1,16 +1,22 @@
 import type { AnyFieldApi } from '@tanstack/react-form'
-import type { FieldState, FormSchema, TypeWithI18N } from '@/app/components/base/form/types'
+import type { FieldState, FormSchema } from '@/app/components/base/form/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -19,43 +25,18 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useSelector } from '@tanstack/react-form'
+import { useQuery } from '@tanstack/react-query'
 import { isValidElement, memo, useCallback, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CheckboxList } from '@/app/components/base/checkbox-list'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { FormItemValidateStatusEnum, FormTypeEnum } from '@/app/components/base/form/types'
+import { secretInputProps } from '@/app/components/base/secret-input/secret-input-props'
+import { TextLink } from '@/app/components/base/text-link'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
-import { useTriggerPluginDynamicOptions } from '@/service/use-triggers'
-
-const getExtraProps = (type: FormTypeEnum) => {
-  switch (type) {
-    case FormTypeEnum.secretInput:
-      return { type: 'password', autoComplete: 'off' }
-    default:
-      return { type: 'text' }
-  }
-}
-
-const getTranslatedContent = ({
-  content,
-  render,
-}: {
-  content:
-    | React.ReactNode
-    | string
-    | null
-    | undefined
-    | TypeWithI18N<string>
-    | Record<string, string>
-  render: (content: TypeWithI18N<string> | Record<string, string>) => string
-}): string => {
-  if (isValidElement(content) || typeof content === 'string') return content as string
-
-  if (typeof content === 'object' && content !== null)
-    return render(content as TypeWithI18N<string>)
-
-  return ''
-}
+import { triggerPluginDynamicOptionsQueryOptions } from '@/service/trigger-queries'
+import { matchesShowOn } from '../../utils/show-on'
+import { getTranslatedContent } from '../../utils/translated-content'
 
 type SelectOption = {
   label: string
@@ -214,13 +195,7 @@ const BaseField = ({
   const memorizedOptions = useMemo(() => {
     return (
       options
-        ?.filter((option) => {
-          if (!option.show_on?.length) return true
-
-          return option.show_on.every((condition) => {
-            return watchedValues[condition.variable] === condition.value
-          })
-        })
+        ?.filter((option) => matchesShowOn(option.show_on, watchedValues))
         .map((option) => {
           return {
             label: getTranslatedContent({ content: option.label, render: renderI18nObject }),
@@ -238,15 +213,17 @@ const BaseField = ({
     data: dynamicOptionsData,
     isLoading: isDynamicOptionsLoading,
     error: dynamicOptionsError,
-  } = useTriggerPluginDynamicOptions(
-    dynamicSelectParams || {
-      plugin_id: '',
-      provider: '',
-      action: '',
-      parameter: '',
-      credential_id: '',
-    },
-    formItemType === FormTypeEnum.dynamicSelect,
+  } = useQuery(
+    triggerPluginDynamicOptionsQueryOptions(
+      dynamicSelectParams || {
+        plugin_id: '',
+        provider: '',
+        action: '',
+        parameter: '',
+        credential_id: '',
+      },
+      formItemType === FormTypeEnum.dynamicSelect,
+    ),
   )
 
   const dynamicOptions = useMemo(() => {
@@ -287,7 +264,7 @@ const BaseField = ({
     onBlur: field.handleBlur,
     disabled,
     placeholder: translatedPlaceholder,
-    ...getExtraProps(formItemType),
+    ...(formItemType === FormTypeEnum.secretInput ? secretInputProps : {}),
   }
 
   const content = (
@@ -314,13 +291,13 @@ const BaseField = ({
             </span>
           )}
           {required && !hasCustomLabel && (
-            <span aria-hidden="true" className="ml-1 text-text-destructive-secondary">
+            <span aria-hidden="true" className="ms-1 text-text-destructive-secondary">
               *
             </span>
           )}
           {translatedTooltip && (
             <Infotip>
-              <InfotipTrigger aria-labelledby={labelId} className="ml-0.5" />
+              <InfotipTrigger aria-labelledby={labelId} className="ms-0.5" />
               <InfotipContent aria-labelledby={labelId} className="w-50">
                 {translatedTooltip}
               </InfotipContent>
@@ -342,8 +319,11 @@ const BaseField = ({
                   )}
                 >
                   <InputGroupInput {...textInputProps} />
-                  <InputGroupAddon align="inline-end" className="pe-0.5">
-                    <CopyFeedback content={stringValue ?? ''} className="hover:bg-transparent" />
+                  <InputGroupAddon align="inline-end">
+                    <CopyFeedback
+                      content={stringValue ?? ''}
+                      render={(props) => <InputGroupButton {...props} />}
+                    />
                   </InputGroupAddon>
                 </InputGroup>
               ) : (
@@ -415,6 +395,7 @@ const BaseField = ({
                     }
                   </SelectValue>
                 )}
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent
                 className={cn('bg-components-panel-bg-blur', !isDynamicSelect && 'max-h-80')}
@@ -472,7 +453,7 @@ const BaseField = ({
                   >
                     <FieldLabel
                       className={cn(
-                        'flex h-8 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-components-input-border-active',
+                        'flex h-8 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-components-input-border-active',
                         value === option.value &&
                           'border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg text-text-primary shadow-xs',
                         disabled && 'cursor-not-allowed opacity-50',
@@ -480,7 +461,7 @@ const BaseField = ({
                       )}
                     >
                       {formSchema.showRadioUI && (
-                        <Radio className="mr-2" value={option.value} disabled={disabled} />
+                        <Radio className="me-2" value={option.value} disabled={disabled} />
                       )}
                       {!formSchema.showRadioUI && (
                         <Radio className="sr-only" value={option.value} disabled={disabled} />
@@ -542,42 +523,42 @@ const BaseField = ({
         </div>
       )}
       {url && (
-        <a
-          className="mt-4 flex items-center system-xs-regular text-text-accent"
-          href={url}
-          target="_blank"
-        >
-          <span className="break-all">{translatedHelp}</span>
-          <div className="ml-1 i-ri-external-link-line size-3 shrink-0" />
-        </a>
+        <TextLink className="mt-4 block body-xs-regular break-all" href={url} target="_blank">
+          {translatedHelp}
+        </TextLink>
       )}
     </>
   )
 
   if (!isSelect) return content
 
-  return multiple ? (
-    <Select<string, true>
-      multiple
-      items={selectOptions}
-      value={Array.isArray(value) ? value : []}
-      disabled={selectDisabled}
-      onValueChange={handleSelectChange}
-    >
-      {content}
-    </Select>
-  ) : (
-    <Select<string>
-      items={selectOptions}
-      value={getSingleSelectValue(value, selectOptions)}
-      disabled={selectDisabled}
-      onValueChange={(next) => {
-        if (next == null) return
-        handleSelectChange(next)
-      }}
-    >
-      {content}
-    </Select>
+  // Keeps the hidden input Select renders after its content out of the form's `space-y` margins.
+  return (
+    <div>
+      {multiple ? (
+        <Select<string, true>
+          multiple
+          items={selectOptions}
+          value={Array.isArray(value) ? value : []}
+          disabled={selectDisabled}
+          onValueChange={handleSelectChange}
+        >
+          {content}
+        </Select>
+      ) : (
+        <Select<string>
+          items={selectOptions}
+          value={getSingleSelectValue(value, selectOptions)}
+          disabled={selectDisabled}
+          onValueChange={(next) => {
+            if (next == null) return
+            handleSelectChange(next)
+          }}
+        >
+          {content}
+        </Select>
+      )}
+    </div>
   )
 }
 

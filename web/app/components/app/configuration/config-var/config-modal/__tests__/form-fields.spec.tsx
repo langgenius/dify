@@ -7,10 +7,13 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { InputVarType } from '@/app/components/workflow/types'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { withSelectorKey } from '@/test/i18n-mock'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import ConfigModalFormFields from '../form-fields'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('react-i18next', async () => {
   const { withSelectorKey, withSelectorKeyProps } = await import('@/test/i18n-mock')
@@ -35,11 +38,6 @@ vi.mock('react-i18next', async () => {
 
 vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path?: string) => `https://docs.example.com${path || ''}`,
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-  usePathname: () => '/',
 }))
 
 const remoteUpload = vi.hoisted(() =>
@@ -102,7 +100,7 @@ function ControlledFields({
   const [tempPayload, setTempPayload] = useState(initialPayload)
 
   const setPayloadValue = (key: string) => (value: unknown) => {
-    setTempPayload((payload) => ({ ...payload, [key]: value }) as InputVar)
+    setTempPayload((payload) => ({ ...payload, [key]: value }))
   }
 
   return (
@@ -176,13 +174,25 @@ describe('ConfigModalFormFields', () => {
     }))
   })
 
+  async function focusAndSelectFieldOption(type: InputVarType, label: string, option: string) {
+    const user = userEvent.setup()
+    render(
+      <ControlledFields initialPayload={{ ...basePayload, type }} options={['alpha', 'beta']} />,
+    )
+
+    await user.click(screen.getByText(label))
+    const trigger = screen.getByRole('combobox', { name: label })
+    expect(trigger).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    await user.click(await screen.findByRole('option', { name: new RegExp(`^${option}`) }))
+  }
+
+  it('should focus the fieldType selector from its label and show options when Select is chosen', async () => {
+    await focusAndSelectFieldOption(InputVarType.textInput, 'variableConfig.fieldType', 'Select')
+    expect(screen.getByText('variableConfig.options')).toBeInTheDocument()
+  })
+
   it.each([
-    {
-      type: InputVarType.textInput,
-      label: 'variableConfig.fieldType',
-      option: 'Select',
-      expected: 'Select',
-    },
     {
       type: InputVarType.checkbox,
       label: 'variableConfig.defaultValue',
@@ -198,20 +208,8 @@ describe('ConfigModalFormFields', () => {
   ])(
     'should focus the $type selector from its label and select an option',
     async ({ type, label, option, expected }) => {
-      const user = userEvent.setup()
-      render(
-        <ControlledFields initialPayload={{ ...basePayload, type }} options={['alpha', 'beta']} />,
-      )
-
-      await user.click(screen.getByText(label))
-      const trigger = screen.getByRole('combobox', { name: label })
-      expect(trigger).toHaveFocus()
-      await user.keyboard('{ArrowDown}')
-      await user.click(await screen.findByRole('option', { name: new RegExp(`^${option}`) }))
-
-      if (type === InputVarType.textInput)
-        expect(screen.getByText('variableConfig.options')).toBeInTheDocument()
-      else expect(screen.getByRole('combobox', { name: label })).toHaveTextContent(expected)
+      await focusAndSelectFieldOption(type, label, option)
+      expect(screen.getByRole('combobox', { name: label })).toHaveTextContent(expected)
     },
   )
 
@@ -367,5 +365,15 @@ describe('ConfigModalFormFields', () => {
       'true',
     )
     expect(screen.getByRole('checkbox', { name: 'variableConfig.hidden' })).toBeChecked()
+  })
+
+  it('should render retained boolean defaults in paragraph inputs', () => {
+    render(
+      <ControlledFields
+        initialPayload={{ ...basePayload, type: InputVarType.paragraph, default: true }}
+      />,
+    )
+
+    expect(screen.getByLabelText('variableConfig.defaultValue')).toHaveValue('true')
   })
 })

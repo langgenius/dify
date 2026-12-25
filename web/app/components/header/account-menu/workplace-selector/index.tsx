@@ -25,7 +25,7 @@ const WorkplaceSelectorItem = memo(({ workspace }: WorkplaceSelectorItemProps) =
   const workspacePlan = workspace.plan ?? 'sandbox'
 
   return (
-    <SelectItem value={workspace.id} className="gap-2 py-1 pr-2 pl-3">
+    <SelectItem value={workspace.id} className="gap-2 py-1 ps-3 pe-2">
       <WorkspaceAvatar name={workspaceName} size="sm" />
       <SelectItemText className="system-md-regular">{workspaceName}</SelectItemText>
       <PlanBadge plan={workspacePlan} />
@@ -37,7 +37,7 @@ WorkplaceSelectorItem.displayName = 'WorkplaceSelectorItem'
 export const WorkplaceSelectorContent = memo(
   ({
     workspaces,
-    popupClassName = 'w-[280px] transition-none data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:scale-100 data-ending-style:opacity-100',
+    popupClassName = 'w-70 transition-none data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:scale-100 data-ending-style:opacity-100',
   }: WorkplaceSelectorContentProps) => {
     const { t } = useTranslation(['common'])
 

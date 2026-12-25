@@ -1,28 +1,34 @@
 import type { MouseEvent } from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Toggle } from '@langgenius/dify-ui/toggle'
-import { useAtomValue } from 'jotai'
-import { memo } from 'react'
+import { useAtomValue, useSetAtom } from 'jotai'
+import { memo, use } from 'react'
 import { useTranslation } from 'react-i18next'
-import { collaborationUpgradeDialogAtom } from '../collaboration/upgrade-state'
+import {
+  collaborationUpgradeDialogAtom,
+  collaborationUpgradeOpenedAtom,
+} from '../collaboration/upgrade-state'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 import { useWorkflowOrganize } from '../hooks/use-workflow-organize'
 import { useWorkflowMoveMode } from '../hooks/use-workflow-panel-interactions'
-import { useStore } from '../store'
+import { PointAndTalkToolbarContext } from '../point-and-talk/toolbar'
+import { useStore } from '../store/workflow'
 import { ControlMode } from '../types'
 import AddBlock from './add-block'
 import { ExportImage } from './export-image'
 import { useOperator } from './hooks'
 import TipPopup from './tip-popup'
-
-const pressedModeClassName =
-  'data-pressed:bg-state-accent-active data-pressed:text-text-accent data-pressed:hover:bg-state-base-hover data-pressed:hover:text-text-secondary data-disabled:data-pressed:text-text-disabled data-disabled:data-pressed:hover:bg-transparent data-disabled:data-pressed:hover:text-text-disabled'
+import { toolbarClassName, toolbarModeToggleClassName } from './toolbar-styles'
 
 const Control = () => {
+  const pointAndTalk = use(PointAndTalkToolbarContext)
   const { t } = useTranslation(['workflow', 'billing'])
+  const aiLabel = t(($) => $['pointAndTalk.label'], { ns: 'workflow' })
   const upgradeDialog = useAtomValue(collaborationUpgradeDialogAtom)
+  const upgradeOpened = useSetAtom(collaborationUpgradeOpenedAtom)
   const controlMode = useStore((s) => s.controlMode)
   const {
     handleModePointer,
@@ -30,6 +36,7 @@ const Control = () => {
     handleModeComment,
     isCommentModeAvailable,
     canUseCommentMode,
+    moveModeReadOnly,
   } = useWorkflowMoveMode()
   const { handleLayout } = useWorkflowOrganize()
   const { handleAddNote } = useOperator()
@@ -45,8 +52,30 @@ const Control = () => {
   }
 
   return (
-    <div className="pointer-events-auto flex flex-col items-center rounded-lg border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 text-text-tertiary shadow-lg">
+    <div className={cn('pointer-events-auto', toolbarClassName)}>
       <AddBlock />
+      {pointAndTalk && (
+        <TipPopup title={aiLabel}>
+          <Toggle
+            pressed={pointAndTalk.active}
+            disabled={pointAndTalk.disabled}
+            onPressedChange={pointAndTalk.open}
+            className={toolbarModeToggleClassName}
+            render={
+              <IconButton
+                ref={pointAndTalk.triggerRef}
+                disabled={pointAndTalk.disabled}
+                focusableWhenDisabled
+                size="lg"
+                aria-label={aiLabel}
+                className="rounded-md"
+              >
+                <span aria-hidden className="i-ri-sparkling-2-fill size-4" />
+              </IconButton>
+            }
+          />
+        </TipPopup>
+      )}
       <TipPopup title={t(($) => $['nodes.note.addNote'], { ns: 'workflow' })}>
         <IconButton
           size="lg"
@@ -67,13 +96,13 @@ const Control = () => {
         <Toggle
           pressed={controlMode === ControlMode.Pointer}
           onPressedChange={handleModePointer}
-          disabled={nodesReadOnly}
-          className={pressedModeClassName}
+          disabled={moveModeReadOnly}
+          className={toolbarModeToggleClassName}
           render={
             <IconButton
               size="lg"
               aria-label={t(($) => $['common.pointerMode'], { ns: 'workflow' })}
-              disabled={nodesReadOnly}
+              disabled={moveModeReadOnly}
               focusableWhenDisabled
               className="me-px rounded-md"
             >
@@ -89,13 +118,13 @@ const Control = () => {
         <Toggle
           pressed={controlMode === ControlMode.Hand}
           onPressedChange={handleModeHand}
-          disabled={nodesReadOnly}
-          className={pressedModeClassName}
+          disabled={moveModeReadOnly}
+          className={toolbarModeToggleClassName}
           render={
             <IconButton
               size="lg"
               aria-label={t(($) => $['common.handMode'], { ns: 'workflow' })}
-              disabled={nodesReadOnly}
+              disabled={moveModeReadOnly}
               focusableWhenDisabled
               className="rounded-md"
             >
@@ -110,7 +139,7 @@ const Control = () => {
             pressed={controlMode === ControlMode.Comment}
             onPressedChange={handleModeComment}
             disabled={!canUseCommentMode}
-            className={pressedModeClassName}
+            className={toolbarModeToggleClassName}
             render={
               <IconButton
                 size="lg"
@@ -128,6 +157,7 @@ const Control = () => {
         <TipPopup title={upgradeLabel}>
           <DialogTrigger
             handle={upgradeDialog}
+            onClick={() => upgradeOpened('canvas_comment_tool')}
             render={
               <IconButton size="lg" aria-label={upgradeLabel} className="ms-px rounded-md">
                 <span aria-hidden className="i-custom-public-other-comment size-4" />

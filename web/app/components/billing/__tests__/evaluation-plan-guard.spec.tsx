@@ -1,11 +1,18 @@
 import { screen, waitFor } from '@testing-library/react'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import EvaluationPlanGuard from '../evaluation-plan-guard'
 
-const mockReplace = vi.fn()
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: mockReplace }),
+vi.mock('@/app/components/evaluation/upgrade-preview', () => ({
+  default: ({ resourceType }: { resourceType: string }) => (
+    <div>Evaluation upgrade preview: {resourceType}</div>
+  ),
 }))
 
 describe('EvaluationPlanGuard', () => {
@@ -15,7 +22,7 @@ describe('EvaluationPlanGuard', () => {
 
   it('renders children when the workspace can use evaluation', () => {
     renderWithConsoleQuery(
-      <EvaluationPlanGuard fallbackHref="/apps">
+      <EvaluationPlanGuard fallbackHref="/apps" resourceType="apps">
         <div>Evaluation content</div>
       </EvaluationPlanGuard>,
       {
@@ -24,25 +31,32 @@ describe('EvaluationPlanGuard', () => {
     )
 
     expect(screen.getByText('Evaluation content')).toBeInTheDocument()
-    expect(mockReplace).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['requires an upgrade', { evaluation_enabled: false, evaluation_upgrade_available: true }],
-    [
-      'does not offer evaluation',
-      { evaluation_enabled: false, evaluation_upgrade_available: false },
-    ],
-  ])('redirects when the workspace %s', async (_, features) => {
+  it('previews evaluation instead of the content when an upgrade unlocks it', () => {
     renderWithConsoleQuery(
-      <EvaluationPlanGuard fallbackHref="/apps">
+      <EvaluationPlanGuard fallbackHref="/apps" resourceType="datasets">
         <div>Evaluation content</div>
       </EvaluationPlanGuard>,
-      { features },
+      { features: { evaluation_enabled: false, evaluation_upgrade_available: true } },
+    )
+
+    expect(screen.getByText('Evaluation upgrade preview: datasets')).toBeInTheDocument()
+    expect(screen.queryByText('Evaluation content')).not.toBeInTheDocument()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
+  })
+
+  it('redirects when the workspace does not offer evaluation', async () => {
+    renderWithConsoleQuery(
+      <EvaluationPlanGuard fallbackHref="/apps" resourceType="apps">
+        <div>Evaluation content</div>
+      </EvaluationPlanGuard>,
+      { features: { evaluation_enabled: false, evaluation_upgrade_available: false } },
     )
 
     await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith('/apps')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/apps')
     })
     expect(screen.queryByText('Evaluation content')).not.toBeInTheDocument()
   })

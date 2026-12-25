@@ -1,16 +1,21 @@
 import type { CreateSnippetDialogPayload } from '@/app/components/snippets/create-snippet-dialog'
+import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
+import { useNavigate } from 'react-router'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { useRouter } from '@/next/navigation'
-import { consoleClient } from '@/service/console'
-import { useCreateSnippetMutation } from '@/service/use-snippets'
+import { consoleQuery } from '@/service/console'
 import { canCreateAndModifySnippets } from '../utils/permission'
 
 export const useCreateSnippet = () => {
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const createSnippetMutation = useCreateSnippetMutation()
+  const createSnippetMutation = useMutation(
+    consoleQuery.workspaces.current.customizedSnippets.post.mutationOptions(),
+  )
+  const { mutateAsync: saveInitialDraft } = useMutation(
+    consoleQuery.snippets.bySnippetId.workflows.draft.post.mutationOptions(),
+  )
   const [isCreateSnippetDialogOpen, setIsCreateSnippetDialogOpen] = useState(false)
   const [isCreatingSnippet, setIsCreatingSnippet] = useState(false)
   const canCreateAndModifySnippet = canCreateAndModifySnippets(workspacePermissionKeys)
@@ -45,7 +50,7 @@ export const useCreateSnippet = () => {
       const snippet = await createSnippetMutation.mutateAsync({
         body: createPayload,
       })
-      await consoleClient.snippets.bySnippetId.workflows.draft.post({
+      await saveInitialDraft({
         params: { snippet_id: snippet.id },
         body: {
           graph: createPayload.graph,
@@ -54,7 +59,7 @@ export const useCreateSnippet = () => {
       })
 
       handleCloseCreateSnippetDialog()
-      push(`/snippets/${snippet.id}/orchestrate`)
+      void navigate(`/snippets/${snippet.id}/orchestrate`)
     } catch {
       // The API client surfaces the response message. Avoid showing a second generic create-failed toast here.
     } finally {

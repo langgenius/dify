@@ -13,7 +13,7 @@ from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input.session_binding import default_session_binding
 from factories.human_input_v2_form_presentation import render_filled_content
 from graphon.engine_events import NodeEvent
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType, WorkflowNodeExecutionStatus
 from graphon.node_events import NodeEventPayload, NodeRunResult, StreamCompletedEvent
 from graphon.node_events.node import PauseRequestedEvent
@@ -102,6 +102,7 @@ class HumanInputNode(Node[HumanInputNodeData]):
                     prepared_form=prepared,
                 )
                 yield PauseRequestedEvent(
+                    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
                     reason=HitlRequired(
                         session_id=default_session_binding.issue_session_id_for_form(
                             node_version=self.version(), form_id=form.id

@@ -8,6 +8,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
 
+from controllers.common.call_agent_publication import (
+    CALL_AGENT_PUBLICATION_ERRORS,
+    call_agent_publication_http_error,
+    publication_request_context,
+)
 from controllers.common.controller_schemas import WorkflowUpdatePayload
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import GeneratedAppResponse, SimpleResultResponse
@@ -46,6 +51,7 @@ from controllers.console.wraps import (
 )
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.db.session_factory import session_factory
+from extensions.ext_application_services import application_services
 from fields.workflow_run_fields import (
     WorkflowRunDetailResponse,
     WorkflowRunNodeExecutionListResponse,
@@ -63,6 +69,7 @@ from models import Account
 from models.model import AppMode
 from models.snippet import CustomizedSnippet
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
+from services.agent_call_publication import CallAgentPublicationError
 from services.app_task_service import AppTaskService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
@@ -75,7 +82,7 @@ logger = logging.getLogger(__name__)
 
 
 def _snippet_service() -> SnippetService:
-    return SnippetService(session_factory.get_session_maker())
+    return application_services().snippets
 
 
 class SnippetWorkflowResponse(WorkflowResponse):
@@ -286,6 +293,7 @@ class SnippetPublishedWorkflowApi(Resource):
         response["input_fields"] = snippet.input_fields_list
         return response
 
+    @error_responses(*CALL_AGENT_PUBLICATION_ERRORS)
     @console_ns.doc("publish_snippet_workflow")
     @console_ns.expect(console_ns.models.get(SnippetPublishWorkflowPayload.__name__))
     @console_ns.response(200, "Workflow published successfully", console_ns.models[WorkflowPublishResponse.__name__])
@@ -303,6 +311,8 @@ class SnippetPublishedWorkflowApi(Resource):
         snippet_service = _snippet_service()
 
         snippet = session.merge(snippet)
+        # Rollback expires the snippet. Keep permission lookups from reopening the failed transaction.
+        tenant_id, account_id = snippet.tenant_id, current_user.id
         try:
             workflow = snippet_service.publish_workflow(
                 session=session,
@@ -310,6 +320,10 @@ class SnippetPublishedWorkflowApi(Resource):
                 account=current_user,
             )
             workflow_created_at = TimestampField().format(workflow.created_at)
+        except CallAgentPublicationError as exc:
+            session.rollback()  # guard-ignore: no-new-controller-sqlalchemy -- release locks before RBAC HTTP checks
+            context = publication_request_context(tenant_id=tenant_id, account_id=account_id)
+            raise call_agent_publication_http_error(exc, context, inline_edit_allowed=True) from exc
         except ValueError as e:
             # This domain validation remains a 400 response, so it cannot escape to
             # the request-session decorator that normally owns rollback-on-error.
@@ -642,14 +656,13 @@ class SnippetDraftNodeRunApi(Resource):
 
         files = SnippetGenerateService.parse_files(draft_workflow, req_data.files)
 
-        workflow_node_execution = SnippetGenerateService.run_draft_node(
+        workflow_node_execution = application_services().snippet_generation.run_draft_node(
             snippet=snippet,
             node_id=node_id,
             user_inputs=user_inputs,
             account=current_user,
             query=req_data.query,
             files=files,
-            session_maker=session_factory.get_session_maker(),
         )
 
         with session_factory.create_session() as session:
@@ -732,13 +745,12 @@ class SnippetDraftRunIterationNodeApi(Resource):
         args = req_data.model_dump(exclude_none=True)
 
         try:
-            response = SnippetGenerateService.generate_single_iteration(
+            response = application_services().snippet_generation.generate_single_iteration(
                 snippet=snippet,
                 user=current_user,
                 node_id=node_id,
                 args=args,
                 streaming=True,
-                session_maker=session_factory.get_session_maker(),
             )
 
             return helper.compact_generate_response(response)
@@ -783,13 +795,12 @@ class SnippetDraftRunLoopNodeApi(Resource):
         """
 
         try:
-            response = SnippetGenerateService.generate_single_loop(
+            response = application_services().snippet_generation.generate_single_loop(
                 snippet=snippet,
                 user=current_user,
                 node_id=node_id,
                 args=req_data,
                 streaming=True,
-                session_maker=session_factory.get_session_maker(),
             )
 
             return helper.compact_generate_response(response)
@@ -827,13 +838,12 @@ class SnippetDraftWorkflowRunApi(Resource):
         args = req_data.model_dump(exclude_none=True)
 
         try:
-            response = SnippetGenerateService.generate(
+            response = application_services().snippet_generation.generate(
                 snippet=snippet,
                 user=current_user,
                 args=args,
                 invoke_from=InvokeFrom.DEBUGGER,
                 streaming=True,
-                session_maker=session_factory.get_session_maker(),
             )
 
             return helper.compact_generate_response(response)

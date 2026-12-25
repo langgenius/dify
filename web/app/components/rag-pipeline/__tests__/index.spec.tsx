@@ -8,22 +8,28 @@ import { editorCollaborationEnabledAtom } from '@/app/components/workflow/editor
 import knowledgeBaseDefault from '@/app/components/workflow/nodes/knowledge-base/default'
 import { BlockEnum } from '@/app/components/workflow/types'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import RagPipelineWrapper from '../index'
 
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const requests = vi.hoisted(() => ({
-  draft: vi.fn<typeof import('@/service/workflow').fetchWorkflowDraft>(),
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'dataset-1' }),
+  draft: vi.fn<typeof import('@/service/workflow').fetchPipelineWorkflowDraft>(),
 }))
 vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
-  fetchWorkflowDraft: requests.draft,
+  fetchPipelineWorkflowDraft: requests.draft,
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -100,11 +106,10 @@ const renderPipeline = (
   pipelineId: string | null = 'pipeline-1',
   options?: Parameters<typeof renderWithConsoleQuery>[1],
 ) => {
-  const DatasetProvider = DatasetDetailContext.Provider
   return renderWithConsoleQuery(
-    <DatasetProvider value={{ dataset: createDatasetFixture({ pipeline_id: pipelineId }) }}>
+    <DatasetDetailContext value={{ dataset: createDatasetFixture({ pipeline_id: pipelineId }) }}>
       <RagPipelineWrapper />
-    </DatasetProvider>,
+    </DatasetDetailContext>,
     options,
   )
 }
@@ -126,7 +131,7 @@ const expectGraph = async () => {
 
 describe('RagPipeline', () => {
   it('offers conversion when the dataset has no pipeline', () => {
-    renderPipeline(null, { systemFeatures: null })
+    renderPipeline(null)
     expect(
       screen.getByRole('button', { name: 'datasetPipeline.operations.convert' }),
     ).toBeInTheDocument()
@@ -155,8 +160,6 @@ describe('RagPipeline', () => {
   it('loads the dataset pipeline into the real workflow provider', async () => {
     renderPipeline()
     await expectGraph()
-    expect(requests.draft).toHaveBeenCalledExactlyOnceWith(
-      '/rag/pipelines/pipeline-1/workflows/draft',
-    )
+    expect(requests.draft).toHaveBeenCalledExactlyOnceWith('pipeline-1')
   })
 })

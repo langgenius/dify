@@ -2,6 +2,7 @@ import { atom, createStore } from 'jotai/vanilla'
 import { z } from 'zod'
 import { env } from '@/env'
 import { isAppDeletingOrDeleted } from '@/service/app-deletion'
+import { markErrorHandled } from '@/service/handled-error'
 import { registerRequestGuard } from '@/service/request-guard'
 import { parseWebAppAddress } from '@/service/webapp-address'
 import { resolveLoginRedirectTarget } from '@/utils/login-redirect'
@@ -37,8 +38,8 @@ function withoutBasePath(pathname: string) {
 
 export function getAppAccessScopeKey(
   pathname: string,
-  search = '',
-  origin?: string,
+  search: string,
+  origin: string,
 ): string | null {
   const path = withoutBasePath(pathname)
   const address = parseWebAppAddress(path)
@@ -64,20 +65,18 @@ export function getAppAccessScopeKey(
 
   const redirect = resolveLoginRedirectTarget(new URLSearchParams(search).get('redirect_url'), {
     currentOrigin: origin,
-    allowSameOriginAbsolute: Boolean(origin),
+    allowSameOriginAbsolute: true,
   })
   if (!redirect) return null
 
-  const target = new URL(redirect.href, origin || 'https://login-redirect.invalid')
+  const target = new URL(redirect.href, origin)
   const redirectAddress = parseWebAppAddress(withoutBasePath(target.pathname))
   return redirectAddress ? `webapp:${redirectAddress.kind}:${redirectAddress.code}` : null
 }
 
 /** Capture the route before sending a request, including its current visit. */
 export function captureAppAccessScope(): AppAccessScope | null {
-  if (typeof globalThis.location === 'undefined') return null
-
-  const { pathname, search, origin } = globalThis.location
+  const { pathname, search, origin } = window.location
   const key = getAppAccessScopeKey(pathname, search, origin)
   if (key !== (currentScope?.key ?? null)) {
     currentScope = key ? { key, epoch: ++scopeEpoch } : null
@@ -119,7 +118,11 @@ export function handleAppAccessError(
   if (!scope || !isAppAccessErrorResponse(status, data, appIdentity)) return false
   if (isScopeBeingDeleted(scope)) return false
 
-  if (error) handledErrors.add(error)
+  if (error) {
+    handledErrors.add(error)
+    // The access-error page is this failure's feedback, so call sites must not toast it too.
+    markErrorHandled(error)
+  }
   if (!isAppAccessScopeCurrent(scope)) return true
 
   const clientIp = getClientIp(data)

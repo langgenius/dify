@@ -1,14 +1,11 @@
-'use client'
-
 import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
 import type { AppSiteUpdatePayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { SettingsAppInfo } from '@/app/components/app/overview/settings'
 import type { AppIconType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
-import { useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   WebAppAccessControlEntry,
@@ -21,15 +18,13 @@ import { AccessPointCard } from '@/app/components/base/access-point/card'
 import { AccessPointUrl } from '@/app/components/base/access-point/url'
 import AppIcon from '@/app/components/base/app-icon'
 import { toast } from '@/app/notifications'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
+import { useAgentACLCapabilities } from '@/features/agent-v2/permissions'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { getAgentWebAppUrl } from '../../web-app-access'
 import { useWebAppAccessControl } from './use-web-app-access-control'
 
-const AccessControl = dynamic(() => import('@/app/components/app/app-access-control'), {
-  ssr: false,
-})
+const AccessControl = lazy(() => import('@/app/components/app/app-access-control'))
 
 export function WebAppAccessCard({
   agent,
@@ -43,16 +38,14 @@ export function WebAppAccessCard({
   const { t } = useTranslation(['agentV2'])
   const { t: tCommon } = useTranslation(['common'])
   const { t: tApp } = useTranslation(['app'])
-  const queryClient = useQueryClient()
   const appId = agent?.app_id
   const apiBaseUrl = agent?.api_base_url
   const site = agent?.site
   const accessToken = site?.access_token ?? site?.code
-  const appBaseUrl =
-    site?.app_base_url || (typeof window === 'undefined' ? '' : window.location.origin)
+  const appBaseUrl = site?.app_base_url || window.location.origin
   const webAppUrl = getAgentWebAppUrl(agent)
   const accessReady = Boolean(agent?.access_ready)
-  const { canManageAccessPoint } = getAgentACLCapabilities(agent?.permission_keys)
+  const { canManageAccessPoint } = useAgentACLCapabilities(agent?.permission_keys)
   const canManageWebApp = canManageAccessPoint && Boolean(appId && accessReady)
   const embeddedConfig =
     appId && accessToken
@@ -76,28 +69,11 @@ export function WebAppAccessCard({
       : null
   const [showAccessControl, setShowAccessControl] = useState(false)
   const accessControl = useWebAppAccessControl(agent, isLoading)
-  const agentDetailQueryKey = consoleQuery.agent.byAgentId.get.queryKey({
-    input: { params: { agent_id: agentId } },
-  })
   const toggleSiteMutation = useMutation(
     consoleQuery.apps.byAppId.siteEnable.post.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
       scope: {
         id: `agent-web-app-toggle:${agentId}`,
-      },
-      onSuccess: (updatedApp) => {
-        queryClient.setQueryData<AgentAppDetailWithSite | undefined>(
-          agentDetailQueryKey,
-          (agentDetail) =>
-            agentDetail
-              ? {
-                  ...agentDetail,
-                  enable_site: updatedApp.enable_site,
-                  updated_at: updatedApp.updated_at,
-                  updated_by: updatedApp.updated_by,
-                }
-              : agentDetail,
-        )
       },
       onError: (error) => {
         toast.error(getErrorMessage(error) ?? tCommon(($) => $['actionMsg.modifiedUnsuccessfully']))
@@ -106,24 +82,7 @@ export function WebAppAccessCard({
   )
   const resetAccessTokenMutation = useMutation(
     consoleQuery.apps.byAppId.site.accessTokenReset.post.mutationOptions({
-      context: { silent: true },
-      onSuccess: (site) => {
-        queryClient.setQueryData<AgentAppDetailWithSite | undefined>(
-          agentDetailQueryKey,
-          (agentDetail) => {
-            if (!agentDetail || !agentDetail.site) return agentDetail
-
-            return {
-              ...agentDetail,
-              site: {
-                ...agentDetail.site,
-                code: site.code ?? agentDetail.site.code,
-                access_token: site.code ?? agentDetail.site.access_token,
-              },
-            }
-          },
-        )
-      },
+      meta: { errorToast: false },
       onError: (error) => {
         toast.error(
           getErrorMessage(error) ?? tCommon(($) => $['actionMsg.generatedUnsuccessfully']),
@@ -132,7 +91,9 @@ export function WebAppAccessCard({
     }),
   )
   const updateSiteMutation = useMutation(
-    consoleQuery.apps.byAppId.site.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.apps.byAppId.site.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const pendingEnabled = toggleSiteMutation.variables?.body.enable_site
   const optimisticEnabled =
@@ -200,7 +161,6 @@ export function WebAppAccessCard({
         },
         body: sitePayload,
       })
-      void queryClient.invalidateQueries({ queryKey: agentDetailQueryKey })
       toast.success(tCommon(($) => $['actionMsg.modifiedSuccessfully']))
       return true
     } catch (error) {
@@ -310,14 +270,13 @@ export function WebAppAccessCard({
       </AccessPointCard>
 
       {canManageAccessPoint && showAccessControl && accessControl.state === 'ready' && (
-        <AccessControl
-          app={accessControl.app}
-          onClose={() => setShowAccessControl(false)}
-          onConfirm={async () => {
-            await accessControl.refetchUserCanAccessApp()
-            setShowAccessControl(false)
-          }}
-        />
+        <Suspense fallback={null}>
+          <AccessControl
+            app={accessControl.app}
+            onClose={() => setShowAccessControl(false)}
+            onConfirm={() => setShowAccessControl(false)}
+          />
+        </Suspense>
       )}
     </>
   )
@@ -335,8 +294,7 @@ function createSettingsAppInfo(agent: AgentAppDetailWithSite): SettingsAppInfo |
     site: {
       title: site.title ?? agent.name,
       description: site.description ?? '',
-      default_language: (site.default_language ??
-        'en-US') as SettingsAppInfo['site']['default_language'],
+      default_language: site.default_language ?? 'en-US',
       chat_color_theme: site.chat_color_theme ?? '',
       chat_color_theme_inverted: site.chat_color_theme_inverted ?? false,
       copyright: site.copyright ?? '',

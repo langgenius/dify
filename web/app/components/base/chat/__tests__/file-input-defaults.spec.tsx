@@ -5,8 +5,9 @@ import { noop } from 'es-toolkit/function'
 import { useEffect, useRef, useState } from 'react'
 import { InputVarType } from '@/app/components/workflow/types'
 import { AppSourceType } from '@/service/share'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { createChatConfigFixture, createChatFileFixture } from '@/test/fixtures/chat'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { ChatWithHistoryContext, useChatWithHistoryContext } from '../chat-with-history/context'
 import HistoryInputsForm from '../chat-with-history/inputs-form'
 import { useChat } from '../chat/hooks'
@@ -14,7 +15,8 @@ import { getProcessedInputs } from '../chat/utils'
 import { EmbeddedChatbotContext, useEmbeddedChatbotContext } from '../embedded-chatbot/context'
 import EmbeddedInputsForm from '../embedded-chatbot/inputs-form'
 
-vi.mock('@/next/navigation', () => ({ useParams: () => ({}), usePathname: () => '/' }))
+const render = createRouterTestRenderer(renderWithoutRouter)
+
 vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
   default: () => null,
 }))
@@ -71,16 +73,18 @@ function Conversation({
   const historyDefaults = useChatWithHistoryContext()
   const embeddedDefaults = useEmbeddedChatbotContext()
   const [inputs, setInputs] = useState(initialInputs)
+  const [prevInitializeDefaults, setPrevInitializeDefaults] = useState(false)
+  if (initializeDefaults && !prevInitializeDefaults) {
+    setPrevInitializeDefaults(true)
+    setInputs(defaultInputs)
+  }
   const inputsRef = useRef(inputs)
+  useEffect(() => {
+    inputsRef.current = inputs
+  }, [inputs])
   const [collapsed, setCollapsed] = useState(false)
   const [clearChatList, setClearChatList] = useState(false)
   useChat(undefined, undefined, undefined, undefined, clearChatList, setClearChatList)
-  useEffect(() => {
-    if (!initializeDefaults) return
-    inputsRef.current = defaultInputs
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Match the chat hooks: defaults arrive after the first form render.
-    setInputs(defaultInputs)
-  }, [initializeDefaults])
 
   const value = {
     appParams: createChatConfigFixture(),
@@ -101,6 +105,7 @@ function Conversation({
   const actions = (
     <>
       <button
+        type="button"
         onClick={() => {
           if (appSourceType !== AppSourceType.tryApp) {
             inputsRef.current = defaultInputs
@@ -112,6 +117,7 @@ function Conversation({
         Reset chat
       </button>
       <button
+        type="button"
         onClick={() =>
           onSubmit(JSON.parse(JSON.stringify({ inputs: getProcessedInputs(inputs, forms) })))
         }
@@ -122,23 +128,22 @@ function Conversation({
   )
 
   return surface === 'published' ? (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <ChatWithHistoryContext.Provider value={{ ...historyDefaults, ...value }}>
+    <ChatWithHistoryContext value={{ ...historyDefaults, ...value }}>
       {actions}
       <HistoryInputsForm collapsed={collapsed} setCollapsed={setCollapsed} />
-    </ChatWithHistoryContext.Provider>
+    </ChatWithHistoryContext>
   ) : (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <EmbeddedChatbotContext.Provider value={{ ...embeddedDefaults, ...value }}>
+    <EmbeddedChatbotContext value={{ ...embeddedDefaults, ...value }}>
       {actions}
       <EmbeddedInputsForm collapsed={collapsed} setCollapsed={setCollapsed} />
-    </EmbeddedChatbotContext.Provider>
+    </EmbeddedChatbotContext>
   )
 }
 
 describe.each(['published', 'embedded'] as const)('%s chat file inputs', (surface) => {
   it('shows single-file and file-list defaults when the parent initializes inputs after mount', () => {
-    render(<Conversation surface={surface} initializeDefaults />)
+    const { rerender } = render(<Conversation surface={surface} />)
+    rerender(<Conversation surface={surface} initializeDefaults />)
 
     expect(screen.getByText(singleFile.name)).toBeInTheDocument()
     expect(screen.getByText(listFile.name)).toBeInTheDocument()
@@ -147,7 +152,8 @@ describe.each(['published', 'embedded'] as const)('%s chat file inputs', (surfac
   it('keeps optional files cleared after reopening and submits explicit empty values', async () => {
     const user = userEvent.setup()
     const onSubmit = vi.fn()
-    render(<Conversation surface={surface} initializeDefaults onSubmit={onSubmit} />)
+    const { rerender } = render(<Conversation surface={surface} onSubmit={onSubmit} />)
+    rerender(<Conversation surface={surface} initializeDefaults onSubmit={onSubmit} />)
 
     for (const file of [singleFile, listFile])
       await user.click(screen.getByRole('button', { name: `common.operation.remove ${file.name}` }))

@@ -1,16 +1,14 @@
-'use client'
-import type { FC } from 'react'
 import type { PluginDeclaration } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiLoader2Line } from '@remixicon/react'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useEffect, useMemo } from 'react'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { memo, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { uninstallPlugin } from '@/service/plugins'
-import { useInstallPackageFromLocal, usePluginTaskList } from '@/service/use-plugins'
+import { consoleQuery } from '@/service/console'
+import { getRequestErrorMessage } from '@/service/http-error'
+import { installedPluginOfPackageQueryOptions } from '@/service/plugin-list-queries'
+import { usePluginTaskList } from '@/service/use-plugins'
 import { isEqualOrLaterThanVersion } from '@/utils/semver'
 import Card from '../../../card'
 import { TaskStatus } from '../../../types'
@@ -20,41 +18,56 @@ import { pluginManifestToCardPluginProps } from '../../utils'
 
 const i18nPrefix = 'installModal'
 
-type Props = Readonly<{
+type Props = {
   uniqueIdentifier: string
   payload: PluginDeclaration
   onCancel: () => void
   onStartToInstall?: () => void
   onInstalled: (notRefresh?: boolean) => void
   onFailed: (message?: string) => void
-}>
+}
 
-const Installed: FC<Props> = ({
+const Installed = ({
   uniqueIdentifier,
   payload,
   onCancel,
   onStartToInstall,
   onInstalled,
   onFailed,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const toInstallVersion = payload.version
-  const pluginId = `${payload.author}/${payload.name}`
-  const { installedInfo, isLoading } = useCheckInstalled({
-    pluginIds: [pluginId],
-    enabled: !!pluginId,
+  const { data: installedPlugin, isLoading } = useQuery(
+    installedPluginOfPackageQueryOptions(uniqueIdentifier),
+  )
+  const installedVersion = installedPlugin?.declaration.version
+  const installedUniqueIdentifier = installedPlugin?.plugin_unique_identifier
+  const hasInstalled = !!installedPlugin
+
+  const [isInstalling, setIsInstalling] = useState(false)
+
+  const notifyInstalled = useEffectEvent(() => {
+    onInstalled()
   })
-  const installedInfoPayload = installedInfo?.[pluginId]
-  const installedVersion = installedInfoPayload?.installedVersion
-  const hasInstalled = !!installedVersion
 
   useEffect(() => {
-    if (hasInstalled && uniqueIdentifier === installedInfoPayload.uniqueIdentifier) onInstalled()
-  }, [hasInstalled])
+    // An installation that is running reports its own end.
+    if (!isInstalling && hasInstalled && uniqueIdentifier === installedUniqueIdentifier)
+      notifyInstalled()
+  }, [hasInstalled, isInstalling, uniqueIdentifier, installedUniqueIdentifier])
 
-  const [isInstalling, setIsInstalling] = React.useState(false)
-  const { mutateAsync: installPackageFromLocal } = useInstallPackageFromLocal()
+  const { mutateAsync: installPackageFromLocal } = useMutation(
+    consoleQuery.workspaces.current.plugin.install.pkg.post.mutationOptions(),
+  )
 
+  const { mutateAsync: uninstallPlugin } = useMutation(
+    consoleQuery.workspaces.current.plugin.uninstall.post.mutationOptions({
+      // The failed step shows the reason itself.
+      meta: { errorToast: false },
+    }),
+  )
+
+  const { canReplaceWithPackage } = usePluginAccess()
   const { check, stop } = checkTaskStatus()
 
   const handleCancel = () => {
@@ -70,12 +83,20 @@ const Installed: FC<Props> = ({
 
     try {
       if (hasInstalled) {
-        await uninstallPlugin(installedInfoPayload.installedId, { preserveCredentials: true })
+        // Replacing an installed package keeps its credentials for the new version.
+        await uninstallPlugin({
+          body: {
+            plugin_installation_id: installedPlugin.id,
+            preserve_credentials: true,
+          },
+        })
       }
 
-      const response = await installPackageFromLocal(uniqueIdentifier)
+      const response = await installPackageFromLocal({
+        body: { plugin_unique_identifiers: [uniqueIdentifier] },
+      })
       const { all_installed, task_id } = response
-      handleInstallTaskStart(response)
+      handleInstallTaskStart(response, { identifier: uniqueIdentifier, declaration: payload })
       const taskId = task_id
       const isInstalled = all_installed
 
@@ -97,7 +118,7 @@ const Installed: FC<Props> = ({
         onFailed(e)
         return
       }
-      onFailed()
+      onFailed(getRequestErrorMessage(e))
     }
   }
 
@@ -157,10 +178,12 @@ const Installed: FC<Props> = ({
         <Button
           variant="primary"
           className="flex min-w-18"
-          disabled={isInstalling || isLoading}
+          disabled={isInstalling || isLoading || (hasInstalled && !canReplaceWithPackage)}
           onClick={handleInstall}
         >
-          {isInstalling && <RiLoader2Line className="size-4 animate-spin-slow" />}
+          {isInstalling && (
+            <span aria-hidden="true" className="i-ri-loader-2-line size-4 animate-spin-slow" />
+          )}
           <span>
             {t(($) => $[`${i18nPrefix}.${isInstalling ? 'installing' : 'install'}`], {
               ns: 'plugin',
@@ -171,4 +194,4 @@ const Installed: FC<Props> = ({
     </>
   )
 }
-export default React.memo(Installed)
+export default memo(Installed)

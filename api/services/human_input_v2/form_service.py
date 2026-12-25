@@ -41,12 +41,11 @@ from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import VariablePool
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variable_loader import VariableLoader, load_into_variable_pool
-from graphon.variables.segments import StringSegment
+from graphon.variables.segments import SecretSegment, StringSegment
 from graphon.variables.template_resolution import convert_template
 from libs.datetime_utils import naive_utc_now
 from models.workflow import WorkflowRun
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
-from repositories.factory import DifyAPIRepositoryFactory
 from repositories.human_input_v2.contact import Contact as ResolvedContact
 from repositories.human_input_v2.contact import ContactQuery, ContactType
 from repositories.human_input_v2.delivery_repository import (
@@ -68,6 +67,7 @@ from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemy
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
 
 from .delivery_service import ResolvedMessageTemplate, build_form_request_url, generate_form_link_token
 
@@ -337,7 +337,10 @@ class HumanInputFormService:
         node_data: HumanInputNodeData,
         variable_pool: ReadOnlyVariablePool,
     ) -> tuple[RecipientCreateParams, ...]:
-        """Resolve subjects once, merging provenance only for equal subjects."""
+        """Resolve subjects once, accepting string and secret variables for dynamic email.
+
+        Merge provenance for equal subjects; invalid recipients are skipped with a warning.
+        """
         contacts = SQLAlchemyContactRepository(session)
         resolved: dict[RecipientSubject, RecipientCreateParams] = {}
 
@@ -399,7 +402,7 @@ class HumanInputFormService:
                     if segment is None:
                         self._recipient_warning("variable_missing")
                         continue
-                    if not isinstance(segment, StringSegment):
+                    if not isinstance(segment, (StringSegment, SecretSegment)):
                         self._recipient_warning("unsupported_type")
                         continue
                     if not segment.value.strip():
@@ -445,7 +448,7 @@ def handle_form_timeouts(
     """
     resume = False
     with session_factory() as session, session.begin():
-        workflow_run_repository = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_factory)
+        workflow_run_repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_factory)
         # Keep the run-before-form lock order shared with submission.
         run = workflow_run_repository.get_workflow_run_by_id_for_update(
             session, tenant_id=tenant_id, app_id=app_id, run_id=workflow_run_id

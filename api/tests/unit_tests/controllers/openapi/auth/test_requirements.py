@@ -4,10 +4,11 @@ import contextvars
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum, auto
 from functools import singledispatch
+from pathlib import Path
 from typing import Final
 from unittest.mock import patch
 
@@ -15,22 +16,33 @@ import pytest
 from flask import Flask
 from flask_login import LoginManager, user_logged_in
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import Forbidden, ImATeapot, NotFound
+from werkzeug.exceptions import Forbidden, HTTPException, ImATeapot, ServiceUnavailable, Unauthorized
 from werkzeug.routing import Rule
 from werkzeug.test import TestResponse
 
-import libs.oauth_bearer as oauth_bearer_module
-import libs.rate_limit as rate_limit_module
+import controllers.openapi.auth.data as auth_data_module
 from app_factory import create_flask_app_with_configs
-from constants.oauth_bearer import Scope, TokenType
-from controllers.common.rbac import AgentBehindApp, PlainApp, RBACCheck, RBACPermission, Workspace
+from constants.oauth_bearer import Scope, SubjectType, TokenType
+from controllers.common import bearer_rate_limit
+from controllers.common.rbac import (
+    AgentBehindApp,
+    DatasetId,
+    PlainApp,
+    RBACCheck,
+    RBACPermission,
+    ResourceLocator,
+    Workspace,
+)
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._app_settings import REGULAR_MODES
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
 from controllers.openapi._contract import CapRequestBody, op_of
 from controllers.openapi._errors import (
+    FileTransfersDisabled,
     OpenApiErrorCode,
     OpenApiErrorFormatter,
+    PluginInstallForbidden,
+    PrivateAppAccessDenied,
     ServiceApiDisabled,
     SkillsDisabled,
     WebAppAccessRequiresEE,
@@ -40,15 +52,24 @@ from controllers.openapi.app_info import AgentServiceApiApi, ServiceApiApi
 from controllers.openapi.auth import subjects
 from controllers.openapi.auth.context import RouteContractError
 from controllers.openapi.auth.requirements import (
+    PRIVATE_APP_ACCESS_HINT,
+    SET_AGENT_WEBAPP_ACCESS_OP,
+    SET_WEBAPP_ACCESS_OP,
     CheckAppAccess,
     CheckAppApiEnabled,
+    CheckAppDescribeAccess,
     CheckAppMode,
     CheckAppQuota,
+    CheckDocumentsUploadQuota,
+    CheckFileTransfersEnabled,
+    CheckKnowledgeBaseOpenToAgents,
+    CheckKnowledgeRateLimit,
     CheckPluginInstallSetting,
     CheckRBACPermission,
     CheckScope,
     CheckSkillEnabled,
     CheckSubject,
+    CheckVectorSpaceQuota,
     CheckWebAppAuthEnterprise,
     CheckWorkspaceInvitationQuota,
     CheckWorkspaceMember,
@@ -57,29 +78,48 @@ from controllers.openapi.auth.requirements import (
     assert_license_valid,
 )
 from controllers.openapi.auth.spec import EndpointSpec
-from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject
+from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
 from controllers.openapi.human_input_form import CheckFormSurface
 from enums import DeploymentEdition
 from enums import WebAppAccessMode as _auth_matrix_WebAppAccessMode
+from extensions.application_services.app import AppServices
 from extensions.ext_application_services import ApplicationServices
-from libs.oauth_bearer import BearerAuthenticator, ResolvedRow, sha256_hex
+from libs.hashing import sha256_hex
 from models import AppMode as _requirements_AppMode
-from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
+from models.account import (
+    Account,
+    AccountStatus,
+    Tenant,
+    TenantAccountJoin,
+    TenantAccountRole,
+    TenantPluginInstallPermission,
+    TenantPluginPermission,
+)
 from models.enums import EndUserType
 from models.model import App, EndUser
 from models.model import AppMode as _auth_matrix_AppMode
 from models.oauth import OAuthAccessToken
-from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
-from services.enterprise.enterprise_service import WebAppAccessMode as _requirements_WebAppAccessMode
+from services.app.run_access import (
+    AppLogin,
+    AppTarget,
+    MemberAppAccessRefusedError,
+    OutsideAppAccessRefusedError,
+)
+from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.feature_entities import (
     LicenseStatus,
     SystemFeatureModel,
 )
+from services.errors.enterprise import EnterpriseServiceError
 from services.system_feature_service import SystemFeatureService
-from tests.helpers.unit.config_override import apply_config_overrides
+from services.webapp_access_query_service import WebAppAccessUnavailableError
+from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 from tests.helpers.unit.controllers.openapi.auth._world import (
+    ACCOUNT_ID,
     APP_ID,
     CLIENT_ID,
+    GRANT_ACCESS_SERVICES,
+    TENANT_ID,
     TOKEN_ID,
     account_subject,
     make_account,
@@ -88,17 +128,23 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     make_membership,
     make_tenant,
     never_reached,
+    openapi_verifier,
     persist,
     sso_subject,
     system_features,
+    verifying_with,
     webapp_settings,
 )
 
 FEATURES = "controllers.openapi.auth.requirements.SystemFeatureService.get_public_system_features"
-WEBAPP_AUTH = "controllers.openapi.auth.requirements.EnterpriseService.WebAppAuth"
-ACCESS_MODE = f"{WEBAPP_AUTH}.get_app_access_mode_by_id"
+REQUIREMENT_SERVICES = "controllers.openapi.auth.requirements.application_services"
 ENFORCE_RBAC = "controllers.openapi.auth.requirements.enforce_rbac_checks"
 APP_FETCH = "controllers.openapi.auth.loaders.AppService.get_app_by_id"
+
+
+@dataclass(frozen=True)
+class _RunServices:
+    apps: AppServices
 
 
 class TestRequirementsCases:
@@ -176,13 +222,6 @@ class TestRequirementsCases:
         ServiceApiPatch.model_validate({k: v for k, v in hint["input"].items() if k != "app_id"})
 
     @staticmethod
-    def test_an_enabled_service_api_passes(sqlite_session: Session) -> None:
-        persist(sqlite_session, make_app(enable_api=True))
-        subject = account_subject()
-
-        CheckAppApiEnabled().run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
-
-    @staticmethod
     def test_check_skill_enabled_follows_the_server_flag(
         sqlite_session: Session, config_overrides: Callable[..., None]
     ) -> None:
@@ -194,6 +233,21 @@ class TestRequirementsCases:
         config_overrides(ENABLE_SKILL=False)
         with pytest.raises(SkillsDisabled):
             CheckSkillEnabled().run(subject, ctx, sqlite_session)
+
+    @staticmethod
+    @pytest.mark.parametrize("mcp", [True, False], ids=["mcp on", "mcp off"])
+    def test_transfers_are_off_exactly_when_the_mcp_endpoint_is_off(
+        sqlite_session: Session, config_overrides: Callable[..., None], mcp: bool
+    ) -> None:
+        subject = account_subject()
+        ctx = make_ctx(sqlite_session, subject=subject)
+        config_overrides(OPENAPI_MCP_ENABLED=mcp)
+
+        if mcp:
+            CheckFileTransfersEnabled().run(subject, ctx, sqlite_session)
+            return
+        with pytest.raises(FileTransfersDisabled):
+            CheckFileTransfersEnabled().run(subject, ctx, sqlite_session)
 
     class TestCheckRBACPermission:
         @staticmethod
@@ -253,15 +307,8 @@ class TestRequirementsCases:
         def test_the_workspace_role_reads_the_role_through_the_loader(
             self, app: Flask, sqlite_session: Session, config_overrides: Callable[..., None]
         ) -> None:
-            """The answer is `load_workspace_role`'s, not a direct role read's: an
-            account that is not `ACTIVE` is a non-member, and hears 404 rather than
-            the workspace role check's own 403.
-
-            No matrix row reaches this. An `EARLY` membership check pre-empts the
-            `NORMAL` workspace role check on every shipped route, and the matrix mints only `ACTIVE`
-            accounts — so this is the only thing standing between the workspace role check and a
-            refactor that calls `get_account_role_in_tenant` itself, which would
-            re-admit a banned admin and answer 403 where the surface answers 404.
+            """The answer is `load_workspace_role`'s, not a direct role read's: it resolves the caller first, so an
+            account that is not `ACTIVE` is refused as a login however high its role.
             """
             config_overrides(RBAC_ENABLED=False)
             persist(
@@ -275,57 +322,114 @@ class TestRequirementsCases:
             ctx = make_ctx(sqlite_session, subject=subject, app_id=APP_ID)
 
             with app.test_request_context(f"/openapi/v1/apps/{APP_ID}"):
-                with pytest.raises(NotFound, match="workspace not found"):
+                with pytest.raises(Unauthorized, match="account is not active"):
                     CheckWorkspaceRole(self.admin_only).run(subject, ctx, sqlite_session)
 
-    class TestCheckAppAccess:
-        @pytest.fixture(autouse=True)
-        def _enterprise(self, config_overrides: Callable[..., None]) -> None:
-            config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    class TestCheckPluginInstallSetting:
+        """Who may install plugins when RBAC is off, by the workspace's saved setting and the caller's role."""
 
-        def test_no_ops_outside_enterprise(
-            self, sqlite_session: Session, config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+        admins = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
+
+        @pytest.mark.parametrize("role", list(TenantAccountRole))
+        @pytest.mark.parametrize(
+            ("saved", "allowed", "refusal"),
+            [
+                (None, admins, "limited to admins"),
+                (TenantPluginInstallPermission.ADMINS, admins, "limited to admins"),
+                (TenantPluginInstallPermission.EVERYONE, frozenset(TenantAccountRole), "never"),
+                (TenantPluginInstallPermission.NOBODY, frozenset(), "turned off"),
+            ],
+            ids=["never saved", "admins", "everyone", "nobody"],
+        )
+        def test_follows_the_setting_and_defaults_to_admins(
+            self,
+            sqlite_session: Session,
+            config_overrides: Callable[..., None],
+            saved: TenantPluginInstallPermission | None,
+            allowed: frozenset[TenantAccountRole],
+            refusal: str,
+            role: TenantAccountRole,
         ) -> None:
-            """The named guard for the CE contract: the access-mode service is never
-            reached at all. Dropping the early return is otherwise only caught
-            incidentally, by an unrelated test that happens not to stub it.
-            """
-            config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-            monkeypatch.setattr(ACCESS_MODE, never_reached)
-            persist(sqlite_session, make_app())
+            config_overrides(RBAC_ENABLED=False)
+            persist(sqlite_session, make_tenant(), make_account(), make_membership(role))
+            if saved is not None:
+                persist(sqlite_session, TenantPluginPermission(tenant_id=TENANT_ID, install_permission=saved))
             subject = account_subject()
+            ctx = make_ctx(sqlite_session, subject=subject, workspace_id=TENANT_ID)
 
-            CheckAppAccess().run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
+            if role in allowed:
+                CheckPluginInstallSetting().run(subject, ctx, sqlite_session)
+                return
+            with pytest.raises(PluginInstallForbidden, match=refusal):
+                CheckPluginInstallSetting().run(subject, ctx, sqlite_session)
+
+    class TestCheckAppAccess:
+        """The rules live in `services.app.run_access`; this pins what the check asks and how it answers refusals."""
 
         @pytest.mark.parametrize(
-            ("settings", "failure"),
-            [
-                (webapp_settings("a-mode-this-build-has-never-heard-of"), None),
-                (None, ValueError("enterprise said no")),
-            ],
-            ids=["unknown mode", "service error"],
+            ("check", "rule"),
+            [(CheckAppAccess(), "require_run"), (CheckAppDescribeAccess(), "require_describe")],
+            ids=["run", "describe"],
         )
-        def test_rejects_an_access_mode_it_could_not_load(
-            self, sqlite_session: Session, settings: WebAppSettings | None, failure: Exception | None
+        @pytest.mark.parametrize(
+            ("subject", "login"),
+            [
+                (account_subject(), AppLogin(kind=SubjectType.ACCOUNT, account_id=ACCOUNT_ID)),
+                (sso_subject(), AppLogin(kind=SubjectType.EXTERNAL_SSO, account_id=None)),
+            ],
+            ids=["member", "outside sso"],
+        )
+        def test_asks_the_shared_rules_for_this_login_and_app(
+            self,
+            sqlite_session: Session,
+            monkeypatch: pytest.MonkeyPatch,
+            app_services: AppServices,
+            check: Requirement,
+            rule: str,
+            subject: Subject,
+            login: AppLogin,
         ) -> None:
             persist(sqlite_session, make_app())
-            subject = account_subject()
-            ctx = make_ctx(sqlite_session, subject=subject, app_id=APP_ID)
+            asked: list[tuple[AppLogin, AppTarget]] = []
+            monkeypatch.setattr(app_services.run_access, rule, lambda who, app: asked.append((who, app)))
+            monkeypatch.setattr(REQUIREMENT_SERVICES, lambda: _RunServices(app_services))
 
-            with patch(FEATURES, return_value=system_features(webapp_auth=True)):
-                with patch(ACCESS_MODE, return_value=settings, side_effect=failure):
-                    with pytest.raises(Forbidden, match="app or access mode not loaded"):
-                        CheckAppAccess().run(subject, ctx, sqlite_session)
+            check.run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
 
-        def test_refuses_a_private_app_when_the_user_cannot_be_resolved(self, sqlite_session: Session) -> None:
+            assert asked == [(login, AppTarget(workspace_id=TENANT_ID, app_id=APP_ID))]
+
+        @pytest.mark.parametrize(
+            ("refusal", "answer", "message"),
+            [
+                (MemberAppAccessRefusedError(), PrivateAppAccessDenied, PrivateAppAccessDenied.description),
+                (OutsideAppAccessRefusedError(), Forbidden, "subject_not_allowed_for_access_mode"),
+                (WebAppAccessUnavailableError(), ServiceUnavailable, "could not be checked"),
+            ],
+            ids=["member", "outside sso", "no answer"],
+        )
+        def test_maps_each_refusal_to_its_http_answer(
+            self,
+            sqlite_session: Session,
+            monkeypatch: pytest.MonkeyPatch,
+            app_services: AppServices,
+            refusal: Exception,
+            answer: type[HTTPException],
+            message: str,
+        ) -> None:
+            def refuse(_login: AppLogin, _app: AppTarget) -> None:
+                raise refusal
+
             persist(sqlite_session, make_app())
-            subject = account_subject(account_id=None)
-            ctx = make_ctx(sqlite_session, subject=subject, app_id=APP_ID)
+            subject = account_subject()
+            monkeypatch.setattr(app_services.run_access, "require_run", refuse)
+            monkeypatch.setattr(REQUIREMENT_SERVICES, lambda: _RunServices(app_services))
 
-            with patch(FEATURES, return_value=system_features(webapp_auth=True)):
-                with patch(ACCESS_MODE, return_value=webapp_settings(_requirements_WebAppAccessMode.PRIVATE.value)):
-                    with pytest.raises(Forbidden, match="cannot resolve user for private app check"):
-                        CheckAppAccess().run(subject, ctx, sqlite_session)
+            with pytest.raises(answer, match=message):
+                CheckAppAccess().run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
+
+        def test_a_refused_member_is_told_which_ops_change_web_access(self) -> None:
+            assert SET_WEBAPP_ACCESS_OP in PRIVATE_APP_ACCESS_HINT
+            assert SET_AGENT_WEBAPP_ACCESS_OP in PRIVATE_APP_ACCESS_HINT
 
 
 """The /openapi/v1 allow/deny matrix, and a snapshot of the generated document.
@@ -333,15 +437,14 @@ class TestRequirementsCases:
 The matrix is derived from what actually runs, not from what a route declares: a
 route's own requirements are merged with the fixed ones its subject's pipeline
 carries, a `CheckWorkspaceRole` applies only where RBAC is off and a `CheckRBACPermission` only where it is on,
-and `CheckAppAccess` applies the private-app check whether
-or not `webapp_auth.enabled` gates the ACL. Reading declarations alone under-counts
-every one of those.
+and `CheckAppAccess` picks its rule by the login kind. Reading declarations alone
+under-counts every one of those.
 
 Requests run through the real Flask blueprint with the real router, the real
 pipeline and real database rows. The only substitutions are at process seams the
-router already treats as pluggable: the bound `BearerAuthenticator` (so a token's
-subject kind and scope set are chosen per row), the enterprise HTTP clients, and
-the flask-login mount. The RBAC backend and the enterprise web-app service are
+router already treats as pluggable: the shared bearer check, pointed at the test
+database (so a token's subject kind is chosen per row), the enterprise HTTP clients,
+and the flask-login mount. The RBAC backend and the enterprise web-app service are
 stubbed per row, so those rows pin how *this* code handles each answer they can
 give — never what the real services decide.
 
@@ -354,10 +457,7 @@ RBAC permission, and `files.upload-rbac_on_denied` is the row that says so.
 Admission is observed as HTTP 418: a `user_logged_in` receiver raises `ImATeapot`
 at the moment the pipeline mounts the caller, which is after every requirement has
 passed and before the view body runs. That keeps a row from depending on whether a
-view could complete (several stream SSE or invoke a workflow). One route mounts no
-caller — `permitted_external.list` resolves no end user because it carries no
-`app_id` — so its admission row says so and asserts the view's own 200 instead.
-
+view could complete (several stream SSE or invoke a workflow).
 Two answers in the table are worth reading twice, because they are what the code
 does rather than what a route's declaration suggests:
 
@@ -401,7 +501,6 @@ class Trait(StrEnum):
     APP_SCOPED = auto()
     ACCOUNT_PRIMARY = auto()
     EXTERNAL_REACHABLE = auto()
-    ENTERPRISE_ONLY = auto()
 
 
 class Case(StrEnum):
@@ -415,22 +514,19 @@ class Case(StrEnum):
     APP_API_DISABLED = auto()
     UNKNOWN_APP = auto()
     FOREIGN_WORKSPACE_QUERY = auto()
-    EDITION_NOT_ENTERPRISE = auto()
     LICENSE_INVALID = auto()
     EE_LICENSE_INVALID = auto()
-    EE_ACCOUNT_PUBLIC = auto()
-    EE_ACCOUNT_SSO_VERIFIED = auto()
-    EE_ACCOUNT_PRIVATE_ALL = auto()
-    EE_ACCOUNT_PRIVATE_PERMITTED = auto()
-    EE_ACCOUNT_PRIVATE_REFUSED = auto()
-    EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF = auto()
-    EE_ACCOUNT_MODE_UNRESOLVED = auto()
+    EE_ACCOUNT_OWNER_OFF_LIST = auto()
+    EE_ACCOUNT_LOW_ROLE_ON_LIST = auto()
+    EE_ACCOUNT_LOW_ROLE_OFF_LIST = auto()
+    EE_ACCOUNT_WEB_ACCESS_UNAVAILABLE = auto()
+    EE_ACCOUNT_LOW_ROLE_WEB_ACCESS_UNAVAILABLE = auto()
     EE_EXTERNAL_PUBLIC = auto()
     EE_EXTERNAL_SSO_VERIFIED = auto()
     EE_EXTERNAL_PRIVATE_ALL = auto()
     EE_EXTERNAL_PRIVATE = auto()
-    EE_EXTERNAL_PRIVATE_REFUSED_WEBAPP_AUTH_OFF = auto()
-    EE_EXTERNAL_MODE_UNRESOLVED = auto()
+    EE_EXTERNAL_WEB_ACCESS_UNAVAILABLE = auto()
+    EE_EXTERNAL_LOGIN_BEFORE_SSO_CHANGE = auto()
     RBAC_ON_LOW_ROLE = auto()
     RBAC_ON_DENIED = auto()
 
@@ -465,7 +561,7 @@ class Expect:
 
 @dataclass(frozen=True, slots=True)
 class Scenario:
-    """The world a case runs in. `edition=None` means the route's native edition."""
+    """The world a case runs in. `edition=None` means Community."""
 
     bearer: Bearer
     edition: DeploymentEdition | None = None
@@ -474,8 +570,10 @@ class Scenario:
     unknown_app: bool = False
     foreign_workspace_query: bool = False
     webapp_auth: bool = False
-    access_mode: _auth_matrix_WebAppAccessMode | None = _auth_matrix_WebAppAccessMode.PUBLIC
-    private_app_permitted: bool = True
+    access_mode: _auth_matrix_WebAppAccessMode = _auth_matrix_WebAppAccessMode.PUBLIC
+    web_access_admits: bool = True
+    web_access_answers: bool = True
+    sso_changed_since_login: bool = False
     license_status: LicenseStatus = LicenseStatus.ACTIVE
     rbac_enabled: bool = False
     rbac_allows: bool = True
@@ -491,9 +589,10 @@ DENY_ROLE = Expect(403, "insufficient workspace role")
 DENY_API_DISABLED = Expect(403, ServiceApiDisabled.description)
 DENY_UNKNOWN_APP = Expect(404, "app not found")
 DENY_ACCESS_MODE = Expect(403, "subject_not_allowed_for_access_mode")
-DENY_MODE_UNRESOLVED = Expect(403, "app or access mode not loaded")
-DENY_PRIVATE_APP = Expect(403, "user_not_allowed_for_private_app")
-DENY_EDITION = Expect(404, note="endpoint-level edition gate, raised before the bearer is read")
+DENY_WEB_ACCESS_UNAVAILABLE = Expect(503)
+DENY_SSO_CHANGED = Expect(401, "SSO settings have been updated. Please sign in again.")
+DENY_PRIVATE_APP = Expect(403, PrivateAppAccessDenied.description)
+DENY_PLUGIN_INSTALL = Expect(403, "Plugin install is limited to admins in this workspace.")
 DENY_LICENSE = Expect(403, "license_invalid")
 DENY_RBAC = Expect(403, note="bare werkzeug Forbidden from enforce_rbac_checks")
 ADMIT_NO_RBAC_PERMISSION = Expect(
@@ -511,10 +610,6 @@ ADMIT_NO_WORKSPACE_ROLE = Expect(
 ADMIT_NO_LICENCE_GATE = Expect(
     ADMITTED,
     note="pins a check this route does NOT have: the licence is dead and the route still admits",
-)
-ADMIT_NO_MOUNT = Expect(
-    200,
-    note="external subject mounts no caller on an app-less route, so admission shows as the view's own 200",
 )
 
 
@@ -576,9 +671,34 @@ ROUTES: tuple[Route, ...] = (
         "apps.describe",
         "GET",
         "/apps/{app_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
+    ),
+    Route(
+        "apps.delete",
+        "DELETE",
+        "/apps/{app_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_api_keys.list",
+        "GET",
+        "/apps/{app_id}/api-keys",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_api_keys.create",
+        "POST",
+        "/apps/{app_id}/api-keys",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_api_keys.delete",
+        "DELETE",
+        "/apps/{app_id}/api-keys/{api_key_id}",
         frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
     ),
     Route("apps.list", "GET", "/apps", frozenset({Trait.ACCOUNT_PRIMARY}), query="workspace_id={workspace_id}"),
+    Route("apps.list.everywhere", "GET", "/apps", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route("workspaces.list", "GET", "/workspaces", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route("workspaces.describe", "GET", "/workspaces/{workspace_id}", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route("workspaces.switch", "POST", "/workspaces/{workspace_id}:switch", frozenset({Trait.ACCOUNT_PRIMARY})),
@@ -639,6 +759,12 @@ ROUTES: tuple[Route, ...] = (
         "/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}",
         frozenset({Trait.ACCOUNT_PRIMARY}),
     ),
+    Route(
+        "model_providers.credential.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
     Route("tools.list", "GET", "/workspaces/{workspace_id}/tools", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route(
         "tool_providers.describe",
@@ -656,6 +782,60 @@ ROUTES: tuple[Route, ...] = (
         "tool_providers.credential.set",
         "PATCH",
         "/workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "tool_providers.credential.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.get",
+        "GET",
+        "/workspaces/{workspace_id}/trigger-providers",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.describe",
+        "GET",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.get",
+        "GET",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.create",
+        "POST",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.api_key_subscriptions.create",
+        "POST",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/api-key-subscriptions",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.describe",
+        "GET",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.set",
+        "PATCH",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}",
         frozenset({Trait.ACCOUNT_PRIMARY}),
     ),
     Route("skills.list", "GET", "/workspaces/{workspace_id}/skills", frozenset({Trait.ACCOUNT_PRIMARY})),
@@ -685,6 +865,72 @@ ROUTES: tuple[Route, ...] = (
         frozenset({Trait.ACCOUNT_PRIMARY}),
     ),
     Route(
+        "get.dataset",
+        "GET",
+        "/workspaces/{workspace_id}/datasets",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "create.dataset",
+        "POST",
+        "/workspaces/{workspace_id}/datasets",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "describe.dataset",
+        "GET",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "set.dataset",
+        "PATCH",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "delete.dataset",
+        "DELETE",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "create.dataset_document",
+        "POST",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}/documents:createByText",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "get.dataset_document",
+        "GET",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}/documents",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "describe.dataset_document",
+        "GET",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "delete.dataset_document",
+        "DELETE",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "set.dataset_document",
+        "POST",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}:updateByText",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "get.dataset_document.indexing_status",
+        "GET",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}/document-batches/{batch}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
         "models.list",
         "GET",
         "/workspaces/{workspace_id}/models",
@@ -700,6 +946,138 @@ ROUTES: tuple[Route, ...] = (
         "models.credential.set",
         "PATCH",
         "/workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "models.credential.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "models.credential.activate",
+        "POST",
+        "/workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}:activate",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "model_providers.credential.activate",
+        "POST",
+        "/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}:activate",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "models.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/model-providers/{provider}/models",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "models.settings.describe",
+        "GET",
+        "/workspaces/{workspace_id}/model-providers/{provider}/models/settings",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "models.settings.set",
+        "PUT",
+        "/workspaces/{workspace_id}/model-providers/{provider}/models/settings",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "default_models.describe",
+        "GET",
+        "/workspaces/{workspace_id}/default-models/{model_type}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "default_models.set",
+        "PUT",
+        "/workspaces/{workspace_id}/default-models/{model_type}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "api_tool_providers.get",
+        "GET",
+        "/workspaces/{workspace_id}/api-tool-providers",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "api_tool_providers.create",
+        "POST",
+        "/workspaces/{workspace_id}/api-tool-providers",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "api_tool_providers.describe",
+        "GET",
+        "/workspaces/{workspace_id}/api-tool-providers/{provider_name}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "api_tool_providers.set",
+        "PUT",
+        "/workspaces/{workspace_id}/api-tool-providers/{provider_name}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "api_tool_providers.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/api-tool-providers/{provider_name}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "mcp_providers.create",
+        "POST",
+        "/workspaces/{workspace_id}/mcp-providers",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "mcp_providers.describe",
+        "GET",
+        "/workspaces/{workspace_id}/mcp-providers/{provider_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "mcp_providers.set",
+        "PUT",
+        "/workspaces/{workspace_id}/mcp-providers/{provider_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "mcp_providers.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/mcp-providers/{provider_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "mcp_providers.refresh",
+        "POST",
+        "/workspaces/{workspace_id}/mcp-providers/{provider_id}:refresh",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "workflow_tools.create",
+        "POST",
+        "/workspaces/{workspace_id}/workflow-tools",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "workflow_tools.describe",
+        "GET",
+        "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "workflow_tools.set",
+        "PUT",
+        "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "workflow_tools.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}",
         frozenset({Trait.ACCOUNT_PRIMARY}),
     ),
     Route("skills.import", "POST", "/workspaces/{workspace_id}/skills/imports", frozenset({Trait.ACCOUNT_PRIMARY})),
@@ -737,6 +1115,8 @@ ROUTES: tuple[Route, ...] = (
     Route("app_run.chat", "POST", "/apps/{app_id}/chat:run", _RUN_TRAITS),
     Route("app_run.advanced_chat", "POST", "/apps/{app_id}/advanced-chat:run", _RUN_TRAITS),
     Route("app_run.completion", "POST", "/apps/{app_id}/completion:run", _RUN_TRAITS),
+    Route("jobs.wait", "GET", "/apps/{app_id}/jobs/{job_id}:wait", _RUN_TRAITS),
+    Route("jobs.stop", "POST", "/apps/{app_id}/jobs/{job_id}:stop", _RUN_TRAITS),
     Route(
         "app_run.draft.workflow",
         "POST",
@@ -797,6 +1177,7 @@ ROUTES: tuple[Route, ...] = (
         frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
     ),
     Route("node_types.list", "GET", "/node-types", frozenset({Trait.ACCOUNT_PRIMARY, Trait.EXTERNAL_REACHABLE})),
+    Route("transfers.prepare", "POST", "/transfers", frozenset({Trait.ACCOUNT_PRIMARY, Trait.EXTERNAL_REACHABLE})),
     Route(
         "node_types.describe",
         "GET",
@@ -1064,18 +1445,6 @@ ROUTES: tuple[Route, ...] = (
         "/apps/{app_id}/runs/{run_id}/events",
         frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
     ),
-    Route(
-        "permitted_external.list",
-        "GET",
-        "/permitted-external-apps",
-        frozenset({Trait.EXTERNAL_REACHABLE, Trait.ENTERPRISE_ONLY}),
-    ),
-    Route(
-        "permitted_external.describe",
-        "GET",
-        "/permitted-external-apps/{app_id}",
-        frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE, Trait.ENTERPRISE_ONLY}),
-    ),
 )
 
 
@@ -1092,22 +1461,19 @@ CASE_REQUIRES: dict[Case, frozenset[Trait]] = {
     Case.APP_API_DISABLED: frozenset({Trait.APP_SCOPED}),
     Case.UNKNOWN_APP: frozenset({Trait.APP_SCOPED}),
     Case.FOREIGN_WORKSPACE_QUERY: frozenset({Trait.APP_SCOPED}),
-    Case.EDITION_NOT_ENTERPRISE: frozenset({Trait.ENTERPRISE_ONLY}),
     Case.LICENSE_INVALID: frozenset(),
     Case.EE_LICENSE_INVALID: frozenset(),
-    Case.EE_ACCOUNT_PUBLIC: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
-    Case.EE_ACCOUNT_SSO_VERIFIED: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
-    Case.EE_ACCOUNT_PRIVATE_ALL: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
-    Case.EE_ACCOUNT_PRIVATE_PERMITTED: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
-    Case.EE_ACCOUNT_PRIVATE_REFUSED: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
-    Case.EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
-    Case.EE_ACCOUNT_MODE_UNRESOLVED: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
+    Case.EE_ACCOUNT_OWNER_OFF_LIST: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
+    Case.EE_ACCOUNT_LOW_ROLE_ON_LIST: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
+    Case.EE_ACCOUNT_LOW_ROLE_OFF_LIST: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
+    Case.EE_ACCOUNT_WEB_ACCESS_UNAVAILABLE: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
+    Case.EE_ACCOUNT_LOW_ROLE_WEB_ACCESS_UNAVAILABLE: frozenset({Trait.APP_SCOPED, Trait.ACCOUNT_PRIMARY}),
     Case.EE_EXTERNAL_PUBLIC: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
     Case.EE_EXTERNAL_SSO_VERIFIED: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
     Case.EE_EXTERNAL_PRIVATE_ALL: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
     Case.EE_EXTERNAL_PRIVATE: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
-    Case.EE_EXTERNAL_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
-    Case.EE_EXTERNAL_MODE_UNRESOLVED: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
+    Case.EE_EXTERNAL_WEB_ACCESS_UNAVAILABLE: frozenset({Trait.APP_SCOPED, Trait.EXTERNAL_REACHABLE}),
+    Case.EE_EXTERNAL_LOGIN_BEFORE_SSO_CHANGE: frozenset({Trait.EXTERNAL_REACHABLE}),
     Case.RBAC_ON_LOW_ROLE: frozenset({Trait.ACCOUNT_PRIMARY}),
     Case.RBAC_ON_DENIED: frozenset({Trait.ACCOUNT_PRIMARY}),
 }
@@ -1124,55 +1490,24 @@ SCENARIOS: dict[Case, Scenario] = {
     Case.APP_API_DISABLED: Scenario(bearer=Bearer.PRIMARY, app_api_enabled=False),
     Case.UNKNOWN_APP: Scenario(bearer=Bearer.PRIMARY, unknown_app=True),
     Case.FOREIGN_WORKSPACE_QUERY: Scenario(bearer=Bearer.PRIMARY, foreign_workspace_query=True),
-    Case.EDITION_NOT_ENTERPRISE: Scenario(bearer=Bearer.PRIMARY, edition=DeploymentEdition.COMMUNITY),
     Case.LICENSE_INVALID: Scenario(bearer=Bearer.PRIMARY, license_status=LicenseStatus.EXPIRED),
     Case.EE_LICENSE_INVALID: Scenario(
         bearer=Bearer.PRIMARY, edition=DeploymentEdition.ENTERPRISE, license_status=LicenseStatus.EXPIRED
     ),
-    Case.EE_ACCOUNT_PUBLIC: Scenario(
-        bearer=Bearer.ACCOUNT_MEMBER,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=True,
-        access_mode=_auth_matrix_WebAppAccessMode.PUBLIC,
+    Case.EE_ACCOUNT_OWNER_OFF_LIST: Scenario(
+        bearer=Bearer.ACCOUNT_MEMBER, edition=DeploymentEdition.ENTERPRISE, webapp_auth=True, web_access_admits=False
     ),
-    Case.EE_ACCOUNT_SSO_VERIFIED: Scenario(
-        bearer=Bearer.ACCOUNT_MEMBER,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=True,
-        access_mode=_auth_matrix_WebAppAccessMode.SSO_VERIFIED,
+    Case.EE_ACCOUNT_LOW_ROLE_ON_LIST: Scenario(
+        bearer=Bearer.ACCOUNT_LOW_ROLE, edition=DeploymentEdition.ENTERPRISE, webapp_auth=True, web_access_admits=True
     ),
-    Case.EE_ACCOUNT_PRIVATE_ALL: Scenario(
-        bearer=Bearer.ACCOUNT_MEMBER,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=True,
-        access_mode=_auth_matrix_WebAppAccessMode.PRIVATE_ALL,
+    Case.EE_ACCOUNT_LOW_ROLE_OFF_LIST: Scenario(
+        bearer=Bearer.ACCOUNT_LOW_ROLE, edition=DeploymentEdition.ENTERPRISE, webapp_auth=True, web_access_admits=False
     ),
-    Case.EE_ACCOUNT_PRIVATE_PERMITTED: Scenario(
-        bearer=Bearer.ACCOUNT_MEMBER,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=True,
-        access_mode=_auth_matrix_WebAppAccessMode.PRIVATE,
-        private_app_permitted=True,
+    Case.EE_ACCOUNT_WEB_ACCESS_UNAVAILABLE: Scenario(
+        bearer=Bearer.ACCOUNT_MEMBER, edition=DeploymentEdition.ENTERPRISE, webapp_auth=True, web_access_answers=False
     ),
-    Case.EE_ACCOUNT_PRIVATE_REFUSED: Scenario(
-        bearer=Bearer.ACCOUNT_MEMBER,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=True,
-        access_mode=_auth_matrix_WebAppAccessMode.PRIVATE,
-        private_app_permitted=False,
-    ),
-    Case.EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: Scenario(
-        bearer=Bearer.ACCOUNT_MEMBER,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=False,
-        access_mode=_auth_matrix_WebAppAccessMode.PRIVATE,
-        private_app_permitted=False,
-    ),
-    Case.EE_ACCOUNT_MODE_UNRESOLVED: Scenario(
-        bearer=Bearer.ACCOUNT_MEMBER,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=True,
-        access_mode=None,
+    Case.EE_ACCOUNT_LOW_ROLE_WEB_ACCESS_UNAVAILABLE: Scenario(
+        bearer=Bearer.ACCOUNT_LOW_ROLE, edition=DeploymentEdition.ENTERPRISE, webapp_auth=True, web_access_answers=False
     ),
     Case.EE_EXTERNAL_PUBLIC: Scenario(
         bearer=Bearer.EXTERNAL,
@@ -1198,18 +1533,18 @@ SCENARIOS: dict[Case, Scenario] = {
         webapp_auth=True,
         access_mode=_auth_matrix_WebAppAccessMode.PRIVATE,
     ),
-    Case.EE_EXTERNAL_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: Scenario(
-        bearer=Bearer.EXTERNAL,
-        edition=DeploymentEdition.ENTERPRISE,
-        webapp_auth=False,
-        access_mode=_auth_matrix_WebAppAccessMode.PRIVATE,
-        private_app_permitted=False,
-    ),
-    Case.EE_EXTERNAL_MODE_UNRESOLVED: Scenario(
+    Case.EE_EXTERNAL_WEB_ACCESS_UNAVAILABLE: Scenario(
         bearer=Bearer.EXTERNAL,
         edition=DeploymentEdition.ENTERPRISE,
         webapp_auth=True,
-        access_mode=None,
+        web_access_answers=False,
+    ),
+    Case.EE_EXTERNAL_LOGIN_BEFORE_SSO_CHANGE: Scenario(
+        bearer=Bearer.EXTERNAL,
+        edition=DeploymentEdition.ENTERPRISE,
+        webapp_auth=True,
+        access_mode=_auth_matrix_WebAppAccessMode.PUBLIC,
+        sso_changed_since_login=True,
     ),
     Case.RBAC_ON_LOW_ROLE: Scenario(bearer=Bearer.ACCOUNT_LOW_ROLE, rbac_enabled=True, rbac_allows=True),
     Case.RBAC_ON_DENIED: Scenario(bearer=Bearer.ACCOUNT_MEMBER, rbac_enabled=True, rbac_allows=False),
@@ -1270,21 +1605,30 @@ _DUAL_SUBJECT_RUN: dict[Case, Expect] = {
     Case.APP_API_DISABLED: DENY_API_DISABLED,
     Case.UNKNOWN_APP: DENY_UNKNOWN_APP,
     Case.FOREIGN_WORKSPACE_QUERY: ADMIT,
-    Case.EE_ACCOUNT_PUBLIC: ADMIT,
-    Case.EE_ACCOUNT_SSO_VERIFIED: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_ALL: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_PERMITTED: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_REFUSED: DENY_PRIVATE_APP,
-    Case.EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: DENY_PRIVATE_APP,
-    Case.EE_ACCOUNT_MODE_UNRESOLVED: DENY_MODE_UNRESOLVED,
+    Case.EE_ACCOUNT_OWNER_OFF_LIST: ADMIT,
+    Case.EE_ACCOUNT_LOW_ROLE_ON_LIST: ADMIT,
+    Case.EE_ACCOUNT_LOW_ROLE_OFF_LIST: DENY_PRIVATE_APP,
+    Case.EE_ACCOUNT_WEB_ACCESS_UNAVAILABLE: ADMIT,
+    Case.EE_ACCOUNT_LOW_ROLE_WEB_ACCESS_UNAVAILABLE: DENY_WEB_ACCESS_UNAVAILABLE,
     Case.EE_EXTERNAL_PUBLIC: ADMIT,
     Case.EE_EXTERNAL_SSO_VERIFIED: ADMIT,
     Case.EE_EXTERNAL_PRIVATE_ALL: DENY_ACCESS_MODE,
     Case.EE_EXTERNAL_PRIVATE: DENY_ACCESS_MODE,
-    Case.EE_EXTERNAL_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: DENY_PRIVATE_APP,
-    Case.EE_EXTERNAL_MODE_UNRESOLVED: DENY_MODE_UNRESOLVED,
+    Case.EE_EXTERNAL_WEB_ACCESS_UNAVAILABLE: DENY_WEB_ACCESS_UNAVAILABLE,
+    Case.EE_EXTERNAL_LOGIN_BEFORE_SSO_CHANGE: DENY_SSO_CHANGED,
     Case.RBAC_ON_DENIED: DENY_RBAC,
     Case.RBAC_ON_LOW_ROLE: ADMIT_NO_WORKSPACE_ROLE,
+}
+
+# The job routes skip the web-access check: a job is found only by its owner, and a draft test has no web access.
+_JOB: dict[Case, Expect] = {
+    **_DUAL_SUBJECT_RUN,
+    Case.EE_ACCOUNT_LOW_ROLE_OFF_LIST: ADMIT,
+    Case.EE_ACCOUNT_LOW_ROLE_WEB_ACCESS_UNAVAILABLE: ADMIT,
+    Case.EE_EXTERNAL_PRIVATE_ALL: ADMIT,
+    Case.EE_EXTERNAL_PRIVATE: ADMIT,
+    Case.EE_EXTERNAL_WEB_ACCESS_UNAVAILABLE: ADMIT,
+    Case.RBAC_ON_DENIED: ADMIT,
 }
 
 
@@ -1298,13 +1642,11 @@ _ACCOUNT_READER_APP: dict[Case, Expect] = {
     Case.APP_API_DISABLED: DENY_API_DISABLED,
     Case.UNKNOWN_APP: DENY_UNKNOWN_APP,
     Case.FOREIGN_WORKSPACE_QUERY: ADMIT,
-    Case.EE_ACCOUNT_PUBLIC: ADMIT,
-    Case.EE_ACCOUNT_SSO_VERIFIED: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_ALL: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_PERMITTED: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_REFUSED: ADMIT,
-    Case.EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: ADMIT,
-    Case.EE_ACCOUNT_MODE_UNRESOLVED: ADMIT,
+    Case.EE_ACCOUNT_OWNER_OFF_LIST: ADMIT,
+    Case.EE_ACCOUNT_LOW_ROLE_ON_LIST: ADMIT,
+    Case.EE_ACCOUNT_LOW_ROLE_OFF_LIST: ADMIT,
+    Case.EE_ACCOUNT_WEB_ACCESS_UNAVAILABLE: ADMIT,
+    Case.EE_ACCOUNT_LOW_ROLE_WEB_ACCESS_UNAVAILABLE: ADMIT,
     Case.RBAC_ON_DENIED: DENY_RBAC,
     Case.RBAC_ON_LOW_ROLE: ADMIT_NO_WORKSPACE_ROLE,
 }
@@ -1312,6 +1654,9 @@ _ACCOUNT_READER_APP: dict[Case, Expect] = {
 _ACCOUNT_EDITOR_APP: dict[Case, Expect] = {
     **_ACCOUNT_READER_APP,
     Case.LOW_ROLE: DENY_ROLE,
+    Case.EE_ACCOUNT_LOW_ROLE_ON_LIST: DENY_ROLE,
+    Case.EE_ACCOUNT_LOW_ROLE_OFF_LIST: DENY_ROLE,
+    Case.EE_ACCOUNT_LOW_ROLE_WEB_ACCESS_UNAVAILABLE: DENY_ROLE,
     Case.RBAC_ON_LOW_ROLE: ADMIT,
 }
 
@@ -1320,12 +1665,14 @@ _ACCOUNT_EDITOR_SETTINGS: dict[Case, Expect] = {**_ACCOUNT_EDITOR_APP, Case.APP_
 
 DENY_NEEDS_WEBAPP_EE = Expect(403, WebAppAccessRequiresEE.description)
 
-_WEBAPP_ACCESS_EDITOR: dict[Case, Expect] = {
-    **_ACCOUNT_EDITOR_SETTINGS,
+# The guards admit every member; WebAppAccessSettingsService refuses those without the permission.
+_WEBAPP_ACCESS_MEMBER: dict[Case, Expect] = {
+    **_ACCOUNT_READER_SETTINGS,
     Case.MEMBER: DENY_NEEDS_WEBAPP_EE,
+    Case.LOW_ROLE: DENY_NEEDS_WEBAPP_EE,
+    Case.RBAC_ON_DENIED: DENY_NEEDS_WEBAPP_EE,
     Case.APP_API_DISABLED: DENY_NEEDS_WEBAPP_EE,
     Case.FOREIGN_WORKSPACE_QUERY: DENY_NEEDS_WEBAPP_EE,
-    Case.EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: DENY_NEEDS_WEBAPP_EE,
     Case.RBAC_ON_LOW_ROLE: DENY_NEEDS_WEBAPP_EE,
 }
 
@@ -1333,28 +1680,81 @@ _WEBAPP_ACCESS_EDITOR: dict[Case, Expect] = {
 _ANY_BEARER: dict[Case, Expect] = {
     **{case: ADMIT for case in Case if CASE_REQUIRES[case] <= {Trait.ACCOUNT_PRIMARY, Trait.EXTERNAL_REACHABLE}},
     Case.WRONG_SUBJECT: DENY_SSO_NEEDS_EE,
+    Case.EE_EXTERNAL_LOGIN_BEFORE_SSO_CHANGE: DENY_SSO_CHANGED,
 }
-"""A route with no requirements admits every case that carries a valid bearer. The one
-exception is the router's own answer: an external-SSO bearer is refused outside enterprise."""
+"""A route with no requirements admits every case that carries a valid bearer. The exceptions are the
+pipeline's own answers to an external-SSO bearer: outside enterprise, or older than the SSO settings."""
 
 MATRIX: dict[str, dict[Case, Expect]] = {
     "describe.account": dict(_ACCOUNT_ONLY_NO_WORKSPACE),
     "workspaces.list": dict(_ACCOUNT_ONLY_NO_WORKSPACE),
-    "apps.list": dict(_ACCOUNT_MEMBER_NO_ROLE),
+    "apps.list": {
+        **_ACCOUNT_MEMBER_NO_ROLE,
+        # The one app list admits external SSO logins; outside enterprise their pipeline refuses them.
+        Case.WRONG_SUBJECT: DENY_SSO_NEEDS_EE,
+    },
+    # No workspace named: no membership check, so a non-member is admitted and lists only its own workspaces' apps.
+    "apps.list.everywhere": {
+        **_ACCOUNT_MEMBER_NO_ROLE,
+        Case.WRONG_SUBJECT: DENY_SSO_NEEDS_EE,
+        Case.NON_MEMBER: ADMIT,
+        Case.NON_MEMBER_AND_INSUFFICIENT_SCOPE: DENY_SCOPE,
+    },
     "workspaces.switch": dict(_ACCOUNT_MEMBER_NO_ROLE),
     # invite/remove check WORKSPACE_MEMBER_MANAGE; update_role checks WORKSPACE_ROLE_MANAGE
     # (matches check_member_permission's own add/remove vs update split)
     "workspaces.members.invite": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "workspaces.members.update_role": dict(_ACCOUNT_MEMBER_WITH_ROLE),
-    "plugins.install": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    # With no saved plugin setting, only admins install.
+    "plugins.install": {
+        **_ACCOUNT_MEMBER_NO_ROLE,
+        Case.LOW_ROLE: DENY_PLUGIN_INSTALL,
+        Case.RBAC_ON_DENIED: DENY_RBAC,
+    },
     "skills.list": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
     "skills.publish": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "skills.import": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "model_providers.credential.create": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "models.credential.delete": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "models.credential.activate": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "model_providers.credential.activate": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "models.delete": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "models.settings.set": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "models.settings.describe": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "default_models.describe": dict(_ACCOUNT_MEMBER_NO_ROLE),
+    "default_models.set": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "api_tool_providers.get": dict(_ACCOUNT_MEMBER_NO_ROLE),
+    "api_tool_providers.create": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "api_tool_providers.describe": dict(_ACCOUNT_MEMBER_NO_ROLE),
+    "api_tool_providers.set": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "api_tool_providers.delete": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "mcp_providers.describe": dict(_ACCOUNT_MEMBER_NO_ROLE),
+    # MCP writes carry an RBAC check but no workspace-role gate, matching the
+    # console surface — a NORMAL member with the permission is admitted.
+    "mcp_providers.create": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "mcp_providers.set": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "mcp_providers.delete": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "mcp_providers.refresh": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "trigger_providers.subscriptions.get": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "trigger_providers.subscriptions.create": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "trigger_providers.api_key_subscriptions.create": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "trigger_providers.subscriptions.delete": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "create.dataset": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "describe.dataset": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "set.dataset": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "delete.dataset": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "create.dataset_document": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "delete.dataset_document": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "get.dataset_document": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "workflow_tools.create": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "workflow_tools.describe": dict(_ACCOUNT_MEMBER_NO_ROLE),
+    "workflow_tools.set": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "workflow_tools.delete": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "app_dsl.import": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "app_dsl.check": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "app_create.workflow": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "node_types.list": dict(_ANY_BEARER),
+    "transfers.prepare": dict(_ANY_BEARER),
     "app_workflow.node_run.workflow": dict(_ACCOUNT_EDITOR_APP),
     "app_info.describe.workflow": dict(_ACCOUNT_READER_SETTINGS),
     "app_info.set.workflow": dict(_ACCOUNT_EDITOR_SETTINGS),
@@ -1363,8 +1763,18 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "webapp.describe.workflow": dict(_ACCOUNT_READER_SETTINGS),
     "webapp.set.workflow": dict(_ACCOUNT_EDITOR_SETTINGS),
     "webapp.reset": dict(_ACCOUNT_EDITOR_SETTINGS),
-    "webapp_access.describe": dict(_WEBAPP_ACCESS_EDITOR),
-    "apps.describe": dict(_ACCOUNT_READER_APP),
+    "webapp_access.describe": dict(_WEBAPP_ACCESS_MEMBER),
+    # Whoever may run an app may read it: outside Enterprise web access admits every member, RBAC answer or not.
+    "apps.describe": {
+        **_DUAL_SUBJECT_RUN,
+        Case.EE_ACCOUNT_LOW_ROLE_OFF_LIST: ADMIT,
+        Case.EE_ACCOUNT_LOW_ROLE_WEB_ACCESS_UNAVAILABLE: ADMIT,
+        Case.RBAC_ON_DENIED: ADMIT,
+    },
+    "apps.delete": dict(_ACCOUNT_EDITOR_SETTINGS),
+    "app_api_keys.list": dict(_ACCOUNT_EDITOR_SETTINGS),
+    "app_api_keys.create": dict(_ACCOUNT_EDITOR_SETTINGS),
+    "app_api_keys.delete": dict(_ACCOUNT_EDITOR_SETTINGS),
     "app_dsl.export": dict(_ACCOUNT_EDITOR_APP),
     "app_run.draft.workflow": dict(_ACCOUNT_EDITOR_APP),
     "app_workflow.run.list": dict(_ACCOUNT_READER_APP),
@@ -1381,40 +1791,14 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "app_run.chat": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
     "app_run.advanced_chat": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
     "app_run.completion": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
+    "jobs.wait": dict(_JOB),
+    "jobs.stop": dict(_JOB),
     "app_run.stop": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
     "app_run.stop.task": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
     "human_input_form.get": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
     "files.upload": {
         **_DUAL_SUBJECT_RUN,
         Case.RBAC_ON_DENIED: ADMIT_NO_RBAC_PERMISSION,
-    },
-    "permitted_external.list": {
-        Case.MEMBER: ADMIT_NO_MOUNT,
-        Case.WRONG_SUBJECT: DENY_WRONG_SUBJECT,
-        Case.INSUFFICIENT_SCOPE: DENY_SCOPE,
-        # An account bearer answers on the subject axis here, before scope or
-        # membership: this route's CheckSubject allows only ExternalSsoSubject.
-        Case.NON_MEMBER_AND_INSUFFICIENT_SCOPE: DENY_WRONG_SUBJECT,
-        Case.EDITION_NOT_ENTERPRISE: DENY_EDITION,
-    },
-    "permitted_external.describe": {
-        Case.MEMBER: ADMIT,
-        Case.WRONG_SUBJECT: DENY_WRONG_SUBJECT,
-        Case.INSUFFICIENT_SCOPE: DENY_SCOPE,
-        Case.NON_MEMBER_AND_INSUFFICIENT_SCOPE: DENY_WRONG_SUBJECT,
-        Case.EDITION_NOT_ENTERPRISE: DENY_EDITION,
-        Case.APP_API_DISABLED: DENY_API_DISABLED,
-        Case.UNKNOWN_APP: DENY_UNKNOWN_APP,
-        Case.FOREIGN_WORKSPACE_QUERY: Expect(
-            ADMITTED,
-            note="a foreign ?workspace_id= is ignored on every app-scoped route (spec 2.9)",
-        ),
-        Case.EE_EXTERNAL_PUBLIC: ADMIT,
-        Case.EE_EXTERNAL_SSO_VERIFIED: ADMIT,
-        Case.EE_EXTERNAL_PRIVATE_ALL: DENY_ACCESS_MODE,
-        Case.EE_EXTERNAL_PRIVATE: DENY_ACCESS_MODE,
-        Case.EE_EXTERNAL_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: DENY_PRIVATE_APP,
-        Case.EE_EXTERNAL_MODE_UNRESOLVED: DENY_MODE_UNRESOLVED,
     },
 }
 """One representative per distinct declared requirement tuple; `DECLARED` pins the rest."""
@@ -1437,6 +1821,11 @@ _REQ_ACCOUNT_WORKSPACE_READ_MEMBER = (
     CheckScope(Scope.WORKSPACE_READ),
     CheckWorkspaceMember(),
 )
+_REQ_KNOWLEDGE_FS_READ = (*_REQ_ACCOUNT_WORKSPACE_READ_MEMBER, CheckKnowledgeBaseOpenToAgents())
+_REQ_DATASET_READ = (
+    *_REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    CheckRBACPermission(RBACCheck(RBACPermission.DATASET_READONLY, DatasetId())),
+)
 _REQ_SKILL_READ = (
     CheckSkillEnabled(),
     *_REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
@@ -1449,6 +1838,29 @@ _REQ_MEMBER_MANAGE = (
     CheckRBACPermission(RBACCheck(RBACPermission.WORKSPACE_MEMBER_MANAGE, Workspace())),
     CheckWorkspaceRole(_OWNER_ADMIN),
 )
+_DATASET_EDIT_ROLES = frozenset(
+    {
+        TenantAccountRole.OWNER,
+        TenantAccountRole.ADMIN,
+        TenantAccountRole.EDITOR,
+        TenantAccountRole.DATASET_OPERATOR,
+    }
+)
+
+
+def _req_dataset_write(
+    permission: RBACPermission, locator: ResourceLocator, *, extra: tuple[Requirement, ...] = ()
+) -> tuple[Requirement, ...]:
+    return (
+        CheckSubject(allowed=_ACCOUNT),
+        CheckScope(Scope.WORKSPACE_WRITE),
+        CheckWorkspaceMember(),
+        CheckRBACPermission(RBACCheck(permission, locator)),
+        CheckWorkspaceRole(_DATASET_EDIT_ROLES),
+        *extra,
+    )
+
+
 _REQ_ROLE_MANAGE = (
     CheckSubject(allowed=_ACCOUNT),
     CheckScope(Scope.WORKSPACE_WRITE),
@@ -1472,11 +1884,11 @@ _REQ_DSL_APP = (
     CheckWorkspaceRole(_EDITOR_UP),
 )
 _REQ_APP_DESCRIBE = (
-    CheckSubject(allowed=_ACCOUNT),
+    CheckSubject(allowed=(*_ACCOUNT_OR_EXTERNAL, ResourceAccessSubject)),
     CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_READ),
-    CheckRBACPermission(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())),
+    CheckAppDescribeAccess(),
 )
 _REQ_RUN = (
     CheckSubject(allowed=_ACCOUNT_OR_EXTERNAL),
@@ -1536,6 +1948,10 @@ def _draft_req(mode: _auth_matrix_AppMode) -> tuple[Requirement, ...]:
 
 
 _REQ_NODE_TYPES: tuple[Requirement, ...] = ()
+_REQ_TRANSFER_PREPARE = (
+    CheckFileTransfersEnabled(),
+    CheckSubject(allowed=(*_ACCOUNT_OR_EXTERNAL, ResourceAccessSubject)),
+)
 _REQ_APP_CREATE = (
     CheckSubject(allowed=_ACCOUNT),
     CheckScope(Scope.WORKSPACE_WRITE),
@@ -1549,16 +1965,6 @@ _REQ_FILES = (
     CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_RUN),
-    CheckAppAccess(),
-)
-_REQ_EXTERNAL_LIST = (
-    CheckSubject(allowed=(ExternalSsoSubject,)),
-    CheckScope(Scope.APPS_READ_PERMITTED_EXTERNAL),
-)
-_REQ_EXTERNAL_DESCRIBE = (
-    CheckSubject(allowed=(ExternalSsoSubject,)),
-    CheckAppApiEnabled(),
-    CheckScope(Scope.APPS_READ_PERMITTED_EXTERNAL),
     CheckAppAccess(),
 )
 
@@ -1583,6 +1989,16 @@ def _req_admin_write(permission: RBACPermission) -> tuple[Requirement, ...]:
     )
 
 
+def _req_member_write(permission: RBACPermission) -> tuple[Requirement, ...]:
+    """A workspace write with an RBAC check but no workspace-role gate."""
+    return (
+        CheckSubject(allowed=_ACCOUNT),
+        CheckScope(Scope.WORKSPACE_WRITE),
+        CheckWorkspaceMember(),
+        CheckRBACPermission(RBACCheck(permission, Workspace())),
+    )
+
+
 def _req_skill_write(permission: RBACPermission) -> tuple[Requirement, ...]:
     return (
         CheckSkillEnabled(),
@@ -1599,6 +2015,22 @@ _REQ_PLUGIN_TASK = (
     CheckScope(Scope.WORKSPACE_READ),
     CheckWorkspaceMember(),
     CheckPluginInstallSetting(),
+)
+_REQ_TRIGGER_SUBSCRIPTION_READ = (
+    *_REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    CheckRBACPermission(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace())),
+    CheckWorkspaceRole(_EDITOR_UP),
+)
+_REQ_TRIGGER_SUBSCRIPTION_WRITE = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckScope(Scope.WORKSPACE_WRITE),
+    CheckWorkspaceMember(),
+    CheckRBACPermission(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace())),
+    CheckWorkspaceRole(_EDITOR_UP),
+)
+_REQ_TRIGGER_API_KEY_SUBSCRIPTION_CREATE = (
+    *_REQ_TRIGGER_SUBSCRIPTION_WRITE,
+    CheckRBACPermission(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace())),
 )
 
 
@@ -1619,28 +2051,87 @@ def _settings_req(
     return (*base, CheckWorkspaceRole(roles)) if roles is not None else base
 
 
-_RESOURCE_RUN = (
+def _webapp_access_req(modes: tuple[_auth_matrix_AppMode, ...], scope: Scope) -> tuple[Requirement, ...]:
+    """No permission guard: WebAppAccessSettingsService decides that, for the console too."""
+    return (
+        CheckSubject(allowed=_ACCOUNT),
+        CheckWorkspaceMember(),
+        CheckAppMode(*modes),
+        CheckScope(scope),
+        CheckWebAppAuthEnterprise(),
+    )
+
+
+_RESOURCE_JOB = (
     CheckSubject(allowed=(*_ACCOUNT_OR_EXTERNAL, ResourceAccessSubject)),
     CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_RUN),
-    CheckAppAccess(),
+)
+_RESOURCE_RUN = (*_RESOURCE_JOB, CheckAppAccess())
+
+# apps.list and apps.list.everywhere are one handler: a workspace is optional.
+_REQ_APPS_LIST: tuple[Requirement, ...] = (
+    CheckSubject(allowed=(AccountSubject, ResourceAccessSubject, ExternalSsoSubject)),
+    CheckScope(Scope.APPS_READ),
+    CheckWorkspaceMember(),
 )
 
 DECLARED: dict[str, tuple[Requirement, ...]] = {
-    "knowledge_fs.ls": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
-    "knowledge_fs.tree": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
-    "knowledge_fs.grep": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
-    "knowledge_fs.find": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
-    "knowledge_fs.diff": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
-    "knowledge_fs.cat": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
-    "knowledge_fs.stat": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "knowledge_fs.ls": _REQ_KNOWLEDGE_FS_READ,
+    "knowledge_fs.tree": _REQ_KNOWLEDGE_FS_READ,
+    "knowledge_fs.grep": _REQ_KNOWLEDGE_FS_READ,
+    "knowledge_fs.find": _REQ_KNOWLEDGE_FS_READ,
+    "knowledge_fs.diff": (*_REQ_KNOWLEDGE_FS_READ, CheckKnowledgeRateLimit()),
+    "knowledge_fs.cat": _REQ_KNOWLEDGE_FS_READ,
+    "knowledge_fs.stat": _REQ_KNOWLEDGE_FS_READ,
     "describe.account": _REQ_ACCOUNT_FULL,
     "account.sessions.revoke_self": _REQ_ACCOUNT_FULL,
     "get.account.session": _REQ_ACCOUNT_FULL,
     "account.sessions.revoke_one": _REQ_ACCOUNT_FULL,
-    "apps.describe": (CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)), *_REQ_APP_DESCRIBE[1:]),
-    "apps.list": (CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)), *_REQ_ACCOUNT_APPS_READ_MEMBER[1:]),
+    "apps.describe": _REQ_APP_DESCRIBE,
+    "apps.delete": (
+        CheckSubject(allowed=_ACCOUNT),
+        CheckWorkspaceMember(),
+        CheckScope(Scope.WORKSPACE_WRITE),
+        CheckRBACPermission(
+            RBACCheck(RBACPermission.APP_DELETE, PlainApp()),
+            RBACCheck(RBACPermission.AGENT_DELETE, AgentBehindApp()),
+        ),
+        CheckWorkspaceRole(_EDITOR_UP),
+    ),
+    "app_api_keys.list": (
+        CheckSubject(allowed=_ACCOUNT),
+        CheckWorkspaceMember(),
+        CheckScope(Scope.APPS_READ),
+        CheckRBACPermission(
+            RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()),
+            RBACCheck(RBACPermission.AGENT_ACCESS_POINT_VIEW, AgentBehindApp()),
+        ),
+        CheckWorkspaceRole(_EDITOR_UP),
+    ),
+    "app_api_keys.create": (
+        CheckSubject(allowed=_ACCOUNT),
+        CheckWorkspaceMember(),
+        CheckScope(Scope.WORKSPACE_WRITE),
+        CheckRBACPermission(
+            RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()),
+            RBACCheck(RBACPermission.AGENT_ACCESS_POINT_MANAGE, AgentBehindApp()),
+        ),
+        CheckWorkspaceRole(_EDITOR_UP),
+    ),
+    "app_api_keys.delete": (
+        CheckSubject(allowed=_ACCOUNT),
+        CheckWorkspaceMember(),
+        CheckScope(Scope.WORKSPACE_WRITE),
+        CheckRBACPermission(
+            RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()),
+            RBACCheck(RBACPermission.AGENT_ACCESS_POINT_MANAGE, AgentBehindApp()),
+        ),
+        CheckWorkspaceRole(_OWNER_ADMIN),
+    ),
+    "apps.list": _REQ_APPS_LIST,
+    "apps.list.everywhere": _REQ_APPS_LIST,
     "workspaces.list": (
         CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)),
         *_REQ_ACCOUNT_WORKSPACE_READ[1:],
@@ -1659,10 +2150,20 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "model_providers.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "model_providers.credential.create": _req_admin_write(RBACPermission.CREDENTIAL_CREATE),
     "model_providers.credential.set": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
+    "model_providers.credential.delete": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
     "tools.list": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "tool_providers.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "tool_providers.credential.create": _req_admin_write(RBACPermission.CREDENTIAL_CREATE),
     "tool_providers.credential.set": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
+    "tool_providers.credential.delete": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
+    "trigger_providers.get": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "trigger_providers.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "trigger_providers.subscriptions.get": _REQ_TRIGGER_SUBSCRIPTION_READ,
+    "trigger_providers.subscriptions.create": _REQ_TRIGGER_SUBSCRIPTION_WRITE,
+    "trigger_providers.api_key_subscriptions.create": _REQ_TRIGGER_API_KEY_SUBSCRIPTION_CREATE,
+    "trigger_providers.subscriptions.describe": _REQ_TRIGGER_SUBSCRIPTION_READ,
+    "trigger_providers.subscriptions.set": _REQ_TRIGGER_SUBSCRIPTION_WRITE,
+    "trigger_providers.subscriptions.delete": _req_admin_write(RBACPermission.PLUGIN_PREFERENCES),
     "skills.list": _REQ_SKILL_READ,
     "skills.describe": _REQ_SKILL_READ,
     "skills.versions": _REQ_SKILL_READ,
@@ -1673,9 +2174,60 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
         CapRequestBody(max_bytes=lambda: 0, max_parts=lambda: 0),
     ),
     "knowledge_bases.list": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "get.dataset": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "create.dataset": _req_dataset_write(
+        RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace(), extra=(CheckKnowledgeRateLimit(),)
+    ),
+    "describe.dataset": _REQ_DATASET_READ,
+    "set.dataset": _req_dataset_write(RBACPermission.DATASET_EDIT, DatasetId(), extra=(CheckKnowledgeRateLimit(),)),
+    "delete.dataset": _req_dataset_write(
+        RBACPermission.DATASET_DELETE, DatasetId(), extra=(CheckKnowledgeRateLimit(),)
+    ),
+    "create.dataset_document": _req_dataset_write(
+        RBACPermission.DATASET_USE,
+        DatasetId(),
+        extra=(CheckKnowledgeRateLimit(), CheckDocumentsUploadQuota(), CheckVectorSpaceQuota()),
+    ),
+    "get.dataset_document": _REQ_DATASET_READ,
+    "describe.dataset_document": _REQ_DATASET_READ,
+    "delete.dataset_document": _req_dataset_write(
+        RBACPermission.DATASET_DELETE_FILE, DatasetId(), extra=(CheckKnowledgeRateLimit(),)
+    ),
+    "set.dataset_document": _req_dataset_write(
+        RBACPermission.DATASET_USE,
+        DatasetId(),
+        extra=(CheckKnowledgeRateLimit(), CheckVectorSpaceQuota()),
+    ),
+    "get.dataset_document.indexing_status": _REQ_DATASET_READ,
     "models.list": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "models.credential.create": _req_admin_write(RBACPermission.CREDENTIAL_CREATE),
     "models.credential.set": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
+    "models.credential.delete": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
+    "models.credential.activate": _req_admin_write(RBACPermission.CREDENTIAL_USE),
+    "model_providers.credential.activate": _req_admin_write(RBACPermission.CREDENTIAL_USE),
+    "models.delete": _req_admin_write(RBACPermission.PLUGIN_MODEL_CONFIG),
+    "models.settings.describe": (
+        *_REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+        CheckRBACPermission(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace())),
+        CheckWorkspaceRole(_OWNER_ADMIN),
+    ),
+    "models.settings.set": _req_admin_write(RBACPermission.PLUGIN_MODEL_CONFIG),
+    "default_models.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "default_models.set": _req_admin_write(RBACPermission.PLUGIN_MODEL_CONFIG),
+    "api_tool_providers.get": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "api_tool_providers.create": _req_admin_write(RBACPermission.TOOL_MANAGE),
+    "api_tool_providers.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "api_tool_providers.set": _req_admin_write(RBACPermission.TOOL_MANAGE),
+    "api_tool_providers.delete": _req_admin_write(RBACPermission.TOOL_MANAGE),
+    "mcp_providers.create": _req_member_write(RBACPermission.MCP_MANAGE),
+    "mcp_providers.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "mcp_providers.set": _req_member_write(RBACPermission.MCP_MANAGE),
+    "mcp_providers.delete": _req_member_write(RBACPermission.MCP_MANAGE),
+    "mcp_providers.refresh": _req_member_write(RBACPermission.MCP_MANAGE),
+    "workflow_tools.create": _req_admin_write(RBACPermission.TOOL_MANAGE),
+    "workflow_tools.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "workflow_tools.set": _req_admin_write(RBACPermission.TOOL_MANAGE),
+    "workflow_tools.delete": _req_admin_write(RBACPermission.TOOL_MANAGE),
     "app_dsl.import": _REQ_DSL_WORKSPACE,
     "app_dsl.check": _REQ_DSL_WORKSPACE,
     "app_dsl.import_confirm": _REQ_DSL_WORKSPACE,
@@ -1685,6 +2237,8 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "app_run.chat": _RESOURCE_RUN,
     "app_run.advanced_chat": _RESOURCE_RUN,
     "app_run.completion": _RESOURCE_RUN,
+    "jobs.wait": _RESOURCE_JOB,
+    "jobs.stop": _RESOURCE_JOB,
     "app_run.draft.workflow": _draft_req(_auth_matrix_AppMode.WORKFLOW),
     "app_run.draft.advanced_chat": _draft_req(_auth_matrix_AppMode.ADVANCED_CHAT),
     "app_workflow.run.list": _REQ_RUN_HISTORY,
@@ -1699,6 +2253,7 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "app_workflow.env.delete": _REQ_ENV_WRITE,
     "node_types.list": _REQ_NODE_TYPES,
     "node_types.describe": _REQ_NODE_TYPES,
+    "transfers.prepare": _REQ_TRANSFER_PREPARE,
     "app_create.workflow": _REQ_APP_CREATE,
     "app_create.advanced_chat": _REQ_APP_CREATE,
     "app_workflow.node_run.workflow": _draft_req(_auth_matrix_AppMode.WORKFLOW),
@@ -1772,14 +2327,8 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "webapp.reset": _settings_req(
         REGULAR_MODES, RBACPermission.APP_RELEASE_AND_VERSION, PlainApp(), Scope.WORKSPACE_WRITE, _OWNER_ADMIN
     ),
-    "webapp_access.describe": (
-        *_settings_req(REGULAR_MODES, RBACPermission.APP_ACCESS_CONFIG, PlainApp(), Scope.APPS_READ, _EDITOR_UP),
-        CheckWebAppAuthEnterprise(),
-    ),
-    "webapp_access.set": (
-        *_settings_req(REGULAR_MODES, RBACPermission.APP_ACCESS_CONFIG, PlainApp(), Scope.WORKSPACE_WRITE, _EDITOR_UP),
-        CheckWebAppAuthEnterprise(),
-    ),
+    "webapp_access.describe": _webapp_access_req(REGULAR_MODES, Scope.APPS_READ),
+    "webapp_access.set": _webapp_access_req(REGULAR_MODES, Scope.WORKSPACE_WRITE),
     "webapp.describe.advanced_chat": _settings_req(
         (_auth_matrix_AppMode.ADVANCED_CHAT,), RBACPermission.APP_VIEW_LAYOUT, PlainApp(), Scope.APPS_READ, None
     ),
@@ -1837,34 +2386,14 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
         Scope.WORKSPACE_WRITE,
         _OWNER_ADMIN,
     ),
-    "webapp_access.describe.agent": (
-        *_settings_req(
-            (_auth_matrix_AppMode.AGENT,),
-            RBACPermission.AGENT_ACCESS_CONFIG,
-            AgentBehindApp(),
-            Scope.APPS_READ,
-            _EDITOR_UP,
-        ),
-        CheckWebAppAuthEnterprise(),
-    ),
-    "webapp_access.set.agent": (
-        *_settings_req(
-            (_auth_matrix_AppMode.AGENT,),
-            RBACPermission.AGENT_ACCESS_CONFIG,
-            AgentBehindApp(),
-            Scope.WORKSPACE_WRITE,
-            _EDITOR_UP,
-        ),
-        CheckWebAppAuthEnterprise(),
-    ),
+    "webapp_access.describe.agent": _webapp_access_req((_auth_matrix_AppMode.AGENT,), Scope.APPS_READ),
+    "webapp_access.set.agent": _webapp_access_req((_auth_matrix_AppMode.AGENT,), Scope.WORKSPACE_WRITE),
     "app_run.stop": _RESOURCE_RUN,
     "app_run.stop.task": _RESOURCE_RUN,
     "files.upload": _REQ_FILES,
     "human_input_form.get": _REQ_RUN_FORM,
     "human_input_form.submit": _REQ_RUN_FORM,
     "workflow_events.stream": _REQ_RUN,
-    "permitted_external.list": _REQ_EXTERNAL_LIST,
-    "permitted_external.describe": _REQ_EXTERNAL_DESCRIBE,
 }
 """Every route's `@endpoint(requirements=...)`, in declared order. A route that
 shares a tuple with a `MATRIX` representative is covered by that representative's
@@ -1912,26 +2441,6 @@ def _admit_on_mount(*_args: object, **_kwargs: object) -> None:
     raise ImATeapot("admitted")
 
 
-class _MemoryResolver:
-    """Stands in for the DB-backed token resolver.
-
-    Token resolution is an input to the matrix, not part of it, and the shipped
-    resolver compares a timezone-aware expiry against a column SQLite hands back
-    naive.
-    """
-
-    def __init__(self, rows: dict[str, ResolvedRow]) -> None:
-        self._rows = rows
-
-    def resolve(self, token_hash: str) -> ResolvedRow | None:
-        return self._rows.get(token_hash)
-
-
-def _authenticator(rows: dict[str, ResolvedRow]) -> BearerAuthenticator:
-    resolver = _MemoryResolver(rows)
-    return BearerAuthenticator({TokenType.OAUTH_ACCOUNT: resolver, TokenType.OAUTH_EXTERNAL_SSO: resolver})
-
-
 def _system_features(
     *, edition: DeploymentEdition, webapp_auth: bool, license_status: LicenseStatus
 ) -> SystemFeatureModel:
@@ -1939,24 +2448,6 @@ def _system_features(
     features.webapp_auth.enabled = webapp_auth
     features.license.status = license_status
     return features
-
-
-@dataclass(frozen=True, slots=True)
-class _WebAppSettings:
-    access_mode: str
-
-
-def _access_mode_settings(access_mode: _auth_matrix_WebAppAccessMode | None) -> _WebAppSettings | None:
-    if access_mode is None:
-        return None
-    return _WebAppSettings(access_mode=access_mode.value)
-
-
-def _webapp_account() -> Account:
-    """The account an external-SSO subject's email resolves to for the private-app check."""
-    row = Account(name="external", email="external@example.com", avatar="", status=AccountStatus.ACTIVE)
-    row.id = str(uuid.uuid4())
-    return row
 
 
 def _end_user(_type: EndUserType, tenant_id: str, app_id: str, user_id: str | None = None) -> EndUser:
@@ -2001,6 +2492,7 @@ def _url(route: Route, world: World, scenario: Scenario, bearer: Bearer | None) 
         "task_id": str(uuid.uuid4()),
         "form_token": uuid.uuid4().hex,
         "run_id": str(uuid.uuid4()),
+        "job_id": str(uuid.uuid4()),
         "version_id": str(uuid.uuid4()),
         "skill_id": str(uuid.uuid4()),
         "env_id": str(uuid.uuid4()),
@@ -2009,7 +2501,15 @@ def _url(route: Route, world: World, scenario: Scenario, bearer: Bearer | None) 
         "plugin_id": "langgenius/openai",
         "provider": "langgenius/openai/openai",
         "credential_id": str(uuid.uuid4()),
+        "subscription_id": str(uuid.uuid4()),
+        "api_key_id": str(uuid.uuid4()),
         "model_type": "llm",
+        "provider_id": str(uuid.uuid4()),
+        "provider_name": "weather",
+        "workflow_tool_id": str(uuid.uuid4()),
+        "dataset_id": str(uuid.uuid4()),
+        "document_id": str(uuid.uuid4()),
+        "batch": str(uuid.uuid4()),
     }
     query = route.query.format(**ids)
     if scenario.foreign_workspace_query:
@@ -2025,26 +2525,24 @@ def _run_case(
     scenario: Scenario,
     app: Flask,
     world: World,
-    token_rows: dict[str, ResolvedRow],
+    sessions: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> TestResponse:
-    edition = scenario.edition or (
-        DeploymentEdition.ENTERPRISE if Trait.ENTERPRISE_ONLY in route.traits else DeploymentEdition.COMMUNITY
-    )
+    edition = scenario.edition or DeploymentEdition.COMMUNITY
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=edition, RBAC_ENABLED=scenario.rbac_enabled)
-    monkeypatch.setattr(oauth_bearer_module, "_authenticator", _authenticator(token_rows))
+    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(sessions)))
     if scenario.narrow_scopes:
         # No shipped token can fail `CheckScope`: `dfoa_` carries `Scope.FULL` and
         # `dfoe_` exactly the scopes its routes ask for. Scopes are a constant of
         # the subject, so the only way to reach the refusal is to blank them here.
         # Keep these rows: they are what catches a third token kind routed
         # somewhere it was not scoped for.
-        monkeypatch.setattr(oauth_bearer_module.AuthContext, "scopes", property(lambda _self: frozenset()))
+        monkeypatch.setattr(auth_data_module.AuthContext, "scopes", property(lambda _self: frozenset()))
 
     features = _system_features(
         edition=edition, webapp_auth=scenario.webapp_auth, license_status=scenario.license_status
     )
-    settings = _access_mode_settings(scenario.access_mode)
+    web_access_failure = None if scenario.web_access_answers else EnterpriseServiceError("enterprise is down")
 
     headers: dict[str, str] = {CATALOG_HEADER: catalog_for(app)[1]}
     bearer = _bearer_for(route, scenario)
@@ -2054,13 +2552,19 @@ def _run_case(
     with ExitStack() as stack:
         stack.enter_context(patch.object(SystemFeatureService, "get_public_system_features", return_value=features))
         stack.enter_context(
-            patch.object(EnterpriseService.WebAppAuth, "get_app_access_mode_by_id", return_value=settings)
+            patch.object(
+                EnterpriseService.WebAppAuth,
+                "get_app_access_mode_by_id",
+                return_value=webapp_settings(scenario.access_mode.value),
+                side_effect=web_access_failure,
+            )
         )
         stack.enter_context(
             patch.object(
                 EnterpriseService.WebAppAuth,
                 "is_user_allowed_to_access_webapp",
-                return_value=scenario.private_app_permitted,
+                return_value=scenario.web_access_admits,
+                side_effect=web_access_failure,
             )
         )
         stack.enter_context(
@@ -2068,6 +2572,13 @@ def _run_case(
                 EnterpriseService.WebAppAuth,
                 "list_externally_accessible_apps",
                 return_value={"data": [], "total": 0, "hasMore": False},
+            )
+        )
+        stack.enter_context(
+            patch.object(
+                EnterpriseService,
+                "get_app_sso_settings_last_update_time",
+                return_value=datetime.now(UTC) + timedelta(days=1 if scenario.sso_changed_since_login else -1),
             )
         )
         services = subjects.application_services()
@@ -2084,12 +2595,9 @@ def _run_case(
                 return_value=scenario.rbac_allows,
             )
         )
+        # The composition root binds this to the edition; these services were composed for Community.
         stack.enter_context(
-            patch.object(
-                services.accounts.identity,
-                "get_account_by_email",
-                return_value=_webapp_account(),
-            )
+            patch.object(services.webapp_access, "_webapp_auth_enabled", edition is DeploymentEdition.ENTERPRISE)
         )
         client = app.test_client()
         return contextvars.copy_context().run(
@@ -2204,12 +2712,55 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("patch", "/workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}"): frozenset(
         {"200", "422", "default"}
     ),
+    ("delete", "/workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}"): frozenset(
+        {"200", "default"}
+    ),
+    ("get", "/workspaces/{workspace_id}/trigger-providers"): frozenset({"200", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/trigger-providers/{provider}"): frozenset({"200", "default"}),
+    ("get", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions"): frozenset(
+        {"200", "422", "default"}
+    ),
+    ("post", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions"): frozenset(
+        {"201", "422", "default"}
+    ),
+    ("post", "/workspaces/{workspace_id}/trigger-providers/{provider}/api-key-subscriptions"): frozenset(
+        {"201", "422", "default"}
+    ),
+    ("get", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}"): frozenset(
+        {"200", "default"}
+    ),
+    ("patch", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}"): frozenset(
+        {"200", "422", "default"}
+    ),
+    ("delete", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}"): frozenset(
+        {"200", "default"}
+    ),
     ("get", "/workspaces/{workspace_id}/model-providers/{provider}"): frozenset({"200", "default"}),
     ("post", "/workspaces/{workspace_id}/model-providers/{provider}/credentials"): frozenset({"201", "422", "default"}),
     ("patch", "/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}"): frozenset(
         {"200", "422", "default"}
     ),
+    ("delete", "/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}"): frozenset(
+        {"200", "default"}
+    ),
     ("get", "/workspaces/{workspace_id}/knowledge-bases"): frozenset({"200", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/datasets"): frozenset({"200", "422", "default"}),
+    ("post", "/workspaces/{workspace_id}/datasets"): frozenset({"201", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/datasets/{dataset_id}"): frozenset({"200", "default"}),
+    ("patch", "/workspaces/{workspace_id}/datasets/{dataset_id}"): frozenset({"200", "422", "default"}),
+    ("delete", "/workspaces/{workspace_id}/datasets/{dataset_id}"): frozenset({"200", "default"}),
+    ("post", "/workspaces/{workspace_id}/datasets/{dataset_id}/documents:createByText"): frozenset(
+        {"200", "422", "default"}
+    ),
+    ("get", "/workspaces/{workspace_id}/datasets/{dataset_id}/documents"): frozenset({"200", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}"): frozenset({"200", "default"}),
+    ("delete", "/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}"): frozenset(
+        {"200", "default"}
+    ),
+    ("post", "/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}:updateByText"): frozenset(
+        {"200", "422", "default"}
+    ),
+    ("get", "/workspaces/{workspace_id}/datasets/{dataset_id}/document-batches/{batch}"): frozenset({"200", "default"}),
     ("get", "/workspaces/{workspace_id}/skills"): frozenset({"200", "422", "default"}),
     ("get", "/workspaces/{workspace_id}/skills/{skill_id}"): frozenset({"200", "default"}),
     ("get", "/workspaces/{workspace_id}/skills/{skill_id}/versions"): frozenset({"200", "422", "default"}),
@@ -2223,7 +2774,44 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("patch", "/workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}"): frozenset(
         {"200", "422", "default"}
     ),
+    ("delete", "/workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}"): frozenset(
+        {"200", "422", "default"}
+    ),
+    (
+        "post",
+        "/workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}:activate",
+    ): frozenset({"200", "422", "default"}),
+    ("post", "/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}:activate"): frozenset(
+        {"200", "default"}
+    ),
+    ("delete", "/workspaces/{workspace_id}/model-providers/{provider}/models"): frozenset({"200", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/model-providers/{provider}/models/settings"): frozenset(
+        {"200", "422", "default"}
+    ),
+    ("put", "/workspaces/{workspace_id}/model-providers/{provider}/models/settings"): frozenset(
+        {"200", "422", "default"}
+    ),
+    ("get", "/workspaces/{workspace_id}/default-models/{model_type}"): frozenset({"200", "default"}),
+    ("put", "/workspaces/{workspace_id}/default-models/{model_type}"): frozenset({"200", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/api-tool-providers"): frozenset({"200", "422", "default"}),
+    ("post", "/workspaces/{workspace_id}/api-tool-providers"): frozenset({"201", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/api-tool-providers/{provider_name}"): frozenset({"200", "default"}),
+    ("put", "/workspaces/{workspace_id}/api-tool-providers/{provider_name}"): frozenset({"200", "422", "default"}),
+    ("delete", "/workspaces/{workspace_id}/api-tool-providers/{provider_name}"): frozenset({"200", "default"}),
+    ("post", "/workspaces/{workspace_id}/mcp-providers"): frozenset({"201", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/mcp-providers/{provider_id}"): frozenset({"200", "default"}),
+    ("put", "/workspaces/{workspace_id}/mcp-providers/{provider_id}"): frozenset({"200", "422", "default"}),
+    ("delete", "/workspaces/{workspace_id}/mcp-providers/{provider_id}"): frozenset({"200", "default"}),
+    ("post", "/workspaces/{workspace_id}/mcp-providers/{provider_id}:refresh"): frozenset({"200", "default"}),
+    ("post", "/workspaces/{workspace_id}/workflow-tools"): frozenset({"201", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}"): frozenset({"200", "default"}),
+    ("put", "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}"): frozenset({"200", "422", "default"}),
+    ("delete", "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}"): frozenset({"200", "default"}),
     ("get", "/_health"): frozenset({"200", "default"}),
+    ("post", "/mcp"): frozenset({"200", "default"}),
+    ("post", "/transfers"): frozenset({"201", "422", "default"}),
+    ("post", "/transfers/{transfer_id}"): frozenset({"200", "default"}),
+    ("get", "/transfers/{transfer_id}"): frozenset({"200", "default"}),
     ("get", "/_version"): frozenset({"200", "default"}),
     ("get", "/account"): frozenset({"200", "default"}),
     ("get", "/account/sessions"): frozenset({"200", "422", "default"}),
@@ -2231,6 +2819,10 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("delete", "/account/sessions/{session_id}"): frozenset({"200", "default"}),
     ("get", "/apps"): frozenset({"200", "422", "default"}),
     ("get", "/apps/{app_id}"): frozenset({"200", "422", "default"}),
+    ("delete", "/apps/{app_id}"): frozenset({"200", "default"}),
+    ("get", "/apps/{app_id}/api-keys"): frozenset({"200", "default"}),
+    ("post", "/apps/{app_id}/api-keys"): frozenset({"201", "default"}),
+    ("delete", "/apps/{app_id}/api-keys/{api_key_id}"): frozenset({"200", "default"}),
     ("get", "/apps/{app_id}/app-info/workflow"): frozenset({"200", "default"}),
     ("patch", "/apps/{app_id}/app-info/workflow"): frozenset({"200", "422", "default"}),
     ("get", "/apps/{app_id}/service-api"): frozenset({"200", "default"}),
@@ -2261,12 +2853,14 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("post", "/apps/{app_id}/chat:run"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/advanced-chat:run"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/completion:run"): frozenset({"200", "422", "default"}),
+    ("get", "/apps/{app_id}/jobs/{job_id}:wait"): frozenset({"200", "422", "default"}),
+    ("post", "/apps/{app_id}/jobs/{job_id}:stop"): frozenset({"200", "default"}),
     ("post", "/apps/{app_id}/draft/workflow:run"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/draft/advanced-chat:run"): frozenset({"200", "422", "default"}),
     ("get", "/apps/{app_id}/runs"): frozenset({"200", "422", "default"}),
     ("get", "/apps/{app_id}/runs/{run_id}"): frozenset({"200", "default"}),
     ("get", "/apps/{app_id}/runs/{run_id}/nodes"): frozenset({"200", "default"}),
-    ("post", "/apps/{app_id}:publish"): frozenset({"200", "403", "422", "default"}),
+    ("post", "/apps/{app_id}:publish"): frozenset({"200", "400", "403", "422", "503", "default"}),
     ("get", "/apps/{app_id}/versions"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/versions/{version_id}:restore"): frozenset({"200", "default"}),
     ("get", "/apps/{app_id}/release:check"): frozenset({"200", "default"}),
@@ -2292,8 +2886,6 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("post", "/apps/{app_id}/draft/advanced-chat/nodes/{node_id}:run"): frozenset({"200", "422", "default"}),
     ("post", "/workspaces/{workspace_id}/apps/workflow"): frozenset({"201", "422", "default"}),
     ("post", "/workspaces/{workspace_id}/apps/advanced-chat"): frozenset({"201", "422", "default"}),
-    ("get", "/permitted-external-apps"): frozenset({"200", "422", "default"}),
-    ("get", "/permitted-external-apps/{app_id}"): frozenset({"200", "422", "default"}),
     ("get", "/workspaces"): frozenset({"200", "422", "default"}),
     ("get", "/workspaces/{workspace_id}"): frozenset({"200", "default"}),
     ("post", "/workspaces/{workspace_id}:switch"): frozenset({"200", "default"}),
@@ -2303,7 +2895,7 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("get", "/workspaces/{workspace_id}/members"): frozenset({"200", "422", "default"}),
     ("post", "/workspaces/{workspace_id}/members"): frozenset({"201", "422", "default"}),
     ("delete", "/workspaces/{workspace_id}/members/{member_id}"): frozenset({"200", "default"}),
-    ("patch", "/workspaces/{workspace_id}/members/{member_id}"): frozenset({"200", "422", "default"}),
+    ("patch", "/workspaces/{workspace_id}/members/{member_id}"): frozenset({"200", "403", "422", "default"}),
     ("get", "/apps/{app_id}/webapp/workflow"): frozenset({"200", "default"}),
     ("patch", "/apps/{app_id}/webapp/workflow"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/webapp:reset"): frozenset({"200", "default"}),
@@ -2339,13 +2931,8 @@ def _operations(document: dict[str, object]) -> Iterator[tuple[tuple[str, str], 
 
 
 class TestAuthMatrixCases:
-    @staticmethod
-    @pytest.fixture
-    def token_rows() -> dict[str, ResolvedRow]:
-        return {}
-
-    @staticmethod
     @pytest.fixture(scope="module")
+    @staticmethod
     def _matrix_app() -> Flask:
         """Register the matrix's unchanging routes once; each case gets a fresh client."""
         app = create_flask_app_with_configs()
@@ -2355,22 +2942,87 @@ class TestAuthMatrixCases:
         app.register_blueprint(openapi_bp)
         return app
 
+    @pytest.fixture(scope="module")
     @staticmethod
+    def matrix_session_factory(_sqlite_database_template: Path) -> Iterator[sessionmaker[Session]]:
+        """Share one pristine SQLite copy across the read-only auth matrix cases."""
+        import shutil
+        from tempfile import TemporaryDirectory
+
+        from sqlalchemy import create_engine
+        from sqlalchemy.engine import URL
+
+        with TemporaryDirectory(prefix="auth-matrix-", dir=_sqlite_database_template.parent) as directory:
+            db_path = Path(directory) / "matrix.sqlite3"
+            shutil.copyfile(_sqlite_database_template, db_path)
+            engine = create_engine(URL.create("sqlite", database=str(db_path)))
+            try:
+                yield sessionmaker(bind=engine, expire_on_commit=False)
+            finally:
+                engine.dispose()
+
+    @pytest.fixture(scope="module")
+    @staticmethod
+    def _matrix_services(matrix_session_factory: sessionmaker[Session]) -> ApplicationServices:
+        """Build the application service graph once for the read-only auth matrix."""
+        from unittest.mock import create_autospec
+
+        from blinker import Signal
+
+        from extensions.ext_application_services import build_application_services
+        from extensions.ext_redis import RedisClientWrapper
+        from services.workspace import gateways
+        from tests.helpers.unit.account_domain import build_account_domain
+
+        with (
+            patch.object(gateways, "generate_key_pair", lambda _workspace_id: "public-key"),
+            patch.object(gateways, "tenant_was_created", Signal()),
+        ):
+            account_domain = build_account_domain(matrix_session_factory)
+        services = build_application_services(
+            database_client=matrix_session_factory,
+            deployment_edition=DeploymentEdition.COMMUNITY,
+            initialization_password="",
+            redis=create_autospec(RedisClientWrapper, instance=True),
+        )
+        return replace(
+            services,
+            accounts=replace(services.accounts, lifecycle=account_domain.accounts),
+            workspaces=replace(
+                services.workspaces,
+                members=account_domain.members,
+                provisioning=account_domain.provisioning,
+                invitations=account_domain.invitations,
+            ),
+        )
+
+    @pytest.fixture(autouse=True)
+    @staticmethod
+    def _account_services(monkeypatch: pytest.MonkeyPatch, _matrix_services: ApplicationServices) -> None:
+        """Override openapi conftest's per-test service graph with the module-scoped matrix graph."""
+        from controllers.openapi import workspaces
+        from controllers.openapi.auth import loaders, requirements
+
+        for module in (workspaces, loaders, requirements, subjects):
+            monkeypatch.setattr(module, "application_services", lambda: _matrix_services)
+
     @pytest.fixture
+    @staticmethod
     def matrix_app(
-        _matrix_app: Flask, monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices
+        _matrix_app: Flask,
+        _matrix_services: ApplicationServices,
+        matrix_session_factory: sessionmaker[Session],
+        _sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
     ) -> Iterator[Flask]:
         """Keep rate-limit overrides and the admission probe scoped to each case."""
+        import core.db.session_factory as session_factory_module
 
-        monkeypatch.setitem(_matrix_app.extensions, "application_services", account_application_services)
+        del _sqlite_session_factory
+        monkeypatch.setattr(session_factory_module, "_session_maker", matrix_session_factory)
+        monkeypatch.setitem(_matrix_app.extensions, "application_services", _matrix_services)
         monkeypatch.setattr(
-            rate_limit_module,
-            "LIMIT_BEARER_PER_TOKEN",
-            rate_limit_module.RateLimit(
-                0,
-                rate_limit_module.LIMIT_BEARER_PER_TOKEN.window,
-                rate_limit_module.LIMIT_BEARER_PER_TOKEN.scopes,
-            ),
+            bearer_rate_limit, "LIMIT_BEARER_PER_TOKEN", replace(bearer_rate_limit.LIMIT_BEARER_PER_TOKEN, limit=0)
         )
 
         user_logged_in.connect(_admit_on_mount)
@@ -2379,9 +3031,9 @@ class TestAuthMatrixCases:
         finally:
             user_logged_in.disconnect(_admit_on_mount)
 
+    @pytest.fixture(scope="module")
     @staticmethod
-    @pytest.fixture
-    def world(sqlite_session_factory: sessionmaker[Session], token_rows: dict[str, ResolvedRow]) -> World:
+    def world(matrix_session_factory: sessionmaker[Session]) -> World:
         """One workspace with an owner, a normal member and an outsider; two apps."""
         built = World(
             workspace_id=str(uuid.uuid4()),
@@ -2435,20 +3087,12 @@ class TestAuthMatrixCases:
         ]
 
         def mint(bearer: Bearer, prefix: str, *, account_id: str | None, email: str) -> None:
-            """Register a bearer with the fake resolver *and* persist the session row it
-            names, so the access service's ownership check has something real to match against.
+            """Persist the device token row a bearer names: admission and the access service's
+            ownership check both read it.
             """
             raw = prefix + uuid.uuid4().hex
             token_id = uuid.uuid4()
             issuer = "dify:account" if account_id else "https://idp.example"
-            token_rows[sha256_hex(raw)] = ResolvedRow(
-                subject_email=email,
-                subject_issuer=issuer,
-                account_id=uuid.UUID(account_id) if account_id else None,
-                client_id="difyctl",
-                token_id=token_id,
-                expires_at=None,
-            )
             row = OAuthAccessToken(
                 token_hash=sha256_hex(raw),
                 prefix=prefix,
@@ -2483,7 +3127,7 @@ class TestAuthMatrixCases:
             email="outsider@example.com",
         )
         mint(Bearer.EXTERNAL, TokenType.OAUTH_EXTERNAL_SSO.prefix, account_id=None, email="external@example.com")
-        with sqlite_session_factory.begin() as session:
+        with matrix_session_factory.begin() as session:
             session.add_all(rows)
         return built
 
@@ -2499,7 +3143,7 @@ class TestAuthMatrixCases:
         expected: Expect,
         matrix_app: Flask,
         world: World,
-        token_rows: dict[str, ResolvedRow],
+        matrix_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         response = _run_case(
@@ -2507,7 +3151,7 @@ class TestAuthMatrixCases:
             scenario=SCENARIOS[case],
             app=matrix_app,
             world=world,
-            token_rows=token_rows,
+            sessions=matrix_session_factory,
             monkeypatch=monkeypatch,
         )
 
@@ -2535,13 +3179,123 @@ class TestAuthMatrixCases:
             "model_providers.describe",
             "model_providers.credential.create",
             "model_providers.credential.set",
+            "model_providers.credential.delete",
+            "model_providers.credential.activate",
             "models.list",
             "models.credential.create",
             "models.credential.set",
+            "models.credential.delete",
+            "models.credential.activate",
+            "models.delete",
+            "models.settings.describe",
+            "models.settings.set",
+            "default_models.describe",
+            "default_models.set",
             "tools.list",
             "tool_providers.describe",
             "tool_providers.credential.create",
             "tool_providers.credential.set",
+            "tool_providers.credential.delete",
+            "trigger_providers.get",
+            "trigger_providers.describe",
+            "trigger_providers.subscriptions.get",
+            "trigger_providers.subscriptions.create",
+            "trigger_providers.api_key_subscriptions.create",
+            "trigger_providers.subscriptions.describe",
+            "trigger_providers.subscriptions.set",
+            "trigger_providers.subscriptions.delete",
+            "api_tool_providers.get",
+            "api_tool_providers.create",
+            "api_tool_providers.describe",
+            "api_tool_providers.set",
+            "api_tool_providers.delete",
+            "mcp_providers.create",
+            "mcp_providers.describe",
+            "mcp_providers.set",
+            "mcp_providers.delete",
+            "mcp_providers.refresh",
+            "workflow_tools.create",
+            "workflow_tools.describe",
+            "workflow_tools.set",
+            "workflow_tools.delete",
+            "app_dsl.import",
+            "app_dsl.import_confirm",
+            "app_dsl.export",
+            "app_dsl.check",
+            "app_dsl.check_dependencies",
+            "app_create.workflow",
+            "app_create.advanced_chat",
+            "apps.delete",
+            "app_api_keys.list",
+            "app_api_keys.create",
+            "app_api_keys.delete",
+            "get.dataset",
+            "create.dataset",
+            "describe.dataset",
+            "set.dataset",
+            "delete.dataset",
+            "create.dataset_document",
+            "get.dataset_document",
+            "describe.dataset_document",
+            "delete.dataset_document",
+            "set.dataset_document",
+            "get.dataset_document.indexing_status",
+            "app_workflow.publish",
+            "app_workflow.version.list",
+            "app_workflow.version.restore",
+            "app_workflow.release_check",
+            "app_workflow.env.list",
+            "app_workflow.env.set",
+            "app_workflow.env.delete",
+            "app_info.describe.workflow",
+            "app_info.set.workflow",
+            "app_info.describe.advanced_chat",
+            "app_info.set.advanced_chat",
+            "app_info.describe.chat",
+            "app_info.set.chat",
+            "app_info.describe.agent_chat",
+            "app_info.set.agent_chat",
+            "app_info.describe.completion",
+            "app_info.set.completion",
+            "app_info.describe.agent",
+            "app_info.set.agent",
+            "service_api.describe",
+            "service_api.set",
+            "service_api.describe.agent",
+            "service_api.set.agent",
+            "webapp.describe.workflow",
+            "webapp.set.workflow",
+            "webapp.describe.advanced_chat",
+            "webapp.set.advanced_chat",
+            "webapp.describe.chat",
+            "webapp.set.chat",
+            "webapp.describe.agent_chat",
+            "webapp.set.agent_chat",
+            "webapp.describe.completion",
+            "webapp.set.completion",
+            "webapp.describe.agent",
+            "webapp.set.agent",
+            "webapp.reset",
+            "webapp.reset.agent",
+            "webapp_access.describe",
+            "webapp_access.set",
+            "webapp_access.describe.agent",
+            "webapp_access.set.agent",
+            "workspaces.describe",
+            "skills.list",
+            "skills.describe",
+            "skills.versions",
+            "skills.export",
+            "skills.publish",
+            "skills.import",
+            "knowledge_bases.list",
+            "knowledge_fs.ls",
+            "knowledge_fs.tree",
+            "knowledge_fs.grep",
+            "knowledge_fs.find",
+            "knowledge_fs.diff",
+            "knowledge_fs.cat",
+            "knowledge_fs.stat",
         }
 
     @staticmethod
@@ -2567,10 +3321,10 @@ class TestAuthMatrixCases:
 
         expected = {(route.method, _rule_path(route)) for route in ROUTES}
         assert guarded == expected
-        # The remainder is the device-flow, documentation and catalog surface. Its size is
+        # The remainder is the device-flow, documentation, catalog, MCP and transfer-byte surface. Its size is
         # pinned rather than enumerated: a list of exemptions rots silently — the one this
         # replaced still named `swagger.json`, a route that is not registered at all.
-        assert len(unguarded) == 14
+        assert len(unguarded) == 17
 
     @staticmethod
     @pytest.mark.parametrize("route", ROUTES, ids=[route.id for route in ROUTES])
@@ -2583,15 +3337,15 @@ class TestAuthMatrixCases:
         assert [*map(_canonical, spec.requirements)] == [*map(_canonical, DECLARED[route.id])]
 
     @staticmethod
-    @pytest.fixture
-    def openapi_document(config_overrides: Callable[..., None]) -> dict[str, object]:
-        config_overrides(SWAGGER_UI_ENABLED=True)
-        app = Flask(__name__)
-        app.config["TESTING"] = True
-        app.register_blueprint(openapi_bp)
-        response = app.test_client().get("/openapi/v1/openapi.json")
-        assert response.status_code == 200
-        return response.get_json()
+    @pytest.fixture(scope="module")
+    def openapi_document() -> dict[str, object]:
+        with config_overrides_context(SWAGGER_UI_ENABLED=True):
+            app = Flask(__name__)
+            app.config["TESTING"] = True
+            app.register_blueprint(openapi_bp)
+            response = app.test_client().get("/openapi/v1/openapi.json")
+            assert response.status_code == 200
+            return response.get_json()
 
     @staticmethod
     def test_file_bearing_bodies_are_documented_as_multipart(openapi_document: dict[str, object]) -> None:

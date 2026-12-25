@@ -27,8 +27,7 @@ const service = vi.hoisted(() => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   const queries = Object.fromEntries(
     ['apps.byAppId', 'datasets.byDatasetId'].flatMap((resource) => {
       const path = `workspaces.current.rbac.${resource}`
@@ -54,9 +53,9 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       ...queries,
+      ...mutations,
       'workspaces.current.members.get': service.candidates,
     }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, mutations),
   }
 })
 
@@ -84,8 +83,13 @@ describe.each(['app', 'dataset'] as const)('%s resource access page', (resource)
   const renderPage = ({
     allowed = true,
     rbacEnabled = true,
-    mode = 'workflow' as 'workflow' | 'agent',
+    mode = 'workflow',
     maintainerAccess = false,
+  }: {
+    allowed?: boolean
+    rbacEnabled?: boolean
+    mode?: 'workflow' | 'agent'
+    maintainerAccess?: boolean
   } = {}) => {
     const queryClient = createConsoleQueryClient()
     const appDetail = createAppDetailFixture({
@@ -99,7 +103,7 @@ describe.each(['app', 'dataset'] as const)('%s resource access page', (resource)
       appDetail,
     )
     const result = renderWithConsoleQuery(
-      <DatasetDetailContext.Provider
+      <DatasetDetailContext
         value={{
           dataset: createDatasetFixture({
             id: 'dataset-1',
@@ -113,7 +117,7 @@ describe.each(['app', 'dataset'] as const)('%s resource access page', (resource)
         ) : (
           <DatasetAccessConfigPage datasetId={resourceId} />
         )}
-      </DatasetDetailContext.Provider>,
+      </DatasetDetailContext>,
       {
         queryClient,
         systemFeatures: { rbac_enabled: rbacEnabled },
@@ -277,8 +281,8 @@ describe.each(['app', 'dataset'] as const)('%s resource access page', (resource)
             name: 'common.operation.sure',
           }),
         )
-        await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
       }
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
       await waitFor(() =>
         expect(service.remove).toHaveBeenCalledWith({
           params: { ...params, policy_id: 'default' },

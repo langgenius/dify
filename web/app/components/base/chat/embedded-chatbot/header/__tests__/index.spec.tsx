@@ -15,12 +15,9 @@ const setContext = (value: Partial<EmbeddedChatbotContextValue>) => {
 }
 let mockBranding = { enabled: true, workspace_logo: '' }
 const render = (ui: ReactElement) =>
-  renderWithConsoleQuery(
-    <EmbeddedChatbotContext.Provider value={context}>{ui}</EmbeddedChatbotContext.Provider>,
-    {
-      systemFeatures: { branding: { ...mockBranding } },
-    },
-  )
+  renderWithConsoleQuery(<EmbeddedChatbotContext value={context}>{ui}</EmbeddedChatbotContext>, {
+    systemFeatures: { branding: { ...mockBranding } },
+  })
 
 describe('EmbeddedChatbot Header', () => {
   const defaultAppData: AppData = {

@@ -1,8 +1,8 @@
-'use client'
-
 import type { ReactNode } from 'react'
-import type { ChatContextValue } from './context'
-import { ChatContext } from './context'
+import type { ChatConfigContextValue, ChatContextValue } from './context'
+import { useMemo } from 'react'
+import { ChatContext, ChatRespondingContext } from './context'
+import { useStableCallback } from './use-stable-callback'
 
 type ChatContextProviderProps = {
   children: ReactNode
@@ -13,11 +13,8 @@ export const ChatContextProvider = ({
   readonly = false,
   config,
   isResponding,
-  chatList,
   onOpenLog,
   canOpenLog,
-  questionIcon,
-  answerIcon,
   onSend,
   onRegenerate,
   showRegenerate,
@@ -28,29 +25,50 @@ export const ChatContextProvider = ({
   onFeedback,
   getHumanInputNodeData,
 }: ChatContextProviderProps) => {
+  const stableOnOpenLog = useStableCallback(onOpenLog)
+  const stableOnSend = useStableCallback(onSend)
+  const stableOnRegenerate = useStableCallback(onRegenerate)
+  const stableOnAnnotationEdited = useStableCallback(onAnnotationEdited)
+  const stableOnAnnotationAdded = useStableCallback(onAnnotationAdded)
+  const stableOnAnnotationRemoved = useStableCallback(onAnnotationRemoved)
+  const stableOnFeedback = useStableCallback(onFeedback)
+
+  const configContextValue = useMemo<ChatConfigContextValue>(
+    () => ({
+      config,
+      readonly,
+      onOpenLog: stableOnOpenLog,
+      canOpenLog,
+      onSend: stableOnSend,
+      onRegenerate: stableOnRegenerate,
+      showRegenerate,
+      onAnnotationEdited: stableOnAnnotationEdited,
+      onAnnotationAdded: stableOnAnnotationAdded,
+      onAnnotationRemoved: stableOnAnnotationRemoved,
+      disableFeedback,
+      onFeedback: stableOnFeedback,
+      getHumanInputNodeData,
+    }),
+    [
+      config,
+      readonly,
+      stableOnOpenLog,
+      canOpenLog,
+      stableOnSend,
+      stableOnRegenerate,
+      showRegenerate,
+      stableOnAnnotationEdited,
+      stableOnAnnotationAdded,
+      stableOnAnnotationRemoved,
+      disableFeedback,
+      stableOnFeedback,
+      getHumanInputNodeData,
+    ],
+  )
+
   return (
-    <ChatContext.Provider
-      value={{
-        config,
-        readonly,
-        isResponding,
-        chatList: chatList || [],
-        onOpenLog,
-        canOpenLog,
-        questionIcon,
-        answerIcon,
-        onSend,
-        onRegenerate,
-        showRegenerate,
-        onAnnotationEdited,
-        onAnnotationAdded,
-        onAnnotationRemoved,
-        disableFeedback,
-        onFeedback,
-        getHumanInputNodeData,
-      }}
-    >
-      {children}
-    </ChatContext.Provider>
+    <ChatContext value={configContextValue}>
+      <ChatRespondingContext value={isResponding}>{children}</ChatRespondingContext>
+    </ChatContext>
   )
 }

@@ -1,4 +1,3 @@
-'use client'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import type { ParametersSchema, PluginDetail } from '@/app/components/plugins/types'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
@@ -12,23 +11,23 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { useMutation } from '@tanstack/react-query'
 import { isEqual } from 'es-toolkit/predicate'
 import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BaseForm } from '@/app/components/base/form/components/base'
+import BaseForm from '@/app/components/base/form/components/base/base-form'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { ReadmeEntrance } from '@/app/components/plugins/readme-panel/entrance'
 import { toast } from '@/app/notifications'
-import { useUpdateTriggerSubscription } from '@/service/use-triggers'
+import { updateTriggerSubscriptionMutationOptions } from '@/service/trigger-queries'
 import { getErrorMessage } from '@/utils/error-message'
-import { usePluginStore } from '../../store'
-import { useSubscriptionList } from '../use-subscription-list'
 
-type Props = Readonly<{
+type Props = {
+  open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
-  pluginDetail?: PluginDetail
-}>
+  pluginDetail: PluginDetail
+}
 
 const normalizeFormType = (type: string): FormTypeEnum => {
   switch (type) {
@@ -51,26 +50,43 @@ const normalizeFormType = (type: string): FormTypeEnum => {
   }
 }
 
-export const OAuthEditModal = ({ onClose, subscription, pluginDetail }: Props) => {
-  const { t } = useTranslation(['common', 'pluginTrigger'])
-  const detail = usePluginStore((state) => state.detail)
-  const { refetch } = useSubscriptionList()
+export const OAuthEditModal = ({ open = true, onClose, subscription, pluginDetail }: Props) => {
+  return (
+    <Dialog
+      open={open}
+      disablePointerDismissal
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
+      }}
+    >
+      <DialogContent>
+        <OAuthEditModalContent
+          onClose={onClose}
+          subscription={subscription}
+          pluginDetail={pluginDetail}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
 
-  const { mutate: updateSubscription, isPending: isUpdating } = useUpdateTriggerSubscription({
-    silent: true,
-  })
+function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Props, 'open'>) {
+  const { t } = useTranslation(['common', 'pluginTrigger'])
+  const { trigger } = pluginDetail.declaration
+
+  const { mutate: updateSubscription, isPending: isUpdating } = useMutation(
+    updateTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
+  )
 
   const parametersSchema = useMemo<ParametersSchema[]>(
-    () => detail?.declaration?.trigger?.subscription_constructor?.parameters || [],
-    [detail?.declaration?.trigger?.subscription_constructor?.parameters],
+    () => trigger?.subscription_constructor?.parameters || [],
+    [trigger?.subscription_constructor?.parameters],
   )
 
   const formRef = useRef<FormRefObject>(null)
 
   const handleConfirm = () => {
-    const formValues = formRef.current?.getFormValues({
-      needTransformWhenSecretFieldIsPristine: true,
-    })
+    const formValues = formRef.current?.getFormValues({})
     if (!formValues?.isCheckValidated) return
 
     const name = formValues.values.subscription_name as string
@@ -92,7 +108,6 @@ export const OAuthEditModal = ({ onClose, subscription, pluginDetail }: Props) =
       },
       {
         onSuccess: () => {
-          refetch?.()
           onClose()
         },
         onError: (error: unknown) => {
@@ -138,8 +153,8 @@ export const OAuthEditModal = ({ onClose, subscription, pluginDetail }: Props) =
           dynamicSelectParams:
             normalizedType === FormTypeEnum.dynamicSelect
               ? {
-                  plugin_id: detail?.plugin_id || '',
-                  provider: detail?.provider || '',
+                  plugin_id: pluginDetail.plugin_id,
+                  provider: subscription.provider,
                   action: 'provider',
                   parameter: schema.name,
                   credential_id: subscription.id,
@@ -158,8 +173,8 @@ export const OAuthEditModal = ({ onClose, subscription, pluginDetail }: Props) =
       subscription.parameters,
       subscription.id,
       parametersSchema,
-      detail?.plugin_id,
-      detail?.provider,
+      pluginDetail.plugin_id,
+      subscription.provider,
     ],
   )
 
@@ -169,36 +184,28 @@ export const OAuthEditModal = ({ onClose, subscription, pluginDetail }: Props) =
     : t(($) => $['operation.save'], { ns: 'common' })
 
   return (
-    <Dialog
-      open
-      disablePointerDismissal
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
-    >
-      <DialogContent backdropProps={{ forceRender: true }}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </DialogHeader>
-        <DialogBody>
-          {pluginDetail && <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />}
-          <BaseForm
-            formSchemas={formSchemas}
-            ref={formRef}
-            labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
-            formClassName="space-y-4"
-          />
-        </DialogBody>
-        <DialogFooter>
-          <Button onClick={onClose} disabled={isUpdating}>
-            {t(($) => $['operation.cancel'], { ns: 'common' })}
-          </Button>
-          <Button variant="primary" onClick={handleConfirm} disabled={isUpdating}>
-            {confirmButtonText}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <>
+      <DialogHeader>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <DialogBody>
+        <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />
+        <BaseForm
+          formSchemas={formSchemas}
+          ref={formRef}
+          labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
+          formClassName="space-y-4"
+        />
+      </DialogBody>
+      <DialogFooter>
+        <Button onClick={onClose} disabled={isUpdating}>
+          {t(($) => $['operation.cancel'], { ns: 'common' })}
+        </Button>
+        <Button variant="primary" onClick={handleConfirm} disabled={isUpdating}>
+          {confirmButtonText}
+        </Button>
+      </DialogFooter>
+    </>
   )
 }

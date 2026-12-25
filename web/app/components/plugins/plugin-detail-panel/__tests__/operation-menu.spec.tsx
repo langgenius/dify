@@ -25,6 +25,8 @@ describe('OperationMenu', () => {
     onInfo: mockOnInfo,
     onCheckVersion: mockOnCheckVersion,
     onRemove: mockOnRemove,
+    showCheckVersion: true,
+    showRemove: true,
   }
 
   beforeEach(() => {

@@ -90,7 +90,7 @@ describe('code panel', () => {
   it('changes the output type through the real type picker', async () => {
     const user = userEvent.setup()
     const { data } = renderPanel()
-    await user.click(screen.getByRole('combobox'))
+    await user.click(screen.getByRole('combobox', { name: 'string' }))
     await user.click(screen.getByRole('option', { name: 'number' }))
     expect(data().outputs).toEqual({
       result: { type: VarType.number, children: null },

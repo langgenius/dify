@@ -3,34 +3,46 @@
 import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
+  zAgentArchivedError,
   zAgentBackendUnreachableError,
   zAgentBuildSandboxNotFoundError,
   zAgentHomeSnapshotCreateFailedError,
   zAgentHomeSnapshotTooLargeError,
+  zAgentLogExportFileNotFoundError,
+  zAgentLogExportTaskNotFoundError,
+  zAgentLogExportTaskNotReadyError,
   zAgentModelNotConfiguredError,
   zAgentNameConflictError,
   zAgentNotFoundError,
   zAgentNotPublishedError,
   zAgentSoulLockedError,
+  zAgentVersionConflictError,
   zAgentVersionNotFoundError,
+  zAppDeployUnavailableError,
+  zAppInUseError,
   zAppNotFoundError,
   zAppSuggestedQuestionsAfterAnswerDisabledError,
   zAppUnavailableError,
   zAudioTooLargeError,
+  zBadRequestError,
   zBindingFileDownloadUnavailableError,
   zCompletionRequestError,
+  zForbiddenError,
   zInspectorUnavailableError,
+  zInternalServerError,
   zInvalidComposerConfigError,
   zInvalidTracingConfigError,
+  zLogExportLimitReachedError,
+  zLogExportTaskNotCancelableError,
   zMaxKeysExceededError,
   zMessageFeedbackRatingRequiredError,
   zModelCurrentlyNotSupportError,
   zNoActiveBindingError,
   zNoAudioUploadedError,
+  zNotFoundError,
+  zPaidPlanRequiredError,
   zPlaintextSecretNotAllowedError,
   zProviderNotInitializeError,
-  zProviderNotSupportSpeechToTextError,
-  zProviderNotSupportTextToSpeechError,
   zProviderQuotaExceededError,
   zRateLimitError,
   zSpeechToTextDisabledError,
@@ -60,6 +72,8 @@ import {
   zDeleteAgentByAgentIdConfigSkillsByNamePath,
   zDeleteAgentByAgentIdConfigSkillsByNameQuery,
   zDeleteAgentByAgentIdConfigSkillsByNameResponse,
+  zDeleteAgentByAgentIdDifyctlPatPath,
+  zDeleteAgentByAgentIdDifyctlPatResponse,
   zDeleteAgentByAgentIdPath,
   zDeleteAgentByAgentIdResponse,
   zDeleteAgentByAgentIdTraceConfigPath,
@@ -76,6 +90,13 @@ import {
   zGetAgentByAgentIdChatMessagesPath,
   zGetAgentByAgentIdChatMessagesQuery,
   zGetAgentByAgentIdChatMessagesResponse,
+  zGetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardPath,
+  zGetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardResponse,
+  zGetAgentByAgentIdComposerCallAgentsPath,
+  zGetAgentByAgentIdComposerCallAgentsQuery,
+  zGetAgentByAgentIdComposerCallAgentsReferencesPath,
+  zGetAgentByAgentIdComposerCallAgentsReferencesResponse,
+  zGetAgentByAgentIdComposerCallAgentsResponse,
   zGetAgentByAgentIdComposerCandidatesPath,
   zGetAgentByAgentIdComposerCandidatesResponse,
   zGetAgentByAgentIdComposerPath,
@@ -109,9 +130,31 @@ import {
   zGetAgentByAgentIdConfigSkillsPath,
   zGetAgentByAgentIdConfigSkillsQuery,
   zGetAgentByAgentIdConfigSkillsResponse,
+  zGetAgentByAgentIdDifyctlPatPath,
+  zGetAgentByAgentIdDifyctlPatResponse,
+  zGetAgentByAgentIdLogExportsByTaskIdPath,
+  zGetAgentByAgentIdLogExportsByTaskIdResponse,
+  zGetAgentByAgentIdLogExportsLatestPath,
+  zGetAgentByAgentIdLogExportsLatestResponse,
+  zGetAgentByAgentIdLogExportsPreviewPath,
+  zGetAgentByAgentIdLogExportsPreviewQuery,
+  zGetAgentByAgentIdLogExportsPreviewResponse,
+  zGetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdPath,
+  zGetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdResponse,
+  zGetAgentByAgentIdLogsAgentCallsBySourceCallIdPath,
+  zGetAgentByAgentIdLogsAgentCallsBySourceCallIdQuery,
+  zGetAgentByAgentIdLogsAgentCallsBySourceCallIdResponse,
+  zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdPath,
+  zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdResponse,
+  zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsPath,
+  zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsQuery,
+  zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsResponse,
   zGetAgentByAgentIdLogsByConversationIdMessagesPath,
   zGetAgentByAgentIdLogsByConversationIdMessagesQuery,
   zGetAgentByAgentIdLogsByConversationIdMessagesResponse,
+  zGetAgentByAgentIdLogsIdentityOptionsPath,
+  zGetAgentByAgentIdLogsIdentityOptionsQuery,
+  zGetAgentByAgentIdLogsIdentityOptionsResponse,
   zGetAgentByAgentIdLogSourcesPath,
   zGetAgentByAgentIdLogSourcesResponse,
   zGetAgentByAgentIdLogsPath,
@@ -198,12 +241,22 @@ import {
   zPostAgentByAgentIdCopyResponse,
   zPostAgentByAgentIdDebugConversationRefreshPath,
   zPostAgentByAgentIdDebugConversationRefreshResponse,
+  zPostAgentByAgentIdDifyctlPatPath,
+  zPostAgentByAgentIdDifyctlPatResponse,
   zPostAgentByAgentIdFeaturesBody,
   zPostAgentByAgentIdFeaturesPath,
   zPostAgentByAgentIdFeaturesResponse,
   zPostAgentByAgentIdFeedbacksBody,
   zPostAgentByAgentIdFeedbacksPath,
   zPostAgentByAgentIdFeedbacksResponse,
+  zPostAgentByAgentIdLogExportsBody,
+  zPostAgentByAgentIdLogExportsByTaskIdCancelPath,
+  zPostAgentByAgentIdLogExportsByTaskIdCancelResponse,
+  zPostAgentByAgentIdLogExportsByTaskIdDownloadUrlPath,
+  zPostAgentByAgentIdLogExportsByTaskIdDownloadUrlQuery,
+  zPostAgentByAgentIdLogExportsByTaskIdDownloadUrlResponse,
+  zPostAgentByAgentIdLogExportsPath,
+  zPostAgentByAgentIdLogExportsResponse,
   zPostAgentByAgentIdPublishBody,
   zPostAgentByAgentIdPublishPath,
   zPostAgentByAgentIdPublishResponse,
@@ -233,20 +286,29 @@ import {
   zPutAgentByAgentIdComposerBody,
   zPutAgentByAgentIdComposerPath,
   zPutAgentByAgentIdComposerResponse,
+  zPutAgentByAgentIdLogExportsByTaskIdBody,
+  zPutAgentByAgentIdLogExportsByTaskIdPath,
+  zPutAgentByAgentIdLogExportsByTaskIdResponse,
   zPutAgentByAgentIdPath,
   zPutAgentByAgentIdResponse,
 } from './zod.gen.ts'
 
 /**
- * Return visible Workflow-callable Agents and their current workflow usage
+ * Return visible Workflow-callable Agents matching validated tag filters
+ *
+ * Preconditions: Console admission supplies the active workspace identity.
+ * Postconditions: repeated tag_ids are validated as UUIDs and passed with
+ * name/pagination filters; the response contains detached Agent tags.
  */
 export const get = oc
   .route({
+    description:
+      'Preconditions: Console admission supplies the active workspace identity.\nPostconditions: repeated tag_ids are validated as UUIDs and passed with\nname/pagination filters; the response contains detached Agent tags.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentInviteOptions',
     path: '/agent/invite-options',
-    summary: 'Return visible Workflow-callable Agents and their current workflow usage',
+    summary: 'Return visible Workflow-callable Agents matching validated tag filters',
     tags: ['console'],
   })
   .input(z.object({ query: zGetAgentInviteOptionsQuery.optional() }).optional())
@@ -351,6 +413,8 @@ export const apiKeys = {
 }
 
 /**
+ * Transcribe with the admitted Agent's existing runtime and selected draft
+ *
  * Transcribe audio using the current Agent debug configuration
  */
 export const post3 = oc
@@ -360,6 +424,7 @@ export const post3 = oc
     method: 'POST',
     operationId: 'postAgentByAgentIdAudioToText',
     path: '/agent/{agent_id}/audio-to-text',
+    summary: "Transcribe with the admitted Agent's existing runtime and selected draft",
     tags: ['console'],
   })
   .input(
@@ -378,10 +443,6 @@ export const post3 = oc
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     no_audio_uploaded: { status: 400, data: zNoAudioUploadedError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-    provider_not_support_speech_to_text: {
-      status: 400,
-      data: zProviderNotSupportSpeechToTextError,
-    },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     speech_to_text_disabled: { status: 400, data: zSpeechToTextDisabledError },
     unsupported_audio_type: { status: 415, data: zUnsupportedAudioTypeError },
@@ -392,6 +453,8 @@ export const audioToText = {
 }
 
 /**
+ * Drain the admitted account's Build turn to the first message-end event
+ *
  * Run a build-draft Agent App turn that asks the agent to push config updates
  */
 export const post4 = oc
@@ -401,6 +464,7 @@ export const post4 = oc
     method: 'POST',
     operationId: 'postAgentByAgentIdBuildChatFinalize',
     path: '/agent/{agent_id}/build-chat/finalize',
+    summary: "Drain the admitted account's Build turn to the first message-end event",
     tags: ['console'],
   })
   .input(z.object({ params: zPostAgentByAgentIdBuildChatFinalizePath }))
@@ -423,12 +487,16 @@ export const buildChat = {
   finalize,
 }
 
+/**
+ * Apply the admitted account's Build draft to the shared draft and return its metadata
+ */
 export const post5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAgentByAgentIdBuildDraftApply',
     path: '/agent/{agent_id}/build-draft/apply',
+    summary: "Apply the admitted account's Build draft to the shared draft and return its metadata",
     tags: ['console'],
   })
   .input(z.object({ params: zPostAgentByAgentIdBuildDraftApplyPath }))
@@ -438,6 +506,7 @@ export const post5 = oc
     agent_home_snapshot_create_failed: { status: 502, data: zAgentHomeSnapshotCreateFailedError },
     agent_home_snapshot_too_large: { status: 413, data: zAgentHomeSnapshotTooLargeError },
     agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    agent_version_conflict_error: { status: 409, data: zAgentVersionConflictError },
     agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
     invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
     plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
@@ -447,12 +516,17 @@ export const apply = {
   post: post5,
 }
 
+/**
+ * Copy the shared draft for the admitted account, or reuse the existing personal draft unless forced
+ */
 export const post6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAgentByAgentIdBuildDraftCheckout',
     path: '/agent/{agent_id}/build-draft/checkout',
+    summary:
+      'Copy the shared draft for the admitted account, or reuse the existing personal draft unless forced',
     tags: ['console'],
   })
   .input(
@@ -472,12 +546,16 @@ export const checkout = {
   post: post6,
 }
 
+/**
+ * Discard the caller's draft and report success even if it was already absent
+ */
 export const delete2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
     operationId: 'deleteAgentByAgentIdBuildDraft',
     path: '/agent/{agent_id}/build-draft',
+    summary: "Discard the caller's draft and report success even if it was already absent",
     tags: ['console'],
   })
   .input(z.object({ params: zDeleteAgentByAgentIdBuildDraftPath }))
@@ -487,24 +565,32 @@ export const delete2 = oc
     agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   })
 
+/**
+ * Return the admitted account's existing Build draft, or 404 when none exists
+ */
 export const get4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdBuildDraft',
     path: '/agent/{agent_id}/build-draft',
+    summary: "Return the admitted account's existing Build draft, or 404 when none exists",
     tags: ['console'],
   })
   .input(z.object({ params: zGetAgentByAgentIdBuildDraftPath }))
   .output(zGetAgentByAgentIdBuildDraftResponse)
   .errors({ agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError } })
 
+/**
+ * Save the admitted account's Build draft and return its committed state
+ */
 export const put = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
     operationId: 'putAgentByAgentIdBuildDraft',
     path: '/agent/{agent_id}/build-draft',
+    summary: "Save the admitted account's Build draft and return its committed state",
     tags: ['console'],
   })
   .input(
@@ -515,6 +601,7 @@ export const put = oc
     agent_not_found_error: { status: 404, data: zAgentNotFoundError },
     agent_soul_locked_error: { status: 400, data: zAgentSoulLockedError },
     agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
+    invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
   })
 
 export const buildDraft = {
@@ -562,6 +649,8 @@ export const byMessageId = {
 }
 
 /**
+ * Stop a task owned by the admitted account after resolving the Agent's runtime App
+ *
  * Stop a running Agent App chat message generation
  */
 export const post7 = oc
@@ -571,6 +660,7 @@ export const post7 = oc
     method: 'POST',
     operationId: 'postAgentByAgentIdChatMessagesByTaskIdStop',
     path: '/agent/{agent_id}/chat-messages/{task_id}/stop',
+    summary: "Stop a task owned by the admitted account after resolving the Agent's runtime App",
     tags: ['console'],
   })
   .input(z.object({ params: zPostAgentByAgentIdChatMessagesByTaskIdStopPath }))
@@ -615,12 +705,93 @@ export const chatMessages = {
   byTaskId,
 }
 
+/**
+ * Check the saved references independently of the candidate list
+ */
 export const get7 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdComposerCallAgentsReferences',
+    path: '/agent/{agent_id}/composer/call-agents/references',
+    summary: 'Check the saved references independently of the candidate list',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetAgentByAgentIdComposerCallAgentsReferencesPath }))
+  .output(zGetAgentByAgentIdComposerCallAgentsReferencesResponse)
+
+export const references = {
+  get: get7,
+}
+
+/**
+ * Read an available candidate's Card and independent edit capability
+ */
+export const get8 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdComposerCallAgentsByKindByTargetIdCard',
+    path: '/agent/{agent_id}/composer/call-agents/{kind}/{target_id}/card',
+    summary: "Read an available candidate's Card and independent edit capability",
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardPath }))
+  .output(zGetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardResponse)
+  .errors({
+    internal_server_error: { status: 503, data: zInternalServerError },
+    not_found: { status: 404, data: zNotFoundError },
+  })
+
+export const card = {
+  get: get8,
+}
+
+export const byTargetId = {
+  card,
+}
+
+export const byKind = {
+  byTargetId,
+}
+
+/**
+ * List targets for an owned Agent App configuration
+ */
+export const get9 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdComposerCallAgents',
+    path: '/agent/{agent_id}/composer/call-agents',
+    summary: 'List targets for an owned Agent App configuration',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetAgentByAgentIdComposerCallAgentsPath,
+      query: zGetAgentByAgentIdComposerCallAgentsQuery.optional(),
+    }),
+  )
+  .output(zGetAgentByAgentIdComposerCallAgentsResponse)
+  .errors({ internal_server_error: { status: 503, data: zInternalServerError } })
+
+export const callAgents = {
+  get: get9,
+  references,
+  byKind,
+}
+
+/**
+ * Return mention candidates from tenant-scoped configuration and workspace tools
+ */
+export const get10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdComposerCandidates',
     path: '/agent/{agent_id}/composer/candidates',
+    summary: 'Return mention candidates from tenant-scoped configuration and workspace tools',
     tags: ['console'],
   })
   .input(z.object({ params: zGetAgentByAgentIdComposerCandidatesPath }))
@@ -628,15 +799,20 @@ export const get7 = oc
   .errors({ agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError } })
 
 export const candidates = {
-  get: get7,
+  get: get10,
 }
 
+/**
+ * Check publish rules for the supplied configuration and report findings without writing
+ */
 export const post8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAgentByAgentIdComposerValidate',
     path: '/agent/{agent_id}/composer/validate',
+    summary:
+      'Check publish rules for the supplied configuration and report findings without writing',
     tags: ['console'],
   })
   .input(
@@ -658,12 +834,16 @@ export const validate = {
   post: post8,
 }
 
-export const get8 = oc
+/**
+ * Return the Agent's effective shared configuration without creating a draft
+ */
+export const get11 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdComposer',
     path: '/agent/{agent_id}/composer',
+    summary: "Return the Agent's effective shared configuration without creating a draft",
     tags: ['console'],
   })
   .input(z.object({ params: zGetAgentByAgentIdComposerPath }))
@@ -673,12 +853,16 @@ export const get8 = oc
     agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
   })
 
+/**
+ * Save the shared draft and return the committed state with validation findings
+ */
 export const put2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
     operationId: 'putAgentByAgentIdComposer',
     path: '/agent/{agent_id}/composer',
+    summary: 'Save the shared draft and return the committed state with validation findings',
     tags: ['console'],
   })
   .input(z.object({ body: zPutAgentByAgentIdComposerBody, params: zPutAgentByAgentIdComposerPath }))
@@ -686,18 +870,23 @@ export const put2 = oc
   .errors({
     agent_not_found_error: { status: 404, data: zAgentNotFoundError },
     agent_soul_locked_error: { status: 400, data: zAgentSoulLockedError },
+    agent_version_conflict_error: { status: 409, data: zAgentVersionConflictError },
     agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
     invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
     plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
   })
 
 export const composer = {
-  get: get8,
+  get: get11,
   put: put2,
+  callAgents,
   candidates,
   validate,
 }
 
+/**
+ * Post the selected Agent configuration asset for the admitted account
+ */
 export const post9 = oc
   .route({
     inputStructure: 'detailed',
@@ -705,6 +894,7 @@ export const post9 = oc
     operationId: 'postAgentByAgentIdConfigFilesBatch',
     path: '/agent/{agent_id}/config/files/batch',
     successStatus: 201,
+    summary: 'Post the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(
@@ -721,12 +911,16 @@ export const batch = {
   post: post9,
 }
 
-export const get9 = oc
+/**
+ * Get the selected Agent configuration asset for the admitted account
+ */
+export const get12 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdConfigFilesByNameDownload',
     path: '/agent/{agent_id}/config/files/{name}/download',
+    summary: 'Get the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(
@@ -739,15 +933,19 @@ export const get9 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const download = {
-  get: get9,
+  get: get12,
 }
 
-export const get10 = oc
+/**
+ * Get the selected Agent configuration asset for the admitted account
+ */
+export const get13 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdConfigFilesByNamePreview',
     path: '/agent/{agent_id}/config/files/{name}/preview',
+    summary: 'Get the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(
@@ -760,15 +958,19 @@ export const get10 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const preview = {
-  get: get10,
+  get: get13,
 }
 
+/**
+ * Delete the selected Agent configuration asset for the admitted account
+ */
 export const delete3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
     operationId: 'deleteAgentByAgentIdConfigFilesByName',
     path: '/agent/{agent_id}/config/files/{name}',
+    summary: 'Delete the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(
@@ -786,12 +988,16 @@ export const byName = {
   preview,
 }
 
-export const get11 = oc
+/**
+ * Get the selected Agent configuration asset for the admitted account
+ */
+export const get14 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdConfigFiles',
     path: '/agent/{agent_id}/config/files',
+    summary: 'Get the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(
@@ -803,6 +1009,9 @@ export const get11 = oc
   .output(zGetAgentByAgentIdConfigFilesResponse)
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
+/**
+ * Post the selected Agent configuration asset for the admitted account
+ */
 export const post10 = oc
   .route({
     inputStructure: 'detailed',
@@ -810,6 +1019,7 @@ export const post10 = oc
     operationId: 'postAgentByAgentIdConfigFiles',
     path: '/agent/{agent_id}/config/files',
     successStatus: 201,
+    summary: 'Post the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(
@@ -823,18 +1033,22 @@ export const post10 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const files = {
-  get: get11,
+  get: get14,
   post: post10,
   batch,
   byName,
 }
 
-export const get12 = oc
+/**
+ * Get the selected Agent configuration asset for the admitted account
+ */
+export const get15 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdConfigManifest',
     path: '/agent/{agent_id}/config/manifest',
+    summary: 'Get the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(
@@ -847,9 +1061,12 @@ export const get12 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const manifest = {
-  get: get12,
+  get: get15,
 }
 
+/**
+ * Post the selected Agent configuration asset for the admitted account
+ */
 export const post11 = oc
   .route({
     inputStructure: 'detailed',
@@ -857,6 +1074,7 @@ export const post11 = oc
     operationId: 'postAgentByAgentIdConfigSkillsUpload',
     path: '/agent/{agent_id}/config/skills/upload',
     successStatus: 201,
+    summary: 'Post the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(
@@ -873,12 +1091,16 @@ export const upload = {
   post: post11,
 }
 
-export const get13 = oc
+/**
+ * Get the selected Agent configuration asset for the admitted account
+ */
+export const get16 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdConfigSkillsByNameDownload',
     path: '/agent/{agent_id}/config/skills/{name}/download',
+    summary: 'Get the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(
@@ -891,15 +1113,19 @@ export const get13 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const download2 = {
-  get: get13,
+  get: get16,
 }
 
-export const get14 = oc
+/**
+ * Get the selected Agent configuration asset for the admitted account
+ */
+export const get17 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdConfigSkillsByNameFilesContent',
     path: '/agent/{agent_id}/config/skills/{name}/files/content',
+    summary: 'Get the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(z.object({ params: zGetAgentByAgentIdConfigSkillsByNameFilesContentPath }))
@@ -907,15 +1133,19 @@ export const get14 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const content = {
-  get: get14,
+  get: get17,
 }
 
-export const get15 = oc
+/**
+ * Get the selected Agent configuration asset for the admitted account
+ */
+export const get18 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdConfigSkillsByNameFilesDownload',
     path: '/agent/{agent_id}/config/skills/{name}/files/download',
+    summary: 'Get the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(
@@ -928,15 +1158,19 @@ export const get15 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const download3 = {
-  get: get15,
+  get: get18,
 }
 
-export const get16 = oc
+/**
+ * Get the selected Agent configuration asset for the admitted account
+ */
+export const get19 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdConfigSkillsByNameFilesPreview',
     path: '/agent/{agent_id}/config/skills/{name}/files/preview',
+    summary: 'Get the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(
@@ -949,7 +1183,7 @@ export const get16 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const preview2 = {
-  get: get16,
+  get: get19,
 }
 
 export const files2 = {
@@ -958,12 +1192,16 @@ export const files2 = {
   preview: preview2,
 }
 
-export const get17 = oc
+/**
+ * Get the selected Agent configuration asset for the admitted account
+ */
+export const get20 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdConfigSkillsByNameInspect',
     path: '/agent/{agent_id}/config/skills/{name}/inspect',
+    summary: 'Get the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(
@@ -976,15 +1214,19 @@ export const get17 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const inspect = {
-  get: get17,
+  get: get20,
 }
 
+/**
+ * Delete the selected Agent configuration asset for the admitted account
+ */
 export const delete4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
     operationId: 'deleteAgentByAgentIdConfigSkillsByName',
     path: '/agent/{agent_id}/config/skills/{name}',
+    summary: 'Delete the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(
@@ -1003,12 +1245,16 @@ export const byName2 = {
   inspect,
 }
 
-export const get18 = oc
+/**
+ * Get the selected Agent configuration asset for the admitted account
+ */
+export const get21 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdConfigSkills',
     path: '/agent/{agent_id}/config/skills',
+    summary: 'Get the selected Agent configuration asset for the admitted account',
     tags: ['console'],
   })
   .input(
@@ -1021,7 +1267,7 @@ export const get18 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const skills = {
-  get: get18,
+  get: get21,
   upload,
   byName: byName2,
 }
@@ -1032,6 +1278,9 @@ export const config = {
   skills,
 }
 
+/**
+ * Copy an admitted roster Agent App and render its committed private detail
+ */
 export const post12 = oc
   .route({
     inputStructure: 'detailed',
@@ -1039,6 +1288,7 @@ export const post12 = oc
     operationId: 'postAgentByAgentIdCopy',
     path: '/agent/{agent_id}/copy',
     successStatus: 201,
+    summary: 'Copy an admitted roster Agent App and render its committed private detail',
     tags: ['console'],
   })
   .input(z.object({ body: zPostAgentByAgentIdCopyBody, params: zPostAgentByAgentIdCopyPath }))
@@ -1053,12 +1303,17 @@ export const copy = {
   post: post12,
 }
 
+/**
+ * Reset the admitted account's Build conversation and return the new empty conversation
+ */
 export const post13 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAgentByAgentIdDebugConversationRefresh',
     path: '/agent/{agent_id}/debug-conversation/refresh',
+    summary:
+      "Reset the admitted account's Build conversation and return the new empty conversation",
     tags: ['console'],
   })
   .input(z.object({ params: zPostAgentByAgentIdDebugConversationRefreshPath }))
@@ -1077,9 +1332,69 @@ export const debugConversation = {
 }
 
 /**
- * Update an Agent App's presentation features (opener, follow-up, citations, ...)
+ * Unbind and revoke the Agent's managed ``difyctl`` PAT
+ */
+export const delete5 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteAgentByAgentIdDifyctlPat',
+    path: '/agent/{agent_id}/difyctl-pat',
+    summary: "Unbind and revoke the Agent's managed ``difyctl`` PAT",
+    tags: ['console'],
+  })
+  .input(z.object({ params: zDeleteAgentByAgentIdDifyctlPatPath }))
+  .output(zDeleteAgentByAgentIdDifyctlPatResponse)
+  .errors({
+    agent_archived_error: { status: 409, data: zAgentArchivedError },
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+  })
+
+/**
+ * Return masked ``difyctl`` PAT status for an Agent
+ */
+export const get22 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdDifyctlPat',
+    path: '/agent/{agent_id}/difyctl-pat',
+    summary: 'Return masked ``difyctl`` PAT status for an Agent',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetAgentByAgentIdDifyctlPatPath }))
+  .output(zGetAgentByAgentIdDifyctlPatResponse)
+  .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
+
+/**
+ * Issue or rotate the Agent's managed ``difyctl`` PAT
  */
 export const post14 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentByAgentIdDifyctlPat',
+    path: '/agent/{agent_id}/difyctl-pat',
+    summary: "Issue or rotate the Agent's managed ``difyctl`` PAT",
+    tags: ['console'],
+  })
+  .input(z.object({ params: zPostAgentByAgentIdDifyctlPatPath }))
+  .output(zPostAgentByAgentIdDifyctlPatResponse)
+  .errors({
+    agent_archived_error: { status: 409, data: zAgentArchivedError },
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+  })
+
+export const difyctlPat = {
+  delete: delete5,
+  get: get22,
+  post: post14,
+}
+
+/**
+ * Update an Agent App's presentation features (opener, follow-up, citations, ...)
+ */
+export const post15 = oc
   .route({
     description: "Update an Agent App's presentation features (opener, follow-up, citations, ...)",
     inputStructure: 'detailed',
@@ -1095,13 +1410,13 @@ export const post14 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const features = {
-  post: post14,
+  post: post15,
 }
 
 /**
  * Create or update Agent App message feedback
  */
-export const post15 = oc
+export const post16 = oc
   .route({
     description: 'Create or update Agent App message feedback',
     inputStructure: 'detailed',
@@ -1121,13 +1436,232 @@ export const post15 = oc
   })
 
 export const feedbacks = {
-  post: post15,
+  post: post16,
+}
+
+/**
+ * Return the caller's latest live task for an available Agent, or a null task
+ *
+ * Get the caller's latest Agent log export and its filters
+ */
+export const get23 = oc
+  .route({
+    description: "Get the caller's latest Agent log export and its filters",
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdLogExportsLatest',
+    path: '/agent/{agent_id}/log-exports/latest',
+    summary: "Return the caller's latest live task for an available Agent, or a null task",
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetAgentByAgentIdLogExportsLatestPath }))
+  .output(zGetAgentByAgentIdLogExportsLatestResponse)
+  .errors({
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  })
+
+export const latest = {
+  get: get23,
+}
+
+/**
+ * Return filtered export counts for the admitted Agent, workspace role, and plan
+ */
+export const get24 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdLogExportsPreview',
+    path: '/agent/{agent_id}/log-exports/preview',
+    summary: 'Return filtered export counts for the admitted Agent, workspace role, and plan',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetAgentByAgentIdLogExportsPreviewPath,
+      query: zGetAgentByAgentIdLogExportsPreviewQuery.optional(),
+    }),
+  )
+  .output(zGetAgentByAgentIdLogExportsPreviewResponse)
+  .errors({
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  })
+
+export const preview3 = {
+  get: get24,
+}
+
+/**
+ * Cancel the admitted requester's queued Agent task and return its new status
+ *
+ * Cancel a queued Agent CSV export task
+ */
+export const post17 = oc
+  .route({
+    description: 'Cancel a queued Agent CSV export task',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentByAgentIdLogExportsByTaskIdCancel',
+    path: '/agent/{agent_id}/log-exports/{task_id}/cancel',
+    summary: "Cancel the admitted requester's queued Agent task and return its new status",
+    tags: ['console'],
+  })
+  .input(z.object({ params: zPostAgentByAgentIdLogExportsByTaskIdCancelPath }))
+  .output(zPostAgentByAgentIdLogExportsByTaskIdCancelResponse)
+  .errors({
+    agent_log_export_task_not_found: { status: 404, data: zAgentLogExportTaskNotFoundError },
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    log_export_task_not_cancelable: { status: 409, data: zLogExportTaskNotCancelableError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  })
+
+export const cancel = {
+  post: post17,
+}
+
+/**
+ * Authorize the Agent and its ready export before issuing a short-lived CSV download URL
+ *
+ * Issue a short-lived download URL for a completed Agent log CSV export
+ */
+export const post18 = oc
+  .route({
+    description: 'Issue a short-lived download URL for a completed Agent log CSV export',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentByAgentIdLogExportsByTaskIdDownloadUrl',
+    path: '/agent/{agent_id}/log-exports/{task_id}/download-url',
+    summary:
+      'Authorize the Agent and its ready export before issuing a short-lived CSV download URL',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zPostAgentByAgentIdLogExportsByTaskIdDownloadUrlPath,
+      query: zPostAgentByAgentIdLogExportsByTaskIdDownloadUrlQuery.optional(),
+    }),
+  )
+  .output(zPostAgentByAgentIdLogExportsByTaskIdDownloadUrlResponse)
+  .errors({
+    agent_log_export_file_not_found: { status: 404, data: zAgentLogExportFileNotFoundError },
+    agent_log_export_task_not_found: { status: 404, data: zAgentLogExportTaskNotFoundError },
+    agent_log_export_task_not_ready: { status: 409, data: zAgentLogExportTaskNotReadyError },
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  })
+
+export const downloadUrl = {
+  post: post18,
+}
+
+/**
+ * Return the state of a live task scoped to the admitted workspace and Agent
+ *
+ * Get the current status of an Agent log export task
+ */
+export const get25 = oc
+  .route({
+    description: 'Get the current status of an Agent log export task',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdLogExportsByTaskId',
+    path: '/agent/{agent_id}/log-exports/{task_id}',
+    summary: 'Return the state of a live task scoped to the admitted workspace and Agent',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetAgentByAgentIdLogExportsByTaskIdPath }))
+  .output(zGetAgentByAgentIdLogExportsByTaskIdResponse)
+  .errors({
+    agent_log_export_task_not_found: { status: 404, data: zAgentLogExportTaskNotFoundError },
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  })
+
+/**
+ * Update the caller's preference for a live export of the Agent's logs
+ *
+ * Set the requester's email preference for this Agent CSV export
+ */
+export const put3 = oc
+  .route({
+    description: "Set the requester's email preference for this Agent CSV export",
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'putAgentByAgentIdLogExportsByTaskId',
+    path: '/agent/{agent_id}/log-exports/{task_id}',
+    summary: "Update the caller's preference for a live export of the Agent's logs",
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPutAgentByAgentIdLogExportsByTaskIdBody,
+      params: zPutAgentByAgentIdLogExportsByTaskIdPath,
+    }),
+  )
+  .output(zPutAgentByAgentIdLogExportsByTaskIdResponse)
+  .errors({
+    agent_log_export_task_not_found: { status: 404, data: zAgentLogExportTaskNotFoundError },
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  })
+
+export const byTaskId2 = {
+  get: get25,
+  put: put3,
+  cancel,
+  downloadUrl,
+}
+
+/**
+ * Admit the caller and return the Agent's task ID after the normalized filters are saved
+ *
+ * Create a pending CSV export task for the Agent
+ */
+export const post19 = oc
+  .route({
+    description: 'Create a pending CSV export task for the Agent',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentByAgentIdLogExports',
+    path: '/agent/{agent_id}/log-exports',
+    successStatus: 202,
+    summary:
+      "Admit the caller and return the Agent's task ID after the normalized filters are saved",
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPostAgentByAgentIdLogExportsBody,
+      params: zPostAgentByAgentIdLogExportsPath,
+    }),
+  )
+  .output(zPostAgentByAgentIdLogExportsResponse)
+  .errors({
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    log_export_limit_reached: { status: 429, data: zLogExportLimitReachedError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  })
+
+export const logExports = {
+  post: post19,
+  latest,
+  preview: preview3,
+  byTaskId: byTaskId2,
 }
 
 /**
  * Return the admitted Agent's available log sources
  */
-export const get19 = oc
+export const get26 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1141,13 +1675,151 @@ export const get19 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const logSources = {
-  get: get19,
+  get: get26,
+}
+
+export const get27 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileId',
+    path: '/agent/{agent_id}/logs/agent-calls/{source_call_id}/children/{call_id}/files/{file_id}',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdPath,
+    }),
+  )
+  .output(zGetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdResponse)
+
+export const byFileId = {
+  get: get27,
+}
+
+export const files3 = {
+  byFileId,
+}
+
+export const byCallId = {
+  files: files3,
+}
+
+export const children = {
+  byCallId,
+}
+
+export const get28 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdLogsAgentCallsBySourceCallId',
+    path: '/agent/{agent_id}/logs/agent-calls/{source_call_id}',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetAgentByAgentIdLogsAgentCallsBySourceCallIdPath,
+      query: zGetAgentByAgentIdLogsAgentCallsBySourceCallIdQuery.optional(),
+    }),
+  )
+  .output(zGetAgentByAgentIdLogsAgentCallsBySourceCallIdResponse)
+
+export const bySourceCallId = {
+  get: get28,
+  children,
+}
+
+export const agentCalls = {
+  bySourceCallId,
+}
+
+/**
+ * Return matching identities with visible logs in the admitted Agent's WebApp or Workflow sources
+ */
+export const get29 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdLogsIdentityOptions',
+    path: '/agent/{agent_id}/logs/identity-options',
+    summary:
+      "Return matching identities with visible logs in the admitted Agent's WebApp or Workflow sources",
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetAgentByAgentIdLogsIdentityOptionsPath,
+      query: zGetAgentByAgentIdLogsIdentityOptionsQuery,
+    }),
+  )
+  .output(zGetAgentByAgentIdLogsIdentityOptionsResponse)
+  .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
+
+export const identityOptions = {
+  get: get29,
+}
+
+export const get30 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId:
+      'getAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileId',
+    path: '/agent/{agent_id}/logs/{conversation_id}/messages/{message_id}/agent-calls/{call_id}/files/{file_id}',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params:
+        zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdPath,
+    }),
+  )
+  .output(
+    zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdResponse,
+  )
+
+export const byFileId2 = {
+  get: get30,
+}
+
+export const files4 = {
+  byFileId: byFileId2,
+}
+
+export const byCallId2 = {
+  files: files4,
+}
+
+export const get31 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCalls',
+    path: '/agent/{agent_id}/logs/{conversation_id}/messages/{message_id}/agent-calls',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsPath,
+      query: zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsQuery.optional(),
+    }),
+  )
+  .output(zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsResponse)
+
+export const agentCalls2 = {
+  get: get31,
+  byCallId: byCallId2,
+}
+
+export const byMessageId2 = {
+  agentCalls: agentCalls2,
 }
 
 /**
  * Return the admitted Agent's messages for a conversation
  */
-export const get20 = oc
+export const get32 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1166,7 +1838,8 @@ export const get20 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const messages = {
-  get: get20,
+  get: get32,
+  byMessageId: byMessageId2,
 }
 
 export const byConversationId = {
@@ -1176,7 +1849,7 @@ export const byConversationId = {
 /**
  * Return the admitted Agent's conversation logs
  */
-export const get21 = oc
+export const get33 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1192,14 +1865,16 @@ export const get21 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const logs = {
-  get: get21,
+  get: get33,
+  agentCalls,
+  identityOptions,
   byConversationId,
 }
 
 /**
  * Get Agent App message details by ID
  */
-export const get22 = oc
+export const get34 = oc
   .route({
     description: 'Get Agent App message details by ID',
     inputStructure: 'detailed',
@@ -1215,20 +1890,24 @@ export const get22 = oc
     app_unavailable: { status: 400, data: zAppUnavailableError },
   })
 
-export const byMessageId2 = {
-  get: get22,
+export const byMessageId3 = {
+  get: get34,
 }
 
 export const messages2 = {
-  byMessageId: byMessageId2,
+  byMessageId: byMessageId3,
 }
 
-export const post16 = oc
+/**
+ * Publish the current shared draft and return the committed version and draft metadata
+ */
+export const post20 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAgentByAgentIdPublish',
     path: '/agent/{agent_id}/publish',
+    summary: 'Publish the current shared draft and return the committed version and draft metadata',
     tags: ['console'],
   })
   .input(z.object({ body: zPostAgentByAgentIdPublishBody, params: zPostAgentByAgentIdPublishPath }))
@@ -1236,21 +1915,24 @@ export const post16 = oc
   .errors({
     agent_model_not_configured: { status: 400, data: zAgentModelNotConfiguredError },
     agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    agent_version_conflict_error: { status: 409, data: zAgentVersionConflictError },
     agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
+    bad_request: { status: 400, data: zBadRequestError },
+    internal_server_error: { status: 503, data: zInternalServerError },
     invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
     plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
   })
 
 export const publish = {
-  post: post16,
+  post: post20,
 }
 
 /**
- * List workflow apps that reference this Agent App's bound Agent (read-only)
+ * List published workflows and visible direct Agent App callers (read-only)
  */
-export const get23 = oc
+export const get35 = oc
   .route({
-    description: "List workflow apps that reference this Agent App's bound Agent (read-only)",
+    description: 'List published workflows and visible direct Agent App callers (read-only)',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdReferencingWorkflows',
@@ -1262,13 +1944,13 @@ export const get23 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const referencingWorkflows = {
-  get: get23,
+  get: get35,
 }
 
 /**
  * Create a ToolFile from one Agent App Binding file and return its download URL
  */
-export const post17 = oc
+export const post21 = oc
   .route({
     description: 'Create a ToolFile from one Agent App Binding file and return its download URL',
     inputStructure: 'detailed',
@@ -1293,13 +1975,13 @@ export const post17 = oc
   })
 
 export const download4 = {
-  post: post17,
+  post: post21,
 }
 
 /**
  * Read a text/binary preview file in an Agent App conversation sandbox
  */
-export const get24 = oc
+export const get36 = oc
   .route({
     description: 'Read a text/binary preview file in an Agent App conversation sandbox',
     inputStructure: 'detailed',
@@ -1323,13 +2005,13 @@ export const get24 = oc
   })
 
 export const read = {
-  get: get24,
+  get: get36,
 }
 
 /**
  * List a directory in an Agent App conversation sandbox
  */
-export const get25 = oc
+export const get37 = oc
   .route({
     description: 'List a directory in an Agent App conversation sandbox',
     inputStructure: 'detailed',
@@ -1352,8 +2034,8 @@ export const get25 = oc
     no_active_binding: { status: 404, data: zNoActiveBindingError },
   })
 
-export const files3 = {
-  get: get25,
+export const files5 = {
+  get: get37,
   download: download4,
   read,
 }
@@ -1361,7 +2043,7 @@ export const files3 = {
 /**
  * Get basic information for an Agent App conversation sandbox
  */
-export const get26 = oc
+export const get38 = oc
   .route({
     description: 'Get basic information for an Agent App conversation sandbox',
     inputStructure: 'detailed',
@@ -1378,14 +2060,14 @@ export const get26 = oc
   })
 
 export const sandbox = {
-  get: get26,
-  files: files3,
+  get: get38,
+  files: files5,
 }
 
 /**
  * Return Agent monitoring data using the admitted account's timezone
  */
-export const get27 = oc
+export const get39 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1404,7 +2086,7 @@ export const get27 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const summary = {
-  get: get27,
+  get: get39,
 }
 
 export const statistics = {
@@ -1412,15 +2094,18 @@ export const statistics = {
 }
 
 /**
+ * Require an existing runtime App, then discover provider voices without a DB session
+ *
  * Get available TTS voices for an Agent and language
  */
-export const get28 = oc
+export const get40 = oc
   .route({
     description: 'Get available TTS voices for an Agent and language',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdTextToAudioVoices',
     path: '/agent/{agent_id}/text-to-audio/voices',
+    summary: 'Require an existing runtime App, then discover provider voices without a DB session',
     tags: ['console'],
   })
   .input(
@@ -1439,19 +2124,22 @@ export const get28 = oc
   })
 
 export const voices = {
-  get: get28,
+  get: get40,
 }
 
 /**
+ * Synthesize an owned message or preview text using the existing runtime App
+ *
  * Preview an Agent TTS voice or read an Agent chat message
  */
-export const post18 = oc
+export const post22 = oc
   .route({
     description: 'Preview an Agent TTS voice or read an Agent chat message',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAgentByAgentIdTextToAudio',
     path: '/agent/{agent_id}/text-to-audio',
+    summary: 'Synthesize an owned message or preview text using the existing runtime App',
     tags: ['console'],
   })
   .input(
@@ -1467,19 +2155,15 @@ export const post18 = oc
     completion_request_error: { status: 400, data: zCompletionRequestError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-    provider_not_support_text_to_speech: {
-      status: 400,
-      data: zProviderNotSupportTextToSpeechError,
-    },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   })
 
 export const textToAudio = {
-  post: post18,
+  post: post22,
   voices,
 }
 
-export const get29 = oc
+export const get41 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1490,7 +2174,7 @@ export const get29 = oc
   .input(z.object({ params: zGetAgentByAgentIdTracePath }))
   .output(zGetAgentByAgentIdTraceResponse)
 
-export const post19 = oc
+export const post23 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1510,11 +2194,11 @@ export const post19 = oc
   })
 
 export const trace = {
-  get: get29,
-  post: post19,
+  get: get41,
+  post: post23,
 }
 
-export const get30 = oc
+export const get42 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1535,10 +2219,10 @@ export const get30 = oc
   })
 
 export const traceCapabilities = {
-  get: get30,
+  get: get42,
 }
 
-export const delete5 = oc
+export const delete6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -1561,7 +2245,7 @@ export const delete5 = oc
     unsupported_tracing_provider: { status: 400, data: zUnsupportedTracingProviderError },
   })
 
-export const get31 = oc
+export const get43 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1612,7 +2296,7 @@ export const patch = oc
     unsupported_tracing_provider: { status: 400, data: zUnsupportedTracingProviderError },
   })
 
-export const post20 = oc
+export const post24 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1642,13 +2326,13 @@ export const post20 = oc
   })
 
 export const traceConfig = {
-  delete: delete5,
-  get: get31,
+  delete: delete6,
+  get: get43,
   patch,
-  post: post20,
+  post: post24,
 }
 
-export const post21 = oc
+export const post25 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1677,10 +2361,10 @@ export const post21 = oc
   })
 
 export const retry = {
-  post: post21,
+  post: post25,
 }
 
-export const get32 = oc
+export const get44 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1700,16 +2384,16 @@ export const get32 = oc
     tracing_source_not_found: { status: 404, data: zTracingSourceNotFoundError },
   })
 
-export const byMessageId3 = {
-  get: get32,
+export const byMessageId4 = {
+  get: get44,
   retry,
 }
 
 export const traceRuns = {
-  byMessageId: byMessageId3,
+  byMessageId: byMessageId4,
 }
 
-export const post22 = oc
+export const post26 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1725,10 +2409,10 @@ export const post22 = oc
   })
 
 export const restore = {
-  post: post22,
+  post: post26,
 }
 
-export const get33 = oc
+export const get45 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1744,11 +2428,11 @@ export const get33 = oc
   })
 
 export const byVersionId = {
-  get: get33,
+  get: get45,
   restore,
 }
 
-export const get34 = oc
+export const get46 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1761,14 +2445,14 @@ export const get34 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const versions = {
-  get: get34,
+  get: get46,
   byVersionId,
 }
 
 /**
  * Delete an Agent App and schedule its resource cleanup
  */
-export const delete6 = oc
+export const delete7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -1780,12 +2464,16 @@ export const delete6 = oc
   })
   .input(z.object({ params: zDeleteAgentByAgentIdPath }))
   .output(zDeleteAgentByAgentIdResponse)
-  .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
+  .errors({
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    app_deploy_unavailable: { status: 503, data: zAppDeployUnavailableError },
+    app_in_use: { status: 409, data: zAppInUseError },
+  })
 
 /**
  * Return the admitted Agent's detail and its Build conversation
  */
-export const get35 = oc
+export const get47 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1801,7 +2489,7 @@ export const get35 = oc
 /**
  * Update a roster Agent App and return its current detail
  */
-export const put3 = oc
+export const put4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -1818,9 +2506,9 @@ export const put3 = oc
   })
 
 export const byAgentId = {
-  delete: delete6,
-  get: get35,
-  put: put3,
+  delete: delete7,
+  get: get47,
+  put: put4,
   apiAccess,
   apiEnable,
   apiKeys,
@@ -1832,8 +2520,10 @@ export const byAgentId = {
   config,
   copy,
   debugConversation,
+  difyctlPat,
   features,
   feedbacks,
+  logExports,
   logSources,
   logs,
   messages: messages2,
@@ -1849,7 +2539,7 @@ export const byAgentId = {
   versions,
 }
 
-export const get36 = oc
+export const get48 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1861,7 +2551,7 @@ export const get36 = oc
   .output(zGetAgentResponse)
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
-export const post23 = oc
+export const post27 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1878,8 +2568,8 @@ export const post23 = oc
   })
 
 export const agent = {
-  get: get36,
-  post: post23,
+  get: get48,
+  post: post27,
   inviteOptions,
   byAgentId,
 }

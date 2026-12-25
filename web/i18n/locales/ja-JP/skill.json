@@ -78,8 +78,8 @@
   "skillManagement.detail.fileMissing": "ファイルが見つかりません。",
   "skillManagement.detail.fileOperationFailed": "ファイル操作に失敗しました。",
   "skillManagement.detail.latest": "最新の",
-  "skillManagement.detail.loadFailed": "",
-  "skillManagement.detail.markdownLiveMode": "",
+  "skillManagement.detail.loadFailed": "スキルの読み込みに失敗しました。",
+  "skillManagement.detail.markdownLiveMode": "ライブプレビュー",
   "skillManagement.detail.markdownSourceMode": "ソースエディタ",
   "skillManagement.detail.metadataKey": "名前",
   "skillManagement.detail.metadataValue": "価値",
@@ -181,7 +181,6 @@
   "skillManagement.errors.nameConflict": "「{{name}}」という名前のスキルはすでに存在します。SKILL.md で名前を変更してから、もう一度インポートしてください。",
   "skillManagement.errors.workspaceLimit": "ワークスペースに追加できるスキルは 500 個までです。スキルを 1 つ削除してから、新しいスキルを追加してください。",
   "skillManagement.import": "インポート",
-  "skillManagement.importDialog.browse": "参照",
   "skillManagement.importDialog.description": "SKILL.md を含む .zip および .skill パッケージに対応しています。",
   "skillManagement.importDialog.dropzone": "ファイルをドラッグ＆ドロップするか、<browse>参照</browse>",
   "skillManagement.importDialog.invalidFile": ".zip または .skill パッケージを1つ選択してください。",
@@ -196,5 +195,5 @@
   "skillManagement.referenceCount_other": "{{count}} 個の Agent",
   "skillManagement.searchLabel": "スキルを検索",
   "skillManagement.searchPlaceholder": "名前または説明で検索",
-  "skillManagement.title": "Skills"
+  "skillManagement.title": "スキル"
 }

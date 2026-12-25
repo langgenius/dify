@@ -1,13 +1,10 @@
 """Generate responses and record usage for an admitted trial app."""
 
-import logging
 from collections.abc import Iterator, Mapping
 from typing import Protocol
 
 from services.trial_app_access_service import TrialAppRef
-from services.trial_app_usage import TrialAppUsageRecorder
-
-logger = logging.getLogger(__name__)
+from services.trial_app_usage import TrialAppUsage
 
 
 class GenerationStream(Protocol):
@@ -45,9 +42,9 @@ class TrialAppGenerationRuntime(Protocol):
 
 
 class TrialAppGenerationService:
-    def __init__(self, *, runtime: TrialAppGenerationRuntime, usage: TrialAppUsageRecorder) -> None:
+    def __init__(self, *, runtime: TrialAppGenerationRuntime, usage: TrialAppUsage) -> None:
         self._runtime: TrialAppGenerationRuntime = runtime
-        self._usage: TrialAppUsageRecorder = usage
+        self._usage: TrialAppUsage = usage
 
     def generate_chat(
         self, *, trial_app: TrialAppRef, account_id: str, args: Mapping[str, object]
@@ -80,16 +77,6 @@ class TrialAppGenerationService:
     def _generate(
         self, *, trial_app: TrialAppRef, account_id: str, args: Mapping[str, object], streaming: bool
     ) -> GenerationResponse:
-        response = self._runtime.generate(app=trial_app, account_id=account_id, args=args, streaming=streaming)
-        try:
-            # Trial usage is recorded after generation returns, before any SSE
-            # consumption. A later stream failure does not refund this attempt.
-            self._usage.record(app_id=trial_app.app_id, account_id=account_id)
-        except BaseException:
-            if not isinstance(response, Mapping):
-                try:
-                    response.close()
-                except BaseException:
-                    logger.exception("Failed to close trial generation response for app %s", trial_app.app_id)
-            raise
-        return response
+        # Successful stream creation consumes the trial before the caller starts reading SSE.
+        with self._usage.reserve(app_id=trial_app.app_id, account_id=account_id):
+            return self._runtime.generate(app=trial_app, account_id=account_id, args=args, streaming=streaming)

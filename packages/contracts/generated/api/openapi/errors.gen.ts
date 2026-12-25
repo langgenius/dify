@@ -37,11 +37,27 @@ const zAlreadySubmittedError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zBadRequestError = /* @__PURE__ */ (() =>
+  zErrorBody.and(
+    z.object({
+      code: z.literal('bad_request'),
+      status: z.literal(400),
+    }),
+  ))()
+
 const zExpiredError = /* @__PURE__ */ (() =>
   zErrorBody.and(
     z.object({
       code: z.literal('expired'),
       status: z.literal(410),
+    }),
+  ))()
+
+const zInternalServerError = /* @__PURE__ */ (() =>
+  zErrorBody.and(
+    z.object({
+      code: z.literal('internal_server_error'),
+      status: z.literal(503),
     }),
   ))()
 
@@ -77,19 +93,23 @@ const zWorkflowNotActiveError = /* @__PURE__ */ (() =>
     }),
   ))()
 
-export const post9Errors = {
+export const post10Errors = {
   already_submitted: { status: 409, data: zAlreadySubmittedError },
   expired: { status: 410, data: zExpiredError },
   invalid_input: { status: 400, data: zInvalidInputError },
   workflow_not_active: { status: 409, data: zWorkflowNotActiveError },
 }
 
-export const get15Errors = {
+export const get16Errors = {
   already_submitted: { status: 409, data: zAlreadySubmittedError },
   expired: { status: 410, data: zExpiredError },
 }
 
-export const post16Errors = {
+export const post18Errors = {
+  bad_request: { status: 400, data: zBadRequestError },
+  internal_server_error: { status: 503, data: zInternalServerError },
   paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
   service_api_disabled: { status: 403, data: zServiceApiDisabledError },
 }
+
+export const patch16Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }

@@ -3,12 +3,6 @@ import { checkAccessibility, renderDeploy } from './accessibility-test-env'
 
 vi.unmock('react-i18next')
 
-// boundary: isolated Browser specs do not provide the Next route params runtime.
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'deploy-audit' }),
-}))
-
 afterEach(() => {
   vi.restoreAllMocks()
 })
@@ -155,7 +149,8 @@ it('keeps focused configuration fields and actions fully visible in a short view
 it('keeps deployment status and version text readable in dark mode', async () => {
   document.documentElement.dataset.theme = 'dark'
   try {
-    await renderDeploy()
+    const screen = await renderDeploy()
+    await expect.element(screen.getByRole('main', { name: 'Deploy', exact: true })).toBeVisible()
     await checkAccessibility()
   } finally {
     document.documentElement.dataset.theme = 'light'

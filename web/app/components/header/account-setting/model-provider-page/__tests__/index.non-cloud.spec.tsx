@@ -40,55 +40,11 @@ vi.mock('../install-from-marketplace', () => ({
   default: () => <div data-testid="install-from-marketplace" />,
 }))
 
-vi.mock('@/app/components/plugins/plugin-page/use-reference-setting', () => ({
-  useCanSetPluginSettings: () => ({
-    canSetPermissions: true,
-    canSetPluginPreferences: true,
-  }),
-  usePluginSettingsAccess: () => ({
-    canSetPermissions: true,
-    canSetPluginPreferences: true,
-  }),
-  default: () => ({
-    referenceSetting: {
-      permission: {},
-      auto_upgrade: {
-        strategy_setting: 'latest',
-        upgrade_time_of_day: 0,
-        upgrade_mode: 'all',
-        exclude_plugins: [],
-        include_plugins: [],
-      },
-    },
-    setReferenceSettings: vi.fn(),
-  }),
-}))
-
 vi.mock('@/service/use-plugins', () => ({
   useInstalledPluginList: () => ({
     data: { plugins: [] },
   }),
-  useInvalidateInstalledPluginList: () => vi.fn(),
   useInvalidateCheckInstalled: () => vi.fn(),
-  usePluginAutoUpgradeSettings: () => ({
-    data: {
-      category: 'model',
-      auto_upgrade: {
-        strategy_setting: 'latest',
-        upgrade_time_of_day: 0,
-        upgrade_mode: 'all',
-        exclude_plugins: [],
-        include_plugins: [],
-      },
-    },
-    error: undefined,
-    isFetching: false,
-    isLoading: false,
-  }),
-  useMutationPluginAutoUpgradeSettings: () => ({
-    mutate: vi.fn(),
-    isPending: false,
-  }),
 }))
 
 vi.mock('@/app/components/plugins/reference-setting-modal', () => ({
@@ -103,6 +59,16 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.summary.get': () => new Promise(() => {}),
       'workspaces.current.plugin.list.latestVersions.post': () => ({ versions: {} }),
+      'workspaces.current.plugin.autoUpgrade.fetch.get': () => ({
+        category: 'model',
+        auto_upgrade: {
+          strategy_setting: 'latest',
+          upgrade_time_of_day: 0,
+          upgrade_mode: 'all',
+          exclude_plugins: [],
+          include_plugins: [],
+        },
+      }),
     }),
   }
 })
@@ -114,14 +80,28 @@ const renderPage: typeof renderWithConsoleQuery = (ui, options) => {
     data: [{ ...providerSummaryFixture } satisfies ModelProviderSummaryResponse],
     plugins: {},
   })
-  return renderWithConsoleQuery(ui, { ...options, queryClient })
+  return renderWithConsoleQuery(ui, {
+    workspacePermissionKeys: ['plugin.model_config', 'plugin.plugin_preferences'],
+    ...options,
+    queryClient,
+  })
 }
 
 describe('ModelProviderPage non-cloud branch', () => {
   it('should skip the quota panel when cloud edition is disabled', () => {
-    renderPage(<ModelProviderPage searchText="" />, {
-      systemFeatures: { enable_marketplace: false, deployment_edition: 'COMMUNITY' },
-    })
+    renderPage(
+      <ModelProviderPage
+        searchText=""
+        onSearchTextChange={vi.fn()}
+        layout={({ body, toolbar }) => (
+          <>
+            {toolbar}
+            {body}
+          </>
+        )}
+      />,
+      { systemFeatures: { enable_marketplace: false, deployment_edition: 'COMMUNITY' } },
+    )
 
     expect(
       screen.getByRole('button', { name: /modelProvider.systemModelSettings/ }),

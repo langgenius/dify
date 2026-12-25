@@ -23,19 +23,22 @@ import {
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import {
   appWorkflowQueryOptions,
   appWorkflowVersionsInfiniteQueryOptions,
 } from '@/service/workflow-queries'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
   seedAppDetail,
 } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import AppDeploy from '..'
 import { EnvironmentTable } from '../environment-table'
@@ -46,10 +49,11 @@ import {
   shouldPollEnvironmentDeployment,
 } from '../utils/environment-deployment'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-}))
+const testNavigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const APP_ID = 'app-1'
 const ACTIVITY_AT = 1_784_941_200
@@ -708,16 +712,27 @@ function render(
     environmentDeployments = APP_ENVIRONMENT_DEPLOYMENTS,
     publishedWorkflowVersions = PUBLISHED_WORKFLOW_VERSIONS,
     seedAppEnvironments = true,
+    enableAppDeploy = true,
     seedLatestPublishedWorkflow = true,
+    errorToasts = false,
   }: {
     appEnvironments?: AppEnvironment[]
     environmentDeployments?: EnvironmentDeployment[]
     publishedWorkflowVersions?: WorkflowResponse[]
     seedAppEnvironments?: boolean
+    enableAppDeploy?: boolean
     seedLatestPublishedWorkflow?: boolean
+    errorToasts?: boolean
   } = {},
 ) {
-  const queryClient = createConsoleQueryClient()
+  // Like the app's client: a deploy write refreshes the deployment reads in the background.
+  const invalidation = createMutationInvalidation()
+  const queryClient = createConsoleQueryClient({
+    caches: errorToasts
+      ? createErrorToastCaches({ onMutationSuccess: invalidation.onMutationSuccess })
+      : undefined,
+    invalidation,
+  })
   queryClient.setQueryDefaults(appEnvironmentsQueryOptions.queryKey, {
     staleTime: Infinity,
   })
@@ -729,9 +744,11 @@ function render(
       data: appEnvironments,
     })
   }
-  queryClient.setQueryData(appEnvironmentDeploymentsQueryOptions.queryKey, {
-    environment_deployments: environmentDeployments,
-  })
+  if (enableAppDeploy) {
+    queryClient.setQueryData(appEnvironmentDeploymentsQueryOptions.queryKey, {
+      environment_deployments: environmentDeployments,
+    })
+  }
   if (seedLatestPublishedWorkflow) {
     queryClient.setQueryData(
       latestPublishedWorkflowQuery.queryKey,
@@ -784,7 +801,10 @@ function render(
     }),
   )
 
-  return renderWithConsoleQuery(ui, { queryClient })
+  return renderWithConsoleQuery(ui, {
+    queryClient,
+    systemFeatures: { enable_app_deploy: enableAppDeploy },
+  })
 }
 
 function environmentTableProps(
@@ -899,10 +919,11 @@ describe('AppDeploy', () => {
   it('links the deploy header to the enterprise deployment documentation', () => {
     render(<AppDeploy />)
 
-    expect(screen.getByRole('link', { name: 'common.operation.learnMore' })).toHaveAttribute(
-      'href',
-      'https://enterprise-docs.example.com/en/use/deploy/overview',
-    )
+    expect(
+      screen.getByRole('link', {
+        name: 'common.operation.learnMore common.operation.opensInNewTab',
+      }),
+    ).toHaveAttribute('href', 'https://enterprise-docs.example.com/en/use/deploy/overview')
   })
 
   it('names the deployment table and identifies each environment as its row header', () => {
@@ -1209,6 +1230,16 @@ describe('AppDeploy', () => {
       screen.getByRole('region', { name: 'deployments.studio.builtInTitle' }),
     )
     expect(builtInEnvironment.getByText('Updated at 03-09 16:03 by --')).toBeInTheDocument()
+  })
+
+  it('does not mount or fetch deployment data when deployment is disabled', () => {
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    const { container } = render(<AppDeploy />, {
+      enableAppDeploy: false,
+      seedAppEnvironments: false,
+    })
+    expect(container).toBeEmptyDOMElement()
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('does not render deployment controls without app deploy ACL permission', () => {
@@ -1735,14 +1766,16 @@ describe('AppDeploy', () => {
         },
       ],
     })
+    // The policy waits for the list; the invalidation fallback may read it once more.
     expect(
-      requests.filter((request) => request.url.includes('/workflows/environment-deployments')),
-    ).toHaveLength(1)
+      requests.filter((request) => request.url.includes('/workflows/environment-deployments'))
+        .length,
+    ).toBeGreaterThanOrEqual(1)
     expect(
       requests.filter((request) =>
         new URL(request.url).pathname.endsWith('/enterprise/app-deploy/apps/app-1/environments'),
       ),
-    ).toHaveLength(1)
+    ).not.toHaveLength(0)
   })
 
   it('undeploys the current workflow version and refreshes the environment data', async () => {
@@ -1840,17 +1873,19 @@ describe('AppDeploy', () => {
     expect(new URL(undeployRequest.url).pathname).toBe(
       '/console/api/enterprise/app-deploy/apps/app-1/workflows/sprint-42/environments/canary/deployment:undeploy',
     )
+    // The policy waits for the list; the invalidation fallback may read it once more.
     expect(
-      requests.filter((request) => request.url.includes('/workflows/environment-deployments')),
-    ).toHaveLength(1)
+      requests.filter((request) => request.url.includes('/workflows/environment-deployments'))
+        .length,
+    ).toBeGreaterThanOrEqual(1)
     expect(
       requests.filter((request) =>
         new URL(request.url).pathname.endsWith('/enterprise/app-deploy/apps/app-1/environments'),
       ),
-    ).toHaveLength(1)
+    ).not.toHaveLength(0)
   })
 
-  it('shows deploy API failures through the fetch toast without an inline configuration error', async () => {
+  it('shows deploy API failures through the mutation toast without an inline configuration error', async () => {
     const user = userEvent.setup()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init)
@@ -1864,7 +1899,7 @@ describe('AppDeploy', () => {
 
       throw new Error(`Unexpected request: ${request.method} ${request.url}`)
     })
-    render(<AppDeploy />)
+    render(<AppDeploy />, { errorToasts: true })
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
     await user.click(screen.getByRole('menuitem', { name: /Dev/ }))
@@ -1990,9 +2025,7 @@ describe('AppDeploy', () => {
     expect(precheckAlert).toHaveTextContent('Notion MCP')
     expect(precheckAlert).not.toHaveTextContent('node-1')
     const notionNode = within(precheckAlert).getByText('Notion MCP').closest('li')
-    expect(notionNode?.querySelector<HTMLElement>('[style]')?.style.backgroundImage).toContain(
-      '/notion-mcp.svg',
-    )
+    expect(notionNode?.querySelector('img')).toHaveAttribute('src', '/notion-mcp.svg')
     expect(
       within(configurationDialog).getByRole('button', { name: 'common.appMenus.deploy' }),
     ).toBeDisabled()

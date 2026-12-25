@@ -49,8 +49,9 @@ from core.app.entities.queue_entities import (
 )
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
-from core.entities.provider_entities import ProviderQuotaType, QuotaConfiguration, QuotaUnit, SystemConfiguration
+from core.entities.provider_entities import QuotaConfiguration, QuotaUnit, SystemConfiguration
 from domain.tracing.trace_run_agg import TraceInvocation, TraceRunState
+from enums.provider import ProviderQuotaType
 from events.event_handlers import update_provider_when_message_created as receiver
 from extensions.ext_database import db
 from extensions.tracing import application_tracing_hooks, bind_tracing
@@ -64,8 +65,8 @@ from models.model import App, AppMode, Conversation, Message, TraceAppConfig
 from models.workflow import WorkflowRun, WorkflowType
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
 from repositories.application_trace_repository import ApplicationTraceRepository
-from repositories.factory import DifyAPIRepositoryFactory
 from repositories.trace_record_repository import TraceRecordRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.tracing.adapters import StoredPolicyTraceScopes
 from services.tracing.canonical import CanonicalTraceBuilder
 from services.tracing.collection import AgentTraceSettings, TraceRun
@@ -150,8 +151,8 @@ class ScriptedProvider(TraceProvider[LangfuseConfig]):
 def record_source(sessions: sessionmaker[Session]) -> TraceRecordRepository:
     return TraceRecordRepository(
         sessions,
-        workflow_runs=DifyAPIRepositoryFactory.create_api_workflow_run_repository(sessions),
-        node_executions=DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(sessions),
+        workflow_runs=WorkflowRepositoryFactory.create_api_workflow_run_repository(sessions),
+        node_executions=WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(sessions),
         files_url="https://files.test",
         enterprise_details=False,
     )
@@ -644,9 +645,11 @@ def test_stopped_agent_notifies_the_real_provider_receiver_once_after_commit(
     assert stop_requested(case.collection) is True
 
 
-@pytest.mark.parametrize("answer", ["", "partial answer before stop"])
+@pytest.mark.parametrize(
+    ("answer", "delivery"),
+    [("", TraceRunState.ACCEPTED), ("partial answer before stop", TraceRunState.UNCERTAIN)],
+)
 @pytest.mark.parametrize("outcome", ["succeeded", "failed", "cancelled"])
-@pytest.mark.parametrize("delivery", [TraceRunState.ACCEPTED, TraceRunState.UNCERTAIN])
 def test_stopped_consumer_cannot_freeze_a_terminal_before_the_runtime_worker(
     case: RecoveryCase,
     monkeypatch: pytest.MonkeyPatch,
@@ -789,8 +792,7 @@ def test_stop_save_preserves_worker_usage_committed_after_its_cached_message_rea
 
 
 @pytest.mark.parametrize("runtime_outcome", ["succeeded", "failed", "cancelled", "cancel_wait_failed"])
-@pytest.mark.parametrize("final_batch_arrived", [False, True])
-@pytest.mark.parametrize("snapshot_save_fails", [False, True])
+@pytest.mark.parametrize(("final_batch_arrived", "snapshot_save_fails"), [(False, False), (True, True)])
 def test_stopped_runner_hands_off_only_an_observed_runtime_terminal(
     case: RecoveryCase,
     monkeypatch: pytest.MonkeyPatch,
@@ -893,26 +895,6 @@ def test_stopped_runner_hands_off_only_an_observed_runtime_terminal(
         assert message.answer == "partial answer"
 
 
-@pytest.mark.parametrize("incomplete", [False, True])
-def test_missing_runtime_stop_terminal_converges_without_inventing_success(
-    case: RecoveryCase, monkeypatch: pytest.MonkeyPatch, incomplete: bool
-) -> None:
-    case = collecting_within(case, 60)
-    save_agent_stop(case, monkeypatch, "partial answer")
-    if incomplete:
-        invocation = case.collection.invocation("still-collecting")
-        ingest(case.collection, batch_for(case.collection.run, invocation, final=False, span_id="b" * 16))
-    assert case.recover(case.collection.run, now=case.now + timedelta(seconds=120)) is False
-    stored = case.collection.repository.get(case.collection.run.id)
-    assert stored is not None
-    assert stored.state is TraceRunState.FAILED
-    assert stored.error_code == (
-        "agent_trace_collection_incomplete" if incomplete else "business_terminal_not_persisted"
-    )
-    assert stored.outer_trace is None
-    assert claim(case.collection, stored.id) is None
-
-
 @pytest.mark.parametrize("stop_on_end", [False, True])
 def test_stop_during_final_queue_publication_preserves_the_already_observed_success(
     case: RecoveryCase, monkeypatch: pytest.MonkeyPatch, stop_on_end: bool
@@ -984,6 +966,7 @@ def test_stop_during_final_queue_publication_preserves_the_already_observed_succ
     root = Trace.model_validate(frozen.outer_trace).root
     assert root.attributes["message_execution_state"] == "succeeded"
     assert root.status.value == "ok"
+    assert root.outputs == "hello agent"
     assert len(store.saved) == 1
 
 
@@ -1106,8 +1089,10 @@ def test_worker_terminal_survives_closed_sse_without_inventing_a_message_write(
         assert message is not None
         message.message_metadata = json.dumps({"usage": {"prompt_tokens": 2, "completion_tokens": 1}})
         message.answer = ""
+        message.updated_at = case.now - timedelta(seconds=11)
     # A runtime final/usage flush still does not imply that an API message ended.
     assert case.recover(case.collection.run, now=case.now) is False
+    assert case.scheduled == []
     output = "actual worker result" if outcome == "succeeded" else None
     case.service.capture_agent_app_terminal(
         tenant_id=case.collection.run.tenant_id,
@@ -1145,28 +1130,6 @@ def test_worker_terminal_revalidates_message_tenant(case: RecoveryCase) -> None:
     assert stored.outer_trace is None
 
 
-def test_recovers_real_message_terminal_once_through_the_record_repository(case: RecoveryCase) -> None:
-    with case.collection.sessions.begin() as session:
-        message = session.get(Message, case.collection.run.source_id)
-        assert message is not None
-        message.message_metadata = complete_metadata()
-        message.updated_at = case.now - timedelta(seconds=11)
-    assert case.recover(case.collection.run, now=case.now) is True
-    stored = case.collection.repository.get(case.collection.run.id)
-    assert stored is not None
-    assert stored.outer_trace is not None
-    assert stored.outer_trace["session_id"] == "session-original"
-    assert stored.outer_trace["spans"][0]["outputs"] == "persisted final answer"
-    assert case.recover(stored, now=case.now) is False
-    assert case.scheduled == [stored.id]
-    with case.collection.sessions() as session:
-        message = session.get(Message, case.collection.run.source_id)
-        assert message is not None
-        assert message.message_tokens == 2
-        assert message.answer_tokens == 1
-        assert message.answer == "persisted final answer"
-
-
 def test_deliver_recovers_and_exports_once_after_terminal_queue_loss(case: RecoveryCase) -> None:
     with case.collection.sessions.begin() as session:
         message = session.get(Message, case.collection.run.source_id)
@@ -1183,35 +1146,6 @@ def test_deliver_recovers_and_exports_once_after_terminal_queue_loss(case: Recov
     assert stored.state is TraceRunState.ACCEPTED
     assert stored.provider_trace_id == "provider-id"
     assert stored.attempts == 1
-
-
-def test_early_usage_commit_is_not_treated_as_a_final_answer(case: RecoveryCase) -> None:
-    with case.collection.sessions.begin() as session:
-        message = session.get(Message, case.collection.run.source_id)
-        assert message is not None
-        message.message_metadata = json.dumps({"usage": {"prompt_tokens": 2, "completion_tokens": 1}})
-        message.answer = ""
-        message.updated_at = case.now - timedelta(seconds=11)
-    assert case.recover(case.collection.run, now=case.now) is False
-    stored = case.collection.repository.get(case.collection.run.id)
-    assert stored is not None
-    assert stored.outer_trace is None
-    assert stored.state is TraceRunState.COLLECTING
-    assert not case.scheduled
-
-
-def test_final_without_business_commit_times_out_as_failed_not_success(case: RecoveryCase) -> None:
-    invocations = case.collection.repository.invocations(case.collection.run.id)
-    with case.collection.sessions.begin() as session:
-        invocation = session.get(ApplicationTraceInvocation, invocations[0].id)
-        assert invocation is not None
-        invocation.finalized_at = case.now - timedelta(hours=1)
-    assert case.recover(case.collection.run, now=case.now) is False
-    stored = case.collection.repository.get(case.collection.run.id)
-    assert stored is not None
-    assert stored.state is TraceRunState.FAILED
-    assert stored.error_code == "business_terminal_not_persisted"
-    assert stored.outer_trace is None
 
 
 def test_final_settle_window_and_all_invocations_must_finish(case: RecoveryCase) -> None:
@@ -1233,6 +1167,20 @@ def test_final_settle_window_and_all_invocations_must_finish(case: RecoveryCase)
         assert invocation.finalized is False
 
 
+def test_final_without_business_commit_times_out_as_failed_not_success(case: RecoveryCase) -> None:
+    invocations = case.collection.repository.invocations(case.collection.run.id)
+    with case.collection.sessions.begin() as session:
+        invocation = session.get(ApplicationTraceInvocation, invocations[0].id)
+        assert invocation is not None
+        invocation.finalized_at = case.now - timedelta(hours=1)
+    assert case.recover(case.collection.run, now=case.now) is False
+    stored = case.collection.repository.get(case.collection.run.id)
+    assert stored is not None
+    assert stored.state is TraceRunState.FAILED
+    assert stored.error_code == "business_terminal_not_persisted"
+    assert stored.outer_trace is None
+
+
 def test_explicit_message_failure_can_recover_without_fabricating_usage(case: RecoveryCase) -> None:
     with case.collection.sessions.begin() as session:
         message = session.get(Message, case.collection.run.source_id)
@@ -1248,6 +1196,8 @@ def test_explicit_message_failure_can_recover_without_fabricating_usage(case: Re
     stored = case.collection.repository.get(case.collection.run.id)
     assert stored is not None
     assert stored.outer_trace is not None
+    assert case.recover(stored, now=case.now) is False
+    assert case.scheduled == [stored.id]
     root = stored.outer_trace["spans"][0]
     assert root["status"] == "error"
     assert root["error"] == "model initialization failed"

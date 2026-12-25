@@ -1,12 +1,9 @@
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowRightLine } from '@remixicon/react'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
-import { useParams } from '@/next/navigation'
+import { Link, useParams } from 'react-router'
 
 type ActionsProps = {
   disabled?: boolean
@@ -28,7 +25,7 @@ const Actions = ({
   tip = '',
 }: ActionsProps) => {
   const { t } = useTranslation(['common', 'datasetCreation'])
-  const { datasetId } = useParams()
+  const { datasetId } = useParams<{ datasetId: string }>()
 
   const indeterminate = useMemo(() => {
     if (!showSelect) return false
@@ -46,7 +43,7 @@ const Actions = ({
     <div className="flex items-center gap-x-2 overflow-hidden">
       {showSelect && (
         <>
-          <label className="flex shrink-0 cursor-pointer items-center gap-x-2 py-0.75 pr-2 pl-4">
+          <label className="flex shrink-0 cursor-pointer items-center gap-x-2 py-0.75 ps-4 pe-2">
             <Checkbox
               onCheckedChange={(checked) => onSelectAll?.(checked)}
               indeterminate={indeterminate}
@@ -65,7 +62,7 @@ const Actions = ({
       )}
       <div className="flex grow items-center justify-end gap-x-2">
         <Link
-          href={`/datasets/${datasetId}/documents`}
+          to={`/datasets/${datasetId}/documents`}
           replace
           className={cn(buttonVariants({ variant: 'ghost' }), 'px-3 py-2')}
         >
@@ -73,11 +70,11 @@ const Actions = ({
         </Link>
         <Button disabled={disabled} variant="primary" onClick={handleNextStep}>
           <span>{t(($) => $['stepOne.button'], { ns: 'datasetCreation' })}</span>
-          <RiArrowRightLine className="size-4" />
+          <span aria-hidden="true" className="i-ri-arrow-right-line size-4" />
         </Button>
       </div>
     </div>
   )
 }
 
-export default React.memo(Actions)
+export default memo(Actions)

@@ -1,5 +1,6 @@
 import type { ChatItem, WorkflowAgentToolActivity, WorkflowAgentToolActivityStatus } from './types'
 import type { AgentLogStreamData } from '@/types/workflow'
+import { zToolCallLimitMetadata } from '@dify/contracts/api/console/agent/zod.gen'
 
 const WORKFLOW_TOOL_ACTIVITY_STATUSES = new Set<WorkflowAgentToolActivityStatus>([
   'started',
@@ -7,6 +8,7 @@ const WORKFLOW_TOOL_ACTIVITY_STATUSES = new Set<WorkflowAgentToolActivityStatus>
   'succeeded',
   'failed',
   'cancelled',
+  'not_executed',
 ])
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
@@ -14,12 +16,14 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 
 const asString = (value: unknown): string => (typeof value === 'string' ? value : '')
 
-export function isWorkflowAgentToolLog(event: AgentLogStreamData): boolean {
+function isWorkflowAgentToolLog(event: AgentLogStreamData): boolean {
   const metadata = asRecord(event.metadata)
   return metadata?.agent_node_version === '2' && metadata?.kind === 'tool'
 }
 
-export function upsertWorkflowToolActivity(item: ChatItem, event: AgentLogStreamData): void {
+function readWorkflowToolActivity(
+  event: AgentLogStreamData,
+): WorkflowAgentToolActivity | undefined {
   if (!isWorkflowAgentToolLog(event)) return
 
   const id = event.id
@@ -36,7 +40,8 @@ export function upsertWorkflowToolActivity(item: ChatItem, event: AgentLogStream
   const toolName = asString(data?.tool_name)
   if (!toolCallId || !toolName) return
 
-  const activity: WorkflowAgentToolActivity = {
+  const callLimit = zToolCallLimitMetadata.safeParse(data?.call_limit)
+  return {
     id,
     node_id: asString(event.node_id),
     node_execution_id: nodeExecutionId,
@@ -49,9 +54,37 @@ export function upsertWorkflowToolActivity(item: ChatItem, event: AgentLogStream
       tool_input: asString(data?.tool_input),
       tool_output: asString(data?.tool_output),
       node_title: asString(data?.node_title),
+      call_limit: callLimit.success ? callLimit.data : null,
     },
   }
+}
 
+export function readWorkflowToolHistory(metadata: unknown, executionId: string, nodeId: string) {
+  const agentLog = asRecord(asRecord(metadata)?.agent_log)
+  const logs = agentLog?.action_logs
+  if (!Array.isArray(logs)) return []
+
+  return logs.flatMap((entry: unknown) => {
+    const action = asRecord(entry)
+    if (!action) return []
+    const activity = readWorkflowToolActivity({
+      node_execution_id: executionId,
+      node_id: nodeId,
+      id: asString(action.message_id),
+      label: asString(action.label),
+      status: asString(action.status),
+      error: asString(action.error),
+      metadata: asRecord(action.metadata),
+      data: asRecord(action.data) ?? {},
+    })
+    return activity ? [activity] : []
+  })
+}
+
+export function upsertWorkflowToolActivity(item: ChatItem, event: AgentLogStreamData): void {
+  const activity = readWorkflowToolActivity(event)
+  if (!activity) return
+  const { node_execution_id: nodeExecutionId, id } = activity
   const activities = item.workflowAgentActivities ?? []
   const index = activities.findIndex(
     (existing) => existing.node_execution_id === nodeExecutionId && existing.id === id,

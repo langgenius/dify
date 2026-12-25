@@ -26,7 +26,7 @@
   "nodes.http.timeout.connectPlaceholder": "Masukkan batas waktu koneksi dalam hitungan detik",
   "nodes.http.timeout.readLabel": "Baca Batas Waktu",
   "nodes.http.timeout.readPlaceholder": "Masukkan batas waktu baca dalam hitungan detik",
-  "nodes.http.timeout.title": "Timeout",
+  "nodes.http.timeout.title": "Batas waktu",
   "nodes.http.timeout.writeLabel": "Tulis Batas Waktu",
   "nodes.http.timeout.writePlaceholder": "Masukkan batas waktu tulis dalam hitungan detik",
   "nodes.http.type": "Jenis",

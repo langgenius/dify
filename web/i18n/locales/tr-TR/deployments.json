@@ -45,7 +45,7 @@
   "studio.accessControl.description": "Bir IP politikası uygulayarak bu uygulamaya erişimi denetleyin.",
   "studio.accessControl.downgradeDescription": "Erişim kontrolü Professional ve Team planlarında kullanılabilir.",
   "studio.accessControl.downgradeTitle": "Bu uygulama artık korunmuyor",
-  "studio.accessControl.emptyPoliciesReadOnly": "Çalışma alanı sahibinden veya yöneticisinden bir IP politikası oluşturmasını isteyin.",
+  "studio.accessControl.emptyPoliciesReadOnly": "IP politikalarını yönetebilen bir çalışma alanı üyesinden bir politika oluşturmasını isteyin.",
   "studio.accessControl.emptyPoliciesTitle": "Bu çalışma alanında henüz IP politikası yok",
   "studio.accessControl.entryLabel": "Erişim kontrolü",
   "studio.accessControl.ipPolicy": "IP politikası",

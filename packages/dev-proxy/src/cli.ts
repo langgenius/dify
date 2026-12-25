@@ -12,6 +12,7 @@ import {
   watchDevProxyConfig,
 } from './config'
 import { createDevProxyApp, createWebSocketUpgradeHandler } from './server'
+import { SESSION_IMPORT_PATH } from './session-import'
 
 const LOCALHOST_ALIASES = new Set(['127.0.0.1', '::1', '[::1]', '0.0.0.0', '::', '[::]'])
 
@@ -83,7 +84,9 @@ const createDevProxyRuntime = (initialConfig: DevProxyConfig, cliOptions: DevPro
   console.log(`[dev-proxy] listening on http://${runtime.host}:${runtime.port}`)
   if (initialConfig.sessionImport) {
     const sessionImportHost = LOCALHOST_ALIASES.has(runtime.host) ? 'localhost' : runtime.host
-    console.log(`[dev-proxy] import session at http://${sessionImportHost}:${runtime.port}/`)
+    console.log(
+      `[dev-proxy] import session at http://${sessionImportHost}:${runtime.port}${SESSION_IMPORT_PATH}`,
+    )
   }
 
   const reload = async (nextConfig: unknown, reason: string) => {
@@ -101,7 +104,7 @@ const createDevProxyRuntime = (initialConfig: DevProxyConfig, cliOptions: DevPro
     console.log(`[dev-proxy] restarted on http://${runtime.host}:${runtime.port} after ${reason}`)
   }
 
-  const enqueueReload = (loadConfig: () => Promise<unknown> | unknown, reason: string) => {
+  const enqueueReload = (loadConfig: () => unknown, reason: string) => {
     reloadTask = reloadTask.then(async () => {
       try {
         await reload(await loadConfig(), reason)
