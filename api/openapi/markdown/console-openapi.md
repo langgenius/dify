@@ -1644,10 +1644,10 @@ Cancel a queued Agent CSV export task
 | 409 | Conflict | **application/json**: [LogExportTaskNotCancelableError](#logexporttasknotcancelableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
-### [GET] /agent/{agent_id}/log-exports/{task_id}/file
-**Authorize the Agent and its ready export before redirecting or streaming the CSV**
+### [POST] /agent/{agent_id}/log-exports/{task_id}/download-url
+**Authorize the Agent and its ready export before issuing a short-lived CSV download URL**
 
-Download a completed Agent log CSV from object storage or the Console API
+Issue a short-lived download URL for a completed Agent log CSV export
 
 #### Parameters
 
@@ -1661,8 +1661,7 @@ Download a completed Agent log CSV from object storage or the Console API
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | CSV attachment | **text/csv**: [BinaryFileResponse](#binaryfileresponse)<br> |
-| 302 | Redirect to a pre-signed CSV download URL<br>**Headers:**<br>**Location**: Pre-signed object storage URL<br> |  |
+| 200 | Short-lived CSV download URL | **application/json**: [LogExportDownloadUrlResponse](#logexportdownloadurlresponse)<br> |
 | 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentLogExportFileNotFoundError](#agentlogexportfilenotfounderror)<br>[AgentLogExportTaskNotFoundError](#agentlogexporttasknotfounderror)<br>[AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentLogExportTaskNotReadyError](#agentlogexporttasknotreadyerror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -4014,10 +4013,10 @@ Cancel a queued conversation CSV export task
 | 409 | Conflict | **application/json**: [LogExportTaskNotCancelableError](#logexporttasknotcancelableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
-### [GET] /apps/{app_id}/conversation-log-exports/{task_id}/file
-**Admit the app and ready task before redirecting or streaming the CSV**
+### [POST] /apps/{app_id}/conversation-log-exports/{task_id}/download-url
+**Admit the app and ready export before issuing a short-lived CSV download URL**
 
-Download a completed CSV directly from object storage or from the Console API
+Issue a short-lived download URL for a completed conversation log CSV export
 
 #### Parameters
 
@@ -4031,8 +4030,7 @@ Download a completed CSV directly from object storage or from the Console API
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | CSV attachment | **text/csv**: [BinaryFileResponse](#binaryfileresponse)<br> |
-| 302 | Redirect to a pre-signed CSV download URL<br>**Headers:**<br>**Location**: Pre-signed object storage URL<br> |  |
+| 200 | Short-lived CSV download URL | **application/json**: [LogExportDownloadUrlResponse](#logexportdownloadurlresponse)<br> |
 | 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ConversationLogExportFileNotFoundError](#conversationlogexportfilenotfounderror)<br>[ConversationLogExportTaskNotFoundError](#conversationlogexporttasknotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [ConversationLogExportTaskNotReadyError](#conversationlogexporttasknotreadyerror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -5329,10 +5327,10 @@ Cancel a queued Workflow CSV export task
 | 409 | Conflict | **application/json**: [LogExportTaskNotCancelableError](#logexporttasknotcancelableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
-### [GET] /apps/{app_id}/workflow-log-exports/{task_id}/file
-**Authorize the Workflow app and ready export before opening its CSV**
+### [POST] /apps/{app_id}/workflow-log-exports/{task_id}/download-url
+**Authorize the Workflow app and ready export before issuing a short-lived CSV download URL**
 
-Download a completed Workflow CSV from object storage or the Console API
+Issue a short-lived download URL for a completed Workflow log CSV export
 
 #### Parameters
 
@@ -5346,8 +5344,7 @@ Download a completed Workflow CSV from object storage or the Console API
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | CSV attachment | **text/csv**: [BinaryFileResponse](#binaryfileresponse)<br> |
-| 302 | Redirect to a pre-signed CSV download URL<br>**Headers:**<br>**Location**: Pre-signed object storage URL<br> |  |
+| 200 | Short-lived CSV download URL | **application/json**: [LogExportDownloadUrlResponse](#logexportdownloadurlresponse)<br> |
 | 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[WorkflowLogExportFileNotFoundError](#workflowlogexportfilenotfounderror)<br>[WorkflowLogExportTaskNotFoundError](#workflowlogexporttasknotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [WorkflowLogExportTaskNotReadyError](#workflowlogexporttasknotreadyerror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -37450,6 +37447,15 @@ Paginated response body for organization candidate search.
 | ---- | ---- | ----------- | -------- |
 | configs | [ object ] |  | No |
 | enabled | boolean |  | No |
+
+#### LogExportDownloadUrlResponse
+
+Short-lived URL for downloading a completed CSV export.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| download_url | string | Short-lived CSV download URL. | Yes |
+| expires_at | dateTime | UTC timestamp when the download URL expires. | Yes |
 
 #### LogExportEmailNotificationPayload
 
