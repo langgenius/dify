@@ -313,12 +313,17 @@ def test_search_by_full_text_success_and_error(lindorm_module):
         }
     }
 
-    docs = vector.search_by_full_text("hello", top_k=2, document_ids_filter=["d-1"])
+    docs = vector.search_by_full_text("hello", top_k=25, document_ids_filter=["d-1"])
     assert len(docs) == 1
     assert docs[0].page_content == "doc-a"
 
     query = vector._client.search.call_args.kwargs["body"]
+    assert query["size"] == 25
     assert query["query"]["bool"]["filter"]
+
+    vector.search_by_full_text("hello")
+    default_query = vector._client.search.call_args.kwargs["body"]
+    assert default_query["size"] == 5
 
     vector._client.search.side_effect = RuntimeError("full text failed")
     with pytest.raises(RuntimeError, match="full text failed"):
