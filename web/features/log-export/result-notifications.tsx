@@ -26,7 +26,7 @@ import {
   useLogExportResultScope,
   visibleLogExportProgressAtom,
 } from './result-state'
-import { formatLocalizedDateTime, inclusiveAgentLogEnd } from './utils'
+import { addId, formatLocalizedDateTime, inclusiveAgentLogEnd, removeId } from './utils'
 
 type Result = LogExportResultResponse
 type RetryDialogPayload = {
@@ -71,20 +71,6 @@ function formatResultRange(
   return end
     ? t(($) => $['export.lastUntil'], { ns: 'appLog', end })
     : t(($) => $['filter.period.allTime'], { ns: 'appLog' })
-}
-
-function addId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  if (ids.has(id)) return ids
-  const next = new Set(ids)
-  next.add(id)
-  return next
-}
-
-function removeId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  if (!ids.has(id)) return ids
-  const next = new Set(ids)
-  next.delete(id)
-  return next
 }
 
 export default function LogExportNotifications() {

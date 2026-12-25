@@ -6,9 +6,11 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { API_PREFIX } from '@/config'
 import { consoleQuery } from '@/service/console'
+import { isErrorHandled } from '@/service/handled-error'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { downloadUrl } from '@/utils/download'
-import { LOG_EXPORT_DOWNLOAD_ERROR_PARAM, logExportDownloadErrorKey } from './download-error'
+import { logExportDownloadErrorKey } from './download-error'
+import { addId, removeId } from './utils'
 
 const DOWNLOAD_FRAME_CLEANUP_MS = 60_000
 let nextDownloadFrameId = 0
@@ -24,20 +26,6 @@ export type LogExportDownloadResult =
   | { ok: true }
   | { ok: false; aborted: true }
   | { ok: false; aborted: false; error: unknown; code: LogExportDownloadErrorCode }
-
-function addId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  if (ids.has(id)) return ids
-  const next = new Set(ids)
-  next.add(id)
-  return next
-}
-
-function removeId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  if (!ids.has(id)) return ids
-  const next = new Set(ids)
-  next.delete(id)
-  return next
-}
 
 export function resolveLogExportDownloadUrl(
   downloadUrlValue: string,
@@ -66,13 +54,8 @@ export function logExportDownloadErrorCode(error: unknown): LogExportDownloadErr
   return 'failed'
 }
 
-export function logExportLogsPagePath(
-  kind: LogExportKind,
-  appId: string,
-  error?: LogExportDownloadErrorCode,
-): string {
-  const path = kind === 'agent' ? `/agents/${appId}/logs` : `/app/${appId}/logs`
-  return error ? `${path}?${LOG_EXPORT_DOWNLOAD_ERROR_PARAM}=${error}` : path
+export function logExportLogsPagePath(kind: LogExportKind, appId: string): string {
+  return kind === 'agent' ? `/agents/${appId}/logs` : `/app/${appId}/logs`
 }
 
 /**
@@ -103,29 +86,24 @@ export function triggerLogExportFileDownload(url: string) {
 export function useLogExportDownload() {
   const { t } = useTranslation(['appLog'])
   const [pendingTaskIds, setPendingTaskIds] = useState<ReadonlySet<string>>(() => new Set())
-  const inFlightRef = useRef<Map<string, number>>(new Map())
-  const nextTokenRef = useRef(0)
+  const inFlightRef = useRef<Map<string, symbol>>(new Map())
   const mountedRef = useRef(true)
 
-  const conversationMutation = useMutation(
+  const { mutateAsync: requestConversationDownloadUrl } = useMutation(
     consoleQuery.apps.byAppId.conversationLogExports.byTaskId.downloadUrl.post.mutationOptions({
       meta: { errorToast: false },
     }),
   )
-  const workflowMutation = useMutation(
+  const { mutateAsync: requestWorkflowDownloadUrl } = useMutation(
     consoleQuery.apps.byAppId.workflowLogExports.byTaskId.downloadUrl.post.mutationOptions({
       meta: { errorToast: false },
     }),
   )
-  const agentMutation = useMutation(
+  const { mutateAsync: requestAgentDownloadUrl } = useMutation(
     consoleQuery.agent.byAgentId.logExports.byTaskId.downloadUrl.post.mutationOptions({
       meta: { errorToast: false },
     }),
   )
-
-  const { mutateAsync: requestConversationDownloadUrl } = conversationMutation
-  const { mutateAsync: requestWorkflowDownloadUrl } = workflowMutation
-  const { mutateAsync: requestAgentDownloadUrl } = agentMutation
 
   useEffect(() => {
     mountedRef.current = true
@@ -145,34 +123,28 @@ export function useLogExportDownload() {
       options?: { silent?: boolean },
     ): Promise<LogExportDownloadResult> => {
       if (inFlightRef.current.has(taskId)) return { ok: false, aborted: true }
-      const token = ++nextTokenRef.current
+      const token = Symbol(taskId)
       inFlightRef.current.set(taskId, token)
       setPendingTaskIds((ids) => addId(ids, taskId))
       const query = workspaceId ? { workspace_id: workspaceId } : undefined
       const isCurrent = () => mountedRef.current && inFlightRef.current.get(taskId) === token
 
       try {
-        let response: { download_url: string }
-        switch (kind) {
-          case 'conversation':
-            response = await requestConversationDownloadUrl({
-              params: { app_id: appId, task_id: taskId },
-              query,
-            })
-            break
-          case 'workflow':
-            response = await requestWorkflowDownloadUrl({
-              params: { app_id: appId, task_id: taskId },
-              query,
-            })
-            break
-          case 'agent':
-            response = await requestAgentDownloadUrl({
-              params: { agent_id: appId, task_id: taskId },
-              query,
-            })
-            break
-        }
+        const response =
+          kind === 'conversation'
+            ? await requestConversationDownloadUrl({
+                params: { app_id: appId, task_id: taskId },
+                query,
+              })
+            : kind === 'workflow'
+              ? await requestWorkflowDownloadUrl({
+                  params: { app_id: appId, task_id: taskId },
+                  query,
+                })
+              : await requestAgentDownloadUrl({
+                  params: { agent_id: appId, task_id: taskId },
+                  query,
+                })
         const resolvedUrl = resolveLogExportDownloadUrl(response.download_url)
         if (!isCurrent()) return { ok: false, aborted: true }
         triggerLogExportFileDownload(resolvedUrl)
@@ -180,7 +152,7 @@ export function useLogExportDownload() {
       } catch (error) {
         if (!isCurrent()) return { ok: false, aborted: true }
         const code = logExportDownloadErrorCode(error)
-        if (!options?.silent && getHttpErrorStatus(error) !== 401) {
+        if (!options?.silent && !isErrorHandled(error)) {
           const key = logExportDownloadErrorKey(code)
           toast.error(t(($) => $[key], { ns: 'appLog' }))
         }

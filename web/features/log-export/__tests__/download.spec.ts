@@ -1,10 +1,15 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, renderHook } from '@testing-library/react'
+import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { apiError } from '@/test/fake-api'
+import { toast } from '@/app/notifications'
+import { apiError, setupFakeApi } from '@/test/fake-api'
 import {
   logExportDownloadErrorCode,
   logExportLogsPagePath,
   resolveLogExportDownloadUrl,
   triggerLogExportFileDownload,
+  useLogExportDownload,
 } from '../download'
 
 describe('resolveLogExportDownloadUrl', () => {
@@ -66,14 +71,10 @@ describe('logExportDownloadErrorCode', () => {
 })
 
 describe('logExportLogsPagePath', () => {
-  it('builds app and agent logs paths with optional error query param', () => {
+  it('builds app and agent logs paths', () => {
     expect(logExportLogsPagePath('conversation', 'app-1')).toBe('/app/app-1/logs')
-    expect(logExportLogsPagePath('workflow', 'app-1', 'expired')).toBe(
-      '/app/app-1/logs?export_download_error=expired',
-    )
-    expect(logExportLogsPagePath('agent', 'agent-1', 'not_ready')).toBe(
-      '/agents/agent-1/logs?export_download_error=not_ready',
-    )
+    expect(logExportLogsPagePath('workflow', 'app-1')).toBe('/app/app-1/logs')
+    expect(logExportLogsPagePath('agent', 'agent-1')).toBe('/agents/agent-1/logs')
   })
 })
 
@@ -127,5 +128,87 @@ describe('triggerLogExportFileDownload', () => {
 
     vi.advanceTimersByTime(60_000)
     expect(document.querySelector(`iframe[name="${frameName}"]`)).toBeNull()
+  })
+})
+
+describe('useLogExportDownload', () => {
+  const ids = {
+    workspaceId: 'cc92669f-d4ce-4799-8cc3-6ec9eed35c35',
+    appId: '7e1a04c1-db70-4b2c-8339-a0059a999bc1',
+    taskId: '01929139-f338-7ee9-9a54-0f37d0271ab4',
+  }
+  const fake = setupFakeApi(() => ({
+    console: {
+      refreshToken: {
+        post: () => ({ result: 'success' }),
+      },
+      apps: {
+        byAppId: {
+          workflowLogExports: {
+            byTaskId: {
+              downloadUrl: {
+                post: () => ({
+                  download_url: `/files/log-exports/workflow/${ids.taskId}?sign=abc`,
+                  expires_at: '2026-12-25T06:00:00Z',
+                }),
+              },
+            },
+          },
+        },
+      },
+    },
+  }))
+
+  function renderDownloadHook() {
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+    return renderHook(() => useLogExportDownload(), {
+      wrapper: ({ children }) =>
+        createElement(QueryClientProvider, { client: queryClient }, children),
+    })
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('shows an error toast when a post-refresh retry still returns 401 without redirecting', async () => {
+    const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+    const post = fake.console.apps.byAppId.workflowLogExports.byTaskId.downloadUrl.post
+    post.mockRejectedValueOnce(apiError({ status: 401, code: 'unauthorized', message: 'Expired' }))
+    post.mockRejectedValueOnce(
+      apiError({ status: 401, code: 'unauthorized', message: 'Still unauthorized' }),
+    )
+
+    const { result } = renderDownloadHook()
+    await act(async () => {
+      const outcome = await result.current.download({
+        kind: 'workflow',
+        ...ids,
+      })
+      expect(outcome.ok).toBe(false)
+    })
+
+    expect(errorToast).toHaveBeenCalledExactlyOnceWith('appLog.export.downloadFailed')
+  })
+
+  it('does not show a toast when 401 refresh fails and redirects to sign-in', async () => {
+    const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+    fake.console.apps.byAppId.workflowLogExports.byTaskId.downloadUrl.post.mockRejectedValueOnce(
+      apiError({ status: 401, code: 'unauthorized', message: 'Expired' }),
+    )
+    fake.console.refreshToken.post.mockRejectedValueOnce(
+      apiError({ status: 401, code: 'unauthorized', message: 'Refresh expired' }),
+    )
+
+    const { result } = renderDownloadHook()
+    await act(async () => {
+      const outcome = await result.current.download({
+        kind: 'workflow',
+        ...ids,
+      })
+      expect(outcome.ok).toBe(false)
+    })
+
+    expect(errorToast).not.toHaveBeenCalled()
   })
 })

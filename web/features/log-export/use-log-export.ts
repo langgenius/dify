@@ -16,19 +16,13 @@ import type {
 import type { ConsoleClientContext } from '@/service/console'
 import { useIsMutating, useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { parseAsString, useQueryState } from 'nuqs'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { toast } from '@/app/notifications'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { isTransientHttpError } from '@/service/http-error'
-import {
-  isLogExportDownloadErrorCode,
-  LOG_EXPORT_DOWNLOAD_ERROR_PARAM,
-  logExportDownloadErrorKey,
-} from './download-error'
 import {
   logExportSubmissionStorageKey,
   readLogExportSubmissionBody,
@@ -37,27 +31,6 @@ import {
 import { isLogExportActive } from './utils'
 
 const READY_EMAIL_WAIT_TIMEOUT_MS = 10_000
-
-export function useLogExportDownloadErrorNotice() {
-  const { t } = useTranslation(['appLog'])
-  const [code, setCode] = useQueryState(
-    LOG_EXPORT_DOWNLOAD_ERROR_PARAM,
-    parseAsString.withOptions({ history: 'replace' }),
-  )
-  const handledCodeRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    if (!code) {
-      handledCodeRef.current = null
-      return
-    }
-    if (handledCodeRef.current === code) return
-    handledCodeRef.current = code
-    const key = logExportDownloadErrorKey(isLogExportDownloadErrorCode(code) ? code : 'failed')
-    toast.error(t(($) => $[key], { ns: 'appLog' }))
-    void setCode(null)
-  }, [code, setCode, t])
-}
 
 export const retryLogExportTransientOnce = (failureCount: number, error: unknown) =>
   isTransientHttpError(error) && failureCount < 1

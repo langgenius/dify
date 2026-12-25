@@ -143,17 +143,17 @@ def _store_ready_task(
 
 
 @pytest.mark.parametrize(
-    ("files_url", "expected_prefix"),
+    "files_url",
     [
-        ("", "/files/log-exports/conversation/"),
-        ("https://files.example.test/", "https://files.example.test/files/log-exports/conversation/"),
-        ("https://files.example.test/subpath", "https://files.example.test/subpath/files/log-exports/conversation/"),
+        "",
+        "http://api:5001",
+        "https://files.example.test/",
+        "https://files.example.test/subpath",
     ],
 )
 def test_sign_and_verify_log_export_file_url_prefix_and_tamper_checks(
     config_overrides: Callable[..., None],
     files_url: str,
-    expected_prefix: str,
 ) -> None:
     config_overrides(SECRET_KEY=_SECRET, FILES_URL=files_url)
     workspace_id, app_id, task_id = str(uuid4()), str(uuid4()), str(uuid4())
@@ -166,7 +166,7 @@ def test_sign_and_verify_log_export_file_url_prefix_and_tamper_checks(
         expires_in=60,
     )
 
-    assert link.download_url.startswith(f"{expected_prefix}{task_id}?")
+    assert link.download_url.startswith(f"/files/log-exports/conversation/{task_id}?")
     params = {key: values[0] for key, values in parse_qs(urlsplit(link.download_url).query).items()}
     assert (params["workspace_id"], params["app_id"]) == (workspace_id, app_id)
     assert link.expires_at == datetime.fromtimestamp(int(params["expires"]), tz=UTC)

@@ -14,7 +14,10 @@ export const standaloneRoutes: RouteObject[] = [
   {
     path: 'log-exports/:workspaceId/:kind/:appId/:taskId',
     ...translationsLoader,
-    handle: { title: routeTitle('appLog', ($) => $['export.title']) } satisfies RouteHandle,
+    handle: {
+      i18nPreload: 'bundle',
+      title: routeTitle('appLog', ($) => $['export.title']),
+    } satisfies RouteHandle,
     lazy: {
       Component: () =>
         import('./standalone/log-exports/log-exports.route').then((m) => m.Component),

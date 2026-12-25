@@ -98,9 +98,10 @@ def sign_log_export_file_url(
             "sign": sign,
         }
     )
-    path = f"/files/log-exports/{export_kind.value}/{task_id}?{query}"
-    base_url = dify_config.FILES_URL.rstrip("/")
-    download_url = f"{base_url}{path}" if base_url else path
+    # Always return a relative `/files/...` path so the browser resolves it against the same API
+    # origin it just used to request this URL (avoiding unreachable internal FILES_URL hosts and
+    # CSP `frame-src` mismatches when downloads run inside a hidden iframe).
+    download_url = f"/files/log-exports/{export_kind.value}/{task_id}?{query}"
     return LogExportDownloadLink(download_url=download_url, expires_at=expires_at)
 
 

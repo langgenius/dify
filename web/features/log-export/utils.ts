@@ -25,3 +25,17 @@ export function formatLocalizedDateTime(
 export function isLogExportActive(status: LogExportStatus | undefined) {
   return status === 'pending' || status === 'processing'
 }
+
+export function addId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  if (ids.has(id)) return ids
+  const next = new Set(ids)
+  next.add(id)
+  return next
+}
+
+export function removeId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  if (!ids.has(id)) return ids
+  const next = new Set(ids)
+  next.delete(id)
+  return next
+}
