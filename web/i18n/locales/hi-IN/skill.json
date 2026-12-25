@@ -1,7 +1,7 @@
 {
   "skillManagement.create": "बनाएँ",
   "skillManagement.createFailed": "कौशल पैदा करने में असफल.",
-  "skillManagement.dateTimeFormat": "एमएमएम डी, वाई वाई वाई एचएच: मिमी",
+  "skillManagement.dateTimeFormat": "D MMM YYYY HH:mm",
   "skillManagement.deleteDialog.confirmInputLabel": "पुष्टि करने के लिए, नीचे दिए गए बॉक्स में <skillName>{{skillName}}</skillName> टाइप करें:",
   "skillManagement.deleteDialog.confirmInputPlaceholder": "Skill का डिस्प्ले नाम दर्ज करें…",
   "skillManagement.deleteDialog.description": "कौशल को हटाना अपरिवर्तनीय है. इसकी सामग्री और पूर्ण संस्करण इतिहास स्थायी रूप से हटा दिया जाएगा। वर्तमान में कोई भी एजेंट इसका उपयोग नहीं कर रहा है।",
@@ -154,7 +154,7 @@
   "skillManagement.detail.uploadResolvedSummary": "{{ready}} तैयार · {{skipped}} को छोड़ दिया जाएगा",
   "skillManagement.detail.uploadRetryCount": "{{count}} पुनः प्रयास करें",
   "skillManagement.detail.uploadReviewTitle": "अपलोड करने से पहले समीक्षा करें",
-  "skillManagement.detail.uploadSkip": "जहाज़",
+  "skillManagement.detail.uploadSkip": "छोड़ें",
   "skillManagement.detail.uploadSkippedGroup": "{{count}} फ़ाइलें अपलोड नहीं की जा सकतीं और छोड़ दी जाएंगी",
   "skillManagement.detail.uploadStatusDismiss": "अपलोड स्थिति ख़ारिज करें",
   "skillManagement.detail.uploadSuggestion": "सुझाव का प्रयोग करें",

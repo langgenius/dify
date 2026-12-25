@@ -132,6 +132,7 @@
   "gotoAnything.noResults": "هیچ نتیجه ای یافت نشد",
   "gotoAnything.quickAction": "اقدام سریع",
   "gotoAnything.resultCount": "{{count}} نتیجه",
+  "gotoAnything.resultCount_one": "{{count}} نتیجه",
   "gotoAnything.resultCount_other": "{{count}} نتیجه",
   "gotoAnything.searchFailed": "جستجو انجام نشد",
   "gotoAnything.searchHint": "منابع یا اقدامات را جستجو کنید. با کلیدهای جهت‌نما موردی را انتخاب کنید و با Enter آن را باز کنید.",

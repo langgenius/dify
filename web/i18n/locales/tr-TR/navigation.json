@@ -44,7 +44,7 @@
   "settings.rolesAndPermissions": "Roller ve İzinler",
   "settings.settings": "Ayarlar",
   "settings.swaggerAPIAsTool": "Araç Olarak Swagger API",
-  "settings.trigger": "Trigger",
+  "settings.trigger": "Tetikleyici",
   "settings.workspace": "ÇALIŞMA ALANI",
   "toolsPage.description": "Workspace’inizde kullanılabilen tüm araçlar — yerleşik araçlar ve Marketplace’ten yüklenen entegrasyonler.",
   "toolsPage.toolPlugin": "Araç Eklentisi"

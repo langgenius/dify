@@ -34,7 +34,7 @@
   "notice.alreadyGraduated.expired": "Prosto se lahko nadgradite kadarkoli, da pridobite poln dostop do plačanih funkcij.",
   "notice.alreadyGraduated.isAboutToExpire": "Vaša trenutna naročnina bo še vedno aktivna. Ko se konča, boste prešli na Sandbox načrt, ali pa lahko kadar koli nadgradite, da obnovite poln dostop do plačanih funkcij.",
   "notice.alreadyGraduated.title": "Že končal?",
-  "notice.dateFormat": "MM/DD/LETOS",
+  "notice.dateFormat": "DD. MM. YYYY",
   "notice.expired.summary.line1": "Še vedno lahko dostopate in uporabljate Dify.",
   "notice.expired.summary.line2": "Vendar pa niste več upravičeni do novih kuponov za popust na izobraževanje.",
   "notice.expired.title": "Vaš status izobrazbe je potekel.",

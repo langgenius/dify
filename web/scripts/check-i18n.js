@@ -3,15 +3,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getTranslationSourceKey } from '@dify/tooling/i18n-plurals'
 import data from '../i18n/languages.ts'
-import { findValueIssues, formatValueIssue } from './check-i18n-values.ts'
+import { findUntranslatedKeys, findValueIssues, formatValueIssue } from './check-i18n-values.ts'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
 const targetLanguage = 'en-US'
-const localizedFileLocales = {
-  contacts: new Set(['en-US', 'zh-Hans']),
-}
 
 const languages = data.languages
   .filter((language) => language.supported)
@@ -101,6 +98,9 @@ Options:
   --lang <locale>   Check only specific locales; provide space-separated locales and repeat --lang if needed
   --auto-remove     Remove extra keys automatically
   -h, --help        Show help
+
+Text still identical to English is reported as a warning and does not fail the check.
+Pass --file or --lang to list the keys instead of counts per file.
 
 Examples:
   pnpm run i18n:check --file app billing --lang zh-Hans ja-JP
@@ -256,17 +256,10 @@ async function main() {
         )
       : allLanguagesKeys
 
-    const getRequiredTargetKeys = (language) =>
-      targetKeys.filter((key) => {
-        const fileName = key.split('.')[0]
-        const localizedLocales = localizedFileLocales[fileName]
-        return !localizedLocales || localizedLocales.has(language)
-      })
-
     const sourceKeys = new Set(targetKeys)
     const comparison = languagesToProcess.reduce((result, language, index) => {
       const keys = languagesKeys[index]
-      const missing = getRequiredTargetKeys(language).filter((key) => !keys.includes(key))
+      const missing = targetKeys.filter((key) => !keys.includes(key))
       const extra = keys.filter((key) => !getTranslationSourceKey(sourceKeys, key, language))
       result[language] = missing.length - extra.length
       return result
@@ -278,9 +271,7 @@ async function main() {
     for (let index = 0; index < languagesToProcess.length; index++) {
       const language = languagesToProcess[index]
       const languageKeys = languagesKeys[index]
-      const missingKeys = getRequiredTargetKeys(language).filter(
-        (key) => !languageKeys.includes(key),
-      )
+      const missingKeys = targetKeys.filter((key) => !languageKeys.includes(key))
       const extraKeys = languageKeys.filter(
         (key) => !getTranslationSourceKey(sourceKeys, key, language),
       )
@@ -349,6 +340,40 @@ async function main() {
     return hasDiff
   }
 
+  const reportUntranslated = () => {
+    let total = 0
+    const listKeys = targetFiles.length > 0 || targetLangs.length > 0
+    const fileNames = targetFiles.length ? targetFiles : listSourceFileNames()
+    const languagesToProcess = (targetLangs.length ? targetLangs : languages).filter(
+      (language) => language !== targetLanguage,
+    )
+
+    for (const language of languagesToProcess) {
+      const lines = []
+      let languageTotal = 0
+
+      for (const fileName of fileNames) {
+        const source = readLocaleFile(targetLanguage, fileName)
+        const translation = readLocaleFile(language, fileName)
+        if (!source || !translation) continue
+
+        const keys = findUntranslatedKeys(source, translation, language)
+        if (!keys.length) continue
+        languageTotal += keys.length
+        if (listKeys) lines.push(...keys.map((key) => `${fileName}.${key}: ${translation[key]}`))
+        else lines.push(`${fileName}: ${keys.length}`)
+      }
+
+      if (languageTotal) {
+        total += languageTotal
+        console.log(`Untranslated English in ${language} (${languageTotal}):`)
+        lines.forEach((line) => console.log(`  ${line}`))
+      }
+    }
+
+    return total
+  }
+
   console.log('🚀 Starting i18n:check script...')
   if (targetFiles.length) console.log(`📁 Checking files: ${targetFiles.join(', ')}`)
 
@@ -358,11 +383,17 @@ async function main() {
 
   const hasKeyDiff = await compareKeysCount()
   const hasValueDiff = compareValues()
+  const untranslatedCount = reportUntranslated()
+  if (untranslatedCount)
+    console.warn(
+      `\n⚠️  ${untranslatedCount} translations are still identical to the English source.`,
+    )
+
   if (hasKeyDiff || hasValueDiff) {
     console.error('\n❌ i18n files are not aligned. Fix issues above.')
     process.exitCode = 1
   } else {
-    console.log('\n✅ All i18n files are in sync')
+    console.log('\n✅ All i18n keys, placeholders and tags are in sync')
   }
 }
 

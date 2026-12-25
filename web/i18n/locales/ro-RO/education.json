@@ -34,7 +34,7 @@
   "notice.alreadyGraduated.expired": "Nu ezita să faci upgrade oricând pentru a obține acces complet la funcțiile plătite.",
   "notice.alreadyGraduated.isAboutToExpire": "Abonamentul tău curent va rămâne activ. Când se va încheia, vei fi mutat pe planul Sandbox, sau poți să faci upgrade în orice moment pentru a restaura accesul complet la funcțiile plătite.",
   "notice.alreadyGraduated.title": "Deja ai absolvit?",
-  "notice.dateFormat": "ZZ/LL/AAAA",
+  "notice.dateFormat": "DD.MM.YYYY",
   "notice.expired.summary.line1": "Încă poți accesa și folosi Dify.",
   "notice.expired.summary.line2": "Cu toate acestea, nu mai ești eligibil pentru noi cupoane de reducere la educație.",
   "notice.expired.title": "Starea ta educațională a expirat",

@@ -132,6 +132,7 @@
   "gotoAnything.noResults": "Sonuç bulunamadı",
   "gotoAnything.quickAction": "Hızlı işlem",
   "gotoAnything.resultCount": "{{count}} sonuç",
+  "gotoAnything.resultCount_one": "{{count}} sonuç",
   "gotoAnything.resultCount_other": "{{count}} sonuç",
   "gotoAnything.searchFailed": "Arama başarısız oldu",
   "gotoAnything.searchHint": "Kaynak veya işlem arayın. Ok tuşlarıyla bir öğe seçin ve Enter ile açın.",

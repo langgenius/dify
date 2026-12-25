@@ -67,7 +67,7 @@
   "nodes.listFilter.extractsCondition": "Izvleči N predmet",
   "nodes.listFilter.filterCondition": "Filtrirni pogoj",
   "nodes.listFilter.limit": "Najboljši N",
-  "nodes.listFilter.orderBy": "Naroči po",
+  "nodes.listFilter.orderBy": "Razvrsti po",
   "nodes.listFilter.outputVars.first_record": "Prvi zapis",
   "nodes.listFilter.outputVars.last_record": "Zadnji zapis",
   "nodes.listFilter.outputVars.result": "Filtriraj rezultat",

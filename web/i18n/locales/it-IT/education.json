@@ -34,7 +34,7 @@
   "notice.alreadyGraduated.expired": "Sentiti libero di effettuare l'upgrade in qualsiasi momento per avere accesso completo alle funzionalità a pagamento.",
   "notice.alreadyGraduated.isAboutToExpire": "Il tuo abbonamento attuale rimarrà attivo. Quando scade, verrai spostato nel piano Sandbox, oppure puoi eseguire l'upgrade in qualsiasi momento per ripristinare l'accesso completo alle funzionalità a pagamento.",
   "notice.alreadyGraduated.title": "Già laureato?",
-  "notice.dateFormat": "GG/MM/AAAA",
+  "notice.dateFormat": "DD/MM/YYYY",
   "notice.expired.summary.line1": "Puoi ancora accedere e usare Dify.",
   "notice.expired.summary.line2": "Tuttavia, non sei più idoneo per i nuovi coupon di sconto per l'istruzione.",
   "notice.expired.title": "Il tuo stato di istruzione è scaduto",

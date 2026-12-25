@@ -154,7 +154,7 @@
   "skillManagement.detail.uploadResolvedSummary": "{{ready}} siap · {{skipped}} akan dilewati",
   "skillManagement.detail.uploadRetryCount": "Coba lagi {{count}}",
   "skillManagement.detail.uploadReviewTitle": "Tinjau sebelum mengunggah",
-  "skillManagement.detail.uploadSkip": "Lewat",
+  "skillManagement.detail.uploadSkip": "Lewati",
   "skillManagement.detail.uploadSkippedGroup": "File {{count}} tidak dapat diunggah dan akan dilewati",
   "skillManagement.detail.uploadStatusDismiss": "Tutup status unggahan",
   "skillManagement.detail.uploadSuggestion": "Gunakan saran",

@@ -22,7 +22,7 @@
   "analysis.userSatisfactionRate.title": "ອັດຕາຄວາມເພິ່ງພໍໃຈຂອງຜູ້ໃຊ້",
   "overview.apiInfo.accessibleAddress": "API Endpoint",
   "overview.apiInfo.doc": "ເອກະສານອ້າງອີງ API",
-  "overview.apiInfo.title": "Backend Service API",
+  "overview.apiInfo.title": "API ບໍລິການ Backend",
   "overview.appInfo.customize.entry": "ສ່ວນຕິດຕໍ່ຜູ້ໃຊ້ແບບກຳນົດເອງ",
   "overview.appInfo.customize.explanation": "ທ່ານສາມາດປັບແຕ່ງສ່ວນຕິດຕໍ່ຜູ້ໃຊ້ (Frontend) ຂອງ Web App ໃຫ້ເໝາະສົມກັບຮູບແບບ ແລະ ຄວາມຕ້ອງການຂອງທ່ານ.",
   "overview.appInfo.customize.title": "ສ່ວນຕິດຕໍ່ຜູ້ໃຊ້ແບບກຳນົດເອງ",

@@ -63,7 +63,7 @@
   "nodes.iteration.parallelMode": "병렬 모드",
   "nodes.iteration.parallelPanelDesc": "병렬 모드에서 반복의 작업은 병렬 실행을 지원합니다.",
   "nodes.listFilter.asc": "오름차순",
-  "nodes.listFilter.desc": "설명",
+  "nodes.listFilter.desc": "내림차순",
   "nodes.listFilter.extractsCondition": "N 항목을 추출합니다.",
   "nodes.listFilter.filterCondition": "필터 조건",
   "nodes.listFilter.limit": "톱 N",

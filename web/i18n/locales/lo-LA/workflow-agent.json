@@ -40,7 +40,7 @@
   "nodes.agent.outputVars.tip": "ຕັ້ງຄ່າຜົນອອກທີ່ໂນດຖັດໄປສາມາດໃຊ້ໄດ້.",
   "nodes.agent.outputVars.typeLabel": "ປະເພດຜົນອອກ",
   "nodes.agent.outputVars.usage": "ຂໍ້ມູນການໃຊ້ຕົວແບບ",
-  "nodes.agent.parameterSchema": "Parameter Schema",
+  "nodes.agent.parameterSchema": "Schema ຂອງພາຣາມິເຕີ",
   "nodes.agent.pluginInstaller.install": "ຕິດຕັ້ງ",
   "nodes.agent.pluginInstaller.installing": "ກຳລັງຕິດຕັ້ງ",
   "nodes.agent.pluginNotInstalled": "ການເຊື່ອມຕໍ່ນີ້ຍັງບໍ່ໄດ້ຕິດຕັ້ງ",

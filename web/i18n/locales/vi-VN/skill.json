@@ -154,7 +154,7 @@
   "skillManagement.detail.uploadResolvedSummary": "{{ready}} đã sẵn sàng · {{skipped}} sẽ bị bỏ qua",
   "skillManagement.detail.uploadRetryCount": "Thử lại {{count}}",
   "skillManagement.detail.uploadReviewTitle": "Xem xét trước khi tải lên",
-  "skillManagement.detail.uploadSkip": "Tàu",
+  "skillManagement.detail.uploadSkip": "Bỏ qua",
   "skillManagement.detail.uploadSkippedGroup": "Không thể tải lên các tệp {{count}} và sẽ bị bỏ qua",
   "skillManagement.detail.uploadStatusDismiss": "Loại bỏ trạng thái tải lên",
   "skillManagement.detail.uploadSuggestion": "Sử dụng gợi ý",

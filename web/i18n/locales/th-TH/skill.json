@@ -1,7 +1,7 @@
 {
   "skillManagement.create": "สร้าง",
   "skillManagement.createFailed": "ไม่สามารถสร้างทักษะได้",
-  "skillManagement.dateTimeFormat": "ดด ด ปปปป HH:มม",
+  "skillManagement.dateTimeFormat": "D MMM YYYY HH:mm",
   "skillManagement.deleteDialog.confirmInputLabel": "เพื่อยืนยัน ให้พิมพ์ <skillName>{{skillName}}</skillName> ในช่องด้านล่าง:",
   "skillManagement.deleteDialog.confirmInputPlaceholder": "ป้อนชื่อที่แสดงของ Skill…",
   "skillManagement.deleteDialog.description": "การลบทักษะไม่สามารถย้อนกลับได้ เนื้อหาและประวัติเวอร์ชันเต็มจะถูกลบอย่างถาวร ขณะนี้ไม่มีตัวแทนใช้งานอยู่",
@@ -154,7 +154,7 @@
   "skillManagement.detail.uploadResolvedSummary": "{{ready}} พร้อมแล้ว · {{skipped}} จะถูกข้ามไป",
   "skillManagement.detail.uploadRetryCount": "ลอง {{count}} อีกครั้ง",
   "skillManagement.detail.uploadReviewTitle": "ตรวจสอบก่อนที่จะอัปโหลด",
-  "skillManagement.detail.uploadSkip": "เรือ",
+  "skillManagement.detail.uploadSkip": "ข้าม",
   "skillManagement.detail.uploadSkippedGroup": "ไฟล์ {{count}} ไม่สามารถอัปโหลดได้และจะถูกข้าม",
   "skillManagement.detail.uploadStatusDismiss": "ปิดสถานะการอัปโหลด",
   "skillManagement.detail.uploadSuggestion": "ใช้ข้อเสนอแนะ",
