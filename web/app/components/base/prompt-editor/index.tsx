@@ -47,51 +47,33 @@ import { WorkflowVariableBlockNode } from './plugins/workflow-variable-block/nod
 import PromptEditorContent from './prompt-editor-content'
 import { textToEditorState } from './utils'
 
-const VALUE_SYNC_TAG = 'prompt-editor-value-sync'
-
-const ValueSyncPlugin = ({
-  value,
-  consumeEmittedValue,
-}: {
-  value?: string
-  consumeEmittedValue: (incomingValue: string) => boolean
-}) => {
+const ValueSyncPlugin = ({ value }: { value?: string }) => {
   const [editor] = useLexicalComposerContext()
-  const prevValueRef = useRef(value)
 
-  useLayoutEffect(() => {
-    if (value === undefined) {
-      prevValueRef.current = undefined
-      return
-    }
-    if (prevValueRef.current === value) return
-    prevValueRef.current = value
+  useEffect(() => {
+    if (value === undefined) return
 
-    if (consumeEmittedValue(value)) return
-
+    const incomingValue = value ?? ''
     const shouldUpdate = editor.getEditorState().read(() => {
       const currentText = $getRoot()
         .getChildren()
         .map((node) => node.getTextContent())
         .join('\n')
-      return currentText !== value
+      return currentText !== incomingValue
     })
 
     if (!shouldUpdate) return
 
-    const editorState = editor.parseEditorState(textToEditorState(value))
-    editor.setEditorState(editorState, { tag: VALUE_SYNC_TAG })
-    editor.update(
-      () => {
-        $getRoot()
-          .getAllTextNodes()
-          .forEach((node) => {
-            if (node instanceof CustomTextNode) node.markDirty()
-          })
-      },
-      { tag: VALUE_SYNC_TAG },
-    )
-  }, [consumeEmittedValue, editor, value])
+    const editorState = editor.parseEditorState(textToEditorState(incomingValue))
+    editor.setEditorState(editorState)
+    editor.update(() => {
+      $getRoot()
+        .getAllTextNodes()
+        .forEach((node) => {
+          if (node instanceof CustomTextNode) node.markDirty()
+        })
+    })
+  }, [editor, value])
 
   return null
 }
@@ -240,51 +222,20 @@ const PromptEditor = ({
 
   const changeTimeout = useTimeout()
   const pendingRef = useRef<{ text: string; value?: string } | undefined>(undefined)
-  const emittedValuesRef = useRef<string[]>([])
   const onChangeRef = useRef(onChange)
-  const valueRef = useRef(value)
   useLayoutEffect(() => {
     onChangeRef.current = onChange
-    valueRef.current = value
-    if (!editable || value === undefined) {
+    if (!editable || pendingRef.current?.value !== value) {
       changeTimeout.clear()
       pendingRef.current = undefined
-      emittedValuesRef.current = []
     }
   }, [changeTimeout, editable, onChange, value])
-
-  const consumeEmittedValue = useCallback(
-    (incomingValue: string): boolean => {
-      const emittedIndex = emittedValuesRef.current.indexOf(incomingValue)
-      if (emittedIndex !== -1) {
-        emittedValuesRef.current.splice(0, emittedIndex + 1)
-        if (pendingRef.current) {
-          if (pendingRef.current.text === incomingValue) {
-            changeTimeout.clear()
-            pendingRef.current = undefined
-          } else {
-            pendingRef.current = { ...pendingRef.current, value: incomingValue }
-          }
-        }
-        return true
-      }
-
-      emittedValuesRef.current = []
-      changeTimeout.clear()
-      pendingRef.current = undefined
-      return false
-    },
-    [changeTimeout],
-  )
 
   const flushChange = useCallback(() => {
     changeTimeout.clear()
     const pending = pendingRef.current
     pendingRef.current = undefined
-    if (pending && onChangeRef.current) {
-      if (valueRef.current !== undefined) emittedValuesRef.current.push(pending.text)
-      onChangeRef.current(pending.text)
-    }
+    if (pending) onChangeRef.current?.(pending.text)
   }, [changeTimeout])
 
   useEffect(() => {
@@ -302,8 +253,8 @@ const PromptEditor = ({
   }, [batchChanges, flushChange, onBlur])
 
   const handleEditorChange = useCallback(
-    (editorState: EditorState, editor: LexicalEditor, tags: Set<string>) => {
-      if (tags.has(VALUE_SYNC_TAG) || editor.isComposing()) return
+    (editorState: EditorState, editor: LexicalEditor) => {
+      if (editor.isComposing()) return
 
       const text = editorState.read(() => {
         return $getRoot()
@@ -312,10 +263,7 @@ const PromptEditor = ({
           .join('\n')
       })
       if (!batchChanges) {
-        if (onChange) {
-          if (value !== undefined) emittedValuesRef.current.push(text)
-          onChange(text)
-        }
+        onChange?.(text)
         return
       }
 
@@ -397,7 +345,7 @@ const PromptEditor = ({
               floatingAnchorElem={floatingAnchorElem}
               onEditorChange={handleEditorChange}
             />
-            <ValueSyncPlugin value={value} consumeEmittedValue={consumeEmittedValue} />
+            <ValueSyncPlugin value={value} />
             <EditableSyncPlugin editable={editable} />
             {children}
           </div>
