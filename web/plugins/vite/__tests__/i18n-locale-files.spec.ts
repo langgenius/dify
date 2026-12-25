@@ -117,6 +117,7 @@ describe('i18nLocaleFilesPlugin', () => {
 
   it('builds again after an edit while watching, also when the previous build failed', async () => {
     const outDir = path.join(root, 'dist')
+    await fs.rm(path.join(root, 'locales/ru-RU/contacts.json'))
     const watcher = (await build({
       ...options(),
       build: {
@@ -152,7 +153,7 @@ describe('i18nLocaleFilesPlugin', () => {
     }
 
     try {
-      await waitForResult('built')
+      await waitForResult('failed')
       await edit({ ...contacts, save: 'Записать' })
       await waitForResult('built')
       expect(await readBuild()).toEqual({ ...contacts, save: 'Записать' })
