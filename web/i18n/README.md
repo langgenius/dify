@@ -21,7 +21,6 @@ The module keeps runtime code and bundled translation assets together. `locales/
 - `resources.ts` owns the typed namespace registry. File names use kebab case while namespaces use camel case, for example `app-debug.json` and `appDebug`.
 - `locale-resources/<locale>.ts` owns lazy loading of single namespaces for one locale.
 - `locale-bundle.ts` owns loading every namespace of a locale at once.
-- `partial-namespaces.ts` lists the namespaces that only some locales translate.
 - `settings.ts` owns shared i18next options.
 - `web/scripts/check-i18n.js` owns locale key validation and removal of extra keys.
 
@@ -63,7 +62,7 @@ Use a plural base selector with a numeric `count`, for example
 Keep `enableSelector: 'optimize'` for the large translation catalog.
 Before migrating a suffixed plural selector to a base key, provide every category
 returned by `Intl.PluralRules(locale).resolvedOptions().pluralCategories` in
-every supported locale. Missing categories can fall back to English even when
+every supported locale. Missing categories are filled with English even when
 `_one` and `_other` exist. The key checker permits language-specific variants
 of source plural families and preserves them during `--auto-remove`; their
 placeholders and tags are checked against the English `_other` variant.
@@ -122,13 +121,19 @@ visible, so these routes must not load namespaces one by one. After the bundle h
 `changeLanguage` loads the bundle of the new locale before switching. For console and account routes,
 the web server also preloads the bundle of the requested locale, so it does not wait for the entry.
 
-`plugins/vite/i18n-locale-bundles.ts` generates one module per locale and fills messages the locale
-has not translated yet with English, including its plural forms. A user therefore downloads a single
-file and never needs the English bundle as well. If a bundle fails to load, components fall back to
+`plugins/vite/i18n-locale-bundles.ts` generates one module per locale. If a bundle fails to load, components fall back to
 on-demand namespaces.
 
 Other public pages, such as sign-in and human input forms, keep loading namespaces on demand to stay
 small. The auth routes request the namespaces of their first render in a route `loader`.
+
+## English for untranslated messages
+
+`plugins/vite/i18n-locale-bundles.ts` fills messages a locale has not translated yet with English at
+build time, including its plural forms, in locale bundles and in single namespace files. i18next
+therefore runs without a fallback language, and no page downloads English next to its own locale.
+`plugins/vite/partial-namespaces.ts` lists the namespaces that only some locales translate; every other
+locale uses the English text for them.
 
 ## On-demand resources
 

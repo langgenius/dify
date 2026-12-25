@@ -40,8 +40,9 @@ export function fillMissingMessages(messages: Messages, source: Messages, locale
 }
 
 /**
- * Serves every namespace of a locale as one module. Untranslated messages are filled with English at
- * build time, so a locale never needs the English bundle as well.
+ * Fills the untranslated messages of every locale with English at build time, so a locale never
+ * needs English files as well. This covers the single namespace files and the generated modules that
+ * hold every namespace of a locale.
  */
 export function i18nLocaleBundlesPlugin({
   localesDir,
@@ -51,6 +52,23 @@ export function i18nLocaleBundlesPlugin({
 }: LocaleBundlesOptions): Plugin {
   const readMessages = async (locale: string, fileName: string): Promise<Messages> =>
     JSON.parse(await fs.readFile(path.join(localesDir, locale, fileName), 'utf8'))
+
+  const readFilledMessages = async (locale: string, fileName: string) => {
+    const source = await readMessages(defaultLocale, fileName)
+    if (locale === defaultLocale) return source
+    const isTranslated =
+      partialNamespaceLocales[path.basename(fileName, '.json')]?.includes(locale) ?? true
+    const messages = isTranslated ? await readMessages(locale, fileName) : {}
+    return fillMissingMessages(messages, source, locale)
+  }
+
+  const localesRoot = `${normalizePath(localesDir)}/`
+  /** The locale and file name of a namespace file, or nothing for any other module. */
+  const parseNamespaceFile = (id: string) => {
+    if (!id.startsWith(localesRoot) || !id.endsWith('.json')) return
+    const [locale, fileName, ...rest] = id.slice(localesRoot.length).split('/')
+    if (locale && fileName && rest.length === 0) return { locale, fileName }
+  }
 
   return {
     name: 'dify-i18n-locale-bundles',
@@ -65,6 +83,13 @@ export function i18nLocaleBundlesPlugin({
         )
         return `export default {\n${loaders.join('\n')}\n}\n`
       }
+      const file = parseNamespaceFile(id)
+      if (file) {
+        if (file.locale === defaultLocale) return
+        this.addWatchFile(normalizePath(path.join(localesDir, defaultLocale, file.fileName)))
+        return JSON.stringify(await readFilledMessages(file.locale, file.fileName))
+      }
+
       const locale = getBundledLocale(id)
       if (locale === undefined) return
 
@@ -73,16 +98,10 @@ export function i18nLocaleBundlesPlugin({
       )
       const namespaces = await Promise.all(
         fileNames.map(async (fileName) => {
-          const namespace = path.basename(fileName, '.json')
-          const isTranslated = partialNamespaceLocales[namespace]?.includes(locale) ?? true
           for (const source of new Set([locale, defaultLocale]))
             this.addWatchFile(normalizePath(path.join(localesDir, source, fileName)))
-          const source = await readMessages(defaultLocale, fileName)
-          const messages =
-            locale === defaultLocale || !isTranslated
-              ? source
-              : fillMissingMessages(await readMessages(locale, fileName), source, locale)
-          return [camelCase(namespace), messages] as const
+          const namespace = camelCase(path.basename(fileName, '.json'))
+          return [namespace, await readFilledMessages(locale, fileName)] as const
         }),
       )
       const json = JSON.stringify(Object.fromEntries(namespaces))
