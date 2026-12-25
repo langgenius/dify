@@ -40,13 +40,7 @@ export default function Composer({
     pointerRef,
     recorderRef,
   } = session
-  const { t } = useTranslation([
-    'workflow',
-    'workflowGenerator',
-    'common',
-    'workflowComments',
-    'difyBuilder',
-  ])
+  const { t } = useTranslation(['workflow', 'workflowGenerator', 'common', 'workflowComments'])
   const textareaId = useId()
   const descriptionId = useId()
   const errorId = useId()
@@ -285,7 +279,7 @@ export default function Composer({
         )}
         {!dictating && !applyError && (
           <span id={descriptionId} className="sr-only">
-            {t(($) => $['validation.maxLength'], { ns: 'difyBuilder', limit: 3000 })}
+            {t(($) => $['pointAndTalk.maxLength'], { ns: 'workflow', limit: 3000 })}
           </span>
         )}
       </div>
