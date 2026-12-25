@@ -228,12 +228,13 @@ describe('KnowledgeUpgradeDialog', () => {
       await expect.element(startButton()).toHaveFocus()
       await userEvent.keyboard('{Enter}')
 
-      await expect.element(page.getByRole('alert')).toBeVisible()
-      if (outcome === 'unsupported source') {
-        await expect
-          .element(page.getByRole('alert'))
-          .toMatchTextContent('knowledgeUpgrade.upgrade.unsupportedDocumentSource')
-      }
+      await expect
+        .element(page.getByRole('alert'))
+        .toMatchTextContent(
+          outcome === 'unsupported source'
+            ? 'knowledgeUpgrade.upgrade.unsupportedDocumentSource'
+            : 'Another upgrade is already in progress',
+        )
       await expect.element(startButton()).toBeDisabled()
       await expect.element(cancelButton).toHaveFocus()
       await userEvent.keyboard('{Enter}')
