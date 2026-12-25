@@ -17,6 +17,7 @@ from dify_agent.protocol import (
     CreateExecutionBindingRequest,
     CreateExecutionBindingResponse,
     CreateRunRequest,
+    DestroyExecutionBindingRequest,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy import select
@@ -29,6 +30,7 @@ from adapters.agent_call_native_observability import (
     prepare_native_call_trace,
     record_native_call_usage,
 )
+from adapters.agent_call_workspace import allocate_child_binding, lock_live_dispatch
 from clients.agent_backend.client import AgentBackendRunClient
 from clients.agent_backend.errors import AgentBackendRequestBuildError
 from core.agent.workspace import AgentWorkspaceError, AgentWorkspaceNotFoundError, WorkspaceOwnerScope
@@ -113,6 +115,7 @@ class TemporaryAgentCallAdapter:
         session_factory: sessionmaker[Session],
         client: AgentBackendRunClient,
         allocate: Callable[[CreateExecutionBindingRequest], CreateExecutionBindingResponse],
+        destroy: Callable[[DestroyExecutionBindingRequest], None],
         prepare: TemporaryRunPreparer,
         policy: AgentCallPolicy,
         calls: AgentCallService,
@@ -123,6 +126,7 @@ class TemporaryAgentCallAdapter:
         self._sessions = session_factory
         self._client = client
         self._allocate = allocate
+        self._destroy = destroy
         self._prepare = prepare
         self._policy = policy
         self._calls = calls
@@ -254,67 +258,74 @@ class TemporaryAgentCallAdapter:
             raise NativeChildUnavailableError("temporary_source_unavailable")
 
     def _workspace(self, attempt: DispatchInput) -> _TemporaryWorkspace:
-        """Allocate an empty context workspace or reuse only its exact source/config binding.
+        """Reuse the exact context binding or allocate with no session or transaction held.
 
-        No Parent/Call/context mutex is held across allocation. Allocation failure
-        rolls back its ledger writes; after success, later request failures retain
-        the binding for owner-scoped retirement rather than creating an asset.
+        A deleted source, lost generation or concurrent new binding must not
+        acquire a workspace from an allocation made under older ownership.
         """
         config = attempt.temporary_configuration
         if config is None:
             raise NativeChildUnavailableError("temporary_configuration_unavailable")
+        scope = _owner(attempt)
+        agent_id = attempt.scope.parent_agent_id
         try:
             kind = AgentConfigVersionKind(config.configuration_kind)
             with self._sessions.begin() as session:
-                self._require_source_owner(session, attempt, lock=False)
+                self._require_source_owner(session, attempt, lock=True)
                 store = AgentWorkspaceRepository(session=session)
-                scope = _owner(attempt)
-                binding = store.resolve_active_binding_for_scope(scope=scope, agent_id=attempt.scope.parent_agent_id)
-                if binding is None:
-
-                    def allocate(request: CreateExecutionBindingRequest) -> CreateExecutionBindingResponse:
-                        allocation = self._allocate(request)
-                        self._require_source_owner(session, attempt, lock=True)
-                        return allocation
-
-                    created = AgentWorkspaceService.create_binding(
-                        store=store,
-                        allocate=allocate,
-                        scope=scope,
-                        agent_id=attempt.scope.parent_agent_id,
-                        base_home_snapshot_id=None,
-                        agent_config_version_id=config.configuration_id,
-                        agent_config_version_kind=kind,
-                    )
-                    binding_id = created.id
-                else:
-                    self._require_source_owner(session, attempt, lock=True)
-                    binding_id = binding.id
-                binding = store.get_active_binding(
-                    tenant_id=attempt.scope.tenant_id,
-                    binding_id=binding_id,
-                    expected_owner_scope=scope,
-                    for_update=True,
-                )
-                if binding is None or binding.agent_id != attempt.scope.parent_agent_id:
-                    raise NativeChildUnavailableError("temporary_workspace_unavailable")
-                validate_binding_generation(
-                    binding,
+                binding = store.resolve_active_binding_for_scope(scope=scope, agent_id=agent_id)
+                if binding is not None:
+                    return self._read_workspace(store, attempt, binding.id)
+                plan = AgentWorkspaceService.prepare_binding(
+                    store=store,
+                    scope=scope,
+                    agent_id=agent_id,
                     base_home_snapshot_id=None,
                     agent_config_version_id=config.configuration_id,
                     agent_config_version_kind=kind,
                 )
-                history = (
-                    SessionSnapshot.model_validate_json(binding.session_snapshot) if binding.session_snapshot else None
-                )
-                return _TemporaryWorkspace(
-                    binding.id,
-                    binding.backend_binding_ref,
-                    history,
-                    f"outputs/{attempt.permit.context_id}",
-                )
+
+            with allocate_child_binding(plan, self._sessions, self._allocate, self._destroy) as allocation:
+                self._authorize(attempt)
+                with self._sessions.begin() as session:
+                    self._require_source_owner(session, attempt, lock=True)
+                    lock_live_dispatch(session, attempt)
+                    store = AgentWorkspaceRepository(session=session)
+                    if store.resolve_active_binding_for_scope(scope=scope, agent_id=agent_id) is not None:
+                        raise NativeChildUnavailableError("temporary_workspace_unavailable")
+                    plan.revalidate(store)
+                    created = plan.stage(store, allocation)
+                    session.flush()
+                    return self._read_workspace(store, attempt, created.id)
         except (AgentWorkspaceError, ValueError) as exc:
             raise NativeChildUnavailableError("temporary_workspace_unavailable") from exc
+
+    @staticmethod
+    def _read_workspace(
+        store: AgentWorkspaceRepository, attempt: DispatchInput, binding_id: str
+    ) -> _TemporaryWorkspace:
+        """Load a locked participant into a detached snapshot, rejecting foreign or stale owners."""
+        config = attempt.temporary_configuration
+        if config is None:
+            raise NativeChildUnavailableError("temporary_configuration_unavailable")
+        binding = store.get_active_binding(
+            tenant_id=attempt.scope.tenant_id,
+            binding_id=binding_id,
+            expected_owner_scope=_owner(attempt),
+            for_update=True,
+        )
+        if binding is None or binding.agent_id != attempt.scope.parent_agent_id:
+            raise NativeChildUnavailableError("temporary_workspace_unavailable")
+        validate_binding_generation(
+            binding,
+            base_home_snapshot_id=None,
+            agent_config_version_id=config.configuration_id,
+            agent_config_version_kind=AgentConfigVersionKind(config.configuration_kind),
+        )
+        history = SessionSnapshot.model_validate_json(binding.session_snapshot) if binding.session_snapshot else None
+        return _TemporaryWorkspace(
+            binding.id, binding.backend_binding_ref, history, f"outputs/{attempt.permit.context_id}"
+        )
 
     def _locked_context(
         self, session: Session, attempt: DispatchInput

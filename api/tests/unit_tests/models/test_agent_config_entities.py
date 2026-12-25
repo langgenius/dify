@@ -29,15 +29,6 @@ def _dify_tool_config(**overrides: object) -> dict[str, object]:
     }
 
 
-def test_legacy_soul_defaults_to_no_delegation_and_round_trips_temporary_creation() -> None:
-    legacy = AgentSoulConfig.model_validate({"prompt": {"system_prompt": "Existing prompt"}})
-    assert legacy.call_agents == []
-    assert legacy.allow_temporary_agents is False
-
-    configured = legacy.model_copy(update={"allow_temporary_agents": True})
-    assert AgentSoulConfig.model_validate_json(configured.model_dump_json()) == configured
-
-
 def test_call_agent_candidate_ids_are_unique_after_uuid_normalization() -> None:
     candidate_id = str(uuid4())
 

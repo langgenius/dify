@@ -18,6 +18,7 @@ from dify_agent.protocol import (
     CreateExecutionBindingRequest,
     CreateExecutionBindingResponse,
     CreateRunRequest,
+    DestroyExecutionBindingRequest,
     RunCancelledEvent,
     RunCancelledEventData,
     RunComposition,
@@ -31,8 +32,9 @@ from dify_agent.protocol import (
 from dify_agent.protocol.snapshot import SessionSnapshot
 from pydantic import JsonValue
 from pydantic_ai.messages import ModelRequest, UserPromptPart
-from sqlalchemy import func, literal, select, update
+from sqlalchemy import Engine, func, literal, select, update
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 
 from adapters.agent_call_launch import AgentCallLaunchGateway
 from adapters.agent_call_material_access import RuntimeCallMaterialAccess
@@ -57,7 +59,7 @@ from models.agent import (
     AgentWorkspace,
     AgentWorkspaceBinding,
 )
-from models.agent_call import AgentCall, AgentCallParentRun
+from models.agent_call import AgentCall, AgentCallContext, AgentCallParentRun
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource, CreatorUserRole
 from models.model import App, AppMode, AppModelConfig, Conversation, Message
@@ -202,6 +204,7 @@ class _Native:
     child_id: str
     wire_runs: list[CreateRunRequest]
     allocations: list[CreateExecutionBindingRequest]
+    discarded: list[DestroyExecutionBindingRequest]
     before_allocation: list[Callable[[], None]]
 
     def attempt(
@@ -299,6 +302,7 @@ def native(sqlite_session_factory: sessionmaker[Session], request: pytest.Fixtur
     )
     wire_runs: list[CreateRunRequest] = []
     allocations: list[CreateExecutionBindingRequest] = []
+    discarded: list[DestroyExecutionBindingRequest] = []
     before_allocation: list[Callable[[], None]] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -315,6 +319,9 @@ def native(sqlite_session_factory: sessionmaker[Session], request: pytest.Fixtur
                     workspace_ref=allocation.existing_workspace_ref or "workspace-" + allocation.workspace_id,
                 ).model_dump(mode="json"),
             )
+        if request.url.path == "/execution-bindings/destroy":
+            discarded.append(DestroyExecutionBindingRequest.model_validate_json(request.content))
+            return httpx.Response(204)
         assert request.url.path == "/runs"
         wire_runs.append(CreateRunRequest.model_validate_json(request.content))
         return httpx.Response(201, json={"run_id": uuid4().hex, "status": "running"})
@@ -330,6 +337,7 @@ def native(sqlite_session_factory: sessionmaker[Session], request: pytest.Fixtur
             session_factory=sessions,
             client=DifyAgentBackendRunClient(sdk),
             allocate=sdk.create_execution_binding_sync,
+            destroy=sdk.destroy_execution_binding_sync,
             launches=launches,
             policy=policy,
             calls=calls,
@@ -348,6 +356,7 @@ def native(sqlite_session_factory: sessionmaker[Session], request: pytest.Fixtur
             grandchild,
             wire_runs,
             allocations,
+            discarded,
             before_allocation,
         )
 
@@ -647,6 +656,49 @@ def test_stale_terminal_cannot_overwrite_successor_history_and_conflicting_termi
         binding = session.get_one(AgentWorkspaceBinding, conversation.agent_workspace_binding_id)
         assert SessionSnapshot.model_validate_json(binding.session_snapshot or "{}") == next_event.data.session_snapshot
         assert session.get_one(Message, first.permit.call_id).answer == "first"
+
+
+def test_allocation_holds_no_connection_and_reclaims_a_lost_generation(native: _Native, sqlite_engine: Engine) -> None:
+    attempt = native.attempt()
+
+    def lose_generation() -> None:
+        pool = sqlite_engine.pool
+        assert isinstance(pool, QueuePool)
+        assert pool.checkedout() == 0
+        with native.sessions.begin() as session:
+            assert session.get(Conversation, attempt.permit.context_id) is None
+            session.get_one(AgentCallContext, attempt.permit.context_id).generation += 1
+
+    native.before_allocation.append(lose_generation)
+    with pytest.raises(NativeChildUnavailableError, match="dispatch_not_active"):
+        native.adapter.start(attempt)
+    assert native.wire_runs == []
+    (allocation,) = native.allocations
+    (discarded,) = native.discarded
+    assert discarded.binding_ref == f"binding-{allocation.binding_id}"
+    assert discarded.destroy_workspace
+    assert discarded.workspace_ref == f"workspace-{allocation.workspace_id}"
+    with native.sessions() as session:
+        assert session.get(Conversation, attempt.permit.context_id) is None
+        assert session.get(AgentWorkspaceBinding, allocation.binding_id) is None
+
+
+def test_terminal_replay_rejects_invalid_or_foreign_ownership_metadata(native: _Native) -> None:
+    run, attempt = native.start(native.attempt())
+    event = RunSucceededEvent(
+        id="1-0", run_id=run, data=RunSucceededEventData(output="first", session_snapshot=_history("first"))
+    )
+    native.adapter.record_terminal(attempt, event)
+    with native.sessions() as session:
+        stored = json.loads(session.get_one(Message, attempt.permit.call_id).message_metadata or "{}")
+    stored["agent_call"]["context_id"] = _id()
+    for bad in ("[]", "invalid", json.dumps(stored)):
+        with native.sessions.begin() as session:
+            session.get_one(Message, attempt.permit.call_id).message_metadata = bad
+        with pytest.raises(NativeObservationUnavailableError):
+            native.adapter.record_terminal(attempt, event)
+        with native.sessions() as session:
+            assert session.get_one(Message, attempt.permit.call_id).message_metadata == bad
 
 
 def test_stop_during_slow_preparation_is_confirmed_before_native_create(native: _Native) -> None:

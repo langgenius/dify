@@ -14,7 +14,9 @@ from dify_agent.layers.config import (
 )
 from dify_agent.layers.dify_plugin import DifyPluginToolsLayerConfig
 from dify_agent.layers.execution_context import ApplicationTracingContext, DifyExecutionContextLayerConfig
+from dify_agent.layers.knowledge_fs import DifyKnowledgeFsLayerConfig
 from dify_agent.layers.shell import DifyShellLayerConfig
+from dify_agent.protocol.knowledge_fs import KnowledgeFsBinding
 from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -90,7 +92,13 @@ class _Case:
         )
 
 
-def _capture(scope: ParentScope, soul: AgentSoulConfig, grant: InheritedToolGrant) -> TemporaryCallConfiguration | None:
+def _capture(
+    scope: ParentScope,
+    soul: AgentSoulConfig,
+    grant: InheritedToolGrant,
+    *,
+    knowledge_fs: DifyKnowledgeFsLayerConfig | None = None,
+) -> TemporaryCallConfiguration | None:
     return capture_temporary_configuration(
         configuration_id=_id(),
         configuration_kind="snapshot",
@@ -110,7 +118,7 @@ def _capture(scope: ParentScope, soul: AgentSoulConfig, grant: InheritedToolGran
         node_id="source-node" if scope.surface == ParentSurface.WORKFLOW else None,
         tools=(grant,),
         knowledge=None,
-        knowledge_fs=None,
+        knowledge_fs=knowledge_fs,
         shell=DifyShellLayerConfig.model_validate(
             {
                 "env": [{"name": "ENV_SECRET", "value": "private-shell-value"}],
@@ -189,9 +197,10 @@ def planned(request: pytest.FixtureRequest) -> _Case:
 
 
 def test_capture_requires_opt_in_and_excludes_parent_scratch_configuration(planned: _Case) -> None:
+    legacy = AgentSoulConfig.model_validate(planned.soul.model_dump(exclude={"call_agents", "allow_temporary_agents"}))
+    assert _capture(planned.scope, legacy, planned.grant) is None
     assert (
-        _capture(planned.scope, planned.soul.model_copy(update={"allow_temporary_agents": False}), planned.grant)
-        is None
+        _capture(planned.scope, legacy.model_copy(update={"allow_temporary_agents": True}), planned.grant) is not None
     )
     assert _capture(planned.scope, planned.soul.model_copy(update={"model": None}), planned.grant) is None
     payload = json.dumps(planned.raw.data)
@@ -313,6 +322,37 @@ def resolved(planned: _Case, monkeypatch: pytest.MonkeyPatch) -> _Resolved:
     monkeypatch.setattr(ToolManager, "get_agent_tool_runtime", tool)
     monkeypatch.setattr("adapters.agent_call_temporary_runtime.model_access.resolve_model_runtime_profile", model)
     return state
+
+
+def test_temporary_request_with_knowledge_fs_includes_shell(
+    planned: _Case,
+    resolved: _Resolved,
+) -> None:
+    knowledge_fs = DifyKnowledgeFsLayerConfig(spaces=[KnowledgeFsBinding(id="kb-1", control_space_id=_id(), name="KB")])
+    captured = _capture(planned.scope, planned.soul, planned.grant, knowledge_fs=knowledge_fs)
+    assert captured is not None
+    sealed = seal_temporary_configuration(
+        captured,
+        secret=_KEY,
+        tenant_id=planned.scope.tenant_id,
+        source_run_id=planned.source_run_id,
+    )
+    attempt = replace(planned.attempt(), temporary_configuration=sealed)
+    directory = f"outputs/{attempt.permit.context_id}"
+    request = prepare_temporary_run(
+        attempt,
+        binding_id=_id(),
+        backend_binding_ref="temporary-binding",
+        session_snapshot=None,
+        output_directory=directory,
+        files=(),
+        secret=_KEY,
+    )
+    layers = {layer.name: layer.config for layer in request.composition.layers}
+    assert DifyKnowledgeFsLayerConfig.model_validate(layers["knowledge_fs"]).spaces == knowledge_fs.spaces
+    assert DifyShellLayerConfig.model_validate(layers["shell"]).output_directory == directory
+    assert request.idempotency_key == f"agent-call-temporary:{attempt.permit.call_id}"
+    assert resolved.model_calls[0].app_id == planned.scope.app_id
 
 
 @pytest.mark.parametrize("traced", [False, True])

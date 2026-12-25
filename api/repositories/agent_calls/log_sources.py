@@ -1,6 +1,5 @@
 """Resolve a log's durable source before reading its Agent Call exchange."""
 
-import json
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -31,6 +30,7 @@ from services.agent_calls.contracts import (
     TargetKind,
 )
 from services.agent_calls.logs import PreviewCallStatus, PreviewCallStatusPage
+from services.agent_calls.native_metadata import NativeTerminalMetadata
 from services.agent_calls.trace_facts import AgentCallUsageView
 
 from .repository import _scope_from_row
@@ -536,23 +536,16 @@ def _verified_native_execution(call: AgentCall, metadata: str | None) -> str | N
     if call.execution_ref is None or metadata is None:
         return None
     try:
-        document = json.loads(metadata)
-        association = document.get("agent_call") if isinstance(document, dict) else None
-        if not isinstance(association, dict):
-            return None
-        if any(
-            association.get(field) != expected
-            for field, expected in (
-                ("call_id", call.id),
-                ("context_id", call.context_id),
-                ("root_run_id", call.root_run_id),
-                ("parent_run_id", call.parent_run_id),
-                ("snapshot_id", call.snapshot_id),
-            )
+        association = NativeTerminalMetadata.model_validate_json(metadata).agent_call
+        execution_id = UUID(association.native_run_id)
+        if (
+            association.call_id == call.id
+            and association.context_id == call.context_id
+            and association.root_run_id == call.root_run_id
+            and association.parent_run_id == call.parent_run_id
+            and association.snapshot_id == call.snapshot_id
+            and execution_id == UUID(call.execution_ref)
         ):
-            return None
-        logged_run = association.get("native_run_id")
-        if isinstance(logged_run, str) and (execution_id := UUID(logged_run)) == UUID(call.execution_ref):
             return str(execution_id)
     except ValueError:
         return None

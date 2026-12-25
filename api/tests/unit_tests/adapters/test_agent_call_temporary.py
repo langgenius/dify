@@ -17,6 +17,7 @@ from dify_agent.protocol import (
     CreateExecutionBindingRequest,
     CreateExecutionBindingResponse,
     CreateRunRequest,
+    DestroyExecutionBindingRequest,
     RunComposition,
     RunFailedEvent,
     RunFailedEventData,
@@ -26,8 +27,9 @@ from dify_agent.protocol import (
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
 from pydantic_ai.messages import ModelRequest, UserPromptPart
-from sqlalchemy import func, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 
 from adapters.agent_call_temporary import TemporaryAgentCallAdapter, TemporaryRunPreparer
 from clients.agent_backend.client import DifyAgentBackendRunClient
@@ -160,6 +162,7 @@ class _Temporary:
     target: Target
     configuration_id: str
     allocations: list[CreateExecutionBindingRequest]
+    discarded: list[DestroyExecutionBindingRequest]
     requests: list[CreateRunRequest]
     during_allocation: list[Callable[[], None]]
 
@@ -243,6 +246,7 @@ def temporary(sqlite_session_factory: sessionmaker[Session], request: pytest.Fix
         )
     )
     allocations: list[CreateExecutionBindingRequest] = []
+    discarded: list[DestroyExecutionBindingRequest] = []
     requests: list[CreateRunRequest] = []
     during_allocation: list[Callable[[], None]] = []
 
@@ -259,6 +263,9 @@ def temporary(sqlite_session_factory: sessionmaker[Session], request: pytest.Fix
                     workspace_ref=allocation.existing_workspace_ref or "workspace-" + allocation.workspace_id,
                 ).model_dump(mode="json"),
             )
+        if incoming.url.path == "/execution-bindings/destroy":
+            discarded.append(DestroyExecutionBindingRequest.model_validate_json(incoming.content))
+            return httpx.Response(204)
         assert incoming.url.path == "/runs"
         requests.append(CreateRunRequest.model_validate_json(incoming.content))
         return httpx.Response(201, json={"run_id": uuid4().hex, "status": "running"})
@@ -270,6 +277,7 @@ def temporary(sqlite_session_factory: sessionmaker[Session], request: pytest.Fix
             session_factory=sqlite_session_factory,
             client=DifyAgentBackendRunClient(sdk),
             allocate=sdk.create_execution_binding_sync,
+            destroy=sdk.destroy_execution_binding_sync,
             prepare=prepare,
             policy=_Policy(scope.parent_run_id),
             calls=calls,
@@ -283,6 +291,7 @@ def temporary(sqlite_session_factory: sessionmaker[Session], request: pytest.Fix
             Target(TargetKind.TEMPORARY, _id()),
             configuration_id,
             allocations,
+            discarded,
             requests,
             during_allocation,
         )
@@ -365,6 +374,31 @@ def test_failed_temporary_history_continues_same_binding_and_late_old_terminal_c
         assert context.last_checkpoint_call_id == successor.permit.call_id
         assert context.native_checkpoint_fingerprint is not None
         assert session.scalar(select(func.count()).select_from(Message)) == 0
+
+
+def test_stop_during_allocation_reclaims_temporary_binding_without_staging(
+    temporary: _Temporary, sqlite_engine: Engine
+) -> None:
+    attempt = temporary.attempt()
+
+    def stop() -> None:
+        pool = sqlite_engine.pool
+        assert isinstance(pool, QueuePool)
+        assert pool.checkedout() == 0
+        temporary.calls.request_stop(temporary.scope, attempt.permit.call_id)
+
+    temporary.during_allocation.append(stop)
+    with pytest.raises(NativeChildUnavailableError, match="dispatch_not_active"):
+        temporary.adapter.start(attempt)
+    assert temporary.requests == []
+    (allocation,) = temporary.allocations
+    (discarded,) = temporary.discarded
+    assert discarded.binding_ref == f"binding-{allocation.binding_id}"
+    assert discarded.destroy_workspace
+    assert discarded.workspace_ref == f"workspace-{allocation.workspace_id}"
+    with temporary.sessions() as session:
+        assert session.get(AgentWorkspaceBinding, allocation.binding_id) is None
+        assert session.get(AgentWorkspace, allocation.workspace_id) is None
 
 
 def test_parent_stop_during_preparation_blocks_create_and_temporary_cannot_delegate(temporary: _Temporary) -> None:
@@ -494,6 +528,7 @@ def test_source_cleanup_wins_against_delayed_temporary_dispatch(temporary: _Temp
         temporary.adapter.start(attempt)
     assert temporary.requests == []
     assert len(temporary.allocations) == (0 if when == "before_allocation" else 1)
+    assert len(temporary.discarded) == (1 if when == "during_allocation" else 0)
     with temporary.sessions() as session:
         rows = list(session.scalars(select(AgentWorkspace)))
         if when == "before_submit":
