@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from functools import lru_cache, partial
 from typing import TYPE_CHECKING, Any, Protocol, cast, final, override
 
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 
 from configs import dify_config
@@ -23,7 +24,11 @@ from core.helper.ssrf_proxy import graphon_ssrf_proxy
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.prompt.entities.advanced_prompt_entities import MemoryConfig
-from core.workflow.human_input_adapter import adapt_node_config_for_graph, parse_human_input_delivery_methods
+from core.workflow.human_input_adapter import (
+    adapt_node_config_for_graph,
+    adapt_node_data_for_graph,
+    parse_human_input_delivery_methods,
+)
 from core.workflow.llm_environment_variable import (
     parse_llm_model_selector,
     resolve_llm_model_config,
@@ -42,6 +47,7 @@ from core.workflow.node_runtime import (
     build_dify_llm_file_saver,
     build_knowledge_fs_node_dependencies,
 )
+from core.workflow.node_validation_error import format_node_validation_error
 from core.workflow.nodes.agent.message_transformer import AgentMessageTransformer
 from core.workflow.nodes.agent.plugin_strategy_adapter import (
     PluginAgentStrategyPresentationProvider,
@@ -52,6 +58,7 @@ from core.workflow.nodes.agent_v2 import DifyAgentNode
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.output_adapter import WorkflowAgentOutputAdapter
 from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRuntimeRequestBuilder
+from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData as DifyHumanInputNodeData
 from core.workflow.nodes.human_input_v2.node import HumanInputNode as HumanInputV2Node
@@ -606,7 +613,9 @@ class DifyNodeFactory(NodeFactory):
             (including pydantic ValidationError, which subclasses ValueError),
             if node type is unknown, or if no implementation exists for the resolved version
         """
-        adapted_node_config, typed_node_config, node_class, resolved_node_data = self._validate_node_config(node_config)
+        adapted_node_config, typed_node_config, node_class, resolved_node_data = self._validate_runtime_node_config(
+            node_config
+        )
         node_id = typed_node_config["id"]
         node_data = typed_node_config["data"]
         if node_data.get("agent_node_kind") == "external_a2a":
@@ -631,7 +640,10 @@ class DifyNodeFactory(NodeFactory):
 
                 external_data = node_data.model_dump(exclude_unset=True)
                 external_data["default_value"] = raw_data.get("default_value")
-                node_data = ExternalAgentNodeData.model_validate(external_data)
+                try:
+                    node_data = ExternalAgentNodeData.model_validate(external_data)
+                except ValidationError as exc:
+                    raise format_node_validation_error(node_id=node_id, raw_data=raw_data, error=exc) from exc
                 typed_node_config["data"] = node_data
         node_type = node_data.type
         if node_type == BuiltinNodeTypes.LLM:
@@ -740,11 +752,56 @@ class DifyNodeFactory(NodeFactory):
 
     @override
     def validate_node(self, node_config: NodeConfigDict) -> NodeExecutionType:
-        adapted_node_config, typed_node_config, node_class, _ = self._validate_node_config(node_config)
-        if typed_node_config["data"].type == BuiltinNodeTypes.HUMAN_INPUT:
-            node_data = DifyHumanInputNodeData.model_validate(adapted_node_config["data"])
-            parse_human_input_delivery_methods(node_data)
+        _, _, node_class, _ = self._validate_runtime_node_config(node_config)
         return node_class.execution_type
+
+    @staticmethod
+    def _extract_error_context(node_config: Mapping[str, Any]) -> tuple[str, Mapping[str, Any]]:
+        raw_node_id = str(node_config.get("id", ""))
+        raw_data = node_config.get("data")
+        if isinstance(raw_data, BaseModel):
+            return raw_node_id, raw_data.model_dump(mode="python")
+        if isinstance(raw_data, Mapping):
+            return raw_node_id, raw_data
+        return raw_node_id, {}
+
+    def _validate_runtime_node_config(
+        self,
+        node_config: Mapping[str, Any],
+    ) -> tuple[dict[str, Any], NodeConfigDict, type[Node], BaseNodeData]:
+        raw_node_id, raw_data = self._extract_error_context(node_config)
+        adapted_data: Mapping[str, Any] | None = None
+        try:
+            adapted_node_config, typed_node_config, node_class, resolved_node_data = self._validate_node_config(
+                node_config
+            )
+            adapted_candidate = adapted_node_config.get("data")
+            adapted_data = adapted_candidate if isinstance(adapted_candidate, Mapping) else None
+            if typed_node_config["data"].type == BuiltinNodeTypes.HUMAN_INPUT:
+                dify_human_input = DifyHumanInputNodeData.model_validate(adapted_node_config["data"])
+                try:
+                    parse_human_input_delivery_methods(dify_human_input)
+                except ValidationError as exc:
+                    raise format_node_validation_error(
+                        node_id=raw_node_id,
+                        raw_data=raw_data,
+                        adapted_data=adapted_data,
+                        error=exc,
+                        loc_prefix=("delivery_methods",),
+                    ) from exc
+            return adapted_node_config, typed_node_config, node_class, resolved_node_data
+        except (ValidationError, HumanInputInvalidConfigError) as exc:
+            if adapted_data is None and raw_data:
+                try:
+                    adapted_data = adapt_node_data_for_graph(raw_data)
+                except Exception:
+                    adapted_data = None
+            raise format_node_validation_error(
+                node_id=raw_node_id,
+                raw_data=raw_data,
+                adapted_data=adapted_data,
+                error=exc,
+            ) from exc
 
     def _validate_node_config(
         self,

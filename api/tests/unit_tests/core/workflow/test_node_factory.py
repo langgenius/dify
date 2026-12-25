@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, create_autospec, patch, sentinel
 
 import pytest
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -22,8 +22,10 @@ from core.workflow import template_rendering as workflow_template_rendering
 from core.workflow.llm_node import DifyLLMNode
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import DifyPreparedLLM, DifyToolFileManager
+from core.workflow.node_validation_error import NodeConfigValidationError
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from graphon.entities.base_node_data import BaseNodeData
+from graphon.entities.graph_config import NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType, NodeType
 from graphon.graph import Graph
 from graphon.graph.validation import GraphValidationError
@@ -559,35 +561,192 @@ class TestNodeFactoryCasesWorkflow:
         def test_validate_node_rejects_invalid_human_input_delivery_config(
             self,
             monkeypatch: pytest.MonkeyPatch,
-            factory,
-        ):
+            factory: DifyNodeFactory,
+        ) -> None:
             constructor = _node_constructor(return_value=sentinel.node)
             monkeypatch.setattr(factory, "_resolve_node_class", MagicMock(return_value=constructor))
+            node_config = NodeConfigDictAdapter.validate_python(
+                {
+                    "id": "human-input",
+                    "data": {
+                        "type": BuiltinNodeTypes.HUMAN_INPUT,
+                        "delivery_methods": [
+                            {
+                                "type": "email",
+                                "config": {
+                                    "recipients": {"items": []},
+                                    "subject": 123,
+                                    "body": [],
+                                },
+                            }
+                        ],
+                    },
+                }
+            )
 
-            with pytest.raises(
-                ValueError,
-                match=r"(?s)0\.email\.config\.subject.*valid string.*0\.email\.config\.body.*valid string",
-            ):
-                factory.validate_node(
+            with pytest.raises(NodeConfigValidationError) as exc_info:
+                factory.validate_node(node_config)
+
+            assert str(exc_info.value) == "Node 'human-input' requires text for delivery_methods[0].config.subject."
+            assert isinstance(exc_info.value.__cause__, ValidationError)
+            constructor.assert_not_called()
+
+        def test_validate_node_formats_human_input_delivery_uuid_without_union_tag(
+            self,
+            factory: DifyNodeFactory,
+        ) -> None:
+            node_config = NodeConfigDictAdapter.validate_python(
+                {
+                    "id": "n0",
+                    "data": {
+                        "type": BuiltinNodeTypes.HUMAN_INPUT,
+                        "title": "Review",
+                        "delivery_methods": [{"type": "webapp", "id": "v9-intake-webapp"}],
+                    },
+                }
+            )
+            with pytest.raises(NodeConfigValidationError) as exc_info:
+                factory.validate_node(node_config)
+
+            assert str(exc_info.value) == "Node 'Review' (n0) requires a valid UUID for delivery_methods[0].id."
+            assert isinstance(exc_info.value.__cause__, ValidationError)
+
+        def test_graph_init_formats_human_input_delivery_uuid_error(self) -> None:
+            graph_config: dict[str, object] = {
+                "nodes": [
+                    {"id": "start", "data": {"type": BuiltinNodeTypes.START, "title": "Start", "variables": []}},
                     {
-                        "id": "human-input",
+                        "id": "n0",
                         "data": {
                             "type": BuiltinNodeTypes.HUMAN_INPUT,
-                            "delivery_methods": [
-                                {
-                                    "type": "email",
-                                    "config": {
-                                        "recipients": {"items": []},
-                                        "subject": 123,
-                                        "body": [],
-                                    },
-                                }
-                            ],
+                            "title": "Review",
+                            "delivery_methods": [{"type": "webapp", "id": "v9-intake-webapp"}],
                         },
-                    }
-                )
+                    },
+                ],
+                "edges": [{"id": "e1", "source": "start", "target": "n0", "sourceHandle": "source"}],
+            }
+            factory = node_factory.DifyNodeFactory(
+                build_test_graph_init_params(graph_config=graph_config),
+                RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow"),
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=_knowledge_index_files(),
+            )
+            with pytest.raises(NodeConfigValidationError) as exc_info:
+                Graph.init(graph_config=graph_config, node_factory=factory, root_node_id="start")
 
-            constructor.assert_not_called()
+            assert str(exc_info.value) == "Node 'Review' (n0) requires a valid UUID for delivery_methods[0].id."
+            assert isinstance(exc_info.value.__cause__, ValidationError)
+
+        def test_validate_node_accepts_null_human_input_delivery_methods(
+            self,
+            factory: DifyNodeFactory,
+        ) -> None:
+            node_config = NodeConfigDictAdapter.validate_python(
+                {
+                    "id": "n0",
+                    "data": {
+                        "type": BuiltinNodeTypes.HUMAN_INPUT,
+                        "title": "Review",
+                        "delivery_methods": None,
+                    },
+                }
+            )
+
+            assert factory.validate_node(node_config) == NodeExecutionType.BRANCH
+
+        def test_validate_node_preserves_human_input_v2_legacy_delivery_validation(
+            self,
+            factory: DifyNodeFactory,
+        ) -> None:
+            base_v2_data: dict[str, object] = {
+                "type": BuiltinNodeTypes.HUMAN_INPUT,
+                "version": "2",
+                "title": "Approval",
+                "recipients_spec": [{"type": "initiator"}],
+                "message_template": {"subject": "Review", "body": "Review {{#url#}}"},
+                "debug_mode": {"enabled": False, "channels": []},
+                "form_content": "Please approve",
+                "inputs": [],
+                "user_actions": [{"id": "approve", "title": "Approve"}],
+            }
+            clean_v2 = NodeConfigDictAdapter.validate_python({"id": "n0", "data": base_v2_data})
+            assert factory.validate_node(clean_v2) == NodeExecutionType.BRANCH
+
+            legacy_v2 = NodeConfigDictAdapter.validate_python(
+                {
+                    "id": "n0",
+                    "data": {
+                        **base_v2_data,
+                        "delivery_methods": [{"type": "webapp", "enabled": True, "id": "webapp"}],
+                    },
+                }
+            )
+            with pytest.raises(NodeConfigValidationError) as exc_info:
+                factory.validate_node(legacy_v2)
+
+            assert str(exc_info.value) == "Node 'Approval' (n0) requires a valid UUID for delivery_methods[0].id."
+            assert isinstance(exc_info.value.__cause__, ValidationError)
+
+        def test_validate_node_formats_runtime_schema_errors_for_other_nodes(
+            self,
+            factory: DifyNodeFactory,
+        ) -> None:
+            code_node = NodeConfigDictAdapter.validate_python(
+                {
+                    "id": "n1",
+                    "data": {
+                        "type": BuiltinNodeTypes.CODE,
+                        "title": "Transform",
+                        "code_language": "unsupported",
+                        "code": "",
+                        "variables": [],
+                        "outputs": {},
+                    },
+                }
+            )
+            with pytest.raises(NodeConfigValidationError) as exc_info:
+                factory.validate_node(code_node)
+
+            assert str(exc_info.value) == "Node 'Transform' (n1) has an unsupported value for code_language."
+            assert isinstance(exc_info.value.__cause__, ValidationError)
+
+            http_node = NodeConfigDictAdapter.validate_python(
+                {
+                    "id": "n2",
+                    "data": {
+                        "type": BuiltinNodeTypes.HTTP_REQUEST,
+                        "title": "Call",
+                        "method": "get",
+                        "url": "https://example.com",
+                        "authorization": {"type": "unsupported"},
+                        "headers": "",
+                        "params": "",
+                    },
+                }
+            )
+            with pytest.raises(NodeConfigValidationError) as http_exc:
+                factory.validate_node(http_node)
+
+            assert str(http_exc.value) == "Node 'Call' (n2) has an unsupported value for authorization.type."
+            assert isinstance(http_exc.value.__cause__, ValidationError)
+
+            http_key_error_node = NodeConfigDictAdapter.validate_python(
+                {
+                    "id": "n3",
+                    "data": {
+                        "type": BuiltinNodeTypes.HTTP_REQUEST,
+                        "title": "Call",
+                        "method": "get",
+                        "url": "https://example.com",
+                        "authorization": {"type": "unsupported", "config": {"api_key": "secret"}},
+                        "headers": "",
+                        "params": "",
+                    },
+                }
+            )
+            with pytest.raises(KeyError):
+                factory.validate_node(http_key_error_node)
 
         @pytest.mark.parametrize(
             ("node_type", "constructor_name"),
