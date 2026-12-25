@@ -1,91 +1,144 @@
 import type { PermissionCatalogGroup } from '@dify/contracts/api/console/workspaces/types.gen'
 import {
-  buildWorkspacePermissionVisibility,
   filterVisibleCatalogGroups,
   isWorkspacePermissionVisible,
 } from './workspace-permission-visibility'
 
-const baseVisibility = buildWorkspacePermissionVisibility(
-  {
-    deployment_edition: 'CLOUD',
-    enable_app_deploy: false,
-    rbac_enabled: true,
+const mockConfig = vi.hoisted(() => ({ ENABLE_HITL_IM: true }))
+
+// boundary: toggle build-time ENABLE_HITL_IM flag to exercise contacts and IM channel gates.
+vi.mock('@/config', () => ({
+  get ENABLE_HITL_IM() {
+    return mockConfig.ENABLE_HITL_IM
   },
-  {
-    enable_skill: true,
-    im_centrally_managed: false,
-  },
-  true,
-)
+}))
+
+const cloudSystemFeatures = {
+  deployment_edition: 'CLOUD' as const,
+  enable_app_deploy: false,
+  rbac_enabled: true,
+}
+
+const baseFeatures = {
+  enable_knowledge_fs: false,
+  enable_skill: true,
+  im_centrally_managed: false,
+}
+
+beforeEach(() => {
+  mockConfig.ENABLE_HITL_IM = true
+})
 
 describe('isWorkspacePermissionVisible', () => {
   it('hides IP policy permissions only on Enterprise', () => {
+    const enterpriseSystemFeatures = {
+      ...cloudSystemFeatures,
+      deployment_edition: 'ENTERPRISE' as const,
+    }
     expect(
-      isWorkspacePermissionVisible('ip_policy.view', {
-        ...baseVisibility,
-        deploymentEdition: 'ENTERPRISE',
-      }),
+      isWorkspacePermissionVisible('ip_policy.view', enterpriseSystemFeatures, baseFeatures),
     ).toBe(false)
     expect(
-      isWorkspacePermissionVisible('ip_policy.manage', {
-        ...baseVisibility,
-        deploymentEdition: 'ENTERPRISE',
-      }),
+      isWorkspacePermissionVisible('ip_policy.manage', enterpriseSystemFeatures, baseFeatures),
     ).toBe(false)
-    expect(isWorkspacePermissionVisible('ip_policy.view', baseVisibility)).toBe(true)
+    expect(isWorkspacePermissionVisible('ip_policy.view', cloudSystemFeatures, baseFeatures)).toBe(
+      true,
+    )
   })
 
-  it('gates app.acl.deploy on enableAppDeploy', () => {
-    expect(isWorkspacePermissionVisible('app.acl.deploy', baseVisibility)).toBe(false)
+  it('gates app.acl.deploy on enable_app_deploy', () => {
+    expect(isWorkspacePermissionVisible('app.acl.deploy', cloudSystemFeatures, baseFeatures)).toBe(
+      false,
+    )
     expect(
-      isWorkspacePermissionVisible('app.acl.deploy', { ...baseVisibility, enableAppDeploy: true }),
+      isWorkspacePermissionVisible(
+        'app.acl.deploy',
+        { ...cloudSystemFeatures, enable_app_deploy: true },
+        baseFeatures,
+      ),
     ).toBe(true)
   })
 
-  it('gates skill permissions on enableSkill', () => {
-    const disabled = { ...baseVisibility, enableSkill: false }
-    expect(isWorkspacePermissionVisible('skill.view', disabled)).toBe(false)
-    expect(isWorkspacePermissionVisible('skill.edit', disabled)).toBe(false)
-    expect(isWorkspacePermissionVisible('skill.publish', disabled)).toBe(false)
-    expect(isWorkspacePermissionVisible('skill.delete', disabled)).toBe(false)
-    expect(isWorkspacePermissionVisible('skill.view', baseVisibility)).toBe(true)
+  it('gates skill permissions on enable_skill', () => {
+    const disabled = { ...baseFeatures, enable_skill: false }
+    expect(isWorkspacePermissionVisible('skill.view', cloudSystemFeatures, disabled)).toBe(false)
+    expect(isWorkspacePermissionVisible('skill.edit', cloudSystemFeatures, disabled)).toBe(false)
+    expect(isWorkspacePermissionVisible('skill.publish', cloudSystemFeatures, disabled)).toBe(false)
+    expect(isWorkspacePermissionVisible('skill.delete', cloudSystemFeatures, disabled)).toBe(false)
+    expect(isWorkspacePermissionVisible('skill.view', cloudSystemFeatures, baseFeatures)).toBe(true)
   })
 
   it('gates contact permissions on HITL IM and channel.manage on HITL IM plus central IM management', () => {
-    const hitlDisabled = { ...baseVisibility, enableHitlIm: false }
-    expect(isWorkspacePermissionVisible('contact.view', hitlDisabled)).toBe(false)
-    expect(isWorkspacePermissionVisible('contact.manage', hitlDisabled)).toBe(false)
-    expect(isWorkspacePermissionVisible('channel.manage', hitlDisabled)).toBe(false)
+    mockConfig.ENABLE_HITL_IM = false
+    expect(isWorkspacePermissionVisible('contact.view', cloudSystemFeatures, baseFeatures)).toBe(
+      false,
+    )
+    expect(isWorkspacePermissionVisible('contact.manage', cloudSystemFeatures, baseFeatures)).toBe(
+      false,
+    )
+    expect(isWorkspacePermissionVisible('channel.manage', cloudSystemFeatures, baseFeatures)).toBe(
+      false,
+    )
 
-    const centrallyManaged = { ...baseVisibility, imCentrallyManaged: true }
-    expect(isWorkspacePermissionVisible('contact.view', centrallyManaged)).toBe(true)
-    expect(isWorkspacePermissionVisible('contact.manage', centrallyManaged)).toBe(true)
-    expect(isWorkspacePermissionVisible('channel.manage', centrallyManaged)).toBe(false)
+    mockConfig.ENABLE_HITL_IM = true
+    const centrallyManaged = { ...baseFeatures, im_centrally_managed: true }
+    expect(
+      isWorkspacePermissionVisible('contact.view', cloudSystemFeatures, centrallyManaged),
+    ).toBe(true)
+    expect(
+      isWorkspacePermissionVisible('contact.manage', cloudSystemFeatures, centrallyManaged),
+    ).toBe(true)
+    expect(
+      isWorkspacePermissionVisible('channel.manage', cloudSystemFeatures, centrallyManaged),
+    ).toBe(false)
 
-    expect(isWorkspacePermissionVisible('channel.manage', baseVisibility)).toBe(true)
+    expect(isWorkspacePermissionVisible('channel.manage', cloudSystemFeatures, baseFeatures)).toBe(
+      true,
+    )
   })
 
-  it('gates resource access-config permissions on resourceAccessConfigAvailable', () => {
-    const keys = [
+  it('gates resource access-config permissions on resourceAccessConfigAvailable and keeps dataset.acl.access_config when KnowledgeFS is enabled', () => {
+    const enterpriseSystemFeatures = {
+      ...cloudSystemFeatures,
+      deployment_edition: 'ENTERPRISE' as const,
+    }
+    const nonDatasetAclKeys = [
       'app.access_config',
       'app.acl.access_config',
       'dataset.access_config',
-      'dataset.acl.access_config',
       'agent.acl.access_config',
     ]
-    for (const key of keys) {
-      expect(isWorkspacePermissionVisible(key, baseVisibility)).toBe(false)
-      expect(
-        isWorkspacePermissionVisible(key, {
-          ...baseVisibility,
-          resourceAccessConfigAvailable: true,
-        }),
-      ).toBe(true)
+    const knowledgeFsEnabled = { ...baseFeatures, enable_knowledge_fs: true }
+
+    for (const key of nonDatasetAclKeys) {
+      expect(isWorkspacePermissionVisible(key, cloudSystemFeatures, baseFeatures)).toBe(false)
+      expect(isWorkspacePermissionVisible(key, cloudSystemFeatures, knowledgeFsEnabled)).toBe(false)
+      expect(isWorkspacePermissionVisible(key, enterpriseSystemFeatures, baseFeatures)).toBe(true)
     }
+
+    expect(
+      isWorkspacePermissionVisible('dataset.acl.access_config', cloudSystemFeatures, baseFeatures),
+    ).toBe(false)
+    expect(
+      isWorkspacePermissionVisible(
+        'dataset.acl.access_config',
+        cloudSystemFeatures,
+        knowledgeFsEnabled,
+      ),
+    ).toBe(true)
+    expect(
+      isWorkspacePermissionVisible(
+        'dataset.acl.access_config',
+        enterpriseSystemFeatures,
+        baseFeatures,
+      ),
+    ).toBe(true)
   })
 
   it('keeps app_library.access visible on Cloud', () => {
-    expect(isWorkspacePermissionVisible('app_library.access', baseVisibility)).toBe(true)
+    expect(
+      isWorkspacePermissionVisible('app_library.access', cloudSystemFeatures, baseFeatures),
+    ).toBe(true)
   })
 })
 
@@ -109,7 +162,10 @@ describe('filterVisibleCatalogGroups', () => {
       },
     ]
 
-    const filtered = filterVisibleCatalogGroups(groups, { ...baseVisibility, enableSkill: false })
+    const features = { ...baseFeatures, enable_skill: false }
+    const filtered = filterVisibleCatalogGroups(groups, (key) =>
+      isWorkspacePermissionVisible(key, cloudSystemFeatures, features),
+    )
     expect(filtered).toEqual([
       {
         group_key: 'app',

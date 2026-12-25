@@ -23,7 +23,7 @@ const matrix = [
   builtinSet('agent.can_preview', ['preview'], ['editor', 'normal']),
   builtinSet('agent.can_view_access_point', ['access_point'], ['editor']),
 ]
-const levels = getAccessLevels('agent', matrix)
+const levels = getAccessLevels('agent', matrix, () => true)
 
 it.each([
   { title: 'nothing', keys: [], level: null, extraKeys: [] },
@@ -63,7 +63,9 @@ it.each([
 it('leaves out a level whose permission sets are missing and ignores copies of them', () => {
   const copy = builtinSet('agent.can_edit', ['edit'])
   copy.policy!.is_builtin = false
-  expect(getAccessLevels('agent', [matrix[2]!, copy]).map(({ level }) => level)).toEqual(['view'])
+  expect(
+    getAccessLevels('agent', [matrix[2]!, copy], () => true).map(({ level }) => level),
+  ).toEqual(['view'])
 })
 
 it('collects what a role holds through its default permission sets', () => {

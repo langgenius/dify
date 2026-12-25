@@ -2,7 +2,10 @@ import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/t
 import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
 import type { PermissionCatalogGroup } from '@dify/contracts/api/console/workspaces/types.gen'
 import { useQueries, useSuspenseQueries } from '@tanstack/react-query'
-import { ENABLE_HITL_IM } from '@/config'
+import {
+  isContactsImPlatformEnabled,
+  isContactsManagementEnabled,
+} from '@/features/contacts/feature-flag'
 import {
   resourceAccessConfigAvailable,
   systemFeaturesQueryOptions,
@@ -13,23 +16,25 @@ const RESOURCE_ACCESS_CONFIG_KEYS: ReadonlySet<string> = new Set([
   'app.access_config',
   'app.acl.access_config',
   'dataset.access_config',
-  'dataset.acl.access_config',
   'agent.acl.access_config',
 ])
 
-export type WorkspacePermissionVisibility = {
-  deploymentEdition: GetSystemFeaturesResponse['deployment_edition']
-  enableAppDeploy: boolean
-  enableSkill: boolean
-  enableHitlIm: boolean
-  imCentrallyManaged: boolean
-  resourceAccessConfigAvailable: boolean
-}
+type PermissionVisibilitySystemFeatures = Pick<
+  GetSystemFeaturesResponse,
+  'deployment_edition' | 'enable_app_deploy' | 'rbac_enabled'
+>
+
+type PermissionVisibilityFeatures = Pick<
+  GetFeaturesResponse,
+  'enable_knowledge_fs' | 'enable_skill' | 'im_centrally_managed'
+>
 
 const selectWorkspaceFeatureVisibility = ({
+  enable_knowledge_fs,
   enable_skill,
   im_centrally_managed,
-}: GetFeaturesResponse) => ({
+}: GetFeaturesResponse): PermissionVisibilityFeatures => ({
+  enable_knowledge_fs,
   enable_skill,
   im_centrally_managed,
 })
@@ -39,66 +44,49 @@ const featureVisibilityOptions = () =>
     select: selectWorkspaceFeatureVisibility,
   })
 
-export function buildWorkspacePermissionVisibility(
-  systemFeatures: Pick<
-    GetSystemFeaturesResponse,
-    'deployment_edition' | 'enable_app_deploy' | 'rbac_enabled'
-  >,
-  features: Pick<GetFeaturesResponse, 'enable_skill' | 'im_centrally_managed'>,
-  enableHitlIm = ENABLE_HITL_IM,
-): WorkspacePermissionVisibility {
-  return {
-    deploymentEdition: systemFeatures.deployment_edition,
-    enableAppDeploy: systemFeatures.enable_app_deploy,
-    enableSkill: features.enable_skill,
-    enableHitlIm,
-    imCentrallyManaged: features.im_centrally_managed,
-    resourceAccessConfigAvailable: resourceAccessConfigAvailable(systemFeatures),
-  }
-}
-
 // Hides permissions for deployment-unavailable or feature-gated modules in the UI while
 // leaving saved grants untouched so toggling temporary rollout flags does not strip them.
 export function isWorkspacePermissionVisible(
   key: string,
-  visibility: WorkspacePermissionVisibility,
+  systemFeatures: PermissionVisibilitySystemFeatures,
+  features: PermissionVisibilityFeatures,
 ) {
-  if (visibility.deploymentEdition === 'ENTERPRISE' && key.startsWith('ip_policy.')) return false
-  if (!visibility.enableAppDeploy && key === 'app.acl.deploy') return false
-  if (!visibility.enableSkill && key.startsWith('skill.')) return false
-  if (!visibility.enableHitlIm && key.startsWith('contact.')) return false
-  if ((!visibility.enableHitlIm || visibility.imCentrallyManaged) && key === 'channel.manage')
+  if (systemFeatures.deployment_edition === 'ENTERPRISE' && key.startsWith('ip_policy.'))
     return false
-  if (!visibility.resourceAccessConfigAvailable && RESOURCE_ACCESS_CONFIG_KEYS.has(key))
+  if (!systemFeatures.enable_app_deploy && key === 'app.acl.deploy') return false
+  if (!features.enable_skill && key.startsWith('skill.')) return false
+  if (!isContactsManagementEnabled() && key.startsWith('contact.')) return false
+  if (!isContactsImPlatformEnabled(features.im_centrally_managed) && key === 'channel.manage')
+    return false
+  if (key === 'dataset.acl.access_config') {
+    return resourceAccessConfigAvailable(systemFeatures) || features.enable_knowledge_fs
+  }
+  if (!resourceAccessConfigAvailable(systemFeatures) && RESOURCE_ACCESS_CONFIG_KEYS.has(key))
     return false
   return true
 }
 
 export function filterVisibleCatalogGroups(
   groups: readonly PermissionCatalogGroup[] | undefined,
-  visibility: WorkspacePermissionVisibility,
+  isVisible: (key: string) => boolean,
 ): PermissionCatalogGroup[] | undefined {
   return groups?.map((group) => ({
     ...group,
-    permissions: group.permissions?.filter(({ key }) =>
-      isWorkspacePermissionVisible(key, visibility),
-    ),
+    permissions: group.permissions?.filter(({ key }) => isVisible(key)),
   }))
 }
 
-export function useWorkspacePermissionVisibility(): WorkspacePermissionVisibility {
+export function useWorkspacePermissionVisibility(): (key: string) => boolean {
   const [{ data: systemFeatures }, { data: features }] = useSuspenseQueries({
     queries: [systemFeaturesQueryOptions(), featureVisibilityOptions()],
   })
-  return buildWorkspacePermissionVisibility(systemFeatures, features)
+  return (key: string) => isWorkspacePermissionVisible(key, systemFeatures, features)
 }
 
-export function useOptionalWorkspacePermissionVisibility():
-  | WorkspacePermissionVisibility
-  | undefined {
+export function useOptionalWorkspacePermissionVisibility(): ((key: string) => boolean) | undefined {
   const [{ data: systemFeatures }, { data: features }] = useQueries({
     queries: [systemFeaturesQueryOptions(), featureVisibilityOptions()],
   })
   if (!systemFeatures || !features) return undefined
-  return buildWorkspacePermissionVisibility(systemFeatures, features)
+  return (key: string) => isWorkspacePermissionVisible(key, systemFeatures, features)
 }

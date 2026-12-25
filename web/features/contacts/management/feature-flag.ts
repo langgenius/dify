@@ -1,3 +1,3 @@
-import { ENABLE_HITL_IM } from '@/config'
+import { isContactsManagementEnabled as isEnabled } from '../feature-flag'
 
-export const isContactsManagementEnabled = () => ENABLE_HITL_IM
+export const isContactsManagementEnabled = () => isEnabled()

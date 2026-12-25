@@ -3,10 +3,7 @@ import { useSuspenseQueries } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
-import {
-  isWorkspacePermissionVisible,
-  useWorkspacePermissionVisibility,
-} from '../workspace-permission-visibility'
+import { useWorkspacePermissionVisibility } from '../workspace-permission-visibility'
 import { getAccessLevels } from './access-levels'
 import { FillPermissionsMenu } from './fill-permissions-menu'
 import { PermissionChecklist } from './permission-checklist'
@@ -33,8 +30,7 @@ export function SetPermissions({
       permissionSetCatalogOptions(resourceType),
     ],
   })
-  const visibility = useWorkspacePermissionVisibility()
-  const isVisible = (key: string) => isWorkspacePermissionVisible(key, visibility)
+  const isVisible = useWorkspacePermissionVisibility()
   const permissions = (catalog.groups?.flatMap((group) => group.permissions ?? []) ?? []).filter(
     ({ key }) => isVisible(key),
   )

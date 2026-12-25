@@ -14,7 +14,6 @@ import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import {
   filterVisibleCatalogGroups,
-  isWorkspacePermissionVisible,
   useOptionalWorkspacePermissionVisibility,
   useWorkspacePermissionVisibility,
 } from '../workspace-permission-visibility'
@@ -49,9 +48,9 @@ export function RoleEditor({
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data: members } = useQuery(memberListOptions(language))
   const { data: catalog } = useQuery(roleCatalogOptions())
-  const visibility = useOptionalWorkspacePermissionVisibility()
-  const visibleGroups = visibility
-    ? filterVisibleCatalogGroups(catalog?.groups, visibility)
+  const isVisible = useOptionalWorkspacePermissionVisibility()
+  const visibleGroups = isVisible
+    ? filterVisibleCatalogGroups(catalog?.groups, isVisible)
     : undefined
   const setLists = useQueries({
     queries: RESOURCE_TYPES.map((resourceType) => permissionSetListOptions(resourceType, language)),
@@ -116,7 +115,7 @@ function NewRolePermissions({
 }) {
   const { t } = useTranslation(['permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
-  const visibility = useWorkspacePermissionVisibility()
+  const isVisible = useWorkspacePermissionVisibility()
   const { data } = useSuspenseQuery(roleListOptions(language))
   const setLists = useSuspenseQueries({
     queries: RESOURCE_TYPES.map((resourceType) => permissionSetListOptions(resourceType, language)),
@@ -139,7 +138,7 @@ function NewRolePermissions({
                 ...setLists.flatMap(({ data }) => [
                   ...getDefaultSetPermissions(role.id, data.items ?? []).keys(),
                 ]),
-              ].filter((key) => isWorkspacePermissionVisible(key, visibility)),
+              ].filter(isVisible),
             )
           }
         />

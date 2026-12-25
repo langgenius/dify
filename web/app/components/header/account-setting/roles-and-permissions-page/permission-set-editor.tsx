@@ -38,9 +38,9 @@ export function PermissionSetEditor({
   )
 
   const { data: catalog } = useQuery(permissionSetCatalogOptions(resourceType))
-  const visibility = useOptionalWorkspacePermissionVisibility()
-  const visibleGroups = visibility
-    ? filterVisibleCatalogGroups(catalog?.groups, visibility)
+  const isVisible = useOptionalWorkspacePermissionVisibility()
+  const visibleGroups = isVisible
+    ? filterVisibleCatalogGroups(catalog?.groups, isVisible)
     : undefined
 
   return (

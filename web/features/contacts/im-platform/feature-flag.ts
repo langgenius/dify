@@ -1,4 +1,4 @@
-import { ENABLE_HITL_IM } from '@/config'
+import { isContactsImPlatformEnabled as isEnabled } from '../feature-flag'
 
 export const isContactsImPlatformEnabled = (imCentrallyManaged: boolean) =>
-  ENABLE_HITL_IM && !imCentrallyManaged
+  isEnabled(imCentrallyManaged)

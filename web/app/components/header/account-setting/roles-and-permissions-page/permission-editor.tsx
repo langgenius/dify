@@ -3,7 +3,6 @@ import type {
   PermissionCatalogItem,
   RbacResourceType,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { WorkspacePermissionVisibility } from '../workspace-permission-visibility'
 import type { ResourceLevels } from './access-levels'
 import type { PermissionSelection } from './permission-checklist'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -14,10 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { SearchInput } from '@/app/components/base/search-input'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
-import {
-  isWorkspacePermissionVisible,
-  useWorkspacePermissionVisibility,
-} from '../workspace-permission-visibility'
+import { useWorkspacePermissionVisibility } from '../workspace-permission-visibility'
 import { AccessLevelLabel } from './access-level-label'
 import {
   getAccessLevels,
@@ -44,7 +40,7 @@ export function PermissionEditor({
   onKeysChange,
 }: Omit<PermissionSelection, 'defaultSetPermissions'> & { roleId?: string }) {
   const { t } = useTranslation(['permission', 'permissionDescriptions', 'permissionKeys'])
-  const visibility = useWorkspacePermissionVisibility()
+  const isVisible = useWorkspacePermissionVisibility()
   const { data: catalog } = useSuspenseQuery(roleCatalogOptions())
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase()
@@ -53,9 +49,7 @@ export function PermissionEditor({
     ...areas.filter(({ group_key }) => isResourceType(group_key)),
     ...areas.filter(({ group_key }) => !isResourceType(group_key)),
   ].flatMap((group) => {
-    const permissions = (group.permissions ?? []).filter(({ key }) =>
-      isWorkspacePermissionVisible(key, visibility),
-    )
+    const permissions = (group.permissions ?? []).filter(({ key }) => isVisible(key))
     const matches = permissions.filter((permission) =>
       `${getPermissionName(t, permission.key, permission.name)} ${getPermissionDescription(t, permission)}`
         .toLocaleLowerCase()
@@ -91,13 +85,7 @@ export function PermissionEditor({
               onKeysChange,
             }
             return isResourceType(key) ? (
-              <ResourcePermissionArea
-                key={key}
-                resourceType={key}
-                roleId={roleId}
-                visibility={visibility}
-                {...areaProps}
-              />
+              <ResourcePermissionArea key={key} resourceType={key} roleId={roleId} {...areaProps} />
             ) : (
               <PermissionArea key={key} {...areaProps} />
             )
@@ -118,24 +106,21 @@ type PermissionAreaProps = PermissionSelection & {
 function ResourcePermissionArea({
   resourceType,
   roleId,
-  visibility,
   ...props
 }: Omit<PermissionAreaProps, 'defaultSetPermissions'> & {
   resourceType: RbacResourceType
   roleId?: string
-  visibility: WorkspacePermissionVisibility
 }) {
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data } = useSuspenseQuery(permissionSetListOptions(resourceType, language))
+  const isVisible = useWorkspacePermissionVisibility()
   const matrix = data.items ?? []
 
   return (
     <PermissionArea
       resource={{
         type: resourceType,
-        levels: getAccessLevels(resourceType, matrix, (key) =>
-          isWorkspacePermissionVisible(key, visibility),
-        ),
+        levels: getAccessLevels(resourceType, matrix, isVisible),
       }}
       defaultSetPermissions={roleId ? getDefaultSetPermissions(roleId, matrix) : undefined}
       {...props}

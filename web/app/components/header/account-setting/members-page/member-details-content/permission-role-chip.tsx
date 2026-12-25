@@ -5,10 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { memo, Suspense } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import {
-  isWorkspacePermissionVisible,
-  useWorkspacePermissionVisibility,
-} from '../../workspace-permission-visibility'
+import { useWorkspacePermissionVisibility } from '../../workspace-permission-visibility'
 
 type PermissionRoleChipProps = {
   roleId: string
@@ -79,17 +76,14 @@ function PermissionSummary({
   permissionKeys,
 }: Pick<PermissionRoleChipProps, 'label' | 'permissionKeys'>) {
   const { t } = useTranslation(['permissionKeys', 'workspaceMembers'])
-  const visibility = useWorkspacePermissionVisibility()
+  const isVisible = useWorkspacePermissionVisibility()
   // Permission keys come from the catalog API, so this is a reviewed open-key boundary with a server-provided fallback.
   const translatePermissionName = (key: string) =>
     t(key as SelectorKey, {
       ns: 'permissionKeys',
       defaultValue: key,
     })
-  const permissionLabels = permissionKeys
-    .filter((key) => isWorkspacePermissionVisible(key, visibility))
-    .map(translatePermissionName)
-    .join(', ')
+  const permissionLabels = permissionKeys.filter(isVisible).map(translatePermissionName).join(', ')
   const hasPermissionLabels = permissionLabels.length > 0
 
   return (

@@ -17,6 +17,20 @@ it.each([
   { title: 'only create apps', keys: ['app.create_and_management'], text: '1/5' },
   { title: 'delete apps it cannot see', keys: ['app.acl.edit', 'app.acl.delete'], text: '2/5' },
 ])('counts the permissions of a role that can $title', async ({ keys, text }) => {
+  const baseCatalog = await workspaceApi(() => data).rbac.rolePermissions.catalog.get()
+  fake.console.workspaces.current.rbac.rolePermissions.catalog.get.mockResolvedValue({
+    groups: baseCatalog.groups.map((group) =>
+      group.group_key === 'app'
+        ? {
+            ...group,
+            permissions: [
+              ...group.permissions,
+              { key: 'app.acl.access_config', name: 'app.acl.access_config', description: '' },
+            ],
+          }
+        : group,
+    ),
+  })
   data.roles = [{ ...customRole, permission_keys: keys }]
   const { screen } = await renderPage()
   await expect

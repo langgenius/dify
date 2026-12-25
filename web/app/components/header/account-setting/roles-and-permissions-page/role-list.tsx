@@ -8,10 +8,7 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
-import {
-  isWorkspacePermissionVisible,
-  useWorkspacePermissionVisibility,
-} from '../workspace-permission-visibility'
+import { useWorkspacePermissionVisibility } from '../workspace-permission-visibility'
 import { AccessLevelLabel } from './access-level-label'
 import {
   getAccessLevels,
@@ -208,8 +205,7 @@ function RoleResourceAccess({
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data } = useSuspenseQuery(permissionSetListOptions(resourceType, language))
   const { data: catalog } = useSuspenseQuery(roleCatalogOptions())
-  const visibility = useWorkspacePermissionVisibility()
-  const isVisible = (key: string) => isWorkspacePermissionVisible(key, visibility)
+  const isVisible = useWorkspacePermissionVisibility()
   const matrix = data.items ?? []
   const heldKeys = new Set([
     ...(role.permission_keys ?? []),
