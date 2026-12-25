@@ -6,8 +6,8 @@ import { Button } from '@langgenius/dify-ui/button'
 import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import { Script } from '@/app/components/base/script'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import Script from '@/next/script'
 
 const TURNSTILE_SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
 
@@ -72,9 +72,8 @@ type TurnstileWindow = Window & {
 }
 
 const getTurnstileApi = (node?: Node | null): TurnstileApi | undefined => {
-  const win = (node?.ownerDocument?.defaultView ??
-    (typeof window === 'undefined' ? undefined : window)) as TurnstileWindow | undefined
-  return win?.turnstile
+  const win = (node?.ownerDocument?.defaultView ?? window) as TurnstileWindow
+  return win.turnstile
 }
 
 export type TurnstileActions = {
@@ -268,7 +267,6 @@ export default function Turnstile({
           key={scriptGeneration}
           id={scriptId}
           src={scriptSrc}
-          strategy="afterInteractive"
           onReady={handleScriptReady}
           onError={handleScriptError}
         />

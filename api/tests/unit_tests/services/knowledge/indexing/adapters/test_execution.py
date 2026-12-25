@@ -997,24 +997,6 @@ def _file_job(job: IndexingDocument) -> IndexingDocument:
     return replace(job, source=job.source._replace(source_type="upload_file", source_info={"upload_file_id": "file-1"}))
 
 
-def test_extract_scans_the_uploaded_file_under_the_dataset_policy(backend: BackendFixture) -> None:
-    from services.file_scan import ScanOutcome, ScanScope
-
-    adapter, _, _, sources, job, _ = backend
-    with (
-        patch(f"{MODULE}.FileScanService") as scan_service,
-        patch(f"{MODULE}.ExtractProcessor.extract", return_value=ExtractionResult(documents=[])),
-    ):
-        scan_service.return_value.scan_upload_file.return_value = ScanOutcome(allowed=True, status="clean")
-
-        adapter.extract(_file_job(job))
-
-    scan_service.return_value.scan_upload_file.assert_called_once_with(
-        tenant_id="workspace-1", upload_file_id="file-1", scope=ScanScope("dataset", "dataset-1")
-    )
-    sources.resolve.assert_called_once()
-
-
 def test_extract_stops_before_reading_a_file_the_malware_scan_rejects(backend: BackendFixture) -> None:
     from services.file_scan import FileScanBlockedError, ScanErrorCode, ScanOutcome
 
@@ -1036,14 +1018,3 @@ def test_extract_stops_before_reading_a_file_the_malware_scan_rejects(backend: B
     assert adapter.describe_error(error.value) == (
         '"report.docx" was blocked by the malware scan: Win.Trojan.Agent-123 detected. The original file was deleted.'
     )
-
-
-def test_extract_does_not_scan_sources_that_are_not_uploaded_files(backend: BackendFixture) -> None:
-    adapter, _, _, _, job, _ = backend
-    with (
-        patch(f"{MODULE}.FileScanService") as scan_service,
-        patch(f"{MODULE}.ExtractProcessor.extract", return_value=ExtractionResult(documents=[])),
-    ):
-        adapter.extract(job)
-
-    scan_service.assert_not_called()

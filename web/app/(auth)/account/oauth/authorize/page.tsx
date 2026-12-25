@@ -1,9 +1,8 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { cva } from 'class-variance-authority'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { toast } from '@/app/notifications'
@@ -13,7 +12,6 @@ import { ConsentHeading } from '@/features/auth-consent/consent-heading'
 import { SignInPrompt } from '@/features/auth-consent/sign-in-prompt'
 import { SignedInAccount } from '@/features/auth-consent/signed-in-account'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { logoutMutationOptions } from '@/service/common-queries'
 import { consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
@@ -53,9 +51,9 @@ export default function OAuthAuthorize() {
     'read:timezone': t(($) => $['scopes.timezone'], { ns: 'oauth' }),
   } satisfies Record<KnownOAuthScope, string>
 
-  const router = useRouter()
+  const navigate = useNavigate()
   const language = useLanguage()
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const clientId = searchParams.get('client_id') || ''
   const redirectUri = searchParams.get('redirect_uri') || ''
   const state = searchParams.get('state')
@@ -92,7 +90,7 @@ export default function OAuthAuthorize() {
       meta: { errorToast: false },
     }),
   )
-  const returnUrl = buildReturnUrl('/account/oauth/authorize', `?${searchParams.toString()}`)
+  const returnUrl = buildReturnUrl('/account/oauth/authorize', searchParams)
   const signInUrl = `/signin?redirect_url=${encodeURIComponent(returnUrl)}`
   const { mutateAsync: logout } = useMutation(logoutMutationOptions({ redirectTo: signInUrl }))
   const { isAutoAuthorizing } = useSilentAuthorize({
@@ -122,7 +120,7 @@ export default function OAuthAuthorize() {
   const onLoginSwitchClick = async () => {
     try {
       if (isLoggedIn) await logout()
-      else router.push(signInUrl)
+      else void navigate(signInUrl)
     } catch {
       // The mutation cache reports logout failures; keep the current session on this page.
     }
@@ -233,7 +231,7 @@ export default function OAuthAuthorize() {
           <ConsentActions
             allowLabel={t(($) => $.continue, { ns: 'oauth' })}
             onAllow={onAuthorize}
-            onCancel={() => router.push('/apps')}
+            onCancel={() => void navigate('/apps')}
             pending={authorizing}
           />
         )}

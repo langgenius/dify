@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "Disconnect {{name}}?",
   "mcpServer.endsIfUnused": "Ends if unused",
   "mcpServer.noAgents": "No connected agents",
-  "mcpServer.offDescription": "Agents can't connect until an admin turns it on. Existing connections stop working while it is off.",
+  "mcpServer.offDescription": "While the MCP server is off, agents can’t connect and existing connections stop working.",
   "mcpServer.offTitle": "The MCP server is off on this deployment",
   "mcpServer.statusOff": "MCP: Off",
   "mcpServer.statusOn": "MCP: On",

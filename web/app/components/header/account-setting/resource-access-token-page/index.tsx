@@ -1,5 +1,3 @@
-'use client'
-
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { DeleteTokenParams, DialogState } from './types'
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'

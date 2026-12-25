@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "Putuskan {{name}}?",
   "mcpServer.endsIfUnused": "Berakhir jika tidak dipakai",
   "mcpServer.noAgents": "Tidak ada agen yang terhubung",
-  "mcpServer.offDescription": "Agen tidak dapat terhubung sampai admin mengaktifkannya. Selama nonaktif, koneksi yang ada juga berhenti berfungsi.",
+  "mcpServer.offDescription": "Selama server MCP nonaktif, agen tidak dapat terhubung dan koneksi yang ada berhenti berfungsi.",
   "mcpServer.offTitle": "Server MCP dinonaktifkan di deployment ini",
   "mcpServer.statusOff": "MCP: Nonaktif",
   "mcpServer.statusOn": "MCP: Aktif",

@@ -14,7 +14,7 @@ import {
 } from '@/service/webapp-auth'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import CheckCode from '../check-code/page'
 import NormalForm from '../normal-form'
 

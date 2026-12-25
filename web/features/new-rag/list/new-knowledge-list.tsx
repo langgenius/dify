@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeUpgrade } from '../upgrade/knowledge-upgrade-context-value'
 import {
   AlertDialog,
@@ -20,6 +18,7 @@ import { useAtomValue } from 'jotai'
 import { createParser, parseAsString, useQueryState } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { ResourceCardGrid } from '@/app/components/base/resource-card'
 import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -29,7 +28,6 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import { TagManagementDialog } from '@/features/tag-management/tag-management-dialog'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { hasPermission } from '@/utils/permission'
@@ -279,7 +277,7 @@ export function NewKnowledgeList() {
         <div className="flex items-center gap-2">
           {canCreate && (
             <Link
-              href="/datasets/new/create"
+              to="/datasets/new/create"
               className={cn(
                 buttonVariants({ variant: 'primary', size: 'md' }),
                 'w-24 gap-0.5 overflow-hidden p-2!',

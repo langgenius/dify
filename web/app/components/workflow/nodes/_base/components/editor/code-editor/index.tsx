@@ -1,4 +1,3 @@
-'use client'
 import type { OnMount } from '@monaco-editor/react'
 import type { JSX, ReactNode } from 'react'
 import type { CodeLanguage } from '@/app/components/workflow/nodes/code/types'

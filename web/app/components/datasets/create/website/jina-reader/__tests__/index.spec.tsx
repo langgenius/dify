@@ -1,21 +1,23 @@
 import type { Mock } from 'vite-plus/test'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
-import { act, render as renderWithoutUrlState, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  render as renderWithoutUrlStateWithoutRouter,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createHttpError } from '@/service/http-error'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { sleep } from '@/utils'
 import JinaReader from '../index'
 
-const { mockRouterPush } = vi.hoisted(() => ({
-  mockRouterPush: vi.fn(),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockRouterPush,
-  }),
-}))
+const navigation = createTestNavigation()
+const renderWithoutUrlState = createRouterTestRenderer(
+  renderWithoutUrlStateWithoutRouter,
+  navigation,
+)
 
 const { createJinaReaderTask, checkJinaReaderTaskStatus } = vi.hoisted(() => ({
   createJinaReaderTask:
@@ -211,7 +213,7 @@ describe('JinaReader', () => {
       await waitFor(() =>
         expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe('data-source'),
       )
-      expect(mockRouterPush).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
     })
 
     it('should handle preview action on crawled result', async () => {

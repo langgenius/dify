@@ -9,6 +9,7 @@ import pytest
 from flask import Flask
 from jinja2 import StrictUndefined
 
+from configs import dify_config
 from constants.languages import languages
 from extensions.ext_mail import mail
 from libs.email_i18n import (
@@ -18,9 +19,11 @@ from libs.email_i18n import (
     FlaskEmailRenderer,
     FlaskMailSender,
     create_default_email_config,
+    get_default_email_i18n_service,
     get_email_i18n_service,
 )
 from services.entities.feature_entities import BrandingModel
+from services.system_feature_service import SystemFeatureService
 from tasks import mail_email_code_login, mail_invite_member_task
 
 
@@ -135,7 +138,7 @@ def email_app() -> Flask:
 def test_localized_email_catalogs_keep_keys_and_placeholders(email_config: EmailI18nConfig) -> None:
     formatter = Formatter()
     assert set(email_config) == set(EmailType) == set(_EMAIL_CONTEXTS)
-    for email_type, template in email_config.items():
+    for template in email_config.values():
         english = template.messages["en-US"]
         assert template.messages.keys() == set(languages), template.template_path
         for locale, messages in template.messages.items():
@@ -145,9 +148,6 @@ def test_localized_email_catalogs_keep_keys_and_placeholders(email_config: Email
                 context = (template.template_path, locale, key)
                 expected = Counter(field for _, field, _, _ in formatter.parse(source) if field is not None)
                 actual = Counter(field for _, field, _, _ in formatter.parse(message) if field is not None)
-                if (email_type, locale, key) == (EmailType.EMAIL_REGISTER, "zh-Hans", "branded_description"):
-                    # The existing Chinese white-label copy names the product here.
-                    expected["application_title"] = 1
                 assert message.strip(), context
                 assert actual == expected, context
                 assert sorted(_DEFERRED_PLACEHOLDER.findall(message)) == sorted(
@@ -174,40 +174,40 @@ _DIFY_LOGO_URL = "https://assets.dify.ai/images/logo.png"
 
 
 @pytest.mark.parametrize("email_type", list(EmailType))
-@pytest.mark.parametrize("locale", languages)
-@pytest.mark.parametrize("branding_enabled", [False, True])
-def test_all_builtin_emails_render(
-    email_app: Flask, email_config: EmailI18nConfig, email_type: EmailType, locale: str, branding_enabled: bool
-) -> None:
-    service = EmailI18nService(
-        config=email_config,
-        renderer=FlaskEmailRenderer(),
-        branding_service=MockBrandingService(enabled=branding_enabled, application_title="Acme & Co"),
-        sender=MockEmailSender(),
-    )
+def test_all_builtin_emails_render(email_app: Flask, email_config: EmailI18nConfig, email_type: EmailType) -> None:
+    renderer = FlaskEmailRenderer()
+    sender = MockEmailSender()
     variables, expected_html_fragments = _EMAIL_CONTEXTS[email_type]
     with email_app.app_context():
-        content = service.render_email(email_type, locale, variables)
-    direction = "rtl" if locale in {"ar-TN", "fa-IR"} else "ltr"
-    assert content.subject
-    assert f'<html lang="{locale}" dir="{direction}">' in content.html_content
-    assert '<meta charset="UTF-8"' in content.html_content
-    assert f'<body dir="{direction}">' in content.html_content
-    assert "font-family: Inter, -apple-system" in content.html_content
-    assert "max-width: 600px;" in content.html_content
-    assert "<br" not in content.html_content.lower()
-    if email_type in _NO_LOGO_EMAILS:
-        assert _DIFY_LOGO_URL not in content.html_content
-    elif email_type in _FIXED_LOGO_EMAILS:
-        assert _DIFY_LOGO_URL in content.html_content
-    else:
-        assert (_DIFY_LOGO_URL in content.html_content) is not branding_enabled
-    for fragment in expected_html_fragments:
-        assert fragment in content.html_content
-    if _URL_HTML in expected_html_fragments:
-        assert f'href="{_URL_HTML}"' in content.html_content
-    if _CODE in expected_html_fragments:
-        assert f'dir="ltr">{_CODE}' in content.html_content
+        for branding_enabled in (False, True):
+            service = EmailI18nService(
+                config=email_config,
+                renderer=renderer,
+                branding_service=MockBrandingService(enabled=branding_enabled, application_title="Acme & Co"),
+                sender=sender,
+            )
+            for locale in languages:
+                content = service.render_email(email_type, locale, variables)
+                direction = "rtl" if locale in {"ar-TN", "fa-IR"} else "ltr"
+                assert content.subject, (email_type, locale, branding_enabled)
+                assert f'<html lang="{locale}" dir="{direction}">' in content.html_content
+                assert '<meta charset="UTF-8"' in content.html_content
+                assert f'<body dir="{direction}">' in content.html_content
+                assert "font-family: Inter, -apple-system" in content.html_content
+                assert "max-width: 600px;" in content.html_content
+                assert "<br" not in content.html_content.lower()
+                if email_type in _NO_LOGO_EMAILS:
+                    assert _DIFY_LOGO_URL not in content.html_content
+                elif email_type in _FIXED_LOGO_EMAILS:
+                    assert _DIFY_LOGO_URL in content.html_content
+                else:
+                    assert (_DIFY_LOGO_URL in content.html_content) is not branding_enabled
+                for fragment in expected_html_fragments:
+                    assert fragment in content.html_content
+                if _URL_HTML in expected_html_fragments:
+                    assert f'href="{_URL_HTML}"' in content.html_content
+                if _CODE in expected_html_fragments:
+                    assert f'dir="ltr">{_CODE}' in content.html_content
 
 
 @pytest.mark.parametrize(
@@ -250,7 +250,7 @@ def test_default_service_is_reused() -> None:
     ("language", "resolved_locale", "login_subject", "login_body", "invite_subject", "invite_button"),
     [
         ("en-US", "en-US", "{brand} Login Code", "Your login code", "Join {brand} Workspace Now", "Login Here"),
-        ("zh-Hans", "zh-Hans", "{brand} 登录验证码", "登录验证码", "立即加入 {brand} 工作空间", "在此登录"),
+        ("zh-Hans", "zh-Hans", "{brand} 登录验证码", "登录验证码", "立即加入 {brand} 工作空间", "立即登录"),
         (
             "ja-JP",
             "ja-JP",
@@ -374,3 +374,80 @@ def test_create_default_email_config_requires_english_subject(tmp_path: Path) ->
     (tmp_path / "en-US.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="Missing English email copy for:"):
         create_default_email_config(locales_dir=tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("enabled_locales", "requested", "expected"),
+    [
+        (None, "fr-FR", "fr-FR"),
+        (frozenset(), "fr-FR", "fr-FR"),
+        ({" ", ""}, "ja-JP", "ja-JP"),
+        ({"zh-Hans", "ja-JP"}, "zh-Hans", "zh-Hans"),
+        ({"zh-Hans", "ja-JP"}, "zh-CN", "zh-Hans"),
+        ({"zh-Hans", "ja-JP"}, "ja_JP", "ja-JP"),
+        ({"zh-Hans", "ja-JP"}, "en-US", "en-US"),
+        ({"zh-Hans", "ja-JP"}, "fr-FR", "en-US"),
+        ({"zh-Hans", "ja-JP"}, "zh-Hant", "en-US"),
+        ({"zh-Hans", "ja-JP"}, "zh-TW", "en-US"),
+        ({"zh-Hans", "ja-JP"}, "ar-TN", "en-US"),
+        ({"zh_cn", "JA-jp"}, "zh-Hans", "zh-Hans"),
+        ({"zh_cn", "JA-jp"}, "ja-JP", "ja-JP"),
+        ({"zh_cn", "JA-jp"}, "ko-KR", "en-US"),
+        ({"en-US"}, "zh-Hans", "en-US"),
+        ({"en-US"}, "ja-JP", "en-US"),
+    ],
+)
+def test_localized_template_respects_enabled_locales_allowlist(
+    email_config: EmailI18nConfig,
+    enabled_locales: set[str] | frozenset[str] | None,
+    requested: str,
+    expected: str,
+) -> None:
+    template = email_config[EmailType.INVITE_MEMBER]
+    assert template.resolve(requested, enabled_locales=enabled_locales)[0] == expected
+
+
+def test_render_email_falls_back_to_english_and_ltr_outside_enabled_locales(
+    email_app: Flask, email_config: EmailI18nConfig
+) -> None:
+    service = EmailI18nService(
+        config=email_config,
+        renderer=FlaskEmailRenderer(),
+        branding_service=MockBrandingService(),
+        sender=MockEmailSender(),
+        enabled_locales={"zh-Hans", "ja-JP"},
+    )
+    variables, _ = _EMAIL_CONTEXTS[EmailType.INVITE_MEMBER]
+    with email_app.app_context():
+        allowed = service.render_email(EmailType.INVITE_MEMBER, "zh-Hans", variables)
+        fallback = service.render_email(EmailType.INVITE_MEMBER, "ar-TN", variables)
+
+    assert '<html lang="zh-Hans" dir="ltr">' in allowed.html_content
+    assert fallback.subject == "Join Dify Workspace Now"
+    assert '<html lang="en-US" dir="ltr">' in fallback.html_content
+    assert '<body dir="ltr">' in fallback.html_content
+
+
+def test_default_service_respects_email_enabled_locales_config(
+    email_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(SystemFeatureService, "get_branding", lambda: BrandingModel())
+    variables, _ = _EMAIL_CONTEXTS[EmailType.INVITE_MEMBER]
+
+    monkeypatch.setattr(dify_config, "EMAIL_ENABLED_LOCALES", "")
+    unrestricted_service = get_default_email_i18n_service()
+    with email_app.app_context():
+        unrestricted = unrestricted_service.render_email(EmailType.INVITE_MEMBER, "fr-FR", variables)
+    assert '<html lang="fr-FR" dir="ltr">' in unrestricted.html_content
+
+    monkeypatch.setattr(dify_config, "EMAIL_ENABLED_LOCALES", "en-US, zh-Hans, ja-JP")
+    restricted_service = get_default_email_i18n_service()
+    with email_app.app_context():
+        zh_content = restricted_service.render_email(EmailType.INVITE_MEMBER, "zh-Hans", variables)
+        ja_content = restricted_service.render_email(EmailType.INVITE_MEMBER, "ja-JP", variables)
+        fr_fallback = restricted_service.render_email(EmailType.INVITE_MEMBER, "fr-FR", variables)
+
+    assert '<html lang="zh-Hans" dir="ltr">' in zh_content.html_content
+    assert '<html lang="ja-JP" dir="ltr">' in ja_content.html_content
+    assert fr_fallback.subject == "Join Dify Workspace Now"
+    assert '<html lang="en-US" dir="ltr">' in fr_fallback.html_content

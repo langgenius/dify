@@ -1,4 +1,3 @@
-'use client'
 import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'

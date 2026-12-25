@@ -1,4 +1,3 @@
-'use client'
 import type { FormActions } from '@langgenius/dify-ui/form'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -19,12 +18,12 @@ import { useMutation } from '@tanstack/react-query'
 import Cookies from 'js-cookie'
 import { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
 import { resolvePostLoginRedirect } from '@/app/(auth)/signin/_utils/post-login-redirect'
 import { rememberRegistrationSuccess } from '@/app/components/base/amplitude/registration-tracking'
 import { validPassword } from '@/config'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { rememberCreateAppExternalAttribution } from '@/utils/create-app-tracking'
@@ -50,8 +49,8 @@ const parseUtmInfo = () => {
 
 const ChangePasswordForm = () => {
   const { t } = useTranslation(['common', 'login', 'accountSettings'])
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const token = decodeURIComponent(searchParams.get('token') || '')
   const locale = useLocale()
 
@@ -95,13 +94,13 @@ const ChangePasswordForm = () => {
           )
           Cookies.remove('utm_info') // Clean up: remove utm_info cookie
 
-          replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
+          replaceLoginRedirect(resolvePostLoginRedirect(searchParams), navigate, basePath)
         }
       } catch (error) {
         console.error(error)
       }
     },
-    [token, register, locale, router, searchParams, isPending],
+    [token, register, locale, navigate, searchParams, isPending],
   )
 
   return (

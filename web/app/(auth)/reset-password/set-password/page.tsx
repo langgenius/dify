@@ -1,4 +1,3 @@
-'use client'
 import type { FormActions } from '@langgenius/dify-ui/form'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -19,12 +18,11 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { getEndUserSignInUrl } from '@/app/(auth)/signin/_utils/end-user-login'
 import { validPassword } from '@/config'
 import { useCountdown } from '@/hooks/use-countdown'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 
 const AUTO_REDIRECT_TIME = 5000
@@ -35,9 +33,9 @@ type PasswordChangedSuccessProps = {
 
 const PasswordChangedSuccess = ({ redirectHref }: PasswordChangedSuccessProps) => {
   const { t } = useTranslation(['login'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const countdown = useCountdown(AUTO_REDIRECT_TIME, () => {
-    router.replace(redirectHref)
+    void navigate(redirectHref, { replace: true })
   })
 
   return (
@@ -52,7 +50,7 @@ const PasswordChangedSuccess = ({ redirectHref }: PasswordChangedSuccessProps) =
       </div>
       <div className="mx-auto mt-6 w-full">
         <Link
-          href={redirectHref}
+          to={redirectHref}
           replace
           className={cn(buttonVariants({ variant: 'primary' }), 'w-full')}
         >
@@ -70,7 +68,7 @@ type PasswordFormValues = {
 
 const ChangePasswordForm = () => {
   const { t } = useTranslation(['login', 'accountSettings'])
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const token = decodeURIComponent(searchParams.get('token') || '')
 
   const formActionsRef = useRef<FormActions>(null)

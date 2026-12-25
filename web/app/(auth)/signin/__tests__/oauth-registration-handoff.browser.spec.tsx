@@ -4,10 +4,11 @@ import {
   REGISTRATION_SUCCESS_STORAGE_KEY,
 } from '@/app/components/base/amplitude/registration-session-state'
 import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
+import { captureOAuthRegistrationSignal } from '@/app/oauth-registration-signal'
+import { createBrowserRouterWrapper } from '@/test/browser-router'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
 import NormalForm from '../normal-form'
 
 const analytics = vi.hoisted(() => ({
@@ -17,7 +18,8 @@ const analytics = vi.hoisted(() => ({
   flush: vi.fn(),
   sendGAEvent: vi.fn(),
 }))
-const redirect = vi.hoisted(() => vi.fn())
+// Records the URL at the moment the page hands off, because the document leaves right after.
+const redirect = vi.hoisted(() => vi.fn((_target: unknown) => window.location.search))
 
 // boundary: prevents a full-page navigation away from the Browser Mode runner.
 vi.mock('@/utils/login-redirect.client', () => ({ replaceLoginRedirect: redirect }))
@@ -55,16 +57,17 @@ function initializeAmplitude() {
 }
 
 async function renderOAuthReturn(newAccount: boolean) {
-  const originalUrl = window.location.href
-  onTestFinished(() => window.history.replaceState(null, '', originalUrl))
   const query = new URLSearchParams({
     is_end_user: '1',
     redirect_url: destination,
     oauth_new_user: String(newAccount),
   })
-  const url = `/signin?${query}`
-  window.history.replaceState(null, '', url)
-  const { NavigationProvider } = createTestNavigation({ url })
+  // The app does this before it creates its router.
+  window.history.replaceState(null, '', `/signin?${query}`)
+  captureOAuthRegistrationSignal()
+  const { wrapper: NavigationProvider } = createBrowserRouterWrapper(
+    window.location.pathname + window.location.search,
+  )
   const { wrapper: Wrapper } = createConsoleQueryWrapper({
     accountProfile: null,
     systemFeatures: {
@@ -88,7 +91,7 @@ function expectPortalRedirect() {
     kind: 'absolute',
     href: `${webappUrl}${destination}`,
   })
-  expect(new URLSearchParams(window.location.search).has('oauth_new_user')).toBe(false)
+  expect(new URLSearchParams(redirect.mock.results[0]?.value).has('oauth_new_user')).toBe(false)
 }
 
 beforeEach(() => {

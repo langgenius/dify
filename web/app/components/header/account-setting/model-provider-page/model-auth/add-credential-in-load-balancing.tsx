@@ -50,7 +50,7 @@ export default function AddCredentialInLoadBalancing({
     return null
 
   return (
-    <CredentialMenu provider={provider} onSave={onUpdate} onRemove={onRemove}>
+    <CredentialMenu onSave={onUpdate} onRemove={onRemove}>
       <PopoverTrigger
         className="flex h-8 items-center rounded-lg px-3 system-sm-medium text-text-accent hover:bg-state-base-hover data-popup-open:bg-state-base-hover"
         onClick={(event) => {
@@ -79,6 +79,7 @@ export default function AddCredentialInLoadBalancing({
         )}
         <CredentialMenuList>
           <CredentialGroup
+            provider={provider}
             model={customModel}
             title={
               customModel
@@ -89,7 +90,7 @@ export default function AddCredentialInLoadBalancing({
             onSelect={onSelectCredential}
           />
         </CredentialMenuList>
-        <CredentialMenuAddButton model={customModel} />
+        <CredentialMenuAddButton provider={provider} model={customModel} />
       </CredentialMenuContent>
     </CredentialMenu>
   )

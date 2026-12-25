@@ -161,6 +161,61 @@ describe('streamEvents', () => {
     })
   })
 
+  it('skips the request and controller callback when the owner is already gone', () => {
+    const request = vi.fn<StreamRequest>()
+    const getAbortController = vi.fn()
+    const onCompleted = run(request, { ownerSignal: AbortSignal.abort(), getAbortController })
+    expect(request).not.toHaveBeenCalled()
+    expect(getAbortController).not.toHaveBeenCalled()
+    expect(onCompleted).not.toHaveBeenCalled()
+  })
+
+  it('closes a resolved stream if its owner leaves before the first read', async () => {
+    const owner = new AbortController()
+    const cancel = vi.fn().mockRejectedValue(new DOMException('Aborted', 'AbortError'))
+    const stream = new ReadableStream({ cancel })
+    const onError = vi.fn()
+    const onCompleted = run(() => Promise.resolve(stream), { ownerSignal: owner.signal, onError })
+    owner.abort()
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce())
+    expect(onError).not.toHaveBeenCalled()
+    expect(onCompleted).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { late: 'buffered frame', cancels: 1 },
+    { late: 'read error', cancels: 0 },
+  ])('discards a $late after the owner leaves', async ({ late, cancels }) => {
+    const owner = new AbortController()
+    const cancel = vi.fn()
+    let source!: ReadableStreamDefaultController
+    const stream = new ReadableStream({
+      start(controller) {
+        source = controller
+      },
+      cancel,
+    })
+    const onData = vi.fn()
+    const onError = vi.fn()
+    const onCompleted = run(() => Promise.resolve(stream), {
+      ownerSignal: owner.signal,
+      onData,
+      onError,
+    })
+    source.enqueue({ event: 'message', answer: 'first' })
+    await vi.waitFor(() => expect(onData).toHaveBeenCalledOnce())
+
+    if (late === 'buffered frame') source.enqueue({ event: 'message', answer: 'late' })
+    else source.error(new Error('late read failure'))
+    owner.abort()
+    await vi.waitFor(() => expect(stream.locked).toBe(false))
+    expect(cancel).toHaveBeenCalledTimes(cancels)
+    expect(onData).toHaveBeenCalledOnce()
+    expect(onError).not.toHaveBeenCalled()
+    expect(onCompleted).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
   it('ends the stream on an error frame and reports it once', async () => {
     const onError = vi.fn()
     const onNodeStarted = vi.fn()
@@ -549,7 +604,8 @@ describe('generated client streams', () => {
     expect(JSON.parse(request.body)).toEqual({ inputs: { name: 'x' }, response_mode: 'streaming' })
   })
 
-  it('aborts an open stream without a toast', async () => {
+  it('reports a manual abort without a toast while the owner is still active', async () => {
+    const owner = new AbortController()
     let signal: AbortSignal | undefined
     vi.stubGlobal(
       'fetch',
@@ -574,11 +630,19 @@ describe('generated client streams', () => {
           { params: { app_id: 'app-1' }, body: { inputs: {}, response_mode: 'streaming' } },
           options,
         ),
-      { onData, onError, onCompleted, getAbortController: (c) => (controller = c) },
+      {
+        ownerSignal: owner.signal,
+        onData,
+        onError,
+        onCompleted,
+        getAbortController: (c) => (controller = c),
+      },
     )
 
     await vi.waitFor(() => expect(onData).toHaveBeenCalledTimes(1))
     controller!.abort()
+    expect(signal?.aborted).toBe(true)
+    expect(owner.signal.aborted).toBe(false)
 
     await vi.waitFor(() =>
       expect(onCompleted).toHaveBeenCalledWith(true, expect.stringContaining('AbortError')),

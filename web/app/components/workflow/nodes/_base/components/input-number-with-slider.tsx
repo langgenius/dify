@@ -1,4 +1,3 @@
-'use client'
 import type { ChangeEvent } from 'react'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import {

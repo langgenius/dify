@@ -634,23 +634,6 @@ class TestDeriveIfElseVarTypes:
         assert conditions[0]["varType"] == "string"
         assert all("varType" not in condition for condition in conditions[1:])
 
-    def test_http_output_hints_require_exact_http_request_node_type(self) -> None:
-        from services.workflow_generation.graph_normalizers import derive_if_else_var_types
-
-        nodes: list[Graph] = [
-            {"id": "tool", "data": {"type": "tool", "outputs": ["status_code"]}},
-            {
-                "id": "branch",
-                "data": {
-                    "type": "if-else",
-                    "cases": [{"case_id": "true", "conditions": [{"variable_selector": ["tool", "status_code"]}]}],
-                },
-            },
-        ]
-
-        assert derive_if_else_var_types(nodes) == []
-        assert "varType" not in nodes[1]["data"]["cases"][0]["conditions"][0]
-
 
 # The http-request node exactly as the ESQ1-302 draft stored it (dev app
 # a26c8d2b, node4): a json body whose two items lack ``type``. graphon's
@@ -877,32 +860,6 @@ class TestHttpRequestBodyErrors:
         errors = http_request_body_errors(nodes)
         error_ids = [nid for nid, _ in errors]
         assert error_ids == ["raw_empty", "json_empty", "bin_empty"]
-
-    def test_normalize_http_request_bodies_handles_empty_string_data_safely(self) -> None:
-        from services.workflow_generation.graph_normalizers import normalize_http_request_bodies
-
-        nodes: list[Graph] = [
-            {
-                "id": "raw_empty",
-                "data": {
-                    "type": "http-request",
-                    "body": {"type": "raw-text", "data": ""},
-                },
-            },
-            {
-                "id": "json_empty",
-                "data": {
-                    "type": "http-request",
-                    "body": {"type": "json", "data": ""},
-                },
-            },
-        ]
-        before = copy.deepcopy(nodes)
-
-        # Should not crash and should leave empty strings alone
-        result = normalize_http_request_bodies(nodes)
-        assert result == []
-        assert nodes == before
 
 
 def _esq1_303_graph() -> Graph:

@@ -8,9 +8,8 @@ from importlib import import_module
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from queue import Empty
-from types import SimpleNamespace
 from typing import TypedDict
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -25,7 +24,6 @@ from dify_app import DifyApp
 from enums import DeploymentEdition
 from extensions import ext_celery
 from extensions.ext_celery import (
-    _enqueue_initial_community_telemetry_heartbeat,
     get_celery_broker_transport_options,
     init_app,
 )
@@ -775,47 +773,6 @@ class TestCelerySslCases:
             for module in DATASET_TASK_MODULES:
                 task_name = f"{module}.{module.rsplit('.', 1)[1]}"
                 assert task_name in registered
-
-
-class TestCommunityTelemetryCeleryCases:
-    @staticmethod
-    def test_beat_start_enqueues_community_telemetry_heartbeat() -> None:
-        task = Mock()
-        sender = SimpleNamespace(
-            app=SimpleNamespace(
-                conf=SimpleNamespace(beat_schedule={"community_telemetry_heartbeat": {}}),
-                tasks={"community_telemetry.send_heartbeat": task},
-            )
-        )
-
-        _enqueue_initial_community_telemetry_heartbeat(sender)
-
-        task.apply_async.assert_called_once_with()
-
-    @staticmethod
-    def test_beat_start_skips_community_telemetry_when_not_scheduled() -> None:
-        task = Mock()
-        sender = SimpleNamespace(
-            app=SimpleNamespace(
-                conf=SimpleNamespace(beat_schedule={}),
-                tasks={"community_telemetry.send_heartbeat": task},
-            )
-        )
-
-        _enqueue_initial_community_telemetry_heartbeat(sender)
-
-        task.apply_async.assert_not_called()
-
-    @staticmethod
-    def test_beat_start_skips_community_telemetry_when_task_is_unavailable() -> None:
-        sender = SimpleNamespace(
-            app=SimpleNamespace(
-                conf=SimpleNamespace(beat_schedule={"community_telemetry_heartbeat": {}}),
-                tasks={},
-            )
-        )
-
-        _enqueue_initial_community_telemetry_heartbeat(sender)
 
 
 class TestKnowledgeFsCeleryCases:

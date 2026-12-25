@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentAppPublishedReferenceResponse } from '@dify/contracts/api/console/agent/types.gen'
 import {
   Menu,
@@ -10,8 +8,8 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
-import Link from '@/next/link'
 
 const getWorkflowReferenceHref = (reference: AgentAppPublishedReferenceResponse) =>
   `/app/${reference.app_id}/workflow`
@@ -50,7 +48,7 @@ export function AgentWorkflowReferencesMenu({
                 key={reference.app_id}
                 render={
                   <Link
-                    href={getWorkflowReferenceHref(reference)}
+                    to={getWorkflowReferenceHref(reference)}
                     target="_blank"
                     rel="noopener noreferrer"
                   />

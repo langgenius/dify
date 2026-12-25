@@ -1,7 +1,8 @@
 import type { PopoverActions, PopoverContentProps, PopoverProps } from '@langgenius/dify-ui/popover'
-import type { ReactNode } from 'react'
-import type { Credential, CustomModel, ModelProvider } from '../../declarations'
+import type { ComponentProps, ReactNode } from 'react'
+import type { CustomModel, ModelProvider } from '../../declarations'
 import type { CredentialSaved } from '../../model-modal/handle'
+import type { CredentialMenuTarget } from './context'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -24,10 +25,7 @@ import { openModelSettingsCredential } from '../../model-modal/handle'
 import { modelProviderWrite } from '../../write-options'
 import { CredentialMenuContext, useCredentialMenu } from './context'
 
-type DeleteTarget = { credential: Credential; model?: CustomModel }
-
 type CredentialMenuProps = Pick<PopoverProps, 'open' | 'onOpenChange'> & {
-  provider: ModelProvider
   onSave?: CredentialSaved
   onRemove?: (credentialId: string) => void
   /** A `PopoverTrigger` and a `CredentialMenuContent`. */
@@ -36,7 +34,6 @@ type CredentialMenuProps = Pick<PopoverProps, 'open' | 'onOpenChange'> & {
 
 /** A menu of credentials, with the delete confirmation that stays open after the menu closes. */
 export function CredentialMenu({
-  provider,
   onSave,
   onRemove,
   open,
@@ -45,7 +42,7 @@ export function CredentialMenu({
 }: CredentialMenuProps) {
   const { t } = useTranslation(['common', 'modelProvider'])
   const menuActionsRef = useRef<PopoverActions>(null)
-  const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteTarget>())
+  const [deleteDialog] = useState(() => createAlertDialogHandle<CredentialMenuTarget>())
   const revealProviderModels = useRevealProviderModels()
   const { credentials, models } = consoleQuery.workspaces.current.modelProviders.byProvider
   const providerCredentialDeletion = useMutation(
@@ -66,23 +63,26 @@ export function CredentialMenu({
   )
   const isDeleting = providerCredentialDeletion.isPending || modelCredentialDeletion.isPending
 
-  const menu = useMemo(() => {
+  const menu: ComponentProps<typeof CredentialMenuContext>['value'] = useMemo(() => {
     const close = () => menuActionsRef.current?.close()
     return {
-      provider,
       close,
-      openForm: (target: { credential?: Credential; model?: CustomModel }) => {
+      openForm: (target) => {
         close()
-        openModelSettingsCredential({ ...target, provider, onSave })
+        openModelSettingsCredential({ ...target, onSave })
       },
-      confirmDelete: (target: DeleteTarget) => {
+      confirmDelete: (target) => {
         close()
         deleteDialog.openWithPayload(target)
       },
     }
-  }, [provider, onSave, deleteDialog])
+  }, [onSave, deleteDialog])
 
-  const handleDelete = ({ credential: { credential_id }, model }: DeleteTarget) => {
+  const handleDelete = ({
+    provider,
+    model,
+    credential: { credential_id },
+  }: CredentialMenuTarget) => {
     const params = { provider: provider.provider }
     const options = {
       onSuccess: () => {
@@ -171,9 +171,15 @@ export function CredentialMenuList({ children }: { children: ReactNode }) {
 }
 
 /** Adds a credential of `model`, or of the provider without one, if the user may. */
-export function CredentialMenuAddButton({ model }: { model?: CustomModel }) {
+export function CredentialMenuAddButton({
+  provider,
+  model,
+}: {
+  provider: ModelProvider
+  model?: CustomModel
+}) {
   const { t } = useTranslation(['modelProvider'])
-  const { provider, openForm } = useCredentialMenu()
+  const { openForm } = useCredentialMenu()
   const { canCreateCredential } = useCredentialPermissions()
 
   if (!canCreateCredential || provider.allow_custom_token === false) return null
@@ -182,7 +188,7 @@ export function CredentialMenuAddButton({ model }: { model?: CustomModel }) {
     return (
       <Button
         variant="ghost"
-        onClick={() => openForm({ model })}
+        onClick={() => openForm({ provider, model })}
         className="h-10 w-full justify-start px-3 system-xs-medium text-text-accent-light-mode-only"
       >
         <span aria-hidden="true" className="i-ri-add-line size-4" />
@@ -192,7 +198,7 @@ export function CredentialMenuAddButton({ model }: { model?: CustomModel }) {
 
   return (
     <div className="p-2">
-      <Button onClick={() => openForm({})} className="w-full">
+      <Button onClick={() => openForm({ provider })} className="w-full">
         {t(($) => $['modelProvider.auth.addApiKey'], { ns: 'modelProvider' })}
       </Button>
     </div>

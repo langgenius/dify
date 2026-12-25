@@ -1,11 +1,9 @@
-'use client'
-
 import type { CreatorCreation, CreatorCreationAction } from './model'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Link } from 'react-router'
 import { useTranslation } from '#i18n'
 import AppIcon from '@/app/components/base/app-icon'
 import CornerMark from '@/app/components/plugins/card/base/corner-mark'
-import Link from '@/next/link'
 import DependencyIcons from '../dependency-icons'
 import PluginIdentityIcon from '../plugin-identity-icon'
 
@@ -74,7 +72,7 @@ export default function CreationCard({ creation, action }: CreationCardProps) {
   if (action.type === 'link') {
     return (
       <Link
-        href={action.href}
+        to={action.href}
         target={action.target}
         rel={action.target === '_blank' ? 'noopener noreferrer' : undefined}
         aria-label={creation.title}

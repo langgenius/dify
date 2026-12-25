@@ -1,5 +1,3 @@
-'use client'
-
 import type { AlertDialogContentProps } from '@langgenius/dify-ui/alert-dialog'
 import {
   AlertDialogBody,

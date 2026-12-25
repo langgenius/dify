@@ -1,6 +1,10 @@
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import PublicV2Page from '../form-v2/[token]/page'
 import ConsolePage from '../human-input/[formToken]/page'
+
+const navigation = createTestNavigation({ url: '/form/token', params: { formToken: 'token' } })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const config = vi.hoisted(() => ({ enabled: false, publicForm: vi.fn(), consoleForm: vi.fn() }))
 vi.mock('@/config', async (importOriginal) => ({
@@ -8,9 +12,6 @@ vi.mock('@/config', async (importOriginal) => ({
   get ENABLE_HITL_IM() {
     return config.enabled
   },
-}))
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ formToken: 'token' }),
 }))
 vi.mock('../form-v2/[token]/form', () => ({
   default: () => {

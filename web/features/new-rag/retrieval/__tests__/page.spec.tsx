@@ -11,11 +11,21 @@ import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createQueryTestWrapper } from '@/test/query-state-testing'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { RetrievalTestPage } from '../page'
+
+const navigation = createTestNavigation({ url: '/datasets/new/space-1/retrieval' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const apiMock = vi.hoisted(() => ({
   cancelResearch: vi.fn(),
@@ -25,7 +35,6 @@ const apiMock = vi.hoisted(() => ({
   planResearch: vi.fn(),
   readinessRefetch: vi.fn(),
   resolveDocumentReference: vi.fn(),
-  routerPush: vi.fn(),
   partials: [] as Array<Record<string, unknown>>,
   queryAdmission: vi.fn(),
   refetchPartials: vi.fn(),
@@ -82,12 +91,6 @@ const knowledgeSpacePermissionState = vi.hoisted(() => ({
 
 vi.mock('../services/knowledge-query-events', () => ({
   streamKnowledgeQuery: apiMock.streamQuery,
-}))
-
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/datasets/new/space-1/retrieval',
-  useRouter: () => ({ push: apiMock.routerPush }),
-  useSearchParams: () => new URLSearchParams(),
 }))
 
 vi.mock('../services/research-task-events', async (importOriginal) => ({
@@ -294,7 +297,9 @@ async function renderPage({
   const view = renderWithConsoleQuery(
     <QueryWrapper>
       <KnowledgeSpaceTestProvider
-        space={createKnowledgeSpaceFixture({ permission_keys: knowledgeSpacePermissionState.keys })}
+        space={createKnowledgeSpaceFixture({
+          permission_keys: knowledgeSpacePermissionState.keys,
+        })}
       >
         <RetrievalTestPage knowledgeSpaceId="space-1" />
       </KnowledgeSpaceTestProvider>
@@ -2820,7 +2825,7 @@ describe('RetrievalTestPage', () => {
     await user.click(screen.getByRole('button', { name: 'knowledgeRetrieval.retrievalTest.open' }))
 
     await waitFor(() =>
-      expect(apiMock.routerPush).toHaveBeenCalledWith(
+      expect(navigation.router.push).toHaveBeenCalledWith(
         '/datasets/new/space-1/documents/document-1?revision=1&chunk=chunk-1',
       ),
     )
@@ -2879,7 +2884,7 @@ describe('RetrievalTestPage', () => {
     await waitFor(() =>
       expect(errorToast).toHaveBeenCalledExactlyOnceWith('Document access has been revoked'),
     )
-    expect(apiMock.routerPush).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
   })
 
   // spec: knowledge-retrieval/a-run-fails

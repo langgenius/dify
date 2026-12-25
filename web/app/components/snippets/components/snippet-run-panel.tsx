@@ -1,5 +1,3 @@
-'use client'
-
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { InputVar as WorkflowInputVar } from '@/app/components/workflow/types'
 import type { InputVar } from '@/models/pipeline'

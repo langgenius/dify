@@ -7,9 +7,9 @@ import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { useMutation } from '@tanstack/react-query'
 import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router'
 import { toast } from '@/app/notifications'
 import { ChunkingMode } from '@/models/datasets'
-import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { formatNumber } from '@/utils/format'
 import { useDocumentContext } from '../context'
@@ -36,7 +36,7 @@ const NewChildSegmentModal = ({
   const editorRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const [content, setContent] = useState('')
-  const { datasetId, documentId } = useParams<{ datasetId: string; documentId: string }>()
+  const { datasetId = '', documentId = '' } = useParams<{ datasetId: string; documentId: string }>()
   const [loading, setLoading] = useState(false)
   const [addAnother, setAddAnother] = useState(true)
   const fullScreen = useSegmentListContext((s) => s.fullScreen)

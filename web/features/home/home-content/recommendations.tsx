@@ -1,5 +1,3 @@
-'use client'
-
 import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import LearnDify, { LearnDifySkeleton } from '@/app/components/explore/learn-dify'

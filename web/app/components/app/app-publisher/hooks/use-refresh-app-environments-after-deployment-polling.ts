@@ -1,5 +1,3 @@
-'use client'
-
 import { DeploymentOperationStatus } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useQueryClient } from '@tanstack/react-query'

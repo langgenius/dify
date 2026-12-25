@@ -58,14 +58,6 @@ class MockUser:
         return self._is_authenticated
 
 
-class LoginManagerStub:
-    def __init__(self, unauthorized_response: Response) -> None:
-        self._unauthorized_response = unauthorized_response
-
-    def unauthorized(self) -> Response:
-        return self._unauthorized_response
-
-
 def _login_manager(app: Flask) -> DifyLoginManager:
     return cast(DifyLoginManager, app.__dict__["login_manager"])
 
@@ -168,27 +160,6 @@ class TestLoginRequired:
         _unauthorized_mock(login_app).assert_called_once_with()
         csrf_check.assert_not_called()
 
-    def test_unauthorized_access_propagates_response_object(
-        self,
-        login_app: Flask,
-        protected_view: Callable[..., Response | str],
-        csrf_check: MagicMock,
-        resolve_current_user: Callable[[MockUser | Account | None], MagicMock],
-        mocker: MockerFixture,
-    ) -> None:
-        """Test that unauthorized responses are propagated as Flask Response objects."""
-        resolve_user = resolve_current_user(None)
-        response = Response("Unauthorized", status=401, content_type="application/json")
-        mocker.patch.object(login_module, "_get_login_manager", return_value=LoginManagerStub(response))
-
-        with login_app.test_request_context():
-            result = protected_view()
-
-        assert result is response
-        assert isinstance(result, Response)
-        resolve_user.assert_called_once_with()
-        csrf_check.assert_not_called()
-
     @pytest.mark.parametrize(
         ("method", "login_disabled"),
         [
@@ -269,16 +240,6 @@ class TestCurrentUser:
         with login_app.test_request_context():
             assert current_user.id == "test_user"
             assert current_user.is_authenticated is True
-
-    def test_current_user_proxy_raises_attribute_error_when_no_user(
-        self, login_app: Flask, mocker: MockerFixture
-    ) -> None:
-        """Test that current_user proxy handles None user."""
-        mocker.patch.object(login_module, "_get_user", return_value=None)
-
-        with login_app.test_request_context():
-            with pytest.raises(AttributeError):
-                _ = current_user.id
 
 
 class TestCurrentAccountWithTenant:

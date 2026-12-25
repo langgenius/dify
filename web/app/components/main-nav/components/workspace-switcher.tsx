@@ -1,5 +1,3 @@
-'use client'
-
 import type { TenantListItemResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
@@ -92,10 +90,7 @@ function WorkspaceSwitchControls({
               </IconButton>
             }
           />
-          <MenuContent
-            align="end"
-            className="w-40 bg-components-panel-bg-blur! backdrop-blur-[5px]"
-          >
+          <MenuContent align="end" className="w-40">
             <MenuRadioGroup<WorkspaceSort> value={sort} onValueChange={onSortChange}>
               {sortOptions.map((option) => (
                 <MenuRadioItem<WorkspaceSort>

@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentConfigureSoulSource } from './state'
 import { useMutation } from '@tanstack/react-query'

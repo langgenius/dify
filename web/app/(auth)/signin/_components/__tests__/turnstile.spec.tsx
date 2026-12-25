@@ -1,8 +1,8 @@
 import type { ComponentProps } from 'react'
 import type { TurnstileActions, TurnstileApi, TurnstileRenderOptions } from '../turnstile'
+import type { Script } from '@/app/components/base/script'
 import type { ResolvedTheme } from '@/features/theme/theme'
 import type { Locale } from '@/i18n/locale'
-import type Script from '@/next/script'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef, StrictMode } from 'react'
@@ -32,8 +32,8 @@ vi.mock('@/features/theme/hooks', () => ({
   useResolvedTheme: () => mocks.theme,
 }))
 
-vi.mock('@/next/script', () => ({
-  default: (props: ScriptProps) => {
+vi.mock('@/app/components/base/script', () => ({
+  Script: (props: ScriptProps) => {
     mocks.scriptProps = props
     return null
   },

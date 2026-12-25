@@ -1,13 +1,16 @@
 import type { AgentDifyctlPatResponse } from '@dify/contracts/api/console/agent/types.gen'
 import { QueryClient } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { createQueryClientWrapper } from '@/test/console/query-client'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { AgentConfigApiContextProvider } from '../../config-context'
 import { AgentOrchestrateReadOnlyContext } from '../../read-only-context'
 import { AgentDifyctlPatCard } from '../index'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const mocks = vi.hoisted(() => ({
   getDifyctlPat: vi.fn<() => Promise<AgentDifyctlPatResponse>>(),

@@ -1,4 +1,5 @@
 from datetime import datetime
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import Field, field_validator
@@ -427,8 +428,25 @@ class ComposerValidationFindingsResponse(ResponseModel):
     knowledge_retrieval_placeholder: list[ComposerKnowledgePlaceholderResponse] = Field(default_factory=list)
 
 
+class ComposerValidationResult(StrEnum):
+    SUCCESS = "success"
+    INVALID = "invalid"
+
+
+class AgentToolIssueResponse(ResponseModel):
+    code: str
+    severity: str
+    provider_type: str
+    provider_id: str
+    tool_name: str | None
+    parameter: str | None
+    retryable: bool
+    remediation: str
+
+
 class AgentComposerValidateResponse(ResponseModel):
-    result: Literal["success"]
+    result: ComposerValidationResult
+    tool_issues: list[AgentToolIssueResponse] = Field(default_factory=list, exclude_if=lambda issues: not issues)
     errors: list[str] = Field(default_factory=list)
     warnings: list[ComposerValidationWarningResponse] = Field(default_factory=list)
     knowledge_retrieval_placeholder: list[ComposerKnowledgePlaceholderResponse] = Field(default_factory=list)

@@ -1,4 +1,3 @@
-'use client'
 import type { Locale } from '@/i18n/locale'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
@@ -21,6 +20,7 @@ import { safe } from '@orpc/client'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
@@ -29,7 +29,6 @@ import useDocumentTitle from '@/hooks/use-document-title'
 import { setLocaleOnClient } from '@/i18n/client'
 import { languages } from '@/i18n/language'
 import { defaultLocale } from '@/i18n/locale'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -51,9 +50,9 @@ const getInitialLanguage = (locale: Locale): Locale => {
 export default function InviteSettingsPage() {
   const { t } = useTranslation(['common', 'login'])
   const describeRequestError = useRequestErrorDescriber()
-  const router = useRouter()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const token = decodeURIComponent(searchParams.get('invite_token') as string)
   const locale = useLocale()
   const [name, setName] = useState('')
@@ -101,8 +100,8 @@ export default function InviteSettingsPage() {
   useEffect(() => {
     if (!shouldReturnToSignIn) return
 
-    router.replace(`/signin?${searchParams.toString()}`)
-  }, [router, searchParams, shouldReturnToSignIn])
+    void navigate(`/signin?${searchParams.toString()}`, { replace: true })
+  }, [navigate, searchParams, shouldReturnToSignIn])
 
   const handleActivate = useCallback(async () => {
     try {
@@ -127,7 +126,7 @@ export default function InviteSettingsPage() {
         setIsActivating(false)
         if (isUnauthorizedError(error)) {
           queryClient.removeQueries({ queryKey: consoleQuery.activate.check.get.key() })
-          router.replace(`/signin?${searchParams.toString()}`)
+          void navigate(`/signin?${searchParams.toString()}`, { replace: true })
           return
         }
         if (isDefined && error.code === 'workspace_member_limit_reached') {
@@ -148,7 +147,7 @@ export default function InviteSettingsPage() {
         if (requiresAccountSetup) await setLocaleOnClient(language)
         queryClient.removeQueries({ queryKey: consoleQuery.activate.check.get.key() })
         await queryClient.resetQueries({ queryKey: consoleQuery.account.profile.get.key() })
-        replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
+        replaceLoginRedirect(resolvePostLoginRedirect(searchParams), navigate, basePath)
       }
     } catch {
       recheck()
@@ -167,7 +166,7 @@ export default function InviteSettingsPage() {
     t,
     timezone,
     token,
-    router,
+    navigate,
   ])
 
   if (shouldReturnToSignIn || !checkRes) return <LoadingPlaceholder />

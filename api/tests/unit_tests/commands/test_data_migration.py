@@ -354,24 +354,16 @@ class TestDataMigrationWizardCases:
         assert selected == ["tool-1", "tool-2"]
 
     @staticmethod
-    def test_prompt_tool_category_marks_auto_by_value() -> None:
+    def test_prompt_tool_category_marks_auto_by_value(monkeypatch: pytest.MonkeyPatch) -> None:
         output_lines: list[str] = []
 
-        from commands import data_migration
-
-        original_echo = data_migration.click.echo
-        original_prompt = data_migration.click.prompt
-        data_migration.click.echo = output_lines.append  # pyrefly: ignore[bad-assignment]
-        data_migration.click.prompt = lambda *_args, **_kwargs: ""
-        try:
-            _prompt_tool_category(
-                "Workflow tools",
-                [("tool-1", "embedded_workflow_as_tool", "tool-1")],
-                auto_tools={"embedded_workflow_as_tool": "tool-1"},
-            )
-        finally:
-            data_migration.click.echo = original_echo
-            data_migration.click.prompt = original_prompt
+        monkeypatch.setattr("commands.data_migration.click.echo", output_lines.append)
+        monkeypatch.setattr("commands.data_migration.click.prompt", lambda *_args, **_kwargs: "")
+        _prompt_tool_category(
+            "Workflow tools",
+            [("tool-1", "embedded_workflow_as_tool", "tool-1")],
+            auto_tools={"embedded_workflow_as_tool": "tool-1"},
+        )
 
         assert "1. [auto] embedded_workflow_as_tool (tool-1)" in output_lines
 

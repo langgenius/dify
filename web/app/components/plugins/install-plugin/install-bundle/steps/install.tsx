@@ -1,4 +1,3 @@
-'use client'
 import type { Dependency, InstallStatusResponse } from '../../../types'
 import type { InstallBundleCompleteCallback } from '../index'
 import { Button } from '@langgenius/dify-ui/button'
@@ -6,7 +5,8 @@ import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { memo, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useCanInstallPluginFromMarketplace } from '@/app/components/plugins/plugin-page/use-reference-setting'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
+import { useMarketplace } from '@/features/marketplace/client'
 import { useInstallOrUpdate, usePluginTaskList } from '@/service/use-plugins'
 import { TaskStatus } from '../../../types'
 import checkTaskStatus from '../../base/check-task-status'
@@ -131,7 +131,8 @@ const Install = ({
       installedInfo,
     })
   }
-  const { canInstallPluginFromMarketplace } = useCanInstallPluginFromMarketplace()
+  const { canInstall: mayInstall } = usePluginAccess()
+  const marketplace = useMarketplace()
   return (
     <CheckboxGroup
       aria-labelledby={summaryId}
@@ -198,7 +199,8 @@ const Install = ({
                 !canInstall ||
                 isInstalling ||
                 selectedPlugins.length === 0 ||
-                !canInstallPluginFromMarketplace
+                !marketplace ||
+                !mayInstall
               }
               onClick={handleInstall}
             >
