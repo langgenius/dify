@@ -7,7 +7,7 @@
 
 ## 2. Implementation and Verification
 
-- [x] 2.1 Add a nullable column and test upgrade and downgrade with a pre-existing Call.
+- [x] 2.1 Include the nullable name in the consolidated schema and test both unnamed and named Calls.
 - [x] 2.2 Expose the optional tool argument and test truncation, redaction, replay and the temporary-only boundary.
 - [x] 2.3 Verify the shared Thinking and Logs projections and inheritance across a new Parent run.
 - [x] 2.4 Upgrade a copy of the old dev database and check both Agent App and Workflow with parallel children and a continuation.

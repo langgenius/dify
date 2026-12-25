@@ -20,10 +20,12 @@ The continuation transaction already verifies the previous Call and locks its co
 
 ## Risks / Trade-offs
 
-Apply the nullable column migration after `a3093tr1207` before starting the new API and workers. Upgrade the runtime last, since older API versions reject unknown fields. Existing rows require no backfill. Revert readers and writers before downgrading the column, which discards saved names.
+The consolidated Agent Call migration `bcb16993f42e` creates the nullable name column with the table. Apply it after `f4073687493a` before starting the API and workers. Upgrade the runtime last, since older APIs reject unknown fields.
+
+Databases already at `bcb16993f42e` require no schema changes. For an intermediate revision of this PR, finish the previous chain with commit `e737f732429` before switching. The separate Agent dev branch retains its own migration history. Downgrading the consolidated revision drops the Agent Call tables and their data.
 
 ## Verification
 
 - **DIFY-SEC-01 and DIFY-SEC-10**. The inner transport tests check the same sanitized label on disk and in the live and historical projections, including a credential that spans the truncation boundary. Verify access revocation and published Workflow visibility through the product entry points on dev.
 - **DIFY-DATA-01 and DIFY-DATA-05**. The temporary configuration tests exercise both Parent scopes and verify that a new run cannot rename the original context when claiming a continuation.
-- **DIFY-DATA-10**. The migration tests check PostgreSQL and MySQL DDL and round-trip a pre-existing Call with a missing name.
+- **DIFY-DATA-10**. The migration tests check PostgreSQL and MySQL DDL, unnamed Calls, saved names and preservation of existing runtime records through upgrade and downgrade.

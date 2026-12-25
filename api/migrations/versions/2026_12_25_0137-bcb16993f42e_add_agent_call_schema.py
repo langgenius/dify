@@ -1,7 +1,7 @@
 """Add the consolidated Agent Call and Composer candidate schema.
 
-Revision ID: a3093tr1207
-Revises: 0e655babba65
+Revision ID: bcb16993f42e
+Revises: f4073687493a
 """
 
 import sqlalchemy as sa
@@ -10,8 +10,8 @@ from sqlalchemy.dialects import mysql
 
 from models.types import AdjustedJSON, StringUUID
 
-revision = "a3093tr1207"
-down_revision = "0e655babba65"
+revision = "bcb16993f42e"
+down_revision = "f4073687493a"
 branch_labels = None
 depends_on = None
 
@@ -44,6 +44,7 @@ def upgrade() -> None:
         sa.Column("trace_invocation_id", StringUUID(), nullable=True),
         sa.Column("trace_capture_agent", sa.Boolean(), nullable=True),
         sa.Column("trace_capture_content", sa.Boolean(), nullable=True),
+        sa.Column("output_sealed_at", _CALL_DATETIME, nullable=True),
         sa.PrimaryKeyConstraint("id", name="agent_call_parent_runs_pkey"),
     )
     op.create_index("agent_call_parent_root_idx", "agent_call_parent_runs", ["tenant_id", "root_run_id"])
@@ -129,6 +130,10 @@ def upgrade() -> None:
         sa.Column("external_supplement_sequence", sa.Integer(), nullable=True),
         sa.Column("log_input", AdjustedJSON(), nullable=True),
         sa.Column("log_output", AdjustedJSON(), nullable=True),
+        sa.Column("task_name", sa.String(64), nullable=True),
+        sa.Column("output_file_slots", AdjustedJSON(), nullable=True),
+        sa.Column("input_closed_sequence", sa.Integer(), nullable=True),
+        sa.Column("input_closed_at", _CALL_DATETIME, nullable=True),
         sa.PrimaryKeyConstraint("id", name="agent_calls_pkey"),
         sa.UniqueConstraint("tenant_id", "parent_run_id", "idempotency_digest", name="agent_call_admission_key_uq"),
     )
@@ -158,6 +163,9 @@ def upgrade() -> None:
         sa.Column("created_at", _CALL_DATETIME, nullable=False),
         sa.Column("material_ids", AdjustedJSON(), nullable=True),
         sa.Column("log_payload", AdjustedJSON(), nullable=True),
+        sa.Column("question_seen_at", _CALL_DATETIME, nullable=True),
+        sa.Column("question_sequence", sa.Integer(), nullable=True),
+        sa.Column("unavailable", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.PrimaryKeyConstraint("id", name="agent_call_messages_pkey"),
         sa.UniqueConstraint("tenant_id", "call_id", "sequence", name="agent_call_message_sequence_uq"),
         sa.UniqueConstraint("tenant_id", "call_id", "message_key_digest", name="agent_call_message_key_uq"),
