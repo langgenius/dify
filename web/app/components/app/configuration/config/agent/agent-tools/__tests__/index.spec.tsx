@@ -7,7 +7,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { CollectionType } from '@/app/components/tools/types'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
@@ -116,9 +115,9 @@ const renderAgentTools = (initialTools: AgentTool[] = [createAgentTool()]) => {
       [modelConfig],
     )
     return (
-      <ContextSelectorProvider context={ConfigContext} value={value}>
+      <ConfigContext value={value}>
         <AgentTools />
-      </ContextSelectorProvider>
+      </ConfigContext>
     )
   }
   const queryClient = createConsoleQueryClient()

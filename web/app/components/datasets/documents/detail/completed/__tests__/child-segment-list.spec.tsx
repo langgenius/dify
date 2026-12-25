@@ -10,8 +10,7 @@ vi.mock('../../context', () => ({
     select({ parentMode, canEdit: true }),
 }))
 vi.mock('../segment-list-context', () => ({
-  useSegmentListContext: (select: (state: { currChildChunk: null }) => unknown) =>
-    select({ currChildChunk: null }),
+  useSegmentListSelection: () => ({ currSegment: { showModal: false }, currChildChunk: null }),
 }))
 const child: ChildChunkResponse = {
   id: 'child-1',

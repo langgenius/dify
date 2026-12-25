@@ -36,7 +36,6 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import PluginDependency from '@/app/components/workflow/plugin-dependency'
 import ConfigContext from '@/context/debug-configuration'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { ModelModeType } from '@/types/app'
 import { LegacyAgentBadge } from './legacy-agent-badge'
@@ -105,7 +104,7 @@ const ConfigurationView = ({
   }
 
   return (
-    <ContextSelectorProvider context={ConfigContext} value={contextValue}>
+    <ConfigContext value={contextValue}>
       <FeaturesProvider features={featuresData}>
         <>
           <div className="flex h-full flex-col">
@@ -279,7 +278,7 @@ const ConfigurationView = ({
           <PluginDependency onInstallComplete={isAgent ? handlePluginInstallComplete : undefined} />
         </>
       </FeaturesProvider>
-    </ContextSelectorProvider>
+    </ConfigContext>
   )
 }
 

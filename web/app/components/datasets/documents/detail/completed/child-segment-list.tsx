@@ -10,7 +10,7 @@ import { EditSlice } from '../../../formatted-text/flavours/edit-slice'
 import { FormattedText } from '../../../formatted-text/formatted'
 import { useDocumentContext } from '../context'
 import Empty from './common/empty'
-import { useSegmentListContext } from './segment-list-context'
+import { useSegmentListSelection } from './segment-list-context'
 
 type IChildSegmentCardProps = {
   childChunks: ChildChunkResponse[]
@@ -150,7 +150,7 @@ const ChildSegmentList = ({
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const parentMode = useDocumentContext((s) => s.parentMode)
   const canEdit = useDocumentContext((s) => s.canEdit)
-  const currChildChunk = useSegmentListContext((s) => s.currChildChunk)
+  const { currChildChunk } = useSegmentListSelection()
 
   const [collapsed, setCollapsed] = useState(true)
 

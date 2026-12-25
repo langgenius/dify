@@ -747,9 +747,6 @@ catalogs:
     unist-util-visit:
       specifier: 5.2.0
       version: 5.2.0
-    use-context-selector:
-      specifier: 2.0.0
-      version: 2.0.0
     uuid:
       specifier: 14.0.3
       version: 14.0.3
@@ -1725,9 +1722,6 @@ importers:
       unist-util-visit:
         specifier: 'catalog:'
         version: 5.2.0
-      use-context-selector:
-        specifier: 'catalog:'
-        version: 2.0.0(react@19.3.1)(scheduler@0.28.0)
       uuid:
         specifier: 'catalog:'
         version: 14.0.3
@@ -8398,12 +8392,6 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
-
-  use-context-selector@2.0.0:
-    resolution: {integrity: sha512-owfuSmUNd3eNp3J9CdDl0kMgfidV+MkDvHPpvthN5ThqM+ibMccNE0k+Iq7TWC6JPFvGZqanqiGCuQx6DyV24g==}
-    peerDependencies:
-      react: '>=18.0.0'
-      scheduler: '>=0.19.0'
 
   use-isomorphic-layout-effect@1.2.1:
     resolution: {integrity: sha512-tpZZ+EX0gaghDAiFR37hj5MgY6ZN55kLiPkJsKxBMZ6GZdOSPJXiOzPM984oPYZ5AnehYx5WQp1+ME8I/P/pRA==}
@@ -15512,11 +15500,6 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.3
 
-  use-context-selector@2.0.0(react@19.3.1)(scheduler@0.28.0):
-    dependencies:
-      react: 19.3.1
-      scheduler: 0.28.0
-
   use-isomorphic-layout-effect@1.2.1(@types/react@19.3.3)(react@19.3.1):
     dependencies:
       react: 19.3.1
@@ -16068,7 +16051,6 @@ time:
   uglify-js@3.19.3: '2024-08-29T13:49:01.316Z'
   undici@8.14.1: '2026-12-04T12:42:33.868Z'
   unist-util-visit@5.2.0: '2026-10-24T18:44:36.789Z'
-  use-context-selector@2.0.0: '2024-05-06T11:23:59.259Z'
   uuid@14.0.3: '2026-10-10T00:30:19.423Z'
   verkit@0.5.0: '2026-09-18T17:52:29.936Z'
   vfile@6.0.3: '2024-08-27T09:12:42.377Z'

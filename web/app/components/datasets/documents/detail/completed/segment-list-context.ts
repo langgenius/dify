@@ -3,35 +3,45 @@ import type {
   SegmentResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
 import { noop } from 'es-toolkit/function'
-import { createContext, useContextSelector } from 'use-context-selector'
+import { createContext, use } from 'react'
 
-type CurrSegmentType = {
+export type CurrSegmentType = {
   segInfo?: SegmentResponse
   showModal: boolean
   isEditMode?: boolean
 }
 
-type CurrChildChunkType = {
+export type CurrChildChunkType = {
   childChunkInfo?: ChildChunkResponse
   showModal: boolean
 }
 
-export type SegmentListContextValue = {
-  isCollapsed: boolean
+export type SegmentListFullScreenContextValue = {
   fullScreen: boolean
   toggleFullScreen: () => void
+}
+
+export type SegmentListSelectionContextValue = {
   currSegment: CurrSegmentType
   currChildChunk: CurrChildChunkType
 }
 
-export const SegmentListContext = createContext<SegmentListContextValue>({
-  isCollapsed: true,
+export const SegmentListCollapsedContext = createContext<boolean>(true)
+
+export const SegmentListFullScreenContext = createContext<SegmentListFullScreenContextValue>({
   fullScreen: false,
   toggleFullScreen: noop,
+})
+
+export const SegmentListSelectionContext = createContext<SegmentListSelectionContextValue>({
   currSegment: { showModal: false },
   currChildChunk: { showModal: false },
 })
 
-export const useSegmentListContext = <T>(selector: (value: SegmentListContextValue) => T): T => {
-  return useContextSelector(SegmentListContext, selector)
-}
+export const useSegmentListCollapsed = (): boolean => use(SegmentListCollapsedContext)
+
+export const useSegmentListFullScreen = (): SegmentListFullScreenContextValue =>
+  use(SegmentListFullScreenContext)
+
+export const useSegmentListSelection = (): SegmentListSelectionContextValue =>
+  use(SegmentListSelectionContext)

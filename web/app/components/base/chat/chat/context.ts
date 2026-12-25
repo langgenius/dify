@@ -1,7 +1,6 @@
 import type { ChatItem } from '../types'
 import type { ChatProps } from './index'
-import { createContext as createReactContext, use, useMemo } from 'react'
-import { createContext, useContextSelector } from 'use-context-selector'
+import { createContext, use, useMemo } from 'react'
 
 export type ChatConfigContextValue = Pick<
   ChatProps,
@@ -38,25 +37,24 @@ export const ChatContext = createContext<ChatContextValue>({
   readonly: false,
 })
 
-export const ChatRespondingContext = createReactContext<boolean | undefined | typeof UNSET>(UNSET)
+export const ChatRespondingContext = createContext<boolean | undefined | typeof UNSET>(UNSET)
 
-export const ChatListContext = createReactContext<ChatItem[] | typeof UNSET>(UNSET)
+export const ChatListContext = createContext<ChatItem[] | typeof UNSET>(UNSET)
 
 export const useChatContextSelector = <T>(selector: (value: ChatConfigContextValue) => T): T =>
-  useContextSelector(ChatContext, selector)
+  selector(use(ChatContext))
 
-export const useChatConfigContext = (): ChatConfigContextValue =>
-  useContextSelector(ChatContext, (value) => value)
+export const useChatConfigContext = (): ChatConfigContextValue => use(ChatContext)
 
 export const useChatIsResponding = (): boolean | undefined => {
   const responding = use(ChatRespondingContext)
-  const legacyResponding = useContextSelector(ChatContext, (value) => value.isResponding)
+  const legacyResponding = use(ChatContext).isResponding
 
   return responding === UNSET ? legacyResponding : responding
 }
 
 export const useChatContext = (): ChatConfigContextValue & ChatStateContextValue => {
-  const configContext = useContextSelector(ChatContext, (value) => value)
+  const configContext = use(ChatContext)
   const chatList = use(ChatListContext)
   const isResponding = use(ChatRespondingContext)
 

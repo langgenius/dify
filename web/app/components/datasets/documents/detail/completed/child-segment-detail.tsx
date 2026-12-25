@@ -15,7 +15,7 @@ import { ActionButtons } from './common/action-buttons'
 import ChunkContent from './common/chunk-content'
 import Dot from './common/dot'
 import { SegmentIndexTag } from './common/segment-index-tag'
-import { useSegmentListContext } from './segment-list-context'
+import { useSegmentListFullScreen } from './segment-list-context'
 
 type IChildSegmentDetailProps = {
   chunkId: string
@@ -56,8 +56,7 @@ const ChildSegmentDetail = ({
   const [content, setContent] = useState(childChunkInfo?.content || '')
   const { eventEmitter } = useEventEmitterContextContext()
   const [loading, setLoading] = useState(false)
-  const fullScreen = useSegmentListContext((s) => s.fullScreen)
-  const toggleFullScreen = useSegmentListContext((s) => s.toggleFullScreen)
+  const { fullScreen, toggleFullScreen } = useSegmentListFullScreen()
 
   const handleCancel = () => {
     onCancel()

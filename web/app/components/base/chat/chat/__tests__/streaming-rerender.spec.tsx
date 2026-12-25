@@ -6,7 +6,6 @@ import { memo, Profiler, useState } from 'react'
 import MarkdownButton from '@/app/components/base/markdown-blocks/button'
 import MarkdownLink from '@/app/components/base/markdown-blocks/link'
 import ThinkBlock from '@/app/components/base/markdown-blocks/think-block'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
@@ -310,7 +309,7 @@ describe('Chat streaming re-render isolation', () => {
     expect(profilerCounts.get('streaming-answer')).toBe(4)
   })
 
-  it('preserves useChatContext compatibility for both ChatContextProvider and direct ChatContext.Provider', () => {
+  it('preserves useChatContext compatibility for both ChatContextProvider and direct ChatContext', () => {
     const ContextReader = () => {
       const { chatList, isResponding, readonly, onSend } = useChatContext()
       return (
@@ -338,12 +337,9 @@ describe('Chat streaming re-render isolation', () => {
     expect(summary).toHaveAttribute('data-has-send', 'true')
 
     rerender(
-      <ContextSelectorProvider
-        context={ChatContext}
-        value={{ chatList: createConversation(2), isResponding: false, onSend }}
-      >
+      <ChatContext value={{ chatList: createConversation(2), isResponding: false, onSend }}>
         <ContextReader />
-      </ContextSelectorProvider>,
+      </ChatContext>,
     )
 
     expect(screen.getByTestId('ctx-summary')).toHaveAttribute('data-count', '4')

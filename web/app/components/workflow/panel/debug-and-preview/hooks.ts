@@ -810,12 +810,15 @@ export const useChat = (
     }
   }
 
-  const getHumanInputNodeData = (nodeID: string) => {
-    const { getNodes } = store.getState()
-    const nodes = getNodes().filter((node) => node.type === CUSTOM_NODE)
-    const node = nodes.find((n) => n.id === nodeID)
-    return node
-  }
+  const getHumanInputNodeData = useCallback(
+    (nodeID: string) => {
+      const { getNodes } = store.getState()
+      const nodes = getNodes().filter((node) => node.type === CUSTOM_NODE)
+      const node = nodes.find((n) => n.id === nodeID)
+      return node
+    },
+    [store],
+  )
 
   const handleResume = useCallback(
     (messageId: string, workflowRunId: string, { onGetSuggestedQuestions }: SendCallback) => {

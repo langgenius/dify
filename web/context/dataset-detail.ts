@@ -1,7 +1,7 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { QueryObserverResult, RefetchOptions } from '@tanstack/react-query'
 import type { IndexingType } from '@/models/datasets'
-import { createContext, useContextSelector } from 'use-context-selector'
+import { createContext, use } from 'react'
 
 type DatasetDetailContextValue = {
   indexingTechnique?: IndexingType
@@ -12,11 +12,11 @@ type DatasetDetailContextValue = {
 }
 const DatasetDetailContext = createContext<DatasetDetailContextValue>({})
 
-export const useDatasetDetailContext = () => useContextSelector(DatasetDetailContext, (v) => v)
+export const useDatasetDetailContext = () => use(DatasetDetailContext)
 
 export const useDatasetDetailContextWithSelector = <T>(
   selector: (value: DatasetDetailContextValue) => T,
 ): T => {
-  return useContextSelector(DatasetDetailContext, selector)
+  return selector(use(DatasetDetailContext))
 }
 export default DatasetDetailContext

@@ -9,7 +9,6 @@ import ExtraInfo from '@/app/components/datasets/extra-info'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { permissionContextAtom } from '@/context/permission-state'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import DatasetInfo, { DatasetInfoSkeleton } from './dataset-info'
@@ -146,6 +145,15 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
     </div>
   )
 
+  const datasetDetailContextValue = useMemo(
+    () => ({
+      indexingTechnique: datasetRes?.indexing_technique ?? undefined,
+      dataset: datasetRes,
+      mutateDatasetRes,
+    }),
+    [datasetRes, mutateDatasetRes],
+  )
+
   if (!datasetRes) {
     if (!isDatasetPending) return null
     return (
@@ -166,14 +174,7 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
   }
 
   return (
-    <ContextSelectorProvider
-      context={DatasetDetailContext}
-      value={{
-        indexingTechnique: datasetRes.indexing_technique ?? undefined,
-        dataset: datasetRes,
-        mutateDatasetRes,
-      }}
-    >
+    <DatasetDetailContext value={datasetDetailContextValue}>
       <div className={sectionClassName}>
         {!expand && collapsedDivider}
         <div className="py-2">
@@ -203,7 +204,7 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
           </div>
         )}
       </div>
-    </ContextSelectorProvider>
+    </DatasetDetailContext>
   )
 }
 

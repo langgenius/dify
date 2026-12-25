@@ -26,7 +26,6 @@ import {
   DEFAULT_COMPLETION_PROMPT_CONFIG,
 } from '@/config'
 import ConfigContext from '@/context/debug-configuration'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptMode } from '@/models/debug'
 import { consoleQuery } from '@/service/console'
 import { tryAppDatasetsQueryOptions } from '@/service/try-app-queries'
@@ -35,6 +34,29 @@ import { correctModelProvider, correctToolProvider } from '@/utils'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { basePath } from '@/utils/var'
+
+const EMPTY_INPUTS: Record<string, string> = {}
+const DEFAULT_DISABLED_CONFIG = { enabled: false }
+const DEFAULT_TEXT_TO_SPEECH_CONFIG = {
+  enabled: false,
+  voice: '',
+  language: '',
+}
+const DEFAULT_ANNOTATION_CONFIG = {
+  id: '',
+  enabled: false,
+  score_threshold: ANNOTATION_DEFAULT.score_threshold,
+  embedding_model: {
+    embedding_provider_name: '',
+    embedding_model_name: '',
+  },
+}
+const DEFAULT_VISION_CONFIG = {
+  enabled: false,
+  number_limits: 2,
+  detail: Resolution.low,
+  transfer_methods: [TransferMethod.local_file],
+}
 
 type Props = {
   readonly appId: string
@@ -433,34 +455,11 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
   const chatPromptConfig = isAdvancedMode
     ? modelConfig?.chat_prompt_config || clone(DEFAULT_CHAT_PROMPT_CONFIG)
     : undefined
-  const suggestedQuestions = modelConfig?.suggested_questions || []
-  const moreLikeThisConfig = modelConfig?.more_like_this || { enabled: false }
-  const suggestedQuestionsAfterAnswerConfig = modelConfig?.suggested_questions_after_answer || {
-    enabled: false,
-  }
-  const speechToTextConfig = modelConfig?.speech_to_text || { enabled: false }
-  const textToSpeechConfig = modelConfig?.text_to_speech || {
-    enabled: false,
-    voice: '',
-    language: '',
-  }
-  const citationConfig = modelConfig?.retriever_resource || { enabled: false }
-  const annotationConfig = modelConfig?.annotation_reply || {
-    id: '',
-    enabled: false,
-    score_threshold: ANNOTATION_DEFAULT.score_threshold,
-    embedding_model: {
-      embedding_provider_name: '',
-      embedding_model_name: '',
-    },
-  }
-  const moderationConfig = modelConfig?.sensitive_word_avoidance || { enabled: false }
   // completion configuration
   const completionPromptConfig =
     modelConfig?.completion_prompt_config || (clone(DEFAULT_COMPLETION_PROMPT_CONFIG) as any)
 
   // prompt & model config
-  const inputs = {}
   const query = ''
   const completionParams = useState<FormValue>({})
 
@@ -473,12 +472,6 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
   const isShowDocumentConfig = !!currModel?.features?.includes(ModelFeatureEnum.document)
   const isShowAudioConfig = !!currModel?.features?.includes(ModelFeatureEnum.audio)
   const isAllowVideoUpload = !!currModel?.features?.includes(ModelFeatureEnum.video)
-  const visionConfig = {
-    enabled: false,
-    number_limits: 2,
-    detail: Resolution.low,
-    transfer_methods: [TransferMethod.local_file],
-  }
 
   const featuresData: FeaturesData = useMemo(() => {
     return {
@@ -523,6 +516,102 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
     }
   }, [modelConfig])
 
+  const value = useMemo(
+    () => ({
+      readonly: true,
+      appId,
+      isTrailFinished: false,
+      mode,
+      modelModeType: '',
+      promptMode,
+      isAdvancedMode,
+      isAgent,
+      isOpenAI: false,
+      isFunctionCall: false,
+      collectionList: [],
+      setPromptMode: noop,
+      canReturnToSimpleMode: false,
+      setCanReturnToSimpleMode: noop,
+      chatPromptConfig,
+      completionPromptConfig,
+      currentAdvancedPrompt: '',
+      setCurrentAdvancedPrompt: noop,
+      conversationHistoriesRole: completionPromptConfig.conversation_histories_role,
+      showHistoryModal: false,
+      setConversationHistoriesRole: noop,
+      hasSetBlockStatus: true,
+      conversationId: '',
+      introduction: '',
+      setIntroduction: noop,
+      suggestedQuestions: modelConfig?.suggested_questions || [],
+      setSuggestedQuestions: noop,
+      setConversationId: noop,
+      controlClearChatMessage: false,
+      setControlClearChatMessage: noop,
+      prevPromptConfig: {},
+      setPrevPromptConfig: noop,
+      moreLikeThisConfig: modelConfig?.more_like_this || DEFAULT_DISABLED_CONFIG,
+      setMoreLikeThisConfig: noop,
+      suggestedQuestionsAfterAnswerConfig:
+        modelConfig?.suggested_questions_after_answer || DEFAULT_DISABLED_CONFIG,
+      setSuggestedQuestionsAfterAnswerConfig: noop,
+      speechToTextConfig: modelConfig?.speech_to_text || DEFAULT_DISABLED_CONFIG,
+      setSpeechToTextConfig: noop,
+      textToSpeechConfig: modelConfig?.text_to_speech || DEFAULT_TEXT_TO_SPEECH_CONFIG,
+      setTextToSpeechConfig: noop,
+      citationConfig: modelConfig?.retriever_resource || DEFAULT_DISABLED_CONFIG,
+      setCitationConfig: noop,
+      annotationConfig: modelConfig?.annotation_reply || DEFAULT_ANNOTATION_CONFIG,
+      setAnnotationConfig: noop,
+      moderationConfig: modelConfig?.sensitive_word_avoidance || DEFAULT_DISABLED_CONFIG,
+      setModerationConfig: noop,
+      externalDataToolsConfig: {},
+      setExternalDataToolsConfig: noop,
+      formattingChanged: false,
+      setFormattingChanged: noop,
+      inputs: EMPTY_INPUTS,
+      setInputs: noop,
+      query,
+      setQuery: noop,
+      completionParams,
+      setCompletionParams: noop,
+      modelConfig,
+      setModelConfig: noop,
+      showSelectDataSet: noop,
+      dataSets: dataSetData?.data || [],
+      setDataSets: noop,
+      datasetConfigs: [],
+      datasetConfigsRef: {},
+      setDatasetConfigs: noop,
+      hasSetContextVar: true,
+      isShowVisionConfig,
+      visionConfig: DEFAULT_VISION_CONFIG,
+      setVisionConfig: noop,
+      isAllowVideoUpload,
+      isShowDocumentConfig,
+      isShowAudioConfig,
+      rerankSettingModalOpen: false,
+      setRerankSettingModalOpen: noop,
+    }),
+    [
+      appId,
+      chatPromptConfig,
+      completionParams,
+      completionPromptConfig,
+      dataSetData?.data,
+      isAdvancedMode,
+      isAgent,
+      isAllowVideoUpload,
+      isShowAudioConfig,
+      isShowDocumentConfig,
+      isShowVisionConfig,
+      mode,
+      modelConfig,
+      promptMode,
+      query,
+    ],
+  )
+
   if (isLoading) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -530,83 +619,8 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
       </div>
     )
   }
-  const value = {
-    readonly: true,
-    appId,
-    isTrailFinished: false,
-    mode,
-    modelModeType: '',
-    promptMode,
-    isAdvancedMode,
-    isAgent,
-    isOpenAI: false,
-    isFunctionCall: false,
-    collectionList: [],
-    setPromptMode: noop,
-    canReturnToSimpleMode: false,
-    setCanReturnToSimpleMode: noop,
-    chatPromptConfig,
-    completionPromptConfig,
-    currentAdvancedPrompt: '',
-    setCurrentAdvancedPrompt: noop,
-    conversationHistoriesRole: completionPromptConfig.conversation_histories_role,
-    showHistoryModal: false,
-    setConversationHistoriesRole: noop,
-    hasSetBlockStatus: true,
-    conversationId: '',
-    introduction: '',
-    setIntroduction: noop,
-    suggestedQuestions,
-    setSuggestedQuestions: noop,
-    setConversationId: noop,
-    controlClearChatMessage: false,
-    setControlClearChatMessage: noop,
-    prevPromptConfig: {},
-    setPrevPromptConfig: noop,
-    moreLikeThisConfig,
-    setMoreLikeThisConfig: noop,
-    suggestedQuestionsAfterAnswerConfig,
-    setSuggestedQuestionsAfterAnswerConfig: noop,
-    speechToTextConfig,
-    setSpeechToTextConfig: noop,
-    textToSpeechConfig,
-    setTextToSpeechConfig: noop,
-    citationConfig,
-    setCitationConfig: noop,
-    annotationConfig,
-    setAnnotationConfig: noop,
-    moderationConfig,
-    setModerationConfig: noop,
-    externalDataToolsConfig: {},
-    setExternalDataToolsConfig: noop,
-    formattingChanged: false,
-    setFormattingChanged: noop,
-    inputs,
-    setInputs: noop,
-    query,
-    setQuery: noop,
-    completionParams,
-    setCompletionParams: noop,
-    modelConfig,
-    setModelConfig: noop,
-    showSelectDataSet: noop,
-    dataSets,
-    setDataSets: noop,
-    datasetConfigs: [],
-    datasetConfigsRef: {},
-    setDatasetConfigs: noop,
-    hasSetContextVar: true,
-    isShowVisionConfig,
-    visionConfig,
-    setVisionConfig: noop,
-    isAllowVideoUpload,
-    isShowDocumentConfig,
-    isShowAudioConfig,
-    rerankSettingModalOpen: false,
-    setRerankSettingModalOpen: noop,
-  }
   return (
-    <ContextSelectorProvider context={ConfigContext} value={value as any}>
+    <ConfigContext value={value as any}>
       <FeaturesProvider features={featuresData}>
         <div className="flex size-full flex-col bg-components-panel-on-panel-item-bg">
           <div className="relative flex h-50 grow">
@@ -622,7 +636,7 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
                   <Debug
                     isPreview
                     onSetting={noop}
-                    inputs={inputs}
+                    inputs={EMPTY_INPUTS}
                     modelParameterParams={{
                       setModel: noop,
                       onCompletionParamsChange: noop,
@@ -637,7 +651,7 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
           </div>
         </div>
       </FeaturesProvider>
-    </ContextSelectorProvider>
+    </ConfigContext>
   )
 }
 export default memo(BasicAppPreview)

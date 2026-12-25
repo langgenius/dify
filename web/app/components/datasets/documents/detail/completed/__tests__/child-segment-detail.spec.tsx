@@ -12,9 +12,7 @@ vi.mock('../../context', () => ({
     select({ canEdit: true }),
 }))
 vi.mock('../segment-list-context', () => ({
-  useSegmentListContext: (
-    select: (state: { fullScreen: boolean; toggleFullScreen: () => void }) => unknown,
-  ) => select({ fullScreen: false, toggleFullScreen: vi.fn() }),
+  useSegmentListFullScreen: () => ({ fullScreen: false, toggleFullScreen: vi.fn() }),
 }))
 
 function setup() {

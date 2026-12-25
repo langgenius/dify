@@ -18,7 +18,7 @@ import AddAnother from './common/add-another'
 import ChunkContent from './common/chunk-content'
 import Dot from './common/dot'
 import { SegmentIndexTag } from './common/segment-index-tag'
-import { useSegmentListContext } from './segment-list-context'
+import { useSegmentListFullScreen } from './segment-list-context'
 
 type NewChildSegmentModalProps = {
   chunkId: string
@@ -39,8 +39,7 @@ const NewChildSegmentModal = ({
   const { datasetId = '', documentId = '' } = useParams<{ datasetId: string; documentId: string }>()
   const [loading, setLoading] = useState(false)
   const [addAnother, setAddAnother] = useState(true)
-  const fullScreen = useSegmentListContext((s) => s.fullScreen)
-  const toggleFullScreen = useSegmentListContext((s) => s.toggleFullScreen)
+  const { fullScreen, toggleFullScreen } = useSegmentListFullScreen()
   const parentMode = useDocumentContext((s) => s.parentMode)
 
   const isFullDocMode = parentMode === 'full-doc'

@@ -1,12 +1,12 @@
 import type { AppData } from '@/models/share'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useSuspenseQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import LogoHeader from '@/app/components/base/logo/logo-embedded-chat-header'
 import { WebAppConnectionsProvider } from '@/app/components/share/connections/connection-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { AppSourceType } from '@/service/share'
@@ -125,56 +125,98 @@ const EmbeddedChatbotWrapper = () => {
     allInputsHidden,
     initUserVariables,
   } = useEmbeddedChatbot(AppSourceType.webApp)
-  const theme = createTheme(
-    appData?.site?.chat_color_theme ?? null,
-    appData?.site?.chat_color_theme_inverted ?? false,
+  const theme = useMemo(
+    () =>
+      createTheme(
+        appData?.site?.chat_color_theme ?? null,
+        appData?.site?.chat_color_theme_inverted ?? false,
+      ),
+    [appData?.site?.chat_color_theme, appData?.site?.chat_color_theme_inverted],
   )
 
   const address = resolveWebAppAddress()
   const chat = <Chatbot />
   const supportsConnections = appData?.mode === 'advanced-chat' && address?.kind === 'default'
 
+  const contextValue = useMemo(
+    () => ({
+      appSourceType: AppSourceType.webApp,
+      appData: (appData as AppData) || null,
+      appParams,
+      appMeta,
+      appChatListDataLoading,
+      currentConversationId,
+      currentConversationItem,
+      appPrevChatList,
+      pinnedConversationList,
+      conversationList,
+      newConversationInputs,
+      newConversationInputsRef,
+      handleNewConversationInputsChange,
+      inputsForms,
+      handleNewConversation,
+      handleStartChat,
+      handleChangeConversation,
+      handleNewConversationCompleted,
+      chatShouldReloadKey,
+      conversationSession: supportsConnections ? conversationSession : undefined,
+      isBelowSm,
+      isInstalledApp,
+      allowResetChat,
+      appId,
+      handleFeedback,
+      currentChatInstanceRef,
+      theme,
+      clearChatList,
+      setClearChatList,
+      isResponding,
+      setIsResponding,
+      currentConversationInputs,
+      setCurrentConversationInputs,
+      allInputsHidden,
+      initUserVariables,
+    }),
+    [
+      appData,
+      appParams,
+      appMeta,
+      appChatListDataLoading,
+      currentConversationId,
+      currentConversationItem,
+      appPrevChatList,
+      pinnedConversationList,
+      conversationList,
+      newConversationInputs,
+      newConversationInputsRef,
+      handleNewConversationInputsChange,
+      inputsForms,
+      handleNewConversation,
+      handleStartChat,
+      handleChangeConversation,
+      handleNewConversationCompleted,
+      chatShouldReloadKey,
+      supportsConnections,
+      conversationSession,
+      isBelowSm,
+      isInstalledApp,
+      allowResetChat,
+      appId,
+      handleFeedback,
+      currentChatInstanceRef,
+      theme,
+      clearChatList,
+      setClearChatList,
+      isResponding,
+      setIsResponding,
+      currentConversationInputs,
+      setCurrentConversationInputs,
+      allInputsHidden,
+      initUserVariables,
+    ],
+  )
+
   return (
-    <ContextSelectorProvider
-      context={EmbeddedChatbotContext}
-      value={{
-        appSourceType: AppSourceType.webApp,
-        appData: (appData as AppData) || null,
-        appParams,
-        appMeta,
-        appChatListDataLoading,
-        currentConversationId,
-        currentConversationItem,
-        appPrevChatList,
-        pinnedConversationList,
-        conversationList,
-        newConversationInputs,
-        newConversationInputsRef,
-        handleNewConversationInputsChange,
-        inputsForms,
-        handleNewConversation,
-        handleStartChat,
-        handleChangeConversation,
-        handleNewConversationCompleted,
-        chatShouldReloadKey,
-        conversationSession: supportsConnections ? conversationSession : undefined,
-        isBelowSm,
-        isInstalledApp,
-        allowResetChat,
-        appId,
-        handleFeedback,
-        currentChatInstanceRef,
-        theme,
-        clearChatList,
-        setClearChatList,
-        isResponding,
-        setIsResponding,
-        currentConversationInputs,
-        setCurrentConversationInputs,
-        allInputsHidden,
-        initUserVariables,
-      }}
-    >
+    <EmbeddedChatbotContext value={contextValue}>
       {supportsConnections ? (
         <WebAppConnectionsProvider
           address={address}
@@ -186,7 +228,7 @@ const EmbeddedChatbotWrapper = () => {
       ) : (
         chat
       )}
-    </ContextSelectorProvider>
+    </EmbeddedChatbotContext>
   )
 }
 

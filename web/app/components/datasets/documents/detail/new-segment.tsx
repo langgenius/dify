@@ -20,7 +20,7 @@ import ChunkContent from './completed/common/chunk-content'
 import Dot from './completed/common/dot'
 import Keywords from './completed/common/keywords'
 import { SegmentIndexTag } from './completed/common/segment-index-tag'
-import { useSegmentListContext } from './completed/segment-list-context'
+import { useSegmentListFullScreen } from './completed/segment-list-context'
 
 type NewSegmentModalProps = {
   onCancel: () => void
@@ -44,8 +44,7 @@ const NewSegmentModal = ({
   const [keywords, setKeywords] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [addAnother, setAddAnother] = useState(true)
-  const fullScreen = useSegmentListContext((s) => s.fullScreen)
-  const toggleFullScreen = useSegmentListContext((s) => s.toggleFullScreen)
+  const { fullScreen, toggleFullScreen } = useSegmentListFullScreen()
   const indexingTechnique = useDatasetDetailContextWithSelector(
     (s) => s.dataset?.indexing_technique,
   )

@@ -3,7 +3,7 @@ import type { ChatConfig, ChatItem, OnFeedback } from '../types'
 import type { Theme } from './theme/theme'
 import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
 import { noop } from 'es-toolkit/function'
-import { createContext, useContextSelector } from 'use-context-selector'
+import { createContext, use } from 'react'
 import { AppSourceType } from '@/service/share'
 
 export type EmbeddedChatbotContextValue = {
@@ -81,4 +81,4 @@ export const EmbeddedChatbotContext = createContext<EmbeddedChatbotContextValue>
   allInputsHidden: false,
   initUserVariables: {},
 })
-export const useEmbeddedChatbotContext = () => useContextSelector(EmbeddedChatbotContext, (v) => v)
+export const useEmbeddedChatbotContext = () => use(EmbeddedChatbotContext)

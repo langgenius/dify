@@ -1,5 +1,5 @@
 import type { ChunkingMode, ParentMode } from '@/models/datasets'
-import { createContext, useContextSelector } from 'use-context-selector'
+import { createContext, use } from 'react'
 
 export type DocumentContextValue = {
   datasetId?: string
@@ -12,5 +12,5 @@ export type DocumentContextValue = {
 export const DocumentContext = createContext<DocumentContextValue>({})
 
 export const useDocumentContext = <T>(selector: (value: DocumentContextValue) => T) => {
-  return useContextSelector(DocumentContext, selector)
+  return selector(use(DocumentContext))
 }

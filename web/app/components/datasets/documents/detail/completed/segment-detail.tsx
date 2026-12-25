@@ -21,7 +21,7 @@ import Keywords from './common/keywords'
 import RegenerationModal from './common/regeneration-modal'
 import { SegmentIndexTag } from './common/segment-index-tag'
 import SummaryText from './common/summary-text'
-import { useSegmentListContext } from './segment-list-context'
+import { useSegmentListFullScreen } from './segment-list-context'
 
 type ISegmentDetailProps = {
   segInfo?: Partial<SegmentResponse> & { id: string }
@@ -87,8 +87,7 @@ export function SegmentDetail({
   const { eventEmitter } = useEventEmitterContextContext()
   const [loading, setLoading] = useState(false)
   const [showRegenerationModal, setShowRegenerationModal] = useState(false)
-  const fullScreen = useSegmentListContext((s) => s.fullScreen)
-  const toggleFullScreen = useSegmentListContext((s) => s.toggleFullScreen)
+  const { fullScreen, toggleFullScreen } = useSegmentListFullScreen()
   const parentMode = useDocumentContext((s) => s.parentMode)
   const indexingTechnique = useDatasetDetailContextWithSelector(
     (s) => s.dataset?.indexing_technique,
