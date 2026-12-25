@@ -45,7 +45,7 @@
   "studio.accessControl.description": "با اعمال یک خط‌مشی IP، دسترسی به این برنامه را کنترل کنید.",
   "studio.accessControl.downgradeDescription": "کنترل دسترسی در طرح‌های Professional و Team در دسترس است.",
   "studio.accessControl.downgradeTitle": "این برنامه دیگر محافظت نمی‌شود",
-  "studio.accessControl.emptyPoliciesReadOnly": "از مالک یا مدیر فضای کاری بخواهید یک سیاست IP ایجاد کند.",
+  "studio.accessControl.emptyPoliciesReadOnly": "از یکی از اعضای فضای کاری که می‌تواند سیاست‌های IP را مدیریت کند بخواهید یک سیاست ایجاد کند.",
   "studio.accessControl.emptyPoliciesTitle": "هنوز هیچ خط‌مشی IP در این فضای کاری وجود ندارد",
   "studio.accessControl.entryLabel": "کنترل دسترسی",
   "studio.accessControl.ipPolicy": "خط‌مشی IP",

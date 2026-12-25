@@ -1027,7 +1027,9 @@ describe('supported access points and binding permission', () => {
     renderEntry({ plan: 'professional', role: 'editor' })
     await user.click(getChip())
 
-    expect(screen.getByText('Ask a workspace owner or admin to create one.')).toBeInTheDocument()
+    expect(
+      screen.getByText('Ask a workspace member who can manage IP policies to create one.'),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Create an IP policy' })).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /(?:Manage|View) IP policies/ }),

@@ -373,6 +373,8 @@ AGENT_BACKEND_BASE_URL=${AGENT_BACKEND_BASE_URL-http://agent_backend:5050}
 ENABLE_DIFY_BUILDER_RECONCILER=${ENABLE_DIFY_BUILDER_RECONCILER-false}
 # Notification sweep interval in minutes.
 # DIFY_BUILDER_RECONCILE_INTERVAL=5
+# Set WORKFLOW_POINT_AND_TALK_ENABLED=false to disable Point and Talk canvas editing.
+# WORKFLOW_POINT_AND_TALK_ENABLED=true
 
 # ------------------------------
 # Workflow storage and retention

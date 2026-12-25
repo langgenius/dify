@@ -254,7 +254,7 @@
   "newApp.noTemplateFound": "Şablon tapılmadı",
   "newApp.noTemplateFoundTip": "Başqa açar sözlərlə axtarmağa cəhd edin.",
   "newApp.optimizeFailed": "Sorğunu optimallaşdırmaq mümkün olmadı. Yenidən cəhd edin.",
-  "newApp.optimizeModelContactAdmin": "Quraşdırmanı tamamlamaq üçün iş sahəsinin administratoru ilə əlaqə saxlayın.",
+  "newApp.optimizeModelContactAdmin": "Standart dil modelini təyin etmək üçün modelləri konfiqurasiya edə bilən iş sahəsi üzvünə müraciət edin.",
   "newApp.optimizeModelRequired": "Sorğunu təkmilləşdirməzdən əvvəl model parametrlərində istifadə edilə bilən standart sistem dil modelini konfiqurasiya edin.",
   "newApp.optimizeNoChange": "Sorğunuz dəyişdirilmədi.",
   "newApp.optimizeWithAI": "Süni intellektlə optimallaşdır",

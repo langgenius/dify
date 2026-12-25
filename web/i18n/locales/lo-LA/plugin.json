@@ -56,7 +56,7 @@
   "auth.connection.saveAsDefault": "ບັນທຶກເປັນຄ່າເລີ່ມຕົ້ນ",
   "auth.connection.saveWithProvider": "ບັນທຶກການເຊື່ອມຕໍ່ {{provider}}",
   "auth.connection.setWorkspaceDefault": "ຕັ້ງເປັນຄ່າເລີ່ມຕົ້ນຂອງພື້ນທີ່ເຮັດວຽກ",
-  "auth.credentialUnavailable": "ຂໍ້ມູນການເຂົ້າລະບົບບໍ່ພ້ອມໃຊ້ງານໃນຂະນະນີ້. ກະລຸນາຕິດຕໍ່ຜູ້ດູແລລະບົບ.",
+  "auth.credentialUnavailable": "ຂໍ້ມູນການເຂົ້າລະບົບນີ້ບໍ່ພ້ອມໃຊ້ງານ. ກະລຸນາຂໍໃຫ້ສະມາຊິກພື້ນທີ່ເຮັດວຽກທີ່ມີສິດຈັດການຂໍ້ມູນການເຂົ້າລະບົບກວດສອບ.",
   "auth.credentialUnavailableInButton": "ຂໍ້ມູນການເຂົ້າລະບົບບໍ່ພ້ອມໃຊ້ງານ",
   "auth.custom": "ກຳນົດເອງ",
   "auth.customClientInfo": "ໃຊ້ແອັບ OAuth ຂອງທ່ານເອງ. ປ້ອນ ID ໄຄລເອັນ ແລະ ລະຫັດລັບໄຄລເອັນຂອງແອັບ ແລະ ລົງທະບຽນ URI ປ່ຽນເສັ້ນທາງຕໍ່ໄປນີ້.",

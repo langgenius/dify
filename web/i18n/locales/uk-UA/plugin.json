@@ -56,7 +56,7 @@
   "auth.connection.saveAsDefault": "Зберегти як підключення за замовчуванням",
   "auth.connection.saveWithProvider": "Зберегти підключення до {{provider}}",
   "auth.connection.setWorkspaceDefault": "Встановити за замовчуванням у робочому просторі",
-  "auth.credentialUnavailable": "Облікові дані наразі недоступні. Будь ласка, зверніться до адміністратора.",
+  "auth.credentialUnavailable": "Ці облікові дані недоступні. Попросіть учасника робочого простору, який може керувати обліковими даними, перевірити їх.",
   "auth.credentialUnavailableInButton": "Облікові дані недоступні",
   "auth.custom": "Користувацький",
   "auth.customClientInfo": "Використовуйте власний застосунок OAuth. Введіть його ID клієнта та секрет клієнта й зареєструйте наведений нижче URI перенаправлення.",
