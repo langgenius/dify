@@ -3,6 +3,8 @@ import { consoleQuery } from '@/service/console'
 import { apiError, pendingResponse, setupFakeApi } from '@/test/fake-api'
 import {
   datasetsPage,
+  guideButton,
+  guideDialog,
   lastSearchParams,
   members,
   search,
@@ -142,15 +144,19 @@ describe('NewKnowledgeList filters', () => {
     })
 
     // spec: knowledge-spaces/filters-without-a-match-are-not-the-first-run-empty-state
-    it('keeps filters available instead of showing the onboarding example when a tag has no matches', async () => {
+    it('keeps the guide and tag filters available to readers when a tag has no matches', async () => {
       fake.console.knowledgeFs.spaces.get.mockImplementation(async (input) =>
         input?.query?.tag_ids?.length
           ? spacesPage()
           : spacesPage([space('space-1', 'Support knowledge')]),
       )
-      await setup()
+      await setup({ workspacePermissionKeys: [] })
       const card = page.getByRole('link', { name: 'Support knowledge' })
       await expect.element(card).toBeVisible()
+      await expect.element(guideButton()).toBeVisible()
+      await expect
+        .element(page.getByRole('link', { name: 'knowledgeCreate.createTitle' }))
+        .not.toBeInTheDocument()
       await page.getByRole('combobox', { name: 'common.tag.placeholder' }).click()
       await page.getByRole('option', { name: 'Public docs' }).click()
       await userEvent.keyboard('{Escape}')
@@ -163,6 +169,12 @@ describe('NewKnowledgeList filters', () => {
       await expect
         .element(page.getByRole('button', { name: 'knowledgeSpace.guide.ask' }))
         .not.toBeInTheDocument()
+      await guideButton().click()
+      await expect.element(guideDialog()).toBeVisible()
+      await userEvent.keyboard('{Escape}')
+      await expect.element(guideDialog()).not.toBeInTheDocument()
+      await expect.element(guideButton()).toHaveFocus()
+      await expect.element(card).not.toBeInTheDocument()
       await page.getByRole('button', { name: 'common.operation.clear' }).click()
       await expect.element(card).toBeVisible()
     })

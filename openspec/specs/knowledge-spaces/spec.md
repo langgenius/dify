@@ -27,7 +27,7 @@ The Knowledge page SHALL let a member switch between **Classic Knowledge Base** 
 
 ### Requirement: Demonstrate how to create and use an Agent Knowledge Base
 
-The Agent list header SHALL offer a larger view of the inline guide. The guide SHALL follow the pointer and zoom in on eight steps. After creation and upload, it SHALL show Overview, navigate back to Documents and inspect automatic chunking. It SHALL then show the question, the Research steps, the answer and a cited source. Members SHALL be able to pause, resume or select any step. Playback SHALL NOT create resources, upload files or run a model.
+The Agent empty state and list toolbar SHALL offer all members a guide, beside the create action when present. The guide SHALL follow the pointer and zoom in on eight steps covering creation, upload, Overview, automatic chunking in Documents, a question, Research, the answer and its source. Members SHALL be able to pause, resume or select any step. Playback SHALL NOT create resources, upload files or run a model.
 
 #### Scenario: Switch lists without an interruption
 
@@ -37,7 +37,7 @@ The Agent list header SHALL offer a larger view of the inline guide. The guide S
 
 #### Scenario: Reopen the guide from the Agent list
 
-- **WHEN** a member opens the guide from the Agent list header, selects the answer and closes the guide
+- **WHEN** a member opens the guide from the Agent list toolbar, selects the answer and closes the guide
 - **THEN** focus returns to the guide button and the list remains unchanged
 - **AND** reopening the guide starts at the creation form
 

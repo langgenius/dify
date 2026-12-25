@@ -1,7 +1,15 @@
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { pendingResponse, setupFakeApi } from '@/test/fake-api'
-import { members, search, setup, spacesPage } from './new-knowledge-list-test-env'
+import {
+  agentRegion,
+  guideButton,
+  guideDialog,
+  members,
+  search,
+  setup,
+  spacesPage,
+} from './new-knowledge-list-test-env'
 
 const fake = setupFakeApi(() => ({
   console: {
@@ -19,7 +27,7 @@ const fake = setupFakeApi(() => ({
   },
 }))
 
-const create = () => page.getByRole('link', { name: 'knowledgeCreate.createTitle' })
+const create = () => agentRegion().getByRole('link', { name: 'knowledgeCreate.createTitle' })
 const play = () => page.getByRole('button', { name: 'common.operation.play' })
 const pause = () => page.getByRole('button', { name: 'common.operation.pause' })
 const chapters = [
@@ -52,8 +60,27 @@ describe('NewKnowledgeList empty workspace', () => {
     await expect.element(search()).not.toBeInTheDocument()
     await expect.element(create()).toBeVisible()
     await expect.element(create()).toHaveAttribute('href', '/datasets/new/create')
+    await expect.element(guideButton()).toBeVisible()
     expect(page.getByRole('link').all()).toHaveLength(1)
     expect(router.push).not.toHaveBeenCalled()
+  })
+
+  // spec: knowledge-spaces/reopen-the-guide-from-the-agent-list
+  it('opens the full guide next to Create without losing the inline chapter', async () => {
+    await setup()
+    await expect.element(page.getByText('knowledgeSpace.emptyTitle')).toBeVisible()
+    await chapter('answer').click()
+    await expect.element(chapter('answer')).toHaveAttribute('aria-pressed', 'true')
+
+    await guideButton().click()
+    await expect.element(guideDialog().getByText('knowledgeSpace.guide.createHint')).toBeVisible()
+    await expect.element(guideDialog().getByRole('link')).not.toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await expect.element(guideDialog()).not.toBeInTheDocument()
+    await expect.element(guideButton()).toHaveFocus()
+    await expect.element(chapter('answer')).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+    await expect.element(create()).toHaveFocus()
   })
 
   // spec: knowledge-spaces/watch-the-guide-with-reduced-motion
@@ -133,6 +160,7 @@ describe('NewKnowledgeList empty workspace', () => {
       const { router } = await setup({ workspacePermissionKeys })
       await expect.element(page.getByText('knowledgeSpace.readOnlyEmpty')).toBeVisible()
       await expect.element(create()).not.toBeInTheDocument()
+      await expect.element(guideButton()).toBeVisible()
 
       await chapter('answer').click()
       await expect.element(page.getByText('knowledgeSpace.guide.answerHint')).toBeVisible()

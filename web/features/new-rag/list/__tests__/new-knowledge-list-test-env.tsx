@@ -1,7 +1,6 @@
 import type { KnowledgeFsUpgradeJobResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
@@ -118,6 +117,10 @@ export const members = [
 }))
 
 export const knowledgeList = () => page.getByRole('list', { name: 'dataset.knowledge' })
+export const agentRegion = () => page.getByRole('region', { name: 'knowledgeSpace.new' })
+export const guideButton = () =>
+  agentRegion().getByRole('button', { name: 'knowledgeSpace.guide.open' })
+export const guideDialog = () => page.getByRole('dialog', { name: 'knowledgeSpace.guide.open' })
 export const upgradeCards = (name: string) =>
   knowledgeList().getByRole('listitem').filter({ hasText: name })
 export const search = () => page.getByRole('searchbox', { name: 'common.operation.search' })
@@ -148,7 +151,7 @@ export async function setup({
       <QueryProvider>
         <UrlState>
           <KnowledgeUpgradeProvider onUpgradeStarted={() => {}}>
-            <NewKnowledgeList guideDialog={createDialogHandle()} />
+            <NewKnowledgeList />
           </KnowledgeUpgradeProvider>
         </UrlState>
       </QueryProvider>

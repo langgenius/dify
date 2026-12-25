@@ -474,7 +474,7 @@ describe('KnowledgeFS view', () => {
 
   // spec: knowledge-spaces/switch-lists-without-an-interruption
   // spec: knowledge-spaces/reopen-the-guide-from-the-agent-list
-  it('switches lists without opening a guide until the Agent header button is clicked', async () => {
+  it('offers the guide only inside the Agent list and opens it on request', async () => {
     const { user } = setup({ features: { enable_knowledge_fs: true } })
 
     await screen.findByRole('link', { name: 'Test Dataset' })
@@ -485,7 +485,11 @@ describe('KnowledgeFS view', () => {
     await user.click(screen.getByRole('tab', agentView))
     await screen.findByRole('link', { name: 'Support knowledge' })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', guideButton))
+    const agent = within(screen.getByRole('region', { name: 'knowledgeSpace.new' }))
+    expect(agent.getByRole('link', { name: 'knowledgeCreate.createTitle' })).toBeInTheDocument()
+    const trigger = agent.getByRole('button', guideButton)
+    expect(screen.getByRole('button', guideButton)).toBe(trigger)
+    await user.click(trigger)
     expect(await screen.findByRole('dialog', guideButton)).toBeInTheDocument()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
