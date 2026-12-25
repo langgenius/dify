@@ -2,14 +2,40 @@ from io import BytesIO
 from unittest.mock import MagicMock, patch
 
 import pytest
-from flask import Flask
+from flask import Flask, request
 from werkzeug.datastructures import FileStorage
+from werkzeug.exceptions import RequestEntityTooLarge
 
+from configs import dify_config
 from services.trigger.webhook_service import WebhookService
 
 
 class TestWebhookServiceUnit:
     """Unit tests for WebhookService focusing on business logic without database dependencies."""
+
+    @pytest.mark.parametrize(("webhook_limit", "app_limit"), [(13, None), (4, None), (13, 4)])
+    def test_streamed_form_respects_body_limit(self, webhook_limit, app_limit):
+        app = Flask(__name__)
+        app.config["MAX_CONTENT_LENGTH"] = app_limit
+        stream = BytesIO(b"message=hello")
+        with (
+            patch.object(dify_config, "WEBHOOK_REQUEST_BODY_MAX_SIZE", webhook_limit),
+            app.test_request_context(
+                "/",
+                method="POST",
+                content_type="application/x-www-form-urlencoded",
+                input_stream=stream,
+                environ_overrides={"wsgi.input_terminated": True},
+            ),
+        ):
+            del request.environ["CONTENT_LENGTH"]
+            assert request.content_length is None
+            if webhook_limit == 4 or app_limit == 4:
+                with pytest.raises(RequestEntityTooLarge):
+                    WebhookService.extract_webhook_data(MagicMock())
+                assert stream.tell() == 5
+            else:
+                assert WebhookService.extract_webhook_data(MagicMock())["body"] == {"message": "hello"}
 
     def test_extract_webhook_data_json(self):
         """Test webhook data extraction from JSON request."""
