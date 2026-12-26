@@ -307,6 +307,204 @@ class TestConvertMcpSchemaToParameter:
 
         assert [(p.name, p.type.value, p.input_schema) for p in params] == [("recursive_config", "string", None)]
 
+    def test_local_refs_to_defs_are_inlined(self) -> None:
+        """Pydantic-model arguments (MCP Python SDK, FastMCP) come as $defs + $ref and must keep their fields."""
+        schema: dict[str, object] = {
+            "type": "object",
+            "properties": {"request": {"$ref": "#/$defs/SearchRequest"}},
+            "required": ["request"],
+            "$defs": {
+                "DateRange": {
+                    "type": "object",
+                    "properties": {"start": {"type": "string"}, "end": {"type": "string"}},
+                    "required": ["start", "end"],
+                },
+                "SearchRequest": {
+                    "type": "object",
+                    "properties": {
+                        "customer_id": {"type": "string", "description": "Customer to search"},
+                        "period": {"$ref": "#/$defs/DateRange", "description": "Order dates"},
+                    },
+                    "required": ["customer_id", "period"],
+                },
+            },
+        }
+
+        param = ToolTransformService.convert_mcp_schema_to_parameter(schema)[0]
+
+        assert param.name == "request"
+        assert param.required is True
+        assert param.type == ToolParameter.ToolParameterType.OBJECT
+        assert param.input_schema == {
+            "type": "object",
+            "properties": {
+                "customer_id": {"type": "string", "description": "Customer to search"},
+                "period": {
+                    "type": "object",
+                    "properties": {"start": {"type": "string"}, "end": {"type": "string"}},
+                    "required": ["start", "end"],
+                    "description": "Order dates",
+                },
+            },
+            "required": ["customer_id", "period"],
+        }
+
+    def test_local_refs_to_definitions_and_inside_unions_are_inlined(self) -> None:
+        schema: dict[str, object] = {
+            "type": "object",
+            "properties": {
+                "tags": {"anyOf": [{"type": "array", "items": {"$ref": "#/definitions/Tag"}}, {"type": "null"}]}
+            },
+            "definitions": {"Tag": {"type": "string", "enum": ["a", "b"]}},
+        }
+
+        param = ToolTransformService.convert_mcp_schema_to_parameter(schema)[0]
+
+        assert param.type == ToolParameter.ToolParameterType.ARRAY
+        assert param.input_schema == {
+            "anyOf": [{"type": "array", "items": {"type": "string", "enum": ["a", "b"]}}, {"type": "null"}]
+        }
+
+    def test_recursive_and_unknown_refs_are_dropped(self) -> None:
+        schema: dict[str, object] = {
+            "type": "object",
+            "properties": {"tree": {"$ref": "#/$defs/Node"}, "other": {"$ref": "#/$defs/Missing"}},
+            "$defs": {
+                "Node": {
+                    "type": "object",
+                    "properties": {"children": {"type": "array", "items": {"$ref": "#/$defs/Node"}}},
+                }
+            },
+        }
+
+        tree, other = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+
+        assert tree.type == ToolParameter.ToolParameterType.OBJECT
+        assert tree.input_schema == {
+            "type": "object",
+            "properties": {"children": {"type": "array", "items": {}}},
+        }
+        assert other.type == ToolParameter.ToolParameterType.STRING
+        assert other.input_schema is None
+
+    def test_ref_pointing_inside_a_definition_is_resolved(self) -> None:
+        schema: dict[str, object] = {
+            "type": "object",
+            "properties": {
+                "shipping": {"$ref": "#/$defs/Order/properties/address"},
+                "billing": {"$ref": "#/definitions/Order/properties/address"},
+            },
+            "$defs": {
+                "Order": {
+                    "type": "object",
+                    "properties": {
+                        "address": {
+                            "type": "object",
+                            "properties": {"city": {"type": "string"}},
+                            "required": ["city"],
+                        }
+                    },
+                }
+            },
+            "definitions": {"Order": {"type": "object", "properties": {"address": {"type": "integer"}}}},
+        }
+
+        shipping, billing = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+
+        assert shipping.type == ToolParameter.ToolParameterType.OBJECT
+        assert shipping.input_schema == {
+            "type": "object",
+            "properties": {"city": {"type": "string"}},
+            "required": ["city"],
+        }
+        assert billing.type == ToolParameter.ToolParameterType.NUMBER
+
+    def test_ref_to_a_non_defs_local_pointer_is_resolved(self) -> None:
+        schema: dict[str, object] = {
+            "type": "object",
+            "properties": {
+                "a": {"type": "array", "items": {"type": "integer"}},
+                "b": {"$ref": "#/properties/a"},
+            },
+        }
+
+        _, b = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+
+        assert b.type == ToolParameter.ToolParameterType.ARRAY
+        assert b.input_schema == {"type": "array", "items": {"type": "integer"}}
+
+    def test_ref_with_json_pointer_escapes_is_resolved(self) -> None:
+        schema: dict[str, object] = {
+            "type": "object",
+            "properties": {
+                "slash": {"$ref": "#/$defs/a~1b"},
+                "tilde": {"$ref": "#/$defs/c~0d"},
+                "nested": {"$ref": "#/$defs/a~1b/properties/x~1y"},
+            },
+            "$defs": {
+                "a/b": {"type": "object", "properties": {"x/y": {"type": "boolean"}}},
+                "c~d": {"type": "integer"},
+            },
+        }
+
+        slash, tilde, nested = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+
+        assert slash.input_schema == {"type": "object", "properties": {"x/y": {"type": "boolean"}}}
+        assert tilde.type == ToolParameter.ToolParameterType.NUMBER
+        assert nested.type == ToolParameter.ToolParameterType.BOOLEAN
+
+    def test_ref_siblings_are_merged_with_the_target(self) -> None:
+        schema: dict[str, object] = {
+            "type": "object",
+            "properties": {
+                "item": {
+                    "$ref": "#/$defs/Base",
+                    "description": "sibling wins",
+                    "properties": {"extra": {"type": "string"}},
+                    "required": ["extra"],
+                }
+            },
+            "$defs": {
+                "Base": {
+                    "type": "object",
+                    "description": "base description",
+                    "properties": {"id": {"type": "integer"}},
+                    "required": ["id"],
+                }
+            },
+        }
+
+        (item,) = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+
+        assert item.type == ToolParameter.ToolParameterType.OBJECT
+        assert item.llm_description == "sibling wins"
+        assert item.input_schema is not None
+        assert item.input_schema["type"] == "object"
+        assert item.input_schema["description"] == "sibling wins"
+        assert item.input_schema["properties"] == {"id": {"type": "integer"}, "extra": {"type": "string"}}
+        assert sorted(item.input_schema["required"]) == ["extra", "id"]
+
+    def test_arguments_named_defs_or_definitions_are_kept(self) -> None:
+        schema: dict[str, object] = {
+            "type": "object",
+            "properties": {
+                "$defs": {"type": "string", "description": "a real argument"},
+                "definitions": {"type": "array", "items": {"type": "integer"}},
+                "ref": {"$ref": "#/$defs/Name"},
+            },
+            "required": ["$defs"],
+            "$defs": {"Name": {"type": "string"}},
+            "definitions": {"Other": {"type": "integer"}},
+        }
+
+        params = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+
+        assert [(p.name, p.type.value, p.required, p.input_schema) for p in params] == [
+            ("$defs", "string", True, None),
+            ("definitions", "array", False, {"type": "array", "items": {"type": "integer"}}),
+            ("ref", "string", False, None),
+        ]
+
 
 def _parameter(name: str, label: str, form: ToolParameter.ToolParameterForm) -> ToolParameter:
     return ToolParameter(

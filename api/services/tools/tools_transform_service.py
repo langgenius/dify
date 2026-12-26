@@ -1,6 +1,7 @@
 import logging
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import unquote
 
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
@@ -544,5 +545,65 @@ class ToolTransformService:
             return parameters
 
         if schema.get("type") == "object" and "properties" in schema:
-            return process_properties(schema["properties"], schema.get("required", []))
+            properties = ToolTransformService._inline_local_schema_refs(schema["properties"], schema)
+            return process_properties(properties, schema.get("required", []))
         return []
+
+    @staticmethod
+    def _inline_local_schema_refs(
+        node: Any, root: Mapping[str, Any], chain: tuple[str, ...] = (), walking: frozenset[int] = frozenset()
+    ) -> Any:
+        """
+        Replace local `$ref`s (`#/$defs/<name>`, `#/definitions/<name>`, any `#/...` JSON Pointer) with their targets.
+
+        MCP servers built on Pydantic (the official Python SDK, FastMCP) put every model-typed argument in
+        `$defs` and reference it with `$ref`. Dify only reads the properties of the input schema, so the
+        reference must be resolved here or the parameter has no type and its fields never reach the LLM.
+        Keywords next to `$ref` apply together with the target: `properties` and `required` are combined,
+        other keywords (such as `description`) take the sibling's value. A reference back into a target that
+        is already being inlined, or one that does not resolve, is dropped. A schema object that contains
+        itself is returned as is when the walk reaches it again.
+        """
+        if not isinstance(node, (list, Mapping)) or id(node) in walking:
+            return node
+        walking = walking | {id(node)}
+        if isinstance(node, list):
+            return [ToolTransformService._inline_local_schema_refs(item, root, chain, walking) for item in node]
+
+        ref = node.get("$ref")
+        if not isinstance(ref, str):
+            return {k: ToolTransformService._inline_local_schema_refs(v, root, chain, walking) for k, v in node.items()}
+
+        siblings = {k: v for k, v in node.items() if k != "$ref"}
+        target = ToolTransformService._resolve_local_ref(ref, root)
+        if not isinstance(target, Mapping) or ref in chain or ref == "#":
+            return ToolTransformService._inline_local_schema_refs(siblings, root, chain, walking)
+
+        merged = dict(target)
+        for key, value in siblings.items():
+            base = merged.get(key)
+            if key == "required" and isinstance(base, list) and isinstance(value, list):
+                merged[key] = base + [v for v in value if v not in base]
+            elif key == "properties" and isinstance(base, Mapping) and isinstance(value, Mapping):
+                merged[key] = {**base, **value}
+            else:
+                merged[key] = value
+        return ToolTransformService._inline_local_schema_refs(merged, root, (*chain, ref), walking)
+
+    @staticmethod
+    def _resolve_local_ref(ref: str, root: Mapping[str, Any]) -> Any:
+        """Return what a local JSON Pointer reference (`#/...`) points to in `root`, or None."""
+        if ref == "#":
+            return root
+        if not ref.startswith("#/"):
+            return None
+        target: Any = root
+        for token in ref[2:].split("/"):
+            token = unquote(token).replace("~1", "/").replace("~0", "~")
+            if isinstance(target, Mapping) and token in target:
+                target = target[token]
+            elif isinstance(target, list) and token.isdigit() and int(token) < len(target):
+                target = target[int(token)]
+            else:
+                return None
+        return target
