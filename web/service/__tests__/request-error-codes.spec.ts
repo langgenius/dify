@@ -24,6 +24,7 @@ const genericRequestErrorCodes = [
   'method_not_allowed',
   'not_found',
   'request_entity_too_large',
+  'service_unavailable',
   'too_many_requests',
   'unauthorized',
   'unknown',
