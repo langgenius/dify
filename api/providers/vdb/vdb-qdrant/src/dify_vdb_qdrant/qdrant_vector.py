@@ -13,6 +13,7 @@ from qdrant_client.http.models import (
     FilterSelector,
     HnswConfigDiff,
     PayloadSchemaType,
+    SearchParams,
     TextIndexParams,
     TextIndexType,
     TokenizerType,
@@ -439,14 +440,21 @@ class QdrantVector(BaseVector):
                         match=models.MatchAny(any=document_ids_filter),
                     )
                 )
+        top_k = kwargs.get("top_k", 4)
+        # When a document-IDs filter is active the HNSW traversal may visit too
+        # few candidates before the selective filter exhausts the beam.  Using a
+        # larger hnsw_ef ensures Qdrant explores enough graph nodes to satisfy
+        # top_k even when the filtered set is a small fraction of the collection.
+        search_params = SearchParams(hnsw_ef=max(top_k * 20, 128)) if document_ids_filter else None
         results = self._client.search(
             collection_name=self._collection_name,
             query_vector=query_vector,
             query_filter=filter,
-            limit=kwargs.get("top_k", 4),
+            limit=top_k,
             with_payload=True,
             with_vectors=True,
             score_threshold=score_threshold,
+            search_params=search_params,
         )
         docs = []
         for result in results:
