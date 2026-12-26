@@ -10,7 +10,7 @@ import { formatAgentFaceIcon, getAgentFaceByIcon, getAgentFaceById } from './fac
 import { FACE_PALETTES, resolveFacePalette } from './palette'
 import { getCuratedAgentFaces } from './selection'
 
-export type FaceIconDraft = {
+type FaceIconDraft = {
   readonly icon: AgentFaceIcon
   readonly background: FacePaletteAccent
 }

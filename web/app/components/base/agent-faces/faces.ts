@@ -10,8 +10,8 @@ const BYTES_PER_FACE = (HALF_WIDTH * CELL_GRID_SIZE) / 4 // 50 bytes
 const EYES_BY_INDEX = ['cyclops', 'bar', 'tall', 'big', 'dots'] as const
 const TOP_BY_INDEX = ['i', 'twin', 'dot', 'hook', 'none'] as const
 
-export type FaceEyes = (typeof EYES_BY_INDEX)[number]
-export type FaceTop = (typeof TOP_BY_INDEX)[number]
+type FaceEyes = (typeof EYES_BY_INDEX)[number]
+type FaceTop = (typeof TOP_BY_INDEX)[number]
 
 export type AgentFaceId = `f${string}`
 
