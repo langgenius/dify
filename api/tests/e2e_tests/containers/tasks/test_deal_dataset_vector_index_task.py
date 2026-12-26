@@ -41,9 +41,10 @@ def _verify_collection_cleanup(session: Session, dataset: Dataset, factory: Mock
     provider = Mock()
 
     def open_vector(target: IndexDataset, *_args: object, **_kwargs: object) -> Mock:
+        """Return the provider only for the persisted dataset and its decoded routing settings."""
         assert target.id == dataset.id
         assert isinstance(target, IndexDataset)
-        assert target.index_struct == dataset.index_struct
+        assert target.index_struct == dataset.index_struct_dict
         return provider
 
     with patch("extensions.application_services.knowledge.Vector", side_effect=open_vector):

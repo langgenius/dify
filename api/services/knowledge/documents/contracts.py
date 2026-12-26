@@ -4,16 +4,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal, NotRequired, Protocol, TypedDict
+from typing import Literal, Protocol, TypedDict
 
-from pydantic import ConfigDict, with_config
+from pydantic import ConfigDict, TypeAdapter, with_config
 
 from enums.knowledge import ProcessRuleMode, RetrievalMethod
-from services.knowledge.entities.index_settings import SummaryIndexSettingDict
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration, EmbeddingModelConfiguration
 from services.knowledge.entities.read_results import ProcessRuleResult, StoredRules
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.entities.retrieval_settings import DefaultRetrievalModelDict
 
 DOCUMENT_METADATA_SCHEMA: Mapping[str, Mapping[str, type]] = {
     "book": {
@@ -163,13 +161,8 @@ class DocumentSourceInfo(TypedDict, total=False):
     mode: str
 
 
-class _IngestionRule(TypedDict):
-    mode: str
-    rules: NotRequired[StoredRules | None]
-
-
 class DocumentIngestionSettings(TypedDict, total=False):
-    """Validated text or document inputs before applying dataset defaults."""
+    """Inputs before dataset defaults. KnowledgeConfig validates nested options after defaults are applied."""
 
     text: str | None
     name: str | None
@@ -178,12 +171,16 @@ class DocumentIngestionSettings(TypedDict, total=False):
     indexing_technique: str | None
     embedding_model: str | None
     embedding_model_provider: str | None
-    process_rule: _IngestionRule | None
-    retrieval_model: DefaultRetrievalModelDict | None
-    summary_index_setting: SummaryIndexSettingDict | None
+    process_rule: Mapping[str, object] | None
+    retrieval_model: Mapping[str, object] | None
+    summary_index_setting: Mapping[str, object] | None
+    is_multimodal: bool
     duplicate: bool
     original_document_id: str | None
     data_source: Mapping[str, object] | None
+
+
+document_ingestion_settings = TypeAdapter(DocumentIngestionSettings)
 
 
 @dataclass(frozen=True, slots=True)

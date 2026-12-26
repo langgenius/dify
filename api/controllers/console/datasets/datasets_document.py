@@ -1,6 +1,6 @@
 from contextlib import ExitStack
 from datetime import datetime
-from typing import Any, Literal, Never, cast
+from typing import Any, Literal, Never
 from uuid import UUID
 
 from flask import request, send_file
@@ -61,7 +61,7 @@ from services.knowledge.documents.application import (
     DocumentNotFoundError,
     DocumentProviderError,
 )
-from services.knowledge.documents.contracts import DocumentIngestionSettings, DocumentListFilter
+from services.knowledge.documents.contracts import DocumentListFilter, document_ingestion_settings
 from services.knowledge.entities.knowledge_entities import KnowledgeConfig, ProcessRule, RetrievalModel
 from services.knowledge.entities.processing import Rule
 from services.knowledge.indexing.estimate import (
@@ -360,6 +360,8 @@ class GetProcessRuleApi(Resource):
 
 @console_ns.route("/datasets/<uuid:dataset_id>/documents")
 class DatasetDocumentListApi(Resource):
+    """List and delete scoped documents or create them from admitted settings, translating indexing errors."""
+
     @console_ns.doc("get_dataset_documents")
     @console_ns.doc(description="Get documents in a dataset")
     @console_ns.doc(params={"dataset_id": "Dataset ID", **query_params_from_model(DocumentDatasetListParam)})
@@ -406,7 +408,7 @@ class DatasetDocumentListApi(Resource):
             result = application_services().knowledge.documents.create_documents(
                 request_context,
                 dataset_id=str(dataset_id),
-                settings=cast(DocumentIngestionSettings, config.model_dump()),
+                settings=document_ingestion_settings.validate_python(config.model_dump()),
             )
         except Exception as error:
             _raise_document_indexing_error(error)

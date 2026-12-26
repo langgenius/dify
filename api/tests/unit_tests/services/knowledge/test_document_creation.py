@@ -25,6 +25,7 @@ from services.knowledge.documents.contracts import (
     DocumentCreationProjection,
     DocumentDatasetProjection,
     DocumentIndexingJobs,
+    DocumentIngestionSettings,
     DocumentReadProjection,
     DocumentState,
     DocumentTextUpload,
@@ -94,7 +95,8 @@ def _creation_projection() -> DocumentCreationProjection:
     )
 
 
-def _settings() -> dict[str, object]:
+def _settings() -> DocumentIngestionSettings:
+    """Build fresh upload settings for an economy dataset with automatic processing."""
     return {
         "indexing_technique": "economy",
         "process_rule": {"mode": "automatic"},

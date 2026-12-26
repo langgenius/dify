@@ -1,19 +1,25 @@
 from datetime import datetime
 
 import pytest
+from pydantic import TypeAdapter
 
 from services.knowledge.documents.contracts import (
     DocumentMetadataDetail,
     DocumentMetadataProjection,
     DocumentSourceFileProjection,
+    DocumentSourceInfo,
 )
 from services.knowledge.documents.presentation import _format_document_source_detail, format_document_detail
+
+_source_info = TypeAdapter(DocumentSourceInfo)
 
 
 @pytest.mark.parametrize("source", ["notion_import", "website_crawl"])
 def test_remote_source_detail_preserves_provider_fields(source: str) -> None:
-    info: dict[str, object] = {"url": "https://example.org", "title": "Guide"}
-    assert _format_document_source_detail(data_source_type=source, data_source_info=info, file=None) == info
+    """Remote sources keep provider-specific fields through validation and formatting."""
+    raw = {"url": "https://example.org", "title": "Guide"}
+    info = _source_info.validate_python(raw)
+    assert _format_document_source_detail(data_source_type=source, data_source_info=info, file=None) == raw
 
 
 def test_upload_detail_requires_verified_file() -> None:

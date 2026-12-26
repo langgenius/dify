@@ -355,6 +355,7 @@ def test_success_mutations_return_success_response(app, documents, resource, ver
 
 @pytest.mark.parametrize("resource", [DatasetInitApi, DatasetDocumentListApi])
 def test_creation_serializes_materialized_dataset_and_documents(app, documents, resource):
+    """Preserve multimodal settings and serialize the resulting documents on both creation routes."""
     operation = documents.initialize_dataset if resource is DatasetInitApi else documents.create_documents
     operation.return_value = {
         "dataset": {"id": str(DS), "name": "Dataset", "created_at": datetime.datetime(2024, 1, 1, tzinfo=datetime.UTC)},
@@ -369,10 +370,11 @@ def test_creation_serializes_materialized_dataset_and_documents(app, documents, 
         ],
         "batch": "batch-1",
     }
-    with app.test_request_context("/", json={"indexing_technique": "economy"}):
+    with app.test_request_context("/", json={"indexing_technique": "high_quality", "is_multimodal": True}):
         response = unwrap(resource.post)(
             resource(), request_context=CONTEXT, **({} if resource is DatasetInitApi else {"dataset_id": DS})
         )
+    assert operation.call_args.kwargs["settings"]["is_multimodal"] is True
     assert response["dataset"]["created_at"] == 1704067200
     assert response["documents"][0]["data_source_info"] == {}
     assert response["documents"][0]["doc_metadata"] == []

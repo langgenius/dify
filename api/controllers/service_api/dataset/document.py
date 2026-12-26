@@ -72,11 +72,13 @@ from services.knowledge.documents.application import (
     DocumentUploadError,
 )
 from services.knowledge.documents.contracts import DocumentListFilter
+from services.knowledge.documents.presentation import DocumentCreationResult
 from services.knowledge.entities.knowledge_entities import ProcessRule, RetrievalModel
 from services.knowledge.entities.processing import PreProcessingRule, Rule, Segmentation
 
 
-def _document_and_batch_response(result: dict[str, Any]) -> dict[str, Any]:
+def _document_and_batch_response(result: DocumentCreationResult) -> dict[str, Any]:
+    """Serialize the first document and batch from a successful, nonempty creation result."""
     return dump_response(
         DocumentAndBatchResponse,
         {"document": result["documents"][0], "batch": result["batch"]},

@@ -1,9 +1,11 @@
 """Detached read results shared by dataset and document query ports."""
 
 from datetime import datetime
-from typing import Literal, NotRequired, TypedDict
+from typing import NotRequired, TypedDict
 
 from pydantic import ConfigDict, TypeAdapter, with_config
+
+from services.knowledge.entities.processing import ParentMode
 
 
 class IndexingStatusRecord(TypedDict):
@@ -86,7 +88,7 @@ class _StoredSegmentation(TypedDict, total=False):
 class StoredRules(TypedDict, total=False):
     pre_processing_rules: list[_PreProcessingRule] | None
     segmentation: _StoredSegmentation | None
-    parent_mode: Literal["full-doc", "paragraph"] | None
+    parent_mode: ParentMode | None
     subchunk_segmentation: _StoredSegmentation | None
 
 

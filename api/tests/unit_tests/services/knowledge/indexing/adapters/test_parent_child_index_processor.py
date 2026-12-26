@@ -128,36 +128,22 @@ class TestParentChildIndexProcessor:
     def test_transform_preview_returns_after_ten_parent_chunks(
         self, processor: ParentChildIndexProcessor, paragraph_rule: dict[str, object]
     ) -> None:
-        splitter = Mock()
-        splitter.split_documents.return_value = [Document(page_content=f"chunk-{i}", metadata={}) for i in range(10)]
+        """With eleven single-paragraph inputs, preview returns the first ten chunks in order."""
         documents = [
-            Document(page_content="doc-1", metadata={"dataset_id": "dataset-1", "document_id": "doc-1"}),
-            Document(page_content="doc-2", metadata={"dataset_id": "dataset-1", "document_id": "doc-2"}),
+            Document(page_content=f"chunk-{i}", metadata={"dataset_id": "dataset-1", "document_id": f"doc-{i}"})
+            for i in range(11)
         ]
 
-        with (
-            patch.object(processor, "_get_splitter", return_value=splitter),
-            patch(
-                "services.knowledge.indexing.adapters.parent_child_index_processor.CleanProcessor.clean",
-                side_effect=lambda text, _: text,
-            ),
-            patch(
-                "services.knowledge.indexing.adapters.parent_child_index_processor.helper.generate_text_hash",
-                return_value="hash",
-            ),
-            patch.object(processor, "_get_content_files", return_value=[]),
-            patch.object(processor, "split_child_nodes", return_value=[]),
-        ):
-            result = processor.transform(
-                documents,
-                process_rule=paragraph_rule,
-                preview=True,
-                tenant_id="tenant-1",
-                on_upload_file_created=_ignore_created_file,
-                uploads=UploadFileRepository(session_factory=sessionmaker()),
-            )
+        result = processor.transform(
+            documents,
+            process_rule=paragraph_rule,
+            preview=True,
+            tenant_id="tenant-1",
+            on_upload_file_created=_ignore_created_file,
+            uploads=UploadFileRepository(session_factory=self.sessions),
+        )
 
-        assert len(result) == 10
+        assert [doc.page_content for doc in result] == [f"chunk-{i}" for i in range(10)]
 
     def test_transform_full_doc_mode_trims_children_for_preview(self, processor: ParentChildIndexProcessor) -> None:
         docs = [

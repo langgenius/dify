@@ -159,7 +159,12 @@ def update_prepared_document(
     created_from: DocumentCreatedFrom = DocumentCreatedFrom.WEB,
     *,
     session: Session,
-):
+) -> Document:
+    """Replace an available document with authorized inputs in the caller's transaction.
+
+    Return the document queued for reindexing and mark its segments for replacement.
+    The caller must roll back on a missing document, invalid source or unavailable binding.
+    """
     assert isinstance(account, Account)
 
     locked_dataset = lock_dataset_for_child_write(session, DatasetRef(dataset.tenant_id, dataset.id))
@@ -223,7 +228,7 @@ def update_prepared_document(
                             DataSourceOauthBinding.tenant_id == account.current_tenant_id,
                             DataSourceOauthBinding.provider == "notion",
                             DataSourceOauthBinding.disabled.is_(False),
-                            DataSourceOauthBinding.source_info["workspace_id"] == f'"{workspace_id}"',
+                            DataSourceOauthBinding.source_info["workspace_id"].as_string() == workspace_id,
                         )
                     )
                     .limit(1)

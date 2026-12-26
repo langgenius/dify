@@ -245,17 +245,24 @@ def test_dataset_post_passes_null_indexing_technique(monkeypatch: pytest.MonkeyP
 
 
 def test_create_documents_forwards_the_text_upload(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    """Retain partial retrieval settings without supplying omitted document defaults."""
     _, document_service = _bind_services(monkeypatch)
+    retrieval = {
+        "search_method": "semantic_search",
+        "reranking_enable": False,
+        "top_k": 3,
+        "score_threshold_enabled": False,
+    }
 
     datasets_module._create_documents(
         _ctx(sqlite_session),
         "ds-1",
-        DocumentCreateByTextPayload(name="guide.md", text="hello"),
+        DocumentCreateByTextPayload(name="guide.md", text="hello", retrieval_model=retrieval),
         original_document_id=None,
     )
 
     [call] = document_service.calls
-    assert call["settings"] == {"text": "hello", "name": "guide.md"}
+    assert call["settings"] == {"text": "hello", "name": "guide.md", "retrieval_model": retrieval}
     assert call["original_document_id"] is None
 
 
