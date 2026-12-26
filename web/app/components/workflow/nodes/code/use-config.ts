@@ -92,20 +92,20 @@ const useConfig = (id: string, payload: CodeNodeType) => {
     if (nextOrders.length > 0) setOutputKeyOrders(nextOrders)
   }
 
-  const initCodeConfig = useEffectEvent(() => {
+  const initCodeConfig = useEffectEvent((config: typeof defaultConfig) => {
     if (inputs.code) return
 
-    const isReady = defaultConfig && Object.keys(defaultConfig).length > 0
+    const isReady = config && Object.keys(config).length > 0
     if (isReady) {
       setInputs({
         ...inputs,
-        ...defaultConfig,
+        ...config,
       })
     }
   })
 
   useEffect(() => {
-    initCodeConfig()
+    initCodeConfig(defaultConfig)
   }, [defaultConfig])
 
   const handleCodeChange = (code: string) => {

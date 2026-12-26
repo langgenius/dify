@@ -201,7 +201,7 @@ const useConfig = (id: string, payload: LLMNodeType) => {
       return
     pendingVisionSyncModelRef.current = null
     syncVisionConfigAfterModelChanged()
-  }, [isVisionModel, model.provider, model.name, model.mode])
+  }, [model.provider, model.name, model.mode])
   const promptConfig = useLLMPromptConfig({
     inputs,
     inputRef,

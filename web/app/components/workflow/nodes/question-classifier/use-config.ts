@@ -3,7 +3,7 @@ import type { QuestionClassifierNodeType } from './types'
 import type { Topic } from '@/app/components/workflow/nodes/_base/components/branch-list/types'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { startTransition, useCallback, useEffect, useRef } from 'react'
+import { startTransition, useCallback, useEffect, useEffectEvent, useRef } from 'react'
 import { useUpdateNodeInternals } from 'reactflow'
 import { checkHasQueryBlock } from '@/app/components/base/prompt-editor/constants'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -44,7 +44,11 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
     inputRef.current = inputs
   }, [inputs])
 
-  const isHandlingModelChangeRef = useRef(false)
+  const pendingVisionSyncModelRef = useRef<{
+    provider: string
+    name: string
+    mode?: string
+  } | null>(null)
   const { currentProvider, currentModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
     ModelTypeEnum.textGeneration,
   )
@@ -77,8 +81,12 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
         draft.model.name = model.modelId
         draft.model.mode = model.mode!
       })
-      isHandlingModelChangeRef.current = true
       setInputs(newInputs)
+      pendingVisionSyncModelRef.current = {
+        provider: model.provider,
+        name: model.modelId,
+        mode: model.mode,
+      }
     },
     [setInputs],
   )
@@ -102,14 +110,25 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
     setInputs(newInputs)
   }
 
-  // change to vision model to set vision enabled, else disabled
-  useEffect(() => {
-    if (!isHandlingModelChangeRef.current) return
-    isHandlingModelChangeRef.current = false
+  const syncVisionConfigAfterModelChanged = useEffectEvent(() => {
     startTransition(() => {
       handleVisionConfigAfterModelChanged()
     })
-  }, [handleVisionConfigAfterModelChanged, isVisionModel])
+  })
+
+  // change to vision model to set vision enabled, else disabled
+  useEffect(() => {
+    const pendingModel = pendingVisionSyncModelRef.current
+    if (
+      !pendingModel ||
+      model.provider !== pendingModel.provider ||
+      model.name !== pendingModel.name ||
+      model.mode !== pendingModel.mode
+    )
+      return
+    pendingVisionSyncModelRef.current = null
+    syncVisionConfigAfterModelChanged()
+  }, [model.provider, model.name, model.mode])
 
   const handleQueryVarChange = (newVar: ValueSelector | string) => {
     const newInputs = produce(inputs, (draft) => {

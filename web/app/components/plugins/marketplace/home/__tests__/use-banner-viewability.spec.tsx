@@ -1,5 +1,5 @@
 import { act, render } from '@testing-library/react'
-import { createElement, useRef } from 'react'
+import { useRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { useBannerViewability } from '../use-banner-viewability'
 
@@ -39,7 +39,7 @@ function ViewabilityProbe({
 }) {
   const targetRef = useRef<HTMLDivElement>(null)
   useBannerViewability(targetRef, onImpression, enabled)
-  return createElement('div', { ref: targetRef, 'data-testid': 'banner-slide' })
+  return <div ref={targetRef} data-testid="banner-slide" />
 }
 
 function triggerIntersection(intersectionRatio: number) {
@@ -73,7 +73,7 @@ describe('useBannerViewability', () => {
 
   it('records one impression after the slide stays at least 50% visible for 1000ms', () => {
     const onImpression = vi.fn()
-    render(createElement(ViewabilityProbe, { onImpression }))
+    render(<ViewabilityProbe onImpression={onImpression} />)
 
     triggerIntersection(0.5)
     act(() => {
@@ -90,7 +90,7 @@ describe('useBannerViewability', () => {
 
   it('records a second impression after the slide leaves and becomes viewable again', () => {
     const onImpression = vi.fn()
-    render(createElement(ViewabilityProbe, { onImpression }))
+    render(<ViewabilityProbe onImpression={onImpression} />)
 
     triggerIntersection(0.8)
     act(() => {
@@ -109,7 +109,7 @@ describe('useBannerViewability', () => {
 
   it('does not record an impression when the slide is visible for less than 1s', () => {
     const onImpression = vi.fn()
-    render(createElement(ViewabilityProbe, { onImpression }))
+    render(<ViewabilityProbe onImpression={onImpression} />)
 
     triggerIntersection(0.9)
     act(() => {
@@ -125,7 +125,7 @@ describe('useBannerViewability', () => {
 
   it('does not record an impression when the visible ratio stays below 0.5', () => {
     const onImpression = vi.fn()
-    render(createElement(ViewabilityProbe, { onImpression }))
+    render(<ViewabilityProbe onImpression={onImpression} />)
 
     triggerIntersection(0.49)
     act(() => {

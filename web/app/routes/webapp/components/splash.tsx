@@ -215,7 +215,6 @@ export default function Splash({ children }: PropsWithChildren) {
       cancelled = true
     }
   }, [
-    shareCode,
     redirectUrl,
     pathname,
     navigate,

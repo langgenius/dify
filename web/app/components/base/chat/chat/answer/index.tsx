@@ -4,7 +4,7 @@ import type { HumanInputFormSubmitData } from './human-input-content/type'
 import type { AnswerActionPosition } from './operation'
 import type { AppData } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EditTitle } from '@/app/components/app/annotation/edit-annotation-modal/edit-item'
 import AnswerIcon from '@/app/components/base/answer-icon'
@@ -105,29 +105,26 @@ const Answer = ({
 
   const { getHumanInputNodeData } = useChatConfigContext()
 
-  const getContainerWidth = () => {
-    if (containerRef.current) setContainerWidth(containerRef.current?.clientWidth + 16)
-  }
   useEffect(() => {
-    getContainerWidth()
+    if (containerRef.current) setContainerWidth(containerRef.current?.clientWidth + 16)
   }, [])
 
-  const getContentWidth = () => {
+  const getContentWidth = useCallback(() => {
     if (contentRef.current) setContentWidth(contentRef.current?.clientWidth)
-  }
+  }, [])
 
   useEffect(() => {
     if (!responding) getContentWidth()
-  }, [responding])
+  }, [getContentWidth, responding])
 
-  const getHumanInputFormContainerWidth = () => {
+  const getHumanInputFormContainerWidth = useCallback(() => {
     if (humanInputFormContainerRef.current)
       setHumanInputFormContainerWidth(humanInputFormContainerRef.current?.clientWidth)
-  }
+  }, [])
 
   useEffect(() => {
     if (hasHumanInputs) getHumanInputFormContainerWidth()
-  }, [hasHumanInputs])
+  }, [getHumanInputFormContainerWidth, hasHumanInputs])
 
   // Recalculate contentWidth when content changes (e.g., SVG preview/source toggle)
   useEffect(() => {
@@ -140,7 +137,7 @@ const Answer = ({
     return () => {
       resizeObserver.disconnect()
     }
-  }, [])
+  }, [getContentWidth, getHumanInputFormContainerWidth])
 
   const handleSwitchSibling = (direction: 'prev' | 'next') => {
     if (direction === 'prev') {

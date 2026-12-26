@@ -76,9 +76,9 @@ export const useWorkflowInit = () => {
     workflowStore.getState().setFileUploadConfig(fileUploadConfigResponse)
   }, [fileUploadConfigResponse, workflowStore])
 
-  const handleGetInitialWorkflowData = async (): Promise<void> => {
+  const handleGetInitialWorkflowData = async (targetAppId: string): Promise<void> => {
     try {
-      const res = await fetchAppWorkflowDraft(appDetail.id)
+      const res = await fetchAppWorkflowDraft(targetAppId)
       const initialData = {
         ...res,
         graph: {
@@ -155,7 +155,7 @@ export const useWorkflowInit = () => {
 
       try {
         const res = await consoleClient.apps.byAppId.workflows.draft.post({
-          params: { app_id: appDetail.id },
+          params: { app_id: targetAppId },
           body: {
             graph: initialGraph,
             force: true,
@@ -178,16 +178,16 @@ export const useWorkflowInit = () => {
           return
         }
       }
-      await handleGetInitialWorkflowData()
+      await handleGetInitialWorkflowData(targetAppId)
     }
   }
 
-  const initWorkflowData = useEffectEvent(() => {
-    void handleGetInitialWorkflowData()
+  const initWorkflowData = useEffectEvent((targetAppId: string) => {
+    void handleGetInitialWorkflowData(targetAppId)
   })
 
   useEffect(() => {
-    initWorkflowData()
+    initWorkflowData(appDetail.id)
   }, [appDetail.id])
 
   const handleFetchPreloadData = useCallback(async () => {

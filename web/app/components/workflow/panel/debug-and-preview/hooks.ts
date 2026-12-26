@@ -139,7 +139,7 @@ export const useChat = (
   const { handleNodeCancelRunningStatus } = useNodesInteractionsWithoutSync()
   const { handleEdgeCancelRunningStatus } = useEdgesInteractionsWithoutSync()
   const workflowStore = useWorkflowStore()
-  const conversationIdRef = useRef('')
+  const [conversationId, setConversationId] = useState('')
   const responseRef = useRef<PreviewResponse | null>(null)
   const [isResponding, setIsResponding] = useState(false)
   const isRespondingRef = useRef(false)
@@ -174,21 +174,11 @@ export const useChat = (
   const [chatTree, setChatTree] = useState<ChatItemInTree[]>(prevChatTree || [])
   const chatTreeRef = useRef<ChatItemInTree[]>(chatTree)
   const [targetMessageId, setTargetMessageId] = useState<string>()
-  const threadMessages = useMemo(
-    () => getThreadMessages(chatTree, targetMessageId),
-    [chatTree, targetMessageId],
-  )
+  const threadMessages = getThreadMessages(chatTree, targetMessageId)
 
-  const getIntroduction = useCallback(
-    (str: string) => {
-      return processOpeningStatement(
-        str,
-        formSettings?.inputs || {},
-        formSettings?.inputsForm || [],
-      )
-    },
-    [formSettings?.inputs, formSettings?.inputsForm],
-  )
+  const getIntroduction = (str: string) => {
+    return processOpeningStatement(str, formSettings?.inputs || {}, formSettings?.inputsForm || [])
+  }
 
   const processedOpeningContent = config?.opening_statement
     ? getIntroduction(config.opening_statement)
@@ -413,7 +403,7 @@ export const useChat = (
     [clearResponseState, retire, workflowStore],
   )
 
-  const handleStop = useCallback(() => {
+  const handleStop = () => {
     const attempt = responseRef.current
     const taskId = attempt?.taskId
     const response = attempt?.item ?? chatList.find((item) => item.id === attempt?.messageId)
@@ -477,24 +467,9 @@ export const useChat = (
     }
     if (stopChat && taskId) void Promise.resolve(stopChat(taskId)).catch(() => {})
     stopLocally()
-  }, [
-    awaitTerminalFrame,
-    requestStop,
-    refreshPreview,
-    chatList,
-    clearResponseState,
-    handleResponding,
-    handleWorkflowStopped,
-    handleWorkflowFinished,
-    handleWorkflowAgentLog,
-    workflowStore,
-    setIterTimes,
-    setLoopTimes,
-    stopChat,
-    updateStoppedPreview,
-  ])
+  }
 
-  const handleRestart = useCallback(() => {
+  const handleRestart = () => {
     handleStop()
     retire()
     const response = responseRef.current
@@ -503,11 +478,11 @@ export const useChat = (
     if (isRespondingRef.current) clearResponseState(response)
     hasStopRespondedRef.current = true
     retireDebugWorkspacesRef.current?.()
-    conversationIdRef.current = ''
+    setConversationId('')
     chatTreeRef.current = []
     setChatTree(chatTreeRef.current)
     setSuggestedQuestions([])
-  }, [clearResponseState, handleStop, retire])
+  }
 
   const updateCurrentQAOnTree = useCallback(
     ({
@@ -678,7 +653,7 @@ export const useChat = (
           if (hasStopRespondedRef.current) return
           responseItem.content = responseItem.content + message
 
-          if (isFirstMessage && newConversationId) conversationIdRef.current = newConversationId
+          if (isFirstMessage && newConversationId) setConversationId(newConversationId)
           if (taskId) response.taskId = taskId
           if (messageId) setResponseId(messageId)
 
@@ -808,7 +783,7 @@ export const useChat = (
           response.taskId = task_id
           // If there are no streaming messages, we still need to set the conversation_id to avoid create a new conversation when regeneration in chat-flow.
           if (conversation_id) {
-            conversationIdRef.current = conversation_id
+            setConversationId(conversation_id)
           }
           if (message_id && !hasSetResponseId) setResponseId(message_id)
 
@@ -1015,247 +990,230 @@ export const useChat = (
     }
   }
 
-  const getHumanInputNodeData = useCallback(
-    (nodeID: string) => {
-      const { getNodes } = store.getState()
-      const nodes = getNodes().filter((node) => node.type === CUSTOM_NODE)
-      const node = nodes.find((n) => n.id === nodeID)
-      return node
-    },
-    [store],
-  )
+  const getHumanInputNodeData = (nodeID: string) => {
+    const { getNodes } = store.getState()
+    const nodes = getNodes().filter((node) => node.type === CUSTOM_NODE)
+    const node = nodes.find((n) => n.id === nodeID)
+    return node
+  }
 
-  const handleResume = useCallback(
-    (messageId: string, workflowRunId: string, { onGetSuggestedQuestions }: SendCallback) => {
-      const onNodeStarted: NonNullable<StreamCallbacks['onNodeStarted']> = ({ data }) => {
+  const handleResume = (
+    messageId: string,
+    workflowRunId: string,
+    { onGetSuggestedQuestions }: SendCallback,
+  ) => {
+    const onNodeStarted: NonNullable<StreamCallbacks['onNodeStarted']> = ({ data }) => {
+      updateChatTreeNode(messageId, (responseItem) => {
+        if (responseItem.workflowProcess) startNodeTrace(responseItem.workflowProcess.tracing, data)
+      })
+    }
+
+    const onNodeFinished: NonNullable<StreamCallbacks['onNodeFinished']> = ({ data }) => {
+      updateChatTreeNode(messageId, (responseItem) => {
+        if (responseItem.workflowProcess)
+          finishNodeTrace(responseItem.workflowProcess.tracing, data)
+      })
+    }
+
+    // Re-subscribe to workflow events for the specific message
+    let resumedRunId = workflowRunId
+    const { response, signal } = beginResponse(messageId)
+    const otherOptions: StreamCallbacks = {
+      ownerSignal: signal,
+      onData: (
+        message: string,
+        _isFirstMessage: boolean,
+        { conversationId: newConversationId, messageId: msgId, taskId },
+      ) => {
         updateChatTreeNode(messageId, (responseItem) => {
-          if (responseItem.workflowProcess)
-            startNodeTrace(responseItem.workflowProcess.tracing, data)
+          if (hasStopRespondedRef.current) return
+          responseItem.content = responseItem.content + message
+          if (msgId) responseItem.id = msgId
         })
-      }
 
-      const onNodeFinished: NonNullable<StreamCallbacks['onNodeFinished']> = ({ data }) => {
-        updateChatTreeNode(messageId, (responseItem) => {
-          if (responseItem.workflowProcess)
-            finishNodeTrace(responseItem.workflowProcess.tracing, data)
+        if (newConversationId) setConversationId(newConversationId)
+
+        if (taskId) response.taskId = taskId
+        if (msgId) response.messageId = msgId
+      },
+      onReasoning: ({ data: reasoningData }: ReasoningChunkResponse) => {
+        const { message_id, reasoning, node_id, is_final } = reasoningData
+        updateChatTreeNode(message_id, (responseItem) => {
+          const reasoningContent =
+            responseItem.reasoningContent || (responseItem.reasoningContent = {})
+          const key = node_id || '_'
+          if (reasoning) reasoningContent[key] = (reasoningContent[key] || '') + reasoning
+          if (is_final) responseItem.reasoningFinished = true
         })
-      }
+      },
 
-      // Re-subscribe to workflow events for the specific message
-      let resumedRunId = workflowRunId
-      const { response, signal } = beginResponse(messageId)
-      const otherOptions: StreamCallbacks = {
-        ownerSignal: signal,
-        onData: (
-          message: string,
-          _isFirstMessage: boolean,
-          { conversationId: newConversationId, messageId: msgId, taskId },
-        ) => {
-          updateChatTreeNode(messageId, (responseItem) => {
-            if (hasStopRespondedRef.current) return
-            responseItem.content = responseItem.content + message
-            if (msgId) responseItem.id = msgId
-          })
+      async onCompleted(hasError?: boolean) {
+        if (responseRef.current !== response) return
+        if (hasStopRespondedRef.current) completeOriginal()
+        const { workflowRunningData } = workflowStore.getState()
+        handleResponding(false)
 
-          if (newConversationId) conversationIdRef.current = newConversationId
+        if (workflowRunningData?.result.status !== WorkflowRunningStatus.Paused) {
+          refreshPreview(resumedRunId)
 
-          if (taskId) response.taskId = taskId
-          if (msgId) response.messageId = msgId
-        },
-        onReasoning: ({ data: reasoningData }: ReasoningChunkResponse) => {
-          const { message_id, reasoning, node_id, is_final } = reasoningData
-          updateChatTreeNode(message_id, (responseItem) => {
-            const reasoningContent =
-              responseItem.reasoningContent || (responseItem.reasoningContent = {})
-            const key = node_id || '_'
-            if (reasoning) reasoningContent[key] = (reasoningContent[key] || '') + reasoning
-            if (is_final) responseItem.reasoningFinished = true
-          })
-        },
+          if (hasError) return
 
-        async onCompleted(hasError?: boolean) {
-          if (responseRef.current !== response) return
-          if (hasStopRespondedRef.current) completeOriginal()
-          const { workflowRunningData } = workflowStore.getState()
-          handleResponding(false)
-
-          if (workflowRunningData?.result.status !== WorkflowRunningStatus.Paused) {
-            refreshPreview(resumedRunId)
-
-            if (hasError) return
-
-            if (
-              config?.suggested_questions_after_answer?.enabled &&
-              !signal.aborted &&
-              !hasStopRespondedRef.current &&
-              onGetSuggestedQuestions
-            ) {
-              try {
-                const { data } = await onGetSuggestedQuestions(
-                  messageId,
-                  (cancel) => (cancelSuggestedQuestionsRef.current = cancel),
-                )
-                if (!signal.aborted) setSuggestedQuestions(data)
-              } catch {
-                if (!signal.aborted) setSuggestedQuestions([])
-              }
-            }
-          }
-        },
-        onMessageEnd: (messageEnd) => {
-          updateChatTreeNode(messageId, (responseItem) => {
-            responseItem.citation = messageEnd.metadata?.retriever_resources || []
-            const processedFilesFromResponse = getProcessedFilesFromResponse(messageEnd.files || [])
-            responseItem.allFiles = uniqBy(
-              [...(responseItem.allFiles || []), ...(processedFilesFromResponse || [])],
-              'id',
-            )
-          })
-        },
-        onMessageReplace: (messageReplace) => {
-          updateChatTreeNode(messageId, (responseItem) => {
-            responseItem.content = messageReplace.answer
-          })
-        },
-        onError() {
-          handleResponding(false)
-        },
-        onWorkflowStarted: ({ workflow_run_id, task_id }) => {
-          resumedRunId = workflow_run_id
-          handleResponding(true)
-          response.taskId = task_id
-          updateChatTreeNode(messageId, (responseItem) => {
-            responseItem.workflow_run_id = workflow_run_id
-            if (responseItem.workflowProcess && responseItem.workflowProcess.tracing.length > 0) {
-              responseItem.workflowProcess = {
-                ...responseItem.workflowProcess,
-                status: WorkflowRunningStatus.Running,
-                error: undefined,
-              }
-            } else {
-              responseItem.workflowProcess = {
-                status: WorkflowRunningStatus.Running,
-                tracing: [],
-              }
-            }
-          })
-        },
-        onWorkflowFinished: (event) => {
           if (
-            responseRef.current !== response ||
-            (event.workflow_run_id && event.workflow_run_id !== resumedRunId)
-          )
-            return
-          if (hasStopRespondedRef.current) {
-            finishStoppedPreview(messageId, resumedRunId, event)
-            return
-          }
-          response.taskId = undefined
-          cancelReplay()
-          updateChatTreeNode(messageId, (responseItem) => {
-            settleChatflow(responseItem, event.data)
-          })
-        },
-        onIterationStart: onNodeStarted,
-        onIterationFinish: onNodeFinished,
-        onNodeStarted,
-        onNodeFinished,
-        onLoopStart: onNodeStarted,
-        onLoopFinish: onNodeFinished,
-        onHumanInputRequired: ({ data: humanInputRequiredData }) => {
-          updateChatTreeNode(messageId, (responseItem) => {
-            updatePendingHumanInputForm(responseItem, humanInputRequiredData)
-            if (responseItem.workflowProcess)
-              pauseHumanInputTrace(responseItem.workflowProcess.tracing, humanInputRequiredData)
-          })
-        },
-        onHumanInputFormFilled: ({ data: humanInputFilledFormData }) => {
-          updateChatTreeNode(messageId, (responseItem) => {
-            updateFilledHumanInputForm(responseItem, humanInputFilledFormData)
-          })
-        },
-        onHumanInputFormTimeout: ({ data: humanInputFormTimeoutData }) => {
-          updateChatTreeNode(messageId, (responseItem) => {
-            updateHumanInputFormTimeout(responseItem, humanInputFormTimeoutData)
-          })
-        },
-        onWorkflowPaused: ({ data }) => {
-          updateChatTreeNode(messageId, (responseItem) => {
-            responseItem.workflowProcess = {
-              ...responseItem.workflowProcess!,
-              status: WorkflowRunningStatus.Paused,
-              pauseReasons: data.reasons,
+            config?.suggested_questions_after_answer?.enabled &&
+            !signal.aborted &&
+            !hasStopRespondedRef.current &&
+            onGetSuggestedQuestions
+          ) {
+            try {
+              const { data } = await onGetSuggestedQuestions(
+                messageId,
+                (cancel) => (cancelSuggestedQuestionsRef.current = cancel),
+              )
+              if (!signal.aborted) setSuggestedQuestions(data)
+            } catch {
+              if (!signal.aborted) setSuggestedQuestions([])
             }
-          })
-        },
-        onAgentLog: (event) => {
-          if (
-            responseRef.current !== response ||
-            ('workflow_run_id' in event && event.workflow_run_id !== resumedRunId)
-          )
-            return
-          const { data } = event
-          if (hasStopRespondedRef.current && data.metadata?.type === 'agent_call') {
-            updateStoppedPreview(messageId, resumedRunId, event)
-            return
-          }
-          updateChatTreeNode(messageId, (responseItem) => {
-            upsertWorkflowToolActivity(responseItem, data)
-            if (responseItem.workflowProcess)
-              recordAgentTraceLog(responseItem.workflowProcess.tracing, data)
-          })
-        },
-      }
-
-      streamEvents(workflowRunEventsRequest(workflowRunId), otherOptions)
-    },
-    [
-      beginResponse,
-      updateChatTreeNode,
-      updateStoppedPreview,
-      handleResponding,
-      cancelReplay,
-      workflowStore,
-      completeOriginal,
-      finishStoppedPreview,
-      refreshPreview,
-      config?.suggested_questions_after_answer,
-    ],
-  )
-
-  const handleSwitchSibling = useCallback(
-    (siblingMessageId: string, callbacks: SendCallback) => {
-      setTargetMessageId(siblingMessageId)
-
-      // Helper to find message in tree
-      const findMessageInTree = (
-        nodes: ChatItemInTree[],
-        targetId: string,
-      ): ChatItemInTree | undefined => {
-        for (const node of nodes) {
-          if (node.id === targetId) return node
-          if (node.children) {
-            const found = findMessageInTree(node.children, targetId)
-            if (found) return found
           }
         }
-        return undefined
-      }
+      },
+      onMessageEnd: (messageEnd) => {
+        updateChatTreeNode(messageId, (responseItem) => {
+          responseItem.citation = messageEnd.metadata?.retriever_resources || []
+          const processedFilesFromResponse = getProcessedFilesFromResponse(messageEnd.files || [])
+          responseItem.allFiles = uniqBy(
+            [...(responseItem.allFiles || []), ...(processedFilesFromResponse || [])],
+            'id',
+          )
+        })
+      },
+      onMessageReplace: (messageReplace) => {
+        updateChatTreeNode(messageId, (responseItem) => {
+          responseItem.content = messageReplace.answer
+        })
+      },
+      onError() {
+        handleResponding(false)
+      },
+      onWorkflowStarted: ({ workflow_run_id, task_id }) => {
+        resumedRunId = workflow_run_id
+        handleResponding(true)
+        response.taskId = task_id
+        updateChatTreeNode(messageId, (responseItem) => {
+          responseItem.workflow_run_id = workflow_run_id
+          if (responseItem.workflowProcess && responseItem.workflowProcess.tracing.length > 0) {
+            responseItem.workflowProcess = {
+              ...responseItem.workflowProcess,
+              status: WorkflowRunningStatus.Running,
+              error: undefined,
+            }
+          } else {
+            responseItem.workflowProcess = {
+              status: WorkflowRunningStatus.Running,
+              tracing: [],
+            }
+          }
+        })
+      },
+      onWorkflowFinished: (event) => {
+        if (
+          responseRef.current !== response ||
+          (event.workflow_run_id && event.workflow_run_id !== resumedRunId)
+        )
+          return
+        if (hasStopRespondedRef.current) {
+          finishStoppedPreview(messageId, resumedRunId, event)
+          return
+        }
+        response.taskId = undefined
+        cancelReplay()
+        updateChatTreeNode(messageId, (responseItem) => {
+          settleChatflow(responseItem, event.data)
+        })
+      },
+      onIterationStart: onNodeStarted,
+      onIterationFinish: onNodeFinished,
+      onNodeStarted,
+      onNodeFinished,
+      onLoopStart: onNodeStarted,
+      onLoopFinish: onNodeFinished,
+      onHumanInputRequired: ({ data: humanInputRequiredData }) => {
+        updateChatTreeNode(messageId, (responseItem) => {
+          updatePendingHumanInputForm(responseItem, humanInputRequiredData)
+          if (responseItem.workflowProcess)
+            pauseHumanInputTrace(responseItem.workflowProcess.tracing, humanInputRequiredData)
+        })
+      },
+      onHumanInputFormFilled: ({ data: humanInputFilledFormData }) => {
+        updateChatTreeNode(messageId, (responseItem) => {
+          updateFilledHumanInputForm(responseItem, humanInputFilledFormData)
+        })
+      },
+      onHumanInputFormTimeout: ({ data: humanInputFormTimeoutData }) => {
+        updateChatTreeNode(messageId, (responseItem) => {
+          updateHumanInputFormTimeout(responseItem, humanInputFormTimeoutData)
+        })
+      },
+      onWorkflowPaused: ({ data }) => {
+        updateChatTreeNode(messageId, (responseItem) => {
+          responseItem.workflowProcess = {
+            ...responseItem.workflowProcess!,
+            status: WorkflowRunningStatus.Paused,
+            pauseReasons: data.reasons,
+          }
+        })
+      },
+      onAgentLog: (event) => {
+        if (
+          responseRef.current !== response ||
+          ('workflow_run_id' in event && event.workflow_run_id !== resumedRunId)
+        )
+          return
+        const { data } = event
+        if (hasStopRespondedRef.current && data.metadata?.type === 'agent_call') {
+          updateStoppedPreview(messageId, resumedRunId, event)
+          return
+        }
+        updateChatTreeNode(messageId, (responseItem) => {
+          upsertWorkflowToolActivity(responseItem, data)
+          if (responseItem.workflowProcess)
+            recordAgentTraceLog(responseItem.workflowProcess.tracing, data)
+        })
+      },
+    }
 
-      const targetMessage = findMessageInTree(chatTreeRef.current, siblingMessageId)
-      if (
-        targetMessage?.workflow_run_id &&
-        targetMessage.humanInputFormDataList &&
-        targetMessage.humanInputFormDataList.length > 0
-      ) {
-        handleResume(targetMessage.id, targetMessage.workflow_run_id, callbacks)
+    streamEvents(workflowRunEventsRequest(workflowRunId), otherOptions)
+  }
+
+  const handleSwitchSibling = (siblingMessageId: string, callbacks: SendCallback) => {
+    setTargetMessageId(siblingMessageId)
+
+    // Helper to find message in tree
+    const findMessageInTree = (
+      nodes: ChatItemInTree[],
+      targetId: string,
+    ): ChatItemInTree | undefined => {
+      for (const node of nodes) {
+        if (node.id === targetId) return node
+        if (node.children) {
+          const found = findMessageInTree(node.children, targetId)
+          if (found) return found
+        }
       }
-    },
-    [handleResume],
-  )
+      return undefined
+    }
+
+    const targetMessage = findMessageInTree(chatTreeRef.current, siblingMessageId)
+    if (
+      targetMessage?.workflow_run_id &&
+      targetMessage.humanInputFormDataList &&
+      targetMessage.humanInputFormDataList.length > 0
+    ) {
+      handleResume(targetMessage.id, targetMessage.workflow_run_id, callbacks)
+    }
+  }
 
   return {
-    conversationId: conversationIdRef.current,
+    conversationId,
     chatList,
     setTargetMessageId,
     handleSwitchSibling,

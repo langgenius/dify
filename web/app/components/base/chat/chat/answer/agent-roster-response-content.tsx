@@ -231,21 +231,20 @@ function getAgentActivityEntries(item: ChatItem, showThoughts: boolean): AgentAc
 
 function useWorkingDuration(enabled?: boolean) {
   const startedAtRef = useRef<number | null>(null)
-  const [now, setNow] = useState(0)
+  const [duration, setDuration] = useState(0)
 
   useEffect(() => {
     if (!enabled) return
 
-    startedAtRef.current ??= Date.now()
+    const startedAt = (startedAtRef.current ??= Date.now())
     const timer = window.setInterval(() => {
-      setNow(Date.now())
+      setDuration(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)))
     }, 1000)
 
     return () => window.clearInterval(timer)
   }, [enabled])
 
-  if (!enabled || startedAtRef.current === null) return 0
-  return Math.max(0, Math.floor((now - startedAtRef.current) / 1000))
+  return enabled ? duration : 0
 }
 
 function ResponseMessage({ content }: { content: string }) {

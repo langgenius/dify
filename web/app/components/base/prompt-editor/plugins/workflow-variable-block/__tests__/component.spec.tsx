@@ -188,6 +188,17 @@ describe('WorkflowVariableBlockComponent', () => {
     )
   })
 
+  it('keeps canvas jump attached after a warning dynamically toggles the tooltip wrapper', async () => {
+    const user = userEvent.setup()
+    const { flowStore, rerenderWarning } = renderVariables([
+      { variables: ['node-1', 'output'], workflowNodesMap: nodeMap, availableVariables },
+    ])
+    await screen.findByText('output')
+    rerenderWarning(() => 'Temporary warning')
+    await user.click(screen.getByText('output'))
+    await waitFor(() => expect(flowStore.getState().transform).toEqual([0, 140, 2]))
+  })
+
   it('previews the type from the latest resolver after a broadcast', async () => {
     const user = userEvent.setup()
     const { editor } = renderVariables([

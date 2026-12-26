@@ -52,20 +52,20 @@ const useConfig = (id: string, payload: TemplateTransformNodeType) => {
     setInputs(newInputs)
   }
 
-  const initTemplateConfig = useEffectEvent(() => {
+  const initTemplateConfig = useEffectEvent((config: typeof defaultConfig) => {
     if (inputs.template) return
 
-    const isReady = defaultConfig && Object.keys(defaultConfig).length > 0
+    const isReady = config && Object.keys(config).length > 0
     if (isReady) {
       setInputs({
         ...inputs,
-        ...defaultConfig,
+        ...config,
       })
     }
   })
 
   useEffect(() => {
-    initTemplateConfig()
+    initTemplateConfig(defaultConfig)
   }, [defaultConfig])
 
   const handleCodeChange = (template: string) => {

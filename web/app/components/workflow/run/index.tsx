@@ -214,13 +214,15 @@ function RunSession({
   const [height, setHeight] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
 
-  const adjustResultHeight = () => {
-    if (ref.current) setHeight(ref.current?.clientHeight - 16 - 16 - 2 - 1)
-  }
-
   useEffect(() => {
-    adjustResultHeight()
-  }, [loading])
+    const panel = ref.current
+    if (!panel) return
+    const measure = () => setHeight(panel.clientHeight - 16 - 16 - 2 - 1)
+    measure()
+    const resizeObserver = new ResizeObserver(measure)
+    resizeObserver.observe(panel)
+    return () => resizeObserver.disconnect()
+  }, [])
 
   return (
     <Tabs

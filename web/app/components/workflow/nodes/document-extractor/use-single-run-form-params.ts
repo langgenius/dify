@@ -1,4 +1,3 @@
-import type { RefObject } from 'react'
 import type { DocExtractorNodeType } from './types'
 import type { InputVar, Variable } from '@/app/components/workflow/types'
 import { useTranslation } from 'react-i18next'
@@ -10,7 +9,6 @@ type Params = {
   id: string
   payload: DocExtractorNodeType
   runInputData: Record<string, any>
-  runInputDataRef: RefObject<Record<string, any>>
   getInputVars: (textList: string[]) => InputVar[]
   setRunInputData: (data: Record<string, any>) => void
   toVarInputs: (variables: Variable[]) => InputVar[]

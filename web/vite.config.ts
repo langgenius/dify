@@ -46,7 +46,6 @@ const forceRerunTriggers = [
   '**/web/public/embed{,.min}.js',
   '**/web/public/logo/logo.svg',
   '**/web/index.html',
-  '**/web/public/agent-faces/**',
   '**/web/i18n/locales/*/{skill,deployments}.json',
   '**/web/i18n/lib.client.ts',
   '**/web/app/routes/title.ts',
@@ -199,10 +198,9 @@ export default defineConfig(({ mode }) => {
           '.*/**',
           '**/dist/**',
           '{coverage,build,out}/**',
-          // Keep public/embed.js, but omit its minified copy and vendored workers, editor, and Agent Faces assets.
+          // Keep public/embed.js, but omit its minified copy and vendored workers/editor.
           'public/**/*.min.{js,mjs}',
           'public/vs/**',
-          'public/agent-faces/**',
         ],
       },
       projects: [

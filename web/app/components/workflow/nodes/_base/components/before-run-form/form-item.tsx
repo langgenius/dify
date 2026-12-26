@@ -57,7 +57,7 @@ const FormItem = ({
   const focusTargetRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
   useEffect(() => {
     if (focusOnMount) focusTargetRef.current?.focus()
-  }, [focusOnMount, type])
+  }, [focusOnMount])
   const fileSettings = useHooksStore((s) => s.fileSettings)
   const jsonSchemaPlaceholder = useMemo(() => {
     const schema = (payload as any)?.json_schema

@@ -27,7 +27,6 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -49,7 +48,7 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { IS_DEV } from '@/config'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { fetchAllInspectVars } from '@/service/workflow'
@@ -278,14 +277,13 @@ export const Workflow = memo(
     const { handleSyncWorkflowDraft, syncWorkflowDraftWhenPageClose } = useNodesSyncDraft()
     const { workflowReadOnly } = useWorkflowReadOnly()
     const { nodesReadOnly } = useNodesReadOnly()
-    const { eventEmitter } = useEventEmitterContextContext()
     const pendingComment = useStore((s) => s.pendingComment)
     const showUserCursors = useStore((s) => s.showUserCursors)
     const isCommentPreviewHovering = useStore((s) => s.isCommentPreviewHovering)
     const isCommentPlacing = useStore((s) => s.isCommentPlacing)
     const isCommentInputActive = Boolean(pendingComment) || isCommentPlacing
 
-    eventEmitter?.useSubscription((v: EventEmitterValue) => {
+    useEventEmitterSubscription((v: EventEmitterValue) => {
       if (typeof v === 'object' && v.type === WORKFLOW_DATA_UPDATE) {
         const payload = v.payload as WorkflowDataUpdatePayload
         setNodes(payload.nodes)
@@ -538,27 +536,20 @@ export const Workflow = memo(
     const pointAndTalkActive = canUsePointAndTalk && pointAndTalkApp === resource.appId
     const triggerRef = useRef<HTMLButtonElement>(null)
     const closePointAndTalk = useCallback(() => setPointAndTalkApp(undefined), [])
-    const pointAndTalkToolbar = useMemo(
-      () =>
-        showPointAndTalk
-          ? {
-              triggerRef,
-              active: pointAndTalkActive,
-              disabled: !canUsePointAndTalk,
-              open: () => setPointAndTalkApp(resource.appId),
-            }
-          : null,
-      [showPointAndTalk, resource, pointAndTalkActive, canUsePointAndTalk],
-    )
-    const pointAndTalkTools = useMemo(
-      () => [
-        ...(buildInTools ?? []),
-        ...(customTools ?? []),
-        ...(workflowTools ?? []),
-        ...(mcpTools ?? []),
-      ],
-      [buildInTools, customTools, workflowTools, mcpTools],
-    )
+    const pointAndTalkToolbar = showPointAndTalk
+      ? {
+          triggerRef,
+          active: pointAndTalkActive,
+          disabled: !canUsePointAndTalk,
+          open: () => setPointAndTalkApp(resource.appId),
+        }
+      : null
+    const pointAndTalkTools = [
+      ...(buildInTools ?? []),
+      ...(customTools ?? []),
+      ...(workflowTools ?? []),
+      ...(mcpTools ?? []),
+    ]
     const wasActiveRef = useRef(false)
     useLayoutEffect(() => {
       if (wasActiveRef.current && !pointAndTalkActive) {

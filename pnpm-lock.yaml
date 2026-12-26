@@ -222,9 +222,6 @@ catalogs:
     '@eslint/markdown':
       specifier: 9.0.0
       version: 9.0.0
-    '@floating-ui/react':
-      specifier: 0.27.20
-      version: 0.27.20
     '@fontsource-variable/inter':
       specifier: 5.3.2
       version: 5.3.2
@@ -1455,9 +1452,6 @@ importers:
       '@daypicker/react':
         specifier: 'catalog:'
         version: 10.0.3(@types/react@19.3.3)(react@19.3.1)
-      '@floating-ui/react':
-        specifier: 'catalog:'
-        version: 0.27.20(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@formatjs/intl-localematcher':
         specifier: 'catalog:'
         version: 0.10.4
@@ -15807,7 +15801,6 @@ time:
   '@egoist/tailwindcss-icons@1.9.2': '2026-01-31T10:48:44.594Z'
   '@eslint-react/eslint-plugin@5.30.9': '2026-12-12T03:59:33.240Z'
   '@eslint/markdown@9.0.0': '2026-11-17T14:47:21.552Z'
-  '@floating-ui/react@0.27.20': '2026-07-11T08:41:33.223Z'
   '@fontsource-variable/inter@5.3.2': '2026-12-12T12:22:56.626Z'
   '@formatjs/intl-localematcher@0.10.4': '2026-12-04T21:05:53.626Z'
   '@hey-api/openapi-ts@0.99.0': '2026-06-22T06:38:34.730Z'
