@@ -1,4 +1,4 @@
-import type { DialogActions } from '@langgenius/dify-ui/dialog'
+import type { DialogActions, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, ReactNode, RefCallback } from 'react'
 import type { ImageIconInputValue } from './image-input'
 import { Button } from '@langgenius/dify-ui/button'
@@ -90,7 +90,7 @@ export function IconPicker({ value, onValueChange, children }: IconPickerProps) 
 }
 
 /** Opens the picker. The caller owns its appearance. */
-export function IconPickerTrigger(props: ComponentProps<typeof DialogTrigger>) {
+export function IconPickerTrigger(props: DialogTriggerProps) {
   const prefetchHandlers = usePrefetchOnIntent({ getQueries: () => [emojiCatalogOptions] })
   return <DialogTrigger {...mergeProps<typeof DialogTrigger>(prefetchHandlers, props)} />
 }
