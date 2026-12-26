@@ -10,15 +10,18 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
+import { mergeProps } from '@langgenius/dify-ui/merge-props'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useMutation } from '@tanstack/react-query'
 import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { DISABLE_UPLOAD_IMAGE_AS_ICON } from '@/config'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { resolveEmoji } from '@/utils/emoji'
+import { emojiCatalogOptions } from './emoji-data'
 import { EmojiIconEditor } from './emoji-icon-editor'
 import { defaultEmojiBackground, getRandomEmoji, getRandomEmojiBackground } from './emoji-styles'
 import getCroppedImg from './image-crop'
@@ -87,7 +90,10 @@ export function IconPicker({ value, onValueChange, children }: IconPickerProps) 
 }
 
 /** Opens the picker. The caller owns its appearance. */
-export const IconPickerTrigger = DialogTrigger
+export function IconPickerTrigger(props: ComponentProps<typeof DialogTrigger>) {
+  const prefetchHandlers = usePrefetchOnIntent({ getQueries: () => [emojiCatalogOptions] })
+  return <DialogTrigger {...mergeProps<typeof DialogTrigger>(prefetchHandlers, props)} />
+}
 
 type IconPickerIconProps = Pick<ComponentProps<typeof AppIcon>, 'size' | 'shape' | 'className'>
 

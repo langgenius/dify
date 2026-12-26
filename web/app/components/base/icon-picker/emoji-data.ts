@@ -30,6 +30,8 @@ export const emojiCatalogOptions = queryOptions({
   queryKey: ['emoji-catalog', catalogUrl],
   staleTime: Infinity,
   gcTime: Infinity,
+  // A paused request would leave the picker loading; a failed one offers a retry.
+  networkMode: 'always',
   queryFn: async ({ signal }) => {
     const [emojis, messages] = await Promise.all([
       fetchJson<Emoji[]>('data', signal),
