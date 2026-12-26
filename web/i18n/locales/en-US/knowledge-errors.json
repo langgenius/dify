@@ -8,6 +8,7 @@
   "taskFailure.conflict": "The content changed while this task was running. Review the latest state and try again.",
   "taskFailure.documentCountQuotaExceeded": "The workspace document limit has been reached. Delete documents or upgrade the plan before adding more.",
   "taskFailure.documentCountQuotaUnavailable": "The workspace document quota could not be verified. Try again later.",
+  "taskFailure.documentDisabled": "The document is disabled.",
   "taskFailure.documentProcessing": "Document processing failed before a usable revision was created. Retry the task; if it still fails, contact an administrator.",
   "taskFailure.documentSourceMissing": "The original file is no longer available. Upload the document again.",
   "taskFailure.embeddingDimension": "The embedding model's vector size no longer matches this Agent Knowledge Base's index. Restore the previous embedding model, or rebuild the index for the new one.",
