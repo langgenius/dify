@@ -8,22 +8,16 @@ from typing import Protocol
 
 from psycopg2.errors import LockNotAvailable
 from pymysql.err import OperationalError as PyMySQLOperationalError
-from sqlalchemy import event, exists, or_, select
+from sqlalchemy import event, exists, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
-from graphon.file import FileTransferMethod
-from models.model import App, Message, MessageFile
 from models.skill import SkillDraftFile, SkillVersion
 from models.tools import ToolFile
-from repositories.file.reference_queries import (
-    FileReclamationContext,
-    candidate_batches,
-    payload_reference_predicate,
-)
+from repositories.conversation.upload_file_references import get_legacy_tool_file_reference_ids
+from repositories.file.reference_queries import FileReclamationContext
 from repositories.file.upload_file_repository import UploadFileRepository
 from services.entities.upload_file import UploadFileReferenceCandidate
-from services.file_reference_parser import referenced_candidate_ids
 
 _MYSQL_LOCK_NOWAIT_ERROR = 3572
 _PENDING_DELETIONS = "upload_file_blob_deletions"
@@ -220,7 +214,7 @@ def find_referenced_upload_file_ids_in_session(
 def _lock_tool_file_candidates(
     session: Session, *, tenant_id: str, tool_file_ids: Sequence[str]
 ) -> tuple[ToolFile, ...]:
-    """Lock tool files from deleted conversations, excluding Skill assets and legacy URL references.
+    """Lock tool files from deleted conversations, excluding Skill assets.
 
     The caller owns the transaction and must still check the remaining files against all owner domains.
     Query failures propagate before any metadata or blobs are removed.
@@ -239,24 +233,7 @@ def _lock_tool_file_candidates(
         .order_by(ToolFile.id)
         .with_for_update()
     ).all()
-    # Only legacy tool attachments and remote inputs rely on the URL. Modern
-    # attachments are checked by their indexed file ID in the chat owner query.
-    referenced: set[str] = set()
-    for batch in candidate_batches([UploadFileReferenceCandidate(tool.id, tool.file_key) for tool in tools]):
-        urls = session.scalars(
-            select(MessageFile.url)
-            .join(Message, Message.id == MessageFile.message_id)
-            .join(App, App.id == Message.app_id)
-            .where(
-                App.tenant_id == tenant_id,
-                MessageFile.url.is_not(None),
-                or_(MessageFile.upload_file_id.is_(None), MessageFile.transfer_method == FileTransferMethod.REMOTE_URL),
-                payload_reference_predicate((MessageFile.url,), batch),
-            )
-            .with_for_update(read=True, nowait=True, of=MessageFile)
-        )
-        referenced.update(referenced_candidate_ids(urls, batch))
-    return tuple(tool for tool in tools if tool.id not in referenced)
+    return tuple(tools)
 
 
 class SQLAlchemyUploadFileReclaimer:
@@ -268,7 +245,10 @@ class SQLAlchemyUploadFileReclaimer:
         session_factory: sessionmaker[Session],
         files: UploadFileRepository,
         reference_queries: Sequence[UploadFileReferenceQuery],
+        attachment_query: UploadFileReferenceQuery | None = None,
     ) -> None:
+        """Run an optional attachment check first. It must include legacy URL references for tool files."""
+        self._attachment_query = attachment_query
         self._session_factory = session_factory
         self._files = files
         self._reference_queries = tuple(reference_queries)
@@ -323,14 +303,20 @@ class SQLAlchemyUploadFileReclaimer:
         )
         tools = _lock_tool_file_candidates(session, tenant_id=tenant_id, tool_file_ids=tool_file_ids)
         candidates = [UploadFileReferenceCandidate(file.id, file.key) for file in files]
-        candidates.extend(UploadFileReferenceCandidate(tool.id, tool.file_key) for tool in tools)
+        candidates.extend(UploadFileReferenceCandidate(tool.id, tool.file_key, is_tool_file=True) for tool in tools)
         if not candidates:
             return ()
+        queries = self._reference_queries
+        if self._attachment_query is not None:
+            queries = (self._attachment_query, *queries)
+        elif tools:
+            # Custom reclaimers may have no conversation owner but must still protect legacy URLs.
+            queries = (get_legacy_tool_file_reference_ids, *queries)
         referenced_ids = find_referenced_upload_file_ids_in_session(
             session,
             tenant_id=tenant_id,
             candidates=candidates,
-            reference_queries=self._reference_queries,
+            reference_queries=queries,
             retry_on_contention=retry_on_contention,
         )
 

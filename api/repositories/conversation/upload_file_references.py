@@ -7,6 +7,7 @@ from time import monotonic
 from sqlalchemy import String, or_, select
 from sqlalchemy.orm import Session
 
+from graphon.file import FileTransferMethod
 from models import App, MessageFile
 from models.model import Conversation, Message
 from repositories.file.reference_queries import (
@@ -43,6 +44,30 @@ def _attached_file_ids(session: Session, candidates: Sequence[UploadFileReferenc
     }
 
 
+def get_legacy_tool_file_reference_ids(
+    session: Session, *, tenant_id: str, candidates: Sequence[UploadFileReferenceCandidate]
+) -> set[str]:
+    """Lock matching attachments for tenant-owned tool candidates. Propagate read and lock failures."""
+    # Only legacy tool attachments and remote inputs rely on the URL. Modern
+    # attachments are checked by their indexed file ID in the chat owner query.
+    referenced: set[str] = set()
+    for batch in candidate_batches([candidate for candidate in candidates if candidate.is_tool_file]):
+        urls = session.scalars(
+            select(MessageFile.url)
+            .join(Message, Message.id == MessageFile.message_id)
+            .join(App, App.id == Message.app_id)
+            .where(
+                App.tenant_id == tenant_id,
+                MessageFile.url.is_not(None),
+                or_(MessageFile.upload_file_id.is_(None), MessageFile.transfer_method == FileTransferMethod.REMOTE_URL),
+                payload_reference_predicate((MessageFile.url,), batch),
+            )
+            .with_for_update(read=True, nowait=True, of=MessageFile)
+        )
+        referenced.update(referenced_candidate_ids(urls, batch))
+    return referenced
+
+
 def _bounded_inputs(pages: Iterable[Sequence[object]], deadline: float) -> Iterator[object]:
     """Yield fetched pages until the shared deadline. Never treat a partial scan as proof of no references."""
     for page in pages:
@@ -62,6 +87,10 @@ def get_log_deletion_file_reference_ids(
     """
     referenced = _attached_file_ids(session, candidates)
     remaining = tuple(candidate for candidate in candidates if candidate.id not in referenced)
+    legacy = get_legacy_tool_file_reference_ids(session, tenant_id=tenant_id, candidates=remaining)
+    if legacy:
+        referenced.update(legacy)
+        remaining = tuple(candidate for candidate in remaining if candidate.id not in legacy)
     if not remaining:
         return referenced
 

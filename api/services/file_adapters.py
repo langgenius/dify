@@ -108,8 +108,8 @@ def build_log_deletion_file_reclaimer(*, session_factory: sessionmaker[Session])
     return SQLAlchemyUploadFileReclaimer(
         session_factory=session_factory,
         files=UploadFileRepository(session_factory=session_factory),
+        attachment_query=get_log_deletion_file_reference_ids,
         reference_queries=(
-            get_log_deletion_file_reference_ids,
             get_knowledge_file_reference_ids,
             get_log_deletion_workflow_file_reference_ids,
             get_human_input_file_reference_ids,

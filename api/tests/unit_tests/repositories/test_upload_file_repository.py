@@ -1068,6 +1068,19 @@ def _standalone_reclaimer(sessions: sessionmaker[Session]) -> SQLAlchemyUploadFi
     )
 
 
+def _capture_attachment_queries(session: Session) -> list[str]:
+    """Collect the attachment queries for one session, retaining PostgreSQL lock clauses and filter values."""
+    queries: list[str] = []
+
+    @event.listens_for(session, "do_orm_execute")
+    def capture_query(state: ORMExecuteState) -> None:
+        stmt = state.statement
+        if isinstance(stmt, Select) and state.bind_mapper is not None and state.bind_mapper.class_ is MessageFile:
+            queries.append(str(stmt.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})))
+
+    return queries
+
+
 # spec: app-log-deletion/keep-a-file-used-elsewhere
 def test_legacy_tool_url_locks_only_the_attachment_in_postgres(sqlite_session_factory: sessionmaker[Session]) -> None:
     """Protect the surviving attachment without locking its message or app through the tenant joins."""
@@ -1084,17 +1097,11 @@ def test_legacy_tool_url_locks_only_the_attachment_in_postgres(sqlite_session_fa
         created_by=tool.user_id,
         url=f"/files/tools/{tool.id}.png",
     )
-    queries: list[str] = []
     with sqlite_session_factory.begin() as session:
         session.add_all([make_app(), conversation, message, tool, attachment])
         session.flush()
 
-        @event.listens_for(session, "do_orm_execute")
-        def capture_attachment_query(state: ORMExecuteState) -> None:
-            stmt = state.statement
-            if isinstance(stmt, Select) and state.bind_mapper is not None and state.bind_mapper.class_ is MessageFile:
-                queries.append(str(stmt.compile(dialect=postgresql.dialect())))
-
+        queries = _capture_attachment_queries(session)
         deleted = _standalone_reclaimer(sqlite_session_factory).delete_unreferenced_files_in_session(
             session, tenant_id=tool.tenant_id, file_ids=(), tool_file_ids=(tool.id,), delete_blob=lambda _key: None
         )
@@ -1102,6 +1109,64 @@ def test_legacy_tool_url_locks_only_the_attachment_in_postgres(sqlite_session_fa
     assert deleted == ()
     assert len(queries) == 1
     assert queries[0].endswith("FOR SHARE OF message_files NOWAIT")
+
+
+# spec: app-log-deletion/keep-a-file-used-elsewhere
+def test_log_deletion_checks_direct_attachments_before_scanning_remaining_tool_urls(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Direct references avoid URL scans. Only unmatched tools may enter the legacy URL predicate."""
+    attached, remote = (
+        ToolFile(tenant_id="tenant-1", user_id="user", conversation_id=None, file_key=key, mimetype="image/png")
+        for key in ("tools/attached.png", "tools/remote.png")
+    )
+    upload = make_upload_file(file_id="plain-upload", key="uploads/a.png")
+    message = make_message(query="", message=[], answer="", from_source=ConversationFromSource.API)
+    reclaimer = build_log_deletion_file_reclaimer(session_factory=sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [make_app(), make_conversation(from_source=ConversationFromSource.API), message, attached, remote, upload]
+        )
+        for tool, method, upload_id in (
+            (attached, FileTransferMethod.TOOL_FILE, attached.id),
+            (remote, FileTransferMethod.REMOTE_URL, "another-upload"),
+        ):
+            session.add(
+                MessageFile(
+                    message_id=message.id,
+                    type=FileType.IMAGE,
+                    transfer_method=method,
+                    created_by_role=CreatorUserRole.END_USER,
+                    created_by=tool.user_id,
+                    upload_file_id=upload_id,
+                    url=f"/files/tools/{tool.id}.png",
+                )
+            )
+        session.flush()
+        checks = _capture_attachment_queries(session)
+
+        deleted = reclaimer.delete_unreferenced_files_in_session(
+            session, tenant_id=attached.tenant_id, file_ids=(), tool_file_ids=(attached.id,), delete_blob=lambda _: None
+        )
+        assert deleted == ()
+        assert len(checks) == 1
+        assert "message_files.upload_file_id" in checks[0]
+        assert "message_files.url" not in checks[0]
+        checks.clear()
+        deleted = reclaimer.delete_unreferenced_files_in_session(
+            session,
+            tenant_id=attached.tenant_id,
+            file_ids=(upload.id,),
+            tool_file_ids=(attached.id, remote.id),
+            delete_blob=lambda _: None,
+        )
+        assert deleted == (upload.id,)
+        direct, urls = checks
+        assert all(candidate.id in direct for candidate in (attached, remote, upload))
+        assert remote.id in urls
+        assert attached.id not in urls
+        assert upload.id not in urls
+        assert urls.endswith("FOR SHARE OF message_files NOWAIT")
 
 
 def test_blob_deletion_follows_owner_and_file_commit(sqlite_session_factory: sessionmaker[Session]) -> None:
