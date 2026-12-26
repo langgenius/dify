@@ -10,12 +10,14 @@ from enums import DeploymentEdition
 from events.app_event import app_was_created
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
+from libs.credential_cipher import CredentialCipherError
 from libs.db_migration_lock import DbMigrationAutoRenewLock
 from libs.key_providers import generate_key_pair
 from models import Tenant
 from models.model import App, AppMode, Conversation
 from models.provider import Provider, ProviderModel
 from models.tools import ApiToolProvider, BuiltinToolProvider, MCPToolProvider
+from services.deployment_credential_composition import initialize_deployment_credential_key_after_upgrade
 
 logger = logging.getLogger(__name__)
 
@@ -145,31 +147,48 @@ def _db_upgrade_lock() -> DbMigrationAutoRenewLock:
 
 
 @click.command("upgrade-db", help="Upgrade the database")
-def upgrade_db():
+def upgrade_db() -> None:
+    """Upgrade the schema while holding the migration lock.
+
+    After a successful upgrade, initialize any missing Enterprise deployment key.
+    An initialization failure leaves the schema upgraded and exits with a retry message.
+    """
     click.echo("Preparing database migration...")
     lock = _db_upgrade_lock()
-    if lock.acquire(blocking=False):
-        migration_succeeded = False
-        try:
-            click.echo(click.style("Starting database migration.", fg="green"))
-
-            # run db migration
-            import flask_migrate
-
-            flask_migrate.upgrade()
-
-            migration_succeeded = True
-            click.echo(click.style("Database migration successful!", fg="green"))
-
-        except Exception as e:
-            logger.exception("Failed to execute database migration")
-            click.echo(click.style(f"Database migration failed: {e}", fg="red"))
-            raise SystemExit(1) from e
-        finally:
-            status = "successful" if migration_succeeded else "failed"
-            lock.release_safely(status=status)
-    else:
+    if not lock.acquire(blocking=False):
         click.echo("Database migration skipped")
+        return
+
+    migration_succeeded = False
+    try:
+        click.echo(click.style("Starting database migration.", fg="green"))
+
+        import flask_migrate
+
+        flask_migrate.upgrade()
+        migration_succeeded = True
+        click.echo(click.style("Database migration successful!", fg="green"))
+    except Exception as e:
+        logger.exception("Failed to execute database migration")
+        click.echo(click.style(f"Database migration failed: {e}", fg="red"))
+        raise SystemExit(1) from e
+    finally:
+        status = "successful" if migration_succeeded else "failed"
+        lock.release_safely(status=status)
+
+    try:
+        initialized = initialize_deployment_credential_key_after_upgrade()
+    except Exception as exc:
+        if isinstance(exc, CredentialCipherError):
+            reason = str(exc)
+        else:
+            logger.exception("Unexpected error initializing the deployment credential key after database migration")
+            reason = type(exc).__name__
+        raise click.ClickException(
+            f"Deployment credential key initialization failed ({reason}). Resolve the error and retry flask upgrade-db."
+        ) from exc
+    if initialized:
+        click.echo("Deployment credential key is initialized.")
 
 
 @click.command("finalize-builder-origin-backfill", help="Catch up legacy Builder origins before writer cutover.")

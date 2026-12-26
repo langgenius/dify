@@ -2,29 +2,34 @@ import sys
 import threading
 import types
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 from click.testing import CliRunner
+from flask import Flask
 from sqlalchemy import event, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
 import commands
 from commands import system as system_commands
+from commands.deployment_credentials import provision_deployment_credential_key
 from core.tools.entities.tool_entities import ApiProviderSchemaType
 from enums import DeploymentEdition
+from extensions.storage.opendal_storage import OpenDALStorage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.db_migration_lock import LockNotOwnedError, RedisError
 from models import Tenant as _reset_encrypt_key_pair_Tenant
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.account import Tenant as _fix_app_site_missing_Tenant
 from models.enums import CustomizeTokenStrategy
-from models.model import App, AppMode, IconType, Site
+from models.model import App, AppMode, DifySetup, IconType, Site
 from models.provider import Provider, ProviderModel, ProviderType
 from models.tools import ApiToolProvider, BuiltinToolProvider, MCPToolProvider
+from services import deployment_credential_composition
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_tenant
 
@@ -482,3 +487,174 @@ def test_upgrade_db_ignores_reacquire_errors(
 
     assert exit_code == 0
     assert lock.reacquire.call_count >= 1
+
+
+@pytest.fixture
+def upgrade_storage(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine, tmp_path: Path) -> Iterator[OpenDALStorage]:
+    """Expose the SQLite installation database and real local key storage to the upgrade command."""
+    app = Flask(__name__)
+    app.config["SQLALCHEMY_DATABASE_URI"] = sqlite_engine.url
+    deployment_credential_composition.db.init_app(app)
+    storage = OpenDALStorage("fs", root=str(tmp_path))
+    monkeypatch.setattr(deployment_credential_composition, "storage", storage)
+    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE, KEY_PROVIDER_TYPE="local")
+    with app.app_context():
+        yield storage
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_upgrade_db_initializes_installed_enterprise_key(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    upgrade_storage: OpenDALStorage,
+    legacy: bool,
+) -> None:
+    original_id = None if legacy else str(uuid.uuid4())
+    with sqlite_session_factory.begin() as session:
+        session.add(DifySetup(version="installed-version", instance_id=original_id))
+
+    def upgrade() -> None:
+        with sqlite_session_factory() as session:
+            assert session.scalar(select(DifySetup.deployment_credential_key_ref)) is None
+
+    _install_fake_flask_migrate(monkeypatch, upgrade)
+    result = CliRunner().invoke(commands.upgrade_db)
+    assert result.exit_code == 0, result.output
+    assert "Database migration successful!" in result.output
+    assert "Deployment credential key is initialized." in result.output
+    with sqlite_session_factory() as session:
+        setup = session.get_one(DifySetup, "installed-version")
+        assert setup.instance_id is not None
+        assert setup.instance_id == str(uuid.UUID(setup.instance_id))
+        if original_id is not None:
+            assert setup.instance_id == original_id
+        assert setup.deployment_credential_key_ref is not None
+        assert upgrade_storage.load_once(f"privkeys/deployments/{setup.instance_id}/private.pem")
+
+
+@pytest.mark.parametrize("outcome", ["lock-busy", "migration-error", "alembic-exit"])
+@pytest.mark.usefixtures("upgrade_storage")
+def test_upgrade_db_does_not_initialize_without_migration_success(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    outcome: str,
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(DifySetup(version="legacy"))
+    _redis_client_mock().lock.return_value.acquire.return_value = outcome != "lock-busy"
+
+    def upgrade() -> None:
+        if outcome == "alembic-exit":
+            raise SystemExit(1)
+        raise RuntimeError("migration could not finish")
+
+    _install_fake_flask_migrate(monkeypatch, upgrade)
+    result = CliRunner().invoke(commands.upgrade_db)
+    assert result.exit_code == (0 if outcome == "lock-busy" else 1)
+    assert "Deployment credential key" not in result.output
+    with sqlite_session_factory() as session:
+        setup = session.get_one(DifySetup, "legacy")
+        assert (setup.instance_id, setup.deployment_credential_key_ref) == (None, None)
+
+
+@pytest.mark.parametrize("state", ["community", "cloud", "uninstalled", "initialized"])
+@pytest.mark.usefixtures("upgrade_storage")
+def test_upgrade_db_skips_ineligible_deployments(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    state: str,
+) -> None:
+    instance_id = str(uuid.uuid4())
+    reference = None
+    if state == "initialized":
+        reference = "persisted-reference"
+    elif state in {"community", "cloud"}:
+        apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition(state.upper()))
+    if state != "uninstalled":
+        with sqlite_session_factory.begin() as session:
+            session.add(
+                DifySetup(version="installed", instance_id=instance_id, deployment_credential_key_ref=reference)
+            )
+    # No key backend is usable. An ineligible upgrade must succeed without checking it.
+    apply_config_overrides(monkeypatch, KEY_PROVIDER_TYPE="azure-keyvault", AZURE_KEYVAULT_VAULT_URL=None)
+
+    _install_fake_flask_migrate(monkeypatch, lambda: None)
+    result = CliRunner().invoke(commands.upgrade_db)
+    assert result.exit_code == 0, result.output
+    assert "Deployment credential key" not in result.output
+    with sqlite_session_factory() as session:
+        setup = session.get(DifySetup, "installed")
+        if state == "uninstalled":
+            assert setup is None
+        else:
+            assert setup is not None
+            assert (setup.instance_id, setup.deployment_credential_key_ref) == (instance_id, reference)
+
+
+@pytest.mark.parametrize("state", ["multiple-records", "invalid-identity", "reference-without-identity"])
+@pytest.mark.usefixtures("upgrade_storage")
+def test_upgrade_db_rejects_corrupt_installation_state(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    tmp_path: Path,
+    state: str,
+) -> None:
+    instance_id = "broken-identity" if state == "invalid-identity" else None
+    reference = "persisted-reference" if state == "reference-without-identity" else None
+    with sqlite_session_factory.begin() as session:
+        session.add(DifySetup(version="legacy", instance_id=instance_id, deployment_credential_key_ref=reference))
+        if state == "multiple-records":
+            session.add(DifySetup(version="other"))
+
+    _install_fake_flask_migrate(monkeypatch, lambda: None)
+    result = CliRunner().invoke(commands.upgrade_db)
+    assert result.exit_code == 1
+    assert "Database migration successful!" in result.output
+    assert "Deployment credential key initialization failed" in result.output
+    with sqlite_session_factory() as session:
+        setup = session.get_one(DifySetup, "legacy")
+        assert (setup.instance_id, setup.deployment_credential_key_ref) == (instance_id, reference)
+    assert not list(tmp_path.rglob("private.pem"))
+
+
+@pytest.mark.parametrize("manual_retry", [False, True])
+def test_upgrade_db_retry_recovers_legacy_identity_and_key(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    upgrade_storage: OpenDALStorage,
+    manual_retry: bool,
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(DifySetup(version="legacy"))
+    _install_fake_flask_migrate(monkeypatch, lambda: None)
+
+    save_if_absent = upgrade_storage.save_if_absent
+
+    def lose_storage_acknowledgment(filename: str, data: bytes) -> bool:
+        assert save_if_absent(filename, data)
+        raise OSError("storage write acknowledgment lost")
+
+    with monkeypatch.context() as attempt:
+        attempt.setattr(upgrade_storage, "save_if_absent", lose_storage_acknowledgment)
+        failed = CliRunner().invoke(commands.upgrade_db)
+    assert failed.exit_code == 1
+    assert "Database migration successful!" in failed.output
+    assert "Deployment credential key initialization failed" in failed.output
+    assert "flask upgrade-db" in failed.output
+    with sqlite_session_factory() as session:
+        setup = session.get_one(DifySetup, "legacy")
+        assert setup.instance_id is not None
+        assert setup.deployment_credential_key_ref is None
+        instance_id = setup.instance_id
+    path = f"privkeys/deployments/{instance_id}/private.pem"
+    original_key = upgrade_storage.load_once(path)
+
+    retry_command = provision_deployment_credential_key if manual_retry else commands.upgrade_db
+    retried = CliRunner().invoke(retry_command)
+    assert retried.exit_code == 0, retried.output
+    assert "Deployment credential key is initialized." in retried.output
+    with sqlite_session_factory() as session:
+        setup = session.get_one(DifySetup, "legacy")
+        assert setup.instance_id == instance_id
+        assert setup.deployment_credential_key_ref is not None
+    assert upgrade_storage.load_once(path) == original_key
