@@ -493,7 +493,7 @@ class SegmentIndexingGateway:
         self, document_ref: DocumentRef, segments: Sequence[SegmentIndexTarget], children: Sequence[ChildChunkState]
     ) -> None:
         self._delete_task(
-            [segment.index_node_id for segment in segments],
+            [segment.index_node_id for segment in segments if segment.index_node_id],
             document_ref.dataset.dataset_id,
             document_ref.document_id,
             [segment.id for segment in segments],

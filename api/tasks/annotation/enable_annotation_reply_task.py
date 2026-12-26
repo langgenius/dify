@@ -68,6 +68,7 @@ def enable_annotation_reply_task(
             annotation_setting = session.scalar(
                 select(AppAnnotationSetting).where(AppAnnotationSetting.app_id == app_id).limit(1)
             )
+            open_old_vector = None
             if annotation_setting:
                 if dataset_collection_binding.id != annotation_setting.collection_binding_id:
                     old_dataset_collection_binding = get_dataset_collection_binding(
@@ -85,32 +86,15 @@ def enable_annotation_reply_task(
                             collection_binding_id=old_dataset_collection_binding.id,
                         )
 
-                        from extensions.application_services.knowledge import build_index_vector
+                        from extensions.application_services.knowledge import prepare_index_vector
 
-                        old_vector = build_index_vector(
+                        open_old_vector = prepare_index_vector(
                             old_dataset,
                             attributes=["doc_id", "annotation_id", "app_id"],
                             session=session,
                         )
-                        try:
-                            old_vector.delete()
-                        except Exception:
-                            logger.info("Delete annotation index error", exc_info=True)
-                annotation_setting.score_threshold = score_threshold
-                annotation_setting.collection_binding_id = dataset_collection_binding.id
-                annotation_setting.updated_user_id = user_id
-                annotation_setting.updated_at = naive_utc_now()
-                session.add(annotation_setting)
-            else:
-                new_app_annotation_setting = AppAnnotationSetting(
-                    app_id=app_id,
-                    score_threshold=score_threshold,
-                    collection_binding_id=dataset_collection_binding.id,
-                    created_user_id=user_id,
-                    updated_user_id=user_id,
-                )
-                session.add(new_app_annotation_setting)
 
+            binding_id = dataset_collection_binding.id
             dataset = Dataset(
                 id=app_id,
                 tenant_id=tenant_id,
@@ -127,14 +111,42 @@ def enable_annotation_reply_task(
                     )
                     documents.append(document)
 
-                from extensions.application_services.knowledge import build_index_vector
+                from extensions.application_services.knowledge import prepare_index_vector
 
-                vector = build_index_vector(dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session)
+                open_vector = prepare_index_vector(
+                    dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session
+                )
+                # Only the collection binding is needed for I/O. Keep the setting unpublished on failure.
+                if annotation_setting is not None:
+                    session.expunge(annotation_setting)
+                session.commit()
+                session.close()
+                if open_old_vector is not None:
+                    try:
+                        open_old_vector().delete()
+                    except Exception:
+                        logger.info("Delete annotation index error", exc_info=True)
+                vector = open_vector()
                 try:
                     vector.delete_by_metadata_field("app_id", app_id)
                 except Exception:
                     logger.info("Delete annotation index error", exc_info=True)
                 vector.create(documents)
+            if annotation_setting is not None:
+                annotation_setting.score_threshold = score_threshold
+                annotation_setting.collection_binding_id = binding_id
+                annotation_setting.updated_user_id = user_id
+                annotation_setting.updated_at = naive_utc_now()
+                session.add(annotation_setting)
+            else:
+                new_app_annotation_setting = AppAnnotationSetting(
+                    app_id=app_id,
+                    score_threshold=score_threshold,
+                    collection_binding_id=binding_id,
+                    created_user_id=user_id,
+                    updated_user_id=user_id,
+                )
+                session.add(new_app_annotation_setting)
             session.commit()
             redis_client.setex(enable_app_annotation_job_key, 600, "completed")
             redis_client.expire(annotation_reply_job_owner_key(action="enable", job_id=job_id), 600)

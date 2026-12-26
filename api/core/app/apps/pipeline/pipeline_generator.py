@@ -317,6 +317,7 @@ class PipelineGenerator(BaseAppGenerator):
                     context=contextvars.copy_context(),
                     pipeline=pipeline,
                     workflow_id=workflow.id,
+                    loaded_workflow=workflow if is_retry else None,
                     user=user,
                     application_generate_entity=application_generate_entity,
                     invoke_from=invoke_from,
@@ -372,6 +373,7 @@ class PipelineGenerator(BaseAppGenerator):
         context: contextvars.Context,
         pipeline: Pipeline,
         workflow_id: str,
+        loaded_workflow: Workflow | None = None,
         user: Account | EndUser,
         application_generate_entity: RagPipelineGenerateEntity,
         invoke_from: InvokeFrom,
@@ -402,6 +404,7 @@ class PipelineGenerator(BaseAppGenerator):
             context=context,
             pipeline=pipeline,
             workflow_id=workflow_id,
+            loaded_workflow=loaded_workflow,
             user=user,
             application_generate_entity=application_generate_entity,
             invoke_from=invoke_from,
@@ -420,6 +423,7 @@ class PipelineGenerator(BaseAppGenerator):
         context: contextvars.Context,
         pipeline: Pipeline,
         workflow_id: str,
+        loaded_workflow: Workflow | None = None,
         user: Account | EndUser,
         application_generate_entity: RagPipelineGenerateEntity,
         invoke_from: InvokeFrom,
@@ -445,7 +449,7 @@ class PipelineGenerator(BaseAppGenerator):
         with preserve_flask_contexts(flask_app, context_vars=context):
             self._scan_local_file(pipeline=pipeline, application_generate_entity=application_generate_entity)
             # init queue manager
-            workflow = session.get(Workflow, workflow_id)
+            workflow = loaded_workflow if loaded_workflow is not None else session.get(Workflow, workflow_id)
             if not workflow:
                 raise ValueError(f"Workflow not found: {workflow_id}")
             queue_manager = PipelineQueueManager(

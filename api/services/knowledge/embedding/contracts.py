@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol, TypedDict
 
-from pydantic import BaseModel, ConfigDict, TypeAdapter, with_config
+from pydantic import BaseModel, ConfigDict, TypeAdapter, field_validator, with_config
 
 
 @with_config(ConfigDict(extra="allow"))
@@ -39,13 +39,19 @@ class VectorTarget(BaseModel, frozen=True, from_attributes=True):
     embedding_model_provider: str | None
     embedding_model: str | None
     collection_binding_id: str | None
-    index_struct: str | None
+    index_struct: StoredVectorIndex | None
     is_multimodal: bool
+
+    @field_validator("index_struct", mode="before")
+    @classmethod
+    def _parse_index(cls, value: object) -> object:
+        """Validate stored JSON on materialization, retaining provider-specific options."""
+        return read_vector_index(value) if isinstance(value, str) else value
 
     @property
     def index_struct_dict(self) -> StoredVectorIndex | None:
         """Return stored provider settings if the index has already been initialized."""
-        return read_vector_index(self.index_struct)
+        return self.index_struct
 
 
 class EmbeddingCache(Protocol):

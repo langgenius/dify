@@ -23,6 +23,7 @@ from services.knowledge.documents.contracts import (
     DocumentCreationProjection,
     DocumentDetailProjection,
     DocumentIndexingJobs,
+    DocumentIngestionSettings,
     DocumentListFilter,
     DocumentMetadataDetail,
     DocumentPageProjection,
@@ -46,7 +47,11 @@ from services.knowledge.documents.creation import (
     prepare_document_creation,
     validate_document_creation,
 )
-from services.knowledge.documents.presentation import format_document_creation, format_document_read_projection
+from services.knowledge.documents.presentation import (
+    DocumentCreationResult,
+    format_document_creation,
+    format_document_read_projection,
+)
 from services.knowledge.entities.datasets import DatasetCleanupRecord
 from services.knowledge.entities.knowledge_entities import KnowledgeConfig
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration, EmbeddingModelConfiguration
@@ -456,7 +461,7 @@ class DatasetDocumentApplicationService:
         priority: bool,
         initial_permission: str | None,
         actor_id: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> DocumentCreationResult:
         try:
             result, jobs = self._documents.persist_creation(
                 ref,
@@ -487,7 +492,7 @@ class DatasetDocumentApplicationService:
         priority: bool,
         initial_permission: str | None = None,
         actor_id: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> DocumentCreationResult:
         # Resolve actor-selected credentials and source identities before taking
         # the dataset-wide creation lock. Credential refresh may call a remote
         # provider; only the frozen persistence command belongs in the lock.
@@ -501,7 +506,7 @@ class DatasetDocumentApplicationService:
                 blocking_timeout=600,
             )
         )
-        result: dict[str, Any] | None = None
+        result: DocumentCreationResult | None = None
         try:
             with creation_lock:
                 result = self._persist_creation(
@@ -530,7 +535,7 @@ class DatasetDocumentApplicationService:
         *,
         created_from: DocumentCreatedFrom,
         attribute_file_to_dataset_creator: bool = False,
-    ) -> dict[str, Any]:
+    ) -> DocumentCreationResult:
         config = validate_document_creation(KnowledgeConfig.model_validate(settings))
         snapshot = self._documents.get_creation_dataset(
             ref,
@@ -560,15 +565,20 @@ class DatasetDocumentApplicationService:
         context: RequestContext,
         *,
         dataset_id: str,
-        settings: Mapping[str, Any],
+        settings: DocumentIngestionSettings,
         created_from: DocumentCreatedFrom = DocumentCreatedFrom.WEB,
-    ) -> dict[str, Any]:
+    ) -> DocumentCreationResult:
         ref = self._dataset(context, dataset_id)
         return self._persist_documents(context, ref, settings, created_from=created_from, text_upload=None)
 
     def ingest_text(
-        self, context: RequestContext, *, dataset_id: str, original_document_id: str | None, settings: Mapping[str, Any]
-    ) -> dict[str, Any]:
+        self,
+        context: RequestContext,
+        *,
+        dataset_id: str,
+        original_document_id: str | None,
+        settings: DocumentIngestionSettings,
+    ) -> DocumentCreationResult:
         """Ingest validated text or edit an existing document in the admitted workspace.
 
         New documents cannot overwrite a namesake. Reject unsupported providers and
@@ -583,11 +593,11 @@ class DatasetDocumentApplicationService:
         self,
         context: RequestContext,
         ref: DatasetRef,
-        settings: Mapping[str, Any],
+        settings: DocumentIngestionSettings,
         *,
         created_from: DocumentCreatedFrom,
         text_upload: DocumentTextUpload | None,
-    ) -> dict[str, Any]:
+    ) -> DocumentCreationResult:
         """Validate original ownership and availability before upload. Release unused text on failure."""
         original_id = settings.get("original_document_id")
         if original_id:
@@ -639,7 +649,7 @@ class DatasetDocumentApplicationService:
         name: str,
         text: str,
         settings: Mapping[str, Any],
-    ) -> dict[str, Any]:
+    ) -> DocumentCreationResult:
         """Create a text document using explicit settings over dataset defaults.
 
         Preconditions: the admitted caller can access ``dataset_id`` and the
@@ -673,7 +683,7 @@ class DatasetDocumentApplicationService:
         dataset_id: str,
         document_id: str,
         settings: Mapping[str, Any],
-    ) -> dict[str, Any]:
+    ) -> DocumentCreationResult:
         """Replace text or settings on an owned document.
 
         Preconditions: the caller can access the dataset and ``document_id`` is
@@ -715,7 +725,7 @@ class DatasetDocumentApplicationService:
         mimetype: str,
         settings: Mapping[str, Any],
         attribute_to_dataset_creator: bool = False,
-    ) -> dict[str, Any]:
+    ) -> DocumentCreationResult:
         """Create a file document using explicit settings over dataset defaults.
 
         Preconditions: the caller can access a non-external dataset and the
@@ -757,7 +767,7 @@ class DatasetDocumentApplicationService:
         mimetype: str | None,
         settings: Mapping[str, Any],
         attribute_to_dataset_creator: bool = False,
-    ) -> dict[str, Any]:
+    ) -> DocumentCreationResult:
         """Replace an owned document from optional file content and settings.
 
         Preconditions: the caller can access the non-external dataset and the
@@ -789,7 +799,7 @@ class DatasetDocumentApplicationService:
             attribute_file_to_dataset_creator=attribute_to_dataset_creator,
         )
 
-    def initialize_dataset(self, context: RequestContext, *, settings: Mapping[str, Any]) -> dict[str, Any]:
+    def initialize_dataset(self, context: RequestContext, *, settings: Mapping[str, Any]) -> DocumentCreationResult:
         if context.resource_dataset_ids is not None:
             raise DatasetAccessDeniedError()
         config = validate_document_creation(KnowledgeConfig.model_validate(settings))
@@ -1102,13 +1112,13 @@ class DatasetDocumentApplicationService:
 
 def prepare_text_ingestion(
     defaults: DocumentCreationDefaults,
-    settings: Mapping[str, Any],
+    settings: DocumentIngestionSettings,
     original_document_id: str | None,
-) -> tuple[dict[str, Any], DocumentTextUpload | None]:
+) -> tuple[DocumentIngestionSettings, DocumentTextUpload | None]:
     """Resolve validated text settings without I/O. A missing original ID means create."""
     if defaults.provider == "external":
         raise DocumentTextSettingsError("External datasets do not support local documents.")
-    values = dict(settings)
+    values = settings.copy()
     text = values.pop("text", None)
     values["doc_form"] = values.get("doc_form") or defaults.doc_form or "text_model"
     values["indexing_technique"] = values.get("indexing_technique") or defaults.indexing_technique

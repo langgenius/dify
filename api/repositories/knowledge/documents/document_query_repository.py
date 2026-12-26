@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import sqlalchemy as sa
+from pydantic import TypeAdapter
 from sqlalchemy import Select, func, select, tuple_
 from sqlalchemy.orm import Session
 
@@ -28,7 +29,9 @@ from services.knowledge.documents.contracts import (
     DocumentProcessRuleProjection,
     DocumentReadProjection,
     DocumentSourceFileProjection,
+    DocumentSourceInfo,
 )
+from services.knowledge.entities.read_results import stored_rules
 from services.knowledge.entities.resource_scope import DocumentRef
 
 _DOCUMENT_DISPLAY_STATUS_ALIASES = {"active": "available", "enabled": "available"}
@@ -238,6 +241,9 @@ def load_document_read_batch(
     )
 
 
+_source_info = TypeAdapter(DocumentSourceInfo)
+
+
 def load_document_read_projections(
     documents: Sequence[Document], *, session: Session, batch: DocumentReadBatch | None = None
 ) -> tuple[DocumentReadProjection, ...]:
@@ -246,7 +252,7 @@ def load_document_read_projections(
     batch = batch or load_document_read_batch(documents, session=session)
     projections: list[DocumentReadProjection] = []
     for document in documents:
-        source_info = dict(document.data_source_info_dict)
+        source_info = _source_info.validate_python(document.data_source_info_dict)
         file_id = source_info.get("upload_file_id")
         file = batch.uploads.get((document.tenant_id, file_id)) if isinstance(file_id, str) else None
         process_rule = (
@@ -312,7 +318,7 @@ def load_document_read_projections(
                         id=process_rule.id,
                         dataset_id=process_rule.dataset_id,
                         mode=process_rule.mode,
-                        rules=process_rule.rules_dict,
+                        rules=stored_rules.validate_python(process_rule.rules_dict),
                     )
                     if process_rule is not None
                     else None

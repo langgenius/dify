@@ -1,7 +1,6 @@
 """Composition root for dataset-controller application services."""
 
 from collections.abc import Callable, Sequence
-from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
@@ -220,22 +219,34 @@ def build_index_maintenance(
     )
 
 
+def prepare_index_vector(
+    dataset: Dataset | IndexDataset,
+    session: Session,
+    *,
+    attributes: list[str] | None = None,
+    embeddings: Embeddings | None = None,
+) -> Callable[[], Vector]:
+    """Resolve caller-visible routing, including flushed bindings, without invoking a provider."""
+    route, collection = resolve_vector_binding(
+        dataset,
+        session=session,
+        vector_store=dify_config.VECTOR_STORE,
+        whitelist_enabled=dify_config.VECTOR_STORE_WHITELIST_ENABLE is True,
+    )
+    return partial(Vector, dataset, attributes, vector_type=route, collection_name=collection, embeddings=embeddings)
+
+
 def build_index_vector(
     dataset: Dataset | IndexDataset,
-    session: Session | sessionmaker[Session],
+    session: sessionmaker[Session],
     *,
     attributes: list[str] | None = None,
     embeddings: Embeddings | None = None,
 ) -> Vector:
-    """Resolve worker routing in a short read, or borrow an annotation session with an uncommitted binding."""
-    with session() if isinstance(session, sessionmaker) else nullcontext(session) as reader:
-        route, collection = resolve_vector_binding(
-            dataset,
-            session=reader,
-            vector_store=dify_config.VECTOR_STORE,
-            whitelist_enabled=dify_config.VECTOR_STORE_WHITELIST_ENABLE is True,
-        )
-    return Vector(dataset, attributes, vector_type=route, collection_name=collection, embeddings=embeddings)
+    """Initialize the provider only after releasing the routing connection."""
+    with session() as reader:
+        open_vector = prepare_index_vector(dataset, reader, attributes=attributes, embeddings=embeddings)
+    return open_vector()
 
 
 def build_summary_index_adapter(

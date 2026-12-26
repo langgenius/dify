@@ -1,6 +1,7 @@
 import logging
 import mimetypes
 from collections.abc import Generator, Mapping
+from contextlib import nullcontext
 from os import listdir, path
 from threading import Lock
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, cast
@@ -1013,12 +1014,11 @@ class ToolManager:
         )
 
     @classmethod
-    def generate_workflow_tool_icon_url(cls, tenant_id: str, provider_id: str) -> EmojiIconDict:
+    def generate_workflow_tool_icon_url(
+        cls, tenant_id: str, provider_id: str, *, session: Session | None = None
+    ) -> EmojiIconDict:
         try:
-            # Use a short-lived session to avoid holding a database transaction
-            # during long-running nested workflow execution.
-            # Fixes: idle in transaction when Workflow Tool runs (#36902)
-            with Session(db.engine, expire_on_commit=False) as session:
+            with nullcontext(session) if session is not None else Session(db.engine, expire_on_commit=False) as session:
                 workflow_provider: WorkflowToolProvider | None = session.scalar(
                     select(WorkflowToolProvider)
                     .where(WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == provider_id)
@@ -1034,11 +1034,11 @@ class ToolManager:
             return {"background": "#252525", "content": "\ud83d\ude01"}
 
     @classmethod
-    def generate_api_tool_icon_url(cls, tenant_id: str, provider_id: str) -> EmojiIconDict:
+    def generate_api_tool_icon_url(
+        cls, tenant_id: str, provider_id: str, *, session: Session | None = None
+    ) -> EmojiIconDict:
         try:
-            # Use a short-lived session to avoid holding a database transaction
-            # during long-running tool execution.
-            with Session(db.engine, expire_on_commit=False) as session:
+            with nullcontext(session) if session is not None else Session(db.engine, expire_on_commit=False) as session:
                 api_provider: ApiToolProvider | None = session.scalar(
                     select(ApiToolProvider)
                     .where(ApiToolProvider.tenant_id == tenant_id, ApiToolProvider.id == provider_id)
@@ -1054,9 +1054,11 @@ class ToolManager:
             return {"background": "#252525", "content": "\ud83d\ude01"}
 
     @classmethod
-    def generate_mcp_tool_icon_url(cls, tenant_id: str, provider_id: str) -> EmojiIconDict | str:
+    def generate_mcp_tool_icon_url(
+        cls, tenant_id: str, provider_id: str, *, session: Session | None = None
+    ) -> EmojiIconDict | str:
         try:
-            with Session(db.engine) as session:
+            with nullcontext(session) if session is not None else Session(db.engine) as session:
                 mcp_service = MCPToolManageService(session=session)
                 try:
                     mcp_provider = mcp_service.get_provider_entity_by_persisted_reference(
@@ -1074,6 +1076,8 @@ class ToolManager:
         tenant_id: str,
         provider_type: ToolProviderType,
         provider_id: str,
+        *,
+        session: Session | None = None,
     ) -> str | EmojiIconDict:
         """
         get the tool icon
@@ -1093,9 +1097,9 @@ class ToolManager:
                         return {"background": "#252525", "content": "\ud83d\ude01"}
                 return cls.generate_builtin_tool_icon_url(provider_id)
             case ToolProviderType.API:
-                return cls.generate_api_tool_icon_url(tenant_id, provider_id)
+                return cls.generate_api_tool_icon_url(tenant_id, provider_id, session=session)
             case ToolProviderType.WORKFLOW:
-                return cls.generate_workflow_tool_icon_url(tenant_id, provider_id)
+                return cls.generate_workflow_tool_icon_url(tenant_id, provider_id, session=session)
             case ToolProviderType.PLUGIN:
                 provider = ToolManager.get_plugin_provider(provider_id, tenant_id)
                 try:
@@ -1103,7 +1107,7 @@ class ToolManager:
                 except Exception:
                     return {"background": "#252525", "content": "\ud83d\ude01"}
             case ToolProviderType.MCP:
-                return cls.generate_mcp_tool_icon_url(tenant_id, provider_id)
+                return cls.generate_mcp_tool_icon_url(tenant_id, provider_id, session=session)
             case ToolProviderType.APP | ToolProviderType.DATASET_RETRIEVAL:
                 raise ValueError(f"provider type {provider_type} not found")
             case _:

@@ -29,12 +29,12 @@ from models.knowledge_fs import (
 )
 from models.model import ApiToken
 from repositories.knowledge_fs.authorization import SQLAlchemyKnowledgeFSAuthorization
+from repositories.knowledge_fs.product_spaces import product_space_snapshot
 from repositories.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
 from services.knowledge_fs.authorization import (
     AuthorizedKnowledgeFSControlSpace,
     KnowledgeFSAppPrincipalProfile,
     KnowledgeFSServiceApiProfile,
-    ProductSpace,
 )
 from services.knowledge_fs.capability_broker import KnowledgeFSCapabilityBroker
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
@@ -67,7 +67,7 @@ class FakeProduct:
     ) -> AuthorizedKnowledgeFSControlSpace:
         _ = (tenant_id, account_id, control_space_id, require_active)
         self.calls.append(permission)
-        return AuthorizedKnowledgeFSControlSpace(ProductSpace.model_validate(self.space), permission, (permission,))
+        return AuthorizedKnowledgeFSControlSpace(product_space_snapshot(self.space), permission, (permission,))
 
 
 def _signed_capability(request: CapabilityIssueRequest) -> IssuedKnowledgeFSCapability:
@@ -1105,7 +1105,7 @@ def test_reservation_locks_space_before_revision_and_inserts_last(sqlite_session
         def authorize_control_space(self, **_kwargs: object) -> AuthorizedKnowledgeFSControlSpace:
             order.append("rbac")
             return AuthorizedKnowledgeFSControlSpace(
-                ProductSpace.model_validate(space), KnowledgeFSProductPermission.QUERY, ()
+                product_space_snapshot(space), KnowledgeFSProductPermission.QUERY, ()
             )
 
     def record(_conn: object, statement: object, *_args: object) -> None:
@@ -1156,7 +1156,7 @@ def test_rbac_runs_before_locks_and_a_change_during_authorization_prevents_signi
                     .values(membership_epoch=22)
                 )
             return AuthorizedKnowledgeFSControlSpace(
-                ProductSpace.model_validate(space), KnowledgeFSProductPermission.QUERY, ()
+                product_space_snapshot(space), KnowledgeFSProductPermission.QUERY, ()
             )
 
     broker = KnowledgeFSCapabilityBroker(

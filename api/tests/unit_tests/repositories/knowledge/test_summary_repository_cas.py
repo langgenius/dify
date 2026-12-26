@@ -122,7 +122,7 @@ def _seed_summary(factory: sessionmaker[Session]) -> SummaryVectorInput:
         summary.id = "summary-1"
         session.add_all([dataset, document, segment, summary])
         session.flush()
-        snapshot = SummarySnapshot.model_validate(summary)
+        snapshot = SummarySnapshot.from_record(summary)
 
     return SummaryVectorInput(
         DatasetRef("tenant-1", "dataset-1").document("document-1").segment("segment-1"),

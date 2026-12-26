@@ -1,8 +1,8 @@
-from collections.abc import Mapping
 from typing import Any, NotRequired, Protocol, TypedDict, runtime_checkable
 
 from pydantic import BaseModel, Field, TypeAdapter
 
+from graphon.file import File
 from services.knowledge.entities.index_settings import SummaryIndexSettingDict
 
 SUMMARY_INDEX_SERVICE_CONTEXT_KEY = "_dify_summary_index_service"
@@ -10,7 +10,7 @@ SUMMARY_INDEX_SERVICE_CONTEXT_KEY = "_dify_summary_index_service"
 
 class _ChunkContent(TypedDict):
     content: str
-    files: NotRequired[list[Mapping[str, object]] | None]
+    files: NotRequired[list[File] | None]
 
 
 class _GeneralChunks(TypedDict):
@@ -20,7 +20,7 @@ class _GeneralChunks(TypedDict):
 class _ParentChunk(TypedDict):
     parent_content: str
     child_contents: list[str]
-    files: NotRequired[list[Mapping[str, object]] | None]
+    files: NotRequired[list[File] | None]
 
 
 class _ParentChunks(TypedDict):
@@ -37,7 +37,6 @@ class _QAChunks(TypedDict):
     qa_chunks: list[_QuestionAnswer]
 
 
-# The selected processor validates its own variant, including serialized file values.
 type IndexChunks = list[str] | _GeneralChunks | _ParentChunks | _QAChunks
 index_chunks_adapter = TypeAdapter(IndexChunks)
 

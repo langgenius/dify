@@ -3,11 +3,11 @@
 from collections.abc import Callable
 from typing import Protocol
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
 from enums.knowledge_fs import KnowledgeFSControlSpacePermissionRole
-from models.agent import AgentConfigSnapshot, WorkflowAgentNodeBinding
+from models.agent import Agent, AgentConfigSnapshot, WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.agent_config_entities import AgentSoulConfig
 from models.knowledge_fs import AppKnowledgeFSSpaceJoin, KnowledgeFSAppSpaceJoinType, KnowledgeFSControlSpace
 from models.workflow import Workflow
@@ -92,6 +92,19 @@ def collect_workflow_agent_knowledge_space_ids(*, session: Session, workflow: Wo
     The caller flushes newly staged bindings before reading and owns the publish
     transaction. Only bound snapshots contribute to the result; no writes occur.
     """
+    # Publication freezes the *active* roster snapshot, not the one saved in the draft.
+    snapshot_id = WorkflowAgentNodeBinding.current_snapshot_id
+    if workflow.version == Workflow.VERSION_DRAFT:
+        active = (
+            select(Agent.active_config_snapshot_id)
+            .where(Agent.tenant_id == workflow.tenant_id, Agent.id == WorkflowAgentNodeBinding.agent_id)
+            .correlate(WorkflowAgentNodeBinding)
+            .scalar_subquery()
+        )
+        snapshot_id = case(
+            (WorkflowAgentNodeBinding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT, active),
+            else_=snapshot_id,
+        )
     snapshots = session.scalars(
         select(AgentConfigSnapshot)
         .join(
@@ -99,7 +112,7 @@ def collect_workflow_agent_knowledge_space_ids(*, session: Session, workflow: Wo
             (
                 (WorkflowAgentNodeBinding.tenant_id == AgentConfigSnapshot.tenant_id)
                 & (WorkflowAgentNodeBinding.agent_id == AgentConfigSnapshot.agent_id)
-                & (WorkflowAgentNodeBinding.current_snapshot_id == AgentConfigSnapshot.id)
+                & (snapshot_id == AgentConfigSnapshot.id)
             ),
         )
         .where(

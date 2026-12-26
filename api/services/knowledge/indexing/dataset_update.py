@@ -7,6 +7,7 @@ from typing import Protocol
 
 from enums.knowledge import IndexStructureType
 from services.knowledge.datasets.contracts import DatasetIndexAction
+from services.knowledge.embedding.contracts import read_vector_index
 from services.knowledge.entities.document import Document
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.indexing.contracts import DatasetIndex, IndexDataset
@@ -84,7 +85,7 @@ class DatasetIndexUpdateService:
                     initialized = index.load(dataset, chunks, upload_keys=upload_keys, include_attachments=updating)
                 self.store.finish_document(ref, error=None, initial_index_struct=initialized)
                 if initialized and not dataset.index_struct:
-                    dataset = dataset.model_copy(update={"index_struct": initialized})
+                    dataset = dataset.model_copy(update={"index_struct": read_vector_index(initialized)})
             except Exception as exc:
                 logger.exception("Failed to index document %s in dataset %s", document_id, dataset_id)
                 self.store.finish_document(ref, error=str(exc), initial_index_struct=None)

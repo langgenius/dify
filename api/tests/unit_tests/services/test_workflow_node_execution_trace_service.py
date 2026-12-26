@@ -10,6 +10,7 @@ import pytest
 from pydantic import JsonValue
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.tools.tool_manager import ToolManager
 from domain.workflow.retry_history import (
     RETRY_HISTORY_PROCESS_DATA_KEY,
     WorkflowNodeProcessDataPayload,
@@ -232,3 +233,18 @@ def test_traces_serialize_creator_after_the_assembly_session_closes(
         {"id": "account-1", "name": "Alice", "email": "alice@example.com"},
         {"id": "account-1", "name": "Alice", "email": "alice@example.com"},
     ]
+
+
+def test_plugin_icons_resolve_before_creator_reads(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    first = _execution({})
+    tool = _execution({})
+    tool.node_type = "tool"
+    tool.execution_metadata = json.dumps({"tool_info": {"provider_id": "example", "provider_type": "plugin"}})
+
+    def plugin_icon(**_kwargs: object) -> str:
+        assert not sqlite_session.in_transaction()
+        return "example-icon"
+
+    monkeypatch.setattr(ToolManager, "get_tool_icon", plugin_icon)
+    traces = assemble_workflow_node_execution_traces([first, tool], _repository({}), session=sqlite_session)
+    assert traces[1].extras == {"icon": "example-icon"}

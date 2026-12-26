@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from http import HTTPStatus
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from flask_restx import Resource
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
@@ -55,7 +55,8 @@ from services.knowledge.documents.application import (
     DocumentNotFoundError,
     DocumentProviderError,
 )
-from services.knowledge.documents.contracts import DocumentListFilter
+from services.knowledge.documents.contracts import DocumentIngestionSettings, DocumentListFilter
+from services.knowledge.documents.presentation import DocumentCreationResult
 from services.knowledge.entities.knowledge_entities import RetrievalModel
 
 _DATASET_EDIT_ROLES: Final = frozenset(
@@ -210,14 +211,14 @@ def _create_documents(
     body: DocumentCreateByTextPayload | DocumentUpdateByTextPayload,
     *,
     original_document_id: str | None,
-) -> dict[str, Any]:
+) -> DocumentCreationResult:
     """Translate text ingestion inputs and map service failures to HTTP errors."""
     with _document_errors():
         return application_services().knowledge.documents.ingest_text(
             ctx,
             dataset_id=dataset_id,
             original_document_id=original_document_id,
-            settings=body.model_dump(exclude_none=True),
+            settings=cast(DocumentIngestionSettings, body.model_dump(exclude_none=True)),
         )
 
 

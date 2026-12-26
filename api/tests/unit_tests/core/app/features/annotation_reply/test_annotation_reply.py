@@ -107,7 +107,7 @@ class TestAnnotationReplyFeature:
         vector_instance.search_by_vector.return_value = [document]
 
         with patch(
-            "extensions.application_services.knowledge.build_index_vector", return_value=vector_instance
+            "extensions.application_services.knowledge.prepare_index_vector", return_value=lambda: vector_instance
         ) as vector_cls:
             result = AnnotationReplyFeature().query(
                 app_record=_app(),
@@ -142,7 +142,9 @@ class TestAnnotationReplyFeature:
         vector_instance = Mock()
         vector_instance.search_by_vector.return_value = [document]
 
-        with patch("extensions.application_services.knowledge.build_index_vector", return_value=vector_instance):
+        with patch(
+            "extensions.application_services.knowledge.prepare_index_vector", return_value=lambda: vector_instance
+        ):
             result = AnnotationReplyFeature().query(
                 app_record=_app(),
                 message=_message(),
@@ -167,8 +169,8 @@ class TestAnnotationReplyFeature:
 
         with (
             patch(
-                "extensions.application_services.knowledge.build_index_vector",
-                return_value=vector_instance,
+                "extensions.application_services.knowledge.prepare_index_vector",
+                return_value=lambda: vector_instance,
             ),
             caplog.at_level(logging.WARNING),
         ):

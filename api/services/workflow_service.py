@@ -232,6 +232,7 @@ class WorkflowService:
         """Initialize WorkflowService with repository dependencies."""
         if session_maker is None:
             session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+        self._session_maker = session_maker
         self._node_execution_service_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
             session_maker
         )
@@ -789,6 +790,13 @@ class WorkflowService:
         generation. On Cloud each branch must fit the tenant's current depth limit;
         validation or entitlement failure publishes no version.
         """
+        from events.event_handlers.sync_knowledge_fs_bindings_when_app_published_workflow_updated import (
+            prepare_workflow_grants,
+        )
+
+        binding_options = prepare_workflow_grants(
+            self._session_maker, tenant_id=app_model.tenant_id, app_id=app_model.id, account_id=account.id
+        )
         workflow_kind = self._resolve_publish_workflow_kind(
             session=session,
             app_model=app_model,
@@ -918,7 +926,12 @@ class WorkflowService:
         )
 
         # trigger app workflow events
-        app_published_workflow_was_updated.send(app_model, published_workflow=workflow, session=session)
+        app_published_workflow_was_updated.send(
+            app_model,
+            published_workflow=workflow,
+            session=session,
+            **binding_options,
+        )
 
         # return new workflow
         return workflow
@@ -1076,6 +1089,17 @@ class WorkflowService:
         if not app_model.workflow_id:
             raise WorkflowNotFoundError("Published workflow not found")
 
+        from events.event_handlers.sync_knowledge_fs_bindings_when_app_published_workflow_updated import (
+            prepare_workflow_grants,
+        )
+
+        binding_options = prepare_workflow_grants(
+            self._session_maker,
+            tenant_id=app_model.tenant_id,
+            app_id=app_model.id,
+            account_id=account.id,
+            published_id=app_model.workflow_id,
+        )
         workflow = session.scalar(
             select(Workflow).where(
                 Workflow.tenant_id == app_model.tenant_id,
@@ -1094,7 +1118,12 @@ class WorkflowService:
         workflow.kind = target_kind
         workflow.updated_by = account.id
         workflow.updated_at = naive_utc_now()
-        app_published_workflow_was_updated.send(app_model, published_workflow=workflow, session=session)
+        app_published_workflow_was_updated.send(
+            app_model,
+            published_workflow=workflow,
+            session=session,
+            **binding_options,
+        )
         return workflow
 
     def convert_published_workflow_kind_for_app(

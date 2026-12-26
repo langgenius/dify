@@ -113,6 +113,7 @@ from services.knowledge.entities.read_results import (
     IndexingStatuses,
     IndexingStatusRecord,
     ProcessRuleResult,
+    stored_rules,
 )
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.hit_testing.entities import RetrievalDocumentRecord
@@ -357,7 +358,7 @@ class SQLAlchemyDocumentRepository:
     def get_process_rule(self, ref: DatasetRef) -> ProcessRuleResult | None:
         with self._session_factory() as session:
             rule = get_latest_dataset_process_rule(_require_dataset(session, ref), session=session)
-            return {"mode": rule.mode, "rules": rule.rules_dict} if rule else None
+            return {"mode": rule.mode, "rules": stored_rules.validate_python(rule.rules_dict)} if rule else None
 
     def get_detail(self, ref: DocumentRef, *, metadata_only: bool) -> DocumentDetailProjection | DocumentMetadataDetail:
         with self._session_factory() as session:
@@ -384,7 +385,7 @@ class SQLAlchemyDocumentRepository:
                 )
             summary_status = None
             mode, rules = get_dataset_process_rules(session, tenant_id=dataset.tenant_id, dataset_id=dataset.id)
-            dataset_rule: ProcessRuleResult = {"mode": mode, "rules": rules}
+            dataset_rule: ProcessRuleResult = {"mode": mode, "rules": stored_rules.validate_python(rules)}
             if (
                 dataset.summary_index_setting
                 and dataset.summary_index_setting.get("enable") is True

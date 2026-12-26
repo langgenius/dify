@@ -18,7 +18,7 @@ from providers.vdb.contracts import AbstractVectorFactory, VectorDataset
 from providers.vdb.vector_backend_registry import get_vector_factory_class
 from providers.vdb.vector_base import BaseVector
 from services.knowledge.embedding.cached_embedding import CacheEmbedding
-from services.knowledge.embedding.contracts import Embeddings, VectorTarget, read_vector_index
+from services.knowledge.embedding.contracts import Embeddings, StoredVectorIndex, VectorTarget, read_vector_index
 from services.knowledge.embedding.tidb import TidbBinding, TidbBindingService
 from services.knowledge.entities.document import Document
 
@@ -46,7 +46,11 @@ def build_cached_embedding(model_instance: ModelInstance) -> CacheEmbedding:
 
 
 def _collection_name(
-    dataset: Dataset | VectorTarget, vector_type: str, collection_name: str | None, runtime: VectorRuntime | None
+    dataset: Dataset | VectorTarget,
+    vector_type: str,
+    collection_name: str | None,
+    runtime: VectorRuntime | None,
+    route: StoredVectorIndex | None,
 ) -> str:
     """Use caller-visible annotation bindings before falling back to committed bindings."""
 
@@ -55,7 +59,6 @@ def _collection_name(
             if collection_name is not None:
                 return collection_name
             return (runtime or current_vector_runtime()).collection_name(dataset.collection_binding_id)
-        route = read_vector_index(dataset.index_struct)
         store = route.get("vector_store") if route else None
         prefix = store.get("class_prefix") if store else None
         if prefix:
@@ -174,18 +177,19 @@ class Vector:
     def _open_backend(self, vector_type: str, collection_name: str | None, runtime: VectorRuntime | None) -> BaseVector:
         """Pass only resolved data to a provider. Publish new index settings on successful initialization."""
         dataset = self._dataset
+        route = dataset.index_struct if isinstance(dataset, VectorTarget) else read_vector_index(dataset.index_struct)
         target = VectorDataset(
             id=dataset.id,
             tenant_id=dataset.tenant_id,
-            index_struct=dataset.index_struct,
-            collection_name=_collection_name(dataset, vector_type, collection_name, runtime),
+            index_struct=route,
+            collection_name=_collection_name(dataset, vector_type, collection_name, runtime, route),
         )
         factory = self.get_vector_factory(vector_type)()
         if vector_type == VectorType.TIDB_ON_QDRANT:
             target.connection = (runtime or current_vector_runtime()).tidb.vector_connection(dataset.tenant_id)
         backend = factory.init_vector(target, self._attributes, self._embeddings)
         self.initial_index_struct = target.index_struct if not dataset.index_struct else None
-        if isinstance(dataset, Dataset) and target.index_struct != dataset.index_struct:
+        if isinstance(dataset, Dataset) and target.index_struct_dict != route:
             dataset.index_struct = target.index_struct
         return backend
 

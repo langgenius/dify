@@ -338,7 +338,15 @@ def lock_retrieval_attachments(
             or binding.document_id != segment_owner[1]
         ):
             continue
-        attachments_by_segment[binding.segment_id][upload.id] = AuthorizedAttachment.model_validate(upload)
+        attachments_by_segment[binding.segment_id][upload.id] = AuthorizedAttachment(
+            id=upload.id,
+            name=upload.name,
+            extension=upload.extension,
+            mime_type=upload.mime_type,
+            source_url=upload.source_url,
+            size=upload.size,
+            key=upload.key,
+        )
 
     return attachments_by_segment
 

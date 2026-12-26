@@ -59,12 +59,13 @@ def disable_annotation_reply_task(job_id: str, app_id: str, tenant_id: str):
 
             try:
                 if annotations_exists:
-                    from extensions.application_services.knowledge import build_index_vector
+                    from extensions.application_services.knowledge import prepare_index_vector
 
-                    vector = build_index_vector(
+                    open_vector = prepare_index_vector(
                         dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session
                     )
-                    vector.delete()
+                    session.close()
+                    open_vector().delete()
             except Exception:
                 logger.exception("Delete annotation index failed when annotation deleted.")
             redis_client.setex(disable_app_annotation_job_key, 600, "completed")

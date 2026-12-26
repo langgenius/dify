@@ -25,7 +25,7 @@ from models.knowledge_fs_cutover import (
     KnowledgeFSWorkspaceCutoverPhase,
 )
 from models.model import App, AppMode
-from models.workflow import Workflow
+from models.workflow import Workflow, WorkflowType
 from repositories.knowledge_fs.app_bindings import SQLAlchemyAppBindings, SQLKnowledgeFSAppCatalog
 from repositories.knowledge_fs.authorization import SQLAlchemyKnowledgeFSAuthorization
 from repositories.knowledge_fs.product_spaces import SQLAlchemyProductSpaces
@@ -36,7 +36,7 @@ from services.knowledge_fs.cutover_runtime_gate import SQLKnowledgeFSWorkspaceRu
 from services.knowledge_fs.greenfield_initializer import KnowledgeFSWorkspaceGreenfieldInitializer
 from services.knowledge_fs.knowledge_retrieval_v2.validation import missing_control_space_ids
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
-from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
+from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort, KnowledgeFSProductNotFoundError
 from services.knowledge_fs.product_remote import (
     KnowledgeFSOperationUnavailableError,
     UnavailableKnowledgeFSProductRemote,
@@ -177,6 +177,31 @@ def published_spaces(
 
     monkeypatch.setattr(DifyKnowledgeFSProductRBACPort, "permission_keys_by_control_space", permissions)
     return bindings
+
+
+def test_remote_grants_are_read_before_publication_and_cannot_authorize_new_targets(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    published_spaces: _RecordingAppBindings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
+    draft = _workflow(["space-a"])
+    draft.tenant_id, draft.app_id = "tenant-1", "app-1"
+    draft.version, draft.type = Workflow.VERSION_DRAFT, WorkflowType.WORKFLOW
+    draft._features = "{}"
+    sqlite_session.add(draft)
+    sqlite_session.commit()
+
+    options = handler.prepare_workflow_grants(
+        sqlite_session_factory, tenant_id="tenant-1", app_id="app-1", account_id="account-1"
+    )
+    with pytest.raises(KnowledgeFSProductNotFoundError):
+        handler.handle(_app(), published_workflow=_workflow(["space-a", "space-b"]), session=sqlite_session, **options)
+    assert not published_spaces.calls
+    handler.handle(_app(), published_workflow=_workflow(["space-a"]), session=sqlite_session, **options)
+    assert published_spaces.lookups == [("space-a",)]
+    assert len(published_spaces.calls) == 1
 
 
 def test_publish_handler_exactly_syncs_workflow_bindings(

@@ -1,9 +1,8 @@
 """Detached authorization facts and admitted caller profiles."""
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple
-
-from pydantic import BaseModel, ConfigDict
 
 from enums.knowledge_fs import (
     KnowledgeFSAppSpaceJoinType,
@@ -21,10 +20,10 @@ class AuthorizationRevision(NamedTuple):
     content_policy_revision: int
 
 
-class ProductSpace(BaseModel):
+@dataclass(frozen=True, slots=True)
+class ProductSpace:
     """Local fields used after the read transaction closes."""
 
-    model_config = ConfigDict(frozen=True, from_attributes=True)
     id: str
     tenant_id: str
     owner_account_id: str

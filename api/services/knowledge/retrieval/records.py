@@ -39,7 +39,8 @@ def segment_score(
     return max(scores) if summary is not None else max(0.0, max(scores))
 
 
-class AuthorizedAttachment(BaseModel, frozen=True, from_attributes=True):
+@dataclass(frozen=True, slots=True)
+class AuthorizedAttachment:
     id: str
     name: str
     extension: str
@@ -49,7 +50,8 @@ class AuthorizedAttachment(BaseModel, frozen=True, from_attributes=True):
     key: str
 
 
-class AuthorizedSegment(BaseModel, frozen=True, from_attributes=True):
+@dataclass(frozen=True, slots=True)
+class AuthorizedSegment:
     id: str
     dataset_id: str
     document_id: str

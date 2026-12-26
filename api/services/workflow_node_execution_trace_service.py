@@ -19,7 +19,7 @@ from libs.helper import to_timestamp
 from models.workflow import WorkflowNodeExecutionModel
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from services.variable_truncator import VariableTruncator
-from services.workflow.node_execution_extras import node_execution_extras
+from services.workflow.node_execution_extras import NodeExecutionExtras, node_execution_extras
 
 logger = logging.getLogger(__name__)
 
@@ -68,9 +68,13 @@ def assemble_workflow_node_execution_traces(
     session: Session,
 ) -> list[WorkflowNodeExecutionTrace]:
     """Expand valid persisted retry attempts before each terminal execution."""
+    # Resolve provider metadata once per persisted execution, before creator reads
+    # start a transaction. Reuse a caller's existing transaction for local icons.
+    reader = session if session.in_transaction() else None
+    extras = [node_execution_extras(execution, session=reader) for execution in executions]
     traces: list[WorkflowNodeExecutionTrace] = []
-    for execution in executions:
-        traces.extend(_expand_execution(execution, repository, session=session))
+    for execution, extra in zip(executions, extras, strict=True):
+        traces.extend(_expand_execution(execution, repository, session=session, extras=extra))
     return traces
 
 
@@ -79,12 +83,16 @@ def _expand_execution(
     repository: DifyAPIWorkflowNodeExecutionRepository,
     *,
     session: Session,
+    extras: NodeExecutionExtras,
 ) -> list[WorkflowNodeExecutionTrace]:
     full_process_data = _load_full_process_data(execution, repository)
     retry_attempts = _parse_retry_attempts(execution, full_process_data)
     terminal_metadata = execution.execution_metadata_dict
-    traces = [_retry_trace(execution, attempt, terminal_metadata, session=session) for attempt in retry_attempts]
-    traces.append(_terminal_trace(execution, session=session))
+    traces = [
+        _retry_trace(execution, attempt, terminal_metadata, session=session, extras=extras)
+        for attempt in retry_attempts
+    ]
+    traces.append(_terminal_trace(execution, session=session, extras=extras))
     return traces
 
 
@@ -156,6 +164,7 @@ def _retry_trace(
     terminal_metadata: Mapping[str, Any],
     *,
     session: Session,
+    extras: NodeExecutionExtras,
 ) -> WorkflowNodeExecutionTrace:
     truncator = VariableTruncator.default()
     inputs, inputs_truncated = truncator.truncate_variable_mapping(attempt.inputs)
@@ -182,7 +191,7 @@ def _retry_trace(
         error=attempt.error,
         elapsed_time=attempt.elapsed_time,
         execution_metadata=execution_metadata,
-        extras=node_execution_extras(execution),
+        extras=extras,
         created_at=attempt.created_at,
         created_by_role=_enum_value(execution.created_by_role),
         created_by=execution.created_by,
@@ -196,7 +205,9 @@ def _retry_trace(
     )
 
 
-def _terminal_trace(execution: WorkflowNodeExecutionModel, *, session: Session) -> WorkflowNodeExecutionTrace:
+def _terminal_trace(
+    execution: WorkflowNodeExecutionModel, *, session: Session, extras: NodeExecutionExtras
+) -> WorkflowNodeExecutionTrace:
     process_data = execution.process_data_dict
     if process_data is not None and RETRY_HISTORY_PROCESS_DATA_KEY in process_data:
         process_data = dict(process_data)
@@ -221,7 +232,7 @@ def _terminal_trace(execution: WorkflowNodeExecutionModel, *, session: Session) 
         error=execution.error,
         elapsed_time=execution.elapsed_time,
         execution_metadata=execution.execution_metadata_dict,
-        extras=node_execution_extras(execution),
+        extras=extras,
         created_at=to_timestamp(execution.created_at),
         created_by_role=_enum_value(execution.created_by_role),
         created_by=execution.created_by,

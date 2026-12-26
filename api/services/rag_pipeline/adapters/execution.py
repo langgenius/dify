@@ -250,6 +250,7 @@ class PipelineExecutionGateway:
             )
             if row is None:
                 return None
+        with self._sessions() as session:
             return WorkflowRunNodeExecutionResponse.model_validate(node_execution_response_source(row, session=session))
 
     def inspect_variables(self, scope: PipelineScope, args: dict[str, Any]) -> WorkflowRunNodeExecutionResponse:
@@ -260,6 +261,7 @@ class PipelineExecutionGateway:
                 args=args,
                 current_user=require_pipeline_actor(session, scope.context),
             )
+        with self._sessions() as session:
             return WorkflowRunNodeExecutionResponse.model_validate(node_execution_response_source(row, session=session))
 
     def stop(self, scope: PipelineScope, task_id: str) -> bool:

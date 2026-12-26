@@ -37,10 +37,11 @@ def delete_annotation_index_task(annotation_id: str, app_id: str, tenant_id: str
         )
 
         try:
-            with session_factory.create_session() as session:
-                from extensions.application_services.knowledge import build_index_vector
+            from extensions.application_services.knowledge import build_index_vector
 
-                vector = build_index_vector(dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session)
+            vector = build_index_vector(
+                dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session_factory.get_session_maker()
+            )
             vector.delete_by_metadata_field("annotation_id", annotation_id)
         except Exception:
             logger.exception("Delete annotation index failed when annotation deleted.")

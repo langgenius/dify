@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from datetime import datetime
 from typing import Any, TypedDict
 
 from enums.knowledge import BuiltInField, MetadataDataSource
@@ -14,8 +14,9 @@ from services.knowledge.documents.contracts import (
     DocumentPageProjection,
     DocumentReadProjection,
     DocumentSourceFileProjection,
+    DocumentSourceInfo,
 )
-from services.knowledge.entities.read_results import ProcessRuleResult
+from services.knowledge.entities.read_results import ProcessRuleResult, StoredRules
 
 
 class DocMetadataDetailItem(TypedDict):
@@ -25,12 +26,26 @@ class DocMetadataDetailItem(TypedDict):
     value: Any
 
 
+class _UploadDetail(TypedDict):
+    id: str
+    name: str
+    size: int
+    extension: str
+    mime_type: str | None
+    created_by: str
+    created_at: float
+
+
+class _UploadSource(TypedDict):
+    upload_file: _UploadDetail
+
+
 def _format_document_source_detail(
     *,
     data_source_type: str,
-    data_source_info: dict[str, object],
+    data_source_info: DocumentSourceInfo,
     file: DocumentSourceFileProjection | None,
-) -> dict[str, Any]:
+) -> _UploadSource | DocumentSourceInfo:
     if data_source_type == "upload_file" and file is not None:
         return {
             "upload_file": {
@@ -99,14 +114,14 @@ class _DocumentFields(TypedDict):
     doc_language: str | None
     summary_index_status: str | None
     hit_count: int
-    data_source_detail_dict: dict[str, object]
+    data_source_detail_dict: _UploadSource | DocumentSourceInfo
 
 
 class _DocumentRule(TypedDict):
     id: str
     dataset_id: str
     mode: str
-    rules: Mapping[str, object] | None
+    rules: StoredRules | None
 
 
 class _MetadataDetail(TypedDict):
@@ -120,7 +135,7 @@ class _DocumentDetail(_DocumentFields, _MetadataDetail):
     updated_at: int
     completed_at: int | None
     disabled_at: int | None
-    data_source_info: dict[str, object]
+    data_source_info: DocumentSourceInfo
     document_process_rule: _DocumentRule | None
     dataset_process_rule: ProcessRuleResult | None
     indexing_latency: float | None
@@ -151,7 +166,7 @@ def _document_fields(document: DocumentReadProjection) -> _DocumentFields:
         "hit_count": document.hit_count,
         "data_source_detail_dict": _format_document_source_detail(
             data_source_type=document.data_source_type,
-            data_source_info=dict(document.data_source_info),
+            data_source_info=document.data_source_info.copy(),
             file=document.source_file,
         ),
     }
@@ -169,7 +184,7 @@ def format_document_read_projection(document: DocumentReadProjection) -> dict[st
     return {
         **_document_fields(document),
         "id": document.id,
-        "data_source_info_dict": dict(document.data_source_info),
+        "data_source_info_dict": document.data_source_info.copy(),
         "created_at": document.created_at,
         "updated_at": document.updated_at,
         "disabled_at": document.disabled_at,
@@ -199,7 +214,7 @@ def format_document_detail(
         "updated_at": int(document.updated_at.timestamp()),
         "completed_at": int(document.completed_at.timestamp()) if document.completed_at else None,
         "disabled_at": int(document.disabled_at.timestamp()) if document.disabled_at else None,
-        "data_source_info": dict(document.data_source_info),
+        "data_source_info": document.data_source_info.copy(),
         "document_process_rule": _document_rule(document),
         "dataset_process_rule": value.dataset_process_rule,
         "indexing_latency": value.indexing_latency,
@@ -219,7 +234,24 @@ def format_document_page(page: DocumentPageProjection) -> dict[str, Any]:
     }
 
 
-def format_document_creation(result: DocumentCreationProjection) -> dict[str, Any]:
+class _CreatedDataset(TypedDict):
+    id: str
+    name: str
+    description: str | None
+    permission: str
+    data_source_type: str | None
+    indexing_technique: str | None
+    created_by: str
+    created_at: datetime
+
+
+class DocumentCreationResult(TypedDict):
+    dataset: _CreatedDataset
+    documents: list[dict[str, Any]]
+    batch: str
+
+
+def format_document_creation(result: DocumentCreationProjection) -> DocumentCreationResult:
     return {
         "dataset": {
             "id": result.dataset.id,

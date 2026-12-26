@@ -21,8 +21,9 @@ from models.knowledge_fs import (
     KnowledgeFSLifecycleOutbox,
 )
 from repositories.knowledge_fs.access import SQLAlchemyControlSpaceAccess
+from repositories.knowledge_fs.product_spaces import product_space_snapshot
 from repositories.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
-from services.knowledge_fs.authorization import AuthorizedKnowledgeFSControlSpace, ProductSpace
+from services.knowledge_fs.authorization import AuthorizedKnowledgeFSControlSpace
 from services.knowledge_fs.control_plane_service import KnowledgeFSControlPlaneService
 from services.knowledge_fs.errors import KnowledgeFSRevocationCommandError
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
@@ -49,9 +50,7 @@ class FakeProduct:
     ) -> AuthorizedKnowledgeFSControlSpace:
         _ = (tenant_id, account_id, control_space_id, require_active)
         self.calls.append(permission)
-        return AuthorizedKnowledgeFSControlSpace(
-            ProductSpace.model_validate(self.control_space), permission, (permission,)
-        )
+        return AuthorizedKnowledgeFSControlSpace(product_space_snapshot(self.control_space), permission, (permission,))
 
 
 class FakeMembers:
@@ -909,7 +908,7 @@ def test_access_write_rechecks_authority_after_product_decision(
             with sessions.begin() as writer:
                 writer.get_one(KnowledgeFSControlSpace, space.id).owner_account_id = "owner-2"
             return AuthorizedKnowledgeFSControlSpace(
-                ProductSpace.model_validate(space), KnowledgeFSProductPermission.ACCESS_CONFIG, ()
+                product_space_snapshot(space), KnowledgeFSProductPermission.ACCESS_CONFIG, ()
             )
 
     service = KnowledgeFSControlPlaneService(

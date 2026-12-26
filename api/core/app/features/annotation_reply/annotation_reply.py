@@ -69,9 +69,9 @@ class AnnotationReplyFeature:
                 collection_binding_id=dataset_collection_binding.id,
             )
 
-            from extensions.application_services.knowledge import build_index_vector
+            from extensions.application_services.knowledge import prepare_index_vector
 
-            vector = build_index_vector(dataset, session, attributes=["doc_id", "annotation_id", "app_id"])
+            vector = prepare_index_vector(dataset, session, attributes=["doc_id", "annotation_id", "app_id"])()
 
             documents = vector.search_by_vector(
                 query=query, top_k=1, score_threshold=score_threshold, filter={"group_id": [dataset.id]}

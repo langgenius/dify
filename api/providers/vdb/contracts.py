@@ -1,5 +1,6 @@
 """Inputs for installed vector providers contain no persistence handles."""
 
+import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
@@ -14,20 +15,41 @@ class VectorConnection:
     api_key: str = field(repr=False)
 
 
-@dataclass(slots=True, kw_only=True)
+@dataclass(slots=True, init=False)
 class VectorDataset:
     """Per-call provider input. A factory may populate index_struct for a new collection."""
 
     id: str
     tenant_id: str
     collection_name: str
-    index_struct: str | None
+    index_struct_dict: StoredVectorIndex | None
     connection: VectorConnection | None = field(default=None, repr=False)
 
+    def __init__(
+        self,
+        *,
+        id: str,
+        tenant_id: str,
+        collection_name: str,
+        index_struct: StoredVectorIndex | str | None,
+        connection: VectorConnection | None = None,
+    ) -> None:
+        """Accept detached routes and the serialized input used by standalone providers."""
+        self.id = id
+        self.tenant_id = tenant_id
+        self.collection_name = collection_name
+        self.index_struct_dict = read_vector_index(index_struct) if isinstance(index_struct, str) else index_struct
+        self.connection = connection
+
     @property
-    def index_struct_dict(self) -> StoredVectorIndex | None:
-        """Decode the stored backend-specific settings, or return None for a new index."""
-        return read_vector_index(self.index_struct)
+    def index_struct(self) -> str | None:
+        """Serialize only when persisting the settings produced by a provider."""
+        return json.dumps(self.index_struct_dict) if self.index_struct_dict is not None else None
+
+    @index_struct.setter
+    def index_struct(self, value: str | None) -> None:
+        """Validate new collection settings supplied by existing provider factories."""
+        self.index_struct_dict = read_vector_index(value)
 
 
 class AbstractVectorFactory(ABC):

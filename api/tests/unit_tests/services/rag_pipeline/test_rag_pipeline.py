@@ -8,6 +8,7 @@ from typing import Never, Self
 from unittest.mock import create_autospec
 
 import pytest
+from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
@@ -53,6 +54,7 @@ from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.rag_pipeline.adapters.execution import _datasource_error_message
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
+from services.rag_pipeline.entity.workflow import read_pipeline_datasource
 from services.rag_pipeline.rag_pipeline import stream_datasource_node
 from services.workflow.persistence import WorkflowNodeExecutionRepository
 from services.workflow_draft_variable_service import DraftVariableSaver
@@ -889,3 +891,12 @@ class TestRagPipelineServiceCases:
                 {"start_node_id": "n1"},
                 _make_account(),
             )
+
+
+def test_pipeline_retry_validates_stored_page_identity_and_preserves_local_file_alias() -> None:
+    with pytest.raises(ValidationError, match="page_id"):
+        read_pipeline_datasource("online_document", '{"page":{"page_id":false,"type":"page"}}')
+    assert read_pipeline_datasource("local_file", '{"related_id":"upload","name":"file"}') == {
+        "related_id": "upload",
+        "name": "file",
+    }

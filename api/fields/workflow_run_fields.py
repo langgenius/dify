@@ -219,7 +219,7 @@ class WorkflowNodeExecutionResponseSource(SessionResponseSource[Any]):
         from services.workflow.node_execution_extras import node_execution_extras
 
         if isinstance(self._source, WorkflowNodeExecutionModel):
-            return node_execution_extras(self._source)
+            return node_execution_extras(self._source, session=self._session)
         return self._source.extras
 
     @property

@@ -38,6 +38,7 @@ def reserve_upgrade_file_cleanup(
                 KnowledgeFSUpgradeFileLease.status == KnowledgeFSUpgradeFileLeaseStatus.ACTIVE,
                 KnowledgeFSUpgradeFileLease.expires_at > requested_at,
             )
+            .order_by(KnowledgeFSUpgradeFileLease.id)
             .with_for_update()
         )
     )

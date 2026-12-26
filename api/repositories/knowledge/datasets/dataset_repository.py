@@ -1,7 +1,6 @@
 """SQLAlchemy repository for tenant-owned dataset state."""
 
 import datetime
-import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import fields
 from typing import Protocol
@@ -89,8 +88,10 @@ from services.knowledge.entities.model_configuration import DatasetModelConfigur
 from services.knowledge.entities.read_results import (
     ErrorDocuments,
     IndexingStatuses,
+    ProcessRuleResult,
     QueryPage,
     QueryRecord,
+    stored_rules,
 )
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.hit_testing.entities import HitTestingDatasetRecord
@@ -1048,7 +1049,7 @@ class SQLAlchemyDatasetRepository:
             session.delete(dataset)
             return cleanup
 
-    def get_process_rule(self, *, dataset_ref: DatasetRef, process_rule_id: str) -> Mapping[str, object] | None:
+    def get_process_rule(self, *, dataset_ref: DatasetRef, process_rule_id: str) -> ProcessRuleResult | None:
         """Read the process rule only within its owning dataset and tenant."""
         with self._session_factory() as session:
             process_rule = session.scalar(
@@ -1058,7 +1059,7 @@ class SQLAlchemyDatasetRepository:
             )
             if process_rule is None:
                 return None
-            rules = json.loads(process_rule.rules) if process_rule.rules else {}
+            rules = stored_rules.validate_json(process_rule.rules) if process_rule.rules else {}
             return {"mode": str(process_rule.mode), "rules": rules}
 
     def get_estimate_record(self, dataset_ref: DatasetRef) -> DatasetEstimateRecord | None:

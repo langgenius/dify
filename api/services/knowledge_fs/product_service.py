@@ -215,17 +215,21 @@ class KnowledgeFSProductService:
             raise KnowledgeFSProductNotFoundError("KnowledgeFS space was not found")
         return AuthorizedKnowledgeFSControlSpace(control_space, permission, permission_keys, revision)
 
-    def authorize_workflow_bindings(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        roles: dict[str, KnowledgeFSControlSpacePermissionRole | None],
-    ) -> None:
-        """Require read and query rights for the complete publication snapshot in one RBAC lookup."""
-        grants = self._rbac.permission_keys_by_control_space(
-            tenant_id=tenant_id, account_id=account_id, control_space_ids=tuple(roles)
+    def workflow_binding_grants(
+        self, *, tenant_id: str, account_id: str, control_space_ids: list[str]
+    ) -> dict[str, frozenset[KnowledgeFSProductPermission]]:
+        """Read remote grants for the proposed publication without holding publication locks."""
+        return self._rbac.permission_keys_by_control_space(
+            tenant_id=tenant_id, account_id=account_id, control_space_ids=control_space_ids
         )
+
+    @staticmethod
+    def authorize_workflow_bindings(
+        *,
+        roles: dict[str, KnowledgeFSControlSpacePermissionRole | None],
+        grants: dict[str, frozenset[KnowledgeFSProductPermission]],
+    ) -> None:
+        """Check the frozen targets against fresh local roles. Unseen targets have no grants."""
         for space_id, role in roles.items():
             permissions = effective_product_permissions(role, grants.get(space_id, frozenset()))
             _require_permission(role, permissions, KnowledgeFSProductPermission.READ)

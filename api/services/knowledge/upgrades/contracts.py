@@ -192,13 +192,26 @@ class AppBindingSnapshot(TypedDict):
     caller_kind: str
 
 
+class _NotionSelection(TypedDict):
+    name: str
+    page_id: str
+    provider_item_id: str
+    type: str
+    workspace_id: str
+
+
+class _WebsiteSelection(TypedDict):
+    source_url: str
+    title: str
+
+
 @with_config(ConfigDict(extra="allow"))
 class _NotionSource(TypedDict):
     kind: Literal["online_document"]
     name: str
     legacy_credential_id: str
     legacy_workspace_id: str
-    selection: list[dict[str, object]]
+    selection: list[_NotionSelection]
 
 
 @with_config(ConfigDict(extra="allow"))
@@ -206,7 +219,7 @@ class _WebsiteSource(TypedDict):
     kind: Literal["website_crawl"]
     name: str
     root_url: str
-    selection: list[dict[str, object]]
+    selection: list[_WebsiteSelection]
 
 
 type SourceSnapshot = _NotionSource | _WebsiteSource

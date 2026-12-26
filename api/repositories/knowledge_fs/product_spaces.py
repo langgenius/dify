@@ -28,6 +28,23 @@ from services.knowledge_fs.product_dto import KnowledgeFSSpaceTagResponse
 from services.knowledge_fs.workspace_members import AccessChangedError, KnowledgeFSControlPlaneInvariantError
 
 
+def product_space_snapshot(row: KnowledgeFSControlSpace) -> ProductSpace:
+    """Detach local authorization facts while the control space is loaded."""
+    return ProductSpace(
+        id=row.id,
+        tenant_id=row.tenant_id,
+        owner_account_id=row.owner_account_id,
+        knowledge_space_id=row.knowledge_space_id,
+        provisioning_key=row.provisioning_key,
+        icon_background=row.icon_background,
+        state=row.state,
+        visibility=row.visibility,
+        resource_version=row.resource_version,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
 class SQLAlchemyProductSpaces:
     def __init__(self, session_maker: sessionmaker[Session]) -> None:
         self._session_maker = session_maker
@@ -58,7 +75,7 @@ class SQLAlchemyProductSpaces:
             statement = statement.order_by(KnowledgeFSControlSpace.created_at.desc(), KnowledgeFSControlSpace.id.desc())
             candidates = tuple(session.scalars(statement))
             roles = resolve_local_roles(session, control_spaces=candidates, account_id=account_id)
-            return tuple(ProductSpace.model_validate(row) for row in candidates), roles
+            return tuple(product_space_snapshot(row) for row in candidates), roles
 
     def local_access(
         self, tenant_id: str, account_id: str, control_space_id: str
@@ -66,7 +83,7 @@ class SQLAlchemyProductSpaces:
         with self._session_maker() as session:
             space, revision = space_with_revision(session, tenant_id, control_space_id)
             role = resolve_local_role(session, control_space=space, account_id=account_id)
-            return ProductSpace.model_validate(space), role, authorization_revision(revision) if revision else None
+            return product_space_snapshot(space), role, authorization_revision(revision) if revision else None
 
     def page_details(
         self, tenant_id: str, control_space_ids: tuple[str, ...]

@@ -1,6 +1,6 @@
 from contextlib import ExitStack
 from datetime import datetime
-from typing import Any, Literal, Never
+from typing import Any, Literal, Never, cast
 from uuid import UUID
 
 from flask import request, send_file
@@ -61,7 +61,7 @@ from services.knowledge.documents.application import (
     DocumentNotFoundError,
     DocumentProviderError,
 )
-from services.knowledge.documents.contracts import DocumentListFilter
+from services.knowledge.documents.contracts import DocumentIngestionSettings, DocumentListFilter
 from services.knowledge.entities.knowledge_entities import KnowledgeConfig, ProcessRule, RetrievalModel
 from services.knowledge.entities.processing import Rule
 from services.knowledge.indexing.estimate import (
@@ -404,7 +404,9 @@ class DatasetDocumentListApi(Resource):
         config = KnowledgeConfig.model_validate(console_ns.payload or {})
         try:
             result = application_services().knowledge.documents.create_documents(
-                request_context, dataset_id=str(dataset_id), settings=config.model_dump()
+                request_context,
+                dataset_id=str(dataset_id),
+                settings=cast(DocumentIngestionSettings, config.model_dump()),
             )
         except Exception as error:
             _raise_document_indexing_error(error)

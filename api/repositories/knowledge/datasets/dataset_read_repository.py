@@ -6,16 +6,16 @@ they never create, commit, or close a session and perform no external I/O.
 
 from __future__ import annotations
 
-import json
 import uuid
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 import sqlalchemy as sa
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import Select, func, select, tuple_
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
@@ -918,19 +918,22 @@ def _status(document: Document, counts: tuple[int, int] | None = None) -> Indexi
     return result
 
 
+class _StoredQueryContent(TypedDict):
+    content_type: QueryType
+    content: str
+
+
+_query_adapter = TypeAdapter(_StoredQueryContent | list[_StoredQueryContent])
+
+
 def _query_content(query: DatasetQuery) -> list[QueryContent]:
     """Read structured audit content, preserving legacy plain-text queries."""
     try:
-        decoded = json.loads(query.content)
-    except (ValueError, TypeError):
-        decoded = None
-    raw_records = decoded if isinstance(decoded, list) else [decoded]
-    if not raw_records or not all(
-        isinstance(item, dict)
-        and item.get("content_type") in (QueryType.TEXT_QUERY, QueryType.IMAGE_QUERY)
-        and isinstance(item.get("content"), str)
-        for item in raw_records
-    ):
+        decoded = _query_adapter.validate_json(query.content)
+        raw_records = decoded if isinstance(decoded, list) else [decoded]
+    except ValidationError:
+        raw_records = []
+    if not raw_records:
         return [{"content_type": QueryType.TEXT_QUERY, "content": query.content, "file_info": None}]
     return [
         {"content_type": item["content_type"], "content": item["content"], "file_info": None} for item in raw_records

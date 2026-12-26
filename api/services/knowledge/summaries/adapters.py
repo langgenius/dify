@@ -177,7 +177,7 @@ class SummaryIndexAdapter:
         ):
             raise ValueError("Summary does not belong to the segment")
         command = SummaryVectorInput(
-            ref, SummarySnapshot.model_validate(summary_record), segment.content, enable_on_success=True
+            ref, SummarySnapshot.from_record(summary_record), segment.content, enable_on_success=True
         )
         return self._publish(command) is not None
 

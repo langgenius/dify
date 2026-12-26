@@ -1129,7 +1129,7 @@ class SQLAlchemySegmentRepository:
             ):
                 attachments[binding.segment_id].append(binding.attachment_id)
             summaries = {
-                summary.chunk_id: SummarySnapshot.model_validate(summary)
+                summary.chunk_id: SummarySnapshot.from_record(summary)
                 for summary in session.scalars(
                     select(DocumentSegmentSummary).where(
                         DocumentSegmentSummary.dataset_id == dataset.id,
@@ -1207,7 +1207,7 @@ class SQLAlchemySegmentRepository:
             if segment is None:
                 raise LookupError("Segment no longer exists")
             summary = get_segment_summary(session, segment, lock=True)
-            if expected is not None and (summary is None or SummarySnapshot.model_validate(summary) != expected):
+            if expected is not None and (summary is None or SummarySnapshot.from_record(summary) != expected):
                 return None
             if content is None:
                 if summary is not None:
@@ -1227,7 +1227,7 @@ class SQLAlchemySegmentRepository:
                 summary.tokens = None
             advance_summary_revision(session, summary)
             session.flush()
-            return SummarySnapshot.model_validate(summary)
+            return SummarySnapshot.from_record(summary)
 
     def index_cleanup(self, dataset_id: str, document_ids: Sequence[str], doc_form: str | None) -> IndexCleanup | None:
         """Snapshot only the scoped IDs needed after deletion of the original document rows."""

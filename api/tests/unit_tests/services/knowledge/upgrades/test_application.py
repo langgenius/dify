@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from unittest.mock import create_autospec
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.knowledge_fs import KnowledgeFSUpgradeJobStatus, KnowledgeFSUpgradeStage
@@ -26,6 +27,7 @@ from services.knowledge.upgrades.contracts import (
     KnowledgeFSUpgradeModelsPayload,
     KnowledgeFSUpgradeResolvedModels,
     UpgradeJob,
+    source_snapshot_adapter,
 )
 from services.knowledge.upgrades.errors import (
     KnowledgeFSUpgradeConflictError,
@@ -37,6 +39,18 @@ from services.knowledge_fs.model_intent import KnowledgeFSModelIntent
 from tests.helpers.unit.services.knowledge_fs_services_a_fakes import upgrade_job
 
 CONTEXT = RequestContext("request", None, "account-1", "tenant-1")
+
+
+def test_upgrade_rejects_invalid_website_selection_before_dispatch() -> None:
+    with pytest.raises(ValidationError, match="source_url"):
+        source_snapshot_adapter.validate_python(
+            {
+                "kind": "website_crawl",
+                "name": "site",
+                "root_url": "https://example.com",
+                "selection": [{"source_url": 123, "title": True}],
+            }
+        )
 
 
 def _grant_access(_context: RequestContext, dataset_id: str) -> AccessibleDataset:

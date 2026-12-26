@@ -3,6 +3,7 @@
 from typing import TypedDict
 
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
 from core.tools.entities.tool_entities import EmojiIconDict, ToolProviderType
@@ -28,7 +29,9 @@ class _TriggerInfo(BaseModel):
     provider_id: str | None = None
 
 
-def node_execution_extras(execution: WorkflowNodeExecutionModel) -> NodeExecutionExtras:
+def node_execution_extras(
+    execution: WorkflowNodeExecutionModel, *, session: Session | None = None
+) -> NodeExecutionExtras:
     """Resolve icons from persisted metadata, returning no extras for unrelated nodes.
 
     Provider failures propagate to the caller assembling the execution response.
@@ -50,6 +53,7 @@ def node_execution_extras(execution: WorkflowNodeExecutionModel) -> NodeExecutio
                 tenant_id=execution.tenant_id,
                 provider_type=provider_type,
                 provider_id=tool_info.provider_id,
+                session=session,
             )
         elif execution.node_type == BuiltinNodeTypes.DATASOURCE and "datasource_info" in execution_metadata:
             datasource_info = _DatasourceInfo.model_validate(execution_metadata["datasource_info"])

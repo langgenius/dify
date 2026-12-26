@@ -5,8 +5,10 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Sequence
+from typing import TypedDict
 
 import sqlalchemy as sa
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from models.knowledge_fs import (
@@ -24,6 +26,35 @@ from services.knowledge_fs.errors import KnowledgeFSRevocationCommandError
 from services.knowledge_fs.workspace_members import KnowledgeFSControlPlaneInvariantError
 
 _REASON_CODE = re.compile(r"^[a-z0-9_.:-]{1,64}$")
+
+
+class _GrantSummary(TypedDict, total=False):
+    """Legacy audit rows can omit the namespace and caller fields."""
+
+    subject: str
+    grant_id: str
+    caller_kind: str
+    operation_id: str
+    namespace_id: str
+    control_space_id: str | None
+    resource_type: str
+    resource_id: str
+
+
+_summary_adapter = TypeAdapter(_GrantSummary)
+
+
+def _grant_summary(value: object, source: str) -> _GrantSummary:
+    """Reject malformed persisted grants before staging any revocations."""
+    try:
+        return _summary_adapter.validate_python(value, strict=True)
+    except ValidationError as exc:
+        field = exc.errors()[0]["loc"]
+        if field == ("grant_id",):
+            raise KnowledgeFSRevocationCommandError(f"Capability {source} grant id is invalid") from exc
+        if field == ("subject",):
+            raise KnowledgeFSRevocationCommandError(f"Capability {source} subject binding is invalid") from exc
+        raise KnowledgeFSRevocationCommandError(f"Capability {source} summary is invalid") from exc
 
 
 class KnowledgeFSRevocationCommandProducer:
@@ -197,7 +228,7 @@ class KnowledgeFSRevocationCommandProducer:
         for entry in session.scalars(audits):
             if entry.control_space_id is None:
                 raise KnowledgeFSRevocationCommandError("Capability audit has no control-space")
-            summary = entry.claims_summary
+            summary = _grant_summary(entry.claims_summary, "audit")
             if callers and summary.get("caller_kind") not in callers:
                 raise KnowledgeFSRevocationCommandError("Capability audit caller binding changed during revoke")
             # Namespace summaries are recorded against the first space for provenance only.
@@ -211,9 +242,9 @@ class KnowledgeFSRevocationCommandProducer:
                 continue
             collect(entry.control_space_id, summary.get("subject"), summary.get("grant_id"), "audit")
         for pending in session.scalars(reservations):
-            request = pending.request_summary
             if pending.subject in excluded:
                 continue
+            request = _grant_summary(pending.request_summary, "reservation")
             if request.get("subject") != pending.subject:
                 raise KnowledgeFSRevocationCommandError("Capability reservation subject binding changed during revoke")
             if request.get("caller_kind") != pending.caller_kind or (callers and pending.caller_kind not in callers):

@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 import pytest
+from pydantic import ValidationError
 
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.workflow.nodes.knowledge_index.entities import KnowledgeIndexNodeData
@@ -15,6 +16,7 @@ from core.workflow.nodes.knowledge_index.protocols import (
     IndexingResultDict,
     Preview,
     PreviewItem,
+    index_chunks_adapter,
 )
 from core.workflow.system_variables import SystemVariableKey, build_system_variables
 from enums.knowledge import IndexStructureType, IndexTechniqueType
@@ -24,6 +26,17 @@ from graphon.variables.segments import StringSegment
 from services.knowledge.entities.document import GeneralChunk, MultimodalGeneralStructureChunk
 from services.knowledge.entities.index_settings import SummaryIndexSettingDict
 from tests.workflow_test_utils import build_test_graph_init_params
+
+
+def test_index_chunks_reject_invalid_file_before_processor_dispatch() -> None:
+    files = [{"type": 42, "transfer_method": "local_file", "reference": "file", "size": "invalid"}]
+    with pytest.raises(ValidationError, match="files"):
+        index_chunks_adapter.validate_python({"general_chunks": [{"content": "chunk", "files": files}]})
+    with pytest.raises(ValidationError, match="files"):
+        index_chunks_adapter.validate_python(
+            {"parent_child_chunks": [{"parent_content": "parent", "child_contents": ["child"], "files": files}]}
+        )
+
 
 type _ChunkPayload = Mapping[str, list[dict[str, str | None]]]
 

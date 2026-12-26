@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import NamedTuple, Protocol
 
-from services.knowledge.embedding.contracts import VectorTarget
+from services.knowledge.embedding.contracts import VectorTarget, read_vector_index
 from services.knowledge.entities.document import Document
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 
@@ -104,7 +104,7 @@ class IndexDataset(VectorTarget):
             id=dataset_id,
             tenant_id=tenant_id,
             indexing_technique=indexing_technique,
-            index_struct=index_struct,
+            index_struct=read_vector_index(index_struct),
             collection_binding_id=collection_binding_id,
             keyword_number=None,
             embedding_model=None,

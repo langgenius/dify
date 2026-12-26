@@ -205,7 +205,18 @@ def _read_internal_candidates(
             continue
         results.append(
             AuthorizedRetrieval(
-                segment=AuthorizedSegment.model_validate(segment),
+                segment=AuthorizedSegment(
+                    id=segment.id,
+                    dataset_id=segment.dataset_id,
+                    document_id=segment.document_id,
+                    content=segment.content,
+                    answer=segment.answer,
+                    hit_count=segment.hit_count,
+                    word_count=segment.word_count,
+                    position=segment.position,
+                    index_node_id=segment.index_node_id,
+                    index_node_hash=segment.index_node_hash,
+                ),
                 attachments=attachments,
                 file_access=file_access[segment.id],
                 score=score,

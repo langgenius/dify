@@ -272,7 +272,7 @@ class SQLAlchemySummaryRepository:
                 )
                 if row is None:
                     return None
-                document = SummaryDocument.model_validate(row)
+                document = SummaryDocument(id=row.id, doc_form=row.doc_form)
             return SummaryDataset.model_validate(dataset), document
 
     def record_task_error(self, ref: DocumentRef, segment_ids: list[str], message: str) -> None:
@@ -342,7 +342,7 @@ class SQLAlchemySummaryRepository:
                     SummarySegment(row.id, row.document_id, row.dataset_id, row.tenant_id, row.content),
                     SummaryVectorInput(
                         ref.document(row.document_id).segment(row.id),
-                        SummarySnapshot.model_validate(summary),
+                        SummarySnapshot.from_record(summary),
                         row.content,
                     ),
                 )
@@ -463,7 +463,7 @@ class SQLAlchemySummaryRepository:
                     SummarySegment(
                         segment.id, segment.document_id, segment.dataset_id, segment.tenant_id, segment.content
                     ),
-                    SummarySnapshot.model_validate(row),
+                    SummarySnapshot.from_record(row),
                 )
                 for segment, row in sorted(prepared, key=lambda item: item[0].position)
             ]
@@ -485,7 +485,7 @@ class SQLAlchemySummaryRepository:
             if segment is None or segment.content != segment_content:
                 return None
             row = get_segment_summary(session, segment, lock=True)
-            if expected is not None and (row is None or SummarySnapshot.model_validate(row) != expected):
+            if expected is not None and (row is None or SummarySnapshot.from_record(row) != expected):
                 return None
             if row is None:
                 row = create_segment_summary(session, segment)
@@ -493,18 +493,18 @@ class SQLAlchemySummaryRepository:
             row.error = None
             advance_summary_revision(session, row)
             session.flush()
-            return SummaryVectorInput(ref, SummarySnapshot.model_validate(row), segment.content)
+            return SummaryVectorInput(ref, SummarySnapshot.from_record(row), segment.content)
 
     def save_generated(self, command: SummaryVectorInput, content: str) -> SummaryVectorInput | None:
         """Fence the LLM result before writing text or starting an embedding request."""
         with self._new_session() as session, session.begin():
             row = self._record(session, command)
-            if row is None or SummarySnapshot.model_validate(row) != command.snapshot:
+            if row is None or SummarySnapshot.from_record(row) != command.snapshot:
                 return None
             row.summary_content = content
             advance_summary_revision(session, row)
             session.flush()
-            return SummaryVectorInput(command.ref, SummarySnapshot.model_validate(row), command.segment_content)
+            return SummaryVectorInput(command.ref, SummarySnapshot.from_record(row), command.segment_content)
 
     def disabled(self, ref: DatasetRef, segment_ids: list[str] | None) -> list[SummaryVectorInput]:
         with self._new_session() as session:
@@ -531,7 +531,7 @@ class SQLAlchemySummaryRepository:
             return [
                 SummaryVectorInput(
                     ref.document(row.document_id).segment(row.chunk_id),
-                    SummarySnapshot.model_validate(row),
+                    SummarySnapshot.from_record(row),
                     content,
                     enable_on_success=True,
                 )
@@ -581,7 +581,7 @@ class SQLAlchemySummaryRepository:
                     summary.chunk_id.in_(segment_ids),
                 )
             )
-            return [SummarySnapshot.model_validate(row) for row in session.scalars(stmt)]
+            return [SummarySnapshot.from_record(row) for row in session.scalars(stmt)]
 
     def confirm_deletion(self, ref: DocumentRef, rows: Sequence[SummarySnapshot]) -> None:
         if not rows:
@@ -602,7 +602,7 @@ class SQLAlchemySummaryRepository:
                 .with_for_update(of=summary)
             )
             for row in current:
-                if SummarySnapshot.model_validate(row) == expected[row.id]:
+                if SummarySnapshot.from_record(row) == expected[row.id]:
                     session.delete(row)
 
     @staticmethod
@@ -655,7 +655,7 @@ class SQLAlchemySummaryRepository:
             # never mistaken for an unpublished stale write and deleted.
             if self._already_completed(row, command, result):
                 return True
-            if SummarySnapshot.model_validate(row) != command.snapshot:
+            if SummarySnapshot.from_record(row) != command.snapshot:
                 return False
             row.summary_content = command.content
             row.summary_index_node_id = result.node_id
@@ -674,7 +674,7 @@ class SQLAlchemySummaryRepository:
             row = self._record(session, command)
             if row is None:
                 return False
-            if SummarySnapshot.model_validate(row) != command.snapshot:
+            if SummarySnapshot.from_record(row) != command.snapshot:
                 return False
             row.status = SummaryStatus.ERROR
             row.error = error

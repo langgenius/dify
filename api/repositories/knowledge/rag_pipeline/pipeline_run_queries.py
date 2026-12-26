@@ -68,6 +68,7 @@ class PipelineRunQueries:
             rows = self._nodes.get_executions_by_workflow_run(
                 tenant_id=pipeline.tenant_id, app_id=pipeline.id, workflow_run_id=run_id
             )
+        with self._sessions() as session:
             return WorkflowRunNodeExecutionListResponse.model_validate(
                 {"data": assemble_workflow_node_execution_traces(rows, self._nodes, session=session)}
             )
@@ -84,4 +85,5 @@ class PipelineRunQueries:
             )
             if row is None:
                 return None
+        with self._sessions() as session:
             return WorkflowRunNodeExecutionResponse.model_validate(node_execution_response_source(row, session=session))

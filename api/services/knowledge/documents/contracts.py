@@ -4,12 +4,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal, Protocol
+from typing import Literal, NotRequired, Protocol, TypedDict
+
+from pydantic import ConfigDict, with_config
 
 from enums.knowledge import ProcessRuleMode, RetrievalMethod
+from services.knowledge.entities.index_settings import SummaryIndexSettingDict
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration, EmbeddingModelConfiguration
-from services.knowledge.entities.read_results import ProcessRuleResult
+from services.knowledge.entities.read_results import ProcessRuleResult, StoredRules
 from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.entities.retrieval_settings import DefaultRetrievalModelDict
 
 DOCUMENT_METADATA_SCHEMA: Mapping[str, Mapping[str, type]] = {
     "book": {
@@ -138,7 +142,48 @@ class DocumentProcessRuleProjection:
     id: str
     dataset_id: str
     mode: str
-    rules: Mapping[str, object] | None
+    rules: StoredRules | None
+
+
+@with_config(ConfigDict(extra="allow"))
+class DocumentSourceInfo(TypedDict, total=False):
+    """Known source identities. Preserve additional plugin metadata on reads."""
+
+    upload_file_id: str
+    credential_id: str | None
+    notion_workspace_id: str
+    notion_page_id: str
+    notion_page_icon: object
+    type: str
+    url: str
+    provider: str
+    provider_instance_id: str | None
+    job_id: str | None
+    only_main_content: bool
+    mode: str
+
+
+class _IngestionRule(TypedDict):
+    mode: str
+    rules: NotRequired[StoredRules | None]
+
+
+class DocumentIngestionSettings(TypedDict, total=False):
+    """Validated text or document inputs before applying dataset defaults."""
+
+    text: str | None
+    name: str | None
+    doc_form: str | None
+    doc_language: str | None
+    indexing_technique: str | None
+    embedding_model: str | None
+    embedding_model_provider: str | None
+    process_rule: _IngestionRule | None
+    retrieval_model: DefaultRetrievalModelDict | None
+    summary_index_setting: SummaryIndexSettingDict | None
+    duplicate: bool
+    original_document_id: str | None
+    data_source: Mapping[str, object] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,7 +209,7 @@ class DocumentReadProjection(DocumentMetadataFields):
     tenant_id: str
     dataset_id: str
     position: int
-    data_source_info: Mapping[str, object]
+    data_source_info: DocumentSourceInfo
     dataset_process_rule_id: str | None
     created_from: str
     created_by: str

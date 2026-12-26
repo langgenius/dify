@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
+from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -27,7 +28,7 @@ from providers.vdb.vector_base import BaseVector, VectorIndexStructDict
 from repositories.knowledge.datasets.dataset_read_repository import resolve_dataset_vector_type
 from repositories.knowledge.datasets.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.knowledge.embedding.tidb_binding_repository import SQLAlchemyTidbBindingRepository
-from services.knowledge.embedding.contracts import Embeddings
+from services.knowledge.embedding.contracts import Embeddings, VectorTarget
 from services.knowledge.embedding.tidb import TidbBindingService
 from services.knowledge.entities.document import Document
 
@@ -122,6 +123,13 @@ def vector_factory_module() -> Iterator[types.ModuleType]:
         reg.clear_vector_factory_cache()
 
 
+def test_vector_target_rejects_bad_routes_before_provider_selection() -> None:
+    row = _dataset()
+    row.index_struct = '{"type":"qdrant","vector_store":{"class_prefix":false}}'
+    with pytest.raises(ValidationError, match="class_prefix"):
+        VectorTarget.model_validate(row)
+
+
 def test_vector_reads_uncommitted_annotation_binding(
     vector_factory_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -157,13 +165,16 @@ def test_vector_reads_uncommitted_annotation_binding(
             dataset = Dataset(id="app-1", tenant_id="tenant-1", collection_binding_id=binding.id)
 
             monkeypatch.setattr(knowledge, "Vector", vector_factory_module.Vector)
-            vector = knowledge.build_index_vector(dataset, session, attributes=["doc_id", "annotation_id", "app_id"])
+            open_vector = knowledge.prepare_index_vector(
+                dataset, session, attributes=["doc_id", "annotation_id", "app_id"]
+            )
+            assert other_session.scalar(stmt) is None
+            session.rollback()
+            vector = open_vector()
 
             assert vector._vector_processor.collection_name == "ANNOTATION_COLLECTION"
             assert dataset.index_struct_dict is not None
             assert dataset.index_struct_dict["vector_store"]["class_prefix"] == "ANNOTATION_COLLECTION"
-            assert other_session.scalar(stmt) is None
-            session.rollback()
             assert session.scalar(stmt) is None
     finally:
         engine.dispose()
@@ -196,8 +207,7 @@ def test_qdrant_requires_current_binding_even_with_saved_index_settings(
 
     def open_vector() -> None:
         if with_session:
-            with sqlite_session_factory() as session:
-                knowledge.build_index_vector(dataset, session)
+            knowledge.build_index_vector(dataset, sqlite_session_factory)
         else:
             vector_factory_module.Vector(dataset, vector_type=VectorType.QDRANT, runtime=runtime)
 

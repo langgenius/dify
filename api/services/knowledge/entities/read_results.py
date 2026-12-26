@@ -1,7 +1,9 @@
 """Detached read results shared by dataset and document query ports."""
 
 from datetime import datetime
-from typing import NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
+
+from pydantic import ConfigDict, TypeAdapter, with_config
 
 
 class IndexingStatusRecord(TypedDict):
@@ -65,9 +67,35 @@ class QueryPage(TypedDict):
     limit: int
 
 
+class _PreProcessingRule(TypedDict):
+    id: str
+    enabled: bool
+
+
+@with_config(ConfigDict(extra="allow"))
+class _StoredSegmentation(TypedDict, total=False):
+    """Keep the original separator spelling on historical reads."""
+
+    delimiter: str
+    separator: str
+    max_tokens: int
+    chunk_overlap: int
+
+
+@with_config(ConfigDict(extra="allow"))
+class StoredRules(TypedDict, total=False):
+    pre_processing_rules: list[_PreProcessingRule] | None
+    segmentation: _StoredSegmentation | None
+    parent_mode: Literal["full-doc", "paragraph"] | None
+    subchunk_segmentation: _StoredSegmentation | None
+
+
+stored_rules = TypeAdapter(StoredRules | None)
+
+
 class ProcessRuleResult(TypedDict):
     mode: str
-    rules: dict[str, object] | None
+    rules: StoredRules | None
     limits: NotRequired[dict[str, int]]
 
 

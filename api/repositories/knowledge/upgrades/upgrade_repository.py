@@ -186,7 +186,9 @@ class SQLAlchemyUpgradeRepository(UpgradeCheckpoints):
                 raise KnowledgeFSUpgradeConflictError("Dataset maintainer is not an active account")
             permission_members = list(
                 session.scalars(
-                    sa.select(DatasetPermission.account_id).where(
+                    sa.select(DatasetPermission.account_id)
+                    .distinct()
+                    .where(
                         active_dataset_grant(tenant_id),
                         DatasetPermission.dataset_id == dataset_id,
                         DatasetPermission.account_id.in_(active),

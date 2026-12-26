@@ -101,12 +101,11 @@ def migrate_annotation_vector_database():
                         )
                         documents.append(document)
 
-                with Session(db.engine) as session:
-                    from extensions.application_services.knowledge import build_index_vector
+                from extensions.application_services.knowledge import build_index_vector
 
-                    vector = build_index_vector(
-                        dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session
-                    )
+                vector = build_index_vector(
+                    dataset, attributes=["doc_id", "annotation_id", "app_id"], session=sessionmaker(db.engine)
+                )
                 click.echo(f"Migrating annotations for app: {app.id}.")
 
                 try:
@@ -233,10 +232,9 @@ def migrate_knowledge_vector_database():
 
                 index_struct_dict = {"type": vector_type, "vector_store": {"class_prefix": collection_name}}
                 dataset.index_struct = json.dumps(index_struct_dict)
-                with Session(db.engine) as session:
-                    from extensions.application_services.knowledge import build_index_vector
+                from extensions.application_services.knowledge import build_index_vector
 
-                    vector = build_index_vector(dataset, session=session)
+                vector = build_index_vector(dataset, session=sessionmaker(db.engine))
                 click.echo(f"Migrating dataset {dataset.id}.")
 
                 try:
