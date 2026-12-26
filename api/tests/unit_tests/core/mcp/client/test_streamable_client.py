@@ -24,11 +24,15 @@ from core.mcp.client.streamable_client import (
     MCP_SESSION_ID,
     RequestContext,
     ResumptionError,
+    ServerToClientQueue,
     StreamableHTTPError,
     StreamableHTTPTransport,
     streamablehttp_client,
 )
+from core.mcp.error import MCPConnectionError
+from core.mcp.session.client_session import ClientSession
 from core.mcp.types import (
+    INTERNAL_ERROR,
     ClientMessageMetadata,
     JSONRPCError,
     JSONRPCMessage,
@@ -270,6 +274,17 @@ def test_streamablehttp_client_resumption_token_handling(monkeypatch: pytest.Mon
         write_queue.put(SessionMessage(_make_request_msg(), metadata=metadata))
         assert isinstance(read_queue.get(timeout=2), SessionMessage)
         assert tokens.get(timeout=2) == "resume-token-123"
+
+
+def test_streamablehttp_client_premature_sse_eof_unblocks_client_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail an in-flight ClientSession request when the SSE response stream closes early."""
+    response = httpx.Response(200, headers=SSE_HEADERS, content="event: ping\n\n")
+    client = _client_returning(response)
+    monkeypatch.setattr(CREATE_CLIENT, lambda **_kwargs: client)
+    with streamablehttp_client("http://test.example/mcp") as (read_stream, write_stream, _):
+        with ClientSession(read_stream, write_stream, read_timeout_seconds=timedelta(seconds=0.1)) as session:
+            with pytest.raises(MCPConnectionError, match="SSE response stream closed"):
+                session.send_ping()
 
 
 # ── StreamableHTTPTransport.__init__ ─────────────────────────────────────────
@@ -573,6 +588,25 @@ class TestHandleResumptionRequest:
 
         assert q.empty()
 
+    def test_premature_eof_enqueues_jsonrpc_error(self) -> None:
+        t = _new_transport()
+        q: ServerToClientQueue = queue.Queue()
+
+        with _client_returning(httpx.Response(200, headers=SSE_HEADERS, content="event: ping\n\n")) as client:
+            metadata = ClientMessageMetadata(resumption_token="token-123")
+            t._handle_resumption_request(_make_ctx(t, q, client, _make_request_msg("tools/list", 42), metadata))
+
+        assert _payloads(q) == [
+            {
+                "jsonrpc": "2.0",
+                "id": 42,
+                "error": {
+                    "code": INTERNAL_ERROR,
+                    "message": "SSE response stream closed before receiving a response",
+                },
+            }
+        ]
+
 
 # ── _handle_post_request ──────────────────────────────────────────────────────
 
@@ -740,6 +774,35 @@ class TestHandleSseResponse:
         response = httpx.Response(200, headers={"content-type": "application/json"}, content="{}")
         t._handle_sse_response(response, _make_ctx(t, q, client))
         assert q.empty()
+
+    @pytest.mark.parametrize(
+        ("content", "earlier"),
+        [
+            ("", []),
+            (f"event: ping\n\n{_sse(NOTIFICATION)}", [NOTIFICATION]),
+        ],
+        ids=["empty", "after_ping_and_notification"],
+    )
+    def test_premature_eof_enqueues_jsonrpc_error(
+        self, client: httpx.Client, content: str, earlier: list[dict[str, object]]
+    ) -> None:
+        t = _new_transport()
+        q: ServerToClientQueue = queue.Queue()
+        response = httpx.Response(200, headers=SSE_HEADERS, content=content)
+
+        t._handle_sse_response(response, _make_ctx(t, q, client))
+
+        assert _payloads(q) == [
+            *earlier,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "error": {
+                    "code": INTERNAL_ERROR,
+                    "message": "SSE response stream closed before receiving a response",
+                },
+            },
+        ]
 
 
 # ── _send_session_terminated_error ────────────────────────────────────────────

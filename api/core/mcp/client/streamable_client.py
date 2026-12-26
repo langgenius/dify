@@ -21,6 +21,7 @@ import httpx
 from httpx_sse import EventSource, ServerSentEvent
 
 from core.mcp.types import (
+    INTERNAL_ERROR,
     ClientMessageMetadata,
     ErrorData,
     JSONRPCError,
@@ -240,8 +241,40 @@ class StreamableHTTPTransport:
             if not self.stop_event.is_set():
                 logger.debug("GET stream error (non-fatal): %s", exc)
 
+    def _consume_sse_stream(
+        self,
+        event_source: EventSource,
+        ctx: RequestContext,
+        *,
+        original_request_id: RequestId | None = None,
+    ) -> bool:
+        """Consume SSE events until a terminal JSON-RPC response, shutdown, or EOF.
+
+        Preconditions: ``event_source.response`` is an active SSE response registered for cleanup.
+        Postconditions: All received events are dispatched to ``ctx.server_to_client_queue``;
+        returns True iff a terminal ``JSONRPCResponse`` or ``JSONRPCError`` was received.
+        """
+        resumption_callback = ctx.metadata.on_resumption_token_update if ctx.metadata else None
+        for sse in event_source.iter_sse():
+            if self.stop_event.is_set():
+                logger.debug("SSE stream received stop signal")
+                return False
+            if self._handle_sse_event(
+                sse,
+                ctx.server_to_client_queue,
+                original_request_id=original_request_id,
+                resumption_callback=resumption_callback,
+            ):
+                return True
+        return False
+
     def _handle_resumption_request(self, ctx: RequestContext):
-        """Handle a resumption request using GET with SSE."""
+        """Handle a resumption request using GET with SSE.
+
+        Preconditions: ``ctx.metadata.resumption_token`` is set; otherwise raises ``ResumptionError``.
+        Postconditions: Streams resumed events until completion or stop; if a JSON-RPC request
+        stream closes cleanly before a terminal response while active, enqueues a ``JSONRPCError``.
+        """
         headers = self._update_headers_with_session(ctx.headers)
         if ctx.metadata and ctx.metadata.resumption_token:
             headers[LAST_EVENT_ID] = ctx.metadata.resumption_token
@@ -267,20 +300,16 @@ class StreamableHTTPTransport:
             self._register_response(event_source.response)
 
             try:
-                for sse in event_source.iter_sse():
-                    if self.stop_event.is_set():
-                        logger.debug("Resumption stream received stop signal")
-                        break
-                    is_complete = self._handle_sse_event(
-                        sse,
-                        ctx.server_to_client_queue,
-                        original_request_id,
-                        ctx.metadata.on_resumption_token_update if ctx.metadata else None,
-                    )
-                    if is_complete:
-                        break
+                is_complete = self._consume_sse_stream(
+                    event_source,
+                    ctx,
+                    original_request_id=original_request_id,
+                )
             finally:
                 self._unregister_response(event_source.response)
+
+            if not is_complete and not self.stop_event.is_set() and original_request_id is not None:
+                self._send_stream_closed_error(ctx.server_to_client_queue, original_request_id)
 
     def _handle_post_request(self, ctx: RequestContext):
         """Handle a POST request with response processing."""
@@ -350,29 +379,51 @@ class StreamableHTTPTransport:
             server_to_client_queue.put(exc)
 
     def _handle_sse_response(self, response: httpx.Response, ctx: RequestContext):
-        """Handle SSE response from the server."""
+        """Handle SSE response from the server.
+
+        Preconditions: ``response`` is an open HTTP response to ``ctx.session_message``.
+        Postconditions: Registers and unregisters ``response``; if a JSON-RPC request stream
+        reaches EOF without a terminal response while active, enqueues a ``JSONRPCError``.
+        """
         try:
             # Register response for cleanup
             self._register_response(response)
 
             event_source = EventSource(response)
             try:
-                for sse in event_source.iter_sse():
-                    if self.stop_event.is_set():
-                        logger.debug("SSE response stream received stop signal")
-                        break
-                    is_complete = self._handle_sse_event(
-                        sse,
-                        ctx.server_to_client_queue,
-                        resumption_callback=(ctx.metadata.on_resumption_token_update if ctx.metadata else None),
-                    )
-                    if is_complete:
-                        break
+                is_complete = self._consume_sse_stream(event_source, ctx)
             finally:
                 self._unregister_response(response)
+
+            if (
+                not is_complete
+                and not self.stop_event.is_set()
+                and isinstance(ctx.session_message.message.root, JSONRPCRequest)
+            ):
+                self._send_stream_closed_error(ctx.server_to_client_queue, ctx.session_message.message.root.id)
         except Exception as e:
             if not self.stop_event.is_set():
                 ctx.server_to_client_queue.put(e)
+
+    def _send_stream_closed_error(
+        self,
+        server_to_client_queue: ServerToClientQueue,
+        request_id: RequestId,
+    ) -> None:
+        """Enqueue a JSON-RPC error when an SSE response stream closes before a reply.
+
+        Preconditions: ``request_id`` identifies an in-flight JSON-RPC request whose stream ended early.
+        Postconditions: A ``SessionMessage`` carrying ``JSONRPCError`` is queued so the caller unblocks promptly.
+        """
+        jsonrpc_error = JSONRPCError(
+            jsonrpc="2.0",
+            id=request_id,
+            error=ErrorData(
+                code=INTERNAL_ERROR,
+                message="SSE response stream closed before receiving a response",
+            ),
+        )
+        server_to_client_queue.put(SessionMessage(JSONRPCMessage(jsonrpc_error)))
 
     def _handle_unexpected_content_type(
         self,
