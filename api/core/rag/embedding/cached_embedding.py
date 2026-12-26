@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 class CacheEmbedding(Embeddings):
     QUERY_CACHE_TTL = 600
+    CACHE_LOOKUP_CHUNK_SIZE = 500
 
     def __init__(self, model_instance: ModelInstance):
         self._model_instance = model_instance
@@ -44,28 +45,37 @@ class CacheEmbedding(Embeddings):
         decoded_embedding = np.frombuffer(base64.b64decode(embedding), dtype="float")
         return [float(x) for x in decoded_embedding]
 
+    def _get_cached_embeddings(self, hashes: list[str]) -> dict[str, list[float]]:
+        """Load the cached vectors for ``hashes`` with one query per chunk of hashes."""
+        unique_hashes = list(dict.fromkeys(hashes))
+        cached: dict[str, list[float]] = {}
+        with session_factory.create_session() as session:
+            for start in range(0, len(unique_hashes), self.CACHE_LOOKUP_CHUNK_SIZE):
+                chunk = unique_hashes[start : start + self.CACHE_LOOKUP_CHUNK_SIZE]
+                rows = session.scalars(
+                    select(Embedding).where(
+                        Embedding.model_name == self._model_instance.model_name,
+                        Embedding.provider_name == self._model_instance.provider,
+                        Embedding.hash.in_(chunk),
+                    )
+                )
+                for row in rows:
+                    cached[row.hash] = row.get_embedding()
+        return cached
+
     @override
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         """Embed search docs in batches of 10."""
         # use doc embedding cache or store if not exists
         text_embeddings: list[Any] = [None for _ in range(len(texts))]
         embedding_queue_indices = []
-        with session_factory.create_session() as session:
-            for i, text in enumerate(texts):
-                hash = helper.generate_text_hash(text)
-                embedding = session.scalar(
-                    select(Embedding)
-                    .where(
-                        Embedding.model_name == self._model_instance.model_name,
-                        Embedding.hash == hash,
-                        Embedding.provider_name == self._model_instance.provider,
-                    )
-                    .limit(1)
-                )
-                if embedding:
-                    text_embeddings[i] = embedding.get_embedding()
-                else:
-                    embedding_queue_indices.append(i)
+        cached = self._get_cached_embeddings([helper.generate_text_hash(text) for text in texts])
+        for i, text in enumerate(texts):
+            embedding = cached.get(helper.generate_text_hash(text))
+            if embedding is not None:
+                text_embeddings[i] = embedding
+            else:
+                embedding_queue_indices.append(i)
 
         if embedding_queue_indices:
             embedding_queue_texts = [texts[i] for i in embedding_queue_indices]
@@ -135,22 +145,13 @@ class CacheEmbedding(Embeddings):
         # use doc embedding cache or store if not exists
         multimodel_embeddings: list[Any] = [None for _ in range(len(multimodel_documents))]
         embedding_queue_indices = []
-        with session_factory.create_session() as session:
-            for i, multimodel_document in enumerate(multimodel_documents):
-                file_id = multimodel_document["file_id"]
-                embedding = session.scalar(
-                    select(Embedding)
-                    .where(
-                        Embedding.model_name == self._model_instance.model_name,
-                        Embedding.hash == file_id,
-                        Embedding.provider_name == self._model_instance.provider,
-                    )
-                    .limit(1)
-                )
-                if embedding:
-                    multimodel_embeddings[i] = embedding.get_embedding()
-                else:
-                    embedding_queue_indices.append(i)
+        cached = self._get_cached_embeddings([document["file_id"] for document in multimodel_documents])
+        for i, multimodel_document in enumerate(multimodel_documents):
+            embedding = cached.get(multimodel_document["file_id"])
+            if embedding is not None:
+                multimodel_embeddings[i] = embedding
+            else:
+                embedding_queue_indices.append(i)
 
         if embedding_queue_indices:
             embedding_queue_multimodel_documents = [multimodel_documents[i] for i in embedding_queue_indices]
