@@ -139,7 +139,8 @@ function MainNavMenuContent({ onLogout }: MainNavMenuContentProps) {
               )}
             </div>
             <div
-              className="truncate system-xs-regular text-text-tertiary"
+              dir="ltr"
+              className="max-w-full self-start truncate system-xs-regular text-text-tertiary"
               title={userProfile.email}
             >
               {userProfile.email}

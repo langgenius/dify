@@ -110,8 +110,8 @@ const data = {
     },
     {
       value: 'ar-TN',
-      name: 'العربية (تونس)',
-      prompt_name: 'Tunisian Arabic',
+      name: 'العربية',
+      prompt_name: 'Arabic',
       supported: true,
     },
   ],

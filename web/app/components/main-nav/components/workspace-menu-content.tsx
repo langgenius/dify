@@ -22,11 +22,19 @@ export function WorkspaceMenuItemContent({
       >
         {icon}
       </span>
-      <span className="min-w-0 flex-1 truncate text-start system-md-regular text-text-secondary">
+      <span
+        dir="auto"
+        className="min-w-0 truncate text-start system-md-regular text-text-secondary"
+      >
         {label}
       </span>
       {showTrailing && (
-        <span className={cn('flex size-4 shrink-0 items-center justify-center', trailingClassName)}>
+        <span
+          className={cn(
+            'ms-auto flex size-4 shrink-0 items-center justify-center',
+            trailingClassName,
+          )}
+        >
           {trailing}
         </span>
       )}

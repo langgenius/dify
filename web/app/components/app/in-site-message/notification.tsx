@@ -111,6 +111,7 @@ function InSiteMessageNotification() {
       title={notification.title}
       subtitle={notification.subtitle}
       headerBgUrl={notification.title_pic_url}
+      lang={notification.lang}
       main={main}
       actions={actions}
       onAction={handleAction}

@@ -123,7 +123,10 @@ function WorkspaceCardTrigger({
         </span>
         <div className="min-w-0 grow">
           <div className="flex min-w-0 items-center gap-1 pe-0.5">
-            <span className="max-w-30 min-w-0 shrink truncate system-sm-medium text-text-primary">
+            <span
+              dir="auto"
+              className="max-w-30 min-w-0 shrink truncate system-sm-medium text-text-primary"
+            >
               {name}
             </span>
             {showStatus && <span className="flex shrink-0 items-center">{status}</span>}
@@ -185,7 +188,8 @@ function WorkspaceMenuHeader({
         <div className="flex h-16 items-center gap-2 px-3">
           <div className="flex min-w-0 flex-1 flex-col items-start justify-center gap-1">
             <PopoverTitle
-              className="w-full min-w-0 truncate text-base/5 font-medium text-text-primary"
+              dir="auto"
+              className="max-w-full min-w-0 truncate text-base/5 font-medium text-text-primary"
               title={name}
             >
               {name}
