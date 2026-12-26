@@ -79,6 +79,7 @@ from models.enums import PermissionEnum
 from models.provider_ids import ToolProviderID
 
 # from models.provider_ids import ToolProviderID
+from services.credentials.query import CredentialQuery
 from services.plugin.oauth_service import OAuthProxyService
 from services.tools.api_tools_manage_service import ApiToolManageService, ApiToolPreviewResult
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
@@ -86,7 +87,11 @@ from services.tools.mcp_tools_manage_service import MCPToolManageService, OAuthD
 from services.tools.tool_labels_service import ToolLabelsService
 from services.tools.tools_manage_service import ToolCommonService
 from services.tools.tools_transform_service import ToolTransformService
-from services.tools.workflow_tools_manage_service import WorkflowToolManageService
+from services.tools.workflow_tools_manage_service import (
+    WorkflowToolCreateResult,
+    WorkflowToolIconPayload,
+    WorkflowToolManageService,
+)
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 
 logger = logging.getLogger(__name__)
@@ -655,8 +660,20 @@ class ToolBuiltinProviderUpdateApi(Resource):
         return dump_response(SimpleResultResponse, result)
 
 
+def _resolve_credential_query(credential_query: CredentialQuery | None) -> CredentialQuery:
+    """Use the injected query service or the application service for a live request."""
+    if credential_query is not None:
+        return credential_query
+    return application_services().credential_queries
+
+
 @console_ns.route("/workspaces/current/tool-provider/builtin/<path:provider>/credentials")
 class ToolBuiltinProviderGetCredentialsApi(Resource):
+    def __init__(self, credential_query: CredentialQuery | None = None) -> None:
+        """Store an optional query dependency for direct resource callers."""
+        super().__init__()
+        self._credential_query = credential_query
+
     @console_ns.doc(params=query_params_from_model(BuiltinCredentialListQuery))
     @console_ns.response(
         200,
@@ -683,7 +700,7 @@ class ToolBuiltinProviderGetCredentialsApi(Resource):
                 provider_name=provider,
                 user=user,
                 include_credential_ids=query.include_credential_ids or None,
-                credential_query=application_services().credential_queries,
+                credential_query=_resolve_credential_query(self._credential_query),
             ),
         )
 
@@ -917,8 +934,54 @@ class ToolApiProviderPreviousTestApi(Resource):
         )
 
 
+class WorkflowToolCreator(Protocol):
+    """Create a workflow tool from validated API data.
+
+    Precondition: all keyword arguments satisfy the workflow creator contract.
+    Postcondition: returns the typed service result; creator failures propagate.
+    """
+
+    def __call__(
+        self,
+        *,
+        user_id: str,
+        tenant_id: str,
+        workflow_app_id: str,
+        name: str,
+        label: str,
+        icon: WorkflowToolIconPayload,
+        description: str,
+        parameters: list[WorkflowToolParameterConfiguration],
+        privacy_policy: str,
+        labels: list[str],
+    ) -> WorkflowToolCreateResult: ...
+
+
+def _invoke_workflow_tool_creator[**P, ResultT](
+    creator: Callable[P, ResultT],
+    /,
+    *args: P.args,
+    **kwargs: P.kwargs,
+) -> ResultT:
+    """Forward a call while preserving the creator's parameter and result types.
+
+    Precondition: creator accepts the supplied arguments. Postcondition: returns its
+    result unchanged; exceptions are propagated to the caller.
+    """
+    return creator(*args, **kwargs)
+
+
 @console_ns.route("/workspaces/current/tool-provider/workflow/create")
 class ToolWorkflowProviderCreateApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        create_workflow_tool: WorkflowToolCreator | None = None,
+    ) -> None:
+        super().__init__(api=api)
+        self._create_workflow_tool = create_workflow_tool
+
     @console_ns.expect(console_ns.models[WorkflowToolCreatePayload.__name__])
     @console_ns.response(200, "Workflow tool created successfully", console_ns.models[SimpleResultResponse.__name__])
     @setup_required
@@ -931,7 +994,11 @@ class ToolWorkflowProviderCreateApi(Resource):
     @model_validate(WorkflowToolCreatePayload)
     def post(self, req_data: WorkflowToolCreatePayload, tenant_id: str, user: Account):
         try:
-            result = WorkflowToolManageService.create_workflow_tool(
+            create_workflow_tool: WorkflowToolCreator = (
+                self._create_workflow_tool or WorkflowToolManageService.create_workflow_tool
+            )
+            result = _invoke_workflow_tool_creator(
+                create_workflow_tool,
                 user_id=user.id,
                 tenant_id=tenant_id,
                 workflow_app_id=req_data.workflow_app_id,
@@ -1390,6 +1457,11 @@ class ToolBuiltinProviderGetOauthClientSchemaApi(Resource):
 
 @console_ns.route("/workspaces/current/tool-provider/builtin/<path:provider>/credential/info")
 class ToolBuiltinProviderGetCredentialInfoApi(Resource):
+    def __init__(self, credential_query: CredentialQuery | None = None) -> None:
+        """Store an optional query dependency for direct resource callers."""
+        super().__init__()
+        self._credential_query = credential_query
+
     @console_ns.doc(params=query_params_from_model(BuiltinCredentialListQuery))
     @console_ns.response(
         200,
@@ -1414,7 +1486,7 @@ class ToolBuiltinProviderGetCredentialInfoApi(Resource):
                 provider=provider,
                 user=user,
                 include_credential_ids=query.include_credential_ids or None,
-                credential_query=application_services().credential_queries,
+                credential_query=_resolve_credential_query(self._credential_query),
             ),
         )
 
