@@ -4,13 +4,16 @@ import io
 import json
 import threading
 import time
+import zipfile
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 from unittest.mock import MagicMock, create_autospec
+from xml.etree import ElementTree
 
 import pytest
-from openpyxl import load_workbook
+from defusedxml import ElementTree as DefusedElementTree
+from openpyxl import Workbook, load_workbook
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -112,6 +115,36 @@ def _workflow_with_nodes(nodes: list[tuple[str, dict[str, object]]]) -> Workflow
     edges: list[object] = []
     graph = {"nodes": [{"id": node_id, "data": data} for node_id, data in nodes], "edges": edges}
     return Workflow(graph=json.dumps(graph))
+
+
+def _replace_xlsx_formula_cells(
+    content: bytes,
+    cells: dict[str, tuple[str, str | None, str | None, bool]],
+) -> bytes:
+    namespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    output = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(content)) as source, zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as target:
+        for info in source.infolist():
+            data = source.read(info.filename)
+            if info.filename == "xl/worksheets/sheet1.xml":
+                root = DefusedElementTree.fromstring(data)
+                for cell in root.iter(f"{{{namespace}}}c"):
+                    cell_ref = cell.attrib.get("r")
+                    if cell_ref not in cells:
+                        continue
+                    formula, cached_value, cell_type, include_value = cells[cell_ref]
+                    replacement = ElementTree.Element(f"{{{namespace}}}c", {"r": cell_ref})
+                    if cell_type is not None:
+                        replacement.attrib["t"] = cell_type
+                    ElementTree.SubElement(replacement, f"{{{namespace}}}f").text = formula
+                    if include_value:
+                        ElementTree.SubElement(replacement, f"{{{namespace}}}v").text = cached_value
+                    cell.clear()
+                    cell.attrib.update(replacement.attrib)
+                    cell.extend(replacement)
+                data = ElementTree.tostring(root, encoding="utf-8", xml_declaration=True)
+            target.writestr(info, data)
+    return output.getvalue()
 
 
 def _persist_app(session: Session, app_id: str = "app-1", mode: AppMode = AppMode.WORKFLOW) -> App:
@@ -558,6 +591,161 @@ def test_parse_xlsx_dataset_allows_an_unused_trailing_column() -> None:
     items = EvaluationService._parse_dataset(dataset.getvalue(), filename)
 
     assert [item.inputs for item in items] == [{"query": "question"}]
+
+
+def test_parse_xlsx_dataset_uses_saved_formula_results() -> None:
+    """Use cached formula values for indexes, inputs, and all reference columns."""
+    workbook = Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    worksheet.title = "Formula Sheet"
+    worksheet.append(["index", "query", "expected_output", "Research Node : expected_output", "number", "zero", "flag"])
+    worksheet.append(["=1", '=UPPER("hello")', "=UPPER(B2)", "=B2", "=2+3", "=1-1", "=1=2"])
+    uploaded = io.BytesIO()
+    workbook.save(uploaded)
+    workbook.close()
+    content = _replace_xlsx_formula_cells(
+        uploaded.getvalue(),
+        {
+            "A2": ("1", "1", None, True),
+            "B2": ('UPPER("hello")', "HELLO", "str", True),
+            "C2": ("UPPER(B2)", "HELLO", "str", True),
+            "D2": ("B2", "HELLO", "str", True),
+            "E2": ("2+3", "5", None, True),
+            "F2": ("1-1", "0", None, True),
+            "G2": ("1=2", "0", "b", True),
+        },
+    )
+
+    items = EvaluationService._parse_dataset(
+        content,
+        "dataset.xlsx",
+        input_types={"number": "number", "zero": "number", "flag": "boolean"},
+    )
+
+    assert items[0].index == 1
+    assert items[0].inputs == {"query": "HELLO", "number": 5, "zero": 0, "flag": False}
+    assert items[0].expected_output == "HELLO"
+    assert items[0].expected_outputs == {"Research Node": "HELLO"}
+
+
+def test_parse_xlsx_dataset_allows_cached_empty_string_formula() -> None:
+    """Treat an explicitly cached empty string as a valid formula result."""
+    workbook = Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    worksheet.title = "Formula Sheet"
+    worksheet.append(["index", "expected_output"])
+    worksheet.append([1, '=IF(1,"","")'])
+    uploaded = io.BytesIO()
+    workbook.save(uploaded)
+    workbook.close()
+    content = _replace_xlsx_formula_cells(
+        uploaded.getvalue(),
+        {"B2": ('IF(1,"","")', "", "str", True)},
+    )
+
+    items = EvaluationService._parse_dataset(content, "dataset.xlsx")
+
+    assert items[0].expected_output == ""
+
+
+def test_parse_xlsx_dataset_rejects_formula_without_saved_result() -> None:
+    """Point to the exact cell when a formula has no saved calculation result."""
+    workbook = Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    worksheet.title = "Formula Sheet"
+    worksheet.append(["index", "query", "expected_output"])
+    worksheet.append([1, "hello", "=UPPER(B2)"])
+    uploaded = io.BytesIO()
+    workbook.save(uploaded)
+    workbook.close()
+
+    with pytest.raises(EvaluationDatasetInvalidError) as exc_info:
+        EvaluationService._parse_dataset(uploaded.getvalue(), "dataset.xlsx")
+
+    assert str(exc_info.value) == (
+        "Formula Sheet!C2: formula has no saved result. "
+        "Recalculate and save the workbook, or replace the formula with its value."
+    )
+
+
+def test_parse_xlsx_dataset_detects_uncached_formula_with_cached_formula_present() -> None:
+    """Inspect every formula cell instead of stopping at a previously cached formula."""
+    workbook = Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    worksheet.title = "Formula Sheet"
+    worksheet.append(["index", "query", "expected_output"])
+    worksheet.append([1, "hello", "=UPPER(B2)"])
+    uploaded = io.BytesIO()
+    workbook.save(uploaded)
+    workbook.close()
+    content = _replace_xlsx_formula_cells(
+        uploaded.getvalue(),
+        {"B2": ('UPPER("hello")', "HELLO", "str", True)},
+    )
+
+    with pytest.raises(EvaluationDatasetInvalidError) as exc_info:
+        EvaluationService._parse_dataset(content, "dataset.xlsx")
+
+    assert str(exc_info.value).startswith("Formula Sheet!C2: formula has no saved result.")
+
+
+def test_parse_xlsx_dataset_ignores_uncached_formula_in_unused_trailing_column() -> None:
+    """Ignore formulas beyond the last non-empty header used by dataset parsing."""
+    workbook = Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    worksheet.title = "Formula Sheet"
+    worksheet.append(["index", "query"])
+    worksheet.append([1, "hello", "=UPPER(B2)"])
+    uploaded = io.BytesIO()
+    workbook.save(uploaded)
+    workbook.close()
+
+    items = EvaluationService._parse_dataset(uploaded.getvalue(), "dataset.xlsx")
+
+    assert items[0].inputs == {"query": "hello"}
+
+
+def test_parse_xlsx_dataset_rejects_uncached_formula_without_cell_coordinates() -> None:
+    """Count rows and columns positionally when optional r attributes are omitted."""
+    workbook = Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    worksheet.title = "Formula Sheet"
+    worksheet.append(["index", "query", "expected_output"])
+    worksheet.append([1, "hello", "=UPPER(B2)"])
+    uploaded = io.BytesIO()
+    workbook.save(uploaded)
+    workbook.close()
+
+    namespace = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    output = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(uploaded.getvalue()), "r") as source,
+        zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as target,
+    ):
+        for info in source.infolist():
+            data = source.read(info.filename)
+            if info.filename == "xl/worksheets/sheet1.xml":
+                root = DefusedElementTree.fromstring(data)
+                for row_el in root.iter(f"{namespace}row"):
+                    row_el.attrib.pop("r", None)
+                for cell in root.iter(f"{namespace}c"):
+                    cell.attrib.pop("r", None)
+                data = ElementTree.tostring(root, encoding="utf-8", xml_declaration=True)
+            target.writestr(info, data)
+
+    with pytest.raises(EvaluationDatasetInvalidError) as exc_info:
+        EvaluationService._parse_dataset(output.getvalue(), "dataset.xlsx")
+
+    assert str(exc_info.value) == (
+        "Formula Sheet!C2: formula has no saved result. "
+        "Recalculate and save the workbook, or replace the formula with its value."
+    )
 
 
 def test_parse_dataset_preserves_optional_agent_success_criteria() -> None:
