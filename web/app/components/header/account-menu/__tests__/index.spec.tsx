@@ -46,10 +46,6 @@ function seedSession() {
   window.sessionStorage.setItem(OAUTH_REGISTRATION_SIGNAL_KEY, 'true')
 }
 
-vi.mock('next-themes', () => ({
-  useTheme: () => ({ theme: 'system', setTheme: vi.fn() }),
-}))
-
 const userProfile = {
   id: 'current-user',
   name: 'Current User',
