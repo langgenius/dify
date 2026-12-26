@@ -15,7 +15,7 @@ import {
   useDefaultModel,
   useLanguage,
 } from '@/app/components/header/account-setting/model-provider-page/hooks'
-import { modelParameterRulesQueryOptions } from '@/app/components/header/account-setting/model-provider-page/utils'
+import { modelParameterRulesQueryOptions } from '@/app/components/header/account-setting/model-provider-page/query-options'
 import { useEffort } from './preference'
 
 export default function EffortSelect({ className }: { className?: string }) {

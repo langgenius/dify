@@ -27,7 +27,7 @@ import { BUILTIN_TOOLS_ARRAY } from '@/app/components/plugins/readme-panel/const
 import { useReadmePanelStore } from '@/app/components/plugins/readme-panel/store'
 import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
 import { selectToolCollections } from '@/app/components/tools/utils/query-select'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useMarketplace, useMarketplacePluginVersions } from '@/features/marketplace/client'
 import { useResolvedTheme } from '@/features/theme/hooks'

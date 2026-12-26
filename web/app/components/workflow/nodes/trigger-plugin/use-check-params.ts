@@ -2,7 +2,7 @@ import type { PluginTriggerNodeType } from './types'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { getTriggerCheckParams } from '@/app/components/workflow/utils/trigger'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 
 type Params = {

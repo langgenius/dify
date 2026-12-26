@@ -27,9 +27,10 @@ import {
   SKILL_FILE_SIZE_LIMIT,
   VIDEO_SIZE_LIMIT,
 } from './constants'
+import { fileUpload } from './file-upload'
 import { useFileStore } from './store'
 import { useFileUploadContext } from './upload-context'
-import { fileUpload, getSupportFileType, isAllowedFileExtension } from './utils'
+import { getSupportFileType, isAllowedFileExtension } from './utils'
 
 export const getFileSizeLimit = (fileUploadConfig?: UploadConfig) => {
   const imgSizeLimit =

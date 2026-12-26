@@ -13,7 +13,7 @@ import {
 import { createConsoleQueryClient } from '@/test/console/query-data'
 import { renderWithConsoleQuery } from '@/test/console/render'
 import { ConfigurationMethodEnum, ModelStatusEnum, ModelTypeEnum } from '../../declarations'
-import { modelProviderDetailsQueryOptions } from '../../utils'
+import { modelProviderDetailsQueryOptions } from '../../query-options'
 import ModelList from '../model-list'
 
 export const providerResponse = createProviderResponseFixture({

@@ -93,9 +93,11 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
+vi.mock('@/context/language', () => ({
+  useGetLanguage: () => 'en_US',
+}))
 vi.mock('@/context/i18n', () => ({
   useDocLink: () => () => 'https://docs.example.com',
-  useGetLanguage: () => 'en_US',
 }))
 beforeEach(() => {
   vi.mocked(useAvailableVarList).mockClear()

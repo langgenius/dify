@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react'
 import type { InputValueTypes } from '../../types'
+import type { fileUpload } from '@/app/components/base/file-uploader/file-upload'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import type { fileUpload } from '@/app/components/base/file-uploader/utils'
 import type { PromptConfig, PromptVariable } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
 import type { VisionSettings } from '@/types/app'
@@ -32,8 +32,7 @@ const createFileEntity = (overrides: Partial<FileEntity> = {}): FileEntity => ({
 })
 
 const upload = vi.hoisted(() => vi.fn<typeof fileUpload>())
-vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
+vi.mock('@/app/components/base/file-uploader/file-upload', () => ({
   fileUpload: upload,
 }))
 

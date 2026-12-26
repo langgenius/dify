@@ -8,8 +8,7 @@ import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-confi
 import ImageUploaderInChunk from '../index'
 
 const { upload, error } = vi.hoisted(() => ({ upload: vi.fn(), error: vi.fn() }))
-vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
+vi.mock('@/app/components/base/file-uploader/file-upload', () => ({
   fileUpload: (options: unknown) => upload(options),
 }))
 vi.mock('@/app/notifications', () => ({ toast: { error } }))

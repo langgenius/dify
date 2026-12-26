@@ -2,7 +2,7 @@ import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/w
 import type { CredentialPanelState } from '../../use-credential-panel-state'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { modelProviderDetailsQueryOptions } from '@/app/components/header/account-setting/model-provider-page/utils'
+import { modelProviderDetailsQueryOptions } from '@/app/components/header/account-setting/model-provider-page/query-options'
 import {
   createProviderResponseFixture,
   createProviderSummaryFixture,

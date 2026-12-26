@@ -6,8 +6,7 @@ import ImageUploader from '../index'
 
 const upload = vi.hoisted(() => vi.fn())
 // boundary: fileUpload sends the image over XHR
-vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
+vi.mock('@/app/components/base/file-uploader/file-upload', () => ({
   fileUpload: (options: unknown) => upload(options),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
