@@ -1,5 +1,6 @@
 import threading
 from collections.abc import Callable, Generator, Sequence
+from dataclasses import replace
 from unittest.mock import create_autospec, patch
 from uuid import uuid4
 
@@ -12,6 +13,7 @@ from opentelemetry.trace import StatusCode, get_current_span
 
 from core.app.apps.exc import ModerationInvocationError
 from core.rag.models.document import Document
+from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from graphon.nodes.llm.entities import ModelConfig
 from libs.datetime_utils import Timing
 from services.knowledge.admission.application import DatasetAdmissionLimits
@@ -28,6 +30,7 @@ from services.knowledge.retrieval.metadata_filtering import MetadataFilterPlanne
 from services.knowledge.retrieval.records import RetrievalFinalizer
 from services.knowledge.retrieval.retrieval import (
     ExternalDatasetRetriever,
+    ExternalRetrievalCandidate,
     RetrievalDatasetSnapshot,
 )
 from services.knowledge.retrieval.routing_model import RoutingModelConfig
@@ -259,6 +262,7 @@ def test_retriever_thread_exception_sets_error_span_and_is_collected(
             attachment_id=None,
             cancel_event=cancel_event,
             exceptions=thread_exceptions,
+            outcomes=[],
         )
 
     retrieval_span = next(
@@ -294,6 +298,7 @@ def test_retriever_thread_exception_emits_skip_event_when_requested(
             metadata_condition=None,
             attachment_ids=None,
             all_documents=documents,
+            outcomes=[],
         )
 
     parent_span = next(
@@ -305,6 +310,182 @@ def test_retriever_thread_exception_emits_skip_event_when_requested(
     assert skip_event.attributes["dataset_id"] == retrieval_dataset.id
     assert skip_event.attributes["error.message"] == "retrieval failed"
     assert documents == []
+
+
+@pytest.mark.parametrize("reranking_mode", [None, "reranking_model"])
+def test_economy_workflow_retrieval_accepts_legacy_null_reranker(
+    app: Flask, retrieval_dataset: RetrievalDatasetSnapshot, reranking_mode: str | None
+) -> None:
+    settings: dict[str, object] = {
+        "search_method": "keyword_search",
+        "reranking_enable": True,
+        "reranking_mode": reranking_mode,
+        "reranking_model": None,
+        "top_k": 3,
+        "score_threshold_enabled": False,
+    }
+    dataset = replace(
+        retrieval_dataset,
+        indexing_technique="economy",
+        retrieval_model=settings,
+        embedding_model_provider=None,
+        embedding_model=None,
+    )
+    document = Document(page_content="test query", metadata={"doc_id": "matching-chunk"}, provider="dify")
+    internal = create_autospec(InternalDatasetCandidateRetriever, instance=True, spec_set=True)
+    internal.retrieve.return_value = [document]
+    search = CandidateSearch(
+        internal_retrieval=internal,
+        external_retrieval=create_autospec(ExternalDatasetRetriever, instance=True, spec_set=True),
+        reranker=create_autospec(CandidateReranker, instance=True, spec_set=True),
+    )
+    with app.app_context():
+        result = search.search_multiple(
+            request=_request(dataset).model_copy(update={"top_k": 4}),
+            datasets=[dataset],
+            document_filters={},
+            metadata_condition=None,
+        )
+    assert [candidate.metadata["doc_id"] for candidate in result.candidates] == ["matching-chunk"]
+    internal.retrieve.assert_called_once_with(
+        retrieval_method=RetrievalMethod.KEYWORD_SEARCH,
+        dataset_id=dataset.id,
+        query="test query",
+        top_k=4,
+        document_ids_filter=None,
+        allowed_document_ids_filter=None,
+    )
+    assert settings["reranking_enable"] is True
+    assert settings["reranking_model"] is None
+
+
+@pytest.mark.parametrize("failures", [0, 1, 2])
+@pytest.mark.parametrize("fail_on_total_failure", [False, True])
+def test_multiple_retrieval_distinguishes_all_failures_from_empty_hits(
+    app: Flask, retrieval_dataset: RetrievalDatasetSnapshot, failures: int, fail_on_total_failure: bool
+) -> None:
+    first = retrieval_dataset
+    second = replace(first, id=str(uuid4()))
+    datasets = [first, second]
+    failed_ids = {dataset.id for dataset in datasets[:failures]}
+    internal = create_autospec(InternalDatasetCandidateRetriever, instance=True, spec_set=True)
+
+    def retrieve(*, dataset_id: str, **_kwargs: object) -> list[Document]:
+        if dataset_id in failed_ids:
+            raise RuntimeError("provider unavailable")
+        return []
+
+    internal.retrieve.side_effect = retrieve
+    search = CandidateSearch(
+        internal_retrieval=internal,
+        external_retrieval=create_autospec(ExternalDatasetRetriever, instance=True, spec_set=True),
+        reranker=create_autospec(CandidateReranker, instance=True, spec_set=True),
+    )
+    request = _request(first).model_copy(
+        update={"dataset_ids": [first.id, second.id], "top_k": 4, "fail_on_total_failure": fail_on_total_failure}
+    )
+    with app.app_context():
+        if failures == len(datasets) and fail_on_total_failure:
+            with pytest.raises(RuntimeError, match="Retrieval failed for all selected knowledge bases"):
+                search.search_multiple(
+                    request=request,
+                    datasets=datasets,
+                    document_filters={},
+                    metadata_condition=None,
+                )
+        else:
+            result = search.search_multiple(
+                request=request,
+                datasets=datasets,
+                document_filters={},
+                metadata_condition=None,
+            )
+            assert result.candidates == ()
+    assert internal.retrieve.call_count == len(datasets)
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize("external_fails", [False, True])
+def test_external_attachment_noop_does_not_mask_failed_text_retrieval(
+    app: Flask, retrieval_dataset: RetrievalDatasetSnapshot, strict: bool, external_fails: bool
+) -> None:
+    dataset = replace(retrieval_dataset, provider="external")
+    external = create_autospec(ExternalDatasetRetriever, instance=True, spec_set=True)
+    no_hits: list[ExternalRetrievalCandidate] = []
+    external.retrieve.return_value = no_hits
+    if external_fails:
+        external.retrieve.side_effect = RuntimeError("external provider unavailable")
+    internal = create_autospec(InternalDatasetCandidateRetriever, instance=True, spec_set=True)
+    search = CandidateSearch(
+        internal_retrieval=internal,
+        external_retrieval=external,
+        reranker=create_autospec(CandidateReranker, instance=True, spec_set=True),
+    )
+    request = _request(dataset).model_copy(
+        update={"attachment_ids": ["image"], "top_k": 4, "fail_on_total_failure": strict}
+    )
+    with app.app_context():
+        if strict and external_fails:
+            with pytest.raises(RuntimeError, match="Retrieval failed for all selected knowledge bases"):
+                search.search_multiple(
+                    request=request, datasets=[dataset], document_filters={}, metadata_condition=None
+                )
+        else:
+            result = search.search_multiple(
+                request=request, datasets=[dataset], document_filters={}, metadata_condition=None
+            )
+            assert result.candidates == ()
+        attachment_only = search.search_multiple(
+            request=request.model_copy(update={"query": None}),
+            datasets=[dataset],
+            document_filters={},
+            metadata_condition=None,
+        )
+        assert attachment_only.candidates == ()
+    external.retrieve.assert_called_once()
+    internal.retrieve.assert_not_called()
+
+
+@pytest.mark.parametrize("image_matches", [False, True])
+def test_external_text_failure_preserves_successful_internal_image_lookup(
+    app: Flask, retrieval_dataset: RetrievalDatasetSnapshot, image_matches: bool
+) -> None:
+    external_dataset = replace(retrieval_dataset, id=str(uuid4()), provider="external")
+    external = create_autospec(ExternalDatasetRetriever, instance=True, spec_set=True)
+    external.retrieve.side_effect = RuntimeError("external provider unavailable")
+    internal = create_autospec(InternalDatasetCandidateRetriever, instance=True, spec_set=True)
+
+    def retrieve(*, attachment_ids: list[str] | None = None, **_kwargs: object) -> list[Document]:
+        if not attachment_ids:
+            raise RuntimeError("internal text provider unavailable")
+        if image_matches:
+            return [Document(page_content="image match", metadata={"doc_id": "image-doc", "score": 0.9})]
+        return []
+
+    internal.retrieve.side_effect = retrieve
+    search = CandidateSearch(
+        internal_retrieval=internal,
+        external_retrieval=external,
+        reranker=create_autospec(CandidateReranker, instance=True, spec_set=True),
+    )
+    request = _request(retrieval_dataset).model_copy(
+        update={
+            "dataset_ids": [external_dataset.id, retrieval_dataset.id],
+            "attachment_ids": ["image"],
+            "top_k": 4,
+            "fail_on_total_failure": True,
+        }
+    )
+    with app.app_context():
+        result = search.search_multiple(
+            request=request,
+            datasets=[external_dataset, retrieval_dataset],
+            document_filters={},
+            metadata_condition=None,
+        )
+    assert [candidate.page_content for candidate in result.candidates] == (["image match"] if image_matches else [])
+    assert internal.retrieve.call_count == 2
+    external.retrieve.assert_called_once()
 
 
 _RERANKING_MODEL = {"reranking_provider_name": "langgenius/tongyi/tongyi", "reranking_model_name": "qwen3-vl-rerank"}

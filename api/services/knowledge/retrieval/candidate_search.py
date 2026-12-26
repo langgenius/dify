@@ -154,6 +154,7 @@ class CandidateSearch:
         Postconditions: required active fields are normalized to ``DefaultRetrievalModelDict``; malformed settings
         owned by disabled or unrelated features are ignored rather than changing historical retrieval behavior. A
         missing or null ``reranking_mode`` means the reranking model, as the settings API stores it that way.
+        Economy datasets with a legacy null model have no model reranker to activate.
         """
         raw: dict[str, object] = {**default_retrieval_model, **(dataset.retrieval_model or {})}
         if raw.get("score_threshold_enabled") is not True:
@@ -161,6 +162,15 @@ class CandidateSearch:
 
         reranking_enabled = raw.get("reranking_enable") is True
         reranking_mode = raw.get("reranking_mode") or RerankMode.RERANKING_MODEL
+        if (
+            dataset.indexing_technique == IndexTechniqueType.ECONOMY
+            and reranking_mode == RerankMode.RERANKING_MODEL
+            and raw.get("reranking_model") is None
+        ):
+            # Older pipeline publications persisted an enabled flag with no model.
+            # Keyword retrieval does not require a reranker or a migration of those datasets.
+            reranking_enabled = False
+            raw["reranking_enable"] = False
         if not reranking_enabled:
             raw["reranking_mode"] = RerankMode.RERANKING_MODEL
             raw["reranking_model"] = default_retrieval_model["reranking_model"]
@@ -332,7 +342,8 @@ class CandidateSearch:
 
         Preconditions: dataset snapshots and document filters share the request tenant. Postconditions: weighted
         reranking receives a fresh canonical configuration with the active embedding route, caller inputs remain
-        unmodified, and the returned candidates carry the aggregate usage and timing data.
+        unmodified, and the returned candidates carry the aggregate usage and timing data. A completed search
+        without hits returns no candidates; callers requiring success receive an error if every attempted search raises.
         """
         if not datasets:
             return self._result([], request.top_k, (), None, LLMUsage.empty_usage())
@@ -377,6 +388,7 @@ class CandidateSearch:
         all_documents: list[Document] = []
         threads: list[threading.Thread] = []
         exceptions: list[Exception] = []
+        outcomes: list[Exception | None] = []
         cancel = threading.Event()
         flask_app = current_app._get_current_object()  # type: ignore
         with measure_time() as timer:
@@ -395,6 +407,7 @@ class CandidateSearch:
                         "attachment_id": attachment_id,
                         "cancel_event": cancel,
                         "exceptions": exceptions,
+                        "outcomes": outcomes,
                     },
                 )
                 threads.append(thread)
@@ -402,6 +415,8 @@ class CandidateSearch:
             self._join_threads(threads, cancel, exceptions)
         if exceptions:
             raise exceptions[0]
+        if request.fail_on_total_failure and outcomes and all(outcome is not None for outcome in outcomes):
+            raise RuntimeError("Retrieval failed for all selected knowledge bases.") from outcomes[0]
 
         deduplicated: list[Document] = []
         keys: set[tuple[str | None, str]] = set()
@@ -457,6 +472,7 @@ class CandidateSearch:
         attachment_id: str | None,
         cancel_event: threading.Event,
         exceptions: list[Exception],
+        outcomes: list[Exception | None],
     ) -> None:
         try:
             self._search_across_datasets(
@@ -470,6 +486,7 @@ class CandidateSearch:
                 query=query,
                 attachment_id=attachment_id,
                 cancel_event=cancel_event,
+                outcomes=outcomes,
             )
         except Exception as exc:
             cancel_event.set()
@@ -489,6 +506,7 @@ class CandidateSearch:
         query: str | None,
         attachment_id: str | None,
         cancel_event: threading.Event,
+        outcomes: list[Exception | None],
     ) -> None:
         with flask_app.app_context():
             documents: list[Document] = []
@@ -497,6 +515,9 @@ class CandidateSearch:
             for dataset in datasets:
                 if cancel_event.is_set():
                     break
+                # External providers cannot search attachments. A skipped lookup is not a successful search.
+                if dataset.provider == "external" and not query:
+                    continue
                 document_filter = document_filters.get(dataset.id)
                 if dataset.provider != "external":
                     if request.metadata_filtering_mode != "disabled" and document_filter is None:
@@ -513,6 +534,7 @@ class CandidateSearch:
                         "metadata_condition": metadata_condition,
                         "attachment_ids": [attachment_id] if attachment_id else None,
                         "all_documents": documents,
+                        "outcomes": outcomes,
                     },
                 )
                 threads.append(thread)
@@ -559,7 +581,9 @@ class CandidateSearch:
         metadata_condition: MetadataFilteringCondition | None,
         attachment_ids: list[str] | None,
         all_documents: list[Document],
+        outcomes: list[Exception | None],
     ) -> None:
+        """Search one authorized dataset; append one outcome even for a successful empty result."""
         try:
             with flask_app.app_context():
                 all_documents.extend(
@@ -572,7 +596,9 @@ class CandidateSearch:
                         attachment_ids=attachment_ids,
                     )
                 )
+            outcomes.append(None)
         except Exception as exc:
+            outcomes.append(exc)
             logger.warning(
                 "Skipping dataset retrieval because retriever failed, dataset_id=%s, error_type=%s, error=%s",
                 dataset.id,

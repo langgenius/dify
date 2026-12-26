@@ -241,6 +241,7 @@ def test_run_with_no_query_or_attachment() -> None:
                 user_from="account",
                 dataset_ids=["dataset-4"],
                 retrieval_mode=RetrievalMode.MULTIPLE,
+                fail_on_total_failure=True,
                 top_k=5,
                 score_threshold=0.7,
                 reranking_mode="reranking_model",
@@ -269,6 +270,7 @@ def test_run_with_no_query_or_attachment() -> None:
                 user_from="end-user",
                 dataset_ids=["dataset-5", "dataset-6"],
                 retrieval_mode=RetrievalMode.MULTIPLE,
+                fail_on_total_failure=True,
                 top_k=4,
                 score_threshold=0.2,
                 reranking_mode="reranking_model",
@@ -293,6 +295,7 @@ def test_run_with_no_query_or_attachment() -> None:
                 user_from="account",
                 dataset_ids=["dataset-7"],
                 retrieval_mode=RetrievalMode.MULTIPLE,
+                fail_on_total_failure=True,
                 top_k=3,
                 score_threshold=0.7,
                 reranking_mode="reranking_model",
@@ -327,6 +330,7 @@ def test_run_with_no_query_or_attachment() -> None:
                 user_from="end-user",
                 dataset_ids=["dataset-8"],
                 retrieval_mode=RetrievalMode.MULTIPLE,
+                fail_on_total_failure=True,
                 top_k=6,
                 score_threshold=0.0,
                 reranking_mode="weighted_score",
@@ -443,6 +447,8 @@ def test_run_reports_retrieval_error(error: Exception, expected_message: str, ex
     assert result.error_type == expected_type
     assert result.inputs == {"query": "What is Python?"}
     assert result.outputs == {}
+    assert len(retriever.requests) == 1
+    assert retriever.requests[0][0].fail_on_total_failure is True
 
 
 @pytest.mark.parametrize(
@@ -524,6 +530,7 @@ def test_run_sends_metadata_conditions_with_templates_resolved(logical_operator:
                 dataset_ids=["dataset-1"],
                 query="hi",
                 retrieval_mode=RetrievalMode.MULTIPLE,
+                fail_on_total_failure=True,
                 top_k=4,
                 score_threshold=0.0,
                 reranking_mode="reranking_model",

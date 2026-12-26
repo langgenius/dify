@@ -245,6 +245,7 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
                 dataset_ids=dataset_ids,
                 query=query,
                 retrieval_mode=RetrievalMode.MULTIPLE,
+                fail_on_total_failure=True,
                 top_k=node_data.multiple_retrieval_config.top_k,
                 score_threshold=node_data.multiple_retrieval_config.score_threshold
                 if node_data.multiple_retrieval_config.score_threshold is not None
