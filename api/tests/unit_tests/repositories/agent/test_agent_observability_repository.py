@@ -792,6 +792,85 @@ class TestAgentObservabilityQueriesCases:
         assert day.total_price == Decimal("2.323470")
 
     @staticmethod
+    @pytest.mark.usefixtures("_statistics_sql")
+    def test_statistics_summary_includes_final_minute_of_selected_end_date(sqlite_session: Session) -> None:
+        # Regression test for #45792: the monitoring picker sends the selected
+        # end date at minute precision ("2026-11-07 23:59") and the summary
+        # treated that bound as exclusive, so messages in the final minute of
+        # the selected end date were dropped from the totals.
+        app = _agent_observability_service_app()
+        late_message = _agent_observability_service_message(created_at=datetime(2026, 11, 7, 23, 59, 30))
+        late_message.from_end_user_id = "end-user-1"
+        next_day_message = _agent_observability_service_message(
+            message_id="message-2",
+            conversation_id="conversation-2",
+            created_at=datetime(2026, 11, 8, 0, 0, 30),
+        )
+        next_day_message.from_end_user_id = "end-user-1"
+        sqlite_session.add_all(
+            [
+                app,
+                _agent_observability_service_conversation(),
+                _agent_observability_service_conversation(conversation_id="conversation-2"),
+                late_message,
+                next_day_message,
+            ]
+        )
+        sqlite_session.commit()
+
+        rows = AgentObservabilityQueries(sqlite_session).load_daily_statistics(
+            app=app,
+            agent_id="agent-1",
+            params=AgentStatisticsQueryParams(
+                start=datetime(2026, 11, 6),
+                end=datetime(2026, 11, 7, 23, 59),
+            ),
+        )
+
+        assert list(rows.webapp) == ["2026-11-07"]
+        assert rows.webapp["2026-11-07"].message_count == 1
+
+    @staticmethod
+    @pytest.mark.usefixtures("_statistics_sql")
+    def test_statistics_summary_midnight_end_includes_first_minute_only(sqlite_session: Session) -> None:
+        # Pins the end-bound contract for #45793 (GYJ99 review): the end is
+        # inclusive of the minute it names, so an explicit midnight end
+        # ("2026-11-07 00:00") includes a message at 00:00:30 but nothing
+        # after 00:01:00. The +1 minute extends the bound by exactly the
+        # named minute, never further.
+        app = _agent_observability_service_app()
+        first_minute_message = _agent_observability_service_message(created_at=datetime(2026, 11, 7, 0, 0, 30))
+        first_minute_message.from_end_user_id = "end-user-1"
+        second_minute_message = _agent_observability_service_message(
+            message_id="message-2",
+            conversation_id="conversation-2",
+            created_at=datetime(2026, 11, 7, 0, 1, 30),
+        )
+        second_minute_message.from_end_user_id = "end-user-1"
+        sqlite_session.add_all(
+            [
+                app,
+                _agent_observability_service_conversation(),
+                _agent_observability_service_conversation(conversation_id="conversation-2"),
+                first_minute_message,
+                second_minute_message,
+            ]
+        )
+        sqlite_session.commit()
+
+        rows = AgentObservabilityQueries(sqlite_session).load_daily_statistics(
+            app=app,
+            agent_id="agent-1",
+            params=AgentStatisticsQueryParams(
+                start=datetime(2026, 11, 6),
+                end=datetime(2026, 11, 7, 0, 0),
+            ),
+        )
+
+        assert list(rows.webapp) == ["2026-11-07"]
+        assert rows.webapp["2026-11-07"].message_count == 1
+
+    @staticmethod
     def test_apply_status_filter_accepts_multiple_statuses() -> None:
         stmt = select(Message)
 
