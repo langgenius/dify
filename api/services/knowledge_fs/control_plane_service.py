@@ -18,6 +18,7 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceVisibility,
     KnowledgeFSExternalAccessPolicy,
 )
+from services.knowledge_fs.admission_locks import lock_authorization_revision, lock_control_space
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_dto import (
     KnowledgeFSExternalAccessPayload,
@@ -139,16 +140,14 @@ class KnowledgeFSControlPlaneService:
             account_ids=tuple(member.account_id for member in members),
         )
         with self._session_maker.begin() as session:
-            control_space = session.scalar(
-                sa.select(KnowledgeFSControlSpace)
-                .where(
-                    KnowledgeFSControlSpace.tenant_id == tenant_id,
-                    KnowledgeFSControlSpace.id == control_space_id,
-                )
-                .with_for_update()
+            control_space = lock_control_space(
+                session,
+                tenant_id=tenant_id,
+                control_space_id=control_space_id,
             )
             if control_space is None:
                 raise KnowledgeFSControlPlaneInvariantError("Control-space disappeared during member update")
+            revision = _authorization_revision(session, tenant_id=tenant_id, control_space_id=control_space_id)
             if not self._members.are_active_members(
                 session=session,
                 tenant_id=tenant_id,
@@ -199,7 +198,6 @@ class KnowledgeFSControlPlaneService:
                         granted_by_account_id=actor_account_id,
                     )
                 )
-            revision = _authorization_revision(session, tenant_id=tenant_id, control_space_id=control_space_id)
             revision.space_acl_epoch += 1
             for account_id, reason_code in revoke_reasons_by_account.items():
                 self._revocations.enqueue_principal_grants(
@@ -231,22 +229,19 @@ class KnowledgeFSControlPlaneService:
             permission=KnowledgeFSProductPermission.ACCESS_CONFIG,
         )
         with self._session_maker.begin() as session:
-            control_space = session.scalar(
-                sa.select(KnowledgeFSControlSpace)
-                .where(
-                    KnowledgeFSControlSpace.tenant_id == tenant_id,
-                    KnowledgeFSControlSpace.id == control_space_id,
-                )
-                .with_for_update()
+            control_space = lock_control_space(
+                session,
+                tenant_id=tenant_id,
+                control_space_id=control_space_id,
             )
             if control_space is None:
                 raise KnowledgeFSControlPlaneInvariantError("Control-space disappeared during visibility update")
             if control_space.visibility is visibility:
                 return
+            revision = _authorization_revision(session, tenant_id=tenant_id, control_space_id=control_space_id)
             previous_visibility = control_space.visibility
             control_space.visibility = visibility
             control_space.resource_version += 1
-            revision = _authorization_revision(session, tenant_id=tenant_id, control_space_id=control_space_id)
             revision.space_acl_epoch += 1
             if _visibility_is_narrower(previous_visibility, visibility):
                 active_member_subjects = {
@@ -384,6 +379,14 @@ class KnowledgeFSControlPlaneService:
             permission=KnowledgeFSProductPermission.ACCESS_CONFIG,
         )
         with self._session_maker.begin() as session:
+            control_space = lock_control_space(
+                session,
+                tenant_id=tenant_id,
+                control_space_id=control_space_id,
+            )
+            if control_space is None:
+                raise KnowledgeFSControlPlaneInvariantError("Control-space disappeared during external access update")
+            revision = _authorization_revision(session, tenant_id=tenant_id, control_space_id=control_space_id)
             policy = session.scalar(
                 sa.select(KnowledgeFSExternalAccessPolicy)
                 .where(
@@ -431,7 +434,6 @@ class KnowledgeFSControlPlaneService:
             policy.mcp_enabled = payload.mcp_enabled
             policy.revision += 1
             policy.updated_by_account_id = actor_account_id
-            revision = _authorization_revision(session, tenant_id=tenant_id, control_space_id=control_space_id)
             revision.external_access_epoch += 1
             disabled_callers = tuple(
                 caller_kind
@@ -469,13 +471,10 @@ def _authorization_revision(
     tenant_id: str,
     control_space_id: str,
 ) -> KnowledgeFSAuthorizationRevision:
-    revision = session.scalar(
-        sa.select(KnowledgeFSAuthorizationRevision)
-        .where(
-            KnowledgeFSAuthorizationRevision.tenant_id == tenant_id,
-            KnowledgeFSAuthorizationRevision.control_space_id == control_space_id,
-        )
-        .with_for_update()
+    revision = lock_authorization_revision(
+        session,
+        tenant_id=tenant_id,
+        control_space_id=control_space_id,
     )
     if revision is None:
         raise KnowledgeFSControlPlaneInvariantError("KnowledgeFS authorization revision is missing")
