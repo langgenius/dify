@@ -1,7 +1,3 @@
-import type {
-  WorkflowAppLogPartialResponse,
-  WorkflowLogExportLatestTaskResponse,
-} from '@dify/contracts/api/console/apps/types.gen'
 import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -10,41 +6,22 @@ import {
   clearLogExportSubmissionStorage,
   expectedLogExportDownload,
   logExportAccountId,
-  logExportResultDismissHandlers,
   mockLogExportDownloadHref,
-  mockLogExportDownloadUrlResponse,
 } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import Logs from '../index'
-
-const appId = '39fa5551-dc66-483f-9f30-44c178f75983'
-const taskId = '419fd6d3-861f-4159-a7fe-7220fe78a5e2'
-const endUserId = 'bb51d8cd-33cc-4725-a138-986e55176833'
-const olderEndUserId = '16cb273d-77e1-4d68-9eb1-77febdaee097'
-const accountId = '56af1661-03ee-4995-b3c8-4ff981ba39f7'
-const log: WorkflowAppLogPartialResponse = {
-  id: 'log-1',
-  created_at: 1794951000,
-  created_by_end_user: {
-    id: endUserId,
-    type: 'service_api',
-    is_anonymous: false,
-    session_id: 'customer-001',
-  },
-}
-const logs: WorkflowAppLogPartialResponse[] = [
-  log,
-  {
-    ...log,
-    id: 'log-2',
-    created_by_end_user: null,
-    created_by_account: { id: accountId, name: 'Mia Chen', email: 'mia@example.test' },
-  },
-]
+import {
+  accountId,
+  activeDeletion,
+  appId,
+  endUserId,
+  olderEndUserId,
+  setupWorkflowLogApi,
+  taskId,
+} from './log-export-fixtures'
 
 let downloadRequests: CapturedLogExportDownload[]
 
@@ -53,82 +30,22 @@ beforeEach(() => {
   downloadRequests = captureLogExportDownloads()
 })
 
-const fake = setupFakeApi(() => {
-  let task: WorkflowLogExportLatestTaskResponse | null = null
-  return {
-    console: {
-      workspaces: { current: { logExports: logExportResultDismissHandlers } },
-      apps: {
-        byAppId: {
-          workflowAppLogs: {
-            get: () => ({
-              data: logs,
-              total: logs.length,
-              page: 1,
-              limit: 10,
-              has_more: false,
-            }),
-            identityOptions: {
-              get: ({ query }) => ({
-                data:
-                  query.keyword === '042'
-                    ? [{ id: olderEndUserId, label: 'customer-042', source: 'end-user' }]
-                    : [],
-              }),
-            },
-          },
-          workflowLogExports: {
-            preview: { get: ({ query }) => ({ row_count: query?.status === 'failed' ? 0 : 3 }) },
-            post: ({ body: filters }) => {
-              task = {
-                task_id: taskId,
-                status: 'pending',
-                estimated_rows: filters.estimated_rows,
-                identity_labels: filters.identity_labels ?? [],
-                filters: {
-                  created_at__after: filters.created_at__after ?? null,
-                  created_at__before: filters.created_at__before ?? null,
-                  end_user_ids: filters.end_user_ids ?? [],
-                  account_ids: filters.account_ids ?? [],
-                  status: filters.status ?? null,
-                  keyword: null,
-                },
-              }
-              return { task_id: taskId, status: 'pending', estimated_rows: task.estimated_rows }
-            },
-            latest: { get: () => ({ task }) },
-            byTaskId: {
-              get: ({ params }) => {
-                if (params.task_id !== taskId)
-                  throw new Error(`Unexpected task_id: ${params.task_id}`)
-                if (!task) throw new Error('The export must be created before reading its status')
-                task = { ...task, status: 'ready' }
-                return { task_id: taskId, status: 'ready', estimated_rows: task.estimated_rows }
-              },
-              downloadUrl: {
-                post: ({ params }) =>
-                  mockLogExportDownloadUrlResponse('workflow', params.app_id, params.task_id),
-              },
-            },
-          },
-        },
-      },
-    },
-  }
-})
+const fake = setupWorkflowLogApi()
 
 async function renderLogs(
   {
     role = 'admin',
     sandbox = false,
+    timezone = 'UTC',
   }: {
-    role?: 'admin' | 'editor'
+    role?: 'owner' | 'admin' | 'editor'
     sandbox?: boolean
+    timezone?: string
   } = {},
   { wrapper: UrlState } = createNuqsTestWrapper(),
 ) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
-    accountProfile: { id: logExportAccountId, timezone: 'UTC' },
+    accountProfile: { id: logExportAccountId, timezone },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role },
     systemFeatures: { deployment_edition: 'CLOUD' },
     features: { billing: { subscription: { plan: sandbox ? 'sandbox' : 'professional' } } },
@@ -206,6 +123,9 @@ it('copies Workflow list filters including custom time range into export and res
   const timeRange = dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' })
   const status = dialog.getByRole('combobox', { name: 'appLog.table.header.status' })
   await expect.element(timeRange).toHaveTextContent('appLog.filter.period.custom')
+  await expect
+    .element(dialog.getByRole('tab', { name: 'common.operation.delete' }))
+    .not.toBeInTheDocument()
   await expect.element(status).toHaveTextContent('appLog.status.succeeded')
   await expect
     .element(dialog.getByText('appLog.export.previewWorkflowDescription', { exact: true }))
@@ -370,6 +290,146 @@ it('restores the completed export summary and download link when reopened', asyn
   await expect.element(last.getByText('Mia Chen', { exact: true })).toBeVisible()
 })
 
+// spec: app-log-deletion/resolve-unsupported-filters-before-preview
+// spec: app-log-deletion/review-the-applicable-filters
+it('ignores keywords and defaults running Workflow logs to all final statuses for deletion', async () => {
+  await page.viewport(1024, 800)
+  const screen = await renderLogs({ role: 'owner' })
+  const { workflowAppLogs, workflowLogExports, logDeletions } = fake.console.apps.byAppId
+  await screen
+    .getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' })
+    .click()
+  await page.getByRole('option', { name: 'appLog.status.running' }).click()
+  await screen.getByRole('searchbox', { name: 'common.operation.search' }).fill('report')
+  await expect
+    .poll(() => workflowAppLogs.get.mock.lastCall?.[0].query)
+    .toMatchObject({
+      keyword: 'report',
+      status: 'running',
+    })
+
+  await screen.getByRole('button', { name: 'appLog.management.title' }).click()
+  const dialog = page.getByRole('dialog', { name: 'appLog.management.title' })
+  expect(logDeletions.preview.post).not.toHaveBeenCalled()
+  await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
+  const status = dialog.getByRole('combobox', { name: 'appLog.table.header.status' })
+  await expect.element(status).toHaveTextContent('appLog.deletion.allTerminal')
+  await expect.element(dialog.getByRole('note')).not.toBeInTheDocument()
+  await expect
+    .element(dialog.getByRole('button', { name: 'appLog.deletion.deleteLogs' }))
+    .toBeEnabled()
+  expect(logDeletions.preview.post).toHaveBeenCalledExactlyOnceWith({
+    params: { app_id: appId },
+    body: {
+      filters: {
+        log_kind: 'workflow',
+        created_at__after: expect.stringMatching(/Z$/),
+        created_at__before: expect.stringMatching(/Z$/),
+        end_user_ids: [],
+        account_ids: [],
+        status: null,
+      },
+    },
+  })
+
+  await status.click()
+  const options = page.getByRole('listbox').getByRole('option')
+  await expect
+    .element(page.getByRole('option', { name: 'appLog.deletion.allTerminal' }))
+    .toBeVisible()
+  for (const value of ['succeeded', 'failed', 'stopped', 'partial-succeeded']) {
+    await expect
+      .element(page.getByRole('option', { name: `appLog.status.${value}`, exact: true }))
+      .toBeVisible()
+  }
+  expect(options.elements()).toHaveLength(5)
+  await page.getByRole('option', { name: 'appLog.status.failed' }).click()
+  await expect.element(status).toHaveTextContent('appLog.status.failed')
+
+  await dialog.getByRole('tab', { name: 'common.operation.export' }).click()
+  await expect.element(status).toHaveTextContent('appLog.status.running')
+  await expect
+    .poll(() => workflowLogExports.preview.get.mock.lastCall?.[0].query?.status)
+    .toBe('running')
+})
+
+// spec: app-log-deletion/review-the-applicable-filters
+// spec: app-log-deletion/preview-the-number-of-workflow-runs
+it('previews the selected terminal runs in UTC and requires a nonempty result to continue', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+  vi.setSystemTime(new Date('2026-11-24T20:00:00Z'))
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const screen = await renderLogs({ role: 'owner', timezone: 'Asia/Shanghai' })
+  const { preview } = fake.console.apps.byAppId.logDeletions
+  await screen
+    .getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' })
+    .click()
+  await page.getByRole('option', { name: 'appLog.status.failed' }).click()
+  await screen.getByRole('button', { name: 'appLog.management.title' }).click()
+  const dialog = page.getByRole('dialog', { name: 'appLog.management.title' })
+  await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
+  const status = dialog.getByRole('combobox', { name: 'appLog.table.header.status' })
+  const deleteButton = dialog.getByRole('button', { name: 'appLog.deletion.deleteLogs' })
+  await expect.element(status).toHaveTextContent('appLog.status.failed')
+  await expect.element(dialog.getByText('appLog.deletion.noMatches')).toBeVisible()
+  await expect.element(deleteButton).toBeDisabled()
+  const filters = {
+    log_kind: 'workflow',
+    created_at__after: '2026-11-17T16:00:00.000Z',
+    created_at__before: '2026-11-25T15:59:59.999999Z',
+    end_user_ids: [],
+    account_ids: [],
+  }
+  expect(preview.post).toHaveBeenCalledExactlyOnceWith({
+    params: { app_id: appId },
+    body: { filters: { ...filters, status: 'failed' } },
+  })
+
+  await status.click()
+  await page.getByRole('option', { name: 'appLog.status.succeeded' }).click()
+  const estimate = dialog.getByText('appLog.export.previewRunCount:{"count":7}', { exact: true })
+  await expect.element(estimate).toBeVisible()
+  await expect.element(estimate).not.toHaveTextContent('previewConversationCount')
+  await expect.element(estimate).not.toHaveTextContent('previewMessageCount')
+  await expect.element(deleteButton).toBeEnabled()
+  expect(preview.post).toHaveBeenNthCalledWith(2, {
+    params: { app_id: appId },
+    body: { filters: { ...filters, status: 'succeeded' } },
+  })
+  await deleteButton.click()
+  const confirmation = page.getByRole('alertdialog', { name: 'appLog.deletion.confirmTitle' })
+  await expect.element(confirmation.getByText('appLog.status.succeeded')).toBeVisible()
+  await expect.element(confirmation.getByText('appLog.deletion.workflowWarning')).toBeVisible()
+})
+
+// spec: app-log-deletion/manage-existing-work-after-a-downgrade
+// spec: app-log-deletion/reopen-an-application-with-active-work
+it('lets a downgraded Owner see and stop an existing Workflow deletion', async () => {
+  const { logDeletions } = fake.console.apps.byAppId
+  logDeletions.latest.get.mockResolvedValue({ task: activeDeletion })
+  const screen = await renderLogs({ role: 'owner', sandbox: true })
+  await screen.getByRole('button', { name: 'appLog.management.title' }).click()
+  const dialog = page.getByRole('dialog', { name: 'appLog.management.title' })
+  const deleteTab = dialog.getByRole('tab', { name: 'common.operation.delete' })
+  await deleteTab.click()
+  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.processing')
+  await expect
+    .element(dialog.getByRole('button', { name: 'appLog.deletion.history' }))
+    .toBeVisible()
+  await expect
+    .element(dialog.getByRole('progressbar', { name: 'appLog.deletion.deleteLogs' }))
+    .toBeVisible()
+  await expect.element(dialog.getByText('appLog.status.succeeded')).toBeVisible()
+  await expect.element(dialog.getByText(/previewRunCount.*3/)).toBeVisible()
+  await expect.element(dialog.getByRole('button', { name: 'appLog.deletion.stop' })).toBeEnabled()
+  await expect
+    .element(dialog.getByRole('button', { name: 'appLog.deletion.deleteLogs' }))
+    .not.toBeInTheDocument()
+  expect(logDeletions.preview.post).not.toHaveBeenCalled()
+})
+
 it('lets Cloud Sandbox managers edit filters and open pricing without starting an export', async () => {
   const urlState = createNuqsTestWrapper()
   const screen = await renderLogs({ sandbox: true }, urlState)
@@ -409,5 +469,8 @@ it('keeps the Workflow Logs identity filter available to editors', async () => {
     .toBeVisible()
   await expect
     .element(screen.getByRole('button', { name: 'appLog.export.title' }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(screen.getByRole('button', { name: 'appLog.management.title' }))
     .not.toBeInTheDocument()
 })

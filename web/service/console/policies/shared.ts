@@ -1,6 +1,8 @@
+import type { LogDeletionTaskResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { LogExportResultsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { RouterUtils } from '@orpc/tanstack-query'
 import type {
+  DataTag,
   InfiniteData,
   MutationFunctionContext,
   QueryClient,
@@ -33,6 +35,61 @@ export async function removeLogExportResult(
   )
 }
 
+async function markLatestTaskStale(client: QueryClient, key: QueryKey) {
+  await client.cancelQueries({ queryKey: key, exact: true })
+  return invalidateQueryKeys(client, [key], { exact: true, refetchType: 'none' })
+}
+
+export function logDeletionMutationPolicies<Scope>(
+  latestKey: (params: Scope) => QueryKey,
+  statusKey: (
+    params: Scope & { task_id: string },
+  ) => DataTag<QueryKey, LogDeletionTaskResponse, unknown>,
+) {
+  return {
+    post: {
+      mutationOptions: {
+        // The result observer refreshes logs and history once deletion finishes.
+        meta: { invalidate: false } as const,
+        onSuccess: (
+          _created: unknown,
+          { params }: { params: Scope },
+          _context: unknown,
+          { client }: MutationFunctionContext,
+        ) => markLatestTaskStale(client, latestKey(params)),
+      },
+    },
+    byTaskId: { cancel: { post: logDeletionCancelPolicy(statusKey) } },
+  }
+}
+
+function logDeletionCancelPolicy<Params>(
+  statusKey: (params: Params) => DataTag<QueryKey, LogDeletionTaskResponse, unknown>,
+) {
+  return {
+    mutationOptions: {
+      meta: { invalidate: false } as const,
+      onSettled: async (
+        result: LogDeletionTaskResponse | undefined,
+        _error: unknown,
+        { params }: { params: Params },
+        _context: unknown,
+        { client }: MutationFunctionContext,
+      ) => {
+        const key = statusKey(params)
+        if (!result) return invalidateQueryKeys(client, [key])
+        // An older poll must not undo the stop request or replace a terminal result.
+        await client.cancelQueries({ queryKey: key, exact: true })
+        client.setQueryData(key, (previous) =>
+          previous && previous.status !== 'pending' && previous.status !== 'processing'
+            ? previous
+            : result,
+        )
+      },
+    },
+  }
+}
+
 export function logExportMutationPolicies<Scope>(
   query: RouterUtils<ConsoleClient>,
   latestKey: (params: Scope) => QueryKey,
@@ -46,16 +103,14 @@ export function logExportMutationPolicies<Scope>(
     post: {
       mutationOptions: {
         meta,
-        onSuccess: async (
+        onSuccess: (
           _created: unknown,
           { params }: ExportInput,
           _result: unknown,
           { client }: MutationFunctionContext,
         ) => {
           refreshLogExportResults(query, client)
-          const key = latestKey(params)
-          await client.cancelQueries({ queryKey: key, exact: true })
-          return invalidateQueryKeys(client, [key], { exact: true, refetchType: 'none' })
+          return markLatestTaskStale(client, latestKey(params))
         },
         onError: (
           _error: unknown,

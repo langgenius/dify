@@ -18,11 +18,13 @@ from core.workflow.file_reference import build_file_reference
 from enums.creator import CreatorUserRole
 from factories.variable_factory import build_segment
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from graphon.file import FileTransferMethod, FileType
 from graphon.variables import SegmentType
 from graphon.variables.utils import dumps_with_segments
 from models import WorkflowType
 from models.enums import ConversationFromSource, ExecutionOffLoadType, WorkflowRunTriggeredFrom
-from models.model import AppMode, IconType, UploadFile
+from models.model import AppMode, IconType, MessageFile, UploadFile
+from models.tools import ToolFile
 from models.workflow import (
     WorkflowDraftVariable,
     WorkflowDraftVariableFile,
@@ -44,9 +46,15 @@ from repositories.workflow import upload_file_references as workflow_upload_file
 from repositories.workflow.upload_file_references import get_referenced_upload_file_ids
 from services.entities.upload_file import UploadFileReferenceCandidate
 from services.errors.file import UploadFileReferenceNotFoundError
-from services.file_adapters import build_upload_file_reclaimer
+from services.file_adapters import build_log_deletion_file_reclaimer, build_upload_file_reclaimer
 from services.file_reference_parser import TextFileReferenceId, TextLinkedUploadFileId, trusted_upload_file_ids
-from tests.helpers.unit.model_factories import make_app, make_conversation, make_message, make_upload_file
+from tests.helpers.unit.model_factories import (
+    make_app,
+    make_conversation,
+    make_message,
+    make_upload_file,
+    make_workflow,
+)
 
 
 def _workflow_execution(*, inputs: str = "{}") -> WorkflowNodeExecutionModel:
@@ -465,6 +473,77 @@ def test_malformed_canonical_workflow_reference_does_not_abort_liveness_check(sq
         )
         == set()
     )
+
+
+@pytest.mark.parametrize(
+    ("status", "active"),
+    [
+        (WorkflowExecutionStatus.SCHEDULED, True),
+        (WorkflowExecutionStatus.RUNNING, True),
+        (WorkflowExecutionStatus.PAUSED, True),
+        (WorkflowExecutionStatus.SUCCEEDED, False),
+        (WorkflowExecutionStatus.FAILED, False),
+        (WorkflowExecutionStatus.STOPPED, False),
+        (WorkflowExecutionStatus.PARTIAL_SUCCEEDED, False),
+    ],
+)
+def test_only_log_deletion_ignores_finished_run_and_node_payloads(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    status: WorkflowExecutionStatus,
+    active: bool,
+) -> None:
+    file_ids = ("definition", "debug", "run-output", "node-output", "offloaded")
+
+    def file_value(file_id: str) -> dict[str, str]:
+        return {"reference": build_file_reference(record_id=file_id)}
+
+    with sqlite_session_factory.begin() as session:
+        session.add_all(make_upload_file(file_id=file_id, key=f"uploads/{file_id}") for file_id in file_ids)
+        session.add(make_workflow(graph={"nodes": [{"data": {"default": file_value("definition")}}]}))
+        debug = _workflow_execution(inputs=json.dumps({"file": file_value("debug")}))
+        debug.workflow_run_id = None
+        session.add(debug)
+        session.add(
+            WorkflowRun(
+                id="run-tenant-1-case",
+                tenant_id="tenant-1",
+                app_id="app-tenant-1",
+                workflow_id="workflow-tenant-1",
+                type=WorkflowType.WORKFLOW,
+                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                version="1",
+                status=status,
+                created_by_role=CreatorUserRole.ACCOUNT,
+                created_by="account-1",
+                outputs=json.dumps({"file": file_value("run-output")}),
+            )
+        )
+        offload_key = _add_execution_offload(session, suffix="case")
+        execution = session.get(WorkflowNodeExecutionModel, "execution-tenant-1-case")
+        assert execution is not None
+        execution.outputs = json.dumps({"file": file_value("node-output")})
+
+    loaded: list[str] = []
+
+    def load_stream(key: str) -> Generator[bytes]:
+        loaded.append(key)
+        return _stream_bytes(json.dumps({"file": file_value("offloaded")}).encode())
+
+    monkeypatch.setattr(workflow_upload_file_references.storage, "load_stream", load_stream)
+    deleted: list[str] = []
+    ordinary = build_upload_file_reclaimer(
+        session_factory=sqlite_session_factory, files=UploadFileRepository(session_factory=sqlite_session_factory)
+    )
+    assert ordinary.delete_unreferenced_files(tenant_id="tenant-1", file_ids=file_ids, delete_blob=deleted.append) == ()
+    assert loaded == [offload_key]
+    loaded.clear()
+    cleanup = build_log_deletion_file_reclaimer(session_factory=sqlite_session_factory)
+    reclaimed = cleanup.delete_unreferenced_files(tenant_id="tenant-1", file_ids=file_ids, delete_blob=deleted.append)
+    expected = set() if active else {"run-output", "node-output", "offloaded"}
+    assert set(reclaimed) == expected
+    assert set(deleted) == {f"uploads/{file_id}" for file_id in expected}
+    assert loaded == ([offload_key] if active else [])
 
 
 def test_live_execution_offload_retains_referenced_candidate(
@@ -989,6 +1068,107 @@ def _standalone_reclaimer(sessions: sessionmaker[Session]) -> SQLAlchemyUploadFi
     )
 
 
+def _capture_attachment_queries(session: Session) -> list[str]:
+    """Collect the attachment queries for one session, retaining PostgreSQL lock clauses and filter values."""
+    queries: list[str] = []
+
+    @event.listens_for(session, "do_orm_execute")
+    def capture_query(state: ORMExecuteState) -> None:
+        stmt = state.statement
+        if isinstance(stmt, Select) and state.bind_mapper is not None and state.bind_mapper.class_ is MessageFile:
+            queries.append(str(stmt.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})))
+
+    return queries
+
+
+# spec: app-log-deletion/keep-a-file-used-elsewhere
+def test_legacy_tool_url_locks_only_the_attachment_in_postgres(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """Protect the surviving attachment without locking its message or app through the tenant joins."""
+    tool = ToolFile(
+        tenant_id="tenant-1", user_id="user", conversation_id=None, file_key="tools/a.png", mimetype="image/png"
+    )
+    conversation = make_conversation(from_source=ConversationFromSource.API)
+    message = make_message(query="", message=[], answer="", from_source=ConversationFromSource.API)
+    attachment = MessageFile(
+        message_id=message.id,
+        type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.TOOL_FILE,
+        created_by_role=CreatorUserRole.END_USER,
+        created_by=tool.user_id,
+        url=f"/files/tools/{tool.id}.png",
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add_all([make_app(), conversation, message, tool, attachment])
+        session.flush()
+
+        queries = _capture_attachment_queries(session)
+        deleted = _standalone_reclaimer(sqlite_session_factory).delete_unreferenced_files_in_session(
+            session, tenant_id=tool.tenant_id, file_ids=(), tool_file_ids=(tool.id,), delete_blob=lambda _key: None
+        )
+
+    assert deleted == ()
+    assert len(queries) == 1
+    assert queries[0].endswith("FOR SHARE OF message_files NOWAIT")
+
+
+# spec: app-log-deletion/keep-a-file-used-elsewhere
+def test_log_deletion_checks_direct_attachments_before_scanning_remaining_tool_urls(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Direct references avoid URL scans. Only unmatched tools may enter the legacy URL predicate."""
+    attached, remote = (
+        ToolFile(tenant_id="tenant-1", user_id="user", conversation_id=None, file_key=key, mimetype="image/png")
+        for key in ("tools/attached.png", "tools/remote.png")
+    )
+    upload = make_upload_file(file_id="plain-upload", key="uploads/a.png")
+    message = make_message(query="", message=[], answer="", from_source=ConversationFromSource.API)
+    reclaimer = build_log_deletion_file_reclaimer(session_factory=sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [make_app(), make_conversation(from_source=ConversationFromSource.API), message, attached, remote, upload]
+        )
+        for tool, method, upload_id in (
+            (attached, FileTransferMethod.TOOL_FILE, attached.id),
+            (remote, FileTransferMethod.REMOTE_URL, "another-upload"),
+        ):
+            session.add(
+                MessageFile(
+                    message_id=message.id,
+                    type=FileType.IMAGE,
+                    transfer_method=method,
+                    created_by_role=CreatorUserRole.END_USER,
+                    created_by=tool.user_id,
+                    upload_file_id=upload_id,
+                    url=f"/files/tools/{tool.id}.png",
+                )
+            )
+        session.flush()
+        checks = _capture_attachment_queries(session)
+
+        deleted = reclaimer.delete_unreferenced_files_in_session(
+            session, tenant_id=attached.tenant_id, file_ids=(), tool_file_ids=(attached.id,), delete_blob=lambda _: None
+        )
+        assert deleted == ()
+        assert len(checks) == 1
+        assert "message_files.upload_file_id" in checks[0]
+        assert "message_files.url" not in checks[0]
+        checks.clear()
+        deleted = reclaimer.delete_unreferenced_files_in_session(
+            session,
+            tenant_id=attached.tenant_id,
+            file_ids=(upload.id,),
+            tool_file_ids=(attached.id, remote.id),
+            delete_blob=lambda _: None,
+        )
+        assert deleted == (upload.id,)
+        direct, urls = checks
+        assert all(candidate.id in direct for candidate in (attached, remote, upload))
+        assert remote.id in urls
+        assert attached.id not in urls
+        assert upload.id not in urls
+        assert urls.endswith("FOR SHARE OF message_files NOWAIT")
+
+
 def test_blob_deletion_follows_owner_and_file_commit(sqlite_session_factory: sessionmaker[Session]) -> None:
     upload = make_upload_file(file_id="commit-file", key="uploads/commit.txt")
     app = make_app(app_id="commit-app", tenant_id=upload.tenant_id)
@@ -1119,7 +1299,11 @@ def test_post_commit_storage_failure_keeps_discoverable_blob(
     with sqlite_session_factory() as reader:
         assert reader.get(UploadFile, upload.id) is None
     assert blobs == {upload.key}
-    assert upload.key in caplog.text
+    [failure] = [record for record in caplog.records if "left an orphaned blob" in record.getMessage()]
+    assert (
+        failure.getMessage() == f"Committed upload deletion left an orphaned blob, file_id={upload.id} key={upload.key}"
+    )
+    assert "task_id" not in vars(failure)
 
 
 def test_mixed_case_preview_survives_reclamation(sqlite_session_factory: sessionmaker[Session]) -> None:

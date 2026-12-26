@@ -71,6 +71,7 @@ from services.agent.observability_contracts import (
 from services.agent_calls.contracts import TargetKind
 from services.agent_calls.log_privacy import CALL_CONVERSATION_NAME_LIMIT, call_task_title
 from services.agent_calls.logs import AgentStopMetadata, agent_log_outcome
+from services.entities.app_reference import AppReference
 from services.entities.log_identity import ConsoleLogIdentity
 from services.entities.message_entities import MessageAgentThoughtRecord
 
@@ -1917,6 +1918,11 @@ class SQLAlchemyAgentObservabilityRepository:
             app = self._require_existing_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
             yield session, app
 
+    def get_log_target(self, context: RequestContext, agent_id: str) -> AppReference:
+        """Read the admitted Agent's runtime App as shown in Console, or raise if unavailable."""
+        with self._existing_runtime(tenant_id=context.active_workspace_id, agent_id=agent_id) as (_, app):
+            return AppReference(id=app.id, name=app.name, mode=app.mode, bound_agent_id=agent_id)
+
     @staticmethod
     def _timezone(session: Session, context: RequestContext) -> str:
         """Read the admitted account's timezone, falling back to UTC for an unset value."""
@@ -2043,10 +2049,7 @@ class SQLAlchemyAgentObservabilityRepository:
 
     def get_log_export_target_name(self, context: RequestContext, agent_id: str) -> str:
         """Verify the admitted Agent and runtime App and return the export target's name."""
-        with self._session_factory() as session:
-            return self._require_existing_runtime_app(
-                session, tenant_id=context.active_workspace_id, agent_id=agent_id
-            ).name
+        return self.get_log_target(context, agent_id).name
 
     def get_log_export_workspace_id(self, agent_id: str) -> str:
         """Resolve the operator's Agent target to its stored workspace without creating a backing App."""

@@ -7,7 +7,11 @@ import type { ConsolePolicies, ConsoleQuery } from './types'
 import isEqual from 'fast-deep-equal'
 import { getHttpErrorStatus, isNotFoundError } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { addCreatedKeyToLists, logExportMutationPolicies } from './shared'
+import {
+  addCreatedKeyToLists,
+  logDeletionMutationPolicies,
+  logExportMutationPolicies,
+} from './shared'
 
 export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agent'] {
   const difyctlPatMutationOptions = {
@@ -41,6 +45,12 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
       },
     },
     byAgentId: {
+      logDeletions: logDeletionMutationPolicies<{ agent_id: string }>(
+        (params) =>
+          consoleQuery.agent.byAgentId.logDeletions.latest.get.queryKey({ input: { params } }),
+        (params) =>
+          consoleQuery.agent.byAgentId.logDeletions.byTaskId.get.queryKey({ input: { params } }),
+      ),
       logExports: logExportMutationPolicies<{ agent_id: string }>(
         consoleQuery,
         ({ agent_id }) =>

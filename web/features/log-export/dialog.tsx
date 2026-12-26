@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
-import type { LastLogExportDetails, LogExportCounts, LogExportPhase } from './types'
+import type { ReactNode, RefObject } from 'react'
+import type { LastLogExportDetails, LogExportPhase } from './types'
+import type { LogCounts } from '@/features/logs/log-counts'
 import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -12,12 +13,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
-import { useId } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
+import { useLogCountSummary } from '@/features/logs/log-counts'
+import { LogPreviewSummary } from '@/features/logs/log-preview-summary'
+import { LogProgressBar } from '@/features/logs/log-progress-bar'
 import { describeRequestError } from '@/service/request-error-message'
-import { LogExportProgressBar } from './progress-bar'
 import { useLogExportProgressDisplay } from './use-log-export'
 import { formatLocalizedDateTime } from './utils'
 
@@ -165,14 +168,19 @@ function LastLogExport({
         </Button>
       )}
       {processing && (
-        <LogExportProgressBar percentage={percentage} rows={rows} className="w-full shrink-0" />
+        <LogProgressBar
+          label={t(($) => $['export.title'], { ns: 'appLog' })}
+          indeterminateText={t(($) => $['export.progressPreparing'], { ns: 'appLog' })}
+          percentage={percentage}
+          rows={rows}
+          className="w-full shrink-0"
+        />
       )}
     </div>
   )
 }
 
 export function LogExportFiltersForm({
-  appName,
   timezone,
   phase,
   taskInProgress,
@@ -187,13 +195,12 @@ export function LogExportFiltersForm({
   onRetryStatus,
   children,
 }: {
-  appName: string
   timezone: string
   phase: LogExportPhase
   taskInProgress: boolean
   submitting: boolean
   pendingPreview: boolean
-  counts: LogExportCounts | undefined
+  counts: LogCounts | undefined
   previewDescription: string
   latestError: unknown
   createError: unknown
@@ -209,7 +216,6 @@ export function LogExportFiltersForm({
   const requiresUpgrade = phase === 'upgrade'
   const noMatches = phase === 'selecting' && !pendingPreview && counts?.rows === 0
   const canExport = phase === 'selecting' && !pendingPreview && !noMatches
-  const title = t(($) => $['export.title'], { ns: 'appLog' })
   const closeLabel = t(($) => $['operation.close'], { ns: 'common' })
   const cancelLabel = t(($) => $['operation.cancel'], { ns: 'common' })
 
@@ -217,27 +223,7 @@ export function LogExportFiltersForm({
   if (submitting) actionLabel = t(($) => $['operation.exporting'], { ns: 'common' })
   else if (retryMode) actionLabel = t(($) => $['operation.retry'], { ns: 'common' })
 
-  const countParts: string[] = []
-  if (counts) {
-    if (counts.logs != null)
-      countParts.push(t(($) => $['export.previewLogCount'], { ns: 'appLog', count: counts.logs }))
-    if (counts.conversations != null) {
-      countParts.push(
-        t(($) => $['export.previewConversationCount'], {
-          ns: 'appLog',
-          count: counts.conversations,
-        }),
-      )
-    }
-    const rowCountKey =
-      counts.rowUnit === 'runs'
-        ? 'export.previewRunCount'
-        : counts.rowUnit === 'messages'
-          ? 'export.previewMessageCount'
-          : 'export.previewRowCount'
-    countParts.push(t(($) => $[rowCountKey], { ns: 'appLog', count: counts.rows }))
-  }
-  const countSummary = countParts.join(' · ')
+  const countSummary = useLogCountSummary(counts)
 
   const showDescription = phase === 'selecting' && (pendingPreview || counts != null)
   const description = noMatches
@@ -265,78 +251,120 @@ export function LogExportFiltersForm({
   }
 
   return (
-    <>
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>
-          {t(($) => $['export.subtitle'], { ns: 'appLog', appName })}
-        </DialogDescription>
-        <DialogHeaderCloseButton aria-label={closeLabel} disabled={submitting} />
-      </DialogHeader>
-      <form
-        className="contents"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (retryMode) onRetryStatus()
-          else if (canExport) onSubmit()
-        }}
-      >
-        <DialogBody className="space-y-4">
-          {errorMessage && (
-            <Alert type="error">
-              <AlertTitle>{errorMessage}</AlertTitle>
-            </Alert>
-          )}
-          <div className="min-w-0 space-y-4">{children}</div>
-          {requiresUpgrade && <LogExportUpgradeNotice />}
-          {!requiresUpgrade && !taskInProgress && !retryMode && (
-            <div className="min-h-14 space-y-0.5 rounded-xl bg-background-section p-3">
-              <p role="status" className="system-sm-semibold text-text-secondary">
-                {summary}
-              </p>
-              {showDescription && (
-                <p className="system-xs-regular text-text-tertiary">{description}</p>
-              )}
-            </div>
-          )}
-          {lastExport && <LastLogExport {...lastExport} timezone={timezone} />}
-        </DialogBody>
-        <DialogFooter>
-          <DialogClose disabled={submitting} render={<Button type="button" variant="secondary" />}>
-            {submitting || phase === 'checking' || taskInProgress ? closeLabel : cancelLabel}
-          </DialogClose>
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={!retryMode && !canExport}
-            loading={submitting}
-          >
-            {actionLabel}
-          </Button>
-        </DialogFooter>
-      </form>
-    </>
+    <form
+      className="contents"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (retryMode) onRetryStatus()
+        else if (canExport) onSubmit()
+      }}
+    >
+      <DialogBody className="space-y-4">
+        {errorMessage && (
+          <Alert type="error">
+            <AlertTitle>{errorMessage}</AlertTitle>
+          </Alert>
+        )}
+        <div className="min-w-0 space-y-4">{children}</div>
+        {requiresUpgrade && <LogUpgradeNotice action="export" />}
+        {!requiresUpgrade && !taskInProgress && !retryMode && (
+          <LogPreviewSummary
+            summary={summary}
+            description={showDescription ? description : undefined}
+          />
+        )}
+        {lastExport && <LastLogExport {...lastExport} timezone={timezone} />}
+      </DialogBody>
+      <DialogFooter>
+        <DialogClose disabled={submitting} render={<Button type="button" variant="secondary" />}>
+          {submitting || phase === 'checking' || taskInProgress ? closeLabel : cancelLabel}
+        </DialogClose>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={!retryMode && !canExport}
+          loading={submitting}
+        >
+          {actionLabel}
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }
 
-export function LogExportTrigger({ disabled }: { disabled: boolean }) {
+export function LogDialogHeader({
+  appName,
+  canDelete = false,
+  submitting,
+  progressTaskId,
+  titleRef: dialogTitleRef,
+}: {
+  appName: string
+  canDelete?: boolean
+  submitting: boolean
+  progressTaskId?: string
+  titleRef?: RefObject<HTMLHeadingElement | null>
+}) {
+  const { t } = useTranslation(['appLog', 'common'])
+  const localTitleRef = useRef<HTMLHeadingElement>(null)
+  const titleRef = dialogTitleRef ?? localTitleRef
+  useEffect(() => {
+    if (progressTaskId) titleRef.current?.focus()
+  }, [progressTaskId, titleRef])
+
+  return (
+    <DialogHeader>
+      <DialogTitle ref={titleRef} tabIndex={-1}>
+        {t(($) => $[canDelete ? 'management.title' : 'export.title'], { ns: 'appLog' })}
+      </DialogTitle>
+      <DialogDescription className={!canDelete && progressTaskId ? 'sr-only' : undefined}>
+        {canDelete || progressTaskId
+          ? appName
+          : t(($) => $['export.subtitle'], { ns: 'appLog', appName })}
+      </DialogDescription>
+      <DialogHeaderCloseButton
+        aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+        disabled={submitting}
+      />
+    </DialogHeader>
+  )
+}
+
+export function LogExportTrigger({
+  disabled,
+  canDelete,
+}: {
+  disabled: boolean
+  canDelete: boolean
+}) {
   const { t } = useTranslation(['appLog'])
   return (
     <DialogTrigger render={<Button variant="secondary" disabled={disabled} />}>
-      <span className="i-ri-download-2-line size-4" aria-hidden />
-      {t(($) => $['export.title'], { ns: 'appLog' })}
+      <span
+        className={canDelete ? 'i-ri-file-list-3-line size-4' : 'i-ri-download-2-line size-4'}
+        aria-hidden
+      />
+      {t(($) => $[canDelete ? 'management.title' : 'export.title'], { ns: 'appLog' })}
     </DialogTrigger>
   )
 }
 
-function LogExportUpgradeNotice() {
+export function LogUpgradeNotice({ action }: { action: 'export' | 'delete' }) {
   const { t } = useTranslation(['appLog'])
   return (
     <Alert type="info" role="note">
-      <AlertTitle>{t(($) => $['export.upgradeTitle'])}</AlertTitle>
-      <AlertDescription>{t(($) => $['export.upgradeDescription'])}</AlertDescription>
+      <AlertTitle>
+        {t(($) => $[action === 'delete' ? 'deletion.upgradeTitle' : 'export.upgradeTitle'])}
+      </AlertTitle>
+      {action === 'export' && (
+        <AlertDescription>{t(($) => $['export.upgradeDescription'])}</AlertDescription>
+      )}
       <AlertActions>
-        <UpgradeBtn size="custom" className="ms-auto h-8 rounded-lg px-2" loc="logs-export" />
+        <UpgradeBtn
+          size="custom"
+          className="ms-auto h-8 rounded-lg px-2"
+          loc={action === 'delete' ? 'logs-delete' : 'logs-export'}
+        />
       </AlertActions>
     </Alert>
   )

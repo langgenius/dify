@@ -9,6 +9,7 @@ from typing import Protocol
 from uuid import UUID
 
 from machinery.context import RequestContext
+from services.entities.app_reference import AppReference
 from services.entities.log_identity import ConsoleLogIdentity
 from services.entities.message_entities import MessageAgentThoughtRecord
 
@@ -205,6 +206,14 @@ class AgentStatisticsStore(Protocol):
 
 class AgentObservability(Protocol):
     """Query a tenant-owned Agent's runtime logs and exports."""
+
+    def get_log_target(self, context: RequestContext, agent_id: str) -> AppReference:
+        """Return the admitted Agent's existing runtime App and Console display name.
+
+        Raise AgentObservabilityNotFoundError if the Agent or runtime App is unavailable
+        in the active workspace. Never provision an App or fall back to a host workflow.
+        """
+        ...
 
     def visible_caller_ids(self, context: RequestContext) -> frozenset[str] | None:
         """Resolve the reader's workspace Agent visibility. None means unrestricted, failure returns empty."""

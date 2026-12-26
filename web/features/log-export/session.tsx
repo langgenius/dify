@@ -1,8 +1,7 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import type { ZodType } from 'zod'
 import type {
   LastLogExportDetails,
-  LogExportCounts,
   LogExportKind,
   LogExportLatestTask,
   LogExportProcedures,
@@ -10,10 +9,12 @@ import type {
   LogExportTaskStatus,
 } from './types'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
+import type { LogCounts } from '@/features/logs/log-counts'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
+import { Fragment, useRef, useState } from 'react'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
-import { LogExportFiltersForm } from './dialog'
+import { LogDialogHeader, LogExportFiltersForm } from './dialog'
 import { useLogExportDownload } from './download'
 import { LogExportProgress } from './progress-content'
 import {
@@ -28,6 +29,19 @@ type LastLogExportSummary = Omit<
   LastLogExportDetails,
   'task' | 'onDownload' | 'downloading' | 'onViewProgress'
 >
+
+export type LogManagementProps<TParams> = {
+  params: TParams
+  appName: string
+  timezone: string
+  open: boolean
+  tab: string
+  onTabChange: (value: string) => void
+  requiresUpgrade: boolean
+  submitting: boolean
+  titleRef: RefObject<HTMLHeadingElement | null>
+  exportContent: ReactNode
+}
 
 export function LogExportSession<
   TParams extends Record<string, string>,
@@ -56,6 +70,7 @@ export function LogExportSession<
   getCounts,
   getLastExportDetails,
   createBody,
+  management,
   children,
 }: {
   kind: LogExportKind
@@ -81,11 +96,15 @@ export function LogExportSession<
   bodySchema: ZodType<TCreateBody>
   previewQuery: TPreviewQuery
   previewDescription: string
-  getCounts: (preview: TPreviewData) => LogExportCounts | undefined
+  getCounts: (preview: TPreviewData) => LogCounts | undefined
   getLastExportDetails: (task: TLatestTask) => LastLogExportSummary
-  createBody: (counts: LogExportCounts | undefined) => TCreateBody
+  createBody: (counts: LogCounts | undefined) => TCreateBody
+  management: false | ((props: LogManagementProps<TParams>) => ReactNode)
   children: (state: { disabled: boolean; requiresUpgrade: boolean }) => ReactNode
 }) {
+  const [tab, setTab] = useState('export')
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const exportVisible = !management || tab === 'export'
   const requiresUpgrade = planState === 'sandbox'
   const workspaceId = useAtomValue(currentWorkspaceIdAtom) || undefined
   const { download, pending: downloading } = useLogExportDownload()
@@ -133,27 +152,6 @@ export function LogExportSession<
     }),
   )
 
-  if (progressTask && planState === 'unrestricted') {
-    return (
-      <LogExportProgress
-        key={progressTask.task_id}
-        kind={kind}
-        targetId={targetId}
-        workspaceId={workspaceId}
-        open={open}
-        byTaskId={exportsApi.byTaskId}
-        params={{ ...params, task_id: progressTask.task_id }}
-        appName={appName}
-        initialTask={progressTask}
-        cancellation={cancellation}
-        retryExport={retryForProgress(
-          markSubmitted,
-          exportsApi.latest.get.queryKey({ input: { params } }),
-        )}
-      />
-    )
-  }
-
   const previewData = preview.isError ? undefined : preview.data
   const counts = previewData ? getCounts(previewData) : undefined
   const task = latest.data?.task ?? null
@@ -172,9 +170,25 @@ export function LogExportSession<
         }
       : null
 
-  return (
+  const progress = planState === 'unrestricted' ? progressTask : null
+  const exportContent = progress ? (
+    <LogExportProgress
+      key={progress.task_id}
+      kind={kind}
+      targetId={targetId}
+      workspaceId={workspaceId}
+      open={open && exportVisible}
+      byTaskId={exportsApi.byTaskId}
+      params={{ ...params, task_id: progress.task_id }}
+      initialTask={progress}
+      cancellation={cancellation}
+      retryExport={retryForProgress(
+        markSubmitted,
+        exportsApi.latest.get.queryKey({ input: { params } }),
+      )}
+    />
+  ) : (
     <LogExportFiltersForm
-      appName={appName}
       timezone={timezone}
       phase={phase}
       taskInProgress={taskInProgress}
@@ -196,5 +210,35 @@ export function LogExportSession<
     >
       {children({ disabled, requiresUpgrade })}
     </LogExportFiltersForm>
+  )
+
+  return (
+    <>
+      <LogDialogHeader
+        titleRef={titleRef}
+        appName={appName}
+        canDelete={Boolean(management)}
+        submitting={createMutation.isPending}
+        progressTaskId={progress?.task_id}
+      />
+      {management ? (
+        <Fragment key={`${workspaceId}:${kind}:${targetId}:${timezone}`}>
+          {management({
+            params,
+            appName,
+            timezone,
+            tab,
+            onTabChange: setTab,
+            open,
+            requiresUpgrade,
+            submitting: createMutation.isPending,
+            titleRef,
+            exportContent,
+          })}
+        </Fragment>
+      ) : (
+        exportContent
+      )}
+    </>
   )
 }

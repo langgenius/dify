@@ -93,7 +93,6 @@ from services.entities.app_entities import (
     AppListSortBy,
     AppPage,
     AppRecord,
-    AppReference,
     AppSummary,
     CreateAppParams,
     RecentAppListItem,
@@ -101,6 +100,7 @@ from services.entities.app_entities import (
     StarredAppListParams,
     UpdateAppParams,
 )
+from services.entities.app_reference import AppReference
 from services.entities.message_entities import MessageAccount
 from services.errors.app import AppDiscoveryNotFoundError
 from services.errors.app_model_config import AppModelConfigBrokenError

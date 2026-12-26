@@ -232,7 +232,7 @@ def test_retire_all_for_conversations_retires_only_requested_conversations(sqlit
     matching = [
         _workspace("a-root", replace(_SCOPE, owner_id=conversation_a)),
         _workspace("a-node", replace(_SCOPE, owner_id=conversation_a, owner_scope_key="node-1:binding-1")),
-        _workspace("b-root", replace(_SCOPE, owner_id=conversation_b)),
+        _workspace("0-root", replace(_SCOPE, owner_id=conversation_b)),
     ]
     excluded = [
         _workspace("other-conversation", replace(_SCOPE, owner_id="conversation-c")),
@@ -262,12 +262,12 @@ def test_retire_all_for_conversations_retires_only_requested_conversations(sqlit
     retired_ids = repository.retire_all_for_conversations(
         tenant_id=_SCOPE.tenant_id,
         app_id=_SCOPE.app_id,
-        conversation_ids=(conversation_a, conversation_b),
+        conversation_ids=(conversation_b, conversation_a),
     )
     sqlite_session.commit()
     sqlite_session.expire_all()
 
-    assert set(retired_ids) == {workspace.id for workspace in matching}
+    assert retired_ids == ["a-node", "a-root", "0-root"]
     for workspace in matching:
         assert workspace.status is AgentWorkingResourceStatus.RETIRED
         assert workspace.active_guard is None

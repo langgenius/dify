@@ -465,12 +465,18 @@ class AgentWorkspaceRepository:
         return retired
 
     def retire_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> list[str]:
-        """Stage retirement of the run's active Workspaces and their bindings.
+        """Stage one run's Workspace retirement and return IDs for collection after commit."""
+        return self.retire_workflow_runs(tenant_id=tenant_id, app_id=app_id, workflow_run_ids=(workflow_run_id,))
 
-        Scope the run to the tenant and owning App, including Workflow Tool
-        participants and correlated Temporary contexts. Include already-retired
-        IDs so callers can retry collection after committing the transaction.
+    def retire_workflow_runs(self, *, tenant_id: str, app_id: str, workflow_run_ids: Sequence[str]) -> list[str]:
+        """Stage retirement of Workspaces and bindings for the supplied runs in the caller's transaction.
+
+        Check tenant and App ownership, including Workflow Tool participants and Agent call contexts,
+        before deleting node executions. Return already-retired IDs too so collection can be retried after commit.
+        An empty batch does no work. The caller owns commit and rollback.
         """
+        if not workflow_run_ids:
+            return []
         workspaces = self._session.scalars(
             select(AgentWorkspace)
             .where(
@@ -479,29 +485,30 @@ class AgentWorkspaceRepository:
                     and_(
                         or_(AgentWorkspace.app_id == app_id, workflow_tool_workspace_owned_by_app(tenant_id, app_id)),
                         AgentWorkspace.owner_type == AgentWorkspaceOwnerType.WORKFLOW_RUN,
-                        AgentWorkspace.owner_id == workflow_run_id,
+                        AgentWorkspace.owner_id.in_(workflow_run_ids),
                     ),
                     _temporary_context_workspace_owned_by(
                         tenant_id,
                         app_id,
                         AgentCallContext.surface == ParentSurface.WORKFLOW.value,
-                        AgentCallContext.workflow_run_id == workflow_run_id,
+                        AgentCallContext.workflow_run_id.in_(workflow_run_ids),
                     ),
                     _direct_native_context_workspace_owned_by(
                         tenant_id,
                         app_id,
                         AgentCallContext.surface == ParentSurface.WORKFLOW.value,
-                        AgentCallContext.workflow_run_id == workflow_run_id,
+                        AgentCallContext.workflow_run_id.in_(workflow_run_ids),
                     ),
                     _call_tree_workspace_owned_by_root(
                         tenant_id,
                         app_id,
                         AgentCallParentRun.surface == ParentSurface.WORKFLOW.value,
-                        AgentCallParentRun.workflow_run_id == workflow_run_id,
+                        AgentCallParentRun.workflow_run_id.in_(workflow_run_ids),
                     ),
                 ),
                 AgentWorkspace.status.in_((AgentWorkingResourceStatus.ACTIVE, AgentWorkingResourceStatus.RETIRED)),
             )
+            .order_by(AgentWorkspace.owner_id, AgentWorkspace.id)
             # Use a current read after waiting on the lifecycle owner's lock,
             # including when the database has already established a snapshot.
             .with_for_update()
@@ -523,7 +530,7 @@ class AgentWorkspaceRepository:
         Preconditions: every conversation id belongs to ``app_id`` under
         ``tenant_id``; the caller resolves ownership. Postconditions: matching
         ACTIVE workspaces and their ACTIVE bindings are RETIRED and their ids
-        returned; empty ``conversation_ids`` retires nothing. Never commits.
+        returned in owner and workspace ID order; empty ``conversation_ids`` retires nothing. Never commits.
         """
         if not conversation_ids:
             return []
@@ -558,6 +565,7 @@ class AgentWorkspaceRepository:
                 ),
                 AgentWorkspace.status == AgentWorkingResourceStatus.ACTIVE,
             )
+            .order_by(AgentWorkspace.owner_id, AgentWorkspace.id)
             # Use a current read after waiting on the lifecycle owner's lock,
             # including when the database has already established a snapshot.
             .with_for_update()
