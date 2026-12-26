@@ -9,7 +9,7 @@ from collections.abc import Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, override
 from unittest.mock import MagicMock
 
 import pytest
@@ -88,6 +88,8 @@ from graphon.engine_events import (
     GraphEdgeSkippedEvent,
     GraphEdgeTakenEvent,
     NodeRunHumanInputFormFilledEvent,
+    NodeRunStartedEvent,
+    NodeRunSucceededEvent,
 )
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowNodeExecutionMetadataKey
@@ -99,6 +101,7 @@ from graphon.nodes.answer.answer_node import AnswerNode
 from graphon.nodes.answer.entities import AnswerNodeData
 from graphon.nodes.end.end_node import EndNode
 from graphon.nodes.end.entities import EndNodeData
+from graphon.nodes.human_input.entities import HumanInputNodeData as GraphonHumanInputNodeData
 from graphon.nodes.human_input.human_input_node import HumanInputNode
 from graphon.nodes.protocols import FileReferenceFactoryProtocol
 from graphon.nodes.start.entities import StartNodeData
@@ -220,8 +223,11 @@ class InMemoryHumanInputFormRepository(HumanInputFormRepository):
         self._forms_by_node_id[params.node_id] = entity
         return entity
 
-    def get_form(self, node_id: str) -> HumanInputFormEntity | None:
-        return self._forms_by_node_id.get(node_id)
+    def get_form(self, node_id: str, *, form_id: str | None = None) -> HumanInputFormEntity | None:
+        entity = self._forms_by_node_id.get(node_id)
+        if entity is not None and form_id is not None and entity.id != form_id:
+            return None
+        return entity
 
     def mark_timeout(self, node_id: str, *, form_id: str) -> HumanInputFormEntity:
         raise AssertionError(f"unexpected timeout in submission scenario: node={node_id}, form={form_id}")
@@ -299,7 +305,7 @@ def _build_runtime_node(
     )
     return HumanInputNode(
         node_id="human",
-        data=node_data,
+        data=GraphonHumanInputNodeData(title=node_data.title),
         init_params=init_params,
         runtime_state=runtime_state,
         hitl_callback=callback,
@@ -309,7 +315,7 @@ def _build_runtime_node(
 class TestUserAction:
     """Test UserActionConfig entity."""
 
-    def test_user_action_length_boundaries(self):
+    def test_user_action_length_boundaries(self) -> None:
         """Test user action id and title length boundaries."""
         action = UserActionConfig(id="a" * 20, title="b" * 100)
 
@@ -323,7 +329,7 @@ class TestUserAction:
             ("title", "b" * 101),
         ],
     )
-    def test_user_action_length_limits(self, field_name: str, value: str):
+    def test_user_action_length_limits(self, field_name: str, value: str) -> None:
         """User action fields should enforce max length."""
         data = {"id": "approve", "title": "Approve"}
         data[field_name] = value
@@ -346,12 +352,14 @@ class TestHumanInputNodeData:
             (3, TimeoutUnit.DAY, datetime(2025, 1, 4)),
         ],
     )
-    def test_expiration_time_uses_configured_timeout(self, timeout: int, timeout_unit: TimeoutUnit, expected: datetime):
+    def test_expiration_time_uses_configured_timeout(
+        self, timeout: int, timeout_unit: TimeoutUnit, expected: datetime
+    ) -> None:
         node_data = HumanInputNodeData(title="Test Node", timeout=timeout, timeout_unit=timeout_unit)
 
         assert node_data.expiration_time(datetime(2025, 1, 1)) == expected
 
-    def test_node_data_with_multiple_delivery_methods(self):
+    def test_node_data_with_multiple_delivery_methods(self) -> None:
         """Node data does not declare delivery methods, but must carry all of them, including disabled ones."""
         delivery_methods = [
             WebAppDeliveryMethod(enabled=True, config=_WebAppDeliveryConfig()),
@@ -367,7 +375,7 @@ class TestHumanInputNodeData:
 
         assert parse_human_input_delivery_methods(node_data) == delivery_methods
 
-    def test_node_data_defaults(self):
+    def test_node_data_defaults(self) -> None:
         """Test node data with default values."""
         node_data = HumanInputNodeData(title="Test Node")
 
@@ -380,7 +388,7 @@ class TestHumanInputNodeData:
         assert node_data.timeout == 36
         assert node_data.timeout_unit == TimeoutUnit.HOUR
 
-    def test_duplicate_input_output_variable_name_raises_validation_error(self):
+    def test_duplicate_input_output_variable_name_raises_validation_error(self) -> None:
         """Duplicate form input output_variable_name should raise validation error."""
         duplicate_inputs = [
             ParagraphInputConfig(output_variable_name="content"),
@@ -390,7 +398,7 @@ class TestHumanInputNodeData:
         with pytest.raises(ValidationError, match="duplicated output_variable_name 'content'"):
             HumanInputNodeData(title="Test Node", inputs=duplicate_inputs)
 
-    def test_duplicate_user_action_ids_raise_validation_error(self):
+    def test_duplicate_user_action_ids_raise_validation_error(self) -> None:
         """Duplicate user action ids should raise validation error."""
         duplicate_actions = [
             UserActionConfig(id="submit", title="Submit"),
@@ -400,7 +408,7 @@ class TestHumanInputNodeData:
         with pytest.raises(ValidationError, match="duplicated user action id 'submit'"):
             HumanInputNodeData(title="Test Node", user_actions=duplicate_actions)
 
-    def test_extract_outputs_field_names(self):
+    def test_extract_outputs_field_names(self) -> None:
         content = r"""This is titile {{#start.title#}}
 
         A content is required:
@@ -421,7 +429,7 @@ class TestRecipients:
     """Test email recipient entities."""
 
     @pytest.mark.parametrize("include_bound_group", [True, False])
-    def test_email_recipients_keep_items_with_or_without_bound_group(self, include_bound_group: bool):
+    def test_email_recipients_keep_items_with_or_without_bound_group(self, include_bound_group: bool) -> None:
         recipients = EmailRecipients(
             include_bound_group=include_bound_group,
             items=[
@@ -440,11 +448,11 @@ class TestRecipients:
             ],
         }
 
-    def test_legacy_recipient_keys_are_rejected(self):
+    def test_legacy_recipient_keys_are_rejected(self) -> None:
         with pytest.raises(ValidationError):
-            MemberRecipient(type=EmailRecipientType.MEMBER, user_id="user-123")
+            MemberRecipient.model_validate({"type": EmailRecipientType.MEMBER, "user_id": "user-123"})
 
-        recipients = EmailRecipients(whole_workspace=True, items=[])
+        recipients = EmailRecipients.model_validate({"whole_workspace": True, "items": []})
         assert recipients.include_bound_group is True
         assert recipients.items == []
 
@@ -498,7 +506,7 @@ class TestHumanInputNodeVariableResolution:
         }
         return FormDefinition.model_validate_json(form.form_definition), list(deliveries)
 
-    def test_resolves_variable_defaults(self, sqlite_session_factory: sessionmaker[Session]):
+    def test_resolves_variable_defaults(self, sqlite_session_factory: sessionmaker[Session]) -> None:
         runtime_state = _build_runtime_state()
         runtime_state.variable_pool.add(("start", "name"), "Jane Doe")
         node_data = HumanInputNodeData(
@@ -526,7 +534,9 @@ class TestHumanInputNodeVariableResolution:
 
         assert definition.default_values == {"user_name": "Jane Doe"}
 
-    def test_debugger_shows_form_in_ui_without_webapp_delivery(self, sqlite_session_factory: sessionmaker[Session]):
+    def test_debugger_shows_form_in_ui_without_webapp_delivery(
+        self, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
         node_data = HumanInputNodeData(
             title="Human Input",
             form_content="Provide your name",
@@ -543,7 +553,7 @@ class TestHumanInputNodeVariableResolution:
 
     def test_webapp_runtime_keeps_form_visible_in_ui_when_webapp_delivery_is_enabled(
         self, sqlite_session_factory: sessionmaker[Session]
-    ):
+    ) -> None:
         definition, deliveries = self._request_form(
             sqlite_session_factory,
             HumanInputNodeData.model_validate(
@@ -564,7 +574,9 @@ class TestHumanInputNodeVariableResolution:
         assert delivery.delivery_method_type == DeliveryMethodType.WEBAPP
         assert [recipient.recipient_type for recipient in delivery.recipients] == [RecipientType.STANDALONE_WEB_APP]
 
-    def test_debugger_debug_mode_overrides_email_recipients(self, sqlite_session_factory: sessionmaker[Session]):
+    def test_debugger_debug_mode_overrides_email_recipients(
+        self, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
         node_data = HumanInputNodeData(
             title="Human Input",
             form_content="Provide your name",
@@ -633,7 +645,7 @@ class TestHumanInputNodeRenderedContent:
         assert isinstance(completed_event, StreamCompletedEvent)
         return completed_event.node_run_result
 
-    def test_replaces_outputs_placeholders_after_submission(self):
+    def test_replaces_outputs_placeholders_after_submission(self) -> None:
         node_data = HumanInputNodeData(
             title="Human Input",
             form_content="Name: {{#$output.name#}}",
@@ -651,7 +663,7 @@ class TestHumanInputNodeRenderedContent:
             "__rendered_content": StringSegment(value="Name: Alice"),
         }
 
-    def test_resume_restores_file_outputs_as_runtime_segments(self):
+    def test_resume_restores_file_outputs_as_runtime_segments(self) -> None:
         node_data = HumanInputNodeData(
             title="Human Input",
             form_content=(
@@ -729,14 +741,19 @@ def _persist_form(
         session.add(form)
 
 
-class _FakeFormRepository:
+class _FakeFormRepository(HumanInputFormRepository):
     def __init__(self, form: _InMemoryFormEntity) -> None:
         self._form = form
 
-    def get_form(self, *_args, **_kwargs):
+    def create_form(self, params: FormCreateParams) -> HumanInputFormEntity:
+        raise AssertionError(f"unexpected create_form in fake repo: node={params.node_id}")
+
+    def get_form(self, node_id: str, *, form_id: str | None = None) -> HumanInputFormEntity | None:
+        del node_id, form_id
         return self._form
 
-    def mark_timeout(self, _node_id: str, *, form_id: str):
+    def mark_timeout(self, node_id: str, *, form_id: str) -> HumanInputFormEntity:
+        del node_id
         assert form_id == self._form.id
         self._form.status_value = HumanInputFormStatus.TIMEOUT
         return self._form
@@ -745,7 +762,7 @@ class _FakeFormRepository:
 def _build_node_with_form(node_id: str, node_data: HumanInputNodeData, form: _InMemoryFormEntity) -> HumanInputNode:
     node = HumanInputNode(
         node_id=node_id,
-        data=node_data,
+        data=GraphonHumanInputNodeData(title=node_data.title),
         init_params=_build_init_params(InvokeFrom.SERVICE_API),
         runtime_state=_build_runtime_state(),
         hitl_callback=DifyHITLCallback(
@@ -827,14 +844,20 @@ def _build_timeout_node(
 
 
 def _publish_node_events(node: HumanInputNode) -> list[AppQueueEvent]:
+    events: list[EngineEvent] = []
+    for event in node.run():
+        assert isinstance(event, EngineEvent)
+        events.append(event)
     return _publish_graph_events(
-        _filter_human_input_events(node.run(), node=node),
+        _filter_human_input_events(events, node=node),
         graph=Graph(root_node=node),
         runtime_state=node.runtime_state,
     )
 
 
-def _filter_human_input_events(events: Iterable[EngineEvent], *, node: HumanInputNode | None = None):
+def _filter_human_input_events(
+    events: Iterable[EngineEvent], *, node: HumanInputNode | None = None
+) -> Iterable[EngineEvent]:
     node = node or _build_node()
     return filter_engine_events(
         events,
@@ -847,8 +870,11 @@ def _filter_human_input_events(events: Iterable[EngineEvent], *, node: HumanInpu
 
 
 @pytest.mark.parametrize("event_type", [GraphEdgeTakenEvent, GraphEdgeSkippedEvent])
-def test_human_input_filter_forwards_traversals_without_waiting_for_completion(event_type):
+def test_human_input_filter_forwards_traversals_without_waiting_for_completion(
+    event_type: type[GraphEdgeTakenEvent | GraphEdgeSkippedEvent],
+) -> None:
     started, _ = list(_build_node().run())
+    assert isinstance(started, NodeRunStartedEvent)
     edge = event_type(frame_id=ROOT_FRAME_ID, edge_id="human-answer", source_node_id="node-1", target_node_id="answer")
     edge_forwarded = False
 
@@ -864,9 +890,11 @@ def test_human_input_filter_forwards_traversals_without_waiting_for_completion(e
     assert list(events) == []
 
 
-def test_form_events_keep_titles_for_interleaved_executions_of_one_node():
+def test_form_events_keep_titles_for_interleaved_executions_of_one_node() -> None:
     node = _build_node()
     started, succeeded = list(node.run())
+    assert isinstance(started, NodeRunStartedEvent)
+    assert isinstance(succeeded, NodeRunSucceededEvent)
     first_start = started.model_copy(update={"id": "first", "node_title": "First approval"})
     second_start = started.model_copy(update={"id": "second", "node_title": "Second approval"})
     first_result = succeeded.model_copy(
@@ -920,6 +948,7 @@ class _EventQueue(AppQueueManager):
         assert pub_from in {PublishFrom.APPLICATION_MANAGER, PublishFrom.TASK_PIPELINE}
         self.events.append(event)
 
+    @override
     def listen(self) -> Generator[WorkflowQueueMessage]:
         for event in self.events:
             yield WorkflowQueueMessage(task_id="task-1", app_mode=AppMode.ADVANCED_CHAT, event=event)
@@ -1042,7 +1071,7 @@ def _sse_payloads(
 @pytest.mark.parametrize("invoke_from", [InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP], ids=["full", "simple"])
 def test_submitted_human_input_reaches_response_stream(
     invoke_from: InvokeFrom, app: Flask, sqlite_session_factory: sessionmaker[Session]
-):
+) -> None:
     events = _publish_node_events(_build_node())
 
     payloads = _sse_payloads(events, invoke_from, app, sqlite_session_factory)
@@ -1074,7 +1103,9 @@ def test_submitted_human_input_reaches_response_stream(
     assert submitted_data["attachments"][0]["type"] == "image"
 
 
-def test_button_only_human_input_reaches_response_stream(app: Flask, sqlite_session_factory: sessionmaker[Session]):
+def test_button_only_human_input_reaches_response_stream(
+    app: Flask, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     events = _publish_node_events(_build_node("Approve deployment?", with_inputs=False))
 
     payloads = _sse_payloads(events, InvokeFrom.WEB_APP, app, sqlite_session_factory)
@@ -1092,7 +1123,7 @@ def test_button_only_human_input_reaches_response_stream(app: Flask, sqlite_sess
 @pytest.mark.parametrize("status", [HumanInputFormStatus.TIMEOUT, HumanInputFormStatus.WAITING])
 def test_timed_out_human_input_reaches_response_stream(
     status: HumanInputFormStatus, sqlite_session_factory: sessionmaker[Session], app: Flask
-):
+) -> None:
     expiration_time = datetime(2025, 1, 1)
     for form_id, expiration in (
         ("previous-execution", datetime(2024, 1, 1)),
@@ -1127,7 +1158,7 @@ def test_timed_out_human_input_reaches_response_stream(
 @pytest.mark.parametrize("terminal", ["end", "answer"])
 def test_human_input_completion_and_referenced_answer_reach_response_stream(
     timed_out: bool, terminal: str, mocker: MockerFixture, app: Flask, sqlite_session_factory: sessionmaker[Session]
-):
+) -> None:
     expiration_time = datetime(2025, 1, 1)
     node = (
         _build_timeout_node(expiration_time, node_id="human")
@@ -1211,7 +1242,7 @@ def test_human_input_completion_and_referenced_answer_reach_response_stream(
 @pytest.mark.parametrize("form_owner", [None, ("other-app", "node-1"), ("app", "other-node")])
 def test_timeout_rejects_missing_or_unrelated_form(
     form_owner: tuple[str, str] | None, sqlite_session_factory: sessionmaker[Session]
-):
+) -> None:
     if form_owner is not None:
         app_id, node_id = form_owner
         _persist_form(
