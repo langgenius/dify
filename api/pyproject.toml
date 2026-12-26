@@ -5,7 +5,7 @@ requires-python = "~=3.13.0"
 
 dependencies = [
     # Legacy: mature and widely deployed
-    "alembic>=1.17.2,<2.0.0",
+    "alembic>=1.20.1,<2.0.0",
     "beautifulsoup4>=4.14.3,<5.0.0",
     "billiard>=4.2.3,<5.0.0",
     "bleach>=6.4.0,<7.0.0",
@@ -57,10 +57,10 @@ dependencies = [
     "python-magic>=0.4.27,<1.0.0",
     "python-socketio>=5.13.0,<6.0.0",
     "pyyaml>=6.0.3,<7.0.0",
-    "redis[hiredis]>=8.2.0,<9.0.0",
+    "redis[hiredis]>=8.2.1,<9.0.0",
     "requests>=2.34.2,<3.0.0",
     "sendgrid>=6.12.5,<7.0.0",
-    "sqlalchemy>=2.0.49,<3.0.0",
+    "sqlalchemy>=2.1.10,<3.0.0",
     "sseclient-py>=1.8.0,<2.0.0",
     "tenacity>=8.5.0,<9.0.0",
     "tqdm>=4.67.3,<5.0.0",
