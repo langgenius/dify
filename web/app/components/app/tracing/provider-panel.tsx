@@ -11,6 +11,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { ProviderCapabilities } from './provider-capabilities'
+import providerIcons from './provider-icons.module.css'
 import { tracingProviders } from './providers'
 import { usesAgentTracePipeline } from './resource'
 
@@ -130,7 +131,14 @@ export function TracingProviderCard({
       )}
       <div className="flex items-center justify-between space-x-1">
         <div className="flex items-center">
-          <span aria-hidden className={cn(tracingProviders[provider].panelIcon, 'h-6')} />
+          <span
+            aria-hidden
+            className={cn(
+              providerIcons[`${provider}Big`],
+              tracingProviders[provider].panelIconWidth,
+              'h-6',
+            )}
+          />
           {selected && (
             <Badge tone="accent" className="ms-1">
               {t(($) => $['tracing.inUse'])}
