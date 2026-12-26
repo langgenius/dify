@@ -25,23 +25,28 @@ from services.message_suggested_questions_generator import _default_suggested_qu
 
 
 @pytest.mark.parametrize(
-    ("thinking_type", "thinking_options", "reasoning_options", "expected"),
+    ("thinking_name", "thinking_type", "thinking_options", "reasoning_options", "predefined", "expected"),
     [
-        (None, [], [], {}),
-        (None, [], ["minimal", "low", "medium", "high"], {"reasoning_effort": "minimal"}),
-        (None, [], ["low", "none", "minimal"], {"reasoning_effort": "none"}),
-        (None, [], ["low", "high"], {"reasoning_effort": "low"}),
-        (None, [], ["medium", "high"], {}),
-        (ParameterType.BOOLEAN, [], ["low", "high"], {"thinking": False}),
-        (ParameterType.STRING, ["enabled", "disabled"], ["low", "high"], {"thinking": "disabled"}),
-        (ParameterType.STRING, ["enabled"], ["low", "high"], {"reasoning_effort": "low"}),
+        ("thinking", None, [], [], True, {}),
+        ("thinking", None, [], ["minimal", "low", "medium", "high"], True, {"reasoning_effort": "minimal"}),
+        ("thinking", None, [], ["low", "none", "minimal"], True, {"reasoning_effort": "none"}),
+        ("thinking", None, [], ["low", "high"], True, {"reasoning_effort": "low"}),
+        ("thinking", None, [], ["medium", "high"], True, {}),
+        ("thinking", ParameterType.BOOLEAN, [], ["low", "high"], True, {"thinking": False}),
+        ("thinking", ParameterType.STRING, ["enabled", "disabled"], ["low", "high"], True, {"thinking": "disabled"}),
+        ("thinking", ParameterType.STRING, ["enabled"], ["low", "high"], True, {"reasoning_effort": "low"}),
+        ("thinking", None, [], ["none", "minimal", "low", "medium", "high", "xhigh"], False, {}),
+        ("enable_thinking", ParameterType.BOOLEAN, [], ["none", "low"], False, {"enable_thinking": False}),
+        ("enable_thinking", ParameterType.STRING, [], ["none", "low"], False, {}),
     ],
 )
 def test_default_model_parameters_use_cached_provider_schema(
     flask_app_with_containers: Flask,
+    thinking_name: str,
     thinking_type: ParameterType | None,
     thinking_options: list[str],
     reasoning_options: list[str],
+    predefined: bool,
     expected: dict[str, object],
 ) -> None:
     tenant_id = str(uuid4())
@@ -55,7 +60,7 @@ def test_default_model_parameters_use_cached_provider_schema(
     if thinking_type is not None:
         rules.append(
             ParameterRule(
-                name="thinking", label=I18nObject(en_US="Thinking"), type=thinking_type, options=thinking_options
+                name=thinking_name, label=I18nObject(en_US="Thinking"), type=thinking_type, options=thinking_options
             )
         )
     if reasoning_options:
@@ -71,7 +76,7 @@ def test_default_model_parameters_use_cached_provider_schema(
         model="questions-model",
         label=I18nObject(en_US="Questions model"),
         model_type=ModelType.LLM,
-        fetch_from=FetchFrom.PREDEFINED_MODEL,
+        fetch_from=FetchFrom.PREDEFINED_MODEL if predefined else FetchFrom.CUSTOMIZABLE_MODEL,
         model_properties={},
         parameter_rules=rules,
     )
