@@ -204,6 +204,8 @@ def test_multiple_retrieval_with_one_internal_dataset_honors_request_top_k(
         return hits[:top_k]
 
     monkeypatch.setattr(RetrievalService, "retrieve", retrieve)
+    # Keep the asynchronous hit counter from writing after the SQLite fixture closes.
+    monkeypatch.setattr(KnowledgeRetrievalApplicationService, "_record_hits", lambda _self, _segment_ids: None)
     payload = _payload()
     payload["retrieval"] = {
         "mode": "multiple",
