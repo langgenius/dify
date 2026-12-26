@@ -347,7 +347,7 @@ describe('usePrefetchOnIntent', () => {
     const options = queryOptions({
       queryKey: ['item', 'pointer-down'],
       queryFn,
-      staleTime: 60_000,
+      staleTime: 0,
     })
 
     // Off by default.
