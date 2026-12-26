@@ -14,7 +14,6 @@ import click
 from sqlalchemy import ColumnElement, delete, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
-import app
 from configs import dify_config
 from core.db.session_factory import session_factory
 from models.oauth import OAuthAccessToken
