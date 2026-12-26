@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.storage.storage_type import StorageType
+from graphon.file import FileTransferMethod, FileType
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Document
 from models.enums import CreatorUserRole, DataSourceType, DocumentCreatedFrom, IndexingStatus
@@ -14,7 +15,7 @@ from models.knowledge_fs import (
     KnowledgeFSUpgradeFileLeaseStatus,
     KnowledgeFSUpgradeJob,
 )
-from models.model import UploadFile
+from models.model import MessageFile, UploadFile
 from services.dataset_knowledge_fs_upgrade_file_lease import (
     active_upgrade_file_ids,
     cleanup_deferred_upgrade_files,
@@ -27,6 +28,7 @@ _ACCOUNT_ID = "00000000-0000-0000-0000-000000000002"
 _DATASET_ID = "00000000-0000-0000-0000-000000000003"
 _ACTIVE_FILE_ID = "00000000-0000-0000-0000-000000000004"
 _EXPIRED_FILE_ID = "00000000-0000-0000-0000-000000000005"
+_MESSAGE_ID = "00000000-0000-0000-0000-000000000006"
 
 
 def test_only_active_unexpired_source_files_are_protected(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -293,3 +295,97 @@ def test_expired_lease_sweeper_deletes_deferred_orphan_file(
         persisted_lease = session.get(KnowledgeFSUpgradeFileLease, lease.id)
         assert persisted_lease is not None
         assert persisted_lease.status is KnowledgeFSUpgradeFileLeaseStatus.EXPIRED
+
+
+def _seed_chat_attached_file_with_deferred_cleanup(
+    sqlite_session_factory: sessionmaker[Session],
+    *,
+    idempotency_key: str,
+    lease_expires_at: datetime,
+) -> tuple[str, str]:
+    """Persist an upload that a chat message still attaches, plus a lease with a pending cleanup request."""
+
+    now = naive_utc_now()
+    job = KnowledgeFSUpgradeJob(
+        tenant_id=_TENANT_ID,
+        old_dataset_id=_DATASET_ID,
+        requested_by_account_id=_ACCOUNT_ID,
+        owner_account_id=_ACCOUNT_ID,
+        idempotency_key=idempotency_key,
+        snapshot_at=now,
+        config_snapshot={},
+        permission_snapshot={},
+        app_binding_snapshot=[],
+        tag_ids_snapshot=[],
+    )
+    upload_file = UploadFile(
+        tenant_id=_TENANT_ID,
+        storage_type=StorageType.LOCAL,
+        key=f"upload_files/{_TENANT_ID}/{idempotency_key}.txt",
+        name=f"{idempotency_key}.txt",
+        size=10,
+        extension="txt",
+        mime_type="text/plain",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by=_ACCOUNT_ID,
+        created_at=now,
+        used=True,
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add_all([job, upload_file])
+        session.flush()
+        lease = KnowledgeFSUpgradeFileLease(
+            job_id=job.id,
+            old_upload_file_id=upload_file.id,
+            expires_at=lease_expires_at,
+            cleanup_requested_at=now - timedelta(minutes=1),
+        )
+        attachment = MessageFile(
+            message_id=_MESSAGE_ID,
+            type=FileType.DOCUMENT,
+            transfer_method=FileTransferMethod.LOCAL_FILE,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by=_ACCOUNT_ID,
+            upload_file_id=upload_file.id,
+        )
+        session.add_all([lease, attachment])
+    return job.id, upload_file.id
+
+
+def test_lease_release_keeps_file_attached_to_a_chat_message(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    now = naive_utc_now()
+    job_id, upload_file_id = _seed_chat_attached_file_with_deferred_cleanup(
+        sqlite_session_factory,
+        idempotency_key="upgrade-release-chat-attachment",
+        lease_expires_at=now + timedelta(minutes=1),
+    )
+
+    with patch("services.dataset_knowledge_fs_upgrade_file_lease.storage") as storage:
+        with sqlite_session_factory.begin() as session:
+            assert release_upgrade_file_lease(session, job_id=job_id, upload_file_id=upload_file_id, now=now) is False
+
+    storage.delete.assert_not_called()
+    with sqlite_session_factory() as session:
+        assert session.get(UploadFile, upload_file_id) is not None
+
+
+def test_expired_lease_sweeper_keeps_file_attached_to_a_chat_message(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    now = naive_utc_now()
+    _, upload_file_id = _seed_chat_attached_file_with_deferred_cleanup(
+        sqlite_session_factory,
+        idempotency_key="upgrade-sweep-chat-attachment",
+        lease_expires_at=now - timedelta(seconds=1),
+    )
+
+    with patch("services.dataset_knowledge_fs_upgrade_file_lease.storage") as storage:
+        assert cleanup_deferred_upgrade_files(sqlite_session_factory, now=now) == 0
+
+    storage.delete.assert_not_called()
+    with sqlite_session_factory() as session:
+        assert session.get(UploadFile, upload_file_id) is not None
+        leases = list(session.query(KnowledgeFSUpgradeFileLease).filter_by(old_upload_file_id=upload_file_id))
+        assert [lease.cleanup_requested_at for lease in leases] == [None]
