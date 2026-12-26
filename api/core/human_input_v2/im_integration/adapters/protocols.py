@@ -31,10 +31,10 @@ class IMDirectory(Protocol):
     """Adapter-bound directory capability."""
 
     def read_directory(self) -> Directory | DirectoryReadFailure:
-        """Return identities with downloaded avatars, or fail without partial entries.
+        """Return all directory identities, or fail without partial entries.
 
-        Provider authentication and image retrieval finish before returning.
-        Missing avatars and HTTP 404 are None; other avatar errors fail the snapshot.
+        Provider authentication finishes before returning. Directory sync does
+        not download provider avatars.
         """
         ...
 

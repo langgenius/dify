@@ -10,7 +10,6 @@ from urllib import error as urllib_error
 from urllib import request as urllib_request
 from urllib.parse import urlparse
 
-import httpx
 import pytest
 from alibabacloud_dingtalk.oauth2_1_0.models import GetTokenRequest, GetTokenResponse, GetTokenResponseBody
 from alibabacloud_dingtalk.robot_1_0.models import (
@@ -41,7 +40,7 @@ from core.human_input_v2.im_integration.adapters.dingtalk import (
     _DingTalkDirectory,
     _DingTalkMessaging,
 )
-from core.human_input_v2.im_integration.adapters.entities import Avatar, IMProviderError
+from core.human_input_v2.im_integration.adapters.entities import IMProviderError
 
 
 @dataclass(frozen=True, slots=True)
@@ -615,15 +614,7 @@ def test_adapter_rejects_non_resolved_credentials_before_client_construction(mon
 
 
 def test_directory_fixture_preserves_full_traversal_and_minimal_projection(mocker: MockerFixture) -> None:
-    mocker.patch(
-        "core.file.remote_fetcher.make_request",
-        return_value=httpx.Response(
-            200,
-            headers={"Content-Type": "image/png"},
-            content=b"avatar-image",
-            request=httpx.Request("GET", "https://example.invalid/fake-user-001.png"),
-        ),
-    )
+    download = mocker.patch("core.file.remote_fetcher.make_request")
     fixture = _load_sanitized_protocol_fixture()
     exchanges = fixture["directory"]
     assert isinstance(exchanges, list)
@@ -653,7 +644,6 @@ def test_directory_fixture_preserves_full_traversal_and_minimal_projection(mocke
                 ProviderUserId("fake-user-001"),
                 "Fake User One",
                 "fake.user.one@example.invalid",
-                avatar=Avatar(mime_type="image/png", data=b"avatar-image"),
             ),
             dingtalk_module.DirectoryEntry(ProviderUserId("fake-user-002"), None, None),
             dingtalk_module.DirectoryEntry(ProviderUserId("fake-user-003"), None, None),
@@ -661,10 +651,13 @@ def test_directory_fixture_preserves_full_traversal_and_minimal_projection(mocke
     )
     assert queued == []
     assert all(set(request.body) <= {"dept_id", "cursor", "size"} for request in recorded)
+    download.assert_not_called()
 
 
-@pytest.mark.parametrize("avatar", [None, "", " "])
-def test_directory_accepts_unavailable_avatar(avatar: str | None) -> None:
+@pytest.mark.parametrize("avatar", [None, "", " ", "https://example.invalid/avatar.png"])
+def test_directory_ignores_avatar_field_without_downloading(mocker: MockerFixture, avatar: str | None) -> None:
+    download = mocker.patch("core.file.remote_fetcher.make_request")
+
     def route(request: _RecordedRequest) -> tuple[int, dict[str, object]]:
         if request.path.endswith("/department/listsub"):
             return 200, {"errcode": 0, "result": []}
@@ -675,8 +668,8 @@ def test_directory_accepts_unavailable_avatar(avatar: str | None) -> None:
 
     result = _DingTalkDirectory(_FakeTokenProvider("token"), _http_client(route)).read_directory()
 
-    assert isinstance(result, Directory)
-    assert result.entries[0].avatar is None
+    assert result == Directory((dingtalk_module.DirectoryEntry(ProviderUserId("user"), None, None),))
+    download.assert_not_called()
 
 
 def test_directory_ignores_repeated_department_edges_without_revisiting() -> None:

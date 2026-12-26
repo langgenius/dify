@@ -20,6 +20,7 @@ from concurrent.futures import Future
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from string import punctuation
 from typing import ClassVar, Literal, Never, Protocol, override, runtime_checkable
 from urllib.parse import parse_qs, urlsplit
@@ -32,13 +33,12 @@ from lark_oapi.channel import FeishuChannel, TransportConfig
 from lark_oapi.core.exception import AccessTokenException, ObtainAccessTokenException
 from lark_oapi.event.callback.model.p2_card_action_trigger import P2CardActionTrigger, P2CardActionTriggerResponse
 from lark_oapi.ws import client as sdk_ws_client_module
-from pydantic import AliasPath, BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, field_validator
 from requests.exceptions import Timeout as RequestsTimeout
 from websockets.asyncio.client import ClientConnection
 
 from core.human_input import ButtonStyle
 from core.human_input_v2.entities import IMProvider
-from core.human_input_v2.im_integration.adapters.avatar import read_avatars
 from core.human_input_v2.im_integration.adapters.credentials import (
     FeishuCredentials,
     LarkCredentials,
@@ -749,14 +749,6 @@ class _DirectoryUser(_ExternalResponseModel):
     name: str | None = None
     email: str | None = None
     enterprise_email: str | None = None
-    avatar_url: str | None = Field(default=None, validation_alias=AliasPath("avatar", "avatar_240"))
-
-    @field_validator("avatar_url")
-    @classmethod
-    def _normalize_avatar_url(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        return value.strip() or None
 
 
 class _DirectoryDepartment(_ExternalResponseModel):
@@ -770,6 +762,10 @@ class _UserPageData(_ExternalResponseModel):
     page_token: str | None = Field(default=None, strict=True)
 
 
+class _DirectoryResponseEnvelope(_ExternalResponseModel):
+    code: int
+
+
 class _UserPageResponse(_ExternalResponseModel):
     code: int
     data: _UserPageData | None = None
@@ -781,7 +777,8 @@ class _DepartmentPageData(_ExternalResponseModel):
     page_token: str | None = Field(default=None, strict=True)
 
 
-class _DepartmentPageResponse(_CredentialResponse):
+class _DepartmentPageResponse(_ExternalResponseModel):
+    code: int
     data: _DepartmentPageData | None = None
 
 
@@ -1189,6 +1186,28 @@ class _FeishuLarkLocatorPayload(_Base64JSONLocatorPayload):
     message_id: str = Field(min_length=1, pattern=r"\S")
 
 
+class _DirectoryReadStage(StrEnum):
+    LIST_USERS = "list-users"
+    LIST_DEPARTMENTS = "list-departments"
+    UNKNOWN = "unknown"
+
+
+class _DirectoryStageError(Exception):
+    """Carry safe static stage diagnostics without raw provider payloads."""
+
+    def __init__(
+        self,
+        stage: _DirectoryReadStage,
+        *,
+        error_type: str,
+        provider_error_code: int | None = None,
+    ) -> None:
+        super().__init__(stage.value)
+        self.stage = stage
+        self.error_type = error_type
+        self.provider_error_code = provider_error_code
+
+
 class _FeishuLarkDirectory(IMDirectory):
     def __init__(self, gateway: _SDKGateway, provider: _FeishuLarkProvider) -> None:
         self._gateway = gateway
@@ -1196,11 +1215,62 @@ class _FeishuLarkDirectory(IMDirectory):
 
     @override
     def read_directory(self) -> Directory | DirectoryReadFailure:
+        """Return all directory identities or fail safely without partial entries.
+
+        Preconditions:
+            - The bound SDK gateway is configured for ``self._provider``.
+
+        Postconditions:
+            - On success, returns a complete ``Directory`` without downloading avatars.
+            - On failure, logs only safe static diagnostics (provider, stage,
+              exception type name, and optional numeric provider error code)
+              and returns ``DirectoryReadFailure`` without partial entries.
+        """
         try:
             return self._read_complete_directory()
-        except Exception:
-            _log_safe_error("Feishu/Lark directory read failed", extra={"im_provider": self._provider.value})
+        except _DirectoryStageError as error:
+            self._log_directory_failure(
+                stage=error.stage,
+                error_type=error.error_type,
+                provider_error_code=error.provider_error_code,
+            )
             return DirectoryReadFailure(f"{_provider_name(self._provider)} directory could not be read completely.")
+        except Exception as error:
+            self._log_directory_failure(
+                stage=_DirectoryReadStage.UNKNOWN,
+                error_type=type(error).__name__,
+                provider_error_code=None,
+            )
+            return DirectoryReadFailure(f"{_provider_name(self._provider)} directory could not be read completely.")
+
+    def _log_directory_failure(
+        self,
+        *,
+        stage: _DirectoryReadStage,
+        error_type: str,
+        provider_error_code: int | None,
+    ) -> None:
+        extra: dict[str, object] = {
+            "im_provider": self._provider.value,
+            "stage": stage.value,
+            "error_type": error_type,
+        }
+        if provider_error_code is not None:
+            extra["provider_error_code"] = provider_error_code
+            logger.error(
+                "Feishu/Lark directory read failed at %s stage: error_type=%s provider_error_code=%d",
+                stage.value,
+                error_type,
+                provider_error_code,
+                extra=extra,
+            )
+        else:
+            logger.error(
+                "Feishu/Lark directory read failed at %s stage: error_type=%s",
+                stage.value,
+                error_type,
+                extra=extra,
+            )
 
     def _read_complete_directory(self) -> Directory:
         users: list[_DirectoryUser] = []
@@ -1211,59 +1281,102 @@ class _FeishuLarkDirectory(IMDirectory):
         while pending_departments:
             department = pending_departments.popleft()
             for user in self._read_users(department):
-                if user.union_id in seen_users:
-                    continue
-                seen_users.add(user.union_id)
-                users.append(user)
+                if user.union_id not in seen_users:
+                    seen_users.add(user.union_id)
+                    users.append(user)
             for child in self._read_child_departments(department):
-                if child in seen_departments:
-                    continue
-                seen_departments.add(child)
-                pending_departments.append(child)
-        avatars = read_avatars([user.avatar_url for user in users])
+                if child not in seen_departments:
+                    seen_departments.add(child)
+                    pending_departments.append(child)
         return Directory(
             tuple(
                 DirectoryEntry(
                     provider_user_id=ProviderUserId(user.union_id),
                     display_name=_optional_string(user.name),
                     email=_optional_string(user.enterprise_email) or _optional_string(user.email),
-                    avatar=avatar,
                 )
-                for user, avatar in zip(users, avatars, strict=True)
+                for user in users
             )
         )
+
+    @staticmethod
+    def _sdk_error_code(error: Exception) -> int | None:
+        if isinstance(error, (AccessTokenException, ObtainAccessTokenException)) and type(error.code) is int:
+            return error.code
+        return None
 
     def _read_users(self, department: _DepartmentIdentity) -> tuple[_DirectoryUser, ...]:
         users: list[_DirectoryUser] = []
         page_token: str | None = None
         seen_tokens: set[str] = set()
-        while True:
-            response = _UserPageResponse.model_validate(self._gateway.list_users(department, page_token))
-            if response.code != 0 or response.data is None:
-                raise ValueError("directory user page was rejected")
-            users.extend(response.data.items)
-            page_token = _next_page_token(response.data.has_more, response.data.page_token, seen_tokens)
-            if page_token is None:
-                return tuple(users)
+        try:
+            while True:
+                payload = self._gateway.list_users(department, page_token)
+                envelope = _DirectoryResponseEnvelope.model_validate(payload)
+                if envelope.code != 0:
+                    raise _DirectoryStageError(
+                        _DirectoryReadStage.LIST_USERS,
+                        error_type="ProviderRejection",
+                        provider_error_code=envelope.code,
+                    )
+                response = _UserPageResponse.model_validate(payload)
+                if response.data is None:
+                    raise _DirectoryStageError(
+                        _DirectoryReadStage.LIST_USERS,
+                        error_type="MissingResponseData",
+                    )
+                users.extend(response.data.items)
+                page_token = _next_page_token(response.data.has_more, response.data.page_token, seen_tokens)
+                if page_token is None:
+                    return tuple(users)
+        except _DirectoryStageError:
+            raise
+        except Exception as error:
+            raise _DirectoryStageError(
+                _DirectoryReadStage.LIST_USERS,
+                error_type=type(error).__name__,
+                provider_error_code=self._sdk_error_code(error),
+            ) from None
 
     def _read_child_departments(self, parent_department: _DepartmentIdentity) -> tuple[_DepartmentIdentity, ...]:
         department_ids: list[_DepartmentIdentity] = []
         page_token: str | None = None
         seen_tokens: set[str] = set()
-        while True:
-            response = _DepartmentPageResponse.model_validate(
-                self._gateway.list_departments(parent_department, page_token)
-            )
-            if response.code != 0 or response.data is None:
-                raise ValueError("directory department page was rejected")
-            for child_department in response.data.items:
-                child = _department_identity(child_department)
-                if child is None:
-                    raise ValueError("directory department identity is unavailable")
-                department_ids.append(child)
-            page_token = _next_page_token(response.data.has_more, response.data.page_token, seen_tokens)
-            if page_token is None:
-                return tuple(department_ids)
+        try:
+            while True:
+                payload = self._gateway.list_departments(parent_department, page_token)
+                envelope = _DirectoryResponseEnvelope.model_validate(payload)
+                if envelope.code != 0:
+                    raise _DirectoryStageError(
+                        _DirectoryReadStage.LIST_DEPARTMENTS,
+                        error_type="ProviderRejection",
+                        provider_error_code=envelope.code,
+                    )
+                response = _DepartmentPageResponse.model_validate(payload)
+                if response.data is None:
+                    raise _DirectoryStageError(
+                        _DirectoryReadStage.LIST_DEPARTMENTS,
+                        error_type="MissingResponseData",
+                    )
+                for child_department in response.data.items:
+                    child = _department_identity(child_department)
+                    if child is None:
+                        raise _DirectoryStageError(
+                            _DirectoryReadStage.LIST_DEPARTMENTS,
+                            error_type="MissingDepartmentIdentity",
+                        )
+                    department_ids.append(child)
+                page_token = _next_page_token(response.data.has_more, response.data.page_token, seen_tokens)
+                if page_token is None:
+                    return tuple(department_ids)
+        except _DirectoryStageError:
+            raise
+        except Exception as error:
+            raise _DirectoryStageError(
+                _DirectoryReadStage.LIST_DEPARTMENTS,
+                error_type=type(error).__name__,
+                provider_error_code=self._sdk_error_code(error),
+            ) from None
 
 
 class _FeishuLarkMessaging(IMMessaging):
