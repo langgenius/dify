@@ -1,8 +1,8 @@
 """Bounded application-span delivery to the API-owned, durable tracing inbox.
 
 The Agent backend never holds third-party credentials. A successful export means
-the inner API acknowledged this exact batch. Exhausted retries are retained until
-run finalization; a run with dropped or unacknowledged spans never sends ``final``.
+the inner API acknowledged this exact batch. Oversized spans keep their place in
+the tree with explicit truncation. Dropped or unacknowledged spans block ``final``.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from dify_agent.protocol.tracing import AgentTraceBatch, AgentTraceBatchAcknowle
 DIFY_TRACING_RUN_ID_ATTRIBUTE: Final[str] = "dify.tracing.run_id"
 DIFY_TRACING_INVOCATION_ID_ATTRIBUTE: Final[str] = "dify.tracing.invocation_id"
 _JSON_ATTRIBUTES = TypeAdapter(dict[str, JsonValue])
+_BATCH_ENVELOPE_BYTES = 1024
 logger = logging.getLogger(__name__)
 
 
@@ -66,6 +67,38 @@ def _serialize_span(span: ReadableSpan) -> AgentTraceSpan:
             for event in span.events
         ],
     )
+
+
+def _json_size(value: object) -> int:
+    """Match HTTPX's JSON request encoding, including float formatting."""
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode())
+
+
+def _truncate_span(span: AgentTraceSpan, max_bytes: int) -> AgentTraceSpan:
+    """Keep the span tree intact and mark the loss even when the API filters attributes."""
+    scope = {key: span.attributes[key] for key in (DIFY_TRACING_RUN_ID_ATTRIBUTE, DIFY_TRACING_INVOCATION_ID_ATTRIBUTE)}
+    truncated = span.model_copy(
+        update={"name": f"{span.name} [truncated]", "attributes": scope, "events": [], "status_message": None}
+    )
+    remaining = max_bytes - _json_size(truncated.model_dump(mode="json"))
+    if remaining < 0:
+        truncated.name = "[truncated]"
+        remaining = max_bytes - _json_size(truncated.model_dump(mode="json"))
+    if span.status_message is not None:
+        size = _json_size(span.status_message) - _json_size(None)
+        if size <= remaining:
+            truncated.status_message = span.status_message
+            remaining -= size
+
+    # Keep small fields (including usage) first. Never split a JSON-valued attribute.
+    # A comma replaces the opening brace of each one-entry object; omit its closing brace.
+    sizes = sorted((_json_size({key: value}) - 1, key) for key, value in span.attributes.items() if key not in scope)
+    for size, key in sizes:
+        if size > remaining:
+            break
+        truncated.attributes[key] = span.attributes[key]
+        remaining -= size
+    return truncated
 
 
 class JSONSpanExporter(SpanExporter):
@@ -120,8 +153,8 @@ class JSONSpanExporter(SpanExporter):
                 logger.warning("Invalid application trace span; run_id=%s invocation_id=%s", *scope)
         with self._delivery_lock:
             for (run_id, invocation_id), run_spans in grouped.items():
-                batches, oversized = self._batches(run_id, invocation_id, run_spans)
-                successful = successful and not oversized
+                batches, dropped = self._batches(run_id, invocation_id, run_spans)
+                successful = successful and not dropped
                 for batch in batches:
                     if not self._deliver(batch):
                         successful = False
@@ -137,8 +170,8 @@ class JSONSpanExporter(SpanExporter):
         batches: list[AgentTraceBatch] = []
         current: list[AgentTraceSpan] = []
         # Reserve more than the fixed envelope, commas and list punctuation.
-        size = 1024
-        oversized = False
+        size = _BATCH_ENVELOPE_BYTES
+        dropped = False
 
         def append_batch() -> None:
             encoded = json.dumps(
@@ -156,26 +189,34 @@ class JSONSpanExporter(SpanExporter):
                 )
             )
 
+        max_span_bytes = self._max_batch_bytes - _BATCH_ENVELOPE_BYTES - 1
         for span in spans:
-            span_size = len(span.model_dump_json().encode()) + 1
-            if span_size + 1024 > self._max_batch_bytes:
-                oversized = True
-                self.mark_incomplete((run_id, invocation_id))
-                logger.warning("Application trace span exceeds delivery limit; invocation_id=%s", invocation_id)
-                continue
+            span_size = _json_size(span.model_dump(mode="json"))
+            if span_size > max_span_bytes:
+                span = _truncate_span(span, max_span_bytes)
+                span_size = _json_size(span.model_dump(mode="json"))
+                if span_size > max_span_bytes:
+                    dropped = True
+                    self.mark_incomplete((run_id, invocation_id))
+                    logger.warning("Application trace span exceeds delivery limit; invocation_id=%s", invocation_id)
+                    continue
+                logger.warning(
+                    "Truncated application trace span; invocation_id=%s span_id=%s", invocation_id, span.span_id
+                )
+            span_size += 1
             if size + span_size > self._max_batch_bytes:
                 append_batch()
                 current = []
-                size = 1024
+                size = _BATCH_ENVELOPE_BYTES
             current.append(span)
             size += span_size
         if current:
             append_batch()
-        return batches, oversized
+        return batches, dropped
 
     def _deliver(self, batch: AgentTraceBatch) -> bool:
         payload = batch.model_dump(mode="json")
-        if len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()) > self._max_batch_bytes:
+        if _json_size(payload) > self._max_batch_bytes:
             self.mark_incomplete((batch.run_id, batch.invocation_id))
             return False
         for attempt in range(self._max_attempts):
