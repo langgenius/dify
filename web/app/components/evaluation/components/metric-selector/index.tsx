@@ -1,5 +1,3 @@
-'use client'
-
 import type { NodeInfo } from '@dify/contracts/api/console/evaluate-target-type/types.gen'
 import type { EvaluationMetric, MetricOption } from '../../types'
 import type { MetricSelectorProps, MetricSelectorSection } from './types'
@@ -61,7 +59,7 @@ const MetricLabel = ({ metric }: MetricLabelProps) => {
       <span
         aria-hidden="true"
         className={cn(
-          'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md',
+          'flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-md',
           toneClasses.soft,
         )}
       >
@@ -72,7 +70,7 @@ const MetricLabel = ({ metric }: MetricLabelProps) => {
         {metric.description && (
           <Infotip>
             <InfotipTrigger aria-label={metric.label} />
-            <InfotipContent className="max-w-[260px]">{metric.description}</InfotipContent>
+            <InfotipContent className="max-w-65">{metric.description}</InfotipContent>
           </Infotip>
         )}
       </span>
@@ -89,7 +87,7 @@ const NodeLabel = ({ nodeInfo }: NodeLabelProps) => (
     <BlockIcon
       type={getEvaluationNodeBlockType(nodeInfo)}
       size="xs"
-      className="h-[18px] w-[18px] shrink-0"
+      className="h-4.5 w-4.5 shrink-0"
     />
     <span className="min-w-0 flex-1 truncate">{nodeInfo.title}</span>
   </>
@@ -214,7 +212,7 @@ const MetricSelector = ({ resourceType, resourceId, triggerClassName }: MetricSe
             sideOffset={4}
             collisionAvoidance={METRIC_SELECTOR_COLLISION_AVOIDANCE}
           >
-            <MenuPopup className="w-90 max-w-(--available-width) overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg pt-1 shadow-lg">
+            <MenuPopup className="w-90 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg">
               <MenuInputGroup>
                 <span
                   aria-hidden="true"

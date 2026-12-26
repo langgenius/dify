@@ -26,6 +26,23 @@ from services.workflow.tool_credentials import requires_end_user_connections
 def prepare_web_connection_execution(
     *, app: App, user: Account | EndUser, workflow: Workflow, args: Mapping[str, Any]
 ) -> ConnectionExecutionContext | None:
+    """Validate Web connection inputs and return execution context when EndUser auth is required.
+
+    Preconditions:
+    - ``app`` and ``user`` come from Web entry authentication and ``workflow`` is the
+      server-selected published workflow for ``app``.
+    - ``args`` may contain untrusted client ``connection_revision`` and ``connections`` fields.
+
+    Postconditions:
+    - When the workflow graph does not require EndUser connections, validates any supplied
+      ``connection_revision`` against the workflow, rejects non-empty ``connections``, and
+      returns ``None`` without enforcing EndUser-connection identity checks.
+    - When EndUser connections are required, requires a persisted ``BROWSER`` ``EndUser``
+      matching ``app`` and ``workflow`` scope and returns a validated ``ConnectionExecutionContext``.
+    - Raises ``ValueError`` on malformed payload, ``ConnectionRevisionChangedError`` on stale
+      revision, ``ConnectionConfigurationError`` on unused selections, and
+      ``ConnectionIdentityError`` on invalid connection identity.
+    """
     required = requires_end_user_connections(workflow.graph_dict)
     try:
         command = ConnectionRunInput.model_validate(
@@ -33,24 +50,20 @@ def prepare_web_connection_execution(
         )
     except ValidationError:
         raise ValueError("Invalid connection execution payload.") from None
-    repository = EndUserConnectionRepository(session_factory=get_session_maker())
-    if not required and command.connection_revision is not None:
-        PluginConnectionRevisions(
-            providers=PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient()), snapshots=repository
-        ).require(app.tenant_id, app.id, workflow.graph_dict, command.connection_revision)
-    if not required and command.connections:
-        raise ConnectionConfigurationError()
-    if not isinstance(user, EndUser):
-        if required:
-            raise ConnectionIdentityError()
+    if not required:
+        if command.connection_revision is not None:
+            repository = EndUserConnectionRepository(session_factory=get_session_maker())
+            PluginConnectionRevisions(
+                providers=PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient()), snapshots=repository
+            ).require(app.tenant_id, app.id, workflow.graph_dict, command.connection_revision)
+        if command.connections:
+            raise ConnectionConfigurationError()
         return None
+    if not isinstance(user, EndUser):
+        raise ConnectionIdentityError()
     identity = connection_context_from_web_passport(app=app, end_user=user)
     if workflow.tenant_id != identity.tenant_id or workflow.app_id != identity.app_id:
         raise ConnectionIdentityError()
-
-    if not required:
-        repository.validate_execution_identity(identity, args.get("conversation_id"))
-        return None
 
     from extensions.ext_application_services import application_services
 

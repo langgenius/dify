@@ -1,4 +1,3 @@
-'use client'
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import type { ToolWithProvider } from '../../types'
 import type { ToolDefaultValue } from '../types'
@@ -53,9 +52,8 @@ const ToolItem = ({ provider, payload, previewCardHandle, onSelect, disabled, is
   const language = useGetLanguage()
   const previewDescriptionId = useId()
   const previewDescription = payload.description[language]
-  const normalizedIcon = useMemo<ToolWithProvider['icon']>(() => {
-    return normalizeProviderIcon(provider.icon) ?? provider.icon
-  }, [provider.icon])
+  const normalizedIcon: ToolWithProvider['icon'] =
+    normalizeProviderIcon(provider.icon) ?? provider.icon
   const normalizedIconDark = useMemo(() => {
     if (!provider.icon_dark) return undefined
     return normalizeProviderIcon(provider.icon_dark) ?? provider.icon_dark
@@ -63,7 +61,7 @@ const ToolItem = ({ provider, payload, previewCardHandle, onSelect, disabled, is
   const row = (
     <Button
       variant="ghost"
-      size="medium"
+      size="md"
       aria-describedby={previewDescription ? previewDescriptionId : undefined}
       disabled={disabled}
       className="w-full justify-between ps-5.25 pe-1 text-start focus-visible:-outline-offset-2 disabled:cursor-default"

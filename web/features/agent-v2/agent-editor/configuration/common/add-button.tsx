@@ -1,5 +1,3 @@
-'use client'
-
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -28,7 +26,7 @@ export function ConfigureSectionAddButton({
       {...props}
       aria-label={ariaLabel}
       variant="ghost"
-      size="small"
+      size="sm"
       className={cn('shrink-0 px-2', className)}
     >
       <span aria-hidden className="i-ri-add-line size-3.5" />

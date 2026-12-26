@@ -171,18 +171,10 @@ const createDefaultMockDataset = (): DatasetDetailWithPartialMembersResponse => 
 let mockDataset: DatasetDetailWithPartialMembersResponse = createDefaultMockDataset()
 
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: {
-      dataset: DatasetDetailWithPartialMembersResponse | null
-      mutateDatasetRes: () => void
-    }) => unknown,
-  ) => {
-    const state = {
-      dataset: mockDataset,
-      mutateDatasetRes: mockMutateDatasets,
-    }
-    return selector(state)
-  },
+  useDatasetDetailContext: () => ({
+    dataset: mockDataset,
+    mutateDatasetRes: mockMutateDatasets,
+  }),
 }))
 
 // Mock services
@@ -424,6 +416,12 @@ describe('useFormState', () => {
 
       await act(async () => {
         await result.current.handleSave()
+      })
+
+      expect(configWithWeights.weights?.vector_setting).toEqual({
+        vector_weight: 0.7,
+        embedding_provider_name: '',
+        embedding_model_name: '',
       })
 
       // Verify that weights were included and embedding model info was added

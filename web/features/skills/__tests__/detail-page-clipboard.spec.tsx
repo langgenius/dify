@@ -554,8 +554,8 @@ describe('SkillDetailPage clipboard', () => {
     const user = userEvent.setup()
     renderSkillDetailPage()
 
-    const contextRegion = await waitFor(() => getFileTreeContextRegion())
-    fireEvent.contextMenu(contextRegion, {
+    await screen.findByRole('button', { name: 'common.operation.rename' })
+    fireEvent.contextMenu(getFileTreeContextRegion(), {
       button: 2,
       clientX: 160,
       clientY: 520,

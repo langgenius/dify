@@ -99,14 +99,28 @@ class DifyApiAgentStubConfigRequestHandler:
         principal: AgentStubPrincipal,
         source: AgentStubConfigDownloadSource,
     ) -> AgentStubFileDownloadResponse:
-        execution_context = self._require_config_context(principal.execution_context)
-        payload = await self._post_inner_api_json(
-            f"/inner/api/agent-config/{execution_context.agent_id}/download-request",
-            {
-                **self._config_query_params(execution_context),
-                "config": source.model_dump(mode="json"),
-            },
-        )
+        temporary = principal.execution_context.temporary_call
+        if temporary is not None:
+            if source.kind != "skill" or temporary.run_id is None:
+                raise AgentStubConfigRequestError(403, "Temporary config access is restricted to captured skills")
+            payload = await self._post_inner_api_json(
+                "/inner/api/agent-call/temporary-skill-download",
+                {
+                    "call_id": str(temporary.call_id),
+                    "dispatch_token": str(temporary.dispatch_token),
+                    "run_id": str(temporary.run_id),
+                    "name": source.name,
+                },
+            )
+        else:
+            execution_context = self._require_config_context(principal.execution_context)
+            payload = await self._post_inner_api_json(
+                f"/inner/api/agent-config/{execution_context.agent_id}/download-request",
+                {
+                    **self._config_query_params(execution_context),
+                    "config": source.model_dump(mode="json"),
+                },
+            )
         if not isinstance(payload, dict):
             raise AgentStubConfigRequestError(502, "Dify API config download response is invalid")
         download_uri = payload.get("download_uri")
@@ -211,6 +225,8 @@ class DifyApiAgentStubConfigRequestHandler:
 
     @staticmethod
     def _require_config_context(execution_context: DifyExecutionContextLayerConfig) -> DifyExecutionContextLayerConfig:
+        if execution_context.temporary_call is not None:
+            raise AgentStubConfigRequestError(403, "Temporary execution has no general Agent config access")
         if execution_context.agent_id is None:
             raise AgentStubConfigRequestError(400, "execution context agent_id is required for config operations")
         if execution_context.agent_config_version_id is None:

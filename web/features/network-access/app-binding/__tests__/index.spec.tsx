@@ -1027,7 +1027,9 @@ describe('supported access points and binding permission', () => {
     renderEntry({ plan: 'professional', role: 'editor' })
     await user.click(getChip())
 
-    expect(screen.getByText('Ask a workspace owner or admin to create one.')).toBeInTheDocument()
+    expect(
+      screen.getByText('Ask a workspace member who can manage IP policies to create one.'),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Create an IP policy' })).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /(?:Manage|View) IP policies/ }),
@@ -1443,7 +1445,7 @@ const setupBindingServer = (initialBinding: AppNetworkAccessGroupBindingResponse
           ...(await request.json()),
           id: 'new-policy',
         })
-        state.groups.push(group)
+        state.groups = [...state.groups, group]
         return Response.json({ group }, { status: 201 })
       }
       return Response.json({ tenant_id: TEST_WORKSPACE_ID, entitled: true, groups: state.groups })

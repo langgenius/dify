@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AppDetailWithSite,
   ConversationDetail as ChatConversationDetail,
@@ -7,10 +5,9 @@ import type {
   GetAppsByAppIdChatMessagesData,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { FeedbackFunc, IChatItem } from '@/app/components/base/chat/chat/type'
-import type { ChatConfig } from '@/app/components/base/chat/types'
+import type { ChatConfig, ChatItem } from '@/app/components/base/chat/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { DialogClose, DialogTitle } from '@langgenius/dify-ui/dialog'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { SheetHeader, SheetHeaderCloseButton, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import {
   QueryErrorResetBoundary,
@@ -36,6 +33,7 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { AppSourceType } from '@/service/share'
+import { ChatflowAgentLog } from './chatflow-agent-log'
 import {
   applyAnnotationAdded,
   applyAnnotationEdited,
@@ -206,6 +204,13 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
 
   const isChatMode = appDetail.mode !== 'completion'
   const isAdvanced = appDetail.mode === 'advanced-chat'
+  const renderLogAnswer = useCallback(
+    (item: ChatItem) =>
+      item.workflow_run_id ? (
+        <ChatflowAgentLog key={item.workflow_run_id} appId={appDetail.id} item={item} />
+      ) : null,
+    [appDetail.id],
+  )
   const logKind = selectedLogItem?.workflow_run_id
     ? 'workflow'
     : selectedLogItem?.agent_thoughts?.length
@@ -221,11 +226,10 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
   const [width, setWidth] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
 
-  const adjustModalWidth = () => {
-    if (ref.current) setWidth(document.body.clientWidth - (ref.current?.clientWidth + 16) - 8)
-  }
-
   useEffect(() => {
+    const adjustModalWidth = () => {
+      if (ref.current) setWidth(document.body.clientWidth - (ref.current?.clientWidth + 16) - 8)
+    }
     const raf = requestAnimationFrame(adjustModalWidth)
     return () => cancelAnimationFrame(raf)
   }, [])
@@ -240,7 +244,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
           )}
         </div>
       </div>
-      <div className="mx-1 mb-1 grow overflow-auto rounded-b-xl bg-background-section-burn">
+      <div className="mx-1 mb-1 grow overflow-auto overscroll-contain rounded-b-xl bg-background-section-burn">
         {!isChatMode ? (
           completionMessage && (
             <div className="px-6 py-4">
@@ -297,6 +301,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
               onFeedback={onFeedback}
               noChatInput
               onOpenLog={isAdvanced ? setSelectedLogItem : undefined}
+              renderLogAnswer={isAdvanced ? renderLogAnswer : undefined}
               hideProcessDetail
               chatContainerInnerClassName="px-3"
               switchSibling={switchSibling}
@@ -304,7 +309,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
           </div>
         ) : (
           <div
-            className="py-4"
+            className="overscroll-contain py-4"
             id="scrollableDiv"
             role="log"
             aria-live="off"
@@ -340,6 +345,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
                 onFeedback={onFeedback}
                 noChatInput
                 onOpenLog={isAdvanced ? setSelectedLogItem : undefined}
+                renderLogAnswer={isAdvanced ? renderLogAnswer : undefined}
                 hideProcessDetail
                 chatContainerInnerClassName="px-3"
                 switchSibling={switchSibling}
@@ -358,6 +364,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
       </div>
       <WorkflowContextProvider>
         <MessageLogModal
+          source="published"
           open={logKind === 'workflow'}
           appId={appDetail.id}
           width={width}
@@ -400,7 +407,7 @@ export function ConversationDetail({ appDetail, conversationId }: ConversationDe
   )
   const completion = useQuery(
     consoleQuery.apps.byAppId.completionConversations.byConversationId.get.queryOptions({
-      input: !isChatMode ? input : skipToken,
+      input: isChatMode ? skipToken : input,
     }),
   )
   const detailQuery = isChatMode ? chat : completion
@@ -415,51 +422,45 @@ export function ConversationDetail({ appDetail, conversationId }: ConversationDe
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col rounded-xl border-[0.5px] border-components-panel-border">
-      <div className="flex shrink-0 items-center gap-2 rounded-t-xl bg-components-panel-bg ps-4 pe-3 pt-3 pb-2">
-        <div className="min-w-0">
-          <DialogTitle className="sr-only">
-            {isChatMode
-              ? t(($) => $['detail.conversationId'], { ns: 'appLog' })
-              : t(($) => $['detail.time'], { ns: 'appLog' })}
-          </DialogTitle>
-          <div aria-hidden="true" className="mb-0.5 system-xs-semibold-uppercase text-text-primary">
-            {isChatMode
-              ? t(($) => $['detail.conversationId'], { ns: 'appLog' })
-              : t(($) => $['detail.time'], { ns: 'appLog' })}
-          </div>
-          {isChatMode ? (
-            <div className="flex items-center system-2xs-regular-uppercase text-text-secondary">
-              <Tooltip>
-                <TooltipTrigger render={<span className="truncate">{conversationId}</span>} />
-                <TooltipContent>{conversationId}</TooltipContent>
-              </Tooltip>
-              <CopyIcon content={conversationId} />
-            </div>
-          ) : (
-            <div className="min-h-4 system-2xs-regular-uppercase text-text-secondary">
-              {detail?.created_at
-                ? formatTime(
-                    detail.created_at,
-                    t(($) => $.dateTimeFormat, { ns: 'appLog' }),
-                  )
-                : null}
-            </div>
-          )}
+    <>
+      <SheetHeader>
+        <SheetTitle className="sr-only">
+          {isChatMode
+            ? t(($) => $['detail.conversationId'], { ns: 'appLog' })
+            : t(($) => $['detail.time'], { ns: 'appLog' })}
+        </SheetTitle>
+        <div aria-hidden="true" className="system-xs-semibold-uppercase text-text-primary">
+          {isChatMode
+            ? t(($) => $['detail.conversationId'], { ns: 'appLog' })
+            : t(($) => $['detail.time'], { ns: 'appLog' })}
         </div>
-        <div className="flex grow flex-wrap items-center justify-end gap-y-1">
+        {isChatMode ? (
+          <div className="flex min-w-0 items-center system-2xs-regular-uppercase text-text-secondary">
+            <Tooltip>
+              <TooltipTrigger render={<span className="truncate">{conversationId}</span>} />
+              <TooltipContent>{conversationId}</TooltipContent>
+            </Tooltip>
+            <CopyIcon content={conversationId} />
+          </div>
+        ) : (
+          <div className="min-h-4 system-2xs-regular-uppercase text-text-secondary">
+            {detail?.created_at
+              ? formatTime(
+                  detail.created_at,
+                  t(($) => $.dateTimeFormat, { ns: 'appLog' }),
+                )
+              : null}
+          </div>
+        )}
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </SheetHeader>
+      {appDetail.mode !== 'advanced-chat' && modelInfo && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-1 pb-2">
           <Suspense fallback={null}>
-            {appDetail.mode !== 'advanced-chat' && modelInfo && <ModelInfo model={modelInfo} />}
+            <ModelInfo model={modelInfo} />
           </Suspense>
         </div>
-        <DialogClose
-          render={
-            <IconButton size="lg" aria-label={t(($) => $['operation.close'], { ns: 'common' })}>
-              <span aria-hidden className="i-ri-close-line size-4 text-text-tertiary" />
-            </IconButton>
-          }
-        />
-      </div>
+      )}
       <QueryErrorResetBoundary>
         {({ reset }) => (
           <ErrorBoundary
@@ -492,7 +493,7 @@ export function ConversationDetail({ appDetail, conversationId }: ConversationDe
           </ErrorBoundary>
         )}
       </QueryErrorResetBoundary>
-    </div>
+    </>
   )
 }
 

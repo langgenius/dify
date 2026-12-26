@@ -1,5 +1,4 @@
 import { produce } from 'immer'
-import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { NodeRunningStatus } from '../types'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
@@ -8,7 +7,7 @@ export const useNodesInteractionsWithoutSync = () => {
   const store = useStoreApi()
   const collaborativeWorkflow = useCollaborativeWorkflow()
 
-  const handleNodeCancelRunningStatus = useCallback(() => {
+  const handleNodeCancelRunningStatus = () => {
     const { getNodes } = store.getState()
 
     const nodes = getNodes()
@@ -19,9 +18,9 @@ export const useNodesInteractionsWithoutSync = () => {
       })
     })
     collaborativeWorkflow.setNodes(newNodes, false)
-  }, [collaborativeWorkflow, store])
+  }
 
-  const handleCancelAllNodeSuccessStatus = useCallback(() => {
+  const handleCancelAllNodeSuccessStatus = () => {
     const { getNodes } = store.getState()
 
     const nodes = getNodes()
@@ -32,23 +31,20 @@ export const useNodesInteractionsWithoutSync = () => {
       })
     })
     collaborativeWorkflow.setNodes(newNodes, false)
-  }, [collaborativeWorkflow, store])
+  }
 
-  const handleCancelNodeSuccessStatus = useCallback(
-    (nodeId: string) => {
-      const { getNodes } = store.getState()
+  const handleCancelNodeSuccessStatus = (nodeId: string) => {
+    const { getNodes } = store.getState()
 
-      const newNodes = produce(getNodes(), (draft) => {
-        const node = draft.find((n) => n.id === nodeId)
-        if (node && node.data._runningStatus === NodeRunningStatus.Succeeded) {
-          node.data._runningStatus = undefined
-          node.data._waitingRun = false
-        }
-      })
-      collaborativeWorkflow.setNodes(newNodes, false)
-    },
-    [collaborativeWorkflow, store],
-  )
+    const newNodes = produce(getNodes(), (draft) => {
+      const node = draft.find((n) => n.id === nodeId)
+      if (node && node.data._runningStatus === NodeRunningStatus.Succeeded) {
+        node.data._runningStatus = undefined
+        node.data._waitingRun = false
+      }
+    })
+    collaborativeWorkflow.setNodes(newNodes, false)
+  }
 
   return {
     handleNodeCancelRunningStatus,

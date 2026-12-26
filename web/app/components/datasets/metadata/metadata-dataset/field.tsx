@@ -1,6 +1,4 @@
-'use client'
 import type { ReactNode } from 'react'
-import { memo } from 'react'
 
 type Props = {
   className?: string
@@ -16,4 +14,4 @@ const Field = ({ className, label, children }: Props) => {
     </div>
   )
 }
-export default memo(Field)
+export default Field

@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { AppType } from '@/app/components/apps/app-type'
@@ -16,10 +14,11 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
-import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import {
   IconPicker,
   IconPickerContent,
@@ -29,15 +28,13 @@ import {
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { CreateAppDialogShell } from '@/features/app-creation/dialog-shell'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { getRedirection } from '@/utils/app-redirection'
+import { getRedirectionPath } from '@/utils/app-redirection'
 import { trackCreateApp } from '@/utils/create-app-tracking'
+import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 
@@ -46,16 +43,24 @@ type CreateAppProps = {
   defaultAppMode?: AppType
 }
 
+type CreateAppInnerProps = CreateAppProps & {
+  onCreatingChange?: (creating: boolean) => void
+}
+
 const CREATE_APP_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
 const shouldExpandBeginnerAppTypes = (appMode?: AppType) => {
   return appMode === 'chat' || appMode === 'agent-chat' || appMode === 'completion'
 }
 
-function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
+function CreateApp({
+  onCreateFromTemplate,
+  defaultAppMode,
+  onCreatingChange,
+}: CreateAppInnerProps) {
   const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['app'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const descriptionInputId = useId()
   const contentRef = useRef<HTMLDivElement>(null)
 
@@ -71,7 +76,6 @@ function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
     shouldExpandBeginnerAppTypes(defaultAppMode),
   )
 
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { data: appQuota } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (data) => getCountQuota(data.apps),
@@ -79,20 +83,32 @@ function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
   )
   const isAppQuotaUnavailable = appQuota === undefined
   const isAppsFull = appQuota !== undefined && isQuotaReached(appQuota)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isRbacEnabled = systemFeatures.rbac_enabled
-  const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const canCreateApp = hasPermission(
+    permissionContext.workspacePermissionKeys,
+    'app.create_and_management',
+  )
   const { mutateAsync: createApp } = useMutation(
     consoleQuery.apps.post.mutationOptions({
       meta: { errorToast: false },
     }),
   )
   const creatingRef = useRef(false)
+  const mountedRef = useRef(true)
+  const onCreatingChangeRef = useRef(onCreatingChange)
   const [isCreating, setIsCreating] = useState(false)
+
+  useEffect(() => {
+    onCreatingChangeRef.current = onCreatingChange
+  }, [onCreatingChange])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      onCreatingChangeRef.current?.(false)
+    }
+  }, [])
 
   const onCreate = useCallback(async () => {
     if (isAppQuotaUnavailable || isAppsFull || !canCreateApp) return
@@ -113,6 +129,7 @@ function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
     if (creatingRef.current) return
     creatingRef.current = true
     setIsCreating(true)
+    onCreatingChangeRef.current?.(true)
     try {
       const app = await createApp({
         body: {
@@ -133,35 +150,26 @@ function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
 
       // Keep the dialog open until the new app replaces this page; closing first
       // shows the list underneath while the new app loads.
-      getRedirection(app, push, {
-        currentUserId,
-        resourceMaintainer: app.maintainer,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      })
+      void navigate(getRedirectionPath(app, permissionContext))
     } catch (error) {
       // Only a failure re-enables the form; after success it stays busy so it cannot submit twice.
       creatingRef.current = false
+      onCreatingChangeRef.current?.(false)
+      if (!mountedRef.current) return
       setIsCreating(false)
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(($) => $['newApp.appCreateFailed'], { ns: 'app' }),
-      )
+      toast.error(getErrorMessage(error) ?? t(($) => $['newApp.appCreateFailed'], { ns: 'app' }))
     }
   }, [
     isAppQuotaUnavailable,
     isAppsFull,
     canCreateApp,
-    currentUserId,
     name,
     t,
     appMode,
     appIcon,
     description,
-    push,
-    workspacePermissionKeys,
-    isRbacEnabled,
+    navigate,
+    permissionContext,
     createApp,
   ])
 
@@ -369,6 +377,7 @@ function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
             <div className="flex items-center justify-between pt-5 pb-10">
               <button
                 type="button"
+                disabled={isCreating}
                 className="flex items-center gap-1 border-none bg-transparent p-0 text-start system-xs-regular text-text-tertiary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                 onClick={onCreateFromTemplate}
               >
@@ -378,7 +387,7 @@ function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
                 </div>
               </button>
               <div className="flex gap-2">
-                <DialogClose render={<Button />}>
+                <DialogClose disabled={isCreating} render={<Button />}>
                   {t(($) => $['newApp.Cancel'], { ns: 'app' })}
                 </DialogClose>
                 <Button
@@ -434,14 +443,28 @@ const CreateAppModal = ({
   defaultAppMode,
 }: CreateAppDialogProps) => {
   const { t } = useTranslation(['app'])
+  const creatingRef = useRef(false)
+  const handleCreatingChange = (creating: boolean) => {
+    creatingRef.current = creating
+  }
 
   return (
     <CreateAppDialogShell
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && details.reason !== 'imperative-action' && creatingRef.current) {
+          details.cancel()
+          return
+        }
+        onOpenChange?.(nextOpen, details)
+      }}
       title={t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
     >
-      <CreateApp onCreateFromTemplate={onCreateFromTemplate} defaultAppMode={defaultAppMode} />
+      <CreateApp
+        onCreateFromTemplate={onCreateFromTemplate}
+        defaultAppMode={defaultAppMode}
+        onCreatingChange={handleCreatingChange}
+      />
     </CreateAppDialogShell>
   )
 }

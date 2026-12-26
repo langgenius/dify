@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { basePath } from '@/utils/var'
 
@@ -26,4 +25,4 @@ const PipelineScreenShot = () => {
   )
 }
 
-export default memo(PipelineScreenShot)
+export default PipelineScreenShot

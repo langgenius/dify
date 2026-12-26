@@ -1,4 +1,3 @@
-'use client'
 import type { ToolWithProvider } from '../../types'
 import type { ToolDefaultValue, ToolValue } from '../types'
 import type { ToolActionPreviewCardHandle } from './action-item'
@@ -6,7 +5,7 @@ import type { Tool as ToolType } from '@/app/components/tools/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
-import { memo, useCallback, useId, useMemo, useState } from 'react'
+import { memo, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CollectionType } from '@/app/components/tools/types'
 import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability'
@@ -66,25 +65,21 @@ function Tool({
   const [previousHasSearchText, setPreviousHasSearchText] = useState(hasSearchText)
   const isMCPTool = payload.type === CollectionType.mcp
   const isShowCanNotChooseMCPTip = !isMCPToolAllowed && isMCPTool
-  const normalizedIcon = useMemo<ToolWithProvider['icon']>(() => {
-    return normalizeProviderIcon(payload.icon) ?? payload.icon
-  }, [payload.icon])
+  const normalizedIcon: ToolWithProvider['icon'] =
+    normalizeProviderIcon(payload.icon) ?? payload.icon
   const normalizedIconDark = useMemo(() => {
     if (!payload.icon_dark) return undefined!
     return normalizeProviderIcon(payload.icon_dark) ?? payload.icon_dark
   }, [payload.icon_dark])
-  const getIsDisabled = useCallback(
-    (tool: ToolType) => {
-      if (!selectedTools || !selectedTools.length) return false
-      return selectedTools.some(
-        (selectedTool) =>
-          (selectedTool.provider_name === payload.name ||
-            matchesProviderReference(payload, selectedTool.provider_name)) &&
-          selectedTool.tool_name === tool.name,
-      )
-    },
-    [payload, selectedTools],
-  )
+  const getIsDisabled = (tool: ToolType) => {
+    if (!selectedTools || !selectedTools.length) return false
+    return selectedTools.some(
+      (selectedTool) =>
+        (selectedTool.provider_name === payload.name ||
+          matchesProviderReference(payload, selectedTool.provider_name)) &&
+        selectedTool.tool_name === tool.name,
+    )
+  }
 
   const totalToolsNum = actions.length
   const selectedToolsNum = actions.filter((action) => getIsDisabled(action)).length
@@ -259,7 +254,7 @@ function Tool({
           onSelectMultiple && (
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               className="pointer-events-none absolute inset-e-1 top-1/2 -translate-y-1/2 text-components-button-secondary-accent-text opacity-0 group-focus-within/item:pointer-events-auto group-focus-within/item:opacity-100 group-hover/item:pointer-events-auto group-hover/item:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
               onClick={(event) => {
                 event.stopPropagation()

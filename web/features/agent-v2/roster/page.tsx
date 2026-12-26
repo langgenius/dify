@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalAgentGuideEntryPoint } from './external-agent-guide/analytics'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
@@ -16,7 +14,6 @@ import { rosterTabQueryParsers } from './query-params'
 export default function RosterPage() {
   const { t } = useTranslation(['agentRoster', 'navigation'])
   const docLink = useDocLink()
-  const externalDocLink = useDocLink({ product: 'self-host' })
   const [tabQuery, setTabQuery] = useQueryStates(rosterTabQueryParsers)
   const type = tabQuery.agent_type
   const titleId = useId()
@@ -72,7 +69,7 @@ export default function RosterPage() {
           <a
             href={
               type === 'external'
-                ? externalDocLink('/use-dify/build/new-agent/external-agents#before-you-connect')
+                ? docLink('/use-dify/build/new-agent/external-agents#before-you-connect')
                 : docLink('/use-dify/build/new-agent/overview')
             }
             target="_blank"

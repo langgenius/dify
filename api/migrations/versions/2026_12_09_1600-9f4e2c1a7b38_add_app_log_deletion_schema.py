@@ -1,7 +1,7 @@
 """Add the app_log_deletion_tasks table.
 
 Revision ID: 9f4e2c1a7b38
-Revises: b7e4c9a21f58
+Revises: 2c85aed4013a
 Create Date: 2026-12-09 16:00:00.000000
 """
 
@@ -15,7 +15,7 @@ _PRECISE_DATETIME = sa.DateTime().with_variant(mysql.DATETIME(fsp=6), "mysql")
 
 # revision identifiers, used by Alembic.
 revision = "9f4e2c1a7b38"
-down_revision = "b7e4c9a21f58"
+down_revision = "2c85aed4013a"
 branch_labels = None
 depends_on = None
 

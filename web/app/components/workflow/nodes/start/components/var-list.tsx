@@ -1,9 +1,8 @@
-'use client'
 import type { InputVar, MoreInfo } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { produce } from 'immer'
-import { memo, useCallback, useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
@@ -145,4 +144,4 @@ const VarList = ({ readonly, list, onChange }: Props) => {
     </>
   )
 }
-export default memo(VarList)
+export default VarList

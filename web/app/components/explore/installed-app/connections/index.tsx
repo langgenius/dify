@@ -1,5 +1,3 @@
-'use client'
-
 import type { WebAppConnectionRequirement } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
@@ -157,7 +155,7 @@ export function InstalledConnectionSetup({
       <InstalledConnectionList isResponding={isResponding} />
       <Button
         variant="primary"
-        size="large"
+        size="lg"
         disabled={!state.canConfirm || isResponding}
         loading={state.isMutating || state.status === 'loading' || state.checking}
         onClick={async () => {

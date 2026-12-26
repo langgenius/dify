@@ -24,19 +24,13 @@ class ConcreteDatasourcePluginProviderController(DatasourcePluginProviderControl
         raise AssertionError(f"Credential validation must not fetch datasource {datasource_name!r}")
 
 
+def _controller(credentials_schema: list[ProviderConfig]) -> ConcreteDatasourcePluginProviderController:
+    entity = provider_entity(DatasourceProviderType.LOCAL_FILE)
+    entity.credentials_schema = credentials_schema
+    return ConcreteDatasourcePluginProviderController(entity=entity, tenant_id="test")
+
+
 class TestDatasourcePluginProviderController:
-    def test_init(self) -> None:
-        # Arrange
-        entity = provider_entity(DatasourceProviderType.LOCAL_FILE)
-        tenant_id = "test-tenant-id"
-
-        # Act
-        controller = ConcreteDatasourcePluginProviderController(entity=entity, tenant_id=tenant_id)
-
-        # Assert
-        assert controller.entity == entity
-        assert controller.tenant_id == tenant_id
-
     @pytest.mark.parametrize(
         ("credentials_schema", "expected"),
         [
@@ -91,75 +85,39 @@ class TestDatasourcePluginProviderController:
         assert controller.provider_type == DatasourceProviderType.LOCAL_FILE
 
     def test_validate_credentials_format_empty_schema(self) -> None:
-        # Arrange
-        entity = provider_entity(DatasourceProviderType.LOCAL_FILE)
-        entity.credentials_schema = []
-        controller = ConcreteDatasourcePluginProviderController(entity=entity, tenant_id="test")
+        controller = _controller([])
         credentials = {}
 
-        # Act & Assert (Should not raise anything)
+        # Should not raise anything
         controller.validate_credentials_format(credentials)
 
     def test_validate_credentials_format_unknown_credential(self) -> None:
-        # Arrange
-        entity = provider_entity(DatasourceProviderType.LOCAL_FILE)
-        entity.credentials_schema = []
-        controller = ConcreteDatasourcePluginProviderController(entity=entity, tenant_id="test")
+        controller = _controller([])
         credentials = {"unknown": "value"}
 
-        # Act & Assert
         with pytest.raises(
             ToolProviderCredentialValidationError, match="credential unknown not found in provider test-provider"
         ):
             controller.validate_credentials_format(credentials)
 
     def test_validate_credentials_format_required_missing(self) -> None:
-        # Arrange
-        config = ProviderConfig(
-            name="api_key",
-            required=True,
-            type=ProviderConfigType.TEXT_INPUT,
-        )
+        controller = _controller([ProviderConfig(name="api_key", required=True, type=ProviderConfigType.TEXT_INPUT)])
 
-        entity = provider_entity(DatasourceProviderType.LOCAL_FILE)
-        entity.credentials_schema = [config]
-        controller = ConcreteDatasourcePluginProviderController(entity=entity, tenant_id="test")
-
-        # Act & Assert
         with pytest.raises(ToolProviderCredentialValidationError, match="credential api_key is required"):
             controller.validate_credentials_format({})
 
     def test_validate_credentials_format_not_required_null(self) -> None:
-        # Arrange
-        config = ProviderConfig(
-            name="optional",
-            required=False,
-            default=None,
-            type=ProviderConfigType.TEXT_INPUT,
+        controller = _controller(
+            [ProviderConfig(name="optional", required=False, default=None, type=ProviderConfigType.TEXT_INPUT)]
         )
 
-        entity = provider_entity(DatasourceProviderType.LOCAL_FILE)
-        entity.credentials_schema = [config]
-        controller = ConcreteDatasourcePluginProviderController(entity=entity, tenant_id="test")
-
-        # Act & Assert
         credentials: dict[str, object] = {"optional": None}
         controller.validate_credentials_format(credentials)
         assert credentials["optional"] is None
 
     def test_validate_credentials_format_type_mismatch_text(self) -> None:
-        # Arrange
-        config = ProviderConfig(
-            name="text_field",
-            required=True,
-            type=ProviderConfigType.TEXT_INPUT,
-        )
+        controller = _controller([ProviderConfig(name="text_field", required=True, type=ProviderConfigType.TEXT_INPUT)])
 
-        entity = provider_entity(DatasourceProviderType.LOCAL_FILE)
-        entity.credentials_schema = [config]
-        controller = ConcreteDatasourcePluginProviderController(entity=entity, tenant_id="test")
-
-        # Act & Assert
         with pytest.raises(ToolProviderCredentialValidationError, match="credential text_field should be string"):
             controller.validate_credentials_format({"text_field": 123})
 
@@ -173,10 +131,7 @@ class TestDatasourcePluginProviderController:
             type=ProviderConfigType.SELECT,
             options=[option],
         )
-
-        entity = provider_entity(DatasourceProviderType.LOCAL_FILE)
-        entity.credentials_schema = [config]
-        controller = ConcreteDatasourcePluginProviderController(entity=entity, tenant_id="test")
+        controller = _controller([config])
 
         # Case 1: Value not string
         with pytest.raises(ToolProviderCredentialValidationError, match="credential select_field should be string"):
@@ -194,74 +149,23 @@ class TestDatasourcePluginProviderController:
         with pytest.raises(ToolProviderCredentialValidationError, match="credential select_field should be one of"):
             controller.validate_credentials_format({"select_field": "invalid_opt"})
 
-    def test_get_datasource_base(self) -> None:
-        # Arrange
-        entity = provider_entity(DatasourceProviderType.LOCAL_FILE)
-        controller = ConcreteDatasourcePluginProviderController(entity=entity, tenant_id="test")
-
-        # Act
-        result = DatasourcePluginProviderController.get_datasource(controller, "test")
-
-        # Assert
-        assert result is None
-
-    def test_validate_credentials_format_hits_pop(self) -> None:
-        # Arrange
-        config = ProviderConfig(
-            name="valid_field",
-            required=True,
-            type=ProviderConfigType.TEXT_INPUT,
+    def test_validate_credentials_format_accepts_valid_text(self) -> None:
+        controller = _controller(
+            [ProviderConfig(name="valid_field", required=True, type=ProviderConfigType.TEXT_INPUT)]
         )
 
-        entity = provider_entity(DatasourceProviderType.LOCAL_FILE)
-        entity.credentials_schema = [config]
-        controller = ConcreteDatasourcePluginProviderController(entity=entity, tenant_id="test")
-
-        # Act
         credentials = {"valid_field": "valid_value"}
         controller.validate_credentials_format(credentials)
 
-        # Assert
-        assert "valid_field" in credentials
-        assert credentials["valid_field"] == "valid_value"
-
-    def test_validate_credentials_format_hits_continue(self) -> None:
-        # Arrange
-        config = ProviderConfig(
-            name="optional_field",
-            required=False,
-            default=None,
-            type=ProviderConfigType.TEXT_INPUT,
-        )
-
-        entity = provider_entity(DatasourceProviderType.LOCAL_FILE)
-        entity.credentials_schema = [config]
-        controller = ConcreteDatasourcePluginProviderController(entity=entity, tenant_id="test")
-
-        # Act
-        credentials: dict[str, object] = {"optional_field": None}
-        controller.validate_credentials_format(credentials)
-
-        # Assert
-        assert credentials["optional_field"] is None
+        assert credentials == {"valid_field": "valid_value"}
 
     def test_validate_credentials_format_default_values(self) -> None:
         """Given a text field with an integer default, produce its string credential."""
-        # Arrange
-        config_text = ProviderConfig(
-            name="text_def",
-            required=False,
-            type=ProviderConfigType.TEXT_INPUT,
-            default=123,  # Int default, should be converted to str
+        controller = _controller(
+            [ProviderConfig(name="text_def", required=False, type=ProviderConfigType.TEXT_INPUT, default=123)]
         )
 
-        entity = provider_entity(DatasourceProviderType.LOCAL_FILE)
-        entity.credentials_schema = [config_text]
-        controller = ConcreteDatasourcePluginProviderController(entity=entity, tenant_id="test")
-
-        # Act
         credentials = {}
         controller.validate_credentials_format(credentials)
 
-        # Assert
         assert credentials["text_def"] == "123"

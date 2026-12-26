@@ -1,5 +1,3 @@
-'use client'
-
 import type { getConnectionData } from './connection-data'
 import type useConnectionActions from './use-connection-actions'
 import type useConnectionPreflight from './use-connection-preflight'

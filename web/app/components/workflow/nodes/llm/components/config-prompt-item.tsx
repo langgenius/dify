@@ -1,9 +1,8 @@
-'use client'
 import type { SelectorParam } from 'i18next'
 import type { ModelConfig, Node, NodeOutPutVar, PromptItem, Variable } from '../../../types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import TypeSelector from '@/app/components/workflow/nodes/_base/components/selector'
@@ -29,10 +28,8 @@ type Props = {
   isChatModel: boolean
   isChatApp: boolean
   payload: PromptItem
-  handleChatModeMessageRoleChange: (role: PromptRole) => void
-  onPromptChange: (p: string) => void
-  onEditionTypeChange: (editionType: EditionType) => void
-  onRemove: () => void
+  onChange: (id: string, change: Partial<PromptItem>, itemWithoutId?: PromptItem) => void
+  onRemove: (id: string) => void
   isShowContext: boolean
   hasSetBlockStatus: {
     context: boolean
@@ -72,12 +69,10 @@ const ConfigPromptItem = ({
   id,
   nodeId,
   canRemove,
-  handleChatModeMessageRoleChange,
   isChatModel,
   isChatApp,
   payload,
-  onPromptChange,
-  onEditionTypeChange,
+  onChange,
   onRemove,
   isShowContext,
   hasSetBlockStatus,
@@ -94,14 +89,20 @@ const ConfigPromptItem = ({
   const workflowStore = useWorkflowStore()
   const { setControlPromptEditorRerenderKey } = workflowStore.getState()
   const rerenderTimeout = useTimeout()
+  const itemWithoutId = payload.id ? undefined : payload
+  const isJinja = payload.edition_type === EditionType.jinja2
 
-  const handleGenerated = useCallback(
-    (prompt: string) => {
-      onPromptChange(prompt)
-      rerenderTimeout.start(0, () => setControlPromptEditorRerenderKey(Date.now()))
-    },
-    [onPromptChange, rerenderTimeout, setControlPromptEditorRerenderKey],
-  )
+  const handleRoleChange = (role: PromptRole) => onChange(id, { role }, itemWithoutId)
+  const handlePromptChange = (text: string) =>
+    onChange(id, isJinja ? { jinja2_text: text } : { text }, itemWithoutId)
+  const handleEditionTypeChange = (edition_type: EditionType) =>
+    onChange(id, { edition_type }, itemWithoutId)
+  const handleRemove = () => onRemove(id)
+
+  const handleGenerated = (prompt: string) => {
+    handlePromptChange(prompt)
+    rerenderTimeout.start(0, () => setControlPromptEditorRerenderKey(Date.now()))
+  }
 
   return (
     <Editor
@@ -120,7 +121,7 @@ const ConfigPromptItem = ({
               value={payload.role}
               allOptions={roleOptions}
               options={canNotChooseSystemRole ? roleOptionsWithoutSystemRole : roleOptions}
-              onChange={handleChatModeMessageRoleChange}
+              onChange={handleRoleChange}
               triggerClassName="text-xs font-semibold text-text-secondary uppercase"
               itemClassName="text-[13px] font-medium text-text-secondary"
             />
@@ -136,11 +137,11 @@ const ConfigPromptItem = ({
           )}
         </div>
       }
-      value={payload.edition_type === EditionType.jinja2 ? payload.jinja2_text || '' : payload.text}
-      onChange={onPromptChange}
+      value={isJinja ? payload.jinja2_text || '' : payload.text}
+      onChange={handlePromptChange}
       readOnly={readOnly}
       showRemove={canRemove}
-      onRemove={onRemove}
+      onRemove={handleRemove}
       isChatModel={isChatModel}
       isChatApp={isChatApp}
       isShowContext={isShowContext}
@@ -154,7 +155,7 @@ const ConfigPromptItem = ({
       modelConfig={modelConfig}
       isSupportJinja
       editionType={payload.edition_type}
-      onEditionTypeChange={onEditionTypeChange}
+      onEditionTypeChange={handleEditionTypeChange}
       varList={varList}
       handleAddVariable={handleAddVariable}
       isSupportFileVar

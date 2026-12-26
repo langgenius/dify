@@ -507,6 +507,31 @@ describe('Pagination primitive', () => {
     expect(onPageChange).not.toHaveBeenCalled()
   })
 
+  it('starts over from the new page when the page changes while editing', async () => {
+    const onPageChange = vi.fn()
+    const renderJump = (page: number) => (
+      <Pagination page={page} totalPages={200} onPageChange={onPageChange}>
+        <PaginationPageJump />
+      </Pagination>
+    )
+    const screen = await render(renderJump(2))
+
+    await screen.getByRole('button', { name: '2/200: Edit page number' }).click()
+    const input = screen.getByRole('textbox', { name: 'Page number' })
+    await userEvent.keyboard('{ArrowUp}')
+    await expect.element(input).toHaveValue('3')
+
+    await screen.rerender(renderJump(5))
+    await expect.element(input).toHaveValue('5')
+    await expect.element(input).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+
+    await expect
+      .element(screen.getByRole('button', { name: '5/200: Edit page number' }))
+      .toHaveFocus()
+    expect(onPageChange).not.toHaveBeenCalled()
+  })
+
   it('exits edit mode without committing when PaginationPageJump becomes disabled', async () => {
     const onPageChange = vi.fn()
     const renderJump = (disabled: boolean) => (
@@ -855,9 +880,46 @@ describe('Pagination primitive', () => {
       </Pagination>,
     )
 
-    await screen.getByRole('button', { name: 'Go to page 4' }).click()
+    const pageButton = screen.getByRole('button', { name: 'Go to page 4' })
+    await expect.element(pageButton).toHaveAttribute('type', 'button')
+    await pageButton.click()
 
     expect(onPageChange).toHaveBeenCalledWith(4)
+  })
+
+  it('defaults native button controls to type="button"', async () => {
+    const { screen } = await renderPagination({ page: 2, totalPages: 5 })
+
+    await expect
+      .element(screen.getByRole('button', { name: 'Previous page' }))
+      .toHaveAttribute('type', 'button')
+    await expect
+      .element(screen.getByRole('button', { name: 'Next page' }))
+      .toHaveAttribute('type', 'button')
+    await expect
+      .element(screen.getByRole('button', { name: '2/5: Edit page number' }))
+      .toHaveAttribute('type', 'button')
+    await expect
+      .element(screen.getByRole('button', { name: 'Go to page 3' }))
+      .toHaveAttribute('type', 'button')
+  })
+
+  it('omits type on non-native button control renders', async () => {
+    const screen = await render(
+      <Pagination page={2} totalPages={5} onPageChange={vi.fn()}>
+        <PaginationPrevious nativeButton={false} render={<span />} />
+        <PaginationPageJump nativeButton={false} render={<span />} />
+        <PaginationNext nativeButton={false} render={<span />} />
+        <PaginationPage page={3} nativeButton={false} render={<span />} />
+      </Pagination>,
+    )
+
+    for (const name of ['Previous page', '2/5: Edit page number', 'Next page', 'Go to page 3']) {
+      const control = screen.getByRole('button', { name })
+      expect(control.element().tagName).toBe('SPAN')
+      await expect.element(control).toHaveAttribute('role', 'button')
+      await expect.element(control).not.toHaveAttribute('type')
+    }
   })
 
   it('renders a non-interactive loading skeleton', async () => {

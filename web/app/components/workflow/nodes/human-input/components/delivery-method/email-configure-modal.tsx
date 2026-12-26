@@ -1,9 +1,11 @@
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { EmailConfig } from '../../types'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -14,7 +16,7 @@ import {
 import { Input } from '@langgenius/dify-ui/input'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useCallback, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -23,9 +25,7 @@ import Recipient from './recipient'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type EmailConfigureModalProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type EmailConfigureModalProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   onConfirm: (data: EmailConfig) => void
   config?: EmailConfig
   nodesOutputVars?: NodeOutPutVar[]
@@ -56,7 +56,7 @@ const EmailConfigureModal = ({
   const [body, setBody] = useState(config?.body || '{{#url#}}')
   const [debugMode, setDebugMode] = useState(config?.debug_mode || false)
 
-  const checkValidConfig = useCallback(() => {
+  const checkValidConfig = () => {
     if (!subject.trim()) {
       toast.error(
         t(($) => $[`${i18nPrefix}.deliveryMethod.emailConfigure.subjectRequired`], {
@@ -91,9 +91,9 @@ const EmailConfigureModal = ({
       return false
     }
     return true
-  }, [recipients, subject, body, t])
+  }
 
-  const handleConfirm = useCallback(() => {
+  const handleConfirm = () => {
     if (!checkValidConfig()) return
     onConfirm({
       recipients,
@@ -101,7 +101,7 @@ const EmailConfigureModal = ({
       body,
       debug_mode: debugMode,
     })
-  }, [checkValidConfig, onConfirm, recipients, subject, body, debugMode])
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
@@ -213,9 +213,9 @@ const EmailConfigureModal = ({
             </div>
           </DialogBody>
           <DialogFooter>
-            <Button className="w-18" onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button className="w-18" />}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </Button>
+            </DialogClose>
             <Button variant="primary" className="w-18" type="submit">
               {t(($) => $['operation.save'], { ns: 'common' })}
             </Button>
@@ -226,4 +226,4 @@ const EmailConfigureModal = ({
   )
 }
 
-export default memo(EmailConfigureModal)
+export default EmailConfigureModal

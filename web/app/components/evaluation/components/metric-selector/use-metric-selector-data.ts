@@ -35,9 +35,7 @@ export const useMetricSelectorData = ({
   const { data: defaultMetricsData, isLoading: isDefaultMetricsLoading } =
     useDefaultEvaluationMetrics(resourceType, resourceId, resource.evaluationFramework, open)
 
-  const builtinMetrics = useMemo(() => {
-    return metrics.filter((metric) => metric.kind === 'builtin')
-  }, [metrics])
+  const builtinMetrics = metrics.filter((metric) => metric.kind === 'builtin')
 
   const builtinMetricMap = useMemo(() => {
     return new Map(builtinMetrics.map((metric) => [metric.optionId, metric] as const))
@@ -47,20 +45,18 @@ export const useMetricSelectorData = ({
     () => defaultMetricsData?.default_metrics ?? [],
     [defaultMetricsData?.default_metrics],
   )
-  const nodeInfoMap = useMemo(() => getDefaultMetricNodeInfoMap(defaultMetrics), [defaultMetrics])
+  const nodeInfoMap = getDefaultMetricNodeInfoMap(defaultMetrics)
 
-  const resolvedMetrics = useMemo(() => {
-    return defaultMetrics
-      .filter((defaultMetric) =>
-        isBuiltinMetricSupportedByFramework(defaultMetric.metric, resource.evaluationFramework),
-      )
-      .map((defaultMetric) => {
-        if (!defaultMetric.metric) return null
+  const resolvedMetrics = defaultMetrics
+    .filter((defaultMetric) =>
+      isBuiltinMetricSupportedByFramework(defaultMetric.metric, resource.evaluationFramework),
+    )
+    .map((defaultMetric) => {
+      if (!defaultMetric.metric) return null
 
-        return buildMetricOption(defaultMetric.metric, defaultMetric.value_type)
-      })
-      .filter((metric): metric is MetricOption => !!metric)
-  }, [defaultMetrics, resource.evaluationFramework])
+      return buildMetricOption(defaultMetric.metric, defaultMetric.value_type)
+    })
+    .filter((metric): metric is MetricOption => !!metric)
 
   const sections = useMemo(
     () =>

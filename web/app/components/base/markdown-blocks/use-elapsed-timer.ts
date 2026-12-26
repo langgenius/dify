@@ -11,13 +11,10 @@ export const useElapsedTimer = (complete: boolean) => {
   const [elapsedTime, setElapsedTime] = useState(0)
   const [hasStarted] = useState(() => !complete)
   // Latch completion so a transient flip back to "not complete" never restarts the timer.
-  const completedRef = useRef(complete)
-  const isComplete = complete || completedRef.current
+  const [hasCompleted, setHasCompleted] = useState(complete)
+  if (complete && !hasCompleted) setHasCompleted(true)
+  const isComplete = complete || hasCompleted
   const timerRef = useRef<NodeJS.Timeout | null>(null)
-
-  useEffect(() => {
-    if (complete) completedRef.current = true
-  }, [complete])
 
   useEffect(() => {
     if (isComplete) return

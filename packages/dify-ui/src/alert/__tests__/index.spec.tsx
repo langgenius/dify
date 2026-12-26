@@ -88,7 +88,7 @@ describe('Alert', () => {
   describe('accessibility', () => {
     it('has no axe violations across all alert types, descriptions, actions, and close button in light and dark themes', async () => {
       await expectA11yThemes(() => (
-        <div className="flex w-[360px] flex-col gap-3">
+        <div className="flex w-90 flex-col gap-3">
           <Alert type="info">
             <AlertTitle>Some logs in this time range may have been archived.</AlertTitle>
             <AlertClose aria-label="Dismiss info alert" onClick={() => {}} />
@@ -100,10 +100,10 @@ describe('Alert', () => {
             <AlertTitle>Current draft will be overwritten.</AlertTitle>
             <AlertDescription>Export the workflow as a backup before importing.</AlertDescription>
             <AlertActions>
-              <Button size="small" variant="primary">
+              <Button size="sm" variant="primary">
                 Backup current draft
               </Button>
-              <Button size="small">Import anyway</Button>
+              <Button size="sm">Import anyway</Button>
             </AlertActions>
           </Alert>
           <Alert type="error">

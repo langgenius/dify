@@ -1,7 +1,6 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -38,4 +37,4 @@ const InputHasSetMultipleValue = ({ fieldId, onClear, readOnly }: Props) => {
     </div>
   )
 }
-export default memo(InputHasSetMultipleValue)
+export default InputHasSetMultipleValue

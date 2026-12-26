@@ -12,7 +12,6 @@ type RenderProps = {
   enableEdit?: boolean
   switchSibling?: (siblingMessageId: string) => void
   hideAvatar?: boolean
-  answerIcon?: React.ReactNode
 }
 
 const makeItem = (overrides: Partial<ChatItem> = {}): ChatItem => ({
@@ -27,18 +26,15 @@ const makeItem = (overrides: Partial<ChatItem> = {}): ChatItem => ({
 
 const renderWithProvider = (
   item: ChatItem,
-  onRegenerate: OnRegenerate = vi.fn<OnRegenerate>(),
+  onRegenerate: OnRegenerate | null = vi.fn<OnRegenerate>(),
   props: RenderProps = {},
 ) => {
   return render(
     <ChatContextProvider
       config={createChatConfigFixture()}
       isResponding={false}
-      chatList={[]}
-      questionIcon={props.questionIcon}
-      answerIcon={props.answerIcon}
       onSend={vi.fn()}
-      onRegenerate={onRegenerate}
+      onRegenerate={onRegenerate ?? undefined}
       onAnnotationEdited={vi.fn()}
       onAnnotationAdded={vi.fn()}
       onAnnotationRemoved={vi.fn()}
@@ -90,6 +86,13 @@ describe('Question component', () => {
 
   it('should not show edit action when enableEdit is false', () => {
     renderWithProvider(makeItem(), vi.fn<OnRegenerate>(), { enableEdit: false })
+
+    expect(screen.getByRole('button', { name: 'common.operation.copy' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
+  })
+
+  it('should not show edit action when onRegenerate is not provided', () => {
+    renderWithProvider(makeItem(), null, { enableEdit: true })
 
     expect(screen.getByRole('button', { name: 'common.operation.copy' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
@@ -198,7 +201,9 @@ describe('Question component', () => {
       fireEvent.compositionEnd(textbox)
       fireEvent.compositionStart(textbox)
 
-      act(() => vi.advanceTimersByTime(50))
+      act(() => {
+        vi.advanceTimersByTime(50)
+      })
 
       const blockedEnterEvent = new KeyboardEvent('keydown', {
         key: 'Enter',
@@ -212,7 +217,9 @@ describe('Question component', () => {
       expect(textbox).toHaveValue('IME guard text')
 
       fireEvent.compositionEnd(textbox)
-      act(() => vi.advanceTimersByTime(50))
+      act(() => {
+        vi.advanceTimersByTime(50)
+      })
     } finally {
       vi.useRealTimers()
     }

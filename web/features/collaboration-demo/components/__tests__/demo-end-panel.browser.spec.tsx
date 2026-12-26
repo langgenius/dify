@@ -1,10 +1,10 @@
 import type { DemoEndState } from '../../end-state'
-import type { TestNavigation } from '@/test/next-navigation'
+import type { TestNavigation } from '@/test/navigation'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { render } from 'vitest-browser-react'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { DemoEndPanel } from '../demo-end-panel'
 

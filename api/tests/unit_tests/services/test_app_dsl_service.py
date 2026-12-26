@@ -40,12 +40,11 @@ from services.agent.roster_package_entities import PackageIcon
 from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import PreparedAppPackage
 from services.entities.app_list_entities import AppListMode
-from services.entities.dsl_entities import ImportStatus
+from services.entities.dsl_entities import OLDER_DSL_VERSION_WARNING_CODE, DslImportWarning, ImportStatus
 from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.entities.site_dsl import SiteDsl
 from services.errors.app import AppImportListModeMismatchError, DraftChangedError, WorkflowNotFoundError
 from services.errors.base import NoPermissionError
-from services.workflow.agent_package_contracts import WorkflowAgentPackageImportResult
 from services.workflow.graph_diff import draft_token
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
@@ -885,6 +884,11 @@ def test_load_export_data_includes_site_presentation_settings(
     )
 
 
+@pytest.mark.parametrize("language", ["az-AZ", "fa-IR", "hi-IN", "lo-LA", "sl-SI", "uk-UA"])
+def test_site_dsl_import_replaces_removed_language_with_english(language: str) -> None:
+    assert SiteDsl.model_validate({"default_language": language}).default_language == "en-US"
+
+
 def test_site_dsl_import_rejects_unsupported_language() -> None:
     with pytest.raises(ValidationError, match="en is not a valid language"):
         SiteDsl.model_validate({"default_language": "en"})
@@ -1008,63 +1012,6 @@ def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: py
     assert imported_graph["viewport"] == {"x": 100, "y": 200, "zoom": 1.5}
 
 
-def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pytest.MonkeyPatch) -> None:
-    session = cast(Session, SimpleNamespace(add=Mock(), flush=Mock(), commit=Mock(), get=Mock()))
-    service = AppDslService(session=session)
-    app = SimpleNamespace(
-        id="app-1",
-        tenant_id="tenant-1",
-        name="Workflow",
-        description="",
-        icon_type=IconType.EMOJI,
-        icon="robot",
-        icon_background="#FFFFFF",
-    )
-    workflow = SimpleNamespace(id="workflow-1")
-    workflow_service = SimpleNamespace(
-        get_draft_workflow=Mock(return_value=None),
-        sync_draft_workflow=Mock(return_value=workflow),
-    )
-    monkeypatch.setattr("services.app_dsl_service.WorkflowService", Mock(return_value=workflow_service))
-    monkeypatch.setattr(
-        "services.app_dsl_service.graph_without_package_bindings",
-        lambda _graph: {"nodes": [], "edges": []},
-    )
-    monkeypatch.setattr(
-        "services.app_dsl_service.import_workflow_agent_packages",
-        lambda **_kwargs: WorkflowAgentPackageImportResult(
-            graph={"nodes": [], "edges": []},
-            warnings=[],
-            retirement_candidates={"retired-agent"},
-        ),
-    )
-    monkeypatch.setattr(
-        "services.app_dsl_service.WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync",
-        Mock(),
-    )
-    retire_unowned = Mock()
-    monkeypatch.setattr(
-        "services.app_dsl_service.retire_unowned_workflow_agents",
-        retire_unowned,
-    )
-
-    service._create_or_update_app(
-        app=cast(App, app),
-        data={
-            "app": {"mode": AppMode.WORKFLOW.value},
-            "workflow": {"graph": {"nodes": [], "edges": []}},
-            "agent_packages": {"package-1": {}},
-        },
-        account=Mock(id="account-1"),
-    )
-
-    retire_unowned.assert_called_once_with(
-        tenant_id="tenant-1",
-        agent_ids={"retired-agent"},
-        account_id="account-1",
-    )
-
-
 def test_export_dsl_loads_model_config_and_annotation_reply_with_request_session(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
@@ -1096,46 +1043,6 @@ def test_export_dsl_loads_model_config_and_annotation_reply_with_request_session
         assert export_data["model_config"]["model"] == {}
         assert export_data["model_config"]["annotation_reply"] == annotation_reply
         load_annotation_reply_config.assert_called_once_with(service_session, app_id)
-
-
-def test_agent_import_of_new_agent_checks_function_scope(
-    monkeypatch: pytest.MonkeyPatch,
-    unbound_session: Session,
-    config_overrides: Callable[..., None],
-) -> None:
-    config_overrides(RBAC_ENABLED=True)
-    check = Mock(return_value=True)
-    monkeypatch.setattr("services.app_dsl_service.RBACService.CheckAccess.check", check)
-    account = _account()
-
-    AppDslService(session=unbound_session)._ensure_agent_import_permission(account, app=None)
-
-    check.assert_called_once_with(
-        account.current_tenant_id,
-        account.id,
-        scene=RBACPermission.AGENT_IMPORT_EXPORT_DSL,
-        resource_type=None,
-        resource_id=None,
-    )
-
-
-def test_create_or_update_app_gates_agent_mode_before_creation(
-    monkeypatch: pytest.MonkeyPatch,
-    unbound_session: Session,
-    config_overrides: Callable[..., None],
-) -> None:
-    config_overrides(RBAC_ENABLED=True)
-    monkeypatch.setattr("services.app_dsl_service.RBACService.CheckAccess.check", Mock(return_value=False))
-    service = AppDslService(session=unbound_session)
-
-    with pytest.raises(NoPermissionError):
-        service._create_or_update_app(
-            app=None,
-            data={"app": {"mode": "agent", "name": "Gated agent"}},
-            account=_account(),
-        )
-
-    assert not unbound_session.in_transaction()
 
 
 def test_import_app_reraises_permission_denial_instead_of_failed_result(
@@ -1977,3 +1884,69 @@ def test_import_creates_an_app_the_list_mode_shows(
     )
 
     assert (result.status, result.app_mode) == (ImportStatus.COMPLETED, mode)
+
+
+@pytest.mark.parametrize(
+    ("version", "expected_status", "expected_details"),
+    [
+        ("0.1.0", ImportStatus.COMPLETED_WITH_WARNINGS, [{"imported_version": "0.1.0"}]),
+        (None, ImportStatus.COMPLETED_WITH_WARNINGS, [{"imported_version": None}]),
+        (CURRENT_APP_DSL_VERSION, ImportStatus.COMPLETED, []),
+    ],
+)
+def test_import_app_explains_an_older_dsl_version(
+    monkeypatch: pytest.MonkeyPatch,
+    unbound_session: Session,
+    version: str | None,
+    expected_status: ImportStatus,
+    expected_details: list[dict[str, str | None]],
+) -> None:
+    service = AppDslService(unbound_session)
+    monkeypatch.setattr(service, "_create_or_update_app", lambda **_kwargs: _app())
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowDraftVariableService.delete_app_workflow_variables",
+        lambda *_args, **_kwargs: None,
+    )
+    document: dict[str, object] = {"kind": "app", "app": {"name": "Old", "mode": "chat"}}
+    if version:
+        document["version"] = version
+
+    result = service.import_app(account=_account(), import_mode="yaml-content", yaml_content=yaml.safe_dump(document))
+
+    assert result.status == expected_status, result.error
+    assert [warning.code for warning in result.warnings] == [OLDER_DSL_VERSION_WARNING_CODE] * len(expected_details)
+    assert [warning.details for warning in result.warnings] == [
+        {**details, "current_version": CURRENT_APP_DSL_VERSION} for details in expected_details
+    ]
+
+
+def test_import_app_keeps_the_version_warning_beside_package_agent_warnings(
+    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+) -> None:
+    service = AppDslService(unbound_session)
+    monkeypatch.setattr(service, "_create_or_update_app", lambda **_kwargs: _app())
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowDraftVariableService.delete_app_workflow_variables",
+        lambda *_args, **_kwargs: None,
+    )
+    package = PreparedAppPackage(
+        archive=BytesIO(),
+        members={},
+        dsl="",
+        agents={},
+        agent_resources={},
+        workflow_tools=[],
+        icons=[PackageIcon(id="i_000001", path="i_000001.png", size=0, sha256="0" * 64)],
+    )
+    agent_warning = DslImportWarning(code="agent_tool_missing", path="agents.a", message="Tool missing.")
+    monkeypatch.setattr(package, "materialize_icons", lambda **_kwargs: None)
+    monkeypatch.setattr(package, "materialize_agents", lambda **_kwargs: ({}, [agent_warning]))
+    document = {"version": "0.1.0", "kind": "app", "app": {"name": "Old", "mode": "chat"}}
+
+    with package:
+        result = service.import_app(
+            account=_account(), import_mode="yaml-content", yaml_content=yaml.safe_dump(document), package=package
+        )
+
+    assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS, result.error
+    assert [warning.code for warning in result.warnings] == [OLDER_DSL_VERSION_WARNING_CODE, "agent_tool_missing"]

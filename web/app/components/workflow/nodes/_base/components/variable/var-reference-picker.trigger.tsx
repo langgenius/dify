@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactElement } from 'react'
 import type { FormInputSchema } from '../form-input-item.helpers'
 import type { CredentialFormSchemaSelect } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -19,8 +17,8 @@ import {
 } from '@langgenius/dify-ui/preview-card'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
-import { VarBlockIcon } from '@/app/components/workflow/block-icon'
 import TypeSelector from '@/app/components/workflow/nodes/_base/components/selector'
+import { VarBlockIcon } from '@/app/components/workflow/var-block-icon'
 import RemoveButton from '../remove-button'
 import ConstantField from './constant-field'
 import VariableIconWithColor from './variable-label/variable-icon-with-color'

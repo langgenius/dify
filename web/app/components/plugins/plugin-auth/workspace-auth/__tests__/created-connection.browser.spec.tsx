@@ -2,10 +2,13 @@ import type { Credential } from '../../types'
 import { TooltipProvider } from '@langgenius/dify-ui/tooltip'
 import { useState } from 'react'
 import { render } from 'vitest-browser-react'
+import { toast } from '@/app/notifications'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { PermissionLevel } from '@/models/permission'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { consoleQuery } from '@/service/console'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { setupFakeApi } from '@/test/fake-api'
+import { apiError, setupFakeApi } from '@/test/fake-api'
 import { AuthCategory, CredentialTypeEnum } from '../../types'
 import WorkspaceConnectionSelector from '../workspace-connection-selector'
 
@@ -98,8 +101,12 @@ const fake = setupFakeApi({
   },
 })
 
-async function showSelector(onSelect: (id: string) => void) {
+async function showSelector(
+  onSelect: (id: string) => void,
+  queryClient = createConsoleQueryClient(),
+) {
   const { wrapper: Wrapper } = createConsoleQueryWrapper({
+    queryClient,
     accountProfile: { id: 'current-user' },
     workspacePermissionKeys: ['credential.use', 'credential.create', 'credential.manage'],
   })
@@ -250,4 +257,35 @@ it('does not repeat a successful API key creation when refreshing its list fails
   expect(
     fake.console.workspaces.current.toolProvider.builtin.byProvider.add.post,
   ).toHaveBeenCalledOnce()
+})
+
+it('reports a failed API key form only in the dialog that needs it', async () => {
+  const schema =
+    fake.console.workspaces.current.toolProvider.builtin.byProvider.credential.schema
+      .byCredentialType.get
+  schema.mockImplementation(() => {
+    throw apiError({
+      status: 400,
+      code: 'completion_request_error',
+      message: 'The provider is unavailable',
+    })
+  })
+  const showToast = vi.spyOn(toast, 'error')
+  const queryClient = createConsoleQueryClient({ caches: createErrorToastCaches() })
+  const screen = await showSelector(vi.fn(), queryClient)
+  const schemaKey =
+    consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.schema.byCredentialType.get.queryKey(
+      {
+        input: {
+          params: { provider: pluginPayload.provider, credential_type: CredentialTypeEnum.API_KEY },
+        },
+      },
+    )
+  // The selector reads the schema too, so it fails before the dialog opens.
+  await expect.poll(() => queryClient.getQueryState(schemaKey)?.status).toBe('error')
+  await screen.getByRole('button', { name: /Existing connection/ }).click()
+  await screen.getByRole('button', { name: 'plugin.auth.common.addApiKey' }).click()
+  const dialog = screen.getByRole('dialog', { name: 'plugin.auth.useApiAuth' })
+  await expect.element(dialog.getByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+  expect(showToast).not.toHaveBeenCalled()
 })

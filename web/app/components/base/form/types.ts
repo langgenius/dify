@@ -82,7 +82,6 @@ export type FormSchema = {
 }
 
 export type GetValuesOptions = {
-  needTransformWhenSecretFieldIsPristine?: boolean
   needCheckValidatedValues?: boolean
 }
 

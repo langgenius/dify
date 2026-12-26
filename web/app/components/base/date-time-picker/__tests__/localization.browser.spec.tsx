@@ -21,9 +21,8 @@ import {
   TimePickerTrigger,
 } from '@/app/components/base/date-time-picker/time-picker'
 import { I18nDirectionProvider } from '@/app/components/provider/i18n-direction'
+import ar from '@/i18n/locales/ar-TN/time.json'
 import en from '@/i18n/locales/en-US/time.json'
-import fa from '@/i18n/locales/fa-IR/time.json'
-import lo from '@/i18n/locales/lo-LA/time.json'
 import zh from '@/i18n/locales/zh-Hans/time.json'
 
 vi.unmock('react-i18next')
@@ -71,8 +70,7 @@ async function createI18n(language = 'en-US') {
     resources: {
       'en-US': { time: en },
       'zh-Hans': { time: zh },
-      'fa-IR': { time: fa },
-      'lo-LA': { time: lo },
+      'ar-TN': { time: ar },
     },
     interpolation: { escapeValue: false },
     react: { useSuspense: false },
@@ -134,21 +132,21 @@ it('updates time formatting and popup labels from the application language witho
   await userEvent.click(screen.getByRole('button', { name: 'Time 下午1:30' }))
   await expect.element(screen.getByRole('listbox', { name: zh['picker.hour'] })).toBeInTheDocument()
   await expect.element(screen.getByRole('button', { name: zh['operation.ok'] })).toBeInTheDocument()
-  await i18n.changeLanguage('fa-IR')
-  await expect.element(screen.getByRole('button', { name: /Time ۱:۳۰/ })).toBeInTheDocument()
+  await i18n.changeLanguage('ar-TN')
+  await expect.element(screen.getByRole('button', { name: /Time 1:30 م/ })).toBeInTheDocument()
   await expect
-    .element(screen.getByRole('listbox', { name: fa['picker.hour'] }))
+    .element(screen.getByRole('listbox', { name: ar['picker.hour'] }))
     .toHaveAttribute('aria-orientation', 'vertical')
   await expect
-    .element(screen.getByRole('option', { name: '۱' }))
+    .element(screen.getByRole('option', { name: '1' }))
     .toHaveAttribute('aria-selected', 'true')
   await expect
-    .element(screen.getByRole('option', { name: '۳۰' }))
+    .element(screen.getByRole('option', { name: '30' }))
     .toHaveAttribute('aria-selected', 'true')
 })
 
 it('localizes the calendar from the application language while preserving label overrides', async () => {
-  const i18n = await createI18n('fa-IR')
+  const i18n = await createI18n('ar-TN')
   const screen = await render(
     <I18nextProvider i18n={i18n}>
       <I18nDirectionProvider syncDocument>
@@ -165,25 +163,17 @@ it('localizes the calendar from the application language while preserving label 
     .element(screen.getByRole('button', { name: 'Next billing month' }))
     .toBeInTheDocument()
   await userEvent.click(
-    screen.getByRole('button', { name: new RegExp(fa['picker.chooseMonthAndYear']) }),
+    screen.getByRole('button', { name: new RegExp(ar['picker.chooseMonthAndYear']) }),
   )
   await expect
-    .element(screen.getByRole('option', { name: 'ژانویه' }))
+    .element(screen.getByRole('option', { name: 'جانفي' }))
     .toHaveAttribute('aria-selected', 'true')
 })
 
-it.each([
-  ['zh-Hans', '今天，2026年9月28日 星期一，已选择'],
-  [
-    'lo-LA',
-    new Intl.DateTimeFormat('lo-LA', { dateStyle: 'full', timeZone: 'UTC' }).format(
-      new Date('2026-09-28T12:00:00Z'),
-    ),
-  ],
-])('preserves localized calendar names and today semantics for %s', async (language, dayLabel) => {
+it('preserves localized calendar names and today semantics', async () => {
   vi.setSystemTime(new Date('2026-09-28T12:00:00Z'))
   try {
-    const i18n = await createI18n(language)
+    const i18n = await createI18n('zh-Hans')
     const screen = await render(
       <I18nextProvider i18n={i18n}>
         <DatePicker
@@ -198,7 +188,7 @@ it.each([
     )
     await userEvent.click(screen.getByRole('button', { name: /^Date / }))
     await expect
-      .element(screen.getByRole('button', { name: `28: ${dayLabel}` }))
+      .element(screen.getByRole('button', { name: '28: 今天，2026年9月28日 星期一，已选择' }))
       .toHaveAttribute('aria-current', 'date')
     await expect.element(screen.getByRole('gridcell', { selected: true })).toBeInTheDocument()
     await expect
@@ -233,18 +223,14 @@ it.each([
   ['es-ES', 'lunes'],
   ['pt-BR', 'segunda-feira'],
   ['ru-RU', 'понедельник'],
-  ['uk-UA', 'понеділок'],
   ['pl-PL', 'poniedziałek'],
   ['nl-NL', 'maandag'],
   ['tr-TR', 'Pazartesi'],
   ['vi-VN', 'Thứ Hai'],
   ['id-ID', 'Senin'],
   ['th-TH', 'วันจันทร์'],
-  ['hi-IN', 'सोमवार'],
   ['ar-TN', 'الاثنين'],
   ['ro-RO', 'luni'],
-  ['sl-SI', 'ponedeljek'],
-  ['az-AZ', 'Bazar ertəsi'],
 ])('loads accessible calendar weekday names for %s', async (language, monday) => {
   const i18n = await createI18n(language)
   const screen = await render(

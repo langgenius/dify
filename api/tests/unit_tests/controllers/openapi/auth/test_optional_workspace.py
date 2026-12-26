@@ -100,7 +100,9 @@ def test_a_personal_token_on_a_discovery_route_needs_no_workspace(
     grants = PersonalTokenGrants()
     monkeypatch.setitem(app.extensions, "application_services", GrantServices(grants))
     subject = AccountSubject(make_auth(TokenType.PERSONAL_ACCESS))
-    ctx = Context(subject, sqlite_session, {}, pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY)
+    ctx = Context(
+        subject, sqlite_session, {}, pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY, grant_scopes=frozenset()
+    )
     with app.test_request_context(f"{APPS}?page=1"):
         CheckPersonalAccess().run(subject, ctx, sqlite_session)
     assert grants.calls == [
@@ -123,7 +125,9 @@ def test_a_personal_token_naming_a_workspace_has_it_authorized(
     grants = PersonalTokenGrants()
     monkeypatch.setitem(app.extensions, "application_services", GrantServices(grants))
     subject = AccountSubject(make_auth(TokenType.PERSONAL_ACCESS))
-    ctx = Context(subject, sqlite_session, {}, pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY)
+    ctx = Context(
+        subject, sqlite_session, {}, pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY, grant_scopes=frozenset()
+    )
     with app.test_request_context(f"{APPS}?workspace_id={TENANT_ID}"):
         CheckPersonalAccess().run(subject, ctx, sqlite_session)
     assert [call["workspace_id"] for call in grants.calls] == [TENANT_ID]
@@ -131,14 +135,19 @@ def test_a_personal_token_naming_a_workspace_has_it_authorized(
 
 # The ops whose apps:read check an external SSO login can reach. Every other op that checks apps:read refuses the
 # login at its subject check, which runs first, so carrying the scope makes no other op callable.
-SSO_APPS_READ_OPS: frozenset[str] = frozenset({"get.console_app"})
+SSO_APPS_READ_OPS: frozenset[str] = frozenset({"get.console_app", "describe.console_app"})
 
 
-def test_apps_read_admits_an_external_sso_login_only_where_pinned() -> None:
+@pytest.fixture(scope="module")
+def openapi_app() -> Flask:
     app = Flask(__name__)
     app.register_blueprint(openapi_bp)
+    return app
+
+
+def test_apps_read_admits_an_external_sso_login_only_where_pinned(openapi_app: Flask) -> None:
     reachable = set()
-    specs = [spec for _, _, handler in iter_handlers(app) if (spec := spec_of(handler)) is not None]
+    specs = [spec for _, _, handler in iter_handlers(openapi_app) if (spec := spec_of(handler)) is not None]
     for spec in specs:
         checks_apps_read = any(isinstance(r, CheckScope) and r.scope is Scope.APPS_READ for r in spec.requirements)
         subject_checks = [r for r in spec.requirements if isinstance(r, CheckSubject)]

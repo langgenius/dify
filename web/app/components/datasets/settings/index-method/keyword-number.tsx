@@ -15,7 +15,6 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const MIN_KEYWORD_NUMBER = 0
@@ -31,12 +30,9 @@ const KeyWordNumber = ({ disabled, keywordNumber, onKeywordNumberChange }: KeyWo
   const { t } = useTranslation(['datasetSettings'])
   const label = t(($) => $['form.numberOfKeywords'], { ns: 'datasetSettings' })
 
-  const handleInputChange = useCallback(
-    (value: number | null) => {
-      onKeywordNumberChange(value ?? MIN_KEYWORD_NUMBER)
-    },
-    [onKeywordNumberChange],
-  )
+  const handleInputChange = (value: number | null) => {
+    onKeywordNumberChange(value ?? MIN_KEYWORD_NUMBER)
+  }
 
   return (
     <Fieldset className="flex items-center gap-x-1">
@@ -69,7 +65,7 @@ const KeyWordNumber = ({ disabled, keywordNumber, onKeywordNumberChange }: KeyWo
         onValueChange={handleInputChange}
       >
         <NumberFieldGroup>
-          <NumberFieldInput aria-label={label} className="w-12 flex-none px-2 text-center" />
+          <NumberFieldInput aria-label={label} className="w-12 flex-none text-center" />
           <NumberFieldControls>
             <NumberFieldIncrement />
             <NumberFieldDecrement />
@@ -80,4 +76,4 @@ const KeyWordNumber = ({ disabled, keywordNumber, onKeywordNumberChange }: KeyWo
   )
 }
 
-export default memo(KeyWordNumber)
+export default KeyWordNumber

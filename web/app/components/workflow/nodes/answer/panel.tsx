@@ -1,6 +1,5 @@
 import type { AnswerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
@@ -36,4 +35,4 @@ const Panel = ({ id, data }: NodePanelProps<AnswerNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

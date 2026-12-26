@@ -5,7 +5,7 @@ import type { AddOAuthButtonProps } from '@/app/components/plugins/plugin-auth/a
 import type { PluginPayload } from '@/app/components/plugins/plugin-auth/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AddApiKeyButton from '@/app/components/plugins/plugin-auth/authorize/add-api-key-button'
 import AddOAuthButton from '@/app/components/plugins/plugin-auth/authorize/add-oauth-button'
@@ -15,39 +15,28 @@ import { providerConfigToFormSchema } from './utils'
 type ConfigureProps = {
   item: DatasourceProviderAuthResponse
   pluginPayload: PluginPayload
-  onUpdate?: () => void
+  /** Runs after an OAuth popup or its client settings finish. */
+  onOAuthUpdate?: () => void
   disabled?: boolean
 }
-const Configure = ({ item, pluginPayload, onUpdate, disabled }: ConfigureProps) => {
+const Configure = ({ item, pluginPayload, onOAuthUpdate, disabled }: ConfigureProps) => {
   const { t } = useTranslation(['common', 'plugin'])
   const renderI18nObject = useRenderI18nObject()
   const providerLabel = renderI18nObject(item.label)
   const [open, setOpen] = useState(false)
   const canApiKey = item.credential_schema.length
-  const credentialFormSchemas = useMemo(
-    () => item.credential_schema.map(providerConfigToFormSchema),
-    [item.credential_schema],
-  )
+  const credentialFormSchemas = item.credential_schema.map(providerConfigToFormSchema)
   const oAuthData = item.oauth_schema
   const canOAuth = oAuthData?.client_schema.length
-  const oAuthButtonProps: AddOAuthButtonProps = useMemo(() => {
-    return {
-      buttonText: t(($) => $['auth.addOAuth'], { ns: 'plugin' }),
-      pluginPayload,
-    }
-  }, [pluginPayload, t])
+  const oAuthButtonProps: AddOAuthButtonProps = {
+    buttonText: t(($) => $['auth.addOAuth'], { ns: 'plugin' }),
+    pluginPayload,
+  }
 
-  const apiKeyButtonProps: AddApiKeyButtonProps = useMemo(() => {
-    return {
-      pluginPayload,
-      buttonText: t(($) => $['auth.common.addApiKey'], { ns: 'plugin' }),
-    }
-  }, [pluginPayload, t])
-
-  const handleUpdate = useCallback(() => {
-    setOpen(false)
-    onUpdate?.()
-  }, [onUpdate])
+  const apiKeyButtonProps: AddApiKeyButtonProps = {
+    pluginPayload,
+    buttonText: t(($) => $['auth.common.addApiKey'], { ns: 'plugin' }),
+  }
 
   const renderConfigurePopover = (oAuthTrigger?: ReactNode) => {
     return (
@@ -83,7 +72,7 @@ const Configure = ({ item, pluginPayload, onUpdate, disabled }: ConfigureProps) 
               <AddApiKeyButton
                 {...apiKeyButtonProps}
                 formSchemas={credentialFormSchemas}
-                onUpdate={handleUpdate}
+                onUpdate={() => setOpen(false)}
                 disabled={disabled}
               />
             )}
@@ -98,7 +87,10 @@ const Configure = ({ item, pluginPayload, onUpdate, disabled }: ConfigureProps) 
   return (
     <AddOAuthButton
       {...oAuthButtonProps}
-      onUpdate={handleUpdate}
+      onUpdate={() => {
+        setOpen(false)
+        onOAuthUpdate?.()
+      }}
       oAuthData={{
         schema: oAuthData.client_schema.map(providerConfigToFormSchema),
         is_oauth_custom_client_enabled: oAuthData.is_oauth_custom_client_enabled,
@@ -112,4 +104,4 @@ const Configure = ({ item, pluginPayload, onUpdate, disabled }: ConfigureProps) 
   )
 }
 
-export default memo(Configure)
+export default Configure

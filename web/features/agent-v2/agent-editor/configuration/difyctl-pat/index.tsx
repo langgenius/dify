@@ -1,14 +1,12 @@
-'use client'
-
 import type { AgentDifyctlPatResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { BadgeTone } from '@langgenius/dify-ui/badge'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
-import { useCallback, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
 import { ConfigureSection } from '../common/section'
@@ -48,15 +46,15 @@ export function AgentDifyctlPatCard() {
 
   const isMutating = isIssuing || isDisabling
 
-  const handleIssue = useCallback(() => {
+  const handleIssue = () => {
     if (!agentId) return
     issuePat({ params: { agent_id: agentId } })
-  }, [agentId, issuePat])
+  }
 
-  const handleDisable = useCallback(() => {
+  const handleDisable = () => {
     if (!agentId) return
     disablePat({ params: { agent_id: agentId } })
-  }, [agentId, disablePat])
+  }
 
   if (!agentId) return null
   if (patQuery.isError && isNotFoundError(patQuery.error)) return null
@@ -104,7 +102,7 @@ export function AgentDifyctlPatCard() {
                 <Button
                   type="button"
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   loading={isIssuing}
                   disabled={isMutating}
                   onClick={handleIssue}
@@ -147,8 +145,8 @@ export function AgentDifyctlPatCard() {
               <div className="flex flex-wrap items-center gap-2">
                 {data.is_owner === true && (
                   <Link
-                    href={PERSONAL_ACCESS_TOKENS_HREF}
-                    className={buttonVariants({ variant: 'secondary', size: 'small' })}
+                    to={PERSONAL_ACCESS_TOKENS_HREF}
+                    className={buttonVariants({ variant: 'secondary', size: 'sm' })}
                   >
                     {t(($) => $['agentDetail.configure.difyctl.actions.editPermissions'])}
                   </Link>
@@ -156,7 +154,7 @@ export function AgentDifyctlPatCard() {
                 <Button
                   type="button"
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   loading={isIssuing}
                   disabled={isMutating}
                   onClick={handleIssue}
@@ -167,7 +165,7 @@ export function AgentDifyctlPatCard() {
                   type="button"
                   variant="secondary"
                   tone="destructive"
-                  size="small"
+                  size="sm"
                   loading={isDisabling}
                   disabled={isMutating}
                   onClick={handleDisable}

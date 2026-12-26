@@ -4,7 +4,7 @@ import type { ChatConfig, ChatItem, OnSend } from '@/app/components/base/chat/ty
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useCallback, useImperativeHandle, useMemo } from 'react'
+import { memo, useImperativeHandle, useMemo } from 'react'
 import { toast } from '@/app/components/app/configuration/toast'
 import Chat from '@/app/components/base/chat/chat'
 import { useChat } from '@/app/components/base/chat/chat/hooks'
@@ -54,28 +54,24 @@ const DebugWithSingleModel = ({
   const canManageAnnotation = !readonly && canTestAndRun
   const features = useFeatures((s) => s.features)
   const configTemplate = useConfigFromDebugContext()
-  const config = useMemo(() => {
-    return {
-      ...configTemplate,
-      more_like_this: features.moreLikeThis,
-      opening_statement: features.opening?.enabled ? features.opening?.opening_statement || '' : '',
-      suggested_questions: features.opening?.enabled
-        ? features.opening?.suggested_questions || []
-        : [],
-      sensitive_word_avoidance: features.moderation,
-      speech_to_text: features.speech2text,
-      text_to_speech: features.text2speech,
-      file_upload: features.file,
-      suggested_questions_after_answer: features.suggested,
-      retriever_resource: features.citation,
-      annotation_reply: features.annotationReply,
-    } as ChatConfig
-  }, [configTemplate, features])
-  const inputsForm = useMemo(() => {
-    return modelConfig.configs.prompt_variables
-      .filter((item) => item.type !== 'api')
-      .map((item) => ({ ...item, label: item.name, variable: item.key })) as InputForm[]
-  }, [modelConfig.configs.prompt_variables])
+  const config = {
+    ...configTemplate,
+    more_like_this: features.moreLikeThis,
+    opening_statement: features.opening?.enabled ? features.opening?.opening_statement || '' : '',
+    suggested_questions: features.opening?.enabled
+      ? features.opening?.suggested_questions || []
+      : [],
+    sensitive_word_avoidance: features.moderation,
+    speech_to_text: features.speech2text,
+    text_to_speech: features.text2speech,
+    file_upload: features.file,
+    suggested_questions_after_answer: features.suggested,
+    retriever_resource: features.citation,
+    annotation_reply: features.annotationReply,
+  } as ChatConfig
+  const inputsForm = modelConfig.configs.prompt_variables
+    .filter((item) => item.type !== 'api')
+    .map((item) => ({ ...item, label: item.name, variable: item.key })) as InputForm[]
   const {
     chatList,
     setTargetMessageId,
@@ -101,68 +97,58 @@ const DebugWithSingleModel = ({
   )
   useFormattingChangedSubscription(chatList)
 
-  const doSend: OnSend = useCallback(
-    (message, files, isRegenerate = false, parentAnswer: ChatItem | null = null) => {
-      if (!canTestAndRun) return
-      if (checkCanSend && !checkCanSend()) return
+  const doSend: OnSend = (
+    message,
+    files,
+    isRegenerate = false,
+    parentAnswer: ChatItem | null = null,
+  ) => {
+    if (!canTestAndRun) return
+    if (checkCanSend && !checkCanSend()) return
 
-      const configData = {
-        ...config,
-        model: {
-          provider: modelConfig.provider,
-          name: modelConfig.model_id,
-          mode: modelConfig.mode,
-          completion_params: completionParams,
-        },
-      }
+    const configData = {
+      ...config,
+      model: {
+        provider: modelConfig.provider,
+        name: modelConfig.model_id,
+        mode: modelConfig.mode,
+        completion_params: completionParams,
+      },
+    }
 
-      const data: any = {
-        query: message,
-        inputs,
-        model_config: configData,
-        parent_message_id: (isRegenerate ? parentAnswer?.id : getLastAnswer(chatList)?.id) || null,
-      }
-
-      if ((config.file_upload as any)?.enabled && files?.length) data.files = files
-
-      handleSend(appChatMessagesSender(appId), data, {
-        onNotifyError: (message) => toast.error(message),
-        onGetConversationMessages: (conversationId, getAbortController) =>
-          fetchConversationMessages(appId, conversationId, getAbortController),
-        onGetSuggestedQuestions: (responseItemId, getAbortController) =>
-          fetchSuggestedQuestions(appId, responseItemId, getAbortController),
-      })
-    },
-    [
-      appId,
-      canTestAndRun,
-      chatList,
-      checkCanSend,
-      completionParams,
-      config,
-      handleSend,
+    const data: any = {
+      query: message,
       inputs,
-      modelConfig.mode,
-      modelConfig.model_id,
-      modelConfig.provider,
-    ],
-  )
+      model_config: configData,
+      parent_message_id: (isRegenerate ? parentAnswer?.id : getLastAnswer(chatList)?.id) || null,
+    }
 
-  const doRegenerate = useCallback(
-    (chatItem: ChatItem, editedQuestion?: { message: string; files?: FileEntity[] }) => {
-      const question = editedQuestion
-        ? chatItem
-        : chatList.find((item) => item.id === chatItem.parentMessageId)!
-      const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
-      void doSend(
-        editedQuestion ? editedQuestion.message : question.content,
-        editedQuestion ? editedQuestion.files : question.message_files,
-        true,
-        isValidGeneratedAnswer(parentAnswer) ? parentAnswer : null,
-      )
-    },
-    [chatList, doSend],
-  )
+    if ((config.file_upload as any)?.enabled && files?.length) data.files = files
+
+    handleSend(appChatMessagesSender(appId), data, {
+      onNotifyError: (message) => toast.error(message),
+      onGetConversationMessages: (conversationId, getAbortController) =>
+        fetchConversationMessages(appId, conversationId, getAbortController),
+      onGetSuggestedQuestions: (responseItemId, getAbortController) =>
+        fetchSuggestedQuestions(appId, responseItemId, getAbortController),
+    })
+  }
+
+  const doRegenerate = (
+    chatItem: ChatItem,
+    editedQuestion?: { message: string; files?: FileEntity[] },
+  ) => {
+    const question = editedQuestion
+      ? chatItem
+      : chatList.find((item) => item.id === chatItem.parentMessageId)!
+    const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
+    void doSend(
+      editedQuestion ? editedQuestion.message : question.content,
+      editedQuestion ? editedQuestion.files : question.message_files,
+      true,
+      isValidGeneratedAnswer(parentAnswer) ? parentAnswer : null,
+    )
+  }
 
   const allToolIcons = useMemo(() => {
     const icons: Record<string, any> = {}

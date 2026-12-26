@@ -5,12 +5,12 @@ import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Field, FieldLabel } from '@langgenius/dify-ui/field'
+import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { isEqual } from 'es-toolkit/predicate'
 import { $insertNodes } from 'lexical'
-import { useCallback, useId, useMemo, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { AgentOutputEditPopoverContext } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
@@ -49,13 +49,13 @@ function AgentTaskToolbar({
   const { t } = useTranslation(['workflowAgent', 'agentRoster'])
   const [editor] = useLexicalComposerContext()
 
-  const handleInsert = useCallback(() => {
+  const handleInsert = () => {
     onInsert?.()
     editor.focus()
     editor.update(() => {
       $insertNodes([$createCustomTextNode('/')])
     })
-  }, [editor, onInsert])
+  }
 
   return (
     <div className="flex h-8 shrink-0 items-center justify-between px-3 text-text-tertiary">
@@ -96,6 +96,7 @@ export function AgentTaskField({
   value,
   readOnly,
   variant = 'native',
+  textVariableCharacterLimit,
   variableRules,
   onChange,
   outputs,
@@ -107,6 +108,7 @@ export function AgentTaskField({
   value: string
   readOnly?: boolean
   variant?: 'native' | 'external'
+  textVariableCharacterLimit?: number
   variableRules?: AgentTaskVariableRules
   onChange: (value: string) => void
   outputs: DeclaredOutputConfig[]
@@ -115,24 +117,23 @@ export function AgentTaskField({
   reservedOutputNames?: ReadonlySet<string>
 }) {
   const taskLabelId = useId()
+  const descriptionId = useId()
   const warningId = useId()
   const external = variant === 'external'
 
-  const { t } = useTranslation(['workflow', 'workflowAgent'])
-  const docLink = useDocLink(external ? { product: 'self-host' } : undefined)
+  const { t, i18n } = useTranslation(['workflow', 'workflowAgent'])
+  const docLink = useDocLink()
   const getVarType = useWorkflowVariableType()
   const { availableVars, availableNodesWithParent } = useAvailableVarList(
     id,
     external ? undefined : taskVariableFilter,
   )
   const [isFocus, setIsFocus] = useState(false)
-  const setFocus = useCallback(() => setIsFocus(true), [])
-  const setBlur = useCallback(() => setIsFocus(false), [])
-  const outputEditTrigger = useMemo(
-    () =>
-      outputEditHandle ? { handle: outputEditHandle, reservedNames: reservedOutputNames } : null,
-    [outputEditHandle, reservedOutputNames],
-  )
+  const setFocus = () => setIsFocus(true)
+  const setBlur = () => setIsFocus(false)
+  const outputEditTrigger = outputEditHandle
+    ? { handle: outputEditHandle, reservedNames: reservedOutputNames }
+    : null
 
   // The graph traversal allocates a fresh tree. Keep variable token context stable while typing.
   const [variableSnapshot, setVariableSnapshot] = useState(() =>
@@ -144,19 +145,10 @@ export function AgentTaskField({
       : availableVars
   if (variableRules && ruleVariables !== variableSnapshot) setVariableSnapshot(ruleVariables)
 
-  const selectableVariables = useMemo(
-    () => variableRules?.selectableVariables(ruleVariables),
-    [ruleVariables, variableRules],
-  )
-  const filterVar = useCallback(
-    (_variable: Var, selector: ValueSelector) =>
-      !variableRules || variableRules.canSelect(selector, ruleVariables),
-    [ruleVariables, variableRules],
-  )
-  const getWarning = useCallback(
-    (selector: ValueSelector) => variableRules?.getWarning(selector, ruleVariables),
-    [ruleVariables, variableRules],
-  )
+  const selectableVariables = variableRules?.selectableVariables(ruleVariables)
+  const filterVar = (_variable: Var, selector: ValueSelector) =>
+    !variableRules || variableRules.canSelect(selector, ruleVariables)
+  const getWarning = (selector: ValueSelector) => variableRules?.getWarning(selector, ruleVariables)
   const taskError = external ? undefined : getAgentTaskVariableError(value, t)
   const warnings = variableRules
     ? matchNotSystemVars([value]).flatMap((selector) => {
@@ -165,6 +157,13 @@ export function AgentTaskField({
       })
     : []
   const hasWarnings = !!taskError || warnings.length > 0
+  const describedBy =
+    [
+      textVariableCharacterLimit == null ? undefined : descriptionId,
+      hasWarnings ? warningId : undefined,
+    ]
+      .filter(Boolean)
+      .join(' ') || undefined
 
   const workflowNodesMap = availableNodesWithParent.reduce<WorkflowNodesMap>((acc, node) => {
     acc[node.id] = {
@@ -214,6 +213,14 @@ export function AgentTaskField({
           </InfotipContent>
         </Infotip>
       </div>
+      {textVariableCharacterLimit != null && (
+        <FieldDescription id={descriptionId} className="wrap-break-word">
+          {t(($) => $[`${i18nPrefix}.task.textVariableCharacterLimit`], {
+            ns: 'workflowAgent',
+            limit: new Intl.NumberFormat(i18n.language).format(textVariableCharacterLimit),
+          })}
+        </FieldDescription>
+      )}
       <div
         className={cn(
           'p-0.5',
@@ -241,7 +248,7 @@ export function AgentTaskField({
           <AgentOutputEditPopoverContext value={outputEditTrigger}>
             <PromptEditor
               aria-labelledby={taskLabelId}
-              aria-describedby={hasWarnings ? warningId : undefined}
+              aria-describedby={describedBy}
               aria-invalid={hasWarnings || undefined}
               wrapperClassName="flex h-full flex-col"
               value={value}

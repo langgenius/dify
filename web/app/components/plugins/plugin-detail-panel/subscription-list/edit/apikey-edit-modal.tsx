@@ -1,4 +1,3 @@
-'use client'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import type { ParametersSchema, PluginDetail } from '@/app/components/plugins/types'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
@@ -26,14 +25,12 @@ import {
   verifyTriggerSubscriptionMutationOptions,
 } from '@/service/trigger-queries'
 import { parsePluginErrorMessage } from '@/utils/error-parser'
-import { usePluginStore } from '../../store'
-import { useSubscriptionList } from '../use-subscription-list'
 
 type Props = {
   open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
-  pluginDetail?: PluginDetail
+  pluginDetail: PluginDetail
 }
 
 const EditStep = {
@@ -137,7 +134,7 @@ export const ApiKeyEditModal = ({ open = true, onClose, subscription, pluginDeta
         if (!nextOpen) onClose()
       }}
     >
-      <DialogContent backdropProps={{ forceRender: true }}>
+      <DialogContent>
         <ApiKeyEditModalContent
           onClose={onClose}
           subscription={subscription}
@@ -150,8 +147,7 @@ export const ApiKeyEditModal = ({ open = true, onClose, subscription, pluginDeta
 
 function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Props, 'open'>) {
   const { t } = useTranslation(['common', 'pluginTrigger'])
-  const detail = usePluginStore((state) => state.detail)
-  const { refetch } = useSubscriptionList()
+  const { trigger } = pluginDetail.declaration
 
   const [currentStep, setCurrentStep] = useState<EditStep>(EditStep.EditCredentials)
   const [verifiedCredentials, setVerifiedCredentials] = useState<Record<string, unknown> | null>(
@@ -166,27 +162,27 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
   )
 
   const parametersSchema = useMemo<ParametersSchema[]>(
-    () => detail?.declaration?.trigger?.subscription_constructor?.parameters || [],
-    [detail?.declaration?.trigger?.subscription_constructor?.parameters],
+    () => trigger?.subscription_constructor?.parameters || [],
+    [trigger?.subscription_constructor?.parameters],
   )
 
   const apiKeyCredentialsSchema = useMemo(() => {
-    const rawSchema =
-      detail?.declaration?.trigger?.subscription_constructor?.credentials_schema || []
+    const rawSchema = trigger?.subscription_constructor?.credentials_schema || []
     return rawSchema.map((schema) => ({
       ...schema,
       tooltip: schema.help,
     }))
-  }, [detail?.declaration?.trigger?.subscription_constructor?.credentials_schema])
+  }, [trigger?.subscription_constructor?.credentials_schema])
 
   const basicFormRef = useRef<FormRefObject>(null)
   const parametersFormRef = useRef<FormRefObject>(null)
   const credentialsFormRef = useRef<FormRefObject>(null)
 
   const handleVerifyCredentials = () => {
-    const credentialsFormValues = credentialsFormRef.current?.getFormValues({
-      needTransformWhenSecretFieldIsPristine: true,
-    }) || { values: {}, isCheckValidated: false }
+    const credentialsFormValues = credentialsFormRef.current?.getFormValues({}) || {
+      values: {},
+      isCheckValidated: false,
+    }
 
     if (!credentialsFormValues.isCheckValidated) return
 
@@ -224,9 +220,7 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
     let parameters: Record<string, unknown> | undefined
 
     if (parametersSchema.length > 0) {
-      const paramsFormValues = parametersFormRef.current?.getFormValues({
-        needTransformWhenSecretFieldIsPristine: true,
-      })
+      const paramsFormValues = parametersFormRef.current?.getFormValues({})
       if (!paramsFormValues?.isCheckValidated) return
 
       // Only send parameters if changed
@@ -243,7 +237,6 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
       },
       {
         onSuccess: () => {
-          refetch?.()
           onClose()
         },
         onError: (error: unknown) => {
@@ -261,74 +254,60 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
     else handleUpdate()
   }
 
-  const basicFormSchemas: FormSchema[] = useMemo(
-    () => [
-      {
-        name: 'subscription_name',
-        label: t(($) => $['modal.form.subscriptionName.label'], { ns: 'pluginTrigger' }),
-        placeholder: t(($) => $['modal.form.subscriptionName.placeholder'], {
-          ns: 'pluginTrigger',
-        }),
-        type: FormTypeEnum.textInput,
-        required: true,
-        default: subscription.name,
-      },
-      {
-        name: 'callback_url',
-        label: t(($) => $['modal.form.callbackUrl.label'], { ns: 'pluginTrigger' }),
-        placeholder: t(($) => $['modal.form.callbackUrl.placeholder'], { ns: 'pluginTrigger' }),
-        type: FormTypeEnum.textInput,
-        required: false,
-        default: subscription.endpoint || '',
-        disabled: true,
-        tooltip: t(($) => $['modal.form.callbackUrl.tooltip'], { ns: 'pluginTrigger' }),
-        showCopy: true,
-      },
-    ],
-    [t, subscription.name, subscription.endpoint],
-  )
+  const basicFormSchemas: FormSchema[] = [
+    {
+      name: 'subscription_name',
+      label: t(($) => $['modal.form.subscriptionName.label'], { ns: 'pluginTrigger' }),
+      placeholder: t(($) => $['modal.form.subscriptionName.placeholder'], {
+        ns: 'pluginTrigger',
+      }),
+      type: FormTypeEnum.textInput,
+      required: true,
+      default: subscription.name,
+    },
+    {
+      name: 'callback_url',
+      label: t(($) => $['modal.form.callbackUrl.label'], { ns: 'pluginTrigger' }),
+      placeholder: t(($) => $['modal.form.callbackUrl.placeholder'], { ns: 'pluginTrigger' }),
+      type: FormTypeEnum.textInput,
+      required: false,
+      default: subscription.endpoint || '',
+      disabled: true,
+      tooltip: t(($) => $['modal.form.callbackUrl.tooltip'], { ns: 'pluginTrigger' }),
+      showCopy: true,
+    },
+  ]
 
-  const credentialsFormSchemas: FormSchema[] = useMemo(() => {
-    return apiKeyCredentialsSchema.map((schema) => ({
+  const credentialsFormSchemas: FormSchema[] = apiKeyCredentialsSchema.map((schema) => ({
+    ...schema,
+    type: normalizeFormType(schema.type),
+    tooltip: schema.help,
+    default: subscription.credentials?.[schema.name] || schema.default,
+  }))
+
+  const parametersFormSchemas: FormSchema[] = parametersSchema.map((schema: ParametersSchema) => {
+    const normalizedType = normalizeFormType(schema.type)
+    return {
       ...schema,
-      type: normalizeFormType(schema.type),
-      tooltip: schema.help,
-      default: subscription.credentials?.[schema.name] || schema.default,
-    }))
-  }, [apiKeyCredentialsSchema, subscription.credentials])
-
-  const parametersFormSchemas: FormSchema[] = useMemo(() => {
-    return parametersSchema.map((schema: ParametersSchema) => {
-      const normalizedType = normalizeFormType(schema.type)
-      return {
-        ...schema,
-        type: normalizedType,
-        tooltip: schema.description,
-        default: subscription.parameters?.[schema.name] || schema.default,
-        dynamicSelectParams:
-          normalizedType === FormTypeEnum.dynamicSelect
-            ? {
-                plugin_id: detail?.plugin_id || '',
-                provider: detail?.provider || '',
-                action: 'provider',
-                parameter: schema.name,
-                credential_id: subscription.id,
-                credentials: verifiedCredentials || undefined,
-              }
-            : undefined,
-        fieldClassName:
-          schema.type === FormTypeEnum.boolean ? 'flex items-center justify-between' : undefined,
-        labelClassName: schema.type === FormTypeEnum.boolean ? 'mb-0' : undefined,
-      }
-    })
-  }, [
-    parametersSchema,
-    subscription.parameters,
-    subscription.id,
-    detail?.plugin_id,
-    detail?.provider,
-    verifiedCredentials,
-  ])
+      type: normalizedType,
+      tooltip: schema.description,
+      default: subscription.parameters?.[schema.name] || schema.default,
+      dynamicSelectParams:
+        normalizedType === FormTypeEnum.dynamicSelect
+          ? {
+              plugin_id: pluginDetail.plugin_id,
+              provider: subscription.provider,
+              action: 'provider',
+              parameter: schema.name,
+              credential_id: subscription.id,
+              credentials: verifiedCredentials || undefined,
+            }
+          : undefined,
+      fieldClassName:
+        schema.type === FormTypeEnum.boolean ? 'flex items-center justify-between' : undefined,
+      labelClassName: schema.type === FormTypeEnum.boolean ? 'mb-0' : undefined,
+    }
+  })
 
   const confirmButtonText = (() => {
     if (currentStep === EditStep.EditCredentials)
@@ -356,7 +335,7 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
         <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </DialogHeader>
       <DialogBody>
-        {pluginDetail && <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />}
+        <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />
 
         <MultiSteps currentStep={currentStep} onStepClick={handleBack} />
 
@@ -367,6 +346,7 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
                 key="credentials"
                 formSchemas={credentialsFormSchemas}
                 ref={credentialsFormRef}
+                savedValues={subscription.credentials}
                 labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
                 formClassName="space-y-4"
                 preventDefaultSubmit={true}

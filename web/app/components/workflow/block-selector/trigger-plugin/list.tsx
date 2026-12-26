@@ -1,10 +1,9 @@
-'use client'
 import type { BlockEnum } from '../../types'
 import type { TriggerDefaultValue, TriggerWithProvider } from '../types'
 import type { TriggerPluginActionPreviewPayload } from './action-item'
 import { createPreviewCardHandle, PreviewCard } from '@langgenius/dify-ui/preview-card'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useGetLanguage } from '@/context/i18n'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { TriggerPluginActionPreviewCard } from './action-item'
@@ -108,4 +107,4 @@ const TriggerPluginList = ({
   )
 }
 
-export default memo(TriggerPluginList)
+export default TriggerPluginList

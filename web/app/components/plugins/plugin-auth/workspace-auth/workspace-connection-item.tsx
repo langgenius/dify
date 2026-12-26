@@ -1,5 +1,3 @@
-'use client'
-
 import type { TestCredentialState } from '@dify/contracts/api/console/apps/types.gen'
 import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'

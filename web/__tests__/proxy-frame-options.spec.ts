@@ -3,6 +3,7 @@ import { canEmbedPath, proxy } from '@/proxy'
 
 const mockEnv = vi.hoisted(() => ({
   NEXT_PUBLIC_ALLOW_EMBED: false,
+  NEXT_PUBLIC_API_PREFIX: '',
   NEXT_PUBLIC_BASE_PATH: '',
   NEXT_PUBLIC_CSP_WHITELIST: 'https://example.com',
   NEXT_PUBLIC_MARKETPLACE_URL_PREFIX: '',
@@ -13,14 +14,13 @@ vi.mock('@/env', () => ({
   env: mockEnv,
 }))
 
+// happy-dom's Request drops `Sec-*` headers, so pass the two fields the proxy reads.
 const createRequest = (url: string, headers?: HeadersInit) =>
-  ({
-    headers: new Headers(headers),
-    nextUrl: new URL(url),
-  }) as Parameters<typeof proxy>[0]
+  ({ headers: new Headers(headers), url }) as Request
 
 afterEach(() => {
   mockEnv.NEXT_PUBLIC_ALLOW_EMBED = false
+  mockEnv.NEXT_PUBLIC_API_PREFIX = ''
   mockEnv.NEXT_PUBLIC_MARKETPLACE_URL_PREFIX = ''
   mockEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY = ''
   vi.unstubAllEnvs()
@@ -31,25 +31,9 @@ describe('proxy frame options', () => {
     '/log-exports/cc92669f-d4ce-4799-8cc3-6ec9eed35c35/workflow/7e1a04c1-db70-4b2c-8339-a0059a999bc1/01929139-f338-7ee9-9a54-0f37d0271ab4'
 
   it.each([
-    { origin: 'https://cloud.dify.ai', headers: { 'Sec-Fetch-Dest': 'iframe' } },
-    { origin: 'http://dify.local', headers: undefined },
-  ])(
-    'allows the automatic download frame to set its own policy on $origin',
-    async ({ origin, headers }) => {
-      vi.stubEnv('NODE_ENV', 'production')
-      const response = await proxy(
-        createRequest(`${origin}${downloadPath}?auto_download=1`, headers),
-      )
-
-      expect(response.headers.get('x-frame-options')).toBeNull()
-      expect(response.headers.get('content-security-policy')).toBeNull()
-    },
-  )
-
-  it.each([
     [downloadPath, 'iframe'],
+    [`${downloadPath}?auto_download=1`, 'iframe'],
     [`${downloadPath}?auto_download=1`, 'document'],
-    [`${downloadPath}/other?auto_download=1`, 'iframe'],
     ['/apps?auto_download=1', 'iframe'],
   ])('keeps the frame policy on %s requested as %s', async (path, destination) => {
     vi.stubEnv('NODE_ENV', 'production')
@@ -112,9 +96,16 @@ describe('proxy frame options', () => {
     )
   })
 
-  it('should protect device routes when global embedding is enabled', async () => {
+  it.each([
+    '/device/code',
+    '/Device/code',
+    '/account/mcp/authorize?client_id=agent-client',
+    '/account/MCP/authorize?client_id=agent-client',
+    '/account/oauth/authorize?client_id=marketplace-client',
+    '/Account/OAuth/Authorize?client_id=marketplace-client',
+  ])('should protect the consent page %s when global embedding is enabled', async (path) => {
     mockEnv.NEXT_PUBLIC_ALLOW_EMBED = true
-    const response = await proxy(createRequest('https://cloud.dify.ai/device/code'))
+    const response = await proxy(createRequest(`https://cloud.dify.ai${path}`))
 
     expect(response.headers.get('x-frame-options')).toBe('DENY')
     expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
@@ -148,6 +139,17 @@ describe('proxy frame options', () => {
 
     expect(contentSecurityPolicy).toContain('frame-src')
     expect(contentSecurityPolicy).not.toContain('https://marketplace.dify.ai')
+  })
+
+  it('should allow framing the configured Console API origin for hidden file downloads', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    mockEnv.NEXT_PUBLIC_API_PREFIX = 'https://api.example.test/console/api'
+
+    const response = await proxy(createRequest('https://web.example.test/apps'))
+
+    expect(response.headers.get('content-security-policy') ?? '').toMatch(
+      /frame-src[^;]*https:\/\/api\.example\.test/,
+    )
   })
 })
 

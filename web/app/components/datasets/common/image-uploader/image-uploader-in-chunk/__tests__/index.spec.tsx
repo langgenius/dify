@@ -2,7 +2,6 @@ import type { FileEntity } from '../../types'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { mockFixtureImageFetch } from '@/test/image-fetch'
 import ImageUploaderInChunk from '../index'
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -54,5 +53,3 @@ it('keeps attachment previews available when uploading and removal are disabled'
   await user.click(screen.getAllByRole('img', { name: 'Preview' })[0]!)
   expect(await screen.findByRole('dialog', { name: 'first.png' })).toBeInTheDocument()
 })
-
-beforeEach(() => mockFixtureImageFetch())

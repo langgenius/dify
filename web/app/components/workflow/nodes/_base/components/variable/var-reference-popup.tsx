@@ -1,9 +1,6 @@
-'use client'
-
 import type { RefObject } from 'react'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ListEmpty from '@/app/components/base/list-empty'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -77,4 +74,4 @@ const VarReferencePopup = ({
     </div>
   )
 }
-export default memo(VarReferencePopup)
+export default VarReferencePopup

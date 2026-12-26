@@ -6,7 +6,6 @@ from collections.abc import Callable, Mapping
 from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
-from types import SimpleNamespace
 from typing import cast
 from unittest.mock import MagicMock, call, create_autospec, patch
 from uuid import uuid4
@@ -81,7 +80,7 @@ from repositories.workflow.human_input.file_upload_repository import SQLAlchemyH
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
-from services import audio_provider_gateway, recommended_app_catalog_gateway
+from services import recommended_app_catalog_gateway
 from services.account import forgot_password_service as account_forgot_password_service
 from services.account.adapters import (
     BillingAccountActivationEligibility,
@@ -114,6 +113,8 @@ from services.agent.difyctl_pat_service import AgentDifyctlPatService
 from services.api_based_extension_adapters import APIBasedExtensionPingProbe, WorkspaceTokenCipher
 from services.api_based_extension_application_service import APIBasedExtensionApplicationService
 from services.app.api_key_service import AppApiKeyService
+from services.app.audio import provider_gateway as audio_provider_gateway
+from services.app.audio.contracts import AudioAppRef, AudioOutput, AudioUpload, SpeechRequest
 from services.app.console_gateway import AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app.creators_platform_gateway import CreatorsPlatformGateway
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
@@ -124,7 +125,6 @@ from services.app_scoped_end_user_query_service import AppScopedEndUserQueryServ
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.app_site_service import AppSiteService
 from services.app_tracing_config_service import AppTracingConfigService
-from services.audio_types import AudioAppRef, AudioOutput, AudioUpload
 from services.billing_portal_service import BillingPortalService
 from services.billing_service import BillingService
 from services.compliance_download_service import ComplianceDownloadService
@@ -143,7 +143,8 @@ from services.data_source.website_crawl.gateways.watercrawl import WaterCrawlGat
 from services.data_source.website_crawl.pages import WebsitePageService
 from services.data_source.website_crawl.retention import WebsiteCrawlRetentionService
 from services.data_source.website_crawl.stored_sources import WebsiteStoredSourceService
-from services.enterprise.enterprise_service import EnterpriseService
+from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
+from services.entities.message_entities import MessageAccount
 from services.errors.enterprise import EnterpriseAPIError, EnterpriseAPINotFoundError, EnterpriseServiceError
 from services.file_service import FileService
 from services.file_transfer import (
@@ -344,6 +345,7 @@ def test_init_app_registers_services_for_the_current_app(
     with app.app_context():
         services = ext_application_services.application_services()
         assert services is app.extensions["application_services"]
+        assert services.api_moderation is app.extensions["api_moderation"]
         assert services.init_validation.is_validated(session_validated=False) is False
         assert isinstance(services.app_scoped_end_users.commands, AppScopedEndUserService)
         assert isinstance(services.app_scoped_end_users.queries, AppScopedEndUserQueryService)
@@ -559,20 +561,6 @@ def test_build_application_services_wires_builtin_schema_definitions(
 
     assert definitions
     assert all({"name", "label", "schema"} <= definition.keys() for definition in definitions)
-
-
-def test_build_application_services_does_not_construct_schema_manager(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    with patch("extensions.ext_application_services.SchemaManager") as schema_manager:
-        ext_application_services.build_application_services(
-            database_client=sqlite_session_factory,
-            deployment_edition=DeploymentEdition.COMMUNITY,
-            initialization_password="",
-            redis=_redis(),
-        )
-
-    schema_manager.assert_not_called()
 
 
 def test_build_application_services_wires_tag_boundary(
@@ -1020,32 +1008,6 @@ def test_build_application_services_wires_compliance_downloads(
     fetch_link.assert_called_once_with("SOC2_Type_II", "account-1", "workspace-1", "127.0.0.1", "test-agent")
 
 
-def test_build_application_services_wires_education_rate_limiters(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    redis = _redis()
-    with patch("extensions.application_services.account.RateLimiter") as rate_limiter_type:
-        ext_application_services.build_application_services(
-            database_client=sqlite_session_factory,
-            deployment_edition=DeploymentEdition.COMMUNITY,
-            initialization_password="",
-            redis=redis,
-        )
-
-    rate_limiter_type.assert_any_call(
-        prefix="edu_verification_rate_limit",
-        max_attempts=10,
-        time_window=60,
-        redis_client=redis,
-    )
-    rate_limiter_type.assert_any_call(
-        prefix="edu_activation_rate_limit",
-        max_attempts=10,
-        time_window=60,
-        redis_client=redis,
-    )
-
-
 def test_build_application_services_wires_account_profile_repository(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -1433,7 +1395,10 @@ def test_build_application_services_wires_trial_app_usage(
     app_id = str(uuid4())
     account_id = str(uuid4())
 
-    services.trial_apps.usage.record(app_id=app_id, account_id=account_id)
+    with sqlite_session_factory.begin() as session:
+        session.add(TrialApp(app_id=app_id, tenant_id=str(uuid4())))
+    with services.trial_apps.usage.reserve(app_id=app_id, account_id=account_id):
+        pass
 
     with sqlite_session_factory() as session:
         record = session.scalar(
@@ -1662,7 +1627,7 @@ def test_app_audio_uses_the_configured_database_and_app_owner(
     )
     app_id, tenant_id, account_id = str(uuid4()), str(uuid4()), str(uuid4())
     with sqlite_session_factory.begin() as session:
-        config = AppModelConfig(app_id=app_id, speech_to_text='{"enabled":true}')
+        config = AppModelConfig(app_id=app_id, speech_to_text='{"enabled":true}', text_to_speech='{"enabled":true}')
         session.add(config)
         session.flush()
         session.add(
@@ -1692,16 +1657,14 @@ def test_app_audio_uses_the_configured_database_and_app_owner(
     monkeypatch.setattr(audio_provider_gateway, "speech_to_text", transcribe)
     monkeypatch.setattr(audio_provider_gateway, "text_to_speech", synthesize)
     admitted = services.trial_apps.access.get_access(app_id=app_id, account_id=account_id)
-    assert services.app_audio.transcript_asr(
+    assert services.apps.audio.transcript_asr(
         app=AudioAppRef(admitted.app_id, admitted.tenant_id, admitted.app_mode),
         audio=AudioUpload(stream=BytesIO(b"audio"), mime_type="audio/mp3"),
     ) == {"text": "transcript"}
-    assert services.app_audio.transcript_tts(
+    assert services.apps.audio.transcript_tts(
         app=AudioAppRef(admitted.app_id, admitted.tenant_id, admitted.app_mode),
-        account_id=account_id,
-        text=" read ",
-        voice="voice",
-        message_id=None,
+        actor=MessageAccount(account_id),
+        request=SpeechRequest(" read ", "voice", None),
     ) == AudioOutput(data=b"audio", mime_type="audio/mpeg")
 
 
@@ -1798,7 +1761,7 @@ def test_build_application_services_adapts_enterprise_webapp_access_mode(
         patch("extensions.ext_application_services.SystemFeatureService.is_webapp_auth_enabled", return_value=True),
         patch(
             "extensions.ext_application_services.EnterpriseService.WebAppAuth.get_app_access_mode_by_id",
-            return_value=SimpleNamespace(access_mode="private_all"),
+            return_value=WebAppSettings(accessMode="private_all"),
         ) as get_access_mode,
     ):
         services = ext_application_services.build_application_services(
@@ -1908,7 +1871,7 @@ def test_build_application_services_wires_webapp_permission(
         ) as enabled,
         patch(
             "extensions.ext_application_services.EnterpriseService.WebAppAuth.get_app_access_mode_by_id",
-            return_value=SimpleNamespace(access_mode="private"),
+            return_value=WebAppSettings(accessMode="private"),
         ) as get_access_mode,
         patch(
             "extensions.ext_application_services.EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp",
@@ -1926,12 +1889,7 @@ def test_build_application_services_wires_webapp_permission(
 
     assert requires_permission is True
     assert allowed is False
-    enabled.assert_has_calls(
-        [
-            call(deployment_edition=DeploymentEdition.COMMUNITY),
-            call(deployment_edition=DeploymentEdition.COMMUNITY),
-        ]
-    )
+    enabled.assert_called_with(deployment_edition=DeploymentEdition.COMMUNITY)
     get_access_mode.assert_called_once_with("app-1")
     is_user_allowed.assert_called_once_with("user-1", "app-1")
 

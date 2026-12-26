@@ -1,17 +1,20 @@
-'use client'
-
 import type { Features } from '@/app/components/base/features/types'
 import type { ModerationConfig } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
-import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import {
+  createDialogHandle,
+  Dialog,
+  DialogContent,
+  DialogTrigger,
+} from '@langgenius/dify-ui/dialog'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
-import { ModerationDialogContent } from '@/app/components/base/features/new-feature-panel/moderation/dialog-content'
+import ModerationSettingModal from '@/app/components/base/features/new-feature-panel/moderation/moderation-setting-modal'
 import {
   useAppFeatures,
   useSetAppFeatures,
@@ -42,44 +45,38 @@ function AgentContentModerationSettingsContent() {
   const { data: codeBasedExtensionList } = useQuery(codeBasedExtensionsQueryOptions('moderation'))
   const panelId = 'agent-configure-content-moderation-panel'
 
-  const persistModeration = useCallback(
-    (nextModeration?: ModerationConfig) => {
-      if (!nextModeration) return
+  const persistModeration = (nextModeration?: ModerationConfig) => {
+    if (!nextModeration) return
 
-      const store = featuresStore?.getState()
-      if (!store) return
+    const store = featuresStore?.getState()
+    if (!store) return
 
-      store.setFeatures({
-        ...store.features,
-        moderation: nextModeration,
-      })
-      setAppFeatures((appFeatures) => ({
-        ...appFeatures,
-        sensitive_word_avoidance: nextModeration,
-      }))
-    },
-    [featuresStore, setAppFeatures],
-  )
+    store.setFeatures({
+      ...store.features,
+      moderation: nextModeration,
+    })
+    setAppFeatures((appFeatures) => ({
+      ...appFeatures,
+      sensitive_word_avoidance: nextModeration,
+    }))
+  }
 
-  const handleEnabledChange = useCallback(
-    (enabled: boolean) => {
-      if (enabled) {
-        if (!moderation?.type) {
-          dialog.openWithPayload(defaultModerationConfig)
-          return
-        }
-
-        persistModeration({
-          ...(moderation as ModerationConfig),
-          enabled: true,
-        })
+  const handleEnabledChange = (enabled: boolean) => {
+    if (enabled) {
+      if (!moderation?.type) {
+        dialog.openWithPayload(defaultModerationConfig)
         return
       }
 
-      persistModeration({ enabled: false })
-    },
-    [moderation, dialog, persistModeration],
-  )
+      persistModeration({
+        ...moderation,
+        enabled: true,
+      })
+      return
+    }
+
+    persistModeration({ enabled: false })
+  }
 
   const providerContent = useMemo(() => {
     if (moderation?.type === 'openai_moderation')
@@ -104,7 +101,7 @@ function AgentContentModerationSettingsContent() {
       return t(($) => $['feature.moderation.outputEnabled'], { ns: 'appDebug' })
 
     return '-'
-  }, [moderation?.config?.inputs_config?.enabled, moderation?.config?.outputs_config?.enabled, t])
+  }, [moderation, t])
 
   return (
     <>
@@ -124,7 +121,7 @@ function AgentContentModerationSettingsContent() {
                   handle={dialog}
                   payload={moderation}
                   render={
-                    <Button size="small" variant="ghost" className="h-6 py-1 text-text-tertiary" />
+                    <Button size="sm" variant="ghost" className="h-6 py-1 text-text-tertiary" />
                   }
                 >
                   <span className="i-ri-equalizer-2-line size-3.5" aria-hidden />
@@ -138,7 +135,7 @@ function AgentContentModerationSettingsContent() {
                 checked={!!moderation?.enabled}
                 onCheckedChange={handleEnabledChange}
                 size="sm"
-                aria-label={t(($) => $['feature.moderation.title'], { ns: 'appDebug' }) as string}
+                aria-label={t(($) => $['feature.moderation.title'], { ns: 'appDebug' })}
               />
             </div>
           ) : undefined
@@ -174,17 +171,19 @@ function AgentContentModerationSettingsContent() {
         )}
       </ConfigureSection>
       <Dialog handle={dialog} disablePointerDismissal>
-        {({ payload }) =>
-          payload && (
-            <ModerationDialogContent
-              data={payload}
-              onSave={(value) => {
-                persistModeration(value)
-                dialog.close()
-              }}
-            />
-          )
-        }
+        {({ payload }) => (
+          <DialogContent className="w-150">
+            {payload && (
+              <ModerationSettingModal
+                data={payload}
+                onSave={(value) => {
+                  persistModeration(value)
+                  dialog.close()
+                }}
+              />
+            )}
+          </DialogContent>
+        )}
       </Dialog>
     </>
   )
@@ -193,18 +192,15 @@ function AgentContentModerationSettingsContent() {
 export function AgentContentModerationSettings() {
   const appFeatures = useAppFeatures()
   const moderation = appFeatures?.sensitive_word_avoidance
-  const features = useMemo<Features>(
-    () => ({
-      moderation: moderation
-        ? {
-            ...moderation,
-            type: moderation.type ?? undefined,
-          }
-        : { enabled: false },
-    }),
-    [moderation],
-  )
-  const featuresKey = useMemo(() => JSON.stringify(moderation ?? {}), [moderation])
+  const features: Features = {
+    moderation: moderation
+      ? {
+          ...moderation,
+          type: moderation.type ?? undefined,
+        }
+      : { enabled: false },
+  }
+  const featuresKey = JSON.stringify(moderation ?? {})
 
   return (
     <FeaturesProvider key={featuresKey} features={features}>

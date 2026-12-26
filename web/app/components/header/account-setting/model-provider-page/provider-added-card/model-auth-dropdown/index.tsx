@@ -4,8 +4,9 @@ import type { CredentialPanelState } from '../use-credential-panel-state'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { preloadModelCredentialDialog } from '../../model-modal/handle'
 import { modelProviderDetailsQueryOptions } from '../../utils'
 import { getButtonConfig } from './button-config'
 import DropdownContent from './dropdown-content'
@@ -41,10 +42,12 @@ function ModelAuthDropdown({
   return (
     <Popover open={open} onOpenChange={setRequestedOpen}>
       <PopoverTrigger
+        onPointerEnter={preloadModelCredentialDialog}
+        onFocus={preloadModelCredentialDialog}
         render={
           <Button
             className="flex w-full min-w-0 justify-center px-2"
-            size="small"
+            size="sm"
             variant={buttonConfig.variant}
             title={buttonConfig.text}
             loading={loading}
@@ -69,7 +72,7 @@ function ModelAuthDropdown({
             <span className="system-sm-medium text-text-primary">
               {t(($) => $['api.actionFailed'], { ns: 'common' })}
             </span>
-            <Button size="small" variant="secondary" onClick={() => void detailQuery.refetch()}>
+            <Button size="sm" variant="secondary" onClick={() => void detailQuery.refetch()}>
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           </div>
@@ -79,4 +82,4 @@ function ModelAuthDropdown({
   )
 }
 
-export default memo(ModelAuthDropdown)
+export default ModelAuthDropdown

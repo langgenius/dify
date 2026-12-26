@@ -127,17 +127,28 @@ class ApplicationServices:
     knowledge: KnowledgeServices
 
 
+_DOCUMENT_APP: Flask | None = None
+
+
+def _get_document_app() -> Flask:
+    global _DOCUMENT_APP
+    if _DOCUMENT_APP is None:
+        app = Flask(__name__)
+        app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
+        api = Api(app)
+        api.error_handlers = console_api.error_handlers.copy()
+        api.add_namespace(console_ns, path="/console/api")
+        _DOCUMENT_APP = app
+    return _DOCUMENT_APP
+
+
 def _document_client(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     documents: DocumentErrorService | DatasetDocumentApplicationService,
 ) -> FlaskClient:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=False)
-    app = Flask(__name__)
-    app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
-    api = Api(app)
-    api.error_handlers = console_api.error_handlers.copy()
-    api.add_namespace(console_ns, path="/console/api")
+    app = _get_document_app()
 
     account = Account(name="Owner", email="document-owner@example.com")
     account.id = "account-1"
@@ -149,7 +160,7 @@ def _document_client(
     datasets_document_controller = import_module("controllers.console.datasets.datasets_document")
     monkeypatch.setattr(datasets_document_controller, "check_knowledge_rate_limit", lambda: None)
 
-    app.extensions["application_services"] = ApplicationServices(KnowledgeServices(documents))
+    monkeypatch.setitem(app.extensions, "application_services", ApplicationServices(KnowledgeServices(documents)))
     return app.test_client()
 
 

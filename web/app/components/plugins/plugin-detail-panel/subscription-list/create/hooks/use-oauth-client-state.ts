@@ -1,4 +1,3 @@
-'use client'
 import type { FormRefObject } from '@/app/components/base/form/types'
 import type {
   TriggerOAuthClientParams,
@@ -7,7 +6,7 @@ import type {
 } from '@/app/components/workflow/block-selector/types'
 import type { ConfigureTriggerOAuthPayload } from '@/service/trigger-queries'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { openOAuthPopup } from '@/hooks/use-oauth'
@@ -40,7 +39,7 @@ const POLL_INTERVAL_MS = 3000
 type UseOAuthClientStateParams = {
   oauthConfig?: TriggerOAuthConfig
   providerName: string
-  onOpenChange: (open: boolean) => void
+  onClose: () => void
   showOAuthCreateModal: (builder: TriggerSubscriptionBuilder) => void
 }
 
@@ -66,7 +65,7 @@ type UseOAuthClientStateReturn = {
 export const useOAuthClientState = ({
   oauthConfig,
   providerName,
-  onOpenChange,
+  onClose,
   showOAuthCreateModal,
 }: UseOAuthClientStateParams): UseOAuthClientStateReturn => {
   const { t } = useTranslation(['plugin', 'pluginTrigger'])
@@ -114,7 +113,7 @@ export const useOAuthClientState = ({
   }, [authorizationStatus, t])
 
   // Authorization handler
-  const handleAuthorization = useCallback(() => {
+  const handleAuthorization = () => {
     setAuthorizationStatus(AuthorizationStatusEnum.Pending)
     initiateOAuth(providerName, {
       onSuccess: (response) => {
@@ -124,7 +123,7 @@ export const useOAuthClientState = ({
           toast.success(
             t(($) => $['modal.oauth.authorization.authSuccess'], { ns: 'pluginTrigger' }),
           )
-          onOpenChange(false)
+          onClose()
           showOAuthCreateModal(response.subscription_builder)
         })
       },
@@ -136,13 +135,13 @@ export const useOAuthClientState = ({
         )
       },
     })
-  }, [providerName, initiateOAuth, onOpenChange, showOAuthCreateModal, t])
+  }
 
   // Remove handler
-  const handleRemove = useCallback(() => {
+  const handleRemove = () => {
     deleteOAuth(providerName, {
       onSuccess: () => {
-        onOpenChange(false)
+        onClose()
         toast.success(t(($) => $['modal.oauth.remove.success'], { ns: 'pluginTrigger' }))
       },
       onError: (error: unknown) => {
@@ -152,57 +151,39 @@ export const useOAuthClientState = ({
         )
       },
     })
-  }, [providerName, deleteOAuth, onOpenChange, t])
+  }
 
   // Save handler
-  const handleSave = useCallback(
-    (needAuth: boolean) => {
-      const isCustom = clientType === ClientTypeEnum.Custom
-      const params: ConfigureTriggerOAuthPayload = {
-        provider: providerName,
-        enabled: isCustom,
-      }
+  const handleSave = (needAuth: boolean) => {
+    const isCustom = clientType === ClientTypeEnum.Custom
+    const params: ConfigureTriggerOAuthPayload = {
+      provider: providerName,
+      enabled: isCustom,
+    }
 
-      if (isCustom && oauthClientSchema?.length) {
-        const clientFormValues = clientFormRef.current?.getFormValues({}) as
-          | {
-              values: TriggerOAuthClientParams
-              isCheckValidated: boolean
-            }
-          | undefined
-        // Handle missing ref or form values
-        if (!clientFormValues || !clientFormValues.isCheckValidated) return
-        const clientParams = { ...clientFormValues.values }
-        // Preserve hidden values if unchanged
-        if (clientParams.client_id === oauthConfig?.params.client_id)
-          clientParams.client_id = '[__HIDDEN__]'
-        if (clientParams.client_secret === oauthConfig?.params.client_secret)
-          clientParams.client_secret = '[__HIDDEN__]'
-        params.client_params = clientParams
-      }
-
-      configureOAuth(params, {
-        onSuccess: () => {
-          if (needAuth) {
-            handleAuthorization()
-            return
+    if (isCustom && oauthClientSchema?.length) {
+      const clientFormValues = clientFormRef.current?.getFormValues({}) as
+        | {
+            values: TriggerOAuthClientParams
+            isCheckValidated: boolean
           }
-          onOpenChange(false)
-          toast.success(t(($) => $['modal.oauth.save.success'], { ns: 'pluginTrigger' }))
-        },
-      })
-    },
-    [
-      clientType,
-      providerName,
-      oauthClientSchema,
-      oauthConfig?.params,
-      configureOAuth,
-      handleAuthorization,
-      onOpenChange,
-      t,
-    ],
-  )
+        | undefined
+      // Handle missing ref or form values
+      if (!clientFormValues || !clientFormValues.isCheckValidated) return
+      params.client_params = clientFormValues.values
+    }
+
+    configureOAuth(params, {
+      onSuccess: () => {
+        if (needAuth) {
+          handleAuthorization()
+          return
+        }
+        onClose()
+        toast.success(t(($) => $['modal.oauth.save.success'], { ns: 'pluginTrigger' }))
+      },
+    })
+  }
 
   // Polling effect for authorization verification
   useEffect(() => {

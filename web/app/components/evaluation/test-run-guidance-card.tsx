@@ -1,9 +1,7 @@
-'use client'
-
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
-import Link from '@/next/link'
 
 type TestRunGuidanceCardProps = {
   href: string
@@ -29,7 +27,7 @@ export function TestRunGuidanceCard({ href, className }: TestRunGuidanceCardProp
           {t(($) => $['testRunGuidance.description'], { ns: 'evaluation' })}
         </p>
         <TextLink
-          render={<Link href={href} />}
+          render={<Link to={href} />}
           className="inline-flex items-center gap-1 system-sm-medium"
         >
           {t(($) => $['testRunGuidance.action'], { ns: 'evaluation' })}

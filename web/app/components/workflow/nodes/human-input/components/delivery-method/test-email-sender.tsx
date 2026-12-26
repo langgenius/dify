@@ -1,3 +1,4 @@
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { EmailConfig, FormInputItem } from '../../types'
 import type { Node, NodeOutPutVar, Var } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -5,6 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -15,18 +17,18 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { noop, unionBy } from 'es-toolkit/compat'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { getInputVars as doGetInputVars } from '@/app/components/base/prompt-editor/constants'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import FormItem from '@/app/components/workflow/nodes/_base/components/before-run-form/form-item'
 import { formatValue } from '@/app/components/workflow/nodes/_base/components/before-run-form/helpers'
+import { getNodeInfoById } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import {
-  getNodeInfoById,
   isConversationVar,
   isENV,
   isSystemVar,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+} from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
 import { InputVarType, VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { currentWorkspaceAtom } from '@/context/workspace-state'
@@ -37,11 +39,9 @@ import EmailInput from './recipient/email-input'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type EmailSenderModalProps = {
+type EmailSenderModalProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   nodeId: string
   deliveryId: string
-  open: boolean
-  onOpenChange: (open: boolean) => void
   jumpToEmailConfigModal: () => void
   config?: EmailConfig
   formContent?: string
@@ -50,7 +50,7 @@ type EmailSenderModalProps = {
   availableNodes?: Node[]
 }
 
-type EmailSenderContentProps = Omit<EmailSenderModalProps, 'open'>
+type EmailSenderContentProps = Omit<EmailSenderModalProps, 'open' | 'onOpenChange'>
 
 const getOriginVar = (valueSelector: string[], list: NodeOutPutVar[]) => {
   const targetVar = list.find((item) => item.nodeId === valueSelector[0])
@@ -126,7 +126,6 @@ const formatEmailSenderInputs = (
 const EmailSenderContent = ({
   nodeId,
   deliveryId,
-  onOpenChange,
   jumpToEmailConfigModal,
   config,
   formContent,
@@ -328,9 +327,9 @@ const EmailSenderContent = ({
           )}
         </DialogBody>
         <DialogFooter>
-          <Button variant="primary" className="w-18" onClick={() => onOpenChange(false)}>
+          <DialogClose render={<Button variant="primary" className="w-18" />}>
             {t(($) => $['operation.ok'], { ns: 'common' })}
-          </Button>
+          </DialogClose>
         </DialogFooter>
       </>
     )
@@ -460,7 +459,10 @@ const EmailSenderContent = ({
                 {!collapsed && (
                   <div className="mt-3 space-y-4">
                     {generatedInputs.map((variable, index) => (
-                      <div key={variable.variable} className="mb-4 last-of-type:mb-0">
+                      <div
+                        key={`${variable.variable}:${variable.type}`}
+                        className="mb-4 last-of-type:mb-0"
+                      >
                         <FormItem
                           focusOnMount={index === 0}
                           payload={variable}
@@ -477,9 +479,9 @@ const EmailSenderContent = ({
         </DialogBody>
       )}
       <DialogFooter>
-        <Button className="w-18" onClick={() => onOpenChange(false)}>
+        <DialogClose render={<Button className="w-18" />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
-        </Button>
+        </DialogClose>
         <Button
           disabled={!confirmChecked}
           loading={sendingEmail}
@@ -499,10 +501,10 @@ const EmailSenderModal = ({ open, onOpenChange, ...props }: EmailSenderModalProp
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
       <DialogContent>
-        <EmailSenderContent {...props} onOpenChange={onOpenChange} />
+        <EmailSenderContent {...props} />
       </DialogContent>
     </Dialog>
   )
 }
 
-export default memo(EmailSenderModal)
+export default EmailSenderModal

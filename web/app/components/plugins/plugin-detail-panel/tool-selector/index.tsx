@@ -1,16 +1,14 @@
-'use client'
 import type { ReactElement, Ref } from 'react'
 import type { Node } from 'reactflow'
 import type { ToolValue } from '@/app/components/workflow/block-selector/types'
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
 import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
 import { CollectionType } from '@/app/components/tools/types'
-import Link from '@/next/link'
 import { ToolAuthorizationSection } from './components/tool-authorization-section'
 import { ToolBaseForm } from './components/tool-base-form'
 import { ToolItem } from './components/tool-item'
@@ -123,7 +121,7 @@ function ToolSelector({
           : t(($) => $['detailPanel.toolSelector.unsupportedContent'], { ns: 'plugin' })}
       </p>
       <p>
-        <TextLink className="tracking-tight" render={<Link href="/plugins" />}>
+        <TextLink className="tracking-tight" render={<Link to="/plugins" />}>
           {t(($) => $['detailPanel.toolSelector.uninstalledLink'], { ns: 'plugin' })}
         </TextLink>
       </p>
@@ -236,4 +234,4 @@ function ToolSelector({
   )
 }
 
-export default memo(ToolSelector)
+export default ToolSelector

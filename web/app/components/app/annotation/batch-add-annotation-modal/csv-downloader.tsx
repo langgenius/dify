@@ -1,5 +1,3 @@
-'use client'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LanguagesSupported } from '@/i18n/language'
@@ -73,4 +71,4 @@ const CSVDownload = () => {
     </div>
   )
 }
-export default memo(CSVDownload)
+export default CSVDownload
