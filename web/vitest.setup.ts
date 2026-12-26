@@ -1,12 +1,11 @@
 import type { ChangeEvent } from 'react'
-import { afterEach, beforeEach, vi } from 'vite-plus/test'
+import { afterEach, beforeAll, beforeEach, vi } from 'vite-plus/test'
 
 const hasDocument = typeof document !== 'undefined'
 
-if (hasDocument) {
-  // oxlint-disable-next-line node/no-top-level-await -- Register jest-dom matchers before any happy-dom test runs without loading them in node-environment specs.
-  await import('@testing-library/jest-dom/vitest')
-}
+beforeAll(async () => {
+  if (hasDocument) await import('@testing-library/jest-dom/vitest')
+})
 
 ;(
   globalThis as typeof globalThis & {
