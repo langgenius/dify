@@ -30,11 +30,8 @@ import {
   appWorkflowQueryOptions,
   appWorkflowVersionsInfiniteQueryOptions,
 } from '@/service/workflow-queries'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-  seedAppDetail,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedAppDetail } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAppDetailFixture } from '@/test/fixtures/app'

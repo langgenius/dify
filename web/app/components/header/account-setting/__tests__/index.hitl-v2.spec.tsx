@@ -5,11 +5,8 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useState } from 'react'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-  seedFeatures,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedFeatures } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer } from '@/test/navigation'
 import { ACCOUNT_SETTING_TAB } from '../constants'
 import AccountSetting from '../index'

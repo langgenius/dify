@@ -1,6 +1,6 @@
 import { zSsoProtocol } from '@dify/contracts/api/console/system-features/zod.gen'
 import { screen, waitFor } from '@testing-library/react'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import ExternalMemberSSOAuth from '../external-member-sso-auth'
 

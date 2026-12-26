@@ -7,7 +7,7 @@ import { RetrievalModeSegmentedControl } from '@/features/new-rag/components/ret
 import { QualityTabList } from '@/features/new-rag/quality/quality-tab-list'
 import { SourceRow } from '@/features/new-rag/sources/source-list-item'
 import { sourcesKnowledgeSpaceIdAtom } from '@/features/new-rag/sources/state'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { I18nClientProvider } from '@/test/i18n-provider'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
 import { changeLanguage } from '../client'

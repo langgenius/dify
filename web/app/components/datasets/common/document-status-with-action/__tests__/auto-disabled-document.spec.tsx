@@ -1,10 +1,8 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as render,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import AutoDisabledDocument from '../auto-disabled-document'
 

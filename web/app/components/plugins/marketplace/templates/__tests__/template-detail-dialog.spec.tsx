@@ -2,7 +2,7 @@ import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { screen } from '@testing-library/react'
 import { ThemeProvider } from '@/features/theme/provider'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { TemplateDetailDialogContent } from '../template-detail-dialog'
 
 const template: MarketplaceTemplate = {

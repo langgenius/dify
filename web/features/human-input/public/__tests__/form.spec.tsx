@@ -1,7 +1,7 @@
 import type { HumanInputV2FormTransport } from '../types'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createRouterTestRenderer } from '@/test/navigation'
 import HumanInputV2Form from '../form'

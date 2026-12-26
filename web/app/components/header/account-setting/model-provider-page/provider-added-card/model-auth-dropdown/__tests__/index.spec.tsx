@@ -7,7 +7,7 @@ import {
   createProviderResponseFixture,
   createProviderSummaryFixture,
 } from '@/test/console/model-provider'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import ModelAuthDropdown from '../index'
 

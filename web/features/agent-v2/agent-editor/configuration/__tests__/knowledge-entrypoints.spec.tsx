@@ -4,11 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { defaultAgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { AgentComposerProvider } from '@/features/agent-v2/agent-composer/provider'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as render,
-  seedKnowledgeFsFeatures,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedKnowledgeFsFeatures } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { AgentConfigurationPanel } from '..'
 

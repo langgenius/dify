@@ -2,7 +2,7 @@ import type { Dependency } from '@/app/components/plugins/types'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PermissionType } from '@/app/components/plugins/types'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import PluginDependency from '../index'
 import { useStore } from '../store'
 

@@ -9,7 +9,7 @@ import { onTestFinished } from 'vite-plus/test'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { submitHumanInputForm as submitWebAppHumanInputForm } from '@/service/share'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import {
   createHumanInputFormFixture,

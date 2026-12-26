@@ -7,7 +7,7 @@ import type { ComponentProps } from 'react'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { TemplateCard } from '../template-card'
 
 vi.mock('@/app/components/base/amplitude/utils', () => ({

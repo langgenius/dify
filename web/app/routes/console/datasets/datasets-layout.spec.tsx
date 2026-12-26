@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { Component as DatasetsLayout } from './datasets-layout'
 
 function renderDatasetsLayout(

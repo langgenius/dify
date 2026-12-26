@@ -1,10 +1,8 @@
 import { waitFor } from '@testing-library/react'
 import { PluginSource } from '@/app/components/plugins/types'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderHookWithConsoleQuery as renderHook,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { createPluginEntity } from '@/test/fixtures/plugin'
 import { usePluginInstalledCheck } from '../use-plugin-installed-check'
 

@@ -2,7 +2,7 @@ import type { Annotation } from '@dify/contracts/api/console/apps/types.gen'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { List } from '../list'
 
 const mockFormatTime = vi.fn(() => 'formatted-time')

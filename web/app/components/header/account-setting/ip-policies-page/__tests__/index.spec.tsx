@@ -12,7 +12,8 @@ import {
   createNetworkAccessGroupFixture,
   seedNetworkAccessGroups,
 } from '@/test/console/network-access'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import IpPoliciesPage from '..'
 
 vi.unmock('react-i18next')

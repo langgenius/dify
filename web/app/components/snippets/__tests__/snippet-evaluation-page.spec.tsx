@@ -3,7 +3,7 @@ import { screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import ErrorBoundary from '@/app/components/base/error-boundary'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import SnippetEvaluationPage from '../snippet-evaluation-page'
 
