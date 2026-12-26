@@ -1,4 +1,7 @@
-import type { AgentAppCreatePayload } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  AgentAppCreatePayload,
+  AgentAppPartial,
+} from '@dify/contracts/api/console/agent/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { InfiniteData } from '@tanstack/react-query'
 import type { Ref } from 'react'
@@ -43,13 +46,8 @@ const createAgentDefaultValues = {
   role: '',
 } satisfies AgentFormValues
 
-type CachedAgentIconRecord = {
-  icon?: string | null
-  icon_background?: string | null
-}
-
 type CachedAgentListPage = {
-  data?: readonly CachedAgentIconRecord[]
+  data?: readonly Pick<AgentAppPartial, 'icon' | 'icon_background'>[]
 }
 
 function CreateAgentFormSession({ nameInputRef, pending, onSubmit }: CreateAgentFormSessionProps) {

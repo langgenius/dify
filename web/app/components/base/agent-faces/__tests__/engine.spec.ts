@@ -1,19 +1,21 @@
 import { readAgentFaceText } from '../classifier'
-import { AGENT_FACES, formatAgentFaceIcon, getAgentFaceByIcon, parseAgentFaceId } from '../faces'
+import { formatAgentFaceIcon, getAgentFaceByIcon, getAgentFaces, parseAgentFaceId } from '../faces'
 import { FACE_PALETTES, resolveFacePalette } from '../palette'
 import {
-  CURATED_AGENT_FACES,
   extractUsedAgentFaceIds,
+  getCuratedAgentFaces,
   pickAntiCollisionAgentFace,
 } from '../selection'
 import { matchAgentFaceCandidates, matchAgentFaceForText } from '../semantic-match'
 
 describe('agent-faces packed dataset and geometry', () => {
   it('reconstructs all 300 faces with compiled SVG paths and valid metadata', () => {
-    expect(AGENT_FACES).toHaveLength(300)
-    expect(CURATED_AGENT_FACES).toHaveLength(20)
+    const allFaces = getAgentFaces()
+    const curatedFaces = getCuratedAgentFaces()
+    expect(allFaces).toHaveLength(300)
+    expect(curatedFaces).toHaveLength(20)
 
-    for (const face of AGENT_FACES) {
+    for (const face of allFaces) {
       expect(face.geometry.headPath.length).toBeGreaterThan(0)
       expect(face.geometry.tinyViewBox.split(' ')).toHaveLength(4)
       expect(getAgentFaceByIcon(formatAgentFaceIcon(face.id))).toBe(face)
@@ -25,7 +27,7 @@ describe('agent-faces packed dataset and geometry', () => {
   })
 
   it('resolves custom accent overrides and falls back to the face default palette', () => {
-    const face = AGENT_FACES[0]!
+    const face = getAgentFaces()[0]!
     expect(resolveFacePalette(face.defaultPaletteIndex, '#f37200').id).toBe('orange')
     expect(resolveFacePalette(face.defaultPaletteIndex, '#unknown')).toBe(
       FACE_PALETTES[face.defaultPaletteIndex],
@@ -114,7 +116,9 @@ describe('agent-faces semantic text readout', () => {
 
 describe('agent-faces anti-collision selection', () => {
   it('avoids workspace used faces, current eyes, and recent accents', () => {
-    const used = AGENT_FACES.slice(0, 10).map((f) => f.id)
+    const used = getAgentFaces()
+      .slice(0, 10)
+      .map((f) => f.id)
     const picked = pickAntiCollisionAgentFace({
       usedFaceIds: used,
       recentAccents: ['#F37200', '#E59B00'],
@@ -129,16 +133,17 @@ describe('agent-faces anti-collision selection', () => {
     expect(['#F37200', '#E59B00', '#FF74BD']).not.toContain(picked.palette.accent)
   })
 
-  it('extracts face IDs and up to three recent accents from agent icons', () => {
+  it('extracts face IDs and up to three valid palette accents from agent icons', () => {
     const { usedFaceIds, recentAccents } = extractUsedAgentFaceIds([
       { icon: 'face:f000', icon_background: '#F37200' },
       { icon: '🧸', icon_background: '#F5F3FF' },
-      { icon: 'face:f001', icon_background: '#41C4AF' },
-      { icon: 'face:f002', icon_background: '#33B9FA' },
-      { icon: 'face:f003', icon_background: '#B498FF' },
+      { icon: 'face:f001', icon_background: '#not-a-palette' },
+      { icon: 'face:f002', icon_background: '#41C4AF' },
+      { icon: 'face:f003', icon_background: '#33B9FA' },
+      { icon: 'face:f004', icon_background: '#B498FF' },
     ])
 
-    expect(usedFaceIds).toEqual(['f000', 'f001', 'f002', 'f003'])
+    expect(usedFaceIds).toEqual(['f000', 'f001', 'f002', 'f003', 'f004'])
     expect(recentAccents).toEqual(['#F37200', '#41C4AF', '#33B9FA'])
   })
 })

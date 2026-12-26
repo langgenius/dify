@@ -1,6 +1,9 @@
 import type { DialogActions, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, ReactNode, RefCallback } from 'react'
 import type { ImageIconInputValue } from './image-input'
+import type { FaceIconDraft } from '@/app/components/base/agent-faces/face-icon-editor'
+import type { AgentFaceIcon, AgentFaceId } from '@/app/components/base/agent-faces/faces'
+import type { FacePaletteAccent } from '@/app/components/base/agent-faces/palette'
 import type { AgentFaceSeedText } from '@/app/components/base/agent-faces/semantic-match'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -255,7 +258,7 @@ type IconPickerContentProps = {
   /** Enable the Dify Agent Faces tab (scoped to Dify native Agents). */
   enableAgentFaces?: boolean
   /** Face IDs already used in the workspace to prefer unused faces when shuffling. */
-  usedFaceIds?: readonly string[]
+  usedFaceIds?: readonly AgentFaceId[]
   /** Lazy snapshot getter for current agent text, invoked only when the picker opens. */
   getSeedText?: () => AgentFaceSeedText
 }
@@ -300,6 +303,7 @@ export function IconPickerContent({
 }
 
 type IconPickerTab = IconPickerValue['type'] | 'face'
+type FaceEmojiIcon = EmojiIcon & FaceIconDraft
 
 function IconPickerSession({
   open,
@@ -322,7 +326,9 @@ function IconPickerSession({
   const { t } = useTranslation(['app', 'common'])
   const describeRequestError = useRequestErrorDescriber()
   const imageEnabled = enableImageUpload && !DISABLE_UPLOAD_IMAGE_AS_ICON
-  const [seedSnapshot] = useState<AgentFaceSeedText | undefined>(() => getSeedText?.())
+  const [seedSnapshot] = useState<AgentFaceSeedText | undefined>(() =>
+    enableAgentFaces ? getSeedText?.() : undefined,
+  )
   const initialFace =
     enableAgentFaces && defaultValue?.type === 'emoji'
       ? getAgentFaceByIcon(defaultValue.icon)
@@ -330,7 +336,8 @@ function IconPickerSession({
   const [activeTab, setActiveTab] = useState<IconPickerTab>(
     initialFace ? 'face' : defaultValue?.type === 'image' && imageEnabled ? 'image' : 'emoji',
   )
-  const [faceDraft, setFaceDraft] = useState<EmojiIcon>(() => {
+  const [faceDraft, setFaceDraft] = useState<FaceEmojiIcon | undefined>(() => {
+    if (!enableAgentFaces) return undefined
     if (initialFace) {
       const palette = resolveFacePalette(
         initialFace.defaultPaletteIndex,
@@ -345,6 +352,9 @@ function IconPickerSession({
     const picked = pickAntiCollisionAgentFace({ usedFaceIds })
     return { type: 'emoji', icon: picked.icon, background: picked.background }
   })
+  const [pinnedFaceId, setPinnedFaceId] = useState<AgentFaceId | undefined>(() =>
+    faceDraft ? parseAgentFaceId(faceDraft.icon) : undefined,
+  )
   const [emoji, setEmoji] = useState<EmojiIcon | undefined>(() =>
     defaultValue?.type === 'emoji' && !getAgentFaceByIcon(defaultValue.icon)
       ? {
@@ -354,18 +364,16 @@ function IconPickerSession({
         }
       : undefined,
   )
-  const handleFaceChange = useCallback((icon: string, accent: string) => {
+  const handleFaceChange = useCallback((icon: AgentFaceIcon, accent: FacePaletteAccent) => {
     setFaceDraft((current) =>
-      current.icon === icon && current.background.toUpperCase() === accent.toUpperCase()
+      current && current.icon === icon && current.background === accent
         ? current
         : { type: 'emoji', icon, background: accent },
     )
   }, [])
-  const handleFaceBackgroundChange = useCallback((background: string) => {
+  const handleFaceBackgroundChange = useCallback((background: FacePaletteAccent) => {
     setFaceDraft((current) =>
-      current.background.toUpperCase() === background.toUpperCase()
-        ? current
-        : { ...current, background },
+      !current || current.background === background ? current : { ...current, background },
     )
   }, [])
   const handleEmojiChange = useCallback((icon: string) => {
@@ -420,6 +428,7 @@ function IconPickerSession({
   }
   const confirm = async () => {
     if (activeTab === 'face') {
+      if (!faceDraft) return
       onConfirm(faceDraft)
       onClose()
     } else if (activeTab === 'emoji') {
@@ -540,7 +549,7 @@ function IconPickerSession({
           </TabsList>
         </div>
       )}
-      {enableAgentFaces && (
+      {enableAgentFaces && faceDraft && (
         <TabsPanel
           keepMounted
           value="face"
@@ -551,6 +560,7 @@ function IconPickerSession({
             <LazyFaceIconEditor
               firstItemRef={activeTab === 'face' ? initialFocusRef : undefined}
               value={faceDraft}
+              pinnedFaceId={pinnedFaceId}
               seedText={seedSnapshot}
               usedFaceIds={usedFaceIds}
               onFaceChange={handleFaceChange}
@@ -610,6 +620,7 @@ function IconPickerSession({
               className="min-w-0 flex-1"
               onClick={() => {
                 if (activeTab === 'face') {
+                  if (!faceDraft) return
                   const current = getAgentFaceByIcon(faceDraft.icon)
                   const next = pickAntiCollisionAgentFace({
                     usedFaceIds,
@@ -622,6 +633,7 @@ function IconPickerSession({
                     icon: next.icon,
                     background: next.background,
                   })
+                  setPinnedFaceId(next.face.id)
                   return
                 }
                 setEmoji({
@@ -642,7 +654,9 @@ function IconPickerSession({
           <Button
             variant="primary"
             className="min-w-0 flex-1"
-            disabled={activeTab === 'face' ? false : activeTab === 'emoji' ? !emoji : !imageDraft}
+            disabled={
+              activeTab === 'face' ? !faceDraft : activeTab === 'emoji' ? !emoji : !imageDraft
+            }
             loading={uploading}
             onClick={() => void confirm()}
           >

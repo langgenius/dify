@@ -1,20 +1,20 @@
 import type { AgentFaceTextReadout } from './classifier'
-import type { AgentFaceEntry } from './faces'
+import type { AgentFaceEntry, AgentFaceId } from './faces'
 import type { FacePalettePair } from './palette'
 import { fnv1a, readAgentFaceText } from './classifier'
-import { AGENT_FACES } from './faces'
+import { getAgentFaces } from './faces'
 import { FACE_PALETTES } from './palette'
 
 export type AgentFaceSeedText = {
-  name?: string
-  role?: string
-  description?: string
+  readonly name?: string
+  readonly role?: string
+  readonly description?: string
 }
 
 export type MatchedAgentFace = {
-  face: AgentFaceEntry
-  palette: FacePalettePair
-  readout: AgentFaceTextReadout
+  readonly face: AgentFaceEntry
+  readonly palette: FacePalettePair
+  readonly readout: AgentFaceTextReadout
 }
 
 const SPACE_RUN = /[ \t\n\r\f\v\u00A0\u3000]+/g
@@ -40,8 +40,9 @@ export function matchAgentFaceForText({
   usedFaceIds = [],
 }: AgentFaceSeedText & {
   variant?: number
-  usedFaceIds?: readonly string[]
+  usedFaceIds?: readonly AgentFaceId[]
 }): MatchedAgentFace {
+  const allFaces = getAgentFaces()
   const desc = [role?.trim(), description?.trim()].filter(Boolean).join(' ')
   const readout = readAgentFaceText(name, desc)
   const key = normalizeSeedKey(name || desc || 'agent', variant)
@@ -58,26 +59,26 @@ export function matchAgentFaceForText({
         ? face.attrs.bodyW === '10' || face.attrs.bodyW === '12'
         : true
 
-  let pool = AGENT_FACES.filter(
+  let pool = allFaces.filter(
     (face) =>
       (!wantEyes || face.attrs.eyes === wantEyes) &&
       (!wantTop || face.attrs.top === wantTop) &&
       matchesWeight(face),
   )
   if (!pool.length) {
-    pool = AGENT_FACES.filter(
+    pool = allFaces.filter(
       (face) =>
         (!wantEyes || face.attrs.eyes === wantEyes) && (!wantTop || face.attrs.top === wantTop),
     )
   }
   if (!pool.length && wantEyes) {
-    pool = AGENT_FACES.filter((face) => face.attrs.eyes === wantEyes)
+    pool = allFaces.filter((face) => face.attrs.eyes === wantEyes)
   }
-  if (!pool.length) pool = [...AGENT_FACES]
+  if (!pool.length) pool = [...allFaces]
 
   const unused = pool.filter((face) => !usedFaceIds.includes(face.id))
   const candidates = unused.length ? unused : pool
-  const face = candidates[fnv1a(`agent-face:${key}`) % candidates.length]!
+  const face = candidates[fnv1a(`agent-face:${key}`) % candidates.length] ?? allFaces[0]!
 
   const palettePool =
     readout.temp === 'warm'
@@ -85,7 +86,8 @@ export function matchAgentFaceForText({
       : readout.temp === 'cool'
         ? FACE_PALETTES.slice(4, 8)
         : FACE_PALETTES
-  const palette = palettePool[fnv1a(`agent-face-color:${key}`) % palettePool.length]!
+  const palette =
+    palettePool[fnv1a(`agent-face-color:${key}`) % palettePool.length] ?? FACE_PALETTES[0]
 
   return { face, palette, readout }
 }
@@ -95,11 +97,11 @@ export function matchAgentFaceForText({
  * placing them silently at the top of the picker grid without adding text clutter.
  */
 export function matchAgentFaceCandidates(
-  seed: AgentFaceSeedText & { usedFaceIds?: readonly string[] },
+  seed: AgentFaceSeedText & { usedFaceIds?: readonly AgentFaceId[] },
   count = 4,
 ): MatchedAgentFace[] {
   const results: MatchedAgentFace[] = []
-  const seen = new Set<string>()
+  const seen = new Set<AgentFaceId>()
   for (let variant = 0; variant < count * 4 && results.length < count; variant++) {
     const candidate = matchAgentFaceForText({ ...seed, variant })
     if (seen.has(candidate.face.id)) continue

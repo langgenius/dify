@@ -7,8 +7,9 @@ import AppIcon from '@/app/components/base/app-icon'
 import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { installFakeApi } from '@/test/fake-api'
-import { AGENT_FACES, formatAgentFaceIcon, parseAgentFaceId } from '../faces'
+import { formatAgentFaceIcon, getAgentFaces, parseAgentFaceId } from '../faces'
 import { FACE_PALETTES } from '../palette'
+import { getCuratedAgentFaces } from '../selection'
 import { matchAgentFaceCandidates } from '../semantic-match'
 
 beforeEach(() => onTestFinished(installFakeApi({})))
@@ -50,6 +51,12 @@ function AgentFacePickerHarness({
   )
 }
 
+function readFaceSlotValues(group: Element) {
+  return Array.from(group.querySelectorAll<HTMLInputElement>('input[type="radio"]')).map(
+    (input) => input.value,
+  )
+}
+
 it('surfaces matched faces silently in the 4x5 grid, switches 8-color palette, and commits a face icon', async () => {
   const client = createClient()
   const seedText = {
@@ -57,7 +64,7 @@ it('surfaces matched faces silently in the 4x5 grid, switches 8-color palette, a
     description: 'A friendly tutor that explains maths step by step',
   }
   const expectedMatched = matchAgentFaceCandidates(seedText, 4)
-  const initialFace = AGENT_FACES[0]!
+  const initialFace = getAgentFaces()[0]!
 
   await render(
     <QueryClientProvider client={client}>
@@ -65,7 +72,7 @@ it('surfaces matched faces silently in the 4x5 grid, switches 8-color palette, a
         initialValue={{
           type: 'emoji',
           icon: formatAgentFaceIcon(initialFace.id),
-          background: FACE_PALETTES[0]!.accent,
+          background: FACE_PALETTES[0].accent,
         }}
         seedText={seedText}
       />
@@ -115,9 +122,50 @@ it('surfaces matched faces silently in the 4x5 grid, switches 8-color palette, a
   client.clear()
 })
 
+it('keeps all 20 gallery slots stationary when selecting another face after opening with an off-grid face', async () => {
+  const client = createClient()
+  const curatedIds = new Set(getCuratedAgentFaces().map((face) => face.id))
+  const offGridFace = getAgentFaces().find((face) => !curatedIds.has(face.id))!
+
+  await render(
+    <QueryClientProvider client={client}>
+      <AgentFacePickerHarness
+        initialValue={{
+          type: 'emoji',
+          icon: formatAgentFaceIcon(offGridFace.id),
+          background: FACE_PALETTES[0].accent,
+        }}
+      />
+    </QueryClientProvider>,
+  )
+
+  await page.getByRole('button', { name: 'Change agent icon', exact: true }).click()
+  const faceGroup = page.getByRole('radiogroup', {
+    name: 'app.iconPicker.agentFace.chooseFace',
+    exact: true,
+  })
+  await expect.element(faceGroup).toBeVisible()
+
+  const beforeSlots = readFaceSlotValues(faceGroup.element())
+  expect(beforeSlots).toHaveLength(20)
+  expect(beforeSlots[0]).toBe(formatAgentFaceIcon(offGridFace.id))
+
+  // Clicking a curated face in the grid must NOT drop the pinned slot or shift neighboring tiles.
+  await faceGroup.getByRole('radio').nth(6).click()
+  await expect.element(faceGroup.getByRole('radio').nth(6)).toHaveAttribute('aria-checked', 'true')
+  expect(readFaceSlotValues(faceGroup.element())).toEqual(beforeSlots)
+
+  // Clicking Try your luck updates at most the single pinned slot (index 0); slots 1..19 never shift.
+  await page.getByRole('button', { name: 'app.iconPicker.tryYourLuck', exact: true }).click()
+  const afterShuffleSlots = readFaceSlotValues(faceGroup.element())
+  expect(afterShuffleSlots.slice(1)).toEqual(beforeSlots.slice(1))
+
+  client.clear()
+})
+
 it('shuffles to a different face when clicking Try your luck', async () => {
   const client = createClient()
-  const initialFace = AGENT_FACES[0]!
+  const initialFace = getAgentFaces()[0]!
 
   await render(
     <QueryClientProvider client={client}>
@@ -125,7 +173,7 @@ it('shuffles to a different face when clicking Try your luck', async () => {
         initialValue={{
           type: 'emoji',
           icon: formatAgentFaceIcon(initialFace.id),
-          background: FACE_PALETTES[0]!.accent,
+          background: FACE_PALETTES[0].accent,
         }}
       />
     </QueryClientProvider>,
@@ -179,11 +227,11 @@ it('does not expose the Faces tab when enableAgentFaces is omitted', async () =>
 })
 
 it('applies optical detail simplification across full, compact, and tiny AppIcon sizes', async () => {
-  const face = AGENT_FACES.find((f) => f.geometry.dotsPath.length > 0)!
+  const face = getAgentFaces().find((f) => f.geometry.dotsPath.length > 0)!
   const icon = {
     icon_type: 'emoji' as const,
     icon: formatAgentFaceIcon(face.id),
-    icon_background: FACE_PALETTES[0]!.accent,
+    icon_background: FACE_PALETTES[0].accent,
   }
 
   await render(

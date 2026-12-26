@@ -1,42 +1,60 @@
+import type { FacePaletteIndex } from './palette'
 import { PACKED_FACE_GRIDS_B64, PACKED_FACE_META } from './faces-packed'
+import { toFacePaletteIndex } from './palette'
 
 export const CELL_GRID_SIZE = 20
 export const CELL_GRID_COUNT = CELL_GRID_SIZE * CELL_GRID_SIZE
 const HALF_WIDTH = CELL_GRID_SIZE / 2
 const BYTES_PER_FACE = (HALF_WIDTH * CELL_GRID_SIZE) / 4 // 50 bytes
 
-export type FaceEyes = 'cyclops' | 'bar' | 'tall' | 'big' | 'dots'
-export type FaceTop = 'i' | 'twin' | 'dot' | 'hook' | 'none'
-export type FaceMode = 'solid' | 'frame'
-export type FaceBodyWidth = '10' | '12' | '14' | '16'
+export const EYES_BY_INDEX = ['cyclops', 'bar', 'tall', 'big', 'dots'] as const
+export const TOP_BY_INDEX = ['i', 'twin', 'dot', 'hook', 'none'] as const
+export const MODE_BY_INDEX = ['solid', 'frame'] as const
+export const BODY_W_BY_INDEX = ['10', '12', '14', '16'] as const
+
+export type FaceEyes = (typeof EYES_BY_INDEX)[number]
+export type FaceTop = (typeof TOP_BY_INDEX)[number]
+export type FaceMode = (typeof MODE_BY_INDEX)[number]
+export type FaceBodyWidth = (typeof BODY_W_BY_INDEX)[number]
+
+export type AgentFaceId = (typeof PACKED_FACE_META)[number][0]
+
+export const AGENT_FACE_PREFIX = 'face:' as const
+export type AgentFaceIcon = `${typeof AGENT_FACE_PREFIX}${AgentFaceId}`
+
+const EYES_SET: ReadonlySet<string> = new Set(EYES_BY_INDEX)
+const TOP_SET: ReadonlySet<string> = new Set(TOP_BY_INDEX)
+
+export function isFaceEyes(value: string): value is FaceEyes {
+  return EYES_SET.has(value)
+}
+
+export function isFaceTop(value: string): value is FaceTop {
+  return TOP_SET.has(value)
+}
 
 export type AgentFaceAttrs = {
-  eyes: FaceEyes
-  top: FaceTop
-  mode: FaceMode
-  bodyW: FaceBodyWidth
+  readonly eyes: FaceEyes
+  readonly top: FaceTop
+  readonly mode: FaceMode
+  readonly bodyW: FaceBodyWidth
 }
 
 export type CompiledFaceGeometry = {
-  headPath: string
-  bodyPath: string
-  dotsPath: string
-  accentRectsPath: string
-  accentDots: ReadonlyArray<readonly [cx: number, cy: number]>
-  tinyViewBox: string
+  readonly headPath: string
+  readonly bodyPath: string
+  readonly dotsPath: string
+  readonly accentRectsPath: string
+  readonly accentDots: ReadonlyArray<readonly [cx: number, cy: number]>
+  readonly tinyViewBox: string
 }
 
 export type AgentFaceEntry = {
-  id: string
-  attrs: AgentFaceAttrs
-  defaultPaletteIndex: number
-  geometry: CompiledFaceGeometry
+  readonly id: AgentFaceId
+  readonly attrs: AgentFaceAttrs
+  readonly defaultPaletteIndex: FacePaletteIndex
+  readonly geometry: CompiledFaceGeometry
 }
-
-const EYES_BY_INDEX: readonly FaceEyes[] = ['cyclops', 'bar', 'tall', 'big', 'dots']
-const TOP_BY_INDEX: readonly FaceTop[] = ['i', 'twin', 'dot', 'hook', 'none']
-const MODE_BY_INDEX: readonly FaceMode[] = ['solid', 'frame']
-const BODY_W_BY_INDEX: readonly FaceBodyWidth[] = ['10', '12', '14', '16']
 
 function decodeBase64Bytes(b64: string): Uint8Array {
   const binary = atob(b64)
@@ -71,7 +89,8 @@ function findAccentDotOrigins(grid: Uint8Array): Map<number, readonly [number, n
     const stack = [i]
     seen[i] = 1
     while (stack.length) {
-      const c = stack.pop()!
+      const c = stack.pop()
+      if (c === undefined) break
       comp.push(c)
       const y = Math.floor(c / CELL_GRID_SIZE)
       const x = c % CELL_GRID_SIZE
@@ -195,10 +214,21 @@ function compileFaceGeometry(grid: Uint8Array): CompiledFaceGeometry {
   }
 }
 
-const packedBytes = decodeBase64Bytes(PACKED_FACE_GRIDS_B64)
+type AgentFaceRegistry = {
+  readonly list: readonly AgentFaceEntry[]
+  readonly byId: ReadonlyMap<string, AgentFaceEntry>
+}
 
-export const AGENT_FACES: readonly AgentFaceEntry[] = PACKED_FACE_META.map(
-  ([id, packed], index) => {
+let cachedRegistry: AgentFaceRegistry | null = null
+
+/**
+ * Lazily decodes and compiles the 300-face dataset on first real Agent Face use,
+ * keeping ordinary emoji/image `AppIcon` renders completely free of decode work.
+ */
+function getAgentFaceRegistry(): AgentFaceRegistry {
+  if (cachedRegistry) return cachedRegistry
+  const packedBytes = decodeBase64Bytes(PACKED_FACE_GRIDS_B64)
+  const list: AgentFaceEntry[] = PACKED_FACE_META.map(([id, packed], index) => {
     const grid = unpackSymmetricFaceGrid(packedBytes, index)
     return {
       id,
@@ -208,27 +238,34 @@ export const AGENT_FACES: readonly AgentFaceEntry[] = PACKED_FACE_META.map(
         mode: MODE_BY_INDEX[(packed >> 6) & 1] ?? 'solid',
         bodyW: BODY_W_BY_INDEX[(packed >> 4) & 3] ?? '12',
       },
-      defaultPaletteIndex: packed & 7,
+      defaultPaletteIndex: toFacePaletteIndex(packed & 7),
       geometry: compileFaceGeometry(grid),
     }
-  },
-)
+  })
+  const byId = new Map<string, AgentFaceEntry>(list.map((face) => [face.id, face] as const))
+  cachedRegistry = { list, byId }
+  return cachedRegistry
+}
 
-export const agentFaceById = new Map(AGENT_FACES.map((face) => [face.id, face] as const))
+export function getAgentFaces(): readonly AgentFaceEntry[] {
+  return getAgentFaceRegistry().list
+}
 
-export const AGENT_FACE_PREFIX = 'face:'
+export function getAgentFaceById(id: AgentFaceId): AgentFaceEntry | undefined {
+  return getAgentFaceRegistry().byId.get(id)
+}
 
-export function parseAgentFaceId(icon?: string | null): string | undefined {
+export function parseAgentFaceId(icon?: string | null): AgentFaceId | undefined {
   if (!icon?.startsWith(AGENT_FACE_PREFIX)) return undefined
-  const id = icon.slice(AGENT_FACE_PREFIX.length)
-  return agentFaceById.has(id) ? id : undefined
+  const entry = getAgentFaceRegistry().byId.get(icon.slice(AGENT_FACE_PREFIX.length))
+  return entry?.id
 }
 
 export function getAgentFaceByIcon(icon?: string | null): AgentFaceEntry | undefined {
-  const id = parseAgentFaceId(icon)
-  return id ? agentFaceById.get(id) : undefined
+  if (!icon?.startsWith(AGENT_FACE_PREFIX)) return undefined
+  return getAgentFaceRegistry().byId.get(icon.slice(AGENT_FACE_PREFIX.length))
 }
 
-export function formatAgentFaceIcon(id: string): string {
+export function formatAgentFaceIcon(id: AgentFaceId): AgentFaceIcon {
   return `${AGENT_FACE_PREFIX}${id}`
 }

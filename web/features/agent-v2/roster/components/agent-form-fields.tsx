@@ -1,5 +1,6 @@
 import type { Ref } from 'react'
 import type { AgentFormValues, AgentIconSelection } from './agent-form'
+import type { AgentFaceId } from '@/app/components/base/agent-faces/faces'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import { DialogBody } from '@langgenius/dify-ui/dialog'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
@@ -13,7 +14,7 @@ type AgentFormFieldsProps = {
   defaultValues: AgentFormValues
   icon: AgentIconSelection
   iconAriaLabel: string
-  usedFaceIds?: readonly string[]
+  usedFaceIds?: readonly AgentFaceId[]
   onIconChange: (value: IconPickerValue) => void
   ref: Ref<HTMLInputElement>
 }

@@ -1,6 +1,5 @@
-import type { CSSProperties } from 'react'
 import type { AgentFaceEntry } from './faces'
-import { FACE_BG_DARK, FACE_BG_LIGHT, FACE_INK, resolveFacePalette } from './palette'
+import { FACE_INK, resolveFacePalette } from './palette'
 
 export type AgentFaceDetail = 'full' | 'compact' | 'tiny'
 
@@ -39,12 +38,6 @@ export function AgentFaceArt({
     <span
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 block size-full overflow-hidden rounded-[inherit]"
-      style={
-        {
-          '--af-bg': FACE_BG_LIGHT,
-          '--af-bg-dark': FACE_BG_DARK,
-        } as CSSProperties
-      }
     >
       <svg
         viewBox={viewBox}
@@ -52,13 +45,7 @@ export function AgentFaceArt({
         className="block size-full"
         aria-hidden="true"
       >
-        <rect
-          x="-4"
-          y="-4"
-          width="28"
-          height="28"
-          className="fill-(--af-bg) dark:fill-(--af-bg-dark)"
-        />
+        <rect x="-4" y="-4" width="28" height="28" className="fill-[#F4F1EA] dark:fill-[#EAE6DC]" />
         {detail !== 'tiny' && geometry.bodyPath && (
           <path d={geometry.bodyPath} fill={palette.layer} />
         )}

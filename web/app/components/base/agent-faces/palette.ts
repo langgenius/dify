@@ -1,30 +1,33 @@
-export type FaceTemp = 'warm' | 'cool'
+export const FACE_TEMP_VALUES = ['warm', 'cool'] as const
+export type FaceTemp = (typeof FACE_TEMP_VALUES)[number]
 
-export type FacePalettePair = {
-  id: string
-  accent: string
-  layer: string
-  temp: FaceTemp
-  colorKey:
-    | 'iconPicker.color.orange'
-    | 'iconPicker.color.yellow'
-    | 'iconPicker.color.pink'
-    | 'iconPicker.color.red'
-    | 'iconPicker.color.teal'
-    | 'iconPicker.color.green'
-    | 'iconPicker.color.lightBlue'
-    | 'iconPicker.color.violet'
+export type FacePaletteColorKey =
+  | 'iconPicker.color.orange'
+  | 'iconPicker.color.yellow'
+  | 'iconPicker.color.pink'
+  | 'iconPicker.color.red'
+  | 'iconPicker.color.teal'
+  | 'iconPicker.color.green'
+  | 'iconPicker.color.lightBlue'
+  | 'iconPicker.color.violet'
+
+type FacePaletteEntryShape = {
+  readonly id: string
+  readonly accent: `#${string}`
+  readonly layer: `#${string}`
+  readonly temp: FaceTemp
+  readonly colorKey: FacePaletteColorKey
 }
 
-export const FACE_BG_LIGHT = '#F4F1EA'
-export const FACE_BG_DARK = '#EAE6DC'
-export const FACE_INK = '#0033FF'
+export const FACE_BG_LIGHT = '#F4F1EA' as const
+export const FACE_BG_DARK = '#EAE6DC' as const
+export const FACE_INK = '#0033FF' as const
 
 /**
  * Designer's exact Agent Faces v5.2 palette:
  * 4 warm entries [0..3] followed by 4 cool entries [4..7].
  */
-export const FACE_PALETTES: readonly FacePalettePair[] = [
+export const FACE_PALETTES = [
   {
     id: 'orange',
     accent: '#F37200',
@@ -81,19 +84,35 @@ export const FACE_PALETTES: readonly FacePalettePair[] = [
     temp: 'cool',
     colorKey: 'iconPicker.color.violet',
   },
-] as const
+] as const satisfies readonly FacePaletteEntryShape[]
 
-const paletteByAccent = new Map(
+export type FacePalettePair = (typeof FACE_PALETTES)[number]
+export type FacePaletteId = FacePalettePair['id']
+export type FacePaletteAccent = FacePalettePair['accent']
+
+const FACE_PALETTE_INDICES = [0, 1, 2, 3, 4, 5, 6, 7] as const
+export type FacePaletteIndex = (typeof FACE_PALETTE_INDICES)[number]
+
+export function toFacePaletteIndex(index: number): FacePaletteIndex {
+  return FACE_PALETTE_INDICES[index] ?? 0
+}
+
+export function isFaceTemp(value: string): value is FaceTemp {
+  return value === 'warm' || value === 'cool'
+}
+
+const paletteByAccent: ReadonlyMap<string, FacePalettePair> = new Map(
   FACE_PALETTES.map((pair) => [pair.accent.toUpperCase(), pair] as const),
 )
 
+export function resolveFacePaletteByAccent(accent?: string | null): FacePalettePair | undefined {
+  if (!accent) return undefined
+  return paletteByAccent.get(accent.toUpperCase())
+}
+
 export function resolveFacePalette(
-  defaultPaletteIndex: number,
+  defaultPaletteIndex: FacePaletteIndex,
   accentOverride?: string | null,
 ): FacePalettePair {
-  if (accentOverride) {
-    const matched = paletteByAccent.get(accentOverride.toUpperCase())
-    if (matched) return matched
-  }
-  return FACE_PALETTES[defaultPaletteIndex] ?? FACE_PALETTES[0]!
+  return resolveFacePaletteByAccent(accentOverride) ?? FACE_PALETTES[defaultPaletteIndex]
 }

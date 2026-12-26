@@ -1,8 +1,15 @@
 import type { FaceEyes, FaceTop } from './faces'
 import type { FaceTemp } from './palette'
+import { isFaceEyes, isFaceTop } from './faces'
+import { isFaceTemp } from './palette'
 import textAttrsRaw from './text-attrs.json'
 
-export type AgentFaceWeight = 'heavy' | 'light'
+export const AGENT_FACE_WEIGHT_VALUES = ['heavy', 'light'] as const
+export type AgentFaceWeight = (typeof AGENT_FACE_WEIGHT_VALUES)[number]
+
+function isAgentFaceWeight(value: string): value is AgentFaceWeight {
+  return value === 'heavy' || value === 'light'
+}
 
 export type AgentFaceTextReadout = {
   eyes?: FaceEyes | 'unk'
@@ -23,12 +30,16 @@ export function fnv1a(str: string): number {
   return h >>> 0
 }
 
-const decodedWeights: Int8Array = (() => {
+let cachedWeights: Int8Array | null = null
+
+function getDecodedWeights(): Int8Array {
+  if (cachedWeights) return cachedWeights
   const binary = atob(textAttrsRaw.weights_int8_b64)
   const weights = new Int8Array(binary.length)
   for (let i = 0; i < binary.length; i++) weights[i] = (binary.charCodeAt(i) << 24) >> 24
+  cachedWeights = weights
   return weights
-})()
+}
 
 function textRuns(text: string): Array<['a' | 'o', string]> {
   const out: Array<['a' | 'o', string]> = []
@@ -78,6 +89,7 @@ export function readAgentFaceText(name: string, desc = ''): AgentFaceTextReadout
     }
   }
 
+  const decodedWeights = getDecodedWeights()
   const mask = textAttrsRaw.buckets - 1
   const buckets = [...new Set(features.map((feat) => fnv1a(feat) & mask))]
   const numClasses = textAttrsRaw.bias.length
@@ -103,12 +115,17 @@ export function readAgentFaceText(name: string, desc = ''): AgentFaceTextReadout
     })
     const predicted =
       (segment[best] ?? -Infinity) - runnerUp >= (textAttrsRaw.margin[headIndex] ?? Infinity)
-        ? head.classes[best]
+        ? (head.classes[best] ?? 'unk')
         : 'unk'
-    if (head.key === 'eyes') readout.eyes = predicted as AgentFaceTextReadout['eyes']
-    else if (head.key === 'top') readout.top = predicted as AgentFaceTextReadout['top']
-    else if (head.key === 'weight') readout.weight = predicted as AgentFaceTextReadout['weight']
-    else if (head.key === 'temp') readout.temp = predicted as AgentFaceTextReadout['temp']
+    if (head.key === 'eyes') {
+      readout.eyes = predicted === 'unk' || isFaceEyes(predicted) ? predicted : 'unk'
+    } else if (head.key === 'top') {
+      readout.top = predicted === 'unk' || isFaceTop(predicted) ? predicted : 'unk'
+    } else if (head.key === 'weight') {
+      readout.weight = predicted === 'unk' || isAgentFaceWeight(predicted) ? predicted : 'unk'
+    } else if (head.key === 'temp') {
+      readout.temp = predicted === 'unk' || isFaceTemp(predicted) ? predicted : 'unk'
+    }
   })
   return readout
 }

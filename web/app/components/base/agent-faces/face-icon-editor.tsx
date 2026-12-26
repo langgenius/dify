@@ -1,50 +1,58 @@
 import type { Ref } from 'react'
-import type { AgentFaceEntry, FaceEyes, FaceTop } from './faces'
+import type { AgentFaceEntry, AgentFaceIcon, AgentFaceId, FaceEyes, FaceTop } from './faces'
+import type { FacePaletteAccent } from './palette'
 import type { AgentFaceSeedText } from './semantic-match'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentFaceArt } from './art'
-import { formatAgentFaceIcon, getAgentFaceByIcon } from './faces'
+import { formatAgentFaceIcon, getAgentFaceByIcon, getAgentFaceById } from './faces'
 import { FACE_PALETTES, resolveFacePalette } from './palette'
-import { CURATED_AGENT_FACES } from './selection'
+import { getCuratedAgentFaces } from './selection'
 import { matchAgentFaceCandidates } from './semantic-match'
 
 export type FaceIconDraft = {
-  icon: string
-  background: string
+  readonly icon: AgentFaceIcon
+  readonly background: FacePaletteAccent
 }
 
 export type FaceIconEditorProps = {
   value: FaceIconDraft
+  /**
+   * Session-stable face ID anchored on dialog open or "Try your luck".
+   * Keeping slot pinning owned by the session (not derived from `value`) prevents the
+   * 4×5 gallery from shifting when the user clicks between grid tiles.
+   */
+  pinnedFaceId?: AgentFaceId
   seedText?: AgentFaceSeedText
-  usedFaceIds?: readonly string[]
-  onFaceChange: (icon: string, accent: string) => void
-  onBackgroundChange: (accent: string) => void
+  usedFaceIds?: readonly AgentFaceId[]
+  onFaceChange: (icon: AgentFaceIcon, accent: FacePaletteAccent) => void
+  onBackgroundChange: (accent: FacePaletteAccent) => void
   firstItemRef?: Ref<HTMLElement>
 }
 
-const EYES_I18N_KEY: Record<FaceEyes, `iconPicker.agentFace.eyes.${FaceEyes}`> = {
+const EYES_I18N_KEY = {
   cyclops: 'iconPicker.agentFace.eyes.cyclops',
   bar: 'iconPicker.agentFace.eyes.bar',
   tall: 'iconPicker.agentFace.eyes.tall',
   big: 'iconPicker.agentFace.eyes.big',
   dots: 'iconPicker.agentFace.eyes.dots',
-}
+} as const satisfies Record<FaceEyes, `iconPicker.agentFace.eyes.${FaceEyes}`>
 
-const TOP_I18N_KEY: Record<FaceTop, `iconPicker.agentFace.top.${FaceTop}`> = {
+const TOP_I18N_KEY = {
   i: 'iconPicker.agentFace.top.i',
   twin: 'iconPicker.agentFace.top.twin',
   dot: 'iconPicker.agentFace.top.dot',
   hook: 'iconPicker.agentFace.top.hook',
   none: 'iconPicker.agentFace.top.none',
-}
+} as const satisfies Record<FaceTop, `iconPicker.agentFace.top.${FaceTop}`>
 
 const GALLERY_SLOT_COUNT = 20
 
 export default function FaceIconEditor({
   value,
+  pinnedFaceId,
   seedText,
   usedFaceIds,
   onFaceChange,
@@ -54,16 +62,17 @@ export default function FaceIconEditor({
   const { t } = useTranslation(['app'])
   const styleLabelId = useId()
 
+  const curatedFaces = getCuratedAgentFaces()
   const trimmedName = seedText?.name?.trim() ?? ''
   const trimmedRole = seedText?.role?.trim() ?? ''
   const trimmedDescription = seedText?.description?.trim() ?? ''
   const hasSeedText = Boolean(trimmedName || trimmedRole || trimmedDescription)
 
-  const selectedFace = getAgentFaceByIcon(value.icon) ?? CURATED_AGENT_FACES[0]!
+  const selectedFace = getAgentFaceByIcon(value.icon) ?? curatedFaces[0]!
   const activePalette = resolveFacePalette(selectedFace.defaultPaletteIndex, value.background)
 
-  // Silently surface up to 4 semantically matched variants for the agent's text in Row 1,
-  // and keep the current selection visible within the single-screen 4×5 gallery (no text banner).
+  // Silently surface up to 4 semantically matched variants for the agent's text in Row 1
+  // inside the single-screen 4×5 gallery.
   const matchedEntries = hasSeedText
     ? matchAgentFaceCandidates(
         { name: trimmedName, role: trimmedRole, description: trimmedDescription, usedFaceIds },
@@ -71,28 +80,36 @@ export default function FaceIconEditor({
       )
     : []
 
-  const matchedAccentById = new Map(
+  const matchedAccentById = new Map<AgentFaceId, FacePaletteAccent>(
     matchedEntries.map((entry) => [entry.face.id, entry.palette.accent] as const),
   )
 
-  const orderedFaces: AgentFaceEntry[] = []
-  const seenIds = new Set<string>()
-  const pushUnique = (face: AgentFaceEntry) => {
-    if (seenIds.has(face.id) || orderedFaces.length >= GALLERY_SLOT_COUNT) return
-    seenIds.add(face.id)
-    orderedFaces.push(face)
+  const baseFaces: AgentFaceEntry[] = []
+  const baseIds = new Set<AgentFaceId>()
+  const pushBase = (face: AgentFaceEntry) => {
+    if (baseIds.has(face.id) || baseFaces.length >= GALLERY_SLOT_COUNT) return
+    baseIds.add(face.id)
+    baseFaces.push(face)
   }
 
-  for (const entry of matchedEntries) pushUnique(entry.face)
-  const needsSelectedPin =
-    !seenIds.has(selectedFace.id) &&
-    !CURATED_AGENT_FACES.slice(0, GALLERY_SLOT_COUNT - orderedFaces.length).some(
-      (face) => face.id === selectedFace.id,
-    )
-  if (needsSelectedPin) pushUnique(selectedFace)
-  for (const face of CURATED_AGENT_FACES) pushUnique(face)
+  for (const entry of matchedEntries) pushBase(entry.face)
+  for (const face of curatedFaces) pushBase(face)
 
-  const formatAccessibleName = (face: AgentFaceEntry, accentOverride?: string | null) => {
+  // If the session-pinned face (initial avatar or "Try your luck" roll) is outside `baseFaces`,
+  // swap it in-place at `pinIndex` rather than inserting and shifting the rest of the grid.
+  const pinnedFace = pinnedFaceId ? getAgentFaceById(pinnedFaceId) : undefined
+  const pinIndex = Math.min(matchedEntries.length, Math.max(baseFaces.length - 1, 0))
+  const orderedFaces =
+    pinnedFace && !baseIds.has(pinnedFace.id)
+      ? baseFaces.map((face, index) => (index === pinIndex ? pinnedFace : face))
+      : baseFaces
+
+  const selectedSlotIndex = orderedFaces.findIndex(
+    (face) => formatAgentFaceIcon(face.id) === value.icon,
+  )
+  const focusSlotIndex = selectedSlotIndex >= 0 ? selectedSlotIndex : 0
+
+  const formatAccessibleName = (face: AgentFaceEntry, accentOverride?: FacePaletteAccent) => {
     const palette = resolveFacePalette(face.defaultPaletteIndex, accentOverride)
     return [
       t(($) => $[EYES_I18N_KEY[face.attrs.eyes]], { ns: 'app' }),
@@ -113,18 +130,16 @@ export default function FaceIconEditor({
       </output>
 
       <div className="min-h-0 flex-1 scroll-py-1.5 overflow-y-auto px-3 py-1.5">
-        <RadioGroup
+        <RadioGroup<AgentFaceIcon>
           aria-label={t(($) => $['iconPicker.agentFace.chooseFace'], { ns: 'app' })}
           value={value.icon}
-          onValueChange={(next) => {
-            const nextIcon = String(next)
+          onValueChange={(nextIcon) => {
             const nextFace = getAgentFaceByIcon(nextIcon)
-            if (nextFace) {
-              const preferredAccent =
-                matchedAccentById.get(nextFace.id) ??
-                resolveFacePalette(nextFace.defaultPaletteIndex).accent
-              onFaceChange(nextIcon, preferredAccent)
-            }
+            if (!nextFace) return
+            const preferredAccent =
+              matchedAccentById.get(nextFace.id) ??
+              resolveFacePalette(nextFace.defaultPaletteIndex).accent
+            onFaceChange(formatAgentFaceIcon(nextFace.id), preferredAccent)
           }}
           className="grid grid-cols-4 content-start justify-items-center gap-1"
         >
@@ -133,15 +148,14 @@ export default function FaceIconEditor({
             const isSelected = value.icon === faceIcon
             const faceAccent = isSelected ? activePalette.accent : matchedAccentById.get(face.id)
             return (
-              <RadioItem
+              <RadioItem<AgentFaceIcon>
                 key={face.id}
-                ref={index === 0 ? (firstItemRef as Ref<HTMLButtonElement>) : undefined}
+                ref={index === focusSlotIndex ? firstItemRef : undefined}
                 value={faceIcon}
                 aria-label={formatAccessibleName(face, faceAccent)}
                 className={cn(
-                  'flex size-13 items-center justify-center rounded-full outline-offset-1 outline-state-accent-solid transition-colors',
+                  'flex size-13 items-center justify-center rounded-full outline-offset-1 outline-state-accent-solid transition-colors duration-150',
                   'focus-visible:outline-2 focus-visible:outline-solid',
-                  'motion-safe:transition-[transform,background-color] motion-safe:duration-150 motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)] motion-safe:active:scale-[0.96]',
                   '[@media(hover:hover)_and_(pointer:fine)]:hover:bg-state-base-hover',
                   'data-checked:ring-[1.5px] data-checked:ring-components-option-card-option-selected-border data-checked:ring-inset',
                 )}
@@ -162,23 +176,22 @@ export default function FaceIconEditor({
         >
           {t(($) => $['iconPicker.chooseStyle'], { ns: 'app' })}
         </h3>
-        <RadioGroup
+        <RadioGroup<FacePaletteAccent>
           aria-labelledby={styleLabelId}
-          value={activePalette.accent.toUpperCase()}
-          onValueChange={(next) => onBackgroundChange(String(next))}
+          value={activePalette.accent}
+          onValueChange={onBackgroundChange}
           className="grid grid-cols-8 justify-items-center gap-1 pt-0.5"
         >
           {FACE_PALETTES.map((pair) => {
-            const isSelected = activePalette.accent.toUpperCase() === pair.accent.toUpperCase()
+            const isSelected = activePalette.accent === pair.accent
             return (
-              <RadioItem
+              <RadioItem<FacePaletteAccent>
                 key={pair.id}
-                value={pair.accent.toUpperCase()}
+                value={pair.accent}
                 aria-label={t(($) => $[pair.colorKey], { ns: 'app' })}
                 className={cn(
-                  'flex size-8 items-center justify-center rounded-full outline-offset-1 outline-state-accent-solid transition-colors',
+                  'flex size-8 items-center justify-center rounded-full outline-offset-1 outline-state-accent-solid transition-colors duration-150',
                   'focus-visible:outline-2 focus-visible:outline-solid',
-                  'motion-safe:transition-[transform,background-color] motion-safe:duration-150 motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)] motion-safe:active:scale-[0.94]',
                   '[@media(hover:hover)_and_(pointer:fine)]:hover:bg-state-base-hover',
                   'data-checked:ring-[1.5px] data-checked:ring-components-option-card-option-selected-border data-checked:ring-inset',
                 )}
