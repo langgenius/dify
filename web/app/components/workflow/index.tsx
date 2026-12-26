@@ -1,9 +1,9 @@
 import type { Viewport } from 'reactflow'
 import type { CursorPosition, OnlineUser } from './collaboration/types/collaboration'
 import type { Shape as HooksStoreShape } from './hooks-store/store'
+import type { WorkflowDataUpdatePayload } from './hooks/use-workflow-data-update-subscription'
 import type { WorkflowHistoryState } from './store/workflow/history-slice'
-import type { ConversationVariable, Edge, EnvironmentVariable, Node } from './types'
-import type { EventEmitterValue } from '@/context/event-emitter'
+import type { Edge, Node } from './types'
 import type { VarInInspect } from '@/types/workflow'
 import {
   AlertDialog,
@@ -48,7 +48,6 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { IS_DEV } from '@/config'
-import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { fetchAllInspectVars } from '@/service/workflow'
@@ -58,7 +57,7 @@ import { collaborationManager } from './collaboration/core/collaboration-manager
 import CommentManager from './comment-manager'
 import { CommentCursor } from './comment/cursor'
 import { WorkflowCommentLayer } from './comment/workflow-comment-layer'
-import { CUSTOM_EDGE, CUSTOM_NODE, WORKFLOW_DATA_UPDATE } from './constants'
+import { CUSTOM_EDGE, CUSTOM_NODE } from './constants'
 import CustomConnectionLine from './custom-connection-line'
 import CustomEdge from './custom-edge'
 import DatasetsDetailProvider from './datasets-detail-store/provider'
@@ -78,6 +77,7 @@ import { useSetWorkflowVarsWithValue } from './hooks/use-set-workflow-vars-with-
 import { useTakeDraftReplacement } from './hooks/use-take-draft-replacement'
 import { useNodesReadOnly, useWorkflow, useWorkflowReadOnly } from './hooks/use-workflow'
 import { useWorkflowControlScale } from './hooks/use-workflow-control-scale'
+import { useWorkflowDataUpdateSubscription } from './hooks/use-workflow-data-update-subscription'
 import { useWorkflowRefreshDraft } from './hooks/use-workflow-refresh-draft'
 import { useWorkflowSearch } from './hooks/use-workflow-search'
 import CustomNode from './nodes'
@@ -116,17 +116,6 @@ const nodeTypes = {
 }
 const edgeTypes = {
   [CUSTOM_EDGE]: CustomEdge,
-}
-
-type WorkflowDataUpdatePayload = {
-  nodes: Node[]
-  edges: Edge[]
-  viewport?: Viewport
-  hash?: string
-  replacementId?: string | null
-  features?: unknown
-  conversation_variables?: ConversationVariable[]
-  environment_variables?: EnvironmentVariable[]
 }
 
 export type WorkflowProps = {
@@ -216,12 +205,7 @@ export const Workflow = memo(
       }
     }, [setWorkflowCanvasHeight, setWorkflowCanvasWidth])
 
-    const {
-      setShowConfirm,
-      setControlPromptEditorRerenderKey,
-      setSyncWorkflowDraftHash,
-      setNodes: setNodesInStore,
-    } = workflowStore.getState()
+    const { setShowConfirm, setNodes: setNodesInStore } = workflowStore.getState()
     const currentNodes = useNodes()
     const setNodesOnlyChangeWithData = useCallback(
       (nodes: Node[]) => {
@@ -283,25 +267,10 @@ export const Workflow = memo(
     const isCommentPlacing = useStore((s) => s.isCommentPlacing)
     const isCommentInputActive = Boolean(pendingComment) || isCommentPlacing
 
-    useEventEmitterSubscription((v: EventEmitterValue) => {
-      if (typeof v === 'object' && v.type === WORKFLOW_DATA_UPDATE) {
-        const payload = v.payload as WorkflowDataUpdatePayload
-        setNodes(payload.nodes)
-        collaborativeWorkflow.setNodes(payload.nodes, false)
-        setEdges(payload.edges)
-        collaborativeWorkflow.setEdges(payload.edges, false)
-        workflowStore.setState({ contextMenuTarget: undefined })
-
-        if (payload.viewport) reactflow.setViewport(payload.viewport)
-
-        if (payload.hash) setSyncWorkflowDraftHash(payload.hash, payload)
-
-        onWorkflowDataUpdate?.(payload)
-        if (payload.replacementId !== undefined)
-          takeDraftReplacement(payload.replacementId, payload)
-
-        setTimeout(() => setControlPromptEditorRerenderKey(Date.now()))
-      }
+    useWorkflowDataUpdateSubscription({
+      setNodes,
+      setEdges,
+      onWorkflowDataUpdate,
     })
 
     useEffect(() => {

@@ -9,7 +9,7 @@ import { createNode } from '../../__tests__/fixtures'
 import { renderWorkflowHook } from '../../__tests__/workflow-test-env'
 import { BlockClassification } from '../../block-selector/types'
 import { BlockEnum } from '../../types'
-import { useNodeMetaData } from '../use-nodes-meta-data'
+import { useNodeMetaData } from '../use-node-meta-data'
 
 vi.mock('@/context/i18n', () => ({
   useGetLanguage: () => 'en_US',

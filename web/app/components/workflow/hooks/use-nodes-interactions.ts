@@ -36,7 +36,7 @@ import {
   X_OFFSET,
   Y_OFFSET,
 } from '../constants'
-import { getNodeUsedVars, updateNodeVars } from '../nodes/_base/components/variable/utils'
+import { getNodeUsedVars, updateNodeVars } from '../nodes/_base/components/variable/node-used-vars'
 import { useCreateInlineAgentBinding } from '../nodes/agent-v2/hooks'
 import {
   hasAgentV2OutputRoutes,

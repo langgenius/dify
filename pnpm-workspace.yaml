@@ -216,7 +216,6 @@ catalog:
   vite-plus: 1.11.1
   vitest: 5.1.2
   vitest-browser-react: 2.3.0
-  vitest-canvas-mock: 1.2.0
   wrangler: 4.173.1
   zod: 4.6.7
   zundo: 2.3.0

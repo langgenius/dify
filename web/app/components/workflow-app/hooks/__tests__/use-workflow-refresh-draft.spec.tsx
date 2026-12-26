@@ -2,33 +2,26 @@ import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactFlowInstance } from 'reactflow'
 import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { act, waitFor } from '@testing-library/react'
-import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { createRef, useImperativeHandle } from 'react'
-import { useReactFlow } from 'reactflow'
-import WorkflowWithDefaultContext, { Workflow } from '@/app/components/workflow'
+import ReactFlow, { ReactFlowProvider, useEdgesState, useNodesState, useReactFlow } from 'reactflow'
 import {
   createEdge,
   createNode,
   createStartNode,
 } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { CUSTOM_NODE } from '@/app/components/workflow/constants'
+import { useWorkflowDataUpdateSubscription } from '@/app/components/workflow/hooks/use-workflow-data-update-subscription'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
-import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
-import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { useWorkflowRefreshDraft } from '../use-workflow-refresh-draft'
 
-const navigation = createTestNavigation({ url: '/app/app-1/workflow' })
-const renderWorkflowComponent = createRouterTestRenderer(
-  renderWorkflowComponentWithoutRouter,
-  navigation,
-)
+const nodeTypes = {
+  [CUSTOM_NODE]: ({ data }: { data: { title?: string } }) => <div>{data.title}</div>,
+}
 
 const { fetchDraft } = vi.hoisted(() => ({
   fetchDraft: vi.fn<(appId: string) => Promise<FetchWorkflowDraftResponse>>(),
@@ -92,42 +85,35 @@ const draftResponse: FetchWorkflowDraftResponse = {
 }
 
 function setup(mode: AppMode = 'advanced-chat') {
-  const { queryClient } = createConsoleQueryWrapper({
-    appDslVersion: '0.6.0',
-  })
-  seedModelProviderQueries(queryClient)
-  seedToolProviders(queryClient, {
-    builtInTools: [],
-    customTools: [],
-    workflowTools: [],
-    mcpTools: [],
-  })
-  queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
-  queryClient.setQueryData(consoleQuery.workspaces.current.agentProviders.get.queryKey(), [])
-  queryClient.setQueryData(consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }), [])
-
   const refresh = createRef<ReturnType<typeof useWorkflowRefreshDraft>>()
   const flow = createRef<ReactFlowInstance>()
   function RefreshProbe() {
+    const [nodes, setNodes] = useNodesState(localNodes)
+    const [edges, setEdges] = useEdgesState(localEdges)
+    useWorkflowDataUpdateSubscription({ setNodes, setEdges })
     const hook = useWorkflowRefreshDraft()
     const canvas = useReactFlow()
     useImperativeHandle(refresh, () => hook, [hook])
     useImperativeHandle(flow, () => canvas, [canvas])
-    return null
+    return (
+      <div style={{ width: 800, height: 600 }}>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          defaultViewport={localViewport}
+        />
+      </div>
+    )
   }
 
   const rendered = renderWorkflowComponent(
-    <NuqsTestingAdapter>
-      <EventEmitterContextProvider>
-        <WorkflowWithDefaultContext nodes={localNodes} edges={localEdges}>
-          <Workflow nodes={localNodes} edges={localEdges} viewport={localViewport}>
-            <RefreshProbe />
-          </Workflow>
-        </WorkflowWithDefaultContext>
-      </EventEmitterContextProvider>
-    </NuqsTestingAdapter>,
+    <EventEmitterContextProvider>
+      <ReactFlowProvider>
+        <RefreshProbe />
+      </ReactFlowProvider>
+    </EventEmitterContextProvider>,
     {
-      queryClient,
       resource: { kind: 'app', appId: 'app-1', mode: mode === 'advanced-chat' ? mode : 'workflow' },
       initialStoreState: {
         nodes: localNodes,

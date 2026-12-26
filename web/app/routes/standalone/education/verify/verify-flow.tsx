@@ -198,10 +198,10 @@ function EducationVerifyLoading() {
   return (
     <EducationStatusCard
       icon={<Spinner aria-label={t(($) => $.loading)} />}
-      title={<SkeletonText className="w-40 title-xl-semi-bold" />}
+      title={<SkeletonText className="w-40" />}
       actions={<Skeleton className="h-8 w-28 rounded-lg" />}
     >
-      <SkeletonText className="w-100 system-md-regular" />
+      <SkeletonText className="w-100" />
     </EducationStatusCard>
   )
 }

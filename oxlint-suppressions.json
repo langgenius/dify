@@ -3301,7 +3301,7 @@
       "count": 3
     },
     "typescript/no-explicit-any": {
-      "count": 25
+      "count": 18
     }
   },
   "web/app/components/workflow/nodes/_base/components/variable/var-reference-picker.trigger.tsx": {
