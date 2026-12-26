@@ -5,16 +5,17 @@ SQLAlchemy implementation of the WorkflowNodeExecutionRepository.
 import dataclasses
 import json
 import logging
+import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, override
 
 import psycopg2.errors
+from pymysql.err import IntegrityError as MySQLIntegrityError
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
-from tenacity import before_sleep_log, retry, retry_if_exception, stop_after_attempt
 
 from configs import dify_config
 from core.workflow.node_execution import WorkflowNodeExecution as DifyWorkflowNodeExecution
@@ -285,18 +286,18 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
 
         return db_model
 
-    def _is_duplicate_key_error(self, exception: BaseException) -> bool:
-        """Check if the exception is a duplicate key constraint violation."""
-        return isinstance(exception, IntegrityError) and isinstance(exception.orig, psycopg2.errors.UniqueViolation)
-
-    def _regenerate_id_on_duplicate(self, execution: WorkflowNodeExecution, db_model: WorkflowNodeExecutionModel):
-        """Regenerate UUID v7 for both domain and database models when duplicate key detected."""
-        new_id = str(uuidv7())
-        logger.warning(
-            "Duplicate key conflict for workflow node execution ID %s, generating new UUID v7: %s", db_model.id, new_id
+    @staticmethod
+    def _is_duplicate_key_error(error: IntegrityError) -> bool:
+        """Identify a possible insert race. The owner-scoped row must still be found before updating."""
+        original = error.orig
+        if isinstance(original, psycopg2.errors.UniqueViolation):
+            return original.diag.constraint_name == "workflow_node_execution_pkey"
+        if isinstance(original, MySQLIntegrityError):
+            return original.args[:1] == (1062,)
+        return (
+            isinstance(original, sqlite3.IntegrityError)
+            and original.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
         )
-        db_model.id = new_id
-        execution.id = new_id
 
     def _truncate_and_upload(
         self,
@@ -347,7 +348,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
         This method serves as a domain-to-database adapter that:
         1. Converts the domain entity to its database representation
         2. Checks for existing records and updates or inserts accordingly
-        3. Persists the database model, retrying with a new id on a duplicate key
+        3. Resolves concurrent inserts against the same owner-scoped ID without changing the execution
         4. Maintains proper multi-tenancy by including tenant context during conversion
         5. Updates the in-memory cache for faster subsequent lookups
 
@@ -363,63 +364,45 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
     def save_with_execution_data(self, execution: WorkflowNodeExecution) -> None:
         """Persist a node execution together with its execution data.
 
-        Postcondition: the stored row and its offload rows match ``save`` followed by
-        ``_save_execution_data``.
+        For an execution in this repository's scope, persist the row and its offloads
+        as in ``save`` followed by ``_save_execution_data``. If a live snapshot loses
+        an insert race to a terminal row, leave both that row and its offloads alone.
         """
-        writes_once = (
+        if (
             execution.status not in _LIVE_STATUSES
             and not self._needs_truncation(execution.inputs)
             and not self._needs_truncation(execution.outputs)
             and self._save(execution, with_execution_data=True)
-        )
-        if not writes_once:
-            self.save(execution)
+        ):
+            return
+        if self._save(execution, with_execution_data=False):
             self._save_execution_data(execution)
 
     def _save(self, execution: WorkflowNodeExecution, *, with_execution_data: bool) -> bool:
-        """Insert or update the row for ``execution``; return whether execution data was stored too."""
-        # NOTE: The workflow engine triggers `save` multiple times for a single node execution:
-        # when the node starts, any time it retries, and once more when it reaches a terminal state.
-        # Only the final call contains the complete inputs and outputs payloads, so earlier invocations
-        # must tolerate missing data without attempting to offload variables.
+        """Write an execution snapshot without changing its identity.
 
-        # Convert domain model to database model using tenant context and other attributes
-        db_model = self._to_db_model(execution)
+        Only terminal snapshots with small inputs and outputs can include execution data.
+        Return False when process data needs offloading or a late live snapshot lost to a
+        terminal insert. Propagate conflicts outside the execution's owner scope.
+        """
         execution_data = execution if with_execution_data else None
-
-        # Use tenacity for retry logic with duplicate key handling
-        @retry(
-            stop=stop_after_attempt(3),
-            retry=retry_if_exception(self._is_duplicate_key_error),
-            before_sleep=before_sleep_log(logger, logging.WARNING),
-            reraise=True,
-        )
-        def _save_with_retry():
+        try:
             try:
-                self._persist_to_database(db_model, execution_data=execution_data)
-            except IntegrityError as e:
-                if self._is_duplicate_key_error(e):
-                    # Generate new UUID and retry
-                    self._regenerate_id_on_duplicate(execution, db_model)
-                    raise  # Let tenacity handle the retry
-                else:
-                    # Different integrity error, don't retry
+                return self._persist_to_database(self._to_db_model(execution), execution_data=execution_data)
+            except IntegrityError as error:
+                if not self._is_duplicate_key_error(error):
                     logger.exception("Non-duplicate key integrity error while saving workflow node execution")
                     raise
-
-        try:
-            _save_with_retry()
-
-            # Update the in-memory cache after successful save
-            if db_model.node_execution_id:
-                self._node_execution_cache[db_model.node_execution_id] = db_model
-
+                # The first session rolled back. Retry once with a fresh snapshot and
+                # transaction so the winning writer and its owned process data are visible.
+                return self._persist_to_database(
+                    self._to_db_model(execution), execution_data=execution_data, insert_conflict=error
+                )
         except _ExecutionDataNeedsOffloadError:
             return False
         except Exception:
             logger.exception("Failed to save workflow node execution after all retries")
             raise
-        return with_execution_data
 
     def _needs_truncation(self, values: Mapping[str, Any] | None) -> bool:
         """Return whether ``_save_execution_data`` would truncate and offload ``values``."""
@@ -532,8 +515,12 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
         self.save(execution)
 
     def _persist_to_database(
-        self, db_model: WorkflowNodeExecutionModel, *, execution_data: WorkflowNodeExecution | None = None
-    ) -> None:
+        self,
+        db_model: WorkflowNodeExecutionModel,
+        *,
+        execution_data: WorkflowNodeExecution | None = None,
+        insert_conflict: IntegrityError | None = None,
+    ) -> bool:
         """
         Persist the database model to the database.
 
@@ -548,17 +535,18 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
             db_model: The database model to persist
             execution_data: When given, also store this execution's inputs, process data and
                 outputs the way ``_save_execution_data`` does (see ``_apply_execution_data``).
+            insert_conflict: On retry, update only the winner in this scope or re-raise the original error.
+
+        Returns:
+            True after a committed write, False if a concurrent terminal insert supersedes this live snapshot.
 
         Raises:
             _ExecutionDataNeedsOffloadError: ``execution_data`` was given but its process data
                 would need truncation. Nothing is written.
         """
         with self._session_factory() as session:
-            if db_model.status in (
-                WorkflowNodeExecutionStatus.RUNNING,
-                WorkflowNodeExecutionStatus.PAUSED,
-                WorkflowNodeExecutionStatus.RETRY,
-            ):
+            live_snapshot = db_model.status in _LIVE_STATUSES
+            if live_snapshot:
                 apply_workflow_stop_to_node(
                     db_model,
                     get_stopped_workflow_run(
@@ -575,6 +563,20 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
                 WorkflowNodeExecutionModel.workflow_run_id == db_model.workflow_run_id,
                 WorkflowNodeExecutionModel.triggered_from == self._triggered_from,
             )
+            if insert_conflict is not None:
+                # Lock the winning row through reconciliation and update. A primary-key
+                # conflict alone does not establish that the row belongs to this run.
+                status = session.scalar(
+                    select(WorkflowNodeExecutionModel.status).where(*execution_scope).with_for_update()
+                )
+                if status is None:
+                    logger.warning(
+                        "Duplicate key conflict without a matching node execution in this run: %s", db_model.id
+                    )
+                    raise insert_conflict
+                if live_snapshot and status not in _LIVE_STATUSES:
+                    return False
+
             current_result_payloads = (
                 db_model.process_data,
                 db_model.outputs,
@@ -662,6 +664,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
             # Only cache if we have a node_execution_id to use as the cache key
             if db_model.node_execution_id:
                 self._node_execution_cache[db_model.node_execution_id] = db_model
+            return True
 
     def _save_execution_data(self, execution: WorkflowNodeExecution):
         domain_model = execution
