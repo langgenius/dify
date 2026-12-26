@@ -2,9 +2,11 @@
 
 from collections.abc import Mapping
 from io import BytesIO
+from unittest.mock import create_autospec
 
 import pytest
 from flask import Flask, request
+from werkzeug.datastructures import MultiDict
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from controllers.trigger.webhook_request import WebhookRequestParser
@@ -17,10 +19,36 @@ from core.workflow.nodes.trigger_webhook.entities import (
     WebhookParameter,
 )
 from graphon.entities.graph_config import NodeConfigDict
+from graphon.file import File
 from graphon.variables.types import SegmentType
 from services.trigger.webhook_gateway import ToolWebhookFiles
-from services.trigger.webhook_service import RawWebhookDataDict, WebhookContext, build_webhook_workflow_inputs
+from services.trigger.webhook_service import (
+    RawWebhookDataDict,
+    WebhookContext,
+    WebhookFiles,
+    build_webhook_workflow_inputs,
+)
 from tests.helpers.unit.config_override import config_overrides_context
+
+
+class _MemoryWebhookFiles:
+    """In-memory `WebhookFiles` fake that records every store and needs no database or storage."""
+
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+        self.created: list[tuple[str, str, int, str]] = []
+
+    def create(self, *, tenant_id: str, user_id: str, content: bytes, mimetype: str) -> File:
+        if self.fail:
+            raise RuntimeError("storage unavailable")
+        self.created.append((tenant_id, user_id, len(content), mimetype))
+        stored = create_autospec(File, instance=True)
+        stored.to_dict.return_value = {
+            "related_id": f"tool-{len(self.created)}",
+            "transfer_method": "tool_file",
+            "size": len(content),
+        }
+        return stored
 
 
 @pytest.fixture
@@ -33,6 +61,24 @@ def parser() -> WebhookRequestParser:
     return WebhookRequestParser(
         request=request, files=ToolWebhookFiles(manager=ToolFileManager(), access=DatabaseFileAccessController())
     )
+
+
+@pytest.fixture
+def memory_files() -> _MemoryWebhookFiles:
+    return _MemoryWebhookFiles()
+
+
+@pytest.fixture
+def parser_with_files(memory_files: WebhookFiles) -> WebhookRequestParser:
+    return WebhookRequestParser(request=request, files=memory_files)
+
+
+def _multipart_node(*body: Mapping[str, object]) -> NodeConfigDict:
+    return _node({"method": "post", "content_type": "multipart/form-data", "body": [dict(item) for item in body]})
+
+
+def _empty_node_data() -> WebhookData:
+    return WebhookData.model_validate({})
 
 
 def _webhook_trigger() -> WebhookContext:
@@ -79,7 +125,7 @@ class TestWebhookRequestParserUnit:
         with config_overrides_context(WEBHOOK_REQUEST_BODY_MAX_SIZE=1):
             with flask_app.test_request_context("/webhook", method="POST", data="ab"):
                 with pytest.raises(RequestEntityTooLarge):
-                    parser.extract_webhook_data(_webhook_trigger())
+                    parser.extract_webhook_data(_webhook_trigger(), _empty_node_data())
 
     def test_accepts_streamed_form_at_body_limit(self, parser: WebhookRequestParser, flask_app: Flask) -> None:
         body = b"message=hello"
@@ -95,7 +141,7 @@ class TestWebhookRequestParserUnit:
         ):
             del request.environ["CONTENT_LENGTH"]
             assert request.content_length is None
-            assert parser.extract_webhook_data(_webhook_trigger())["body"] == {"message": "hello"}
+            assert parser.extract_webhook_data(_webhook_trigger(), _empty_node_data())["body"] == {"message": "hello"}
 
     def test_extract_webhook_data_json(self, parser: WebhookRequestParser) -> None:
         """Test webhook data extraction from JSON request."""
@@ -108,7 +154,7 @@ class TestWebhookRequestParserUnit:
             json={"message": "hello", "count": 42},
         ):
             webhook_trigger = _webhook_trigger()
-            webhook_data = parser.extract_webhook_data(webhook_trigger)
+            webhook_data = parser.extract_webhook_data(webhook_trigger, _empty_node_data())
             assert webhook_data["method"] == "POST"
             assert webhook_data["headers"]["Authorization"] == "Bearer token"
             assert webhook_data["query_params"]["version"] == "1"
@@ -127,7 +173,7 @@ class TestWebhookRequestParserUnit:
             query_string="count=42&threshold=3.14&enabled=true&note=text",
         ):
             webhook_trigger = _webhook_trigger()
-            webhook_data = parser.extract_webhook_data(webhook_trigger)
+            webhook_data = parser.extract_webhook_data(webhook_trigger, _empty_node_data())
             assert webhook_data["query_params"]["count"] == "42"
             assert webhook_data["query_params"]["threshold"] == "3.14"
             assert webhook_data["query_params"]["enabled"] == "true"
@@ -143,7 +189,7 @@ class TestWebhookRequestParserUnit:
             data={"username": "test", "password": "secret"},
         ):
             webhook_trigger = _webhook_trigger()
-            webhook_data = parser.extract_webhook_data(webhook_trigger)
+            webhook_data = parser.extract_webhook_data(webhook_trigger, _empty_node_data())
             assert webhook_data["method"] == "POST"
             assert webhook_data["body"]["username"] == "test"
             assert webhook_data["body"]["password"] == "secret"
@@ -155,7 +201,7 @@ class TestWebhookRequestParserUnit:
             "/webhook", method="POST", headers={"Content-Type": "text/plain"}, data="raw text content"
         ):
             webhook_trigger = _webhook_trigger()
-            webhook_data = parser.extract_webhook_data(webhook_trigger)
+            webhook_data = parser.extract_webhook_data(webhook_trigger, _empty_node_data())
             assert webhook_data["method"] == "POST"
             assert webhook_data["body"]["raw"] == "raw text content"
 
@@ -167,7 +213,7 @@ class TestWebhookRequestParserUnit:
         ):
             webhook_trigger = _webhook_trigger()
             with pytest.raises(ValueError, match="Invalid JSON body"):
-                parser.extract_webhook_data(webhook_trigger)
+                parser.extract_webhook_data(webhook_trigger, _empty_node_data())
 
     def test_generate_webhook_response_default(self, parser: WebhookRequestParser) -> None:
         """Test webhook response generation with default values."""
@@ -423,13 +469,115 @@ class TestWebhookRequestParserUnit:
         with app.test_request_context(
             "/webhook", method="POST", data={"note": "test"}, content_type="multipart/form-data"
         ):
-            node_config = _node(
-                {
-                    "method": "post",
-                    "content_type": "multipart/form-data",
-                    "body": [{"name": "file", "type": "file", "required": True}],
-                }
+            node_config = _multipart_node({"name": "file", "type": "file", "required": True})
+            with pytest.raises(ValueError, match="Required file missing: file"):
+                parser.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
+
+    def test_extract_and_validate_webhook_request_required_file_under_other_field_is_rejected(
+        self, parser_with_files: WebhookRequestParser, memory_files: _MemoryWebhookFiles
+    ) -> None:
+        app = Flask(__name__)
+        with app.test_request_context(
+            "/webhook",
+            method="POST",
+            data={"receipt": (BytesIO(b"%PDF-1.4 receipt"), "receipt.pdf")},
+            content_type="multipart/form-data",
+        ):
+            node_config = _multipart_node({"name": "invoice", "type": "file", "required": True})
+            with pytest.raises(ValueError, match="Required file missing: invoice"):
+                parser_with_files.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
+        assert memory_files.created == []
+
+    def test_extract_and_validate_webhook_request_required_file_is_accepted(
+        self, parser_with_files: WebhookRequestParser, memory_files: _MemoryWebhookFiles
+    ) -> None:
+        app = Flask(__name__)
+        content = b"%PDF-1.4 invoice"
+        with app.test_request_context(
+            "/webhook",
+            method="POST",
+            data={"invoice": (BytesIO(content), "invoice.pdf"), "note": "monthly"},
+            content_type="multipart/form-data",
+        ):
+            node_config = _multipart_node(
+                {"name": "invoice", "type": "file", "required": True},
+                {"name": "note", "type": "string", "required": True},
             )
+            result = parser_with_files.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
+        assert result["body"] == {"note": "monthly"}
+        assert result["files"]["invoice"] == {
+            "related_id": "tool-1",
+            "transfer_method": "tool_file",
+            "size": len(content),
+        }
+        assert memory_files.created == [("tenant-123", "account-123", len(content), "application/pdf")]
+
+    @pytest.mark.parametrize("empty_first", [True, False])
+    def test_required_file_duplicate_parts_select_first_named_upload(
+        self, parser_with_files: WebhookRequestParser, memory_files: _MemoryWebhookFiles, empty_first: bool
+    ) -> None:
+        parts = [("invoice", (BytesIO(b""), "")), ("invoice", (BytesIO(b"invoice"), "invoice.pdf"))]
+        if not empty_first:
+            parts.reverse()
+        with Flask(__name__).test_request_context(
+            "/webhook", method="POST", data=MultiDict(parts), content_type="multipart/form-data"
+        ):
+            node_config = _multipart_node({"name": "invoice", "type": "file", "required": True})
+            result = parser_with_files.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
+        assert result["files"]["invoice"]["size"] == len(b"invoice")
+        assert len(memory_files.created) == 1
+
+    def test_extract_and_validate_webhook_request_optional_file_missing_is_accepted(
+        self, parser: WebhookRequestParser
+    ) -> None:
+        app = Flask(__name__)
+        with app.test_request_context(
+            "/webhook", method="POST", data={"note": "test"}, content_type="multipart/form-data"
+        ):
+            node_config = _multipart_node({"name": "file", "type": "file", "required": False})
+            result = parser.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
+        assert result["files"] == {}
+
+    def test_extract_and_validate_webhook_request_required_file_without_filename_is_rejected(
+        self, parser_with_files: WebhookRequestParser, memory_files: _MemoryWebhookFiles
+    ) -> None:
+        app = Flask(__name__)
+        with app.test_request_context(
+            "/webhook", method="POST", data={"file": (BytesIO(b""), "")}, content_type="multipart/form-data"
+        ):
+            node_config = _multipart_node({"name": "file", "type": "file", "required": True})
+            with pytest.raises(ValueError, match="Required file missing: file"):
+                parser_with_files.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
+        assert memory_files.created == []
+
+    def test_extract_and_validate_webhook_request_required_file_failed_to_store_is_rejected(
+        self, memory_files: _MemoryWebhookFiles
+    ) -> None:
+        memory_files.fail = True
+        parser = WebhookRequestParser(request=request, files=memory_files)
+        app = Flask(__name__)
+        with app.test_request_context(
+            "/webhook",
+            method="POST",
+            data={"file": (BytesIO(b"%PDF-1.4 invoice"), "invoice.pdf")},
+            content_type="multipart/form-data",
+        ):
+            node_config = _multipart_node({"name": "file", "type": "file", "required": True})
+            with pytest.raises(RuntimeError, match="storage unavailable"):
+                parser.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
+        assert memory_files.created == []
+
+    def test_optional_file_storage_failure_keeps_existing_behavior(self, memory_files: _MemoryWebhookFiles) -> None:
+        memory_files.fail = True
+        parser = WebhookRequestParser(request=request, files=memory_files)
+        app = Flask(__name__)
+        with app.test_request_context(
+            "/webhook",
+            method="POST",
+            data={"file": (BytesIO(b"data"), "file.txt")},
+            content_type="multipart/form-data",
+        ):
+            node_config = _multipart_node({"name": "file", "type": "file", "required": False})
             result = parser.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
         assert result["files"] == {}
 

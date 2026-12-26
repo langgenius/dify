@@ -81,11 +81,28 @@ class WebhookRequestParser:
         Raises:
             ValueError: If validation fails (HTTP method mismatch, missing required fields, type errors)
         """
-        # Extract raw data first
-        raw_data = self.extract_webhook_data(webhook_trigger)
+        node_data = WebhookData.model_validate(node_config["data"], from_attributes=True)
+
+        # Reject mismatched multipart metadata before processing uploads. Keep the
+        # body-size check first so oversized requests still receive the size error.
+        headers = dict(self._request.headers)
+        if self._extract_content_type(headers) == "multipart/form-data":
+            metadata: RawWebhookDataDict = {
+                "method": self._request.method,
+                "headers": headers,
+                "query_params": {},
+                "body": {},
+                "files": {},
+            }
+            validation_result = self._validate_http_metadata(metadata, node_data)
+            if not validation_result["valid"]:
+                self._validate_body_size()
+                raise WebhookRequestValidationError(validation_result.get("error", "Validation failed"))
+
+        # Multipart extraction rejects missing required files before storing uploads.
+        raw_data = self.extract_webhook_data(webhook_trigger, node_data)
 
         # Validate HTTP metadata (method, content-type)
-        node_data = WebhookData.model_validate(node_config["data"], from_attributes=True)
         validation_result = self._validate_http_metadata(raw_data, node_data)
         if not validation_result["valid"]:
             raise WebhookRequestValidationError(validation_result.get("error", "Validation failed"))
@@ -95,11 +112,13 @@ class WebhookRequestParser:
 
         return processed_data
 
-    def extract_webhook_data(self, webhook_trigger: WebhookContext) -> RawWebhookDataDict:
+    def extract_webhook_data(self, webhook_trigger: WebhookContext, node_data: WebhookData) -> RawWebhookDataDict:
         """Extract raw data from incoming webhook request without type conversion.
 
         Args:
             webhook_trigger: The webhook trigger object for file processing context
+            node_data: The node configuration; multipart extraction uses its File body parameters
+                to reject a missing required upload before any upload is stored
 
         Returns:
             dict[str, Any]: Raw webhook data containing:
@@ -108,6 +127,9 @@ class WebhookRequestParser:
                 - query_params: Query parameters as strings
                 - body: Request body (varies by content type; JSON parsing errors raise ValueError)
                 - files: Uploaded files (if any)
+
+        Raises:
+            ValueError: If a multipart request lacks a required File parameter's upload
         """
         self._validate_body_size()
 
@@ -126,7 +148,7 @@ class WebhookRequestParser:
         extractors: dict[str, Callable[[], tuple[dict[str, Any], dict[str, Any]]]] = {
             "application/json": self._extract_json_body,
             "application/x-www-form-urlencoded": self._extract_form_body,
-            "multipart/form-data": lambda: self._extract_multipart_body(webhook_trigger),
+            "multipart/form-data": lambda: self._extract_multipart_body(webhook_trigger, node_data.body),
             "application/octet-stream": lambda: self._extract_octet_stream_body(webhook_trigger),
             "text/plain": self._extract_text_body,
         }
@@ -227,20 +249,55 @@ class WebhookRequestParser:
         """
         return dict(self._request.form), {}
 
-    def _extract_multipart_body(self, webhook_trigger: WebhookContext) -> tuple[dict[str, Any], dict[str, Any]]:
+    def _extract_multipart_body(
+        self, webhook_trigger: WebhookContext, body_configs: Sequence[WebhookBodyParameter]
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Extract multipart/form-data body and files from self._request.
+
+        Required file fields use the first part with a filename for both validation
+        and storage. On successful return each required field has a stored file;
+        missing required parts are rejected before storing any upload.
 
         Args:
             webhook_trigger: Webhook trigger for file processing context
+            body_configs: Body parameter configurations of the node
 
         Returns:
             tuple: (body_data, files_data) where:
                 - body_data: Form data as key-value pairs
                 - files_data: Processed file objects indexed by field name
+
+        Raises:
+            ValueError: If a required File parameter has no upload part; this is checked
+                before any upload of the request is stored
         """
+        required_names = frozenset(
+            config.name for config in body_configs if config.required and config.type == SegmentType.FILE
+        )
+        self._reject_missing_required_uploads(required_names)
         body = dict(self._request.form)
-        files = self._process_file_uploads(self._request.files, webhook_trigger) if self._request.files else {}
+        selected_files = dict(self._request.files)
+        for name in required_names:
+            selected_files[name] = next(part for part in self._request.files.getlist(name) if part.filename)
+        files = self._process_file_uploads(selected_files, webhook_trigger, required_names=required_names)
         return body, files
+
+    def _reject_missing_required_uploads(self, required_names: frozenset[str]) -> None:
+        """Reject a multipart request that lacks an upload for a required File parameter.
+
+        A part only counts when it carries a filename, the same rule used to select
+        the stored part. A field is rejected if absent, sent under another name,
+        or represented only by parts with empty filenames, before anything is stored.
+
+        Args:
+            required_names: Field names of the required File body parameters
+
+        Raises:
+            ValueError: If a required File parameter has no usable upload part
+        """
+        for name in sorted(required_names):
+            if not any(part.filename for part in self._request.files.getlist(name)):
+                raise WebhookRequestValidationError(f"Required file missing: {name}")
 
     def _extract_octet_stream_body(self, webhook_trigger: WebhookContext) -> tuple[dict[str, Any], dict[str, Any]]:
         """Extract binary data as file from self._request.
@@ -293,16 +350,22 @@ class WebhookRequestParser:
         return "application/octet-stream"
 
     def _process_file_uploads(
-        self, files: Mapping[str, FileStorage], webhook_trigger: WebhookContext
+        self, files: Mapping[str, FileStorage], webhook_trigger: WebhookContext, *, required_names: frozenset[str]
     ) -> dict[str, Any]:
         """Process file uploads using ToolFileManager.
 
         Args:
             files: Flask request files object containing uploaded files
             webhook_trigger: Webhook trigger for tenant and user context
+            required_names: Field names of the required File body parameters
 
         Returns:
             dict[str, Any]: Processed file objects indexed by field name
+
+        Raises:
+            Exception: The storing error of a required upload, so the request fails instead of
+                running the workflow without that file; failures of optional uploads are logged
+                and skipped as before
         """
         processed_files = {}
 
@@ -315,6 +378,8 @@ class WebhookRequestParser:
                     processed_files[name] = file_obj.to_dict()
                 except Exception:
                     logger.exception("Failed to process file upload '%s'", name)
+                    if name in required_names:
+                        raise
                     # Continue processing other files
 
         return processed_files
@@ -413,7 +478,8 @@ class WebhookRequestParser:
             param_type = body_config.type
             required = body_config.required
 
-            # Multipart file validation is handled separately in the extraction phase.
+            # Required multipart files are checked against the uploaded parts in
+            # ``_extract_multipart_body``, not against the form fields.
             if not (param_type == SegmentType.FILE and content_type == ContentType.FORM_DATA):
                 if required and name not in raw_body:
                     raise WebhookRequestValidationError(f"Required body parameter missing: {name}")
