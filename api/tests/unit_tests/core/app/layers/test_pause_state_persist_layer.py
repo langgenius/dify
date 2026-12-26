@@ -19,6 +19,7 @@ from core.app.layers.pause_state_persist_layer import (
     _AdvancedChatAppGenerateEntityWrapper,
     _WorkflowGenerateEntityWrapper,
 )
+from core.workflow.response_stream_filter import DifyResponseStreamFilter
 from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import NodeState
 from graphon.runtime import RuntimeState, VariablePool
@@ -118,6 +119,20 @@ def test_resumption_context_defaults_elapsed_time_for_legacy_snapshots() -> None
 
     assert restored.elapsed_time == 0.0
     assert restored.get_generate_entity().workflow_execution_timing.elapsed_time == 0.0
+
+
+def test_resumption_context_response_stream_filter_keeps_dify_fallback() -> None:
+    """A legacy pause resumes through the Dify stream filter.
+
+    It has no saved filter state, so it resumes through
+    ``for_legacy_resume``; the non-streamed variable fallback must stay
+    active on that path too, not only for serialized pauses.
+    """
+    legacy = _build_workflow_generate_entity_for_roundtrip()
+    assert legacy.serialized_response_stream_filter_state is None
+    legacy_filter = legacy.get_response_stream_filter()
+    assert isinstance(legacy_filter, DifyResponseStreamFilter)
+    assert legacy_filter._resume_without_progress is True
 
 
 def test_legacy_pause_recovers_entry_across_a_previously_submitted_form() -> None:
