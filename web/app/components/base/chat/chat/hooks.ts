@@ -13,7 +13,7 @@ import type {
 } from '@/service/event-stream'
 import type { VisionFile } from '@/types/app'
 import type { FileResponse, ReasoningChunkResponse } from '@/types/workflow'
-import { uniqBy } from 'es-toolkit/compat'
+import uniqBy from 'es-toolkit/compat/uniqBy'
 import { noop } from 'es-toolkit/function'
 import { produce, setAutoFreeze } from 'immer'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'

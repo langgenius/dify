@@ -1,7 +1,7 @@
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppListDialogHandles } from '../app-list-dialogs'
 import type { WorkflowOnlineUser } from '@/models/app'
-import { uniqBy } from 'es-toolkit'
+import { uniqBy } from 'es-toolkit/array'
 import { useAtomValue } from 'jotai'
 import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'

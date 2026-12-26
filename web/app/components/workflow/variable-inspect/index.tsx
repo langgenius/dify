@@ -1,5 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { debounce } from 'es-toolkit/compat'
+import debounce from 'es-toolkit/compat/debounce'
 import { useEffect, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ResizeHandle from '@/app/components/base/resize-handle'

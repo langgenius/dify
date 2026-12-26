@@ -1,5 +1,5 @@
 import type { Node, Var } from '../../types'
-import { uniqBy } from 'es-toolkit/compat'
+import uniqBy from 'es-toolkit/compat/uniqBy'
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useNodes } from 'reactflow'

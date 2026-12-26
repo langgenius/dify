@@ -1,6 +1,6 @@
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { Node, ValueSelector } from '@/app/components/workflow/types'
-import { uniqBy } from 'es-toolkit/compat'
+import uniqBy from 'es-toolkit/compat/uniqBy'
 import { getOutgoers, useStoreApi } from 'reactflow'
 import {
   findUsedVarNodes,
