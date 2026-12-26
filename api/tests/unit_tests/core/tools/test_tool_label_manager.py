@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Any, override
 
 import pytest
@@ -9,7 +8,6 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-import core.tools.tool_label_manager as tool_label_manager_module
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.entities.common_entities import I18nObject
@@ -17,13 +15,6 @@ from core.tools.entities.tool_entities import ToolLabelEnum, ToolProviderEntity,
 from core.tools.tool_label_manager import ToolLabelManager
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from models.tools import ToolLabelBinding
-
-
-@dataclass(eq=False, repr=False)
-class _DatabaseBinding:
-    """Expose the SQLite engine to code that owns its session lifecycle."""
-
-    engine: Engine
 
 
 # Create a mock class for testing abstract/base classes
@@ -78,13 +69,12 @@ def test_tool_label_manager_filter_tool_labels() -> None:
     assert len(filtered) == 2
 
 
-@pytest.mark.parametrize("sqlite_session", [(ToolLabelBinding,)], indirect=True)
+@pytest.mark.usefixtures("unbound_session_factory")
 def test_tool_label_manager_update_tool_labels_db(sqlite_session: Session) -> None:
     """
-    Test the database update logic for tool labels.
+    Test the database update logic for tool labels using a caller-owned session.
     Focus: Verify that labels are filtered, de-duplicated, and safely handled within a database session.
     """
-    # 1. Setup expected data from the controller
     controller = _api_controller("api-1")
     expected_id = controller.provider_id
     expected_type = controller.provider_type
@@ -103,6 +93,64 @@ def test_tool_label_manager_update_tool_labels_db(sqlite_session: Session) -> No
     assert bindings[0].tool_type == expected_type
 
 
+@pytest.mark.usefixtures("unbound_session_factory")
+def test_tool_label_manager_update_tool_labels_with_injected_session_maker(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    controller = _workflow_controller("wf-1")
+    with sqlite_session_factory.begin() as seed_session:
+        seed_session.add(
+            ToolLabelBinding(
+                tool_id=controller.provider_id,
+                tool_type=controller.provider_type,
+                label_name="news",
+            )
+        )
+
+    ToolLabelManager.update_tool_labels(
+        controller,
+        ["search", "search", "invalid"],
+        session_maker=sqlite_session_factory,
+    )
+
+    with sqlite_session_factory() as verify_session:
+        bindings = list(verify_session.scalars(select(ToolLabelBinding)).all())
+    assert len(bindings) == 1
+    assert bindings[0].label_name == "search"
+    assert bindings[0].tool_id == controller.provider_id
+    assert bindings[0].tool_type == controller.provider_type
+
+
+def test_tool_label_manager_update_tool_labels_uses_global_session_factory(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    controller = _api_controller("api-global")
+
+    ToolLabelManager.update_tool_labels(controller, ["utilities", "invalid"])
+
+    with sqlite_session_factory() as verify_session:
+        bindings = list(verify_session.scalars(select(ToolLabelBinding)).all())
+    assert len(bindings) == 1
+    assert bindings[0].label_name == "utilities"
+    assert bindings[0].tool_id == controller.provider_id
+    assert bindings[0].tool_type == controller.provider_type
+
+
+def test_tool_label_manager_update_tool_labels_rejects_both_session_and_session_maker(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    controller = _api_controller("api-1")
+
+    with pytest.raises(ValueError, match="Pass either session or session_maker, not both"):
+        ToolLabelManager.update_tool_labels(
+            controller,
+            ["search"],
+            session=sqlite_session,
+            session_maker=sqlite_session_factory,
+        )
+
+
 # Test error handling
 def test_tool_label_manager_update_tool_labels_unsupported() -> None:
     with pytest.raises(ValueError, match="Unsupported tool type"):
@@ -110,25 +158,34 @@ def test_tool_label_manager_update_tool_labels_unsupported() -> None:
 
 
 # Test retrieval logic
-@pytest.mark.parametrize("sqlite_session", [(ToolLabelBinding,)], indirect=True)
+@pytest.mark.usefixtures("unbound_session_factory")
 def test_tool_label_manager_get_tool_labels_for_builtin_and_db(
-    monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine, sqlite_session: Session
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     builtin = _builtin_controller(tags=[ToolLabelEnum.SEARCH, ToolLabelEnum.NEWS])
     assert ToolLabelManager.get_tool_labels(builtin) == ["search", "news"]
 
     api = _api_controller("api-1")
-    sqlite_session.add_all(
-        [
-            ToolLabelBinding(tool_id=api.provider_id, tool_type=api.provider_type, label_name="search"),
-            ToolLabelBinding(tool_id=api.provider_id, tool_type=api.provider_type, label_name="news"),
-        ]
-    )
-    sqlite_session.commit()
-    monkeypatch.setattr(tool_label_manager_module, "db", _DatabaseBinding(sqlite_engine))
+    with sqlite_session_factory.begin() as seed_session:
+        seed_session.add_all(
+            [
+                ToolLabelBinding(tool_id=api.provider_id, tool_type=api.provider_type, label_name="search"),
+                ToolLabelBinding(tool_id=api.provider_id, tool_type=api.provider_type, label_name="news"),
+            ]
+        )
 
-    labels = ToolLabelManager.get_tool_labels(api)
+    labels = ToolLabelManager.get_tool_labels(api, session_maker=sqlite_session_factory)
     assert set(labels) == {"search", "news"}
+
+
+def test_tool_label_manager_get_tool_labels_uses_global_session_factory(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    wf = _workflow_controller("wf-global")
+    with sqlite_session_factory.begin() as seed_session:
+        seed_session.add(ToolLabelBinding(tool_id=wf.provider_id, tool_type=wf.provider_type, label_name="utilities"))
+
+    assert ToolLabelManager.get_tool_labels(wf) == ["utilities"]
 
 
 def test_tool_label_manager_get_tool_labels_unsupported() -> None:
@@ -142,30 +199,51 @@ def test_tool_label_manager_get_tool_labels_unsupported() -> None:
 
 
 # Test batch processing and mapping
-@pytest.mark.parametrize("sqlite_session", [(ToolLabelBinding,)], indirect=True)
+@pytest.mark.usefixtures("unbound_session_factory")
 def test_tool_label_manager_get_tools_labels_batch(
-    monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine, sqlite_session: Session
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     assert ToolLabelManager.get_tools_labels([]) == {}
 
     api = _api_controller("api-1")
     wf = _workflow_controller("wf-1")
 
-    sqlite_session.add_all(
-        [
-            ToolLabelBinding(tool_id=api.provider_id, tool_type=api.provider_type, label_name="search"),
-            ToolLabelBinding(tool_id=api.provider_id, tool_type=api.provider_type, label_name="news"),
-            ToolLabelBinding(tool_id=wf.provider_id, tool_type=wf.provider_type, label_name="utilities"),
-        ]
-    )
-    sqlite_session.commit()
-    monkeypatch.setattr(tool_label_manager_module, "db", _DatabaseBinding(sqlite_engine))
+    with sqlite_session_factory.begin() as seed_session:
+        seed_session.add_all(
+            [
+                ToolLabelBinding(tool_id=api.provider_id, tool_type=api.provider_type, label_name="search"),
+                ToolLabelBinding(tool_id=api.provider_id, tool_type=api.provider_type, label_name="news"),
+                ToolLabelBinding(tool_id=wf.provider_id, tool_type=wf.provider_type, label_name="utilities"),
+            ]
+        )
 
-    labels = ToolLabelManager.get_tools_labels([api, wf])
+    labels = ToolLabelManager.get_tools_labels([api, wf], session_maker=sqlite_session_factory)
 
     assert labels.keys() == {"api-1", "wf-1"}
     assert set(labels["api-1"]) == {"search", "news"}
     assert labels["wf-1"] == ["utilities"]
+
+
+def test_tool_label_manager_get_tools_labels_uses_global_session_factory(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    api = _api_controller("api-batch-global")
+    with sqlite_session_factory.begin() as seed_session:
+        seed_session.add(ToolLabelBinding(tool_id=api.provider_id, tool_type=api.provider_type, label_name="search"))
+
+    assert ToolLabelManager.get_tools_labels([api]) == {"api-batch-global": ["search"]}
+
+
+@pytest.mark.usefixtures("unbound_session_factory")
+def test_tool_label_manager_get_tools_labels_supports_default_expire_on_commit(
+    sqlite_engine: Engine,
+) -> None:
+    api = _api_controller("api-expire")
+    default_session_maker = sessionmaker(bind=sqlite_engine)
+    with default_session_maker.begin() as seed_session:
+        seed_session.add(ToolLabelBinding(tool_id=api.provider_id, tool_type=api.provider_type, label_name="news"))
+
+    assert ToolLabelManager.get_tools_labels([api], session_maker=default_session_maker) == {"api-expire": ["news"]}
 
 
 def test_tool_label_manager_get_tools_labels_unsupported() -> None:
