@@ -8,12 +8,16 @@ from core.agent.plugin_entities import AgentStrategyEntity, AgentStrategyIdentit
 from core.agent.strategy.plugin import PluginAgentStrategy
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.entities.provider_entities import CustomProviderConfiguration
+from core.memory import token_buffer_memory as memory_module
+from core.memory.token_buffer_memory import HistoryFile, HistoryPrompt, PreparedHistory, TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from core.tools.entities.common_entities import I18nObject as ToolI18nObject
 from core.tools.entities.tool_entities import ToolDescription, ToolEntity, ToolIdentity, ToolParameter
 from core.workflow.nodes.agent.entities import AgentNodeData
 from core.workflow.nodes.agent.runtime_support import AgentRuntimeSupport
+from graphon.file import File, FileTransferMethod, FileType
+from graphon.model_runtime.entities import ImagePromptMessageContent
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import (
     AIModelEntity,
@@ -25,7 +29,8 @@ from graphon.model_runtime.entities.model_entities import (
     ParameterType,
 )
 from graphon.runtime import VariablePool
-from tests.helpers.unit.core.model_fixtures import make_model_config
+from models.model import Conversation
+from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance
 
 
 def test_fetch_model_reuses_single_model_assembly() -> None:
@@ -493,3 +498,104 @@ def test_build_parameters_keeps_top_level_string_lookup_behaviour() -> None:
     )
 
     assert result["query"] == "the user question"
+
+
+@pytest.mark.parametrize(
+    ("bound", "new_upload", "expected"),
+    [
+        (True, True, ["generated"]),
+        (True, False, ["generated", "left", "right"]),
+        (False, True, ["old", "generated", "left", "right"]),
+    ],
+)
+def test_agent_memory_replays_only_active_user_uploads(bound: bool, new_upload: bool, expected: list[str]) -> None:
+    def prompt(text: str, user: bool, *names: str) -> HistoryPrompt:
+        return HistoryPrompt(
+            text=text,
+            is_user_message=user,
+            tenant_id="tenant-1",
+            image_detail=ImagePromptMessageContent.DETAIL.HIGH,
+            files=tuple(
+                HistoryFile(
+                    name, FileType.IMAGE, FileTransferMethod.REMOTE_URL, f"https://example.com/{name}.png", None
+                )
+                for name in names
+            ),
+        )
+
+    history = PreparedHistory(
+        prompts=(
+            prompt("first", True, "old"),
+            prompt("result", False, "generated"),
+            prompt("second", True, "left", "right"),
+            prompt("answer", False),
+            prompt("more", True),
+            prompt("details", False),
+        )
+    )
+    current = File(
+        filename="current.png",
+        file_type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.REMOTE_URL,
+        remote_url="https://example.com/current.png",
+        mime_type="image/png",
+        extension=".png",
+        size=42,
+    )
+    pool = VariablePool()
+    pool.add(("sys", "files"), [current] if new_upload else [])
+    node = AgentNodeData.model_validate(
+        {
+            "type": "agent",
+            "memory": {"window": {"enabled": True, "size": 5}},
+            "agent_parameters": {
+                "model": {"type": "constant", "value": {"model": "test"}},
+                "uploads": {"type": "variable", "value": ["sys", "files"] if bound else None},
+            },
+        }
+    )
+    runtime = AgentRuntimeSupport()
+    model = make_model_instance(provider="test", model="test")
+    memory = TokenBufferMemory(conversation=Conversation(), model_instance=model)
+    with (
+        patch.object(runtime, "fetch_model", return_value=(model, None)),
+        patch.object(runtime, "fetch_memory", return_value=memory),
+        patch.object(model, "get_llm_num_tokens", return_value=100),
+        patch.object(memory_module, "db"),
+        patch.object(Conversation, "app"),
+        patch.object(TokenBufferMemory, "load_history", return_value=history),
+        patch.object(memory_module.file_factory, "build_from_mapping") as restore,
+        patch.object(
+            memory_module.file_manager,
+            "to_prompt_message_content",
+            return_value=ImagePromptMessageContent(
+                url="https://example.com/image.png", format="png", mime_type="image/png"
+            ),
+        ),
+    ):
+        result = runtime.build_parameters(
+            agent_parameters=[
+                _declared_parameter("model", _ParameterType.MODEL_SELECTOR),
+                _declared_parameter("uploads", _ParameterType.FILES),
+            ],
+            variable_pool=pool,
+            node_data=node,
+            strategy=_resolved_strategy(),
+            tenant_id="tenant-1",
+            user_id="user-1",
+            app_id="app-1",
+            invoke_from=InvokeFrom.WEB_APP,
+        )
+
+    assert [call.kwargs["mapping"]["id"] for call in restore.call_args_list] == expected
+    expected_uploads = [current] if new_upload else []
+    assert result["uploads"] == (expected_uploads if bound else None)
+    messages = result["model"]["history_prompt_messages"]
+    assert [m["content"] if isinstance(m["content"], str) else m["content"][-1]["data"] for m in messages] == [
+        "first",
+        "result",
+        "second",
+        "answer",
+        "more",
+        "details",
+    ]

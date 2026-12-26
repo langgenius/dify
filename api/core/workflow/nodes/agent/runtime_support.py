@@ -12,13 +12,18 @@ from sqlalchemy.orm import Session
 from core.agent.entities import AgentToolEntity
 from core.agent.plugin_entities import AgentStrategyParameter
 from core.entities.provider_configuration import configuration_for_model
-from core.memory.token_buffer_memory import TokenBufferMemory
+from core.memory.token_buffer_memory import TokenBufferMemory, UserFileHistory
 from core.model_manager import ModelInstance
 from core.plugin.entities.request import InvokeCredentials
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolParameter, ToolProviderType
 from core.tools.tool_manager import ToolManager
-from core.workflow.system_variables import SystemVariableKey, get_system_text
+from core.workflow.system_variables import (
+    SystemVariableKey,
+    get_system_text,
+    get_system_value,
+    system_variable_selector,
+)
 from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
 from graphon.runtime import VariablePool
@@ -188,7 +193,8 @@ class AgentRuntimeSupport:
                         )
                         if memory:
                             prompt_messages = memory.get_history_prompt_messages(
-                                message_limit=node_data.memory.window.size or None
+                                message_limit=node_data.memory.window.size or None,
+                                user_files=self._user_file_history(node_data, agent_parameters, variable_pool),
                             )
                             history_prompt_messages = [
                                 prompt_message.model_dump(mode="json") for prompt_message in prompt_messages
@@ -217,6 +223,30 @@ class AgentRuntimeSupport:
             result[parameter_name] = value
 
         return result
+
+    @staticmethod
+    def _user_file_history(
+        node_data: AgentNodeData, parameters: Sequence[AgentStrategyParameter], variable_pool: VariablePool
+    ) -> UserFileHistory:
+        """Scope replay to the active upload only for strategies bound to sys.files.
+
+        The current turn is absent from memory. Its files arrive via the bound
+        parameter, while text-only follow-ups need the latest historical upload.
+        Leave unrelated nodes and strategies with unset inputs unchanged.
+        """
+        selector = list(system_variable_selector(SystemVariableKey.FILES))
+        file_types = AgentStrategyParameter.AgentStrategyParameterType
+        for parameter in parameters:
+            binding = node_data.agent_parameters.get(parameter.name)
+            if (
+                parameter.type in (file_types.FILES, file_types.SYSTEM_FILES)
+                and binding is not None
+                and binding.type == "variable"
+                and binding.value == selector
+            ):
+                current_files = get_system_value(variable_pool, SystemVariableKey.FILES)
+                return UserFileHistory.NONE if current_files else UserFileHistory.LATEST_TURN
+        return UserFileHistory.ALL
 
     @staticmethod
     def build_model_visible_tool_snapshots(
