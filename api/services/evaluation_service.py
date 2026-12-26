@@ -10,6 +10,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, TypedDict
+
 from defusedxml import ElementTree
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -3103,19 +3104,33 @@ class EvaluationService:
 
         namespace = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
         formula_cells: dict[tuple[int, int], bool] = {}
-        for cell in worksheet_xml.iter(f"{namespace}c"):
-            formula = cell.find(f"{namespace}f")
-            if formula is None:
-                continue
+        row_counter = 0
+        for row_el in worksheet_xml.iter(f"{namespace}row"):
+            row_attr = row_el.attrib.get("r")
+            if row_attr and row_attr.isdigit():
+                row_counter = int(row_attr)
+            else:
+                row_counter += 1
 
-            cell_ref = cell.attrib.get("r")
-            if not cell_ref:
-                continue
-            row, column = coordinate_to_tuple(cell_ref)
-            value = cell.find(f"{namespace}v")
-            cell_type = cell.attrib.get("t")
-            has_saved_result = value is not None and (value.text is not None or cell_type == "str")
-            formula_cells[(row, column)] = has_saved_result
+            col_counter = 0
+            for cell in row_el.findall(f"{namespace}c"):
+                cell_ref = cell.attrib.get("r")
+                if cell_ref:
+                    row, column = coordinate_to_tuple(cell_ref)
+                    row_counter = row
+                    col_counter = column
+                else:
+                    col_counter += 1
+                    row, column = row_counter, col_counter
+
+                formula = cell.find(f"{namespace}f")
+                if formula is None:
+                    continue
+
+                value = cell.find(f"{namespace}v")
+                cell_type = cell.attrib.get("t")
+                has_saved_result = value is not None and (value.text is not None or cell_type == "str")
+                formula_cells[(row, column)] = has_saved_result
 
         if not formula_cells:
             return

@@ -710,6 +710,44 @@ def test_parse_xlsx_dataset_ignores_uncached_formula_in_unused_trailing_column()
     assert items[0].inputs == {"query": "hello"}
 
 
+def test_parse_xlsx_dataset_rejects_uncached_formula_without_cell_coordinates() -> None:
+    """Count rows and columns positionally when optional r attributes are omitted."""
+    workbook = Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    worksheet.title = "Formula Sheet"
+    worksheet.append(["index", "query", "expected_output"])
+    worksheet.append([1, "hello", "=UPPER(B2)"])
+    uploaded = io.BytesIO()
+    workbook.save(uploaded)
+    workbook.close()
+
+    namespace = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    output = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(uploaded.getvalue()), "r") as source,
+        zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as target,
+    ):
+        for info in source.infolist():
+            data = source.read(info.filename)
+            if info.filename == "xl/worksheets/sheet1.xml":
+                root = DefusedElementTree.fromstring(data)
+                for row_el in root.iter(f"{namespace}row"):
+                    row_el.attrib.pop("r", None)
+                for cell in root.iter(f"{namespace}c"):
+                    cell.attrib.pop("r", None)
+                data = ElementTree.tostring(root, encoding="utf-8", xml_declaration=True)
+            target.writestr(info, data)
+
+    with pytest.raises(EvaluationDatasetInvalidError) as exc_info:
+        EvaluationService._parse_dataset(output.getvalue(), "dataset.xlsx")
+
+    assert str(exc_info.value) == (
+        "Formula Sheet!C2: formula has no saved result. "
+        "Recalculate and save the workbook, or replace the formula with its value."
+    )
+
+
 def test_parse_dataset_preserves_optional_agent_success_criteria() -> None:
     items = EvaluationService._rows_to_dataset_items(
         [
