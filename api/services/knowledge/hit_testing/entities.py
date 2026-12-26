@@ -31,9 +31,13 @@ class HitTestingResult:
 
 @dataclass(frozen=True, slots=True)
 class HitTestingDatasetRecord:
+    """An owned dataset's retrieval settings and optional embedding model for hit testing."""
+
     provider: str
     retrieval_model: dict[str, object] | None
     indexing_technique: str | None = None
+    embedding_model_provider: str | None = None
+    embedding_model: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
