@@ -339,14 +339,14 @@ class BaseIndexProcessor(ABC):
             if not current_ext and real_ext or current_ext in [".php", ".jsp", ".asp", ".html"] and real_ext:
                 filename = f"{name}{real_ext}"
             # Download content with size limit
-            blob = b""
+            blob_buf = bytearray()
             for chunk in response.iter_bytes(chunk_size=8192):
-                blob += chunk
-                if len(blob) > max_image_size:
+                blob_buf.extend(chunk)
+                if len(blob_buf) > max_image_size:
                     logging.warning("Image from %s exceeds 2MB limit during download", image_url)
                     return None
 
-            if not blob:
+            if not blob_buf:
                 logging.warning("Image from %s is empty", image_url)
                 return None
 
@@ -354,7 +354,7 @@ class BaseIndexProcessor(ABC):
                 actor=FileUploadActor(id=current_user.id, creator_role=CreatorUserRole.ACCOUNT),
                 tenant_id=tenant_id,
                 filename=filename,
-                content=blob,
+                content=bytes(blob_buf),
                 mimetype=content_type,
             )
             return upload_file
