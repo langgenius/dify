@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -10,13 +11,16 @@ import pytest
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.human_input.entities import FormDefinition, ParagraphInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.enums import FormInputType, HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import HitlRequired, PauseReasonType  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
-from models import Message
+from graphon.runtime import RuntimeState, VariablePool
+from graphon.variables import StringVariable
+from models import Message, ToolFile
 from models.enums import ConversationFromSource, MessageStatus, WorkflowRunTriggeredFrom
 from models.human_input import HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.workflow import WorkflowPause, WorkflowPauseReason, WorkflowRun
@@ -31,6 +35,7 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
     _build_human_input_required_reason,
     _PrivateWorkflowPauseEntity,
 )
+from services.errors.file import UploadFileReferenceNotFoundError
 
 
 class _PauseStateStorage:
@@ -606,6 +611,75 @@ def test_replacing_pause_preserves_new_blob_when_commit_result_cannot_be_verifie
     assert len(pause_storage.saved_keys) == 1
     assert pause_storage.objects == {"old-state": b"old", pause_storage.saved_keys[0]: b"{}"}
     assert pause_storage.deleted_keys == []
+
+
+def test_create_workflow_pause_resolves_tool_file_reference_in_state(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """A tool file in the paused runtime state is not an upload file requirement."""
+    run = _workflow_run(run_id="run-tool-file", tenant_id="tenant-1", status=WorkflowExecutionStatus.RUNNING)
+    with sqlite_session_factory.begin() as session:
+        tool_file = ToolFile(
+            user_id="44444444-4444-4444-8444-444444444444",
+            tenant_id=run.tenant_id,
+            conversation_id=None,
+            file_key="tools/generated.png",
+            mimetype="image/png",
+            name="generated.png",
+            size=124,
+        )
+        session.add_all([run, tool_file])
+        session.flush()
+        reference = build_file_reference(record_id=tool_file.id)
+    variable = StringVariable(
+        id="variable-1",
+        name="topic",
+        value=f"agent output: {reference}",
+        selector=["conversation", "topic"],
+    )
+    runtime_state = RuntimeState(
+        variable_pool=VariablePool.from_bootstrap(conversation_variables=[variable]),
+        start_at=0,
+        workflow_id=run.workflow_id,
+        outputs={"answer": f"agent output: {reference}"},
+    ).dumps()
+    state = json.dumps({"version": "1", "serialized_graph_runtime_state": runtime_state})
+    pause_storage = _PauseStateStorage({})
+    monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.save", pause_storage.save)
+    monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", pause_storage.delete)
+    repository = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
+
+    pause_entity = repository.create_workflow_pause(run.id, "account-1", state, [])
+
+    assert pause_entity.workflow_execution_id == run.id
+    with sqlite_session_factory() as verifier:
+        persisted = verifier.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run.id))
+    assert persisted is not None
+    assert pause_storage.objects[persisted.state_object_key].decode() == state
+
+
+def test_create_workflow_pause_still_rejects_unknown_canonical_reference_in_state(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Unknown canonical references remain invalid when pause state is treated as execution output."""
+    run = _workflow_run(run_id="run-missing-file", tenant_id="tenant-1", status=WorkflowExecutionStatus.RUNNING)
+    with sqlite_session_factory.begin() as session:
+        session.add(run)
+    missing_reference = build_file_reference(record_id="99999999-9999-4999-8999-999999999999")
+    runtime_state = json.dumps({"outputs": {"answer": f"agent output: {missing_reference}"}})
+    state = json.dumps({"version": "1", "serialized_graph_runtime_state": runtime_state})
+    pause_storage = _PauseStateStorage({})
+    monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.save", pause_storage.save)
+    monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", pause_storage.delete)
+    repository = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
+
+    with pytest.raises(UploadFileReferenceNotFoundError):
+        repository.create_workflow_pause(run.id, "account-1", state, [])
+
+    with sqlite_session_factory() as verifier:
+        assert verifier.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run.id)) is None
 
 
 def test_delete_pause_keeps_blob_when_commit_rolls_back(
