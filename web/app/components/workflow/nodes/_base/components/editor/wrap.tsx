@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '@/app/components/workflow/store/workflow'
 
 type Props = {
@@ -76,7 +76,7 @@ const Wrap = ({ className, style, isExpand, children }: Props) => {
       window.removeEventListener('resize', measure)
       window.removeEventListener('scroll', measure, true)
     }
-  }, [isExpand, panelWidth])
+  }, [isExpand])
 
   const activeAreaRect = isExpand ? areaRect : null
   const wrapStyle: CSSProperties = (() => {
@@ -110,4 +110,4 @@ const Wrap = ({ className, style, isExpand, children }: Props) => {
 const Main = ({ isInNode, ...otherProps }: Props) => {
   return isInNode ? <Wrap {...otherProps} /> : <WrapInWebApp {...otherProps} />
 }
-export default memo(Main)
+export default Main

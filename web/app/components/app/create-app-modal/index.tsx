@@ -19,8 +19,6 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
-import { AutoAvatarButton } from '@/app/components/base/auto-avatar/auto-avatar-button'
-import { useAutoAvatar } from '@/app/components/base/auto-avatar/use-auto-avatar'
 import {
   IconPicker,
   IconPickerContent,
@@ -50,11 +48,6 @@ type CreateAppInnerProps = CreateAppProps & {
 }
 
 const CREATE_APP_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
-const DEFAULT_APP_ICON = {
-  type: 'emoji',
-  icon: '🤖',
-  background: '#FFEAD5',
-} as const satisfies IconPickerValue
 
 const shouldExpandBeginnerAppTypes = (appMode?: AppType) => {
   return appMode === 'chat' || appMode === 'agent-chat' || appMode === 'completion'
@@ -72,17 +65,13 @@ function CreateApp({
   const contentRef = useRef<HTMLDivElement>(null)
 
   const [appMode, setAppMode] = useState<AppType>(defaultAppMode || 'advanced-chat')
+  const [appIcon, setAppIcon] = useState<IconPickerValue>({
+    type: 'emoji',
+    icon: '🤖',
+    background: '#FFEAD5',
+  })
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const autoAvatar = useAutoAvatar({
-    defaultAuto: true,
-    initialIcon: DEFAULT_APP_ICON,
-    name,
-    description,
-    fileName: 'app-icon.png',
-    emptySeedName: 'app',
-  })
-  const { resolveForSubmit: resolveAppIconForSubmit } = autoAvatar
   const [isAppTypeExpanded, setIsAppTypeExpanded] = useState(() =>
     shouldExpandBeginnerAppTypes(defaultAppMode),
   )
@@ -142,15 +131,13 @@ function CreateApp({
     setIsCreating(true)
     onCreatingChangeRef.current?.(true)
     try {
-      const resolvedIcon = await resolveAppIconForSubmit({ name, description })
-      if (!mountedRef.current) return
       const app = await createApp({
         body: {
           name,
           description,
-          icon_type: resolvedIcon.icon_type ?? DEFAULT_APP_ICON.type,
-          icon: resolvedIcon.icon ?? DEFAULT_APP_ICON.icon,
-          icon_background: resolvedIcon.icon_background ?? undefined,
+          icon_type: appIcon.type,
+          icon: appIcon.type === 'emoji' ? appIcon.icon : appIcon.fileId,
+          icon_background: appIcon.type === 'emoji' ? appIcon.background : undefined,
           mode: appModeResult.data,
         },
       })
@@ -179,7 +166,7 @@ function CreateApp({
     name,
     t,
     appMode,
-    resolveAppIconForSubmit,
+    appIcon,
     description,
     navigate,
     permissionContext,
@@ -355,30 +342,15 @@ function CreateApp({
                     />
                   </Field>
                 </div>
-                <div className="relative shrink-0">
-                  <IconPicker
-                    value={autoAvatar.displayIcon}
-                    onValueChange={autoAvatar.selectManualIcon}
+                <IconPicker value={appIcon} onValueChange={setAppIcon}>
+                  <IconPickerTrigger
+                    aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
+                    className="shrink-0 rounded-2xl"
                   >
-                    <IconPickerTrigger
-                      aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-                      className="shrink-0 rounded-2xl"
-                    >
-                      <IconPickerIcon size="xxl" className="rounded-2xl" />
-                    </IconPickerTrigger>
-                    <IconPickerContent />
-                  </IconPicker>
-                  {autoAvatar.canAutoGenerate && (
-                    <AutoAvatarButton
-                      isAutoActive={autoAvatar.isAutoActive}
-                      isGenerating={autoAvatar.isGenerating}
-                      disabled={isCreating}
-                      size="xs"
-                      className="absolute -inset-e-1 -bottom-1 rounded-full shadow-xs"
-                      onClick={autoAvatar.regenerate}
-                    />
-                  )}
-                </div>
+                    <IconPickerIcon size="xxl" className="rounded-2xl" />
+                  </IconPickerTrigger>
+                  <IconPickerContent />
+                </IconPicker>
               </Fieldset>
               <div>
                 <div className="mb-1 flex h-6 items-center">
@@ -472,9 +444,9 @@ const CreateAppModal = ({
 }: CreateAppDialogProps) => {
   const { t } = useTranslation(['app'])
   const creatingRef = useRef(false)
-  const handleCreatingChange = useCallback((creating: boolean) => {
+  const handleCreatingChange = (creating: boolean) => {
     creatingRef.current = creating
-  }, [])
+  }
 
   return (
     <CreateAppDialogShell

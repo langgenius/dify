@@ -152,7 +152,11 @@ export default function SkillsPage() {
     )
       return
 
-    if (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 80)
+    // An empty page never fills the viewport, whatever the empty state's height.
+    if (
+      skills.length === 0 ||
+      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 80
+    )
       void fetchNextPage()
   }, [
     fetchNextPage,

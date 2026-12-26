@@ -1,22 +1,18 @@
 import type { PaginationProps } from '@langgenius/dify-ui/pagination'
 import { Pagination as BasePagination } from '@langgenius/dify-ui/pagination'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export function Pagination({ labels, ...props }: PaginationProps) {
   const { t } = useTranslation(['common'])
 
-  const defaultLabels = useMemo<NonNullable<PaginationProps['labels']>>(
-    () => ({
-      previous: t(($) => $['pagination.previous']),
-      next: t(($) => $['pagination.next']),
-      editPageNumber: (page, totalPages) =>
-        t(($) => $['pagination.editPageNumber'], { page, totalPages }),
-      pageNumberInput: t(($) => $['pagination.pageNumber']),
-      perPage: t(($) => $['pagination.perPage']),
-    }),
-    [t],
-  )
+  const defaultLabels: NonNullable<PaginationProps['labels']> = {
+    previous: t(($) => $['pagination.previous']),
+    next: t(($) => $['pagination.next']),
+    editPageNumber: (page, totalPages) =>
+      t(($) => $['pagination.editPageNumber'], { page, totalPages }),
+    pageNumberInput: t(($) => $['pagination.pageNumber']),
+    perPage: t(($) => $['pagination.perPage']),
+  }
 
   return (
     <BasePagination

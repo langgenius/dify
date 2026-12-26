@@ -22,6 +22,7 @@ const navigation = createTestNavigation({ url: '/explore/apps' })
 const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 vi.unmock('react-i18next')
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 vi.mock('../app', () => ({ default: () => null }))
 vi.mock('../preview', () => ({ default: () => null }))
 vi.mock('../app-info', () => ({ default: () => null }))

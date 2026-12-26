@@ -6,7 +6,7 @@ import {
   PopoverPositioner,
 } from '@langgenius/dify-ui/popover'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useStore as useReactFlowStore } from 'reactflow'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { useNodeDataUpdate } from '../../../hooks/use-node-data-update'
@@ -76,7 +76,7 @@ const AddVariablePopupWithPosition = ({ nodeId }: AddVariablePopupWithPositionPr
       .filter((item) => item.vars.length > 0)
   }, [activePopup, getNodeAvailableVars, getBeforeNodesInSameBranch, isChatflow, outputType])
 
-  const handleDismiss = useCallback(() => {
+  const handleDismiss = () => {
     handleNodeDataUpdate({
       id: nodeId,
       data: {
@@ -84,9 +84,9 @@ const AddVariablePopupWithPosition = ({ nodeId }: AddVariablePopupWithPositionPr
       },
     })
     setShowAssignVariablePopup(undefined)
-  }, [handleNodeDataUpdate, nodeId, setShowAssignVariablePopup])
+  }
 
-  const handleCloseComplete = useCallback(() => {
+  const handleCloseComplete = () => {
     setRetainedPopup(undefined)
     handleNodeDataUpdate({
       id: nodeId,
@@ -95,22 +95,19 @@ const AddVariablePopupWithPosition = ({ nodeId }: AddVariablePopupWithPositionPr
         _holdAddVariablePopup: false,
       },
     })
-  }, [handleNodeDataUpdate, nodeId])
+  }
 
-  const handleAddVariable = useCallback(
-    (value: ValueSelector, varDetail: Var) => {
-      if (showAssignVariablePopup) {
-        handleAddVariableInAddVariablePopupWithPosition(
-          showAssignVariablePopup.nodeId,
-          showAssignVariablePopup.variableAssignerNodeId,
-          showAssignVariablePopup.variableAssignerNodeHandleId,
-          value,
-          varDetail,
-        )
-      }
-    },
-    [showAssignVariablePopup, handleAddVariableInAddVariablePopupWithPosition],
-  )
+  const handleAddVariable = (value: ValueSelector, varDetail: Var) => {
+    if (showAssignVariablePopup) {
+      handleAddVariableInAddVariablePopupWithPosition(
+        showAssignVariablePopup.nodeId,
+        showAssignVariablePopup.variableAssignerNodeId,
+        showAssignVariablePopup.variableAssignerNodeHandleId,
+        value,
+        varDetail,
+      )
+    }
+  }
 
   return (
     <>
@@ -152,4 +149,4 @@ const AddVariablePopupWithPosition = ({ nodeId }: AddVariablePopupWithPositionPr
   )
 }
 
-export default memo(AddVariablePopupWithPosition)
+export default AddVariablePopupWithPosition

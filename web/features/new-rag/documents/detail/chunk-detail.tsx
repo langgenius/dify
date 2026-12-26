@@ -132,12 +132,14 @@ export function DocumentReadingPane() {
   const multimodalItems = useAtomValueRawSync(documentDetailMultimodalItemsAtom)
   const selectedChunkId = useAtomValueRawSync(documentDetailSelectedChunkIdAtom)
   const contentScrollRef = useRef<HTMLDivElement>(null)
-  const contentChunks = useMemo(() => contentBlocks.map((block) => block.chunk), [contentBlocks])
+  const contentChunks = contentBlocks.map((block) => block.chunk)
   const multimodalPlacement = useMemo(
     () => placeDocumentMultimodalItems(contentChunks, multimodalItems),
     [contentChunks, multimodalItems],
   )
   useEffect(() => {
+    // Earlier blocks shift the selected one, so every block change aligns it again.
+    if (!contentBlocks.some((block) => block.chunk.id === selectedChunkId)) return
     let alignedFrameCount = 0
     let attemptedFrameCount = 0
     let animationFrame: number

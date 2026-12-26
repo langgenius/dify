@@ -4,7 +4,7 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { produce } from 'immer'
-import { memo, useCallback, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import ParamItem from '@/app/components/base/param-item'
@@ -21,27 +21,24 @@ const ParamConfigContent = () => {
   const file = useFeatures((s) => s.features.file)
   const featuresStore = useFeaturesStore()
 
-  const handleChange = useCallback(
-    (data: FileUpload) => {
-      const { features, setFeatures } = featuresStore!.getState()
+  const handleChange = (data: FileUpload) => {
+    const { features, setFeatures } = featuresStore!.getState()
 
-      const newFeatures = produce(features, (draft) => {
-        draft.file = {
-          ...draft.file,
-          allowed_file_upload_methods: data.allowed_file_upload_methods,
+    const newFeatures = produce(features, (draft) => {
+      draft.file = {
+        ...draft.file,
+        allowed_file_upload_methods: data.allowed_file_upload_methods,
+        number_limits: data.number_limits,
+        image: {
+          enabled: data.enabled,
+          detail: data.image?.detail,
+          transfer_methods: data.allowed_file_upload_methods,
           number_limits: data.number_limits,
-          image: {
-            enabled: data.enabled,
-            detail: data.image?.detail,
-            transfer_methods: data.allowed_file_upload_methods,
-            number_limits: data.number_limits,
-          },
-        }
-      })
-      setFeatures(newFeatures)
-    },
-    [featuresStore],
-  )
+        },
+      }
+    })
+    setFeatures(newFeatures)
+  }
 
   const uploadMethod =
     file?.allowed_file_upload_methods?.length === 1
@@ -186,4 +183,4 @@ const ParamConfigContent = () => {
   )
 }
 
-export default memo(ParamConfigContent)
+export default ParamConfigContent

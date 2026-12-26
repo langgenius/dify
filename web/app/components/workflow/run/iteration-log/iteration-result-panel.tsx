@@ -3,7 +3,7 @@ import type { ExternalTraceRun } from '../external-trace-row'
 import type { TracingPanelProps } from '../tracing-panel'
 import type { IterationDurationMap, NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import TracingList from '../tracing-list'
@@ -28,12 +28,12 @@ const IterationResultPanel = ({
   const { t } = useTranslation(['workflow'])
   const [expandedIterations, setExpandedIterations] = useState<Record<number, boolean>>({})
 
-  const toggleIteration = useCallback((index: number) => {
+  const toggleIteration = (index: number) => {
     setExpandedIterations((prev) => ({
       ...prev,
       [index]: !prev[index],
     }))
-  }, [])
+  }
   const countIterDuration = (
     iteration: NodeTracing[],
     iterDurationMap: IterationDurationMap,
@@ -157,4 +157,4 @@ const IterationResultPanel = ({
     </div>
   )
 }
-export default memo(IterationResultPanel)
+export default IterationResultPanel

@@ -8,7 +8,7 @@ import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
@@ -77,7 +77,7 @@ export function AgentRosterComposerSession({
   const { composerQuery, selectedVersionId, activeVersionId, agentSoulConfig } = configureData
   const soulSourceOverride = useAtomValue(agentConfigureSoulSourceOverrideAtom)
   const setSoulSourceOverride = useSetAtom(agentConfigureSoulSourceOverrideAtom)
-  const initializedComposerAgentIdRef = useRef<string | null>(null)
+  const [initializedComposerAgentId, setInitializedComposerAgentId] = useState<string | null>(null)
   const isViewingVersion = !!selectedVersionId
   const buildDraft = useAgentConfigureBuildDraftData({
     agentId,
@@ -89,14 +89,10 @@ export function AgentRosterComposerSession({
     setSoulSourceOverride,
     soulSourceOverride,
   })
-  useEffect(() => {
-    if (!buildDraft.isPending) initializedComposerAgentIdRef.current = agentId
-  }, [agentId, buildDraft.isPending])
+  if (!buildDraft.isPending && initializedComposerAgentId !== agentId)
+    setInitializedComposerAgentId(agentId)
 
-  if (
-    configureData.isPending ||
-    (buildDraft.isPending && initializedComposerAgentIdRef.current !== agentId)
-  ) {
+  if (configureData.isPending || (buildDraft.isPending && initializedComposerAgentId !== agentId)) {
     return <AgentConfigurePageLoading label={t(($) => $['agentDetail.sections.configure'])} />
   }
 
@@ -169,10 +165,8 @@ function AgentRosterEditorSession({
       },
     )
   }
-  const refreshDebugConversationAsync = useCallback(
-    () => refreshDebugConversationRequestAsync({ params: { agent_id: agentId } }),
-    [agentId, refreshDebugConversationRequestAsync],
-  )
+  const refreshDebugConversationAsync = () =>
+    refreshDebugConversationRequestAsync({ params: { agent_id: agentId } })
 
   return (
     <ScopeProvider
@@ -273,20 +267,17 @@ function AgentRosterEditorContent({
   const rebaseComposerDraft = useSetAtom(rebaseAgentComposerDraftAtom)
   const queryClient = useQueryClient()
   const showBuildDraftBar = capabilities.canBuild && buildDraft.isActive
-  const resetBuildChatState = useCallback(async () => {
+  const resetBuildChatState = async () => {
     setCompletedBuildConversationId(null)
     setConversationId({ mode: 'build', conversationId: null })
     setClearChatByMode((current) => ({ ...current, build: true }))
     await onRefreshDebugConversationAsync()
-  }, [onRefreshDebugConversationAsync, setClearChatByMode, setConversationId])
-  const rebaseComposerDraftFromSoulConfig = useCallback(
-    (agentSoulConfig?: AgentSoulConfig) => {
-      rebaseComposerDraft({
-        draft: agentSoulConfigToFormState(agentSoulConfig),
-      })
-    },
-    [rebaseComposerDraft],
-  )
+  }
+  const rebaseComposerDraftFromSoulConfig = (agentSoulConfig?: AgentSoulConfig) => {
+    rebaseComposerDraft({
+      draft: agentSoulConfigToFormState(agentSoulConfig),
+    })
+  }
   const [currentModel, setConfigureModel] = useAtom(agentComposerModelAtom)
   const canReadCallAgentReferences = capabilities.canEdit && composerQuery.isSuccess
   const isNormalDraft = composerQuery.isSuccess && !isViewingVersion && !buildDraft.isActive
@@ -330,14 +321,11 @@ function AgentRosterEditorContent({
     switchToPreviewConfirmDialog,
     waitForPendingPreviewDraftSave,
   } = sessionController
-  const resetBuildSession = useCallback(
-    () => resetSessionController(resetBuildChatState),
-    [resetBuildChatState, resetSessionController],
-  )
-  const saveDraftBeforeBuildRun = useCallback(async () => {
+  const resetBuildSession = () => resetSessionController(resetBuildChatState)
+  const saveDraftBeforeBuildRun = async () => {
     await waitForPendingPreviewDraftSave()
     await saveDraft()
-  }, [saveDraft, waitForPendingPreviewDraftSave])
+  }
   const buildDraftActions = useAgentConfigureBuildDraftActions({
     agentId,
     buildDraftAgentSoulConfig: buildDraft.agentSoulConfig,
@@ -354,34 +342,21 @@ function AgentRosterEditorContent({
   const stopBuildChat = useCallback(() => {
     rightPanelChatControllerRef.current?.stop()
   }, [])
-  const changeRightPanelMode = useCallback(
-    (nextMode: AgentConfigureRightPanelMode) =>
-      changeMode(nextMode, {
-        discardBuildDraft: buildDraftActions.discardBuildDraft,
-        rebaseComposerDraft: rebaseComposerDraftFromSoulConfig,
-        savePreviewDraft: saveDraft,
-        startFreshBuildSession: buildDraftActions.startFreshBuildSession,
-        stopBuildChat,
-      }),
-    [
-      buildDraftActions.discardBuildDraft,
-      buildDraftActions.startFreshBuildSession,
-      changeMode,
-      rebaseComposerDraftFromSoulConfig,
-      saveDraft,
+  const changeRightPanelMode = (nextMode: AgentConfigureRightPanelMode) =>
+    changeMode(nextMode, {
+      discardBuildDraft: buildDraftActions.discardBuildDraft,
+      rebaseComposerDraft: rebaseComposerDraftFromSoulConfig,
+      savePreviewDraft: saveDraft,
+      startFreshBuildSession: buildDraftActions.startFreshBuildSession,
       stopBuildChat,
-    ],
-  )
+    })
   const confirmSwitchToPreview = useCallback(
     () => confirmSessionSwitchToPreview(buildDraftActions.discardBuildDraft, stopBuildChat),
     [buildDraftActions.discardBuildDraft, confirmSessionSwitchToPreview, stopBuildChat],
   )
-  const selectVersion = useCallback(
-    (versionId: string | null) => {
-      onSelectVersion(versionId)
-    },
-    [onSelectVersion],
-  )
+  const selectVersion = (versionId: string | null) => {
+    onSelectVersion(versionId)
+  }
   const hasRestartCurrentChatTarget =
     rightPanelChatMode === 'build'
       ? (agentQuery.data?.debug_conversation_has_messages ?? false) || buildDraft.isActive

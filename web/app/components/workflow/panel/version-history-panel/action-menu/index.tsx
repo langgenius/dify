@@ -4,7 +4,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import PremiumBadge from '@/app/components/base/premium-badge'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -40,50 +39,39 @@ const useActionMenu = (props: ActionMenuProps) => {
     name: t(($) => $['operation.delete'], { ns: 'common' }),
   }
 
-  const options = useMemo(() => {
-    return [
-      {
-        key: VersionHistoryContextMenuOptions.restore,
-        name: t(($) => $['common.restore'], { ns: 'workflow' }),
-        disabled: deploymentEdition === 'CLOUD' && plan === undefined,
-        ...(shouldShowUpgrade ? { showUpgrade: true } : {}),
-      },
-      isNamedVersion
-        ? {
-            key: VersionHistoryContextMenuOptions.edit,
-            name: t(($) => $['versionHistory.editVersionInfo'], { ns: 'workflowHistory' }),
-          }
-        : {
-            key: VersionHistoryContextMenuOptions.edit,
-            name: t(($) => $['versionHistory.nameThisVersion'], { ns: 'workflowHistory' }),
+  const options = [
+    {
+      key: VersionHistoryContextMenuOptions.restore,
+      name: t(($) => $['common.restore'], { ns: 'workflow' }),
+      disabled: deploymentEdition === 'CLOUD' && plan === undefined,
+      ...(shouldShowUpgrade ? { showUpgrade: true } : {}),
+    },
+    isNamedVersion
+      ? {
+          key: VersionHistoryContextMenuOptions.edit,
+          name: t(($) => $['versionHistory.editVersionInfo'], { ns: 'workflowHistory' }),
+        }
+      : {
+          key: VersionHistoryContextMenuOptions.edit,
+          name: t(($) => $['versionHistory.nameThisVersion'], { ns: 'workflowHistory' }),
+        },
+    // todo: pipeline support export specific version DSL
+    ...(canImportExportDSL && resourceKind !== 'knowledge-pipeline'
+      ? [
+          {
+            key: VersionHistoryContextMenuOptions.exportDSL,
+            name: t(($) => $.exportApp, { ns: 'app' }),
+            disabled: deploymentEdition === 'CLOUD' && plan === undefined,
+            ...(shouldShowUpgrade ? { showUpgrade: true } : {}),
           },
-      // todo: pipeline support export specific version DSL
-      ...(canImportExportDSL && resourceKind !== 'knowledge-pipeline'
-        ? [
-            {
-              key: VersionHistoryContextMenuOptions.exportDSL,
-              name: t(($) => $.exportApp, { ns: 'app' }),
-              disabled: deploymentEdition === 'CLOUD' && plan === undefined,
-              ...(shouldShowUpgrade ? { showUpgrade: true } : {}),
-            },
-          ]
-        : []),
-      {
-        key: VersionHistoryContextMenuOptions.copyId,
-        name: t(($) => $['versionHistory.copyId'], { ns: 'workflowHistory' }),
-        description: workflowId,
-      },
-    ]
-  }, [
-    deploymentEdition,
-    plan,
-    canImportExportDSL,
-    isNamedVersion,
-    resourceKind,
-    shouldShowUpgrade,
-    t,
-    workflowId,
-  ])
+        ]
+      : []),
+    {
+      key: VersionHistoryContextMenuOptions.copyId,
+      name: t(($) => $['versionHistory.copyId'], { ns: 'workflowHistory' }),
+      description: workflowId,
+    },
+  ]
 
   return {
     deleteOperation,
@@ -206,4 +194,4 @@ function ActionMenu(props: ActionMenuProps) {
   )
 }
 
-export default memo(ActionMenu)
+export default ActionMenu

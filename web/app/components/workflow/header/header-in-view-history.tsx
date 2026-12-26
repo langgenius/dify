@@ -1,7 +1,6 @@
 import type { ViewHistoryProps } from './view-history'
 import { Button } from '@langgenius/dify-ui/button'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkflowRun } from '../hooks/use-workflow-run'
 import { useWorkflowStore } from '../store/workflow'
@@ -17,10 +16,10 @@ const HeaderInHistory = ({ viewHistoryProps }: HeaderInHistoryProps) => {
 
   const { handleLoadBackupDraft } = useWorkflowRun()
 
-  const handleGoBackToEdit = useCallback(() => {
+  const handleGoBackToEdit = () => {
     handleLoadBackupDraft()
     workflowStore.setState({ historyWorkflowData: undefined })
-  }, [workflowStore, handleLoadBackupDraft])
+  }
 
   return (
     <>

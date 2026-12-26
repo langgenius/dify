@@ -1,12 +1,11 @@
 import type { Ref } from 'react'
-import type { AgentAutoAvatarAction, AgentFormValues } from './agent-form'
-import type { IconPickerInputValue, IconPickerValue } from '@/app/components/base/icon-picker'
+import type { AgentFormValues, AgentIconSelection } from './agent-form'
+import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import { DialogBody } from '@langgenius/dify-ui/dialog'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTranslation } from 'react-i18next'
-import { AutoAvatarButton } from '@/app/components/base/auto-avatar/auto-avatar-button'
 import {
   IconPicker,
   IconPickerContent,
@@ -16,10 +15,9 @@ import {
 
 type AgentFormFieldsProps = {
   defaultValues: AgentFormValues
-  icon: IconPickerInputValue | undefined
+  icon: AgentIconSelection
   iconAriaLabel: string
   onIconChange: (value: IconPickerValue) => void
-  autoAvatarAction?: AgentAutoAvatarAction
   ref: Ref<HTMLInputElement>
 }
 
@@ -28,7 +26,6 @@ export function AgentFormFields({
   icon,
   iconAriaLabel,
   onIconChange,
-  autoAvatarAction,
   ref,
 }: AgentFormFieldsProps) {
   const { t } = useTranslation(['agentRoster'])
@@ -37,21 +34,12 @@ export function AgentFormFields({
   return (
     <DialogBody className="space-y-5">
       <div className="flex items-start gap-4">
-        <div className="relative shrink-0">
-          <IconPicker value={icon} onValueChange={onIconChange}>
-            <IconPickerTrigger aria-label={iconAriaLabel} className="shrink-0 rounded-full">
-              <IconPickerIcon size="xxl" shape="circle" className="size-16" />
-            </IconPickerTrigger>
-            <IconPickerContent />
-          </IconPicker>
-          {autoAvatarAction && (
-            <AutoAvatarButton
-              {...autoAvatarAction}
-              size="xs"
-              className="absolute -inset-e-1 -bottom-1 rounded-full shadow-xs"
-            />
-          )}
-        </div>
+        <IconPicker value={icon} onValueChange={onIconChange}>
+          <IconPickerTrigger aria-label={iconAriaLabel} className="shrink-0 rounded-full">
+            <IconPickerIcon size="xxl" shape="circle" className="size-16" />
+          </IconPickerTrigger>
+          <IconPickerContent />
+        </IconPicker>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-3 pb-1 sm:flex-row">
           <Field
             name="name"

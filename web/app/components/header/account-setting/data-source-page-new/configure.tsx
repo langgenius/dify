@@ -5,7 +5,7 @@ import type { AddOAuthButtonProps } from '@/app/components/plugins/plugin-auth/a
 import type { PluginPayload } from '@/app/components/plugins/plugin-auth/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AddApiKeyButton from '@/app/components/plugins/plugin-auth/authorize/add-api-key-button'
 import AddOAuthButton from '@/app/components/plugins/plugin-auth/authorize/add-oauth-button'
@@ -25,25 +25,18 @@ const Configure = ({ item, pluginPayload, onOAuthUpdate, disabled }: ConfigurePr
   const providerLabel = renderI18nObject(item.label)
   const [open, setOpen] = useState(false)
   const canApiKey = item.credential_schema.length
-  const credentialFormSchemas = useMemo(
-    () => item.credential_schema.map(providerConfigToFormSchema),
-    [item.credential_schema],
-  )
+  const credentialFormSchemas = item.credential_schema.map(providerConfigToFormSchema)
   const oAuthData = item.oauth_schema
   const canOAuth = oAuthData?.client_schema.length
-  const oAuthButtonProps: AddOAuthButtonProps = useMemo(() => {
-    return {
-      buttonText: t(($) => $['auth.addOAuth'], { ns: 'plugin' }),
-      pluginPayload,
-    }
-  }, [pluginPayload, t])
+  const oAuthButtonProps: AddOAuthButtonProps = {
+    buttonText: t(($) => $['auth.addOAuth'], { ns: 'plugin' }),
+    pluginPayload,
+  }
 
-  const apiKeyButtonProps: AddApiKeyButtonProps = useMemo(() => {
-    return {
-      pluginPayload,
-      buttonText: t(($) => $['auth.common.addApiKey'], { ns: 'plugin' }),
-    }
-  }, [pluginPayload, t])
+  const apiKeyButtonProps: AddApiKeyButtonProps = {
+    pluginPayload,
+    buttonText: t(($) => $['auth.common.addApiKey'], { ns: 'plugin' }),
+  }
 
   const renderConfigurePopover = (oAuthTrigger?: ReactNode) => {
     return (
@@ -111,4 +104,4 @@ const Configure = ({ item, pluginPayload, onOAuthUpdate, disabled }: ConfigurePr
   )
 }
 
-export default memo(Configure)
+export default Configure

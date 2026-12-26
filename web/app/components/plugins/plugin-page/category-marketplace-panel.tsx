@@ -6,7 +6,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadError } from '@/app/components/base/load-error'
 import { TextLink } from '@/app/components/base/text-link'
@@ -74,13 +74,9 @@ const CategoryMarketplacePanel = ({
     hasNextPage,
     refetch: refetchPlugins,
   } = useMarketplacePlugins(marketplaceSearchParams)
-  const plugins = useMemo(
-    () =>
-      data?.pages
-        .flatMap((page) => page.plugins)
-        .filter((plugin) => !installedPluginIds?.includes(plugin.plugin_id)),
-    [data, installedPluginIds],
-  )
+  const plugins = data?.pages
+    .flatMap((page) => page.plugins)
+    .filter((plugin) => !installedPluginIds?.includes(plugin.plugin_id))
 
   const marketplaceLink = marketplace.category(category, { theme })
   const hasError = hasInstalledPluginIdsError || hasPluginsError
@@ -89,21 +85,18 @@ const CategoryMarketplacePanel = ({
     !!(marketplaceSearchParams && isPending) ||
     // An empty previous search says nothing about the next one.
     (isRefreshing && !!data?.pages.every((page) => page.plugins.length === 0))
-  const cardRender = useCallback(
-    (plugin: Plugin) => {
-      if (plugin.type === 'bundle') return null
+  const cardRender = (plugin: Plugin) => {
+    if (plugin.type === 'bundle') return null
 
-      return (
-        <ProviderCard
-          key={plugin.plugin_id}
-          className={CARD_CLASS_NAME}
-          marketplace={marketplace}
-          payload={plugin}
-        />
-      )
-    },
-    [marketplace],
-  )
+    return (
+      <ProviderCard
+        key={plugin.plugin_id}
+        className={CARD_CLASS_NAME}
+        marketplace={marketplace}
+        payload={plugin}
+      />
+    )
+  }
 
   return (
     <PluginListDialogs canInstall={canInstall}>

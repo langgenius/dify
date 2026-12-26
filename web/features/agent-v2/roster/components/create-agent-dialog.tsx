@@ -1,8 +1,7 @@
 import type { AgentAppCreatePayload } from '@dify/contracts/api/console/agent/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { Ref } from 'react'
-import type { AgentFormValues } from './agent-form'
-import type { ResolvedAutoAvatarPayload } from '@/app/components/base/auto-avatar/use-auto-avatar'
+import type { AgentFormValues, AgentIconSelection } from './agent-form'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -16,19 +15,14 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Form } from '@langgenius/dify-ui/form'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { AgentScope } from '@/features/agent-v2/analytics'
 import { consoleQuery } from '@/service/console'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getAgentDetailPath } from '../../agent-detail/routes'
-import {
-  defaultAgentIcon,
-  readAgentFormValues,
-  toAgentIconFields,
-  useAgentFormAutoAvatar,
-} from './agent-form'
+import { defaultAgentIcon } from './agent-form'
 import { AgentFormFields } from './agent-form-fields'
 
 type CreateAgentDialogProps = Pick<DialogProps, 'handle' | 'open' | 'onOpenChange'>
@@ -36,8 +30,7 @@ type CreateAgentDialogProps = Pick<DialogProps, 'handle' | 'open' | 'onOpenChang
 type CreateAgentFormSessionProps = {
   nameInputRef: Ref<HTMLInputElement>
   pending: boolean
-  onPreparingChange: (preparing: boolean) => void
-  onSubmit: (formValues: AgentFormValues, icon: ResolvedAutoAvatarPayload) => void
+  onSubmit: (formValues: AgentFormValues, agentIcon: AgentIconSelection) => void
 }
 
 const createAgentDefaultValues = {
@@ -46,22 +39,10 @@ const createAgentDefaultValues = {
   role: '',
 } satisfies AgentFormValues
 
-function CreateAgentFormSession({
-  nameInputRef,
-  pending,
-  onPreparingChange,
-  onSubmit,
-}: CreateAgentFormSessionProps) {
+function CreateAgentFormSession({ nameInputRef, pending, onSubmit }: CreateAgentFormSessionProps) {
   const { t } = useTranslation(['agentRoster'])
   const { t: tCommon } = useTranslation(['common'])
-  const [fields, setFields] = useState<AgentFormValues>(createAgentDefaultValues)
-  const { autoAvatar, autoAvatarAction, busy, submitWithIcon } = useAgentFormAutoAvatar({
-    defaultAuto: true,
-    initialIcon: defaultAgentIcon,
-    fields,
-    pending,
-    onPreparingChange,
-  })
+  const [agentIcon, setAgentIcon] = useState<AgentIconSelection>(defaultAgentIcon)
 
   return (
     <>
@@ -72,29 +53,25 @@ function CreateAgentFormSession({
         </DialogDescription>
         <DialogHeaderCloseButton
           aria-label={tCommon(($) => $['operation.close'])}
-          disabled={busy}
+          disabled={pending}
         />
       </DialogHeader>
       <Form<AgentFormValues>
         className="contents"
-        onChange={(event) => setFields(readAgentFormValues(event.currentTarget))}
-        onFormSubmit={(formValues) =>
-          submitWithIcon(formValues, (resolvedIcon) => onSubmit(formValues, resolvedIcon))
-        }
+        onFormSubmit={(formValues) => onSubmit(formValues, agentIcon)}
       >
         <AgentFormFields
           ref={nameInputRef}
           defaultValues={createAgentDefaultValues}
-          icon={autoAvatar.displayIcon}
+          icon={agentIcon}
           iconAriaLabel={t(($) => $['roster.createForm.changeIcon'], { ns: 'agentRoster' })}
-          onIconChange={autoAvatar.selectManualIcon}
-          autoAvatarAction={autoAvatarAction}
+          onIconChange={setAgentIcon}
         />
         <DialogFooter>
-          <DialogClose disabled={busy} render={<Button className="min-w-18" />}>
+          <DialogClose disabled={pending} render={<Button className="min-w-18" />}>
             {tCommon(($) => $['operation.cancel'])}
           </DialogClose>
-          <Button type="submit" variant="primary" className="min-w-18" loading={busy}>
+          <Button type="submit" variant="primary" className="min-w-18" loading={pending}>
             {tCommon(($) => $['operation.create'])}
           </Button>
         </DialogFooter>
@@ -107,23 +84,18 @@ export function CreateAgentDialog({ handle, open, onOpenChange }: CreateAgentDia
   const navigate = useNavigate()
   const actionsRef = useRef<DialogActions>(null)
   const nameInputRef = useRef<HTMLInputElement>(null)
-  const preparingRef = useRef(false)
-  const mutatingRef = useRef(false)
   const createAgentMutation = useMutation(consoleQuery.agent.post.mutationOptions())
 
-  const handlePreparingChange = useCallback((preparing: boolean) => {
-    preparingRef.current = preparing
-  }, [])
-
-  const handleSubmit = (formValues: AgentFormValues, resolvedIcon: ResolvedAutoAvatarPayload) => {
-    if (mutatingRef.current || createAgentMutation.isPending) return
-    mutatingRef.current = true
+  const handleSubmit = (formValues: AgentFormValues, agentIcon: AgentIconSelection) => {
+    if (createAgentMutation.isPending) return
 
     const body = {
       name: formValues.name.trim(),
       description: formValues.description.trim(),
       role: formValues.role.trim(),
-      ...toAgentIconFields(resolvedIcon),
+      icon_type: agentIcon.type,
+      icon: agentIcon.type === 'image' ? agentIcon.fileId : agentIcon.icon,
+      icon_background: agentIcon.type === 'emoji' ? agentIcon.background : undefined,
     } satisfies AgentAppCreatePayload
 
     createAgentMutation.mutate(
@@ -140,9 +112,6 @@ export function CreateAgentDialog({ handle, open, onOpenChange }: CreateAgentDia
           actionsRef.current?.close()
           void navigate(getAgentDetailPath(createdAgent.id, 'configure'))
         },
-        onSettled: () => {
-          mutatingRef.current = false
-        },
       },
     )
   }
@@ -153,11 +122,7 @@ export function CreateAgentDialog({ handle, open, onOpenChange }: CreateAgentDia
       open={open}
       actionsRef={actionsRef}
       onOpenChange={(nextOpen, details) => {
-        if (
-          !nextOpen &&
-          details.reason !== 'imperative-action' &&
-          (preparingRef.current || createAgentMutation.isPending)
-        ) {
+        if (!nextOpen && details.reason !== 'imperative-action' && createAgentMutation.isPending) {
           details.cancel()
           return
         }
@@ -169,7 +134,6 @@ export function CreateAgentDialog({ handle, open, onOpenChange }: CreateAgentDia
         <CreateAgentFormSession
           nameInputRef={nameInputRef}
           pending={createAgentMutation.isPending}
-          onPreparingChange={handlePreparingChange}
           onSubmit={handleSubmit}
         />
       </DialogContent>

@@ -76,72 +76,70 @@ const getCorrectCapitalizationLanguageName = (language: string) => {
 // visit https://reactjs.org/docs/error-decoder.html?invariant=185 for the full message
 // or use the non-minified dev environment for full errors and additional helpful warnings.
 
-const HighlightedCodeBlock = memo(
-  ({
-    code,
-    language,
-    theme,
-    initial,
-  }: {
-    code: string
-    language: string
-    theme: CodeTheme
-    initial?: ReactElement
-  }) => {
-    const [nodes, setNodes] = useState(initial)
+const HighlightedCodeBlock = ({
+  code,
+  language,
+  theme,
+  initial,
+}: {
+  code: string
+  language: string
+  theme: CodeTheme
+  initial?: ReactElement
+}) => {
+  const [nodes, setNodes] = useState(initial)
 
-    useLayoutEffect(() => {
-      let cancelled = false
+  useLayoutEffect(() => {
+    let cancelled = false
 
-      void highlightCode({
-        code,
-        language,
-        theme,
+    void highlightCode({
+      code,
+      language,
+      theme,
+    })
+      .then((result) => {
+        if (!cancelled) setNodes(result)
       })
-        .then((result) => {
-          if (!cancelled) setNodes(result)
-        })
-        .catch((error) => {
-          console.error('Code highlighting failed:', error)
-          if (!cancelled) setNodes(undefined)
-        })
+      .catch((error) => {
+        console.error('Code highlighting failed:', error)
+        if (!cancelled) setNodes(undefined)
+      })
 
-      return () => {
-        cancelled = true
-      }
-    }, [code, language, theme])
-
-    if (!nodes) {
-      return (
-        <pre
-          style={{
-            paddingLeft: 12,
-            borderBottomLeftRadius: '10px',
-            borderBottomRightRadius: '10px',
-            backgroundColor: 'var(--color-components-input-bg-normal)',
-            margin: 0,
-            overflow: 'auto',
-          }}
-        >
-          <code>{code}</code>
-        </pre>
-      )
+    return () => {
+      cancelled = true
     }
+  }, [code, language, theme])
 
+  if (!nodes) {
     return (
-      <div
+      <pre
         style={{
+          paddingLeft: 12,
           borderBottomLeftRadius: '10px',
           borderBottomRightRadius: '10px',
+          backgroundColor: 'var(--color-components-input-bg-normal)',
+          margin: 0,
           overflow: 'auto',
         }}
-        className="code-line-numbers [&_pre]:m-0! [&_pre]:rounded-t-none! [&_pre]:rounded-b-[10px]! [&_pre]:bg-components-input-bg-normal! [&_pre]:py-2!"
       >
-        {nodes}
-      </div>
+        <code>{code}</code>
+      </pre>
     )
-  },
-)
+  }
+
+  return (
+    <div
+      style={{
+        borderBottomLeftRadius: '10px',
+        borderBottomRightRadius: '10px',
+        overflow: 'auto',
+      }}
+      className="code-line-numbers [&_pre]:m-0! [&_pre]:rounded-t-none! [&_pre]:rounded-b-[10px]! [&_pre]:bg-components-input-bg-normal! [&_pre]:py-2!"
+    >
+      {nodes}
+    </div>
+  )
+}
 HighlightedCodeBlock.displayName = 'HighlightedCodeBlock'
 
 // Define ECharts event parameter types

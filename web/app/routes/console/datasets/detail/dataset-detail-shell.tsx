@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -92,10 +92,7 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
     }),
   )
   const shouldRedirect = shouldRedirectToDatasetList(error)
-  const datasetACLCapabilities = useMemo(
-    () => getDatasetACLCapabilities(datasetRes, permissionContext),
-    [datasetRes, permissionContext],
-  )
+  const datasetACLCapabilities = getDatasetACLCapabilities(datasetRes, permissionContext)
   const isAccessConfigPath = pathname.endsWith('/access-config')
   const isHitTestingPath = pathname.endsWith('/hitTesting')
   const isEvaluationPath = pathname.endsWith('/evaluation')
@@ -126,13 +123,10 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
     void navigate(getDatasetRedirectionPath(datasetRes, datasetACLCapabilities), { replace: true })
   }, [datasetACLCapabilities, datasetRes, navigate, shouldRedirectUnauthorizedRoute])
 
-  const datasetDetailContextValue = useMemo(
-    () => ({
-      dataset: datasetRes,
-      mutateDatasetRes,
-    }),
-    [datasetRes, mutateDatasetRes],
-  )
+  const datasetDetailContextValue = {
+    dataset: datasetRes,
+    mutateDatasetRes,
+  }
 
   const isPipelinePage =
     pathname.endsWith('/pipeline') || pathname.includes('/create-from-pipeline')
@@ -178,4 +172,4 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
     </div>
   )
 }
-export default memo(DatasetDetailLayout)
+export default DatasetDetailLayout

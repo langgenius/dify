@@ -4,18 +4,18 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Lightbox, LightboxContent } from '@/app/components/base/lightbox'
 
+const svgToDataURL = (svgElement: Element): string => {
+  const svgString = new XMLSerializer().serializeToString(svgElement)
+  const bytes = new TextEncoder().encode(svgString)
+  const base64String = btoa(Array.from(bytes, (byte) => String.fromCodePoint(byte)).join(''))
+  return `data:image/svg+xml;base64,${base64String}`
+}
+
 const SVGRenderer = ({ content }: { content: string }) => {
   const { t } = useTranslation(['common'])
   const svgRef = useRef<HTMLDivElement>(null)
   const [preview, setPreview] = useState('')
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
-
-  const svgToDataURL = (svgElement: Element): string => {
-    const svgString = new XMLSerializer().serializeToString(svgElement)
-    const bytes = new TextEncoder().encode(svgString)
-    const base64String = btoa(Array.from(bytes, (byte) => String.fromCodePoint(byte)).join(''))
-    return `data:image/svg+xml;base64,${base64String}`
-  }
 
   useEffect(() => {
     /* v8 ignore next 2 -- ref is expected after mount, but null can occur during rapid mount/unmount timing in React lifecycle edges. @preserve */

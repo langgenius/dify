@@ -119,8 +119,8 @@ export const useChatLayout = ({ chatList, sidebarCollapseState }: UseChatLayoutO
   }, [handleWindowResize])
 
   useEffect(() => {
-    handleScrollToBottom()
-  }, [handleScrollToBottom, chatLength, firstMessageId, lastMessage])
+    if (lastMessage) handleScrollToBottom()
+  }, [handleScrollToBottom, lastMessage])
 
   useEffect(() => {
     const debouncedHandler = debounce(handleWindowResize, 200)

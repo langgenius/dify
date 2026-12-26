@@ -54,7 +54,8 @@ function List({
   }))
 
   useEffect(() => {
-    handleScroll()
+    // The sticky header only shows with results, so there is nothing to position without them.
+    if (list.length > 0) handleScroll()
   }, [handleScroll, list])
 
   const handleScrollToResults = () => {

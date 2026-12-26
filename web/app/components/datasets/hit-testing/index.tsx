@@ -21,7 +21,7 @@ import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
@@ -217,10 +217,10 @@ const HitTestingPage = ({ datasetId }: Props) => {
         ? resultTitle
         : ''
 
-  const handleClickRecord = useCallback((record: DatasetQueryDetailResponse) => {
+  const handleClickRecord = (record: DatasetQueryDetailResponse) => {
     setQueries(record.queries)
     setQueryInputKey((prev) => prev + 1)
-  }, [])
+  }
 
   const resultContent = isRetrievalLoading ? (
     <HitResultsSkeleton isExternal={isExternal} />

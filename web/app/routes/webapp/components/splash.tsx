@@ -1,5 +1,5 @@
 import type { PropsWithChildren } from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
@@ -49,7 +49,7 @@ export default function Splash({ children }: PropsWithChildren) {
   const message = searchParams.get('message')
   const code = searchParams.get('code')
   const tokenFromUrl = searchParams.get('web_sso_token')
-  const getSigninUrl = useCallback(() => {
+  const getSigninUrl = () => {
     const params = new URLSearchParams(searchParams)
     params.delete('message')
     params.delete('code')
@@ -57,9 +57,9 @@ export default function Splash({ children }: PropsWithChildren) {
     if (loginRedirect) params.set('redirect_url', loginRedirect.target.href)
     else params.delete('redirect_url')
     return `/webapp-signin?${params.toString()}`
-  }, [redirectUrl, searchParams])
+  }
 
-  const backToHome = useCallback(async () => {
+  const backToHome = async () => {
     const loginRedirect = resolveWebAppLoginRedirect(redirectUrl, window.location.origin)
     const address = loginRedirect?.address || resolveWebAppAddress()
     if (!address || (isWebAppSigninPath(pathname) && !loginRedirect)) {
@@ -75,7 +75,7 @@ export default function Splash({ children }: PropsWithChildren) {
     }
     const url = getSigninUrl()
     void navigate(url, { replace: true })
-  }, [getSigninUrl, pathname, redirectUrl, navigate])
+  }
 
   const [isLoading, setIsLoading] = useState(true)
   const [initializationError, setInitializationError] = useState<{
@@ -215,7 +215,6 @@ export default function Splash({ children }: PropsWithChildren) {
       cancelled = true
     }
   }, [
-    shareCode,
     redirectUrl,
     pathname,
     navigate,

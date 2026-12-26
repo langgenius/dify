@@ -6,7 +6,7 @@ import type { ModelParameterModalProps } from '@/app/components/header/account-s
 import type { DatasetConfigs } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo, useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigRetrievalContent from '@/app/components/app/configuration/dataset-config/params-config/config-content'
 import { DATASET_DEFAULT } from '@/config'
@@ -75,34 +75,31 @@ const RetrievalConfig = ({
     }
   }, [retrieval_mode, multiple_retrieval_config])
 
-  const handleChange = useCallback(
-    (configs: DatasetConfigs, isRetrievalModeChange?: boolean) => {
-      // Legacy code, for compatibility, have to keep it
-      if (isRetrievalModeChange) {
-        onRetrievalModeChange(configs.retrieval_model)
-        return
-      }
-      onMultipleRetrievalConfigChange({
-        top_k: configs.top_k,
-        score_threshold: configs.score_threshold_enabled
-          ? (configs.score_threshold ?? DATASET_DEFAULT.score_threshold)
-          : null,
-        reranking_model:
-          retrieval_mode === RETRIEVE_TYPE.oneWay
+  const handleChange = (configs: DatasetConfigs, isRetrievalModeChange?: boolean) => {
+    // Legacy code, for compatibility, have to keep it
+    if (isRetrievalModeChange) {
+      onRetrievalModeChange(configs.retrieval_model)
+      return
+    }
+    onMultipleRetrievalConfigChange({
+      top_k: configs.top_k,
+      score_threshold: configs.score_threshold_enabled
+        ? (configs.score_threshold ?? DATASET_DEFAULT.score_threshold)
+        : null,
+      reranking_model:
+        retrieval_mode === RETRIEVE_TYPE.oneWay
+          ? undefined
+          : !configs.reranking_model?.reranking_provider_name
             ? undefined
-            : !configs.reranking_model?.reranking_provider_name
-              ? undefined
-              : {
-                  provider: configs.reranking_model?.reranking_provider_name,
-                  model: configs.reranking_model?.reranking_model_name,
-                },
-        reranking_mode: configs.reranking_mode,
-        weights: configs.weights,
-        reranking_enable: configs.reranking_enable,
-      })
-    },
-    [onMultipleRetrievalConfigChange, retrieval_mode, onRetrievalModeChange],
-  )
+            : {
+                provider: configs.reranking_model?.reranking_provider_name,
+                model: configs.reranking_model?.reranking_model_name,
+              },
+      reranking_mode: configs.reranking_mode,
+      weights: configs.weights,
+      reranking_enable: configs.reranking_enable,
+    })
+  }
 
   return (
     <Popover
@@ -148,4 +145,4 @@ const RetrievalConfig = ({
     </Popover>
   )
 }
-export default memo(RetrievalConfig)
+export default RetrievalConfig

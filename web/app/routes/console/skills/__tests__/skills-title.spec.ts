@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vite-plus/test'
 import { consoleRoutes } from '../../../console.routes'
 import { resolveRouteTitle } from '../../../title'
 
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
+
 describe('Skills route metadata', () => {
   it('provides the localized document title for the Skills route', async () => {
     const matches = matchRoutes([consoleRoutes], '/skills') ?? []

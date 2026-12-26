@@ -2,7 +2,7 @@ import type { Field } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { memo, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
 import { Type } from '../../../types'
 import { getFieldType, getHasChildren } from '../../../utils'
@@ -67,8 +67,8 @@ const SchemaNode = ({
 
   const hoverTimeout = useTimeout()
 
-  const hasChildren = useMemo(() => getHasChildren(schema), [schema])
-  const type = useMemo(() => getFieldType(schema), [schema])
+  const hasChildren = getHasChildren(schema)
+  const type = getFieldType(schema)
   const isHovering = !readOnly && hoveringProperty === path.join('.')
 
   const handleExpand = () => {
@@ -195,4 +195,4 @@ const SchemaNode = ({
   )
 }
 
-export default memo(SchemaNode)
+export default SchemaNode

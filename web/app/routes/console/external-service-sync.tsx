@@ -3,10 +3,9 @@ import type { DeploymentEdition } from '@dify/contracts/api/console/system-featu
 import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { Fragment, useEffect, useRef, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useRef } from 'react'
 import {
   flushRegistrationSuccess,
-  getRegistrationSuccessSnapshot,
   subscribeRegistrationSuccess,
 } from '@/app/components/base/amplitude/registration-tracking'
 import { useAmplitudeInitialized } from '@/app/components/base/amplitude/use-amplitude-initialized'
@@ -52,10 +51,6 @@ export function AmplitudeIdentitySync() {
   })
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const lastIdentityRef = useRef<string | undefined>(undefined)
-  const registrationSnapshot = useSyncExternalStore(
-    subscribeRegistrationSuccess,
-    getRegistrationSuccessSnapshot,
-  )
 
   useEffect(() => {
     if (!userProfile.id) return
@@ -76,7 +71,17 @@ export function AmplitudeIdentitySync() {
     }
 
     void flushRegistrationSuccess()
-  }, [currentWorkspace, registrationSnapshot, userProfile])
+  }, [currentWorkspace, userProfile])
+
+  // Runs after the identity above is set, so later registrations are attributed to this user.
+  useEffect(() => {
+    if (!userProfile.id) return
+
+    const unsubscribe = subscribeRegistrationSuccess(() => void flushRegistrationSuccess())
+    return () => {
+      unsubscribe()
+    }
+  }, [userProfile.id])
 
   return null
 }

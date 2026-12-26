@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import SingleRunButton from '../../single-run-button'
 
@@ -30,4 +29,4 @@ const NoData = ({ canSingleRun, onSingleRun, disabledReason }: Props) => {
     </div>
   )
 }
-export default memo(NoData)
+export default NoData

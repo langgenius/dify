@@ -105,29 +105,26 @@ const Answer = ({
 
   const { getHumanInputNodeData } = useChatConfigContext()
 
-  const getContainerWidth = () => {
-    if (containerRef.current) setContainerWidth(containerRef.current?.clientWidth + 16)
-  }
   useEffect(() => {
-    getContainerWidth()
+    if (containerRef.current) setContainerWidth(containerRef.current?.clientWidth + 16)
   }, [])
 
-  const getContentWidth = () => {
+  const getContentWidth = useCallback(() => {
     if (contentRef.current) setContentWidth(contentRef.current?.clientWidth)
-  }
+  }, [])
 
   useEffect(() => {
     if (!responding) getContentWidth()
-  }, [responding])
+  }, [getContentWidth, responding])
 
-  const getHumanInputFormContainerWidth = () => {
+  const getHumanInputFormContainerWidth = useCallback(() => {
     if (humanInputFormContainerRef.current)
       setHumanInputFormContainerWidth(humanInputFormContainerRef.current?.clientWidth)
-  }
+  }, [])
 
   useEffect(() => {
     if (hasHumanInputs) getHumanInputFormContainerWidth()
-  }, [hasHumanInputs])
+  }, [getHumanInputFormContainerWidth, hasHumanInputs])
 
   // Recalculate contentWidth when content changes (e.g., SVG preview/source toggle)
   useEffect(() => {
@@ -140,18 +137,15 @@ const Answer = ({
     return () => {
       resizeObserver.disconnect()
     }
-  }, [])
+  }, [getContentWidth, getHumanInputFormContainerWidth])
 
-  const handleSwitchSibling = useCallback(
-    (direction: 'prev' | 'next') => {
-      if (direction === 'prev') {
-        if (item.prevSibling) switchSibling?.(item.prevSibling)
-      } else {
-        if (item.nextSibling) switchSibling?.(item.nextSibling)
-      }
-    },
-    [switchSibling, item.prevSibling, item.nextSibling],
-  )
+  const handleSwitchSibling = (direction: 'prev' | 'next') => {
+    if (direction === 'prev') {
+      if (item.prevSibling) switchSibling?.(item.prevSibling)
+    } else {
+      if (item.nextSibling) switchSibling?.(item.nextSibling)
+    }
+  }
 
   const contentIsEmpty = typeof content === 'string' && content.trim() === ''
   const agentContentNode =

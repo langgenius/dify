@@ -14,7 +14,7 @@ import {
 } from '@langgenius/dify-ui/menu'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
@@ -197,4 +197,4 @@ function AddAccessSubjectMenu({
   )
 }
 
-export default memo(AddAccessSubjectMenu)
+export default AddAccessSubjectMenu

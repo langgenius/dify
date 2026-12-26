@@ -6,7 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import copy from 'copy-to-clipboard'
-import { memo, useCallback, useRef, useState } from 'react'
+import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditorHeightResizeWrap from '@/app/components/app/configuration/config-prompt/prompt-editor-height-resize-wrap'
 import FileListInLog from '@/app/components/base/file-uploader/file-list-in-log'
@@ -70,13 +70,13 @@ const Base = ({
 
   const [isCopied, setIsCopied] = useState(false)
   const copyResetTimeout = useTimeout()
-  const handleCopy = useCallback(() => {
+  const handleCopy = () => {
     copy(value)
     setIsCopied(true)
     copyResetTimeout.start(2000, () => {
       setIsCopied(false)
     })
-  }, [copyResetTimeout, value])
+  }
 
   return (
     <Wrap className={cn(wrapClassName)} style={wrapStyle} isInNode={isInNode} isExpand={isExpand}>

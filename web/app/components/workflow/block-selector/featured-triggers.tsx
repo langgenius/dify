@@ -74,7 +74,7 @@ const FeaturedTriggers = ({
     setVisibleCount(INITIAL_VISIBLE_COUNT)
   }
 
-  const limitedPlugins = useMemo(() => plugins.slice(0, MAX_RECOMMENDED_COUNT), [plugins])
+  const limitedPlugins = plugins.slice(0, MAX_RECOMMENDED_COUNT)
 
   const { installedProviders, uninstalledPlugins } = useMemo(() => {
     const installed: TriggerWithProvider[] = []

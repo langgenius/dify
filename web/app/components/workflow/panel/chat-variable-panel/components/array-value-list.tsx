@@ -2,7 +2,6 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { produce } from 'immer'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import RemoveButton from '@/app/components/workflow/nodes/_base/components/remove-button'
 
@@ -15,36 +14,30 @@ type Props = {
 const ArrayValueList = ({ isString = true, list, onChange }: Props) => {
   const { t } = useTranslation(['workflow'])
 
-  const handleValueChange = useCallback(
-    (index: number) => {
-      return (value: string | number | undefined) => {
-        const newList = produce(list, (draft) => {
-          draft[index] = value
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleValueChange = (index: number) => {
+    return (value: string | number | undefined) => {
+      const newList = produce(list, (draft) => {
+        draft[index] = value
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleItemRemove = useCallback(
-    (index: number) => {
-      return () => {
-        const newList = produce(list, (draft) => {
-          draft.splice(index, 1)
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleItemRemove = (index: number) => {
+    return () => {
+      const newList = produce(list, (draft) => {
+        draft.splice(index, 1)
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleItemAdd = useCallback(() => {
+  const handleItemAdd = () => {
     const newList = produce(list, (draft) => {
       draft.push(undefined)
     })
     onChange(newList)
-  }, [list, onChange])
+  }
 
   return (
     <div className="w-full space-y-2">
@@ -84,4 +77,4 @@ const ArrayValueList = ({ isString = true, list, onChange }: Props) => {
     </div>
   )
 }
-export default memo(ArrayValueList)
+export default ArrayValueList

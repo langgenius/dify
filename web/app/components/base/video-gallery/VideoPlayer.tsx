@@ -133,7 +133,7 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
       video.removeEventListener('timeupdate', setVideoTime)
       video.removeEventListener('ended', handleEnded)
     }
-  }, [src, srcs])
+  }, [])
 
   useEffect(() => {
     return () => {

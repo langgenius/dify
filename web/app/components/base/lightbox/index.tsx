@@ -2,7 +2,7 @@ import type { DialogActions, DialogProps, DialogTriggerProps } from '@langgenius
 import type { ReactNode } from 'react'
 import type { LightboxContextValue, LightboxItem, LightboxValueChangeHandler } from './context'
 import { Dialog, DialogBackdrop, DialogPortal, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { LightboxContext, useLightboxContext } from './context'
 import { LightboxViewer } from './viewer'
 
@@ -45,19 +45,16 @@ function Lightbox({
     items.findIndex((item) => item.value === value),
   )
 
-  const context = useMemo<LightboxContextValue>(
-    () => ({
-      items,
-      index,
-      setValue: (nextValue, eventDetails) => {
-        if (nextValue === value) return
-        setUncontrolledValue(nextValue)
-        onValueChange?.(nextValue, eventDetails)
-      },
-      close: () => actionsRef.current?.close(),
-    }),
-    [items, index, value, onValueChange],
-  )
+  const context: LightboxContextValue = {
+    items,
+    index,
+    setValue: (nextValue, eventDetails) => {
+      if (nextValue === value) return
+      setUncontrolledValue(nextValue)
+      onValueChange?.(nextValue, eventDetails)
+    },
+    close: () => actionsRef.current?.close(),
+  }
 
   return (
     <LightboxContext value={context}>

@@ -3,7 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { collaborationManager } from '../collaboration/core/collaboration-manager'
 import { useCollaborativeWorkflow } from '../hooks/use-collaborative-workflow'
@@ -37,40 +37,34 @@ const ViewWorkflowHistory = () => {
   const { pastStates, futureStates, undo, redo, clear } = useWorkflowHistoryTemporal()
   const [currentHistoryStateIndex, setCurrentHistoryStateIndex] = useState<number>(0)
 
-  const handleClearHistory = useCallback(() => {
+  const handleClearHistory = () => {
     clear()
     setCurrentHistoryStateIndex(0)
-  }, [clear])
+  }
 
-  const handleSetState = useCallback(
-    ({ index }: ChangeHistoryEntry) => {
-      const diff = currentHistoryStateIndex + index
-      if (diff === 0) return
+  const handleSetState = ({ index }: ChangeHistoryEntry) => {
+    const diff = currentHistoryStateIndex + index
+    if (diff === 0) return
 
-      if (diff < 0) undo(diff * -1)
-      else redo(diff)
+    if (diff < 0) undo(diff * -1)
+    else redo(diff)
 
-      const { edges, nodes } = store.getState()
-      if (edges.length === 0 && nodes.length === 0) return
+    const { edges, nodes } = store.getState()
+    if (edges.length === 0 && nodes.length === 0) return
 
-      const shouldBroadcast = collaborationManager.isConnected()
-      const { setEdges, setNodes } = collaborativeWorkflow.getState()
-      setEdges(edges, shouldBroadcast)
-      setNodes(nodes, shouldBroadcast, 'history:jump')
-      if (collaborationManager.isConnected()) collaborationManager.emitHistoryAction('jump')
-    },
-    [collaborativeWorkflow, currentHistoryStateIndex, redo, store, undo],
-  )
+    const shouldBroadcast = collaborationManager.isConnected()
+    const { setEdges, setNodes } = collaborativeWorkflow.getState()
+    setEdges(edges, shouldBroadcast)
+    setNodes(nodes, shouldBroadcast, 'history:jump')
+    if (collaborationManager.isConnected()) collaborationManager.emitHistoryAction('jump')
+  }
 
-  const calculateStepLabel = useCallback(
-    (index: number) => {
-      if (!index) return
+  const calculateStepLabel = (index: number) => {
+    if (!index) return
 
-      const count = index < 0 ? index * -1 : index
-      return `${index > 0 ? t(($) => $['changeHistory.stepForward'], { ns: 'workflowHistory', count }) : t(($) => $['changeHistory.stepBackward'], { ns: 'workflowHistory', count })}`
-    },
-    [t],
-  )
+    const count = index < 0 ? index * -1 : index
+    return `${index > 0 ? t(($) => $['changeHistory.stepForward'], { ns: 'workflowHistory', count }) : t(($) => $['changeHistory.stepBackward'], { ns: 'workflowHistory', count })}`
+  }
 
   const calculateChangeList: ChangeHistoryList = useMemo(() => {
     const filterList = (
@@ -123,13 +117,10 @@ const ViewWorkflowHistory = () => {
     }
   }, [futureStates, getHistoryLabel, pastStates, store])
 
-  const composeHistoryItemLabel = useCallback(
-    (nodeTitle: string | undefined, baseLabel: string) => {
-      if (!nodeTitle) return baseLabel
-      return `${nodeTitle} ${baseLabel}`
-    },
-    [],
-  )
+  const composeHistoryItemLabel = (nodeTitle: string | undefined, baseLabel: string) => {
+    if (!nodeTitle) return baseLabel
+    return `${nodeTitle} ${baseLabel}`
+  }
 
   return (
     <Popover
@@ -299,4 +290,4 @@ const ViewWorkflowHistory = () => {
   )
 }
 
-export default memo(ViewWorkflowHistory)
+export default ViewWorkflowHistory

@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.unmock('react-i18next')
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 vi.mock('@/service/console', () => ({
   consoleClient: {
     account: { profile: { get: mocks.getProfile } },

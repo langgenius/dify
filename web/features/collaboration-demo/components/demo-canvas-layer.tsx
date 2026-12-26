@@ -11,7 +11,7 @@ import {
 } from '@langgenius/dify-ui/popover'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStore, useViewport } from 'reactflow'
+import { useStore, useStoreApi, useViewport } from 'reactflow'
 import { isFinished, isPlaying } from '@/app/components/base/timeline/timeline'
 import { useTimeline, useTimelineWrite } from '@/app/components/base/timeline/use-timeline'
 import { CollaboratorCursor } from '@/app/components/workflow/collaboration/components/collaborator-cursor'
@@ -75,7 +75,7 @@ function DraftInput({
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current
-    if (textarea) textarea.scrollTop = textarea.scrollHeight
+    if (textarea && typed) textarea.scrollTop = textarea.scrollHeight
   }, [typed])
 
   return (
@@ -145,6 +145,7 @@ export function DemoCanvasLayer({
   const samViewing = useTimeline(({ seconds }) => samViewingAt(seconds))
   const replyAuthor = useTimeline(({ seconds }) => replyAuthorAt(seconds))
   const { x: vx, y: vy, zoom } = useViewport()
+  const flowStore = useStoreApi()
   const canvas = useStore((state) => state.domNode)
   const direction = useDirection()
   const canvasBounds = getCommentPopupBounds({ canvas: canvas ?? null, direction })
@@ -194,7 +195,12 @@ export function DemoCanvasLayer({
           : { box, layer, popup },
       )
     }
-    const frameId = requestAnimationFrame(measureThread)
+    let frameId = requestAnimationFrame(measureThread)
+    const unsubscribeViewport = flowStore.subscribe((state, previousState) => {
+      if (state.transform === previousState.transform) return
+      cancelAnimationFrame(frameId)
+      frameId = requestAnimationFrame(measureThread)
+    })
     const resizeObserver = new ResizeObserver(measureThread)
     resizeObserver.observe(popup)
     resizeObserver.observe(layer)
@@ -206,10 +212,11 @@ export function DemoCanvasLayer({
     })
     return () => {
       cancelAnimationFrame(frameId)
+      unsubscribeViewport()
       resizeObserver.disconnect()
       positionObserver.disconnect()
     }
-  }, [layer, popup, vx, vy, zoom])
+  }, [flowStore, layer, popup])
 
   const toScreen = ({ x, y }: Point) => ({ x: x * zoom + vx, y: y * zoom + vy })
   const pin = toScreen(demoCommentPosition)

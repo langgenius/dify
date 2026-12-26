@@ -12,7 +12,7 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
-import { useId, useMemo } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentCollaborationSection, AgentCollaborationStatus } from '../collaboration/presence'
 import { AgentOrchestrateAddActionsProvider } from './add-actions'
@@ -107,26 +107,23 @@ export function AgentConfigurationPanel({
       />
     ) : null)
   const draftType = isBuildDraftActive ? ('debug_build' as const) : ('draft' as const)
-  const configApiContext = useMemo(
-    () =>
-      appId && nodeId
-        ? {
-            agentId,
-            draftType,
-            versionId: selectedVersionSnapshot?.id ?? undefined,
-            workflow: {
-              appId,
-              nodeId,
-            },
-          }
-        : {
-            agentId,
-            trialAppId,
-            draftType,
-            versionId: selectedVersionSnapshot?.id ?? trialVersionId,
+  const configApiContext =
+    appId && nodeId
+      ? {
+          agentId,
+          draftType,
+          versionId: selectedVersionSnapshot?.id ?? undefined,
+          workflow: {
+            appId,
+            nodeId,
           },
-    [agentId, appId, draftType, nodeId, selectedVersionSnapshot?.id, trialAppId, trialVersionId],
-  )
+        }
+      : {
+          agentId,
+          trialAppId,
+          draftType,
+          versionId: selectedVersionSnapshot?.id ?? trialVersionId,
+        }
 
   return (
     <div

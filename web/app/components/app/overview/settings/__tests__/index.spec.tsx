@@ -237,6 +237,25 @@ describe('SettingsDialog', () => {
     )
   })
 
+  it('shows and saves English for a site whose language is no longer supported', async () => {
+    const user = userEvent.setup()
+    await renderSettingsDialog(user, {
+      ...mockAppInfo,
+      site: { ...mockAppInfo.site, default_language: 'fa-IR' },
+    })
+
+    expect(
+      screen.getByRole('combobox', { name: 'appOverview.overview.appInfo.settings.language' }),
+    ).toHaveTextContent('English (United States)')
+    await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+
+    await waitFor(() =>
+      expect(mockOnSave).toHaveBeenCalledWith(
+        expect.objectContaining({ default_language: 'en-US' }),
+      ),
+    )
+  })
+
   it('should save valid settings and close the modal', async () => {
     const user = userEvent.setup()
     mockOnSave.mockResolvedValueOnce(true)

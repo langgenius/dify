@@ -1,7 +1,7 @@
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { produce } from 'immer'
-import { memo, useCallback, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
@@ -18,26 +18,23 @@ const ConfigDocument = () => {
   const isDocumentEnabled =
     file?.allowed_file_types?.includes(SupportUploadFileTypes.document) ?? false
 
-  const handleChange = useCallback(
-    (value: boolean) => {
-      const { features, setFeatures } = featuresStore!.getState()
+  const handleChange = (value: boolean) => {
+    const { features, setFeatures } = featuresStore!.getState()
 
-      const newFeatures = produce(features, (draft) => {
-        if (value) {
-          draft.file!.allowed_file_types = Array.from(
-            new Set([...(draft.file?.allowed_file_types || []), SupportUploadFileTypes.document]),
-          )
-        } else {
-          draft.file!.allowed_file_types = draft.file!.allowed_file_types?.filter(
-            (type) => type !== SupportUploadFileTypes.document,
-          )
-        }
-        if (draft.file) draft.file.enabled = (draft.file.allowed_file_types?.length ?? 0) > 0
-      })
-      setFeatures(newFeatures)
-    },
-    [featuresStore],
-  )
+    const newFeatures = produce(features, (draft) => {
+      if (value) {
+        draft.file!.allowed_file_types = Array.from(
+          new Set([...(draft.file?.allowed_file_types || []), SupportUploadFileTypes.document]),
+        )
+      } else {
+        draft.file!.allowed_file_types = draft.file!.allowed_file_types?.filter(
+          (type) => type !== SupportUploadFileTypes.document,
+        )
+      }
+      if (draft.file) draft.file.enabled = (draft.file.allowed_file_types?.length ?? 0) > 0
+    })
+    setFeatures(newFeatures)
+  }
 
   if (!isShowDocumentConfig || (readonly && !isDocumentEnabled)) return null
 
@@ -71,4 +68,4 @@ const ConfigDocument = () => {
     </div>
   )
 }
-export default memo(ConfigDocument)
+export default ConfigDocument

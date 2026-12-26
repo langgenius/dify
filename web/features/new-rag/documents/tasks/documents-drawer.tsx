@@ -13,7 +13,7 @@ import {
 } from '@langgenius/dify-ui/sheet'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -174,14 +174,25 @@ function DocumentsTaskQueryRecovery() {
 
 function useDocumentsTaskRowTitle(task: BackgroundTask) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeTasks'])
-  const rowLabelsAtom = useMemo(() => createTaskDrawerRowLabelsAtom(task), [task])
-  const {
-    documentTitle: resolvedDocumentTitle,
-    documentTitlePending,
-    sourceTitle,
-  } = useAtomValueRawSync(rowLabelsAtom)
+  const { documentId, sourceId } = task
+  const [rowLabels, setRowLabels] = useState(() => ({
+    documentId,
+    sourceId,
+    labelsAtom: createTaskDrawerRowLabelsAtom(documentId, sourceId),
+  }))
+  if (rowLabels.documentId !== documentId || rowLabels.sourceId !== sourceId) {
+    setRowLabels({
+      documentId,
+      sourceId,
+      labelsAtom: createTaskDrawerRowLabelsAtom(documentId, sourceId),
+    })
+  }
+  const labels = useAtomValueRawSync(rowLabels.labelsAtom)
+  const { documentTitlePending } = labels
+  const sourceTitle = task.sourceTitle ?? labels.sourceTitle
   const documentTitle =
-    resolvedDocumentTitle ??
+    task.documentTitle ??
+    labels.documentTitle ??
     (task.documentId
       ? documentTitlePending
         ? t(($) => $.documentColumn)
@@ -501,19 +512,11 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
 
 function DocumentsTaskRow({ task: baseTask }: { task: BackgroundTask }) {
   const progressStore = useAtomValueRawSync(taskProgressStoreAtom)
-  const subscribeToProgress = useCallback(
-    (listener: () => void) => progressStore.subscribeTask(baseTask.id, listener),
-    [baseTask.id, progressStore],
-  )
-  const getProgress = useCallback(
-    () => progressStore.get(baseTask.id),
-    [baseTask.id, progressStore],
-  )
+  const subscribeToProgress = (listener: () => void) =>
+    progressStore.subscribeTask(baseTask.id, listener)
+  const getProgress = () => progressStore.get(baseTask.id)
   const streamedProgress = useSyncExternalStore(subscribeToProgress, getProgress)
-  const task = useMemo(
-    () => taskWithStreamProgress(baseTask, streamedProgress),
-    [baseTask, streamedProgress],
-  )
+  const task = taskWithStreamProgress(baseTask, streamedProgress)
 
   return (
     <li className="flex min-h-15.5 items-center gap-2.5 py-3.5">

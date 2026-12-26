@@ -1,7 +1,6 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo } from 'react'
 import { permissionContextAtom } from '@/context/permission-state'
 import { LogEmptyState } from '@/features/logs/log-empty-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -58,4 +57,4 @@ const EmptyElement = ({ appDetail }: { appDetail: AppDetailWithSite }) => {
   )
 }
 
-export default memo(EmptyElement)
+export default EmptyElement

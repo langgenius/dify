@@ -2,7 +2,6 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type ActionsProps = {
@@ -67,4 +66,4 @@ const Actions = ({ onApplyTemplate, openEditModal, handleExportDSL, onDelete }: 
   )
 }
 
-export default memo(Actions)
+export default Actions

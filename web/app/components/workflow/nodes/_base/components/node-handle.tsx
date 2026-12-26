@@ -4,7 +4,7 @@ import type { BlockDefaultValue } from '../../../block-selector/types'
 import type { Node } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Handle, Position } from 'reactflow'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
@@ -39,105 +39,103 @@ const canAutoOpenStartNodeSelector = (nodeType: BlockEnum, isChatflow: boolean) 
   )
 }
 
-export const NodeTargetHandle = memo(
-  ({ id, data, handleId, handleClassName, nodeSelectorClassName }: NodeHandleProps) => {
-    const [open, setOpen] = useState(false)
-    const triggerRef = useRef<HTMLButtonElement>(null)
-    const preserveOutsideFocusRef = useRef(false)
-    const { handleNodeAdd } = useNodesInteractions()
-    const { nodesReadOnly } = useNodesReadOnly()
-    const connected = data._connectedTargetHandleIds?.includes(handleId)
-    const { availablePrevBlocks } = useAvailableBlocks(
-      getNodeCatalogType(data),
-      data.isInIteration || data.isInLoop,
-    )
-    const isConnectable = !!availablePrevBlocks.length
+export const NodeTargetHandle = ({
+  id,
+  data,
+  handleId,
+  handleClassName,
+  nodeSelectorClassName,
+}: NodeHandleProps) => {
+  const [open, setOpen] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const preserveOutsideFocusRef = useRef(false)
+  const { handleNodeAdd } = useNodesInteractions()
+  const { nodesReadOnly } = useNodesReadOnly()
+  const connected = data._connectedTargetHandleIds?.includes(handleId)
+  const { availablePrevBlocks } = useAvailableBlocks(
+    getNodeCatalogType(data),
+    data.isInIteration || data.isInLoop,
+  )
+  const isConnectable = !!availablePrevBlocks.length
 
-    const handleOpenChange = useCallback((v: boolean, details?: PopoverChangeEventDetails) => {
-      preserveOutsideFocusRef.current =
-        details?.reason === 'outside-press' || details?.reason === 'focus-out'
-      setOpen(v)
-    }, [])
-    const handleHandleClick = useCallback(
-      (e: MouseEvent) => {
-        e.stopPropagation()
-        preserveOutsideFocusRef.current = false
-        if (!connected) setOpen((v) => !v)
+  const handleOpenChange = (v: boolean, details?: PopoverChangeEventDetails) => {
+    preserveOutsideFocusRef.current =
+      details?.reason === 'outside-press' || details?.reason === 'focus-out'
+    setOpen(v)
+  }
+  const handleHandleClick = (e: MouseEvent) => {
+    e.stopPropagation()
+    preserveOutsideFocusRef.current = false
+    if (!connected) setOpen((v) => !v)
+  }
+  const handleSelect = (type: BlockEnum, pluginDefaultValue?: BlockDefaultValue) => {
+    handleNodeAdd(
+      {
+        nodeType: type,
+        pluginDefaultValue,
       },
-      [connected],
-    )
-    const handleSelect = useCallback(
-      (type: BlockEnum, pluginDefaultValue?: BlockDefaultValue) => {
-        handleNodeAdd(
-          {
-            nodeType: type,
-            pluginDefaultValue,
-          },
-          {
-            nextNodeId: id,
-            nextNodeTargetHandle: handleId,
-          },
-        )
+      {
+        nextNodeId: id,
+        nextNodeTargetHandle: handleId,
       },
-      [handleNodeAdd, id, handleId],
     )
+  }
 
-    return (
-      <>
-        <Handle
-          id={handleId}
-          type="target"
-          position={Position.Left}
-          className={cn(
-            'z-1 size-4! rounded-none! border-none! bg-transparent! outline-hidden!',
-            'before:absolute before:-inset-1 before:scale-(--workflow-control-scale,1)',
-            'after:absolute after:inset-s-1.5 after:top-1 after:h-2 after:w-0.5 after:bg-workflow-link-line-handle',
-            data._runningStatus === NodeRunningStatus.Succeeded &&
-              'after:bg-workflow-link-line-success-handle',
-            data._runningStatus === NodeRunningStatus.Failed &&
-              'after:bg-workflow-link-line-error-handle',
-            data._runningStatus === NodeRunningStatus.Exception &&
-              'after:bg-workflow-link-line-failure-handle',
-            !connected && 'after:opacity-0',
-            (data.type === BlockEnum.Start ||
-              data.type === BlockEnum.TriggerWebhook ||
-              data.type === BlockEnum.TriggerSchedule ||
-              data.type === BlockEnum.TriggerPlugin) &&
-              'opacity-0',
-            handleClassName,
-          )}
-          isConnectable={isConnectable}
-          onClick={handleHandleClick}
-        >
-          {!connected && isConnectable && !nodesReadOnly && (
-            <BlockSelector
-              triggerRef={triggerRef}
-              finalFocus={() => (preserveOutsideFocusRef.current ? false : triggerRef.current)}
-              open={open}
-              onOpenChange={handleOpenChange}
-              onSelect={handleSelect}
-              snippetInsertPayload={{
-                nextNodeId: id,
-                nextNodeTargetHandle: handleId,
-              }}
-              triggerStyle={{ scale: 'var(--workflow-control-scale, 1)' }}
-              side="left"
-              showStartTab
-              triggerClassName={`
+  return (
+    <>
+      <Handle
+        id={handleId}
+        type="target"
+        position={Position.Left}
+        className={cn(
+          'z-1 size-4! rounded-none! border-none! bg-transparent! outline-hidden!',
+          'before:absolute before:-inset-1 before:scale-(--workflow-control-scale,1)',
+          'after:absolute after:inset-s-1.5 after:top-1 after:h-2 after:w-0.5 after:bg-workflow-link-line-handle',
+          data._runningStatus === NodeRunningStatus.Succeeded &&
+            'after:bg-workflow-link-line-success-handle',
+          data._runningStatus === NodeRunningStatus.Failed &&
+            'after:bg-workflow-link-line-error-handle',
+          data._runningStatus === NodeRunningStatus.Exception &&
+            'after:bg-workflow-link-line-failure-handle',
+          !connected && 'after:opacity-0',
+          (data.type === BlockEnum.Start ||
+            data.type === BlockEnum.TriggerWebhook ||
+            data.type === BlockEnum.TriggerSchedule ||
+            data.type === BlockEnum.TriggerPlugin) &&
+            'opacity-0',
+          handleClassName,
+        )}
+        isConnectable={isConnectable}
+        onClick={handleHandleClick}
+      >
+        {!connected && isConnectable && !nodesReadOnly && (
+          <BlockSelector
+            triggerRef={triggerRef}
+            finalFocus={() => (preserveOutsideFocusRef.current ? false : triggerRef.current)}
+            open={open}
+            onOpenChange={handleOpenChange}
+            onSelect={handleSelect}
+            snippetInsertPayload={{
+              nextNodeId: id,
+              nextNodeTargetHandle: handleId,
+            }}
+            triggerStyle={{ scale: 'var(--workflow-control-scale, 1)' }}
+            side="left"
+            showStartTab
+            triggerClassName={`
                 absolute -inset-s-1 -top-1 opacity-0 pointer-events-none transition-opacity duration-150
                 ${nodeSelectorClassName}
                 group-hover:opacity-100 focus:opacity-100
                 ${data.selected && 'opacity-100'}
                 data-popup-open:opacity-100
               `}
-              availableBlocksTypes={availablePrevBlocks}
-            />
-          )}
-        </Handle>
-      </>
-    )
-  },
-)
+            availableBlocksTypes={availablePrevBlocks}
+          />
+        )}
+      </Handle>
+    </>
+  )
+}
 NodeTargetHandle.displayName = 'NodeTargetHandle'
 
 export const NodeSourceHandle = memo(
@@ -180,32 +178,29 @@ export const NodeSourceHandle = memo(
       hasAgentV2OutputRoutes(data) ||
       data.type === BlockEnum.HumanInput ||
       data.error_strategy === ErrorHandleTypeEnum.failBranch
-    const handleOpenChange = useCallback((v: boolean, details?: PopoverChangeEventDetails) => {
+    const handleOpenChange = (v: boolean, details?: PopoverChangeEventDetails) => {
       preserveOutsideFocusRef.current =
         details?.reason === 'outside-press' || details?.reason === 'focus-out'
       setOpen(v)
-    }, [])
-    const handleHandleClick = useCallback((e: MouseEvent) => {
+    }
+    const handleHandleClick = (e: MouseEvent) => {
       e.stopPropagation()
       preserveOutsideFocusRef.current = false
       openedFromHandleRef.current = true
       setOpen((v) => !v)
-    }, [])
-    const handleSelect = useCallback(
-      (type: BlockEnum, pluginDefaultValue?: BlockDefaultValue) => {
-        handleNodeAdd(
-          {
-            nodeType: type,
-            pluginDefaultValue,
-          },
-          {
-            prevNodeId: id,
-            prevNodeSourceHandle: handleId,
-          },
-        )
-      },
-      [handleNodeAdd, id, handleId],
-    )
+    }
+    const handleSelect = (type: BlockEnum, pluginDefaultValue?: BlockDefaultValue) => {
+      handleNodeAdd(
+        {
+          nodeType: type,
+          pluginDefaultValue,
+        },
+        {
+          prevNodeId: id,
+          prevNodeSourceHandle: handleId,
+        },
+      )
+    }
 
     useEffect(() => {
       if (!shouldAutoOpenStartNodeSelector) return

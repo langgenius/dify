@@ -2,7 +2,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export type Props = {
@@ -93,4 +93,4 @@ const CSVUploader = ({ file, updateFile }: Props) => {
   )
 }
 
-export default memo(CSVUploader)
+export default CSVUploader

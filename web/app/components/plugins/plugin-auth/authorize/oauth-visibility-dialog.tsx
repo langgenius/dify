@@ -12,7 +12,6 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import PermissionSelector from './permission-selector'
 
@@ -73,4 +72,4 @@ const OAuthVisibilityDialog = ({
   )
 }
 
-export default memo(OAuthVisibilityDialog)
+export default OAuthVisibilityDialog

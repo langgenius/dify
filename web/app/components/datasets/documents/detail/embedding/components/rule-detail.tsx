@@ -1,7 +1,6 @@
 import type { ProcessRuleResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { IndexingType, ProcessMode } from '@/models/datasets'
 import { indexMethodIcon, retrievalIcon } from '../../../../create/icons'
@@ -19,7 +18,7 @@ const getRetrievalIcon = (method?: RETRIEVE_METHOD) => {
   return retrievalIcon.vector
 }
 
-const RuleDetail = memo(({ sourceData, indexingType, retrievalMethod }: RuleDetailProps) => {
+const RuleDetail = ({ sourceData, indexingType, retrievalMethod }: RuleDetailProps) => {
   const { t } = useTranslation([
     'dataset',
     'datasetCreation',
@@ -33,58 +32,52 @@ const RuleDetail = memo(({ sourceData, indexingType, retrievalMethod }: RuleDeta
     textCleaning: t(($) => $['embedding.textCleaning'], { ns: 'datasetDocuments' }),
   }
 
-  const getRuleName = useCallback(
-    (key: string) => {
-      const ruleNameMap: Record<string, string> = {
-        remove_extra_spaces: t(($) => $['stepTwo.removeExtraSpaces'], { ns: 'datasetCreation' }),
-        remove_urls_emails: t(($) => $['stepTwo.removeUrlEmails'], { ns: 'datasetCreation' }),
-        remove_stopwords: t(($) => $['stepTwo.removeStopwords'], { ns: 'datasetCreation' }),
-      }
-      return ruleNameMap[key]
-    },
-    [t],
-  )
+  const getRuleName = (key: string) => {
+    const ruleNameMap: Record<string, string> = {
+      remove_extra_spaces: t(($) => $['stepTwo.removeExtraSpaces'], { ns: 'datasetCreation' }),
+      remove_urls_emails: t(($) => $['stepTwo.removeUrlEmails'], { ns: 'datasetCreation' }),
+      remove_stopwords: t(($) => $['stepTwo.removeStopwords'], { ns: 'datasetCreation' }),
+    }
+    return ruleNameMap[key]
+  }
 
-  const getValue = useCallback(
-    (field: string) => {
-      const defaultValue = '-'
+  const getValue = (field: string) => {
+    const defaultValue = '-'
 
-      if (!sourceData?.mode) return defaultValue
+    if (!sourceData?.mode) return defaultValue
 
-      const maxTokens =
-        typeof sourceData?.rules?.segmentation?.max_tokens === 'number'
-          ? sourceData.rules.segmentation.max_tokens
-          : defaultValue
+    const maxTokens =
+      typeof sourceData?.rules?.segmentation?.max_tokens === 'number'
+        ? sourceData.rules.segmentation.max_tokens
+        : defaultValue
 
-      const childMaxTokens =
-        typeof sourceData?.rules?.subchunk_segmentation?.max_tokens === 'number'
-          ? sourceData.rules.subchunk_segmentation.max_tokens
-          : defaultValue
+    const childMaxTokens =
+      typeof sourceData?.rules?.subchunk_segmentation?.max_tokens === 'number'
+        ? sourceData.rules.subchunk_segmentation.max_tokens
+        : defaultValue
 
-      const isGeneralMode = sourceData.mode === ProcessMode.general
+    const isGeneralMode = sourceData.mode === ProcessMode.general
 
-      const fieldValueMap: Record<string, string | number> = {
-        mode: isGeneralMode
-          ? t(($) => $['embedding.custom'], { ns: 'datasetDocuments' })
-          : `${t(($) => $['embedding.hierarchical'], { ns: 'datasetDocuments' })} · ${
-              sourceData?.rules?.parent_mode === 'paragraph'
-                ? t(($) => $['parentMode.paragraph'], { ns: 'dataset' })
-                : t(($) => $['parentMode.fullDoc'], { ns: 'dataset' })
-            }`,
-        segmentLength: isGeneralMode
-          ? maxTokens
-          : `${t(($) => $['embedding.parentMaxTokens'], { ns: 'datasetDocuments' })} ${maxTokens}; ${t(($) => $['embedding.childMaxTokens'], { ns: 'datasetDocuments' })} ${childMaxTokens}`,
-        textCleaning:
-          sourceData?.rules?.pre_processing_rules
-            ?.filter((rule) => rule.enabled)
-            .map((rule) => getRuleName(rule.id))
-            .join(',') || defaultValue,
-      }
+    const fieldValueMap: Record<string, string | number> = {
+      mode: isGeneralMode
+        ? t(($) => $['embedding.custom'], { ns: 'datasetDocuments' })
+        : `${t(($) => $['embedding.hierarchical'], { ns: 'datasetDocuments' })} · ${
+            sourceData?.rules?.parent_mode === 'paragraph'
+              ? t(($) => $['parentMode.paragraph'], { ns: 'dataset' })
+              : t(($) => $['parentMode.fullDoc'], { ns: 'dataset' })
+          }`,
+      segmentLength: isGeneralMode
+        ? maxTokens
+        : `${t(($) => $['embedding.parentMaxTokens'], { ns: 'datasetDocuments' })} ${maxTokens}; ${t(($) => $['embedding.childMaxTokens'], { ns: 'datasetDocuments' })} ${childMaxTokens}`,
+      textCleaning:
+        sourceData?.rules?.pre_processing_rules
+          ?.filter((rule) => rule.enabled)
+          .map((rule) => getRuleName(rule.id))
+          .join(',') || defaultValue,
+    }
 
-      return fieldValueMap[field] ?? defaultValue
-    },
-    [sourceData, t, getRuleName],
-  )
+    return fieldValueMap[field] ?? defaultValue
+  }
 
   const isEconomical = indexingType === IndexingType.ECONOMICAL
 
@@ -128,7 +121,7 @@ const RuleDetail = memo(({ sourceData, indexingType, retrievalMethod }: RuleDeta
       />
     </div>
   )
-})
+}
 
 RuleDetail.displayName = 'RuleDetail'
 

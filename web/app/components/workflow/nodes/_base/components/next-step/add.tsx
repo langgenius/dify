@@ -1,6 +1,6 @@
 import type { CommonNodeType, OnSelectBlock } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockSelector from '@/app/components/workflow/block-selector'
 import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
@@ -25,25 +25,22 @@ const Add = ({ nodeId, nodeData, sourceHandle, isParallel, isFailBranch }: AddPr
     nodeData.isInIteration || nodeData.isInLoop,
   )
 
-  const handleSelect = useCallback<OnSelectBlock>(
-    (type, pluginDefaultValue) => {
-      handleNodeAdd(
-        {
-          nodeType: type,
-          pluginDefaultValue,
-        },
-        {
-          prevNodeId: nodeId,
-          prevNodeSourceHandle: sourceHandle,
-        },
-      )
-    },
-    [handleNodeAdd, nodeId, sourceHandle],
-  )
+  const handleSelect: OnSelectBlock = (type, pluginDefaultValue) => {
+    handleNodeAdd(
+      {
+        nodeType: type,
+        pluginDefaultValue,
+      },
+      {
+        prevNodeId: nodeId,
+        prevNodeSourceHandle: sourceHandle,
+      },
+    )
+  }
 
-  const handleOpenChange = useCallback((newOpen: boolean) => {
+  const handleOpenChange = (newOpen: boolean) => {
     setOpen(newOpen)
-  }, [])
+  }
 
   const tip = useMemo(() => {
     if (isFailBranch) return t(($) => $['common.addFailureBranch'], { ns: 'workflow' })
@@ -84,4 +81,4 @@ const Add = ({ nodeId, nodeData, sourceHandle, isParallel, isFailBranch }: AddPr
   )
 }
 
-export default memo(Add)
+export default Add

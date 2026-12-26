@@ -1,6 +1,6 @@
 import type { ZodType } from 'zod'
 import type { BaseConfiguration } from '@/app/components/base/form/form-scenarios/base/types'
-import { useCallback, useImperativeHandle } from 'react'
+import { useImperativeHandle } from 'react'
 import { useAppForm } from '@/app/components/base/form'
 import BaseField from '@/app/components/base/form/form-scenarios/base/field'
 import { toast } from '@/app/notifications'
@@ -53,9 +53,9 @@ const Form = ({
     }
   }, [form])
 
-  const handleReset = useCallback(() => {
+  const handleReset = () => {
     form.reset()
-  }, [form])
+  }
 
   return (
     <form

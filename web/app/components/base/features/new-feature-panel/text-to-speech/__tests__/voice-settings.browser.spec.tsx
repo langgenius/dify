@@ -115,6 +115,27 @@ it.each(['app', 'agent'] as const)(
   },
 )
 
+it('keeps a saved voice language that has no interface translation', async () => {
+  const Route = routeTo({ appId })
+  const { screen } = await renderFeature(
+    <Route>
+      <Settings />
+    </Route>,
+    { text2speech: { enabled: true, language: 'hi-IN', voice: 'echo' } },
+  )
+  await screen.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect
+    .element(screen.getByRole('combobox', { name: 'Language', exact: true }))
+    .toHaveTextContent('Hindi')
+  await expect
+    .element(screen.getByRole('combobox', { name: 'Voice', exact: true }))
+    .toHaveTextContent('Echo')
+  expect(fake.console.apps.byAppId.textToAudio.voices.get).toHaveBeenCalledExactlyOnceWith({
+    params: { app_id: appId },
+    query: { language: 'hi-IN' },
+  })
+})
+
 it('auditions the displayed fallback voice with the real language catalog and native audio', async () => {
   const Route = routeTo({ agentId })
   const wav = createWavFixture({ duration: 10 })

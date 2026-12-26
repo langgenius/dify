@@ -54,29 +54,23 @@ const CreatorsFilter = ({ value, onChange }: CreatorsFilterProps) => {
   const triggerRef = useRef<HTMLButtonElement>(null)
   const selectedCountId = useId()
 
-  const creators = useMemo(() => {
-    return [...(membersData?.accounts ?? [])]
-      .filter((member) => member.status !== 'pending')
-      .sort((left, right) => {
-        if (left.id === currentUserId) return -1
-        if (right.id === currentUserId) return 1
-        return left.name.localeCompare(right.name)
-      })
-  }, [currentUserId, membersData?.accounts])
+  const creators = [...(membersData?.accounts ?? [])]
+    .filter((member) => member.status !== 'pending')
+    .sort((left, right) => {
+      if (left.id === currentUserId) return -1
+      if (right.id === currentUserId) return 1
+      return left.name.localeCompare(right.name)
+    })
 
   const creatorsById = useMemo(
     () => new Map(creators.map((creator) => [creator.id, creator])),
     [creators],
   )
 
-  const creatorItems = useMemo(
-    () =>
-      creators.map((creator) => ({
-        value: creator.id,
-        label: creator.name,
-      })),
-    [creators],
-  )
+  const creatorItems = creators.map((creator) => ({
+    value: creator.id,
+    label: creator.name,
+  }))
 
   const handleSelectionClear = () => {
     onChange([])

@@ -1,6 +1,5 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useClipboard } from 'foxact/use-clipboard'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -11,9 +10,9 @@ const CopyIcon = ({ content }: Props) => {
   const { t } = useTranslation(['common'])
   const { copied, copy, reset } = useClipboard()
 
-  const handleCopy = useCallback(() => {
+  const handleCopy = () => {
     copy(content)
-  }, [copy, content])
+  }
 
   const tooltipText = copied
     ? t(($) => $['operation.copied'], { ns: 'common' })

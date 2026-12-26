@@ -1,5 +1,7 @@
 import { loadI18nResource } from '../load-resource'
 
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
+
 describe('locale resource loading', () => {
   it.each([
     ['en_US', 'Save'],
@@ -19,7 +21,7 @@ describe('locale resource loading', () => {
     ['zh_Hans', '取消'],
     ['ja_JP', 'キャンセル'],
     ['fr-FR', 'Annuler'],
-    ['az-AZ', 'Ləğv et'],
+    ['tr-TR', 'İptal'],
   ])('loads Contacts translations for %s', async (locale, expected) => {
     const resource = await loadI18nResource(locale, 'contacts')
 

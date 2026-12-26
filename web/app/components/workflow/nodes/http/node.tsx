@@ -1,6 +1,5 @@
 import type { HttpNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import ReadonlyInputWithSelectVar from '../_base/components/readonly-input-with-select-var'
 
 const Node = ({ id, data }: NodeProps<HttpNodeType>) => {
@@ -21,4 +20,4 @@ const Node = ({ id, data }: NodeProps<HttpNodeType>) => {
   )
 }
 
-export default memo(Node)
+export default Node
