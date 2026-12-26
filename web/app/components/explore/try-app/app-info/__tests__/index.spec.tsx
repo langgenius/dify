@@ -5,7 +5,7 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
 import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
-import { createTrialAppDetailFixture } from '@/test/fixtures/app'
+import { createTrialAppDetailFixture } from '@/test/fixtures/trial-app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
 import AppInfo from '../index'
 
