@@ -11,7 +11,10 @@ import { formatAgentFaceIcon, getAgentFaces, parseAgentFaceId } from '../faces'
 import { FACE_PALETTES } from '../palette'
 import { getCuratedAgentFaces } from '../selection'
 
-beforeEach(() => onTestFinished(installFakeApi({})))
+beforeEach(() => {
+  localStorage.removeItem('dify-icon-picker-recent-emojis')
+  onTestFinished(installFakeApi({}))
+})
 
 function createClient() {
   const client = new QueryClient()

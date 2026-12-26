@@ -1019,7 +1019,10 @@ it('shows the configured app image for historical answers', () => {
   expect(document.querySelector(`img[src="${appData.site.icon_url}"]`)).toBeInTheDocument()
 })
 
-it.each(['face:f000', 'face:unknown'])('never prints the stored token of %s', (icon) => {
+it.each([
+  { icon: 'face:f000', fallbacks: 0 },
+  { icon: 'face:unknown', fallbacks: 1 },
+])('draws $icon as the answer avatar without printing its token', ({ icon, fallbacks }) => {
   const appData = createAppData()
   Object.assign(appData.site, {
     use_icon_as_answer_icon: true,
@@ -1031,6 +1034,7 @@ it.each(['face:f000', 'face:unknown'])('never prints the stored token of %s', (i
   renderChat({ appData, appPrevChatTree: [question('q1', 'Question', 'a1', 'Answer')] })
   expect(screen.getByText('Answer')).toBeInTheDocument()
   expect(screen.queryByText(icon)).not.toBeInTheDocument()
+  expect(screen.queryAllByText('🤖')).toHaveLength(fallbacks)
 })
 
 it.each([

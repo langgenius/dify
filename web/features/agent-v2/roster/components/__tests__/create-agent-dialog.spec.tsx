@@ -1,8 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { parseAgentFaceId } from '@/app/components/base/agent-faces/faces'
+import { getAgentFaces, parseAgentFaceId } from '@/app/components/base/agent-faces/faces'
 import { FACE_PALETTES } from '@/app/components/base/agent-faces/palette'
+import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { AgentScope } from '@/features/agent-v2/analytics'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient } from '@/test/console/query-data'
@@ -140,6 +141,43 @@ describe('CreateAgentDialog', () => {
       icon: 'face:f001',
       icon_background: '#E59B00',
     })
+  })
+
+  it('shuffles a new agent to another face that no loaded agent uses', async () => {
+    const user = userEvent.setup()
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0)
+    onTestFinished(() => random.mockRestore())
+    const [, first, ...others] = getAgentFaces()
+    const [taken, free] = others.filter((face) => face.attrs.eyes !== first!.attrs.eyes)
+    const queryClient = createConsoleQueryClient()
+    queryClient.setQueryData([...consoleQuery.agent.get.key(), 'loaded'], {
+      pageParams: [1],
+      pages: [{ data: [{ icon: 'face:f000' }, { icon: `face:${taken!.id}` }] }],
+    })
+    queryClient.setQueryData(emojiCatalogOptions.queryKey, [])
+    render(<Owner />, { queryClient })
+
+    await user.click(screen.getByRole('button', { name: 'Create agent' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'agentRoster.roster.createDialog.title',
+    })
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'agentRoster.roster.createForm.nameLabel' }),
+      'Research Agent',
+    )
+    await user.click(
+      within(dialog).getByRole('button', { name: 'agentRoster.roster.createForm.changeIcon' }),
+    )
+    expect(await screen.findByRole('tab', { name: 'app.iconPicker.faces' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await user.click(screen.getByRole('button', { name: 'app.iconPicker.tryYourLuck' }))
+    await user.click(screen.getByRole('button', { name: 'app.iconPicker.ok' }))
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.create' }))
+
+    await waitFor(() => expect(mutateRequest).toHaveBeenCalledOnce())
+    expect(mutateRequest.mock.calls[0]?.[0]?.body).toMatchObject({ icon: `face:${free!.id}` })
   })
 
   it('shows a field error when creating with an empty name', async () => {

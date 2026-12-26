@@ -399,8 +399,10 @@ function IconPickerSession({
         )
       : '')
   const handleImageChange = (value: ImageIconInputValue | null) => {
+    if (!uploading) setImageDraft(value)
+  }
+  const clearImageError = () => {
     if (uploading) return
-    setImageDraft(value)
     setPreparationError('')
     upload.reset()
   }
@@ -576,6 +578,7 @@ function IconPickerSession({
             initialFocusRef={activeTab === 'image' ? initialFocusRef : undefined}
             disabled={uploading}
             onChange={handleImageChange}
+            onEdit={clearImageError}
           />
         </TabsPanel>
       )}

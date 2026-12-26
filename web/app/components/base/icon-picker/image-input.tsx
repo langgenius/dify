@@ -27,13 +27,17 @@ export type ImageIconInputProps = {
   disabled?: boolean
   className?: string
   cropShape?: CropperProps['cropShape']
+  /** Receives every new value, including a crop recomputed because the crop area was resized. */
   onChange?: (value: ImageIconInputValue | null) => void
+  /** The user picks another image or adjusts the crop. */
+  onEdit?: () => void
 }
 
 export function ImageIconInput({
   className,
   cropShape,
   onChange,
+  onEdit,
   initialFocusRef,
   previewUrl,
   disabled = false,
@@ -45,9 +49,6 @@ export function ImageIconInput({
   const [crop, setCrop] = useState({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(1)
   const selectionRef = useRef(0)
-  // The cropper also reports a crop when it is only resized. Report the ones an edit causes:
-  // `once` covers loading and zooming, `interaction` lasts from its start to its end.
-  const cropEditRef = useRef<'none' | 'once' | 'interaction'>('none')
   const hintId = useId()
   const errorId = useId()
   const emptyDescribedBy = error ? `${hintId} ${errorId}` : hintId
@@ -78,13 +79,13 @@ export function ImageIconInput({
     setPending(true)
     setError('')
     setInputImage(undefined)
+    onEdit?.()
     onChange?.(null)
     try {
       const animated = await checkIsAnimatedImage(file)
       if (selection !== selectionRef.current) return
       setCrop({ x: 0, y: 0 })
       setZoom(1)
-      cropEditRef.current = 'once'
       setInputImage({ file, url: URL.createObjectURL(file), animated })
       if (animated) onChange?.({ type: 'file', file })
     } catch {
@@ -95,7 +96,7 @@ export function ImageIconInput({
     }
   }
   const handleZoomChange = (value: number) => {
-    if (cropEditRef.current === 'none') cropEditRef.current = 'once'
+    onEdit?.()
     setZoom(value)
   }
   const showPreview = !inputImage && !!previewUrl
@@ -163,12 +164,7 @@ export function ImageIconInput({
                 cropShape={cropShape}
                 onCropChange={setCrop}
                 onZoomChange={handleZoomChange}
-                onInteractionStart={() => {
-                  cropEditRef.current = 'interaction'
-                }}
-                onInteractionEnd={() => {
-                  cropEditRef.current = 'none'
-                }}
+                onInteractionStart={onEdit}
                 mediaProps={{ onError: handleImageError }}
                 cropperProps={{
                   role: 'group',
@@ -178,16 +174,14 @@ export function ImageIconInput({
                   cropAreaClassName:
                     'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid',
                 }}
-                onCropComplete={(_, area) => {
-                  if (cropEditRef.current === 'none') return
-                  if (cropEditRef.current === 'once') cropEditRef.current = 'none'
+                onCropComplete={(_, area) =>
                   onChange?.({
                     type: 'crop',
                     url: inputImage.url,
                     area,
                     fileName: inputImage.file.name,
                   })
-                }}
+                }
               />
             </div>
           )

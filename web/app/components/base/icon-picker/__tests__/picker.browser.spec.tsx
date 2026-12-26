@@ -44,6 +44,8 @@ const fake = setupFakeApi(() => ({
   },
 }))
 
+beforeEach(() => localStorage.removeItem('dify-icon-picker-recent-emojis'))
+
 const initial: EmojiIcon = { type: 'emoji', icon: '😀', background: '#FEF3F2' }
 
 function Harness() {
@@ -320,7 +322,6 @@ it('continues from the hovered emoji after a fast scroll', async () => {
 })
 
 it('keeps the chosen emoji when Enter follows the pointer leaving the list', async () => {
-  onTestFinished(() => localStorage.removeItem('dify-icon-picker-recent-emojis'))
   const { cell } = await openLargeCatalog()
   await cell(2).click()
   await cell(12).hover()
