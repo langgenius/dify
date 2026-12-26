@@ -1,4 +1,3 @@
-import type { CSPProviderProps } from '@langgenius/dify-ui/csp-provider'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { RouteHandle } from '../routes/handle'
@@ -22,18 +21,6 @@ vi.mock('../components/base/analytics-consent/cloud-analytics', () => ({
 }))
 
 let mockIsProd = false
-const cspProviderPropsSpy = vi.fn()
-
-vi.mock('@langgenius/dify-ui/csp-provider', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@langgenius/dify-ui/csp-provider')>()
-  return {
-    ...actual,
-    CSPProvider: (props: CSPProviderProps) => {
-      cspProviderPropsSpy({ nonce: props.nonce })
-      return <actual.CSPProvider {...props} />
-    },
-  }
-})
 
 vi.mock('@/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/config')>()
@@ -56,7 +43,7 @@ vi.mock('../query-provider', async () => {
   }
 })
 
-const renderRootLayout = (url: string, page: ReactNode) =>
+const renderRootLayout = (url: string, page: ReactNode, container?: HTMLElement) =>
   render(
     <RouterProvider
       router={createMemoryRouter(
@@ -64,12 +51,12 @@ const renderRootLayout = (url: string, page: ReactNode) =>
         { initialEntries: [url] },
       )}
     />,
+    container ? { container } : undefined,
   )
 
 describe('RootLayout and branding resolution (SPA)', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
-    cspProviderPropsSpy.mockClear()
     mockIsProd = false
     delete document.documentElement.dataset.appUnavailable
     delete document.documentElement.dataset.cspNonce
@@ -78,40 +65,44 @@ describe('RootLayout and branding resolution (SPA)', () => {
   })
 
   it.each([
-    { production: false, runtimeNonce: 'dev-csp-nonce', expectedNonce: undefined },
+    { production: false, runtimeNonce: 'dev-csp-nonce', expectedNonce: null },
     { production: true, runtimeNonce: 'prod-csp-nonce', expectedNonce: 'prod-csp-nonce' },
-    { production: true, runtimeNonce: undefined, expectedNonce: undefined },
+    { production: true, runtimeNonce: undefined, expectedNonce: null },
   ])(
-    'passes the runtime CSP nonce to CSPProvider when production=$production and runtimeNonce=$runtimeNonce',
+    'applies the CSP nonce to inline style elements rendered by Dify UI components when production=$production and runtimeNonce=$runtimeNonce',
     ({ production, runtimeNonce, expectedNonce }) => {
       mockIsProd = production
       if (runtimeNonce) document.documentElement.dataset.cspNonce = runtimeNonce
 
-      renderRootLayout('/', <main>Studio</main>)
+      // React 19 caches hoisted <style precedence> elements per root node, so isolate each case
+      // in its own shadow root to observe the freshly injected <style> element.
+      const host = document.createElement('div')
+      document.body.appendChild(host)
+      const shadowRoot = host.attachShadow({ mode: 'open' })
+      const mountNode = document.createElement('div')
+      shadowRoot.appendChild(mountNode)
 
-      expect(cspProviderPropsSpy).toHaveBeenCalledWith({ nonce: expectedNonce })
+      try {
+        renderRootLayout(
+          '/',
+          <PasswordField>
+            <PasswordFieldGroup>
+              <PasswordFieldInput aria-label="Password" autoComplete="current-password" />
+            </PasswordFieldGroup>
+          </PasswordField>,
+          mountNode,
+        )
+
+        const injectedStyle = Array.from(
+          shadowRoot.querySelectorAll<HTMLStyleElement>('style'),
+        ).find((style) => style.textContent?.includes('base-ui-hide-native-reveal'))
+        expect(injectedStyle).toBeDefined()
+        expect(injectedStyle?.nonce || injectedStyle?.getAttribute('nonce')).toBe(expectedNonce)
+      } finally {
+        host.remove()
+      }
     },
   )
-
-  it('applies the production CSP nonce to inline style elements rendered by Dify UI components', () => {
-    mockIsProd = true
-    document.documentElement.dataset.cspNonce = 'prod-csp-nonce'
-
-    renderRootLayout(
-      '/',
-      <PasswordField>
-        <PasswordFieldGroup>
-          <PasswordFieldInput aria-label="Password" autoComplete="current-password" />
-        </PasswordFieldGroup>
-      </PasswordField>,
-    )
-
-    const injectedStyle = Array.from(document.querySelectorAll<HTMLStyleElement>('style')).find(
-      (style) => style.textContent?.includes('base-ui-hide-native-reveal'),
-    )
-    expect(injectedStyle).toBeDefined()
-    expect(injectedStyle?.nonce || injectedStyle?.getAttribute('nonce')).toBe('prod-csp-nonce')
-  })
 
   it('skips console bootstrap when rendering the terminal error document route', () => {
     renderRootLayout('/webapp-unavailable', <main>App unavailable</main>)
