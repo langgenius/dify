@@ -110,7 +110,18 @@ class MarkdownExtractor(BaseExtractor):
         return content
 
     def parse_tups(self, filepath: str) -> list[tuple[str | None, str]]:
-        """Parse file into tuples."""
+        """Parse file into tuples.
+
+        Args:
+            filepath: Path to the markdown file to read.
+
+        Returns:
+            The parsed header and body tuples for the whole file.
+
+        Raises:
+            RuntimeError: If the file cannot be read, or if encoding autodetection is enabled and none of the
+                detected encodings decodes the whole file. A file that decodes to empty content is not an error.
+        """
         content = ""
         try:
             content = Path(filepath).read_text(encoding=self._encoding)
@@ -123,6 +134,10 @@ class MarkdownExtractor(BaseExtractor):
                         break
                     except UnicodeDecodeError:
                         continue
+                else:
+                    raise RuntimeError(
+                        f"Decode failed: {filepath}, all detected encodings failed. Original error: {e}"
+                    ) from e
             else:
                 raise RuntimeError(f"Error loading {filepath}") from e
         except Exception as e:

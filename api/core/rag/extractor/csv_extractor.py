@@ -36,7 +36,15 @@ class CSVExtractor(BaseExtractor):
 
     @override
     def extract(self) -> list[Document]:
-        """Load data into document objects."""
+        """Load data into document objects.
+
+        Returns:
+            One document per data row. A file that decodes to no rows returns an empty list.
+
+        Raises:
+            RuntimeError: If the file cannot be opened, or if encoding autodetection is enabled and none of the
+                detected encodings decodes the whole file.
+        """
         docs = []
         try:
             with open(self._file_path, newline="", encoding=self._encoding) as csvfile:
@@ -51,6 +59,10 @@ class CSVExtractor(BaseExtractor):
                         break
                     except UnicodeDecodeError:
                         continue
+                else:
+                    raise RuntimeError(
+                        f"Decode failed: {self._file_path}, all detected encodings failed. Original error: {e}"
+                    ) from e
             else:
                 raise RuntimeError(f"Error loading {self._file_path}") from e
 
