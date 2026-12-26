@@ -101,6 +101,16 @@ const fake = setupFakeApi(() => {
             }),
             identityOptions: { get: () => ({ data: [] }) },
           },
+          logDeletions: {
+            preview: {
+              post: () => ({
+                target_name: 'Support Assistant',
+                preview_id: null,
+                log_count: 0,
+                row_count: 0,
+              }),
+            },
+          },
           conversationLogExports: {
             latest: { get: () => ({ task: latestTask }) },
             preview: {

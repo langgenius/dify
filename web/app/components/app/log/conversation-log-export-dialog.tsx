@@ -90,8 +90,10 @@ function ConversationLogExportSession({
       lastSubmission={lastSubmission}
       onSubmitted={onSubmitted}
       deletion={
-        canDelete && (
+        canDelete &&
+        ((active) => (
           <LogDeletionPanel
+            active={active}
             initial={{
               kind: 'conversation',
               period: currentQueryParams.period,
@@ -107,7 +109,7 @@ function ConversationLogExportSession({
             identityOptionsApi={identityOptionsApi}
             options={identityOptions}
           />
-        )
+        ))
       }
       exportsApi={exportsApi}
       bodySchema={bodySchema}

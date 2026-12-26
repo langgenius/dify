@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import type { LastLogExportDetails, LogExportCounts, LogExportPhase } from './types'
+import type { LastLogExportDetails, LogExportPhase } from './types'
+import type { LogCounts } from '@/features/logs/log-counts'
 import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -16,6 +17,7 @@ import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
+import { useLogCountSummary } from '@/features/logs/log-counts'
 import { describeRequestError } from '@/service/request-error-message'
 import { LogExportProgressBar } from './progress-bar'
 import { useLogExportProgressDisplay } from './use-log-export'
@@ -191,7 +193,7 @@ export function LogExportFiltersForm({
   taskInProgress: boolean
   submitting: boolean
   pendingPreview: boolean
-  counts: LogExportCounts | undefined
+  counts: LogCounts | undefined
   previewDescription: string
   latestError: unknown
   createError: unknown
@@ -214,27 +216,7 @@ export function LogExportFiltersForm({
   if (submitting) actionLabel = t(($) => $['operation.exporting'], { ns: 'common' })
   else if (retryMode) actionLabel = t(($) => $['operation.retry'], { ns: 'common' })
 
-  const countParts: string[] = []
-  if (counts) {
-    if (counts.logs != null)
-      countParts.push(t(($) => $['export.previewLogCount'], { ns: 'appLog', count: counts.logs }))
-    if (counts.conversations != null) {
-      countParts.push(
-        t(($) => $['export.previewConversationCount'], {
-          ns: 'appLog',
-          count: counts.conversations,
-        }),
-      )
-    }
-    const rowCountKey =
-      counts.rowUnit === 'runs'
-        ? 'export.previewRunCount'
-        : counts.rowUnit === 'messages'
-          ? 'export.previewMessageCount'
-          : 'export.previewRowCount'
-    countParts.push(t(($) => $[rowCountKey], { ns: 'appLog', count: counts.rows }))
-  }
-  const countSummary = countParts.join(' · ')
+  const countSummary = useLogCountSummary(counts)
 
   const showDescription = phase === 'selecting' && (pendingPreview || counts != null)
   const description = noMatches

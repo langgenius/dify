@@ -141,6 +141,32 @@ describe('mutation invalidation fallback', () => {
     expect(app).toHaveBeenCalledTimes(2)
   })
 
+  it.each([
+    ['app', consoleQuery.apps.byAppId.logDeletions, appDetailKey()],
+    [
+      'agent',
+      consoleQuery.agent.byAgentId.logDeletions,
+      consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
+    ],
+  ] as const)(
+    'refreshes %s data on log deletion submission but not preview',
+    async (_, api, key) => {
+      const client = createClient()
+      const read = await mountQuery(client, key)
+      const { mutationKey, meta } = api.preview.post.mutationOptions({
+        meta: { errorToast: false },
+      })
+
+      await mutate(client, { mutationKey, meta })
+      await settle()
+      expect(read).toHaveBeenCalledTimes(1)
+
+      const submit = api.post.mutationOptions()
+      await mutate(client, { mutationKey: submit.mutationKey, meta: submit.meta })
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+    },
+  )
+
   it('does not hold the mutation until the refresh lands', async () => {
     const client = createClient()
     const refetch = createDeferred<string>()

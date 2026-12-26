@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import type { ZodType } from 'zod'
 import type {
   LastLogExportDetails,
-  LogExportCounts,
   LogExportKind,
   LogExportLatestTask,
   LogExportProcedures,
@@ -10,6 +9,7 @@ import type {
   LogExportTaskStatus,
 } from './types'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
+import type { LogCounts } from '@/features/logs/log-counts'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -85,10 +85,10 @@ export function LogExportSession<
   bodySchema: ZodType<TCreateBody>
   previewQuery: TPreviewQuery
   previewDescription: string
-  getCounts: (preview: TPreviewData) => LogExportCounts | undefined
+  getCounts: (preview: TPreviewData) => LogCounts | undefined
   getLastExportDetails: (task: TLatestTask) => LastLogExportSummary
-  createBody: (counts: LogExportCounts | undefined) => TCreateBody
-  deletion: ReactNode
+  createBody: (counts: LogCounts | undefined) => TCreateBody
+  deletion: false | ((active: boolean) => ReactNode)
   children: (state: { disabled: boolean; requiresUpgrade: boolean }) => ReactNode
 }) {
   const { t } = useTranslation(['appLog', 'common'])
@@ -230,6 +230,7 @@ export function LogExportSession<
             {exportContent}
           </TabsPanel>
           <TabsPanel
+            key={`${workspaceId}:${kind}:${targetId}:${timezone}`}
             keepMounted
             value="delete"
             tabIndex={-1}
@@ -240,7 +241,7 @@ export function LogExportSession<
                 <LogUpgradeNotice action="delete" />
               </div>
             ) : (
-              deletion
+              deletion(open && tab === 'delete')
             )}
           </TabsPanel>
         </Tabs>

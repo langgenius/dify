@@ -1,4 +1,4 @@
-import type { Dayjs } from 'dayjs'
+import type { ConfigType, Dayjs } from 'dayjs'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import dayjs from 'dayjs'
 import quarterOfYear from 'dayjs/plugin/quarterOfYear'
@@ -17,6 +17,20 @@ export function customLogDateRange(range: LogCustomDateRange, timezone: string) 
   return {
     start: dayjs.tz(range.start, timezone).startOf('day'),
     end: dayjs.tz(range.end, timezone).endOf('day'),
+  }
+}
+
+// Agent presets cover a rolling interval at minute precision, unlike the app's calendar days.
+export function agentLogDateRange(
+  period: 'last7days' | 'last30days',
+  timezone: string,
+  referenceTime?: ConfigType,
+) {
+  const now = dayjs(referenceTime).tz(timezone)
+  return {
+    start: now.subtract(period === 'last30days' ? 30 : 7, 'day').startOf('minute'),
+    // Round the actual instant to keep the second occurrence of a repeated local minute.
+    end: now.utc().endOf('minute').tz(timezone),
   }
 }
 

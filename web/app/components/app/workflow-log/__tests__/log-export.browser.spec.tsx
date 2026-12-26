@@ -77,6 +77,20 @@ const fake = setupFakeApi(() => {
               }),
             },
           },
+          logDeletions: {
+            preview: {
+              post: ({ body }) => {
+                const count =
+                  body.filters.log_kind === 'workflow' && body.filters.status === 'failed' ? 0 : 7
+                return {
+                  target_name: 'Report Builder',
+                  preview_id: count ? '560533d7-8af5-43f9-b8d5-3499df2d6322' : null,
+                  log_count: count,
+                  row_count: count,
+                }
+              },
+            },
+          },
           workflowLogExports: {
             preview: { get: ({ query }) => ({ row_count: query?.status === 'failed' ? 0 : 3 }) },
             post: ({ body: filters }) => {
@@ -121,14 +135,16 @@ async function renderLogs(
   {
     role = 'admin',
     sandbox = false,
+    timezone = 'UTC',
   }: {
     role?: 'owner' | 'admin' | 'editor'
     sandbox?: boolean
+    timezone?: string
   } = {},
   { wrapper: UrlState } = createNuqsTestWrapper(),
 ) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
-    accountProfile: { id: logExportAccountId, timezone: 'UTC' },
+    accountProfile: { id: logExportAccountId, timezone },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role },
     systemFeatures: { deployment_edition: 'CLOUD' },
     features: { billing: { subscription: { plan: sandbox ? 'sandbox' : 'professional' } } },
@@ -372,7 +388,7 @@ it('restores the completed export summary and download link when reopened', asyn
 it('ignores keywords and defaults running Workflow logs to all final statuses for deletion', async () => {
   await page.viewport(1024, 800)
   const screen = await renderLogs({ role: 'owner' })
-  const { workflowAppLogs, workflowLogExports } = fake.console.apps.byAppId
+  const { workflowAppLogs, workflowLogExports, logDeletions } = fake.console.apps.byAppId
   await screen
     .getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' })
     .click()
@@ -387,10 +403,27 @@ it('ignores keywords and defaults running Workflow logs to all final statuses fo
 
   await screen.getByRole('button', { name: 'appLog.management.title' }).click()
   const dialog = page.getByRole('dialog', { name: 'appLog.management.title' })
+  expect(logDeletions.preview.post).not.toHaveBeenCalled()
   await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
   const status = dialog.getByRole('combobox', { name: 'appLog.table.header.status' })
   await expect.element(status).toHaveTextContent('appLog.deletion.allTerminal')
   await expect.element(dialog.getByRole('note')).not.toBeInTheDocument()
+  await expect
+    .element(dialog.getByRole('button', { name: 'appLog.deletion.deleteLogs' }))
+    .toBeEnabled()
+  expect(logDeletions.preview.post).toHaveBeenCalledExactlyOnceWith({
+    params: { app_id: appId },
+    body: {
+      filters: {
+        log_kind: 'workflow',
+        created_at__after: expect.stringMatching(/Z$/),
+        created_at__before: expect.stringMatching(/Z$/),
+        end_user_ids: [],
+        account_ids: [],
+        status: null,
+      },
+    },
+  })
 
   await status.click()
   const options = page.getByRole('listbox').getByRole('option')
@@ -414,18 +447,54 @@ it('ignores keywords and defaults running Workflow logs to all final statuses fo
 })
 
 // spec: app-log-deletion/review-the-applicable-filters
-it('carries a final Workflow status from the list into deletion', async () => {
-  const screen = await renderLogs({ role: 'owner' })
+// spec: app-log-deletion/preview-the-number-of-workflow-runs
+it('previews the selected terminal runs in UTC and requires a nonempty result to continue', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+  vi.setSystemTime(new Date('2026-11-24T20:00:00Z'))
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const screen = await renderLogs({ role: 'owner', timezone: 'Asia/Shanghai' })
+  const { preview } = fake.console.apps.byAppId.logDeletions
   await screen
     .getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' })
     .click()
-  await page.getByRole('option', { name: 'appLog.status.succeeded' }).click()
+  await page.getByRole('option', { name: 'appLog.status.failed' }).click()
   await screen.getByRole('button', { name: 'appLog.management.title' }).click()
   const dialog = page.getByRole('dialog', { name: 'appLog.management.title' })
   await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
-  await expect
-    .element(dialog.getByRole('combobox', { name: 'appLog.table.header.status' }))
-    .toHaveTextContent('appLog.status.succeeded')
+  const status = dialog.getByRole('combobox', { name: 'appLog.table.header.status' })
+  const deleteButton = dialog.getByRole('button', { name: 'appLog.deletion.deleteLogs' })
+  await expect.element(status).toHaveTextContent('appLog.status.failed')
+  await expect.element(dialog.getByText('appLog.deletion.noMatches')).toBeVisible()
+  await expect.element(deleteButton).toBeDisabled()
+  const filters = {
+    log_kind: 'workflow',
+    created_at__after: '2026-11-17T16:00:00.000Z',
+    created_at__before: '2026-11-25T15:59:59.999999Z',
+    end_user_ids: [],
+    account_ids: [],
+  }
+  expect(preview.post).toHaveBeenCalledExactlyOnceWith({
+    params: { app_id: appId },
+    body: { filters: { ...filters, status: 'failed' } },
+  })
+
+  await status.click()
+  await page.getByRole('option', { name: 'appLog.status.succeeded' }).click()
+  const estimate = dialog.getByText('appLog.export.previewRunCount:{"count":7}', { exact: true })
+  await expect.element(estimate).toBeVisible()
+  await expect.element(estimate).not.toHaveTextContent('previewConversationCount')
+  await expect.element(estimate).not.toHaveTextContent('previewMessageCount')
+  await expect.element(deleteButton).toBeEnabled()
+  expect(preview.post).toHaveBeenNthCalledWith(2, {
+    params: { app_id: appId },
+    body: { filters: { ...filters, status: 'succeeded' } },
+  })
+  await deleteButton.click()
+  const confirmation = page.getByRole('alertdialog', { name: 'appLog.deletion.confirmTitle' })
+  await expect.element(confirmation.getByText('appLog.status.succeeded')).toBeVisible()
+  await expect.element(confirmation.getByText('appLog.deletion.workflowWarning')).toBeVisible()
 })
 
 it('lets Cloud Sandbox managers edit filters and open pricing without starting an export', async () => {

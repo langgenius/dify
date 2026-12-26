@@ -1,8 +1,12 @@
-import type { AgentLogListResponse } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  AgentLogDeletionSelection,
+  AgentLogListResponse,
+} from '@dify/contracts/api/console/agent/types.gen'
 import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { initialWorkspaceSummary } from '@/context/app-context-defaults'
+import { deletionTask } from '@/features/log-deletion/__tests__/fixtures'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
@@ -30,6 +34,19 @@ vi.unmock('react-i18next')
 
 const accountId = 'd0cf95f6-d61e-45c0-baf0-70eae7bdbf68'
 const exportTaskId = '41d982c1-6581-44c9-ae35-b6a7365aa446'
+const deletionPreview = {
+  target_name: 'Support Agent',
+  preview_id: 'd25599b4-d09f-4c3e-a7b3-90965dfdcced',
+  log_count: 2,
+  row_count: 11,
+}
+const deletionFilters: AgentLogDeletionSelection = {
+  log_kind: 'agent',
+  start: '2026-11-17T12:34:00.000Z',
+  end: '2026-11-24T12:34:59.999999Z',
+  end_user_ids: [endUserId],
+  account_ids: [accountId],
+}
 
 const sourceAppId = '61a8b861-3590-4180-b489-582ce838c8d9'
 const source = {
@@ -70,6 +87,10 @@ const fake = setupFakeApi({
               ],
             }),
           },
+        },
+        logDeletions: {
+          preview: { post: () => deletionPreview },
+          post: () => deletionTask(deletionFilters),
         },
         logExports: {
           latest: { get: () => ({ task: null }) },
@@ -297,8 +318,13 @@ it('preserves both identity types when editing log sources in the list and expor
 
 // spec: app-log-deletion/resolve-unsupported-filters-before-preview
 // spec: app-log-deletion/review-the-applicable-filters
-it('ignores the Agent source for deletion while preserving the export source', async () => {
-  const { logSources, logExports } = fake.console.agent.byAgentId
+it('previews Agent conversations for the selected identities without the list keyword or source', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+  vi.setSystemTime(new Date('2026-11-24T12:34:17Z'))
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const { logSources, logExports, logDeletions, logs } = fake.console.agent.byAgentId
   logSources.get.mockResolvedValue({
     data: [source],
     groups: [{ type: 'webapp', label: 'Webapp', sources: [source] }],
@@ -311,11 +337,30 @@ it('ignores the Agent source for deletion while preserving the export source', a
   await picker.getByRole('option', { name: source.app_name }).click()
   await userEvent.keyboard('{Escape}')
   await expect.element(listSource).toHaveTextContent(source.app_name)
+  await screen.getByRole('combobox', { name: 'End user or account' }).click()
+  await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('001')
+  await page.getByRole('option', { name: 'customer-001 · End user' }).click()
+  await page.getByRole('option', { name: 'operator-001 · Account' }).click()
+  await userEvent.keyboard('{Escape}')
+  await screen.getByRole('searchbox', { name: 'Search logs' }).fill('refund')
+  await expect
+    .poll(() => logs.get.mock.lastCall?.[0].query)
+    .toMatchObject({
+      keyword: 'refund',
+      sources: [source.id],
+      end_user_ids: [endUserId],
+      account_ids: [accountId],
+    })
 
   await screen.getByRole('button', { name: appLog['management.title'] }).click()
   const dialog = screen.getByRole('dialog', { name: appLog['management.title'] })
   await dialog.getByRole('tab', { name: 'Delete' }).click()
-  await expect.element(dialog.getByText(appLog['deletion.agentScope'])).toBeVisible()
+  await expect.element(dialog.getByText(/2 conversations.*11 messages/)).toBeVisible()
+  expect(logDeletions.preview.post).toHaveBeenCalledExactlyOnceWith({
+    params: { agent_id: TEST_AGENT_ID },
+    body: { filters: deletionFilters },
+  })
+  await expect.element(dialog.getByText(appLog['deletion.agentScope'])).not.toBeInTheDocument()
   await expect.element(dialog.getByRole('note')).not.toBeInTheDocument()
   await expect.element(dialog.getByRole('combobox', { name: 'Log source' })).not.toBeInTheDocument()
   await expect
@@ -330,6 +375,22 @@ it('ignores the Agent source for deletion while preserving the export source', a
   await expect
     .poll(() => logExports.preview.get.mock.lastCall?.[0].query?.sources)
     .toEqual([source.id])
+
+  await dialog.getByRole('tab', { name: 'Delete' }).click()
+  await dialog.getByRole('button', { name: appLog['deletion.deleteLogs'] }).click()
+  const confirmation = page.getByRole('alertdialog', { name: appLog['deletion.confirmTitle'] })
+  await expect.element(confirmation.getByText(appLog['deletion.agentScope'])).toBeVisible()
+  await expect.element(confirmation.getByText(/customer-001.*operator-001/)).toBeVisible()
+  await confirmation.getByRole('textbox').fill(deletionPreview.target_name)
+  await confirmation.getByRole('button', { name: appLog['deletion.permanent'] }).click()
+  await expect.element(dialog.getByText(appLog['deletion.submitted'])).toBeVisible()
+  expect(logDeletions.post).toHaveBeenCalledExactlyOnceWith({
+    params: { agent_id: TEST_AGENT_ID },
+    body: {
+      preview_id: deletionPreview.preview_id,
+      confirmation_name: deletionPreview.target_name,
+    },
+  })
 })
 
 it('falls back to the default date preset when Cloud custom dates become unavailable', async () => {

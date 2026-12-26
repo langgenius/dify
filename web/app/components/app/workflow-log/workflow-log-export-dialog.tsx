@@ -78,8 +78,10 @@ function WorkflowLogExportSession({
       lastSubmission={lastSubmission}
       onSubmitted={onSubmitted}
       deletion={
-        canDelete && (
+        canDelete &&
+        ((active) => (
           <LogDeletionPanel
+            active={active}
             initial={{
               kind: 'workflow',
               period: currentQueryParams.period,
@@ -93,7 +95,7 @@ function WorkflowLogExportSession({
             identityOptionsApi={identityOptionsApi}
             options={identityOptions}
           />
-        )
+        ))
       }
       exportsApi={exportsApi}
       bodySchema={bodySchema}

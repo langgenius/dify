@@ -195,6 +195,16 @@ const fake = setupFakeApi(() => {
               has_more: false,
             }),
           },
+          logDeletions: {
+            preview: {
+              post: () => ({
+                target_name: 'Support Assistant',
+                preview_id: '5394f0be-51b1-461b-9f15-dfa366df4859',
+                log_count: 2,
+                row_count: 11,
+              }),
+            },
+          },
           conversationLogExports: {
             latest: { get: () => ({ task: latestTask }) },
             preview: {
@@ -453,7 +463,7 @@ it('requires a bounded deletion period and isolates the Chatflow filters until c
     mode: 'advanced-chat',
     timezone: 'Asia/Shanghai',
   })
-  const { chatConversations, conversationLogExports } = fake.console.apps.byAppId
+  const { chatConversations, conversationLogExports, logDeletions } = fake.console.apps.byAppId
   const identityLabel = 'appLog.table.header.endUser'
   await screen.getByRole('combobox', { name: identityLabel }).click()
   await page.getByRole('option', { name: /^user-1024 · / }).click()
@@ -466,12 +476,15 @@ it('requires a bounded deletion period and isolates the Chatflow filters until c
   const period = dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' })
   const annotation = dialog.getByRole('combobox', { name: 'Annotation status' })
   const deleteTab = dialog.getByRole('tab', { name: 'common.operation.delete' })
+  const deleteButton = dialog.getByRole('button', { name: 'appLog.deletion.deleteLogs' })
   const exportTab = dialog.getByRole('tab', { name: 'common.operation.export' })
   await expect.element(exportTab).toHaveAttribute('aria-selected', 'true')
   await expect.element(period).toHaveTextContent('appLog.filter.period.allTime')
   await deleteTab.click()
   await expect.element(period).toHaveTextContent('appLog.deletion.selectPeriod')
   await expect.element(dialog.getByText(/Asia\/Shanghai/)).toBeVisible()
+  await expect.element(deleteButton).toBeDisabled()
+  expect(logDeletions.preview.post).not.toHaveBeenCalled()
   await expect
     .element(dialog.getByRole('combobox', { name: identityLabel }))
     .toHaveTextContent('user-1024')
@@ -483,8 +496,16 @@ it('requires a bounded deletion period and isolates the Chatflow filters until c
     .element(page.getByRole('option', { name: 'appLog.filter.period.allTime' }))
     .not.toBeInTheDocument()
   await page.getByRole('option', { name: 'appLog.filter.period.today' }).click()
+  await expect.element(deleteButton).toBeEnabled()
   await annotation.click()
   await page.getByRole('option', { name: 'appLog.filter.annotation.not_annotated' }).click()
+  await expect
+    .poll(() => logDeletions.preview.post.mock.lastCall?.[0].body.filters)
+    .toMatchObject({
+      log_kind: 'conversation',
+      end_user_ids: [endUserId],
+      annotation_status: 'not_annotated',
+    })
 
   await exportTab.click()
   await expect.element(period).toHaveTextContent('appLog.filter.period.allTime')

@@ -87,8 +87,10 @@ function AgentLogExportSession({
       lastSubmission={lastSubmission}
       onSubmitted={onSubmitted}
       deletion={
-        canDelete && (
+        canDelete &&
+        ((active) => (
           <LogDeletionPanel
+            active={active}
             initial={{
               kind: 'agent',
               period: currentFilters.period,
@@ -101,7 +103,7 @@ function AgentLogExportSession({
             identityOptionsApi={identityOptionsApi}
             options={identityOptions}
           />
-        )
+        ))
       }
       exportsApi={exportsApi}
       bodySchema={bodySchema}
