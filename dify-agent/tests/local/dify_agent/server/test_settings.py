@@ -923,3 +923,27 @@ def test_server_settings_agent_stub_channel_mode_and_validation_rules(monkeypatc
                     inner_api_key="inner-secret",
                     **kwargs,
                 )
+
+
+def test_application_trace_max_batch_bytes_reads_its_environment_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DIFY_AGENT_APPLICATION_TRACE_MAX_BATCH_BYTES", str(4 * 1024 * 1024))
+
+    settings = ServerSettings()
+
+    assert settings.application_trace_max_batch_bytes == 4 * 1024 * 1024
+
+
+def test_application_trace_max_batch_bytes_defaults_to_one_mib() -> None:
+    # The exporter's own default, kept as the default here so the two cannot drift.
+    assert ServerSettings().application_trace_max_batch_bytes == 1024 * 1024
+
+
+def test_application_trace_max_batch_bytes_rejects_a_non_positive_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DIFY_AGENT_APPLICATION_TRACE_MAX_BATCH_BYTES", "0")
+
+    with pytest.raises(ValidationError):
+        ServerSettings()
