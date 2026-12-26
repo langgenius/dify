@@ -61,6 +61,7 @@ from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRu
 from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData as DifyHumanInputNodeData
+from core.workflow.nodes.human_input.session_binding import paused_v1_form_ids_by_node
 from core.workflow.nodes.human_input_v2.node import HumanInputNode as HumanInputV2Node
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.system_variables import SystemVariableKey, get_system_text, system_variable_selector
@@ -70,6 +71,7 @@ from domain.workflow.agent_node import is_dify_agent_node_data
 from extensions.application_services.data_sources import build_data_source_credentials
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType, NodeType
 from graphon.file.file_manager import file_manager
 from graphon.graph.graph import NodeFactory
@@ -946,6 +948,13 @@ class DifyNodeFactory(NodeFactory):
         node_data: DifyHumanInputNodeData,
         execution_id_getter: Callable[[], str | None],
     ) -> DifyHITLCallback:
+        paused_form_ids = paused_v1_form_ids_by_node(
+            [
+                (reason.node_id, reason.session_id)
+                for reason in self.runtime_state.graph_execution.pause_reasons
+                if isinstance(reason, HitlRequired)  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
+            ]
+        )
         return DifyHITLCallback(
             form_repository=self._human_input_runtime.build_form_repository(),
             node_data=node_data,
@@ -954,6 +963,7 @@ class DifyNodeFactory(NodeFactory):
             display_in_ui=self._human_input_runtime._display_in_ui(node_data=node_data),
             file_reference_factory=self._file_reference_factory,
             execution_id_getter=execution_id_getter,
+            paused_form_id_getter=paused_form_ids.get,
         )
 
     def _build_llm_compatible_node_init_kwargs(

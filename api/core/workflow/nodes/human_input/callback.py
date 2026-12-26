@@ -78,6 +78,7 @@ class DifyHITLCallback:
         display_in_ui: bool = False,
         file_reference_factory: DifyFileReferenceFactory | None = None,
         execution_id_getter: Callable[[], str | None] | None = None,
+        paused_form_id_getter: Callable[[str], str | None] | None = None,
     ) -> None:
         self._form_repository = form_repository
         self._session_binding = default_session_binding
@@ -88,6 +89,7 @@ class DifyHITLCallback:
         self._display_in_ui = display_in_ui
         self._file_reference_factory = file_reference_factory
         self._execution_id_getter = execution_id_getter
+        self._paused_form_id_getter = paused_form_id_getter
 
     def __call__(self, ctx: HITLContext) -> HITLDecision:
         form_id = self._execution_id_getter() if self._execution_id_getter is not None else None
@@ -96,6 +98,10 @@ class DifyHITLCallback:
             if form_id is not None
             else self._form_repository.get_form(ctx.node_id)
         )
+        if form is None and self._paused_form_id_getter is not None:
+            paused_form_id = self._paused_form_id_getter(ctx.node_id)
+            if paused_form_id is not None and paused_form_id != form_id:
+                form = self._form_repository.get_form(ctx.node_id, form_id=paused_form_id)
         if form is None:
             created = self._create_form(ctx, form_id=form_id)
             return PauseRequested(
