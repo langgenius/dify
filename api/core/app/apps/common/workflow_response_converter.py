@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, NewType, TypedDict
 
+from pydantic import JsonValue, TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -100,6 +101,8 @@ _INVOKE_FROM_TO_HITL_SURFACE: Mapping[InvokeFrom, HumanInputSurface | None] = {
 }
 
 NodeExecutionId = NewType("NodeExecutionId", str)
+WorkflowVariableMapping = dict[str, JsonValue]
+_WORKFLOW_VARIABLE_MAPPING_ADAPTER: TypeAdapter[WorkflowVariableMapping] = TypeAdapter(WorkflowVariableMapping)
 logger = logging.getLogger(__name__)
 
 
@@ -160,14 +163,21 @@ class WorkflowResponseConverter:
         application_generate_entity: AdvancedChatAppGenerateEntity | WorkflowAppGenerateEntity,
         user: Account | EndUser,
         system_variables: Sequence[Variable],
-    ):
+        truncator: BaseTruncator | None = None,
+    ) -> None:
+        """Prepare conversion state with an optional truncation strategy.
+
+        An injected strategy takes precedence. If omitted, SERVICE_API retains its
+        no-truncation compatibility behavior and other invocations use the configured default.
+        """
         self._application_generate_entity = application_generate_entity
         self._user = user
         self._system_variables = system_variables_to_mapping(system_variables)
         self._workflow_inputs = self._prepare_workflow_inputs()
 
-        # Disable truncation for SERVICE_API calls to keep backward compatibility.
-        if application_generate_entity.invoke_from == InvokeFrom.SERVICE_API:
+        if truncator is not None:
+            self._truncator = truncator
+        elif application_generate_entity.invoke_from == InvokeFrom.SERVICE_API:
             self._truncator = DummyVariableTruncator()
         else:
             self._truncator = VariableTruncator.default()
@@ -262,6 +272,13 @@ class WorkflowResponseConverter:
         self,
         mapping: Mapping[str, Any] | None,
     ) -> tuple[Mapping[str, Any] | None, bool]:
+        """Normalize raw workflow values once before truncating their response mapping.
+
+        Precondition: a present mapping contains runtime values supported by the workflow encoder.
+        Postcondition: missing mappings remain absent and empty mappings remain empty. A non-empty
+        mapping whose encoded result is present is validated once as JSON-compatible data before
+        truncation; a missing encoded result remains absent. Encoding and validation errors propagate.
+        """
         if mapping is None:
             return None, False
         if not mapping:
@@ -271,7 +288,8 @@ class WorkflowResponseConverter:
         if normalized is None:
             return None, False
 
-        truncated, is_truncated = self._truncator.truncate_variable_mapping(dict(normalized))
+        parsed_mapping = _WORKFLOW_VARIABLE_MAPPING_ADAPTER.validate_python(normalized)
+        truncated, is_truncated = self._truncator.truncate_variable_mapping(parsed_mapping)
         return truncated, is_truncated
 
     @staticmethod
