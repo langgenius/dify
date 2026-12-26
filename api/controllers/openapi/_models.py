@@ -404,6 +404,7 @@ class RunPayloadBase(BaseModel):
         description="Files attached to the run itself (the app's `sys.files`), not to a variable",
     )
     workspace_id: UUIDStrOrEmpty | None = Field(default=None, description="Workspace that owns the app")
+    credential_overrides: dict[str, str] | None = Field(default=None, description="Dynamic credential overrides")
 
 
 class WorkflowRunPayload(RunPayloadBase, _WorkflowVersionFields):

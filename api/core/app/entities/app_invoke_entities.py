@@ -106,6 +106,7 @@ class DifyRunContext(BaseModel):
     trace_session_id: str | None = None
     workflow_tool_invocation_id: str | None = None
     capture_agent_evaluation_trace: bool = False
+    credential_overrides: dict[str, str] | None = None
 
     @field_validator("created_by", mode="before")
     @classmethod
@@ -135,6 +136,7 @@ def build_dify_run_context(
     capture_agent_evaluation_trace: bool = False,
     extra_context: Mapping[str, Any] | None = None,
     connection_context: ConnectionExecutionContext | None = None,
+    credential_overrides: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """
     Build graph run_context with the reserved Dify runtime payload.
@@ -154,6 +156,7 @@ def build_dify_run_context(
         created_by=normalize_credit_usage_created_by(created_by) if created_by is not None else None,
         trace_session_id=trace_session_id,
         capture_agent_evaluation_trace=capture_agent_evaluation_trace,
+        credential_overrides=credential_overrides,
     )
     return run_context
 
@@ -359,6 +362,7 @@ class WorkflowAppGenerateEntity(AppGenerateEntity):
     )
     # Legacy synchronous Tool callers cannot resume a paused execution.
     allow_human_input: bool = True
+    credential_overrides: dict[str, str] | None = None
 
     class SingleIterationRunEntity(BaseModel):
         """

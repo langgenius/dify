@@ -263,6 +263,7 @@ class WorkflowBasedAppRunner:
         trace_session_id: str | None = None,
         connection_context: ConnectionExecutionContext | None = None,
         capture_agent_evaluation_trace: bool = False,
+        credential_overrides: dict[str, str] | None = None,
     ) -> Graph:
         """
         Init graph
@@ -280,6 +281,7 @@ class WorkflowBasedAppRunner:
             app_type=app_type,
             trace_session_id=trace_session_id,
             capture_agent_evaluation_trace=capture_agent_evaluation_trace,
+            credential_overrides=credential_overrides,
         )
         graph_init_context = DifyGraphInitContext(
             knowledge_retrieval=self._knowledge_retrieval,

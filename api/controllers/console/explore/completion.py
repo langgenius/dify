@@ -57,6 +57,7 @@ class CompletionMessageExplorePayload(BaseModel):
     files: list[dict[str, Any]] | None = Field(default=None)
     response_mode: Literal["blocking", "streaming"] | None = None
     retriever_from: str = Field(default="explore_app")
+    credential_overrides: dict[str, str] | None = Field(default=None, description="Dynamic credential overrides")
 
 
 class ChatMessageExplorePayload(ConnectionRunInput):
@@ -66,6 +67,7 @@ class ChatMessageExplorePayload(ConnectionRunInput):
     conversation_id: str | None = None
     parent_message_id: str | None = None
     retriever_from: str = Field(default="explore_app")
+    credential_overrides: dict[str, str] | None = Field(default=None, description="Dynamic credential overrides")
 
     @field_validator("conversation_id", "parent_message_id", mode="before")
     @classmethod

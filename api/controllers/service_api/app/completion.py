@@ -99,6 +99,7 @@ class CompletionRequestPayload(BaseModel):
     trace_session_id: SkipJsonSchema[str | None] = Field(
         default=None, description="Trace session ID for observability grouping"
     )
+    credential_overrides: dict[str, str] | None = Field(default=None, description="Dynamic credential overrides")
 
 
 class ChatRequestPayload(BaseModel):
@@ -150,6 +151,7 @@ class ChatRequestPayload(BaseModel):
     trace_session_id: SkipJsonSchema[str | None] = Field(
         default=None, description="Trace session ID for observability grouping"
     )
+    credential_overrides: dict[str, str] | None = Field(default=None, description="Dynamic credential overrides")
 
     @field_validator("conversation_id", mode="before")
     @classmethod

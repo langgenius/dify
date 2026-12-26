@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import json
+from contextlib import suppress
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
 from dify_agent.layers.dify_plugin import DifyModelModality
+from sqlalchemy import and_, or_, select
 
-from core.app.entities.app_invoke_entities import DifyRunContext, ModelConfigWithCredentialsEntity
+from core.app.entities.app_invoke_entities import DifyRunContext, ModelConfigWithCredentialsEntity, UserFrom
+from core.db.session_factory import session_factory
 from core.entities.model_entities import ModelWithProviderEntity
 from core.entities.provider_configuration import configuration_for_model
 from core.errors.error import ProviderTokenNotInitError
+from core.helper import encrypter
 from core.model_manager import ModelInstance, ModelManager
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from core.provider_manager import ProviderManager
@@ -17,6 +22,9 @@ from graphon.model_runtime.entities.model_entities import ModelFeature, ModelPro
 from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.llm.exc import LLMModeRequiredError, ModelNotExistError
 from graphon.nodes.llm.protocols import CredentialsProvider
+from models.credential_permission import CredentialPermission, CredentialType
+from models.enums import PermissionEnum
+from models.provider import ProviderCredential
 
 
 class DifyCredentialsProvider:
@@ -37,7 +45,10 @@ class DifyCredentialsProvider:
     """
 
     tenant_id: str
+    user_id: str
+    user_from: UserFrom
     provider_manager: ProviderManager
+    credential_overrides: dict[str, str]
     credentials_cache: dict[tuple[str, str], dict[str, Any]]
     provider_model_cache: dict[tuple[str, str], ModelWithProviderEntity]
 
@@ -46,8 +57,12 @@ class DifyCredentialsProvider:
         *,
         run_context: DifyRunContext,
         provider_manager: ProviderManager | None = None,
+        credential_overrides: dict[str, str] | None = None,
     ) -> None:
         self.tenant_id = run_context.tenant_id
+        self.user_id = run_context.user_id
+        self.user_from = run_context.user_from
+        self.credential_overrides = credential_overrides or {}
         if provider_manager is None:
             provider_manager = create_plugin_provider_manager(
                 tenant_id=run_context.tenant_id,
@@ -65,7 +80,25 @@ class DifyCredentialsProvider:
         return provider_model.model_copy(deep=True)
 
     def fetch(self, provider_name: str, model_name: str) -> dict[str, Any]:
-        """Cache credentials from the active model route, or propagate its status or credential error."""
+        """Cache credentials from an override or active model route, or propagate its status or credential error."""
+        # Check for per-run credential override for this provider (accept provider aliases)
+        override_credential_id = None
+        for provider_alias in ProviderManager._get_provider_names(provider_name):
+            override_credential_id = self.credential_overrides.get(provider_alias)
+            if override_credential_id:
+                break
+        if override_credential_id:
+            cache_key_override = (f"__override__{provider_name}", override_credential_id)
+            if cache_key_override in self.credentials_cache:
+                return deepcopy(self.credentials_cache[cache_key_override])
+
+            credentials = self._fetch_by_credential_id(
+                credential_id=override_credential_id,
+                provider_name=provider_name,
+            )
+            self.credentials_cache[cache_key_override] = deepcopy(credentials)
+            return credentials
+
         if (provider_name, model_name) in self.credentials_cache:
             return deepcopy(self.credentials_cache[(provider_name, model_name)])
 
@@ -87,6 +120,76 @@ class DifyCredentialsProvider:
 
         self.credentials_cache[(provider_name, model_name)] = deepcopy(credentials)
         self.provider_model_cache[(provider_name, model_name)] = provider_model.model_copy(deep=True)
+        return credentials
+
+    def _fetch_by_credential_id(
+        self,
+        credential_id: str,
+        provider_name: str,
+    ) -> dict[str, Any]:
+        """Resolve and decrypt credentials from a specific ProviderCredential record.
+
+        Security: The credential must belong to the same tenant and satisfy the
+        caller's visibility policy (end users may only use team/ownerless rows).
+        """
+        actor_id = self.user_id if self.user_from == UserFrom.ACCOUNT else None
+        if actor_id is not None:
+            partial_member_ids = (
+                select(CredentialPermission.credential_id)
+                .where(
+                    CredentialPermission.tenant_id == self.tenant_id,
+                    CredentialPermission.credential_type == CredentialType.PROVIDER_CREDENTIAL,
+                    CredentialPermission.account_id == actor_id,
+                    CredentialPermission.has_permission.is_(True),
+                )
+                .correlate_except(CredentialPermission)
+            )
+            visibility_filter = or_(
+                ProviderCredential.visibility == PermissionEnum.ALL_TEAM,
+                ProviderCredential.user_id.is_(None),
+                ProviderCredential.user_id == actor_id,
+                and_(
+                    ProviderCredential.visibility == PermissionEnum.PARTIAL_TEAM,
+                    ProviderCredential.id.in_(partial_member_ids),
+                ),
+            )
+        else:
+            visibility_filter = or_(
+                ProviderCredential.visibility == PermissionEnum.ALL_TEAM,
+                ProviderCredential.user_id.is_(None),
+            )
+
+        with session_factory.create_session() as session:
+            stmt = select(ProviderCredential).where(
+                ProviderCredential.id == credential_id,
+                ProviderCredential.tenant_id == self.tenant_id,
+                visibility_filter,
+            )
+            credential_record = session.scalar(stmt)
+
+        if credential_record is None:
+            raise ProviderTokenNotInitError(
+                f"Credential '{credential_id}' not found or does not belong to this workspace."
+            )
+
+        if credential_record.provider_name not in ProviderManager._get_provider_names(provider_name):
+            raise ValueError(
+                f"Credential '{credential_id}' belongs to provider '{credential_record.provider_name}', "
+                f"but was requested for provider '{provider_name}'."
+            )
+
+        # Decrypt the encrypted_config JSON blob
+        try:
+            credentials: dict[str, Any] = json.loads(credential_record.encrypted_config)
+        except (json.JSONDecodeError, TypeError) as e:
+            raise ProviderTokenNotInitError(f"Failed to parse credentials for credential '{credential_id}': {e}") from e
+
+        # Decrypt secret fields using tenant RSA key; leave non-encrypted values (e.g. plain URLs) as-is.
+        for key, value in credentials.items():
+            if isinstance(value, str) and value:
+                with suppress(Exception):
+                    credentials[key] = encrypter.decrypt_token(tenant_id=self.tenant_id, token=value)
+
         return credentials
 
 
@@ -120,7 +223,11 @@ class DifyModelFactory:
         )
 
 
-def build_dify_model_access(run_context: DifyRunContext) -> tuple[CredentialsProvider, DifyModelFactory]:
+def build_dify_model_access(
+    run_context: DifyRunContext,
+    *,
+    credential_overrides: dict[str, str] | None = None,
+) -> tuple[CredentialsProvider, DifyModelFactory]:
     """Create LLM access adapters that share the same tenant-bound manager graph."""
     provider_manager = create_plugin_provider_manager(
         tenant_id=run_context.tenant_id,
@@ -129,7 +236,11 @@ def build_dify_model_access(run_context: DifyRunContext) -> tuple[CredentialsPro
     model_manager = ModelManager(provider_manager=provider_manager, enable_credentials_cache=True)
 
     return (
-        DifyCredentialsProvider(run_context=run_context, provider_manager=provider_manager),
+        DifyCredentialsProvider(
+            run_context=run_context,
+            provider_manager=provider_manager,
+            credential_overrides=credential_overrides,
+        ),
         DifyModelFactory(run_context=run_context, model_manager=model_manager),
     )
 

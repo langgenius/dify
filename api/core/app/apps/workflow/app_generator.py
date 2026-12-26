@@ -350,6 +350,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 trace_scope=trace_scope,
                 workflow_execution_id=workflow_run_id,
                 extras=extras,
+                credential_overrides=args.get("credential_overrides"),
             )
 
             contexts.plugin_tool_providers.set({})

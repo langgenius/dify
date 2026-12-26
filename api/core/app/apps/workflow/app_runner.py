@@ -107,6 +107,7 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
                 capture_agent_evaluation_trace=bool(
                     self.application_generate_entity.extras.get("capture_agent_evaluation_trace")
                 ),
+                credential_overrides=self.application_generate_entity.credential_overrides,
             )
         elif self.application_generate_entity.single_iteration_run or self.application_generate_entity.single_loop_run:
             graph, variable_pool, graph_runtime_state = self._prepare_single_node_execution(
@@ -167,6 +168,7 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
                 capture_agent_evaluation_trace=bool(
                     self.application_generate_entity.extras.get("capture_agent_evaluation_trace")
                 ),
+                credential_overrides=self.application_generate_entity.credential_overrides,
             )
 
         self.application_generate_entity.root_node_id = graph.root_node.id

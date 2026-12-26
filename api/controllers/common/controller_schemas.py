@@ -192,6 +192,12 @@ class WorkflowRunPayload(BaseModel):
             "the returned `id` as `upload_file_id` with `transfer_method: local_file`."
         ),
     )
+    credential_overrides: dict[str, str] | None = Field(
+        default=None,
+        description=(
+            "Optional mapping of provider name to credential ID for overriding default credentials per provider."
+        ),
+    )
 
 
 class WorkflowUpdatePayload(BaseModel):
