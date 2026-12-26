@@ -17,14 +17,11 @@ src/commands/
       *.test.ts       ← tests
     <nested-verb>/    ← subcommand (e.g. ops/describe/)
       index.ts
-    _shared/          ← intra-topic shared code (only when needed by 2+ siblings)
-      <shared>.ts
 ```
 
-The registry generator (`pnpm tree:gen` → `src/commands/tree.generated.ts`) discovers
-commands only via `**/index.+(js|cjs|mjs|ts)`. All other files in command
-folders are invisible to the registry — add freely without glob exclusions.
-Folders prefixed with `_` are excluded from registry discovery.
+The registry generator (`pnpm tree:gen` → `src/commands/tree.generated.ts`) walks
+the command folders and registers only `index.ts` files. It skips folders
+whose names start with `_`.
 
 The command class extends `Command<typeof INPUT>` (`src/plugins/commands/command.ts`):
 
@@ -61,7 +58,7 @@ same descriptor (`summary`, `effect`, `input`, `positional`, `examples`, plus
 1. Create `src/commands/<topic>/<verb>/index.ts` extending `Command`.
 1. Keep small owner-local behavior in `index.ts`; extract a sibling module when logic needs independent tests, reuse, or a clearer owner.
 1. Run `pnpm tree:gen` to regenerate the command tree (also runs implicitly via `prebuild`/`predev`/`pretest`).
-1. Run `pnpm test` to verify coverage.
+1. Run `pnpm test:coverage` to check test coverage.
 
 ## Shared utilities
 
