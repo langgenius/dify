@@ -2,13 +2,65 @@
 
 ## Purpose
 
-Let authorized workspace members clean up historical conversations and workflow runs for one application in Console. History here means logs in the live application log store within a caller-selected time range. Cleanup uses recorded timestamps and visible execution state. It provides no guarantee of erasure across other systems or of isolation from concurrent writers.
+Let workspace Owners use Console to permanently delete one application's live conversations or workflow runs within a selected time range. Cleanup uses recorded timestamps and visible execution state. It provides no guarantee of erasure across other systems or of isolation from concurrent writers.
 
 ## Requirements
 
+### Requirement: Restrict log deletion to the workspace Owner in Console
+
+Only the current workspace Owner SHALL be able to preview, submit, inspect, list or stop deletion tasks for an application in that workspace. Dify SHALL enforce access on every operation. Enterprise Edition SHALL also require the corresponding application or Agent log permission. This feature SHALL be available only through Console, with no per-application switch or Service API access.
+
+#### Scenario: Preserve export access for non-Owners
+
+- **GIVEN** an Admin who can export logs
+- **WHEN** the Admin opens the application's logs
+- **THEN** the existing export controls remain available without deletion controls or deletion history
+- **AND** Dify denies direct attempts to preview, submit, inspect or stop a deletion
+
+#### Scenario: EE - Enforce the target's log permission
+
+- **GIVEN** the workspace Owner lacks log permission for an application or Agent
+- **WHEN** the Owner tries to manage that target's deletions
+- **THEN** Dify denies access without disclosing task details or changing any task
+
+### Requirement: Require a paid Cloud plan for new deletions
+
+On Cloud, Dify SHALL verify an active paid plan for both preview and submission. An authorized Owner SHALL retain access to progress, history and cancellation after a downgrade. Self-hosted workspaces SHALL use the same access rules without a Cloud subscription check.
+
+#### Scenario: Plan expires between preview and submission
+
+- **GIVEN** an Owner previewed a deletion while the workspace was on a paid Cloud plan
+- **WHEN** the plan expires before confirmation
+- **THEN** Dify rejects submission and further previews until the workspace has an active paid plan
+
+#### Scenario: Manage existing work after a downgrade
+
+- **GIVEN** a deletion is queued or running when the workspace downgrades
+- **WHEN** the Owner returns to the application's logs
+- **THEN** the task continues under the original selection
+- **AND** the Owner can view its progress, stop remaining work and inspect previous results
+
+### Requirement: Manage exports and deletions in one dialog
+
+For Owners with deletion access, Console SHALL offer Export and Delete tabs in Log Management. Each tab SHALL show its own active status. Only the selected tab SHALL show its form or task details. Export permissions SHALL remain unchanged. Export results and downloads belong to the exporting user. Deletion tasks belong to the application.
+
+#### Scenario: Export and deletion overlap
+
+- **GIVEN** someone is exporting logs for an application
+- **WHEN** the Owner reviews a deletion for the same application
+- **THEN** the confirmation advises waiting for exports to finish because an export can succeed with missing records
+- **AND** neither operation blocks the other solely because one is active
+
+#### Scenario: Switch tabs while both tasks run
+
+- **GIVEN** the Owner has an active export and the application has an active deletion
+- **WHEN** the Owner switches tabs
+- **THEN** both statuses remain visible and the detailed controls apply only to the selected task
+- **AND** both tasks continue in the background
+
 ### Requirement: Limit cleanup to the authorized application's live logs
 
-Dify SHALL support cleanup for completion, chat, legacy agent chat, chatflow, workflow, and new Agent. It SHALL restrict preview, deletion, and task access to the authorized workspace, application, and log kind. Archived workflow bundles, unsupported modes, and executions owned by another application are outside the scope.
+Dify SHALL support cleanup for completion, chat, legacy agent chat, chatflow, workflow, and new Agent. It SHALL restrict preview, deletion, and task access to the authorized workspace, application, and log kind. Logs generated through the Service API remain eligible. Archived workflow bundles, unsupported modes, and executions owned by another application are outside the scope.
 
 #### Scenario: Reject an unsupported mode or mismatched log kind
 
@@ -30,7 +82,28 @@ Dify SHALL support cleanup for completion, chat, legacy agent chat, chatflow, wo
 
 ### Requirement: Require explicit filters for preview and submission
 
-Preview and deletion SHALL use the same inclusive UTC time bounds, end-user and workspace account filters, and applicable annotation or workflow status filter. Empty identity lists include all users. Dify SHALL reject invalid time ranges, invalid identities, and explicit non-terminal workflow statuses.
+The Owner SHALL select a bounded time range. Preview and deletion SHALL use the same inclusive UTC time bounds, users and applicable annotation or workflow status filter. A log matches if it belongs to a selected end user or workspace member. Leaving both lists empty includes all users. Dify SHALL reject invalid time ranges, invalid identities and explicit non-terminal workflow statuses.
+
+#### Scenario: Select a bounded deletion period
+
+- **GIVEN** the log list shows all time
+- **WHEN** the Owner opens Delete
+- **THEN** Console requires explicit start and end dates and shows the time zone used for the selection
+- **AND** the Owner may include recent logs without a minimum age restriction
+
+#### Scenario: Resolve unsupported filters before preview
+
+- **GIVEN** the current selection includes a keyword, an Agent source or a non-terminal workflow status
+- **WHEN** the Owner switches to Delete
+- **THEN** Console identifies the unsupported selection and requires the Owner to clear or replace it before preview or submission
+- **AND** Console never silently widens the scope or reuses an export count
+
+#### Scenario: Review the applicable filters
+
+- **WHEN** the Owner selects a period and users for deletion
+- **THEN** completion, chat, legacy agent chat and chatflow offer annotation status
+- **AND** workflow apps offer all terminal runs or a specific terminal status
+- **AND** new Agent cleanup covers its direct conversations across sources and offers neither an annotation nor a source filter
 
 #### Scenario: Reject an ambiguous scope
 
@@ -39,7 +112,7 @@ Preview and deletion SHALL use the same inclusive UTC time bounds, end-user and 
 
 #### Scenario: Select historical workflow runs
 
-- **WHEN** a caller provides valid UTC bounds, empty identity lists, and an explicit null workflow status
+- **WHEN** the Owner selects a valid time range, all users and all terminal statuses
 - **THEN** terminal runs in the time range are eligible regardless of identity or terminal status
 - **AND** explicitly requesting a running or paused status is rejected
 
@@ -67,7 +140,7 @@ Dify SHALL fix the task's filters and use a cutoff no later than the earlier of 
 
 ### Requirement: Preview the current scope without reserving it
 
-Preview SHALL apply the same authorization, filter validation, and eligibility rules as submission and execution, using the preview time in place of submission time. It SHALL return unpaginated counts of currently eligible logs and their messages or runs without deleting logs or creating a task. Counts SHALL be null if counting times out.
+Preview SHALL apply the same access checks as submission and the same eligibility rules as execution, using the preview time in place of submission time. It SHALL return counts for the entire selection without deleting logs or creating a task. Counts SHALL be null if counting times out.
 
 #### Scenario: Activity after preview changes the result
 
@@ -79,6 +152,30 @@ Preview SHALL apply the same authorization, filter validation, and eligibility r
 
 - **WHEN** counting eligible logs exceeds the preview time limit
 - **THEN** the caller receives null counts and no deletion task is created
+
+### Requirement: Confirm the reviewed scope before permanent deletion
+
+Console SHALL allow confirmation and submission only when the latest preview of the current selection reports at least one eligible log. A separate confirmation SHALL show the application or Agent name, time range, selected users or all users, applicable filters and estimated counts. Console SHALL explain that deletion is irreversible and require the Owner to type the displayed name before submission. Changing the scope SHALL invalidate the preview and confirmation.
+
+#### Scenario: Confirm a specific application and selection
+
+- **GIVEN** a preview estimates 12 conversations containing 80 messages
+- **WHEN** the Owner proceeds to confirmation
+- **THEN** Console shows both estimates and explains that entire eligible conversations will be deleted
+- **AND** a missing or mismatched application name prevents submission
+- **AND** changing the selection requires a fresh preview and name confirmation
+
+#### Scenario: Preview the number of workflow runs
+
+- **WHEN** a workflow preview returns a count
+- **THEN** Console shows the number of eligible runs and disables submission if the count is zero
+
+#### Scenario: Require a new preview after a timeout
+
+- **WHEN** counting eligible logs times out
+- **THEN** Console clears any previous estimate, explains that counting timed out and suggests a shorter time range
+- **AND** the Owner can adjust the filters or retry the preview with the same selection
+- **AND** confirmation and submission remain disabled until a fresh preview finds eligible logs
 
 ### Requirement: Delete eligible log data and preserve shared records
 
@@ -150,13 +247,47 @@ Dify SHOULD reclaim uploads and tool files from deleted logs. It SHALL keep file
 
 ### Requirement: Track one active task per application
 
-Dify SHALL return a task identifier on submission and allow at most one pending or processing deletion task per application. Authorized callers SHALL be able to list tasks and inspect the recorded request context, filters, cutoff, status, progress, deleted and skipped counts, and any failure summary after processing ends as well as during execution.
+Dify SHALL return a task identifier on submission and allow at most one pending or processing deletion task per application. Dify SHALL queue deletions for different applications in the same workspace for sequential processing.
 
 #### Scenario: A second submission conflicts with active work
 
 - **GIVEN** a pending or processing task for an application
 - **WHEN** another caller submits a cleanup task for that application
 - **THEN** Dify rejects the second submission and leaves the first task unchanged
+
+### Requirement: Follow a deletion in Console
+
+After submission, Console SHALL replace the deletion form with task progress. It SHALL distinguish queued, running, stopping, completed, stopped and failed tasks. Progress SHALL show committed conversation and message counts or workflow run counts, plus skipped conversations or runs, without a percentage. Closing the dialog SHALL leave the task active. Console SHALL refresh the log list when the task ends, including after a failure or stop.
+
+#### Scenario: Reopen an application with active work
+
+- **GIVEN** a deletion is queued behind another application's task or is already running
+- **WHEN** the Owner reopens Delete or another submission conflicts with the active task
+- **THEN** Console shows the existing task and its scope instead of offering a second submission, even for a different period
+- **AND** the Owner can stop a queued task immediately or request a stop during processing
+
+#### Scenario: Stop a running deletion
+
+- **WHEN** the Owner requests a stop during processing
+- **THEN** Console shows that stopping is pending until the task ends and explains that completed deletions cannot be undone
+- **AND** the final result retains the committed and skipped counts
+
+#### Scenario: Receive a background result
+
+- **WHEN** a deletion finishes while its progress is out of view
+- **THEN** Console shows the authorized Owner a workspace notification identifying the application and outcome
+- **AND** a result already shown in the open progress view does not produce a duplicate notification
+
+### Requirement: Inspect deletion history by application
+
+Console SHALL provide a separate history view from the Delete tab, newest submission first. The Owner SHALL be able to inspect the initiator, submission time, selected scope, effective cutoff, status, committed and skipped counts and any failure summary for each active or finished task in the current application.
+
+#### Scenario: Inspect a partial failure
+
+- **GIVEN** a task failed after deleting some logs
+- **WHEN** the Owner opens that task in deletion history
+- **THEN** the result shows the failure and how much was already deleted
+- **AND** a new deletion requires another preview and confirmation
 
 ### Requirement: Report committed progress through interruption and failure
 
