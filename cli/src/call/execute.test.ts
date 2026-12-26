@@ -1,8 +1,9 @@
 import type { TestWorld } from '@test/fixtures/kernel'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { testContext } from '@test/fixtures/kernel'
 import { afterEach, expect, it } from 'vite-plus/test'
+import { catalog, parseCatalog } from '@/plugins/catalog'
 import { commands } from '@/plugins/commands'
 
 const worlds: TestWorld[] = []
@@ -168,6 +169,51 @@ it('a form submit prints the hint to follow the run', async () => {
       input: { app_id: 'app-2', run_id: 'wf-run-hitl-1', continue_on_pause: false },
     }),
   ])
+})
+
+async function cacheKind(w: TestWorld, id: string, kind: string) {
+  const fixture = parseCatalog(readFileSync(join(__dirname, '../../test/fixtures/catalog.json')))
+  const ops = { ...fixture.ops, [id]: { ...fixture.ops[id], kind } }
+  await (await w.ctx.get(catalog)).replace(new TextEncoder().encode(JSON.stringify({ ops })))
+}
+
+// spec: cli-operation-output/render-after-catalog-refresh
+it('folds the retried chat response when the cached operation expected JSON', async () => {
+  const w = await world([
+    'run',
+    'console_app',
+    'chat',
+    '--input',
+    '{"app_id":"app-1","inputs":{},"query":"hi"}',
+  ])
+  await cacheKind(w, 'run.console_app.chat', 'object')
+
+  expect(await (await w.ctx.get(commands)).run()).toBe(0)
+  expect(w.mock.requestCount).toBe(3) // stale request, catalog, retry
+  expect(JSON.parse(w.io.outBuf())).toMatchObject({ status: 'ended', text: { answer: 'echo: hi' } })
+  expect(w.ctx.deferred).toHaveLength(1)
+})
+
+// spec: cli-operation-output/render-after-catalog-refresh
+it('prints the retried JSON response when the cached operation expected a stream', async () => {
+  const w = await world(['describe', 'account'])
+  await cacheKind(w, 'describe.account', 'sse')
+
+  expect(await (await w.ctx.get(commands)).run()).toBe(0)
+  expect(w.mock.requestCount).toBe(3)
+  expect(JSON.parse(w.io.outBuf())).toMatchObject({ subject_type: 'account' })
+})
+
+// spec: cli-operation-output/render-after-catalog-refresh
+it('rejects a stale stream flag before retrying an operation that now returns JSON', async () => {
+  const w = await world(['describe', 'account', '--stream'])
+  await cacheKind(w, 'describe.account', 'sse')
+
+  await expect((await w.ctx.get(commands)).run()).rejects.toMatchObject({
+    code: 'usage_invalid_flag',
+  })
+  expect(w.mock.requestCount).toBe(2)
+  expect(w.io.outBuf()).toBe('')
 })
 
 it('a stale catalog is refreshed once and the op is retried', async () => {
