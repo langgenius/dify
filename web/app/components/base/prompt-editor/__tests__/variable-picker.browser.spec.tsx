@@ -18,11 +18,12 @@ const availableVariables: NodeOutPutVar[] = [
       { variable: 'i', type: VarType.string },
       { variable: 'j', type: VarType.string },
       { variable: 'k', type: VarType.string },
+      { variable: 'query', type: VarType.string },
     ],
   },
 ]
 
-function VariablePickerEditor() {
+function VariablePickerEditor({ batchChanges }: { batchChanges: boolean }) {
   const [queryClient] = useState(() => {
     const client = createTestQueryClient()
     seedModelProviderQueries(client)
@@ -36,6 +37,7 @@ function VariablePickerEditor() {
         <EventEmitterContextProvider>
           <PromptEditor
             aria-label="Form content"
+            batchChanges={batchChanges}
             className="min-h-20"
             value={value}
             onChange={setValue}
@@ -52,15 +54,15 @@ function VariablePickerEditor() {
   )
 }
 
-async function openBracePicker() {
-  await render(<VariablePickerEditor />)
+const pickerMenu = () => page.getByRole('listbox', { name: 'Typeahead menu', exact: true })
+
+async function openBracePicker({ batchChanges = false } = {}) {
+  await render(<VariablePickerEditor batchChanges={batchChanges} />)
   const editor = page.getByRole('textbox', { name: 'Form content' })
   await editor.click()
   await userEvent.keyboard('{{')
-  await expect.element(page.getByText('i', { exact: true })).toBeVisible()
-  await expect
-    .element(page.getByRole('searchbox', { name: 'workflow.common.searchVar' }))
-    .toBeVisible()
+  await expect.element(pickerMenu().getByRole('option', { name: /^i\b/ })).toBeVisible()
+  await expect.element(pickerMenu().getByRole('searchbox')).not.toBeInTheDocument()
   await expect.element(editor).toHaveFocus()
   return editor
 }
@@ -77,7 +79,7 @@ it('submits the default variable from the brace picker without adding a newline'
 
   await expectFormValue('{{#start.i#}}')
   await expect.element(editor.getByText('i', { exact: true })).toBeVisible()
-  await expect.element(page.getByRole('searchbox')).not.toBeInTheDocument()
+  await expect.element(pickerMenu()).not.toBeInTheDocument()
   await expect.element(editor).toHaveFocus()
   await userEvent.keyboard(' continued')
   await expectFormValue('{{#start.i#}} continued')
@@ -93,16 +95,37 @@ it('submits the variable chosen with arrow keys in the brace picker', async () =
   await expectFormValue('{{#start.j#}}')
 })
 
-it('keeps the brace picker search field usable for filtering and submission', async () => {
+it('filters inline as the user types after { and submits the match', async () => {
   const editor = await openBracePicker()
-  const search = page.getByRole('searchbox', { name: 'workflow.common.searchVar' })
-  await search.fill('j')
-  await expect.element(page.getByText('j', { exact: true })).toBeVisible()
-  await expect.element(page.getByText('i', { exact: true })).not.toBeInTheDocument()
+  await userEvent.keyboard('j')
+  await expect.element(pickerMenu().getByRole('option', { name: /^j\b/ })).toBeVisible()
+  await expect.element(pickerMenu().getByRole('option', { name: /^i\b/ })).not.toBeInTheDocument()
   await userEvent.keyboard('{Enter}')
 
   await expectFormValue('{{#start.j#}}')
-  await expect.element(search).not.toBeInTheDocument()
+  await expect.element(pickerMenu()).not.toBeInTheDocument()
+  await expect.element(editor).toHaveFocus()
+})
+
+it('keeps inline brace filtering active when a batched prompt change reaches the form', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const editor = await openBracePicker({ batchChanges: true })
+  await userEvent.keyboard('qu')
+  await expect.element(pickerMenu().getByRole('option', { name: /^query\b/ })).toBeVisible()
+
+  await vi.advanceTimersByTimeAsync(250)
+  await expectFormValue('{qu')
+  await expect.element(editor).toHaveFocus()
+  await expect.element(pickerMenu().getByRole('option', { name: /^query\b/ })).toBeVisible()
+  await userEvent.keyboard('ery')
+  await expect.element(pickerMenu().getByRole('option', { name: /^query\b/ })).toBeVisible()
+  await userEvent.keyboard('{Enter}')
+
+  await vi.advanceTimersByTimeAsync(250)
+  await expectFormValue('{{#start.query#}}')
   await expect.element(editor).toHaveFocus()
 })
 
@@ -120,7 +143,7 @@ it('ignores composing navigation and Enter events in the brace picker', async ()
     .element()
     .dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' }))
   await expectFormValue('{')
-  await expect.element(page.getByRole('searchbox')).toBeVisible()
+  await expect.element(pickerMenu()).toBeVisible()
   await userEvent.keyboard('{Enter}')
 
   await expectFormValue('{{#start.i#}}')
@@ -129,7 +152,7 @@ it('ignores composing navigation and Enter events in the brace picker', async ()
 it('allows normal Enter editing after dismissing the brace picker', async () => {
   const editor = await openBracePicker()
   await userEvent.keyboard('{Escape}')
-  await expect.element(page.getByRole('searchbox')).not.toBeInTheDocument()
+  await expect.element(pickerMenu()).not.toBeInTheDocument()
   await expect.element(editor).toHaveFocus()
   await userEvent.keyboard('{Enter}')
 

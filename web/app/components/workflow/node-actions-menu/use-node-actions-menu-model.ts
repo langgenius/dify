@@ -1,6 +1,6 @@
 import type { Node } from '@/app/components/workflow/types'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useEdges } from 'reactflow'
 import { CollectionType } from '@/app/components/tools/types'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
@@ -10,8 +10,8 @@ import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
 import { canRunBySingle } from '@/app/components/workflow/utils/workflow'
 import { consoleQuery } from '@/service/console'
 import { matchesProviderReference } from '@/utils/provider-reference'
+import { useNodeMetaData } from '../hooks/use-node-meta-data'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
-import { useNodeMetaData } from '../hooks/use-nodes-meta-data'
 import { useSingleRunAuthorization } from '../hooks/use-single-run-authorization'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 
@@ -47,9 +47,7 @@ export function useNodeActionsMenuModel({
   const { disabledReason } = useSingleRunAuthorization(id, data)
   const singleRunDisabledReason = isSingleRunning ? undefined : disabledReason
   const canChangeBlock = !nodeMetaData.isTypeFixed && !nodeMetaData.isUndeletable && !nodesReadOnly
-  const sourceHandle = useMemo(() => {
-    return edges.find((edge) => edge.target === id)?.sourceHandle || 'source'
-  }, [edges, id])
+  const sourceHandle = edges.find((edge) => edge.target === id)?.sourceHandle || 'source'
 
   const workflowAppHref = useMemo(() => {
     const isWorkflowTool =
@@ -64,7 +62,7 @@ export function useNodeActionsMenuModel({
     return `/app/${workflowTool.workflow_app_id}/workflow`
   }, [data.provider_id, data.provider_type, data.type, workflowTools])
 
-  const handleRun = useCallback(() => {
+  const handleRun = () => {
     if (!canRun || singleRunDisabledReason) return
     const store = workflowStore.getState()
     store.setInitShowLastRunTab(true)
@@ -74,30 +72,22 @@ export function useNodeActionsMenuModel({
     })
     handleNodeSelect(id)
     onClose()
-  }, [
-    canRun,
-    handleNodeSelect,
-    id,
-    isSingleRunning,
-    onClose,
-    singleRunDisabledReason,
-    workflowStore,
-  ])
+  }
 
-  const handleCopy = useCallback(() => {
+  const handleCopy = () => {
     onClose()
     handleNodesCopy(id)
-  }, [handleNodesCopy, id, onClose])
+  }
 
-  const handleDuplicate = useCallback(() => {
+  const handleDuplicate = () => {
     onClose()
     handleNodesDuplicate(id)
-  }, [handleNodesDuplicate, id, onClose])
+  }
 
-  const handleDelete = useCallback(() => {
+  const handleDelete = () => {
     onClose()
     handleNodeDelete(id)
-  }, [handleNodeDelete, id, onClose])
+  }
 
   return {
     about: {

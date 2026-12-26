@@ -14,7 +14,7 @@ import {
   credential,
   renderCredentialComponent,
 } from '../../../__tests__/credential-test-env'
-import { modelProviderDetailsQueryOptions } from '../../../utils'
+import { modelProviderDetailsQueryOptions } from '../../../query-options'
 import DropdownContent from '../dropdown-content'
 
 const requests = vi.hoisted(() => ({ activate: vi.fn(), remove: vi.fn(), providers: vi.fn() }))
@@ -231,6 +231,22 @@ it('cancels removal without deleting, then confirms and refreshes the remaining 
   )
   await waitFor(() => expect(screen.queryByText('Other Key')).not.toBeInTheDocument())
   expect(screen.getByText(/noApiKeysTitle/)).toBeInTheDocument()
+})
+it('keeps the removal confirmation open while the request is pending', async () => {
+  const user = userEvent.setup()
+  const pending = createDeferred<undefined>()
+  requests.remove.mockReturnValueOnce(pending.promise)
+  renderContent({ permissions: ['credential.manage'] })
+  await user.click(screen.getAllByRole('button', { name: 'common.operation.delete' })[0]!)
+  await user.click(
+    within(screen.getByRole('alertdialog')).getByRole('button', {
+      name: 'common.operation.delete',
+    }),
+  )
+  await user.keyboard('{Escape}')
+  expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+  await act(async () => pending.resolve(undefined))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
 })
 it('lets use-only users switch credentials without creation or management controls', async () => {
   const user = userEvent.setup()

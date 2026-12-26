@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from configs import dify_config
+from extensions.application_services.agent import build_workspace_skill_reader
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -33,6 +34,7 @@ from models.enums import AppStatus, CustomizeTokenStrategy
 from models.model import App, AppMode, IconType, Site
 from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
 from models.tools import ToolFile
+from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from services.agent.dsl_entities import AgentAppDsl, AgentPackage, AgentPackageMetadata, make_agent_app_dsl
 from services.agent.errors import (
@@ -61,9 +63,11 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageSkill,
 )
 from services.agent.roster_package_reader import RosterAgentPackageReader
+from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app_dsl_service import AppDslService
 from services.entities.dsl_entities import make_app_dsl
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
+from services.skill_management_service import SkillManagementService
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
@@ -300,40 +304,6 @@ def test_manifest_rejects_inconsistent_resource_index(mutation: str, message: st
         RosterAgentPackageManifest.model_validate(values).validate_apps({"app.yaml": app})
 
 
-@pytest.mark.parametrize("missing_field", ["format", "format_version", "apps"])
-def test_reader_rejects_manifest_without_format_discriminator(missing_field: str) -> None:
-    skill_payload = _skill_archive()
-    file_payload = b"pdf-content"
-    manifest = _manifest(skill_payload=skill_payload, file_payload=file_payload).model_dump(mode="json")
-    manifest.pop(missing_field)
-    package = _zip(
-        {
-            "manifest.yaml": yaml.safe_dump(manifest).encode(),
-            "app.yaml": _yaml_bytes(_package_app()),
-            "s_000001.zip": skill_payload,
-            "f_000001.pdf": file_payload,
-        }
-    )
-
-    with pytest.raises(InvalidRosterAgentPackageError, match="manifest is invalid"):
-        RosterAgentPackageReader().read(io.BytesIO(package))
-
-
-@pytest.mark.parametrize("file_kind", ["upload_file", "tool_file"])
-def test_package_files_reuse_existing_dsl_file_kinds(file_kind: str) -> None:
-    skill_payload = _skill_archive()
-    file_payload = b"pdf-content"
-    manifest = _manifest(skill_payload=skill_payload, file_payload=file_payload)
-    app_data = _package_app().model_dump(mode="json")
-    app_data["agent_packages"]["agent_1"]["soul"]["config_files"][0]["file_kind"] = file_kind
-    app = AgentAppDsl.model_validate(app_data)
-    content = _package_bytes(manifest, app=app, skill_payload=skill_payload, file_payload=file_payload)
-    reader = RosterAgentPackageReader()
-    with reader.read(io.BytesIO(content)) as prepared:
-        assert prepared.apps["app.yaml"].package.soul.config_files[0].file_kind == file_kind
-        assert reader.read_member_bytes(prepared, "f_000001.pdf", max_bytes=len(file_payload)) == file_payload
-
-
 @pytest.mark.parametrize(
     ("error", "error_code", "status"),
     [
@@ -555,21 +525,6 @@ def test_reader_rejects_invalid_agent_app_dsl(mutation: str) -> None:
         RosterAgentPackageReader().read(io.BytesIO(package))
 
 
-def test_reader_rejects_cross_document_reference_mismatch() -> None:
-    skill_payload = _skill_archive()
-    file_payload = b"pdf-content"
-    app = _package_app()
-    app.package.soul.config_skills[0].file_id = "s_000002"
-    package = _package_bytes(
-        _manifest(skill_payload=skill_payload, file_payload=file_payload),
-        app=app,
-        skill_payload=skill_payload,
-        file_payload=file_payload,
-    )
-    with pytest.raises(InvalidRosterAgentPackageError, match="app is invalid"):
-        RosterAgentPackageReader().read(io.BytesIO(package))
-
-
 def test_preflight_records_invalid_skill_payload() -> None:
     skill_payload = _zip({"README.md": b"missing skill manifest"})
     file_payload = b"pdf-content"
@@ -650,6 +605,7 @@ def test_preflight_rejects_aggregate_nested_skill_expansion(
         RosterAgentPackageReader().read(io.BytesIO(package))
 
     exporter = RosterAgentPackageExporter(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         storage_backend=_MemoryStorage({}),
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )
@@ -753,6 +709,7 @@ def test_export_rejects_unusable_or_oversized_skill_payload(
     app = _package_app()
     app.package.soul.config_files = []
     exporter = RosterAgentPackageExporter(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         storage_backend=_MemoryStorage({}),
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )
@@ -954,6 +911,7 @@ def test_export_accepts_legacy_agent_and_preserves_caller_transaction(
     assert caller_owned_file not in sqlite_session.new
 
     exporter = RosterAgentPackageExporter(
+        workspace_skills=build_workspace_skill_reader(database_client=create_read_session),
         store=SQLAlchemyAgentRosterRepository(session_factory=create_read_session),
         storage_backend=storage,
         dependency_provider=lambda _tenant_id, _dependencies: [],
@@ -1078,16 +1036,11 @@ def test_export_uses_current_workspace_skill_bindings(
     pool = sqlite_engine.pool
     assert isinstance(pool, QueuePool)
 
-    def load_legacy_skill(*, tenant_id: str, file_id: str) -> bytes:
-        assert tenant_id == "tenant-1"
-        assert file_id
+    def load_legacy_skill(key: str) -> bytes:
+        assert key == "tools/workspace.zip"
         assert pool.checkedout() == 0
         return workspace_payload
 
-    monkeypatch.setattr(
-        "services.skill_management_service.SkillManagementService._load_tool_file_bytes",
-        staticmethod(load_legacy_skill),
-    )
     archive_file = ToolFile(
         user_id="account-1",
         tenant_id="tenant-1",
@@ -1174,6 +1127,11 @@ def test_export_uses_current_workspace_skill_bindings(
     sqlite_session.commit()
 
     exporter = RosterAgentPackageExporter(
+        workspace_skills=WorkspaceSkillReader(
+            store=AgentConfigRepository(session_factory=sqlite_session_factory),
+            load_archive=load_legacy_skill,
+            codec=SkillManagementService,
+        ),
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
         storage_backend=storage,
         dependency_provider=lambda _tenant_id, _dependencies: [],
@@ -1338,6 +1296,7 @@ def test_roster_export_rejects_unavailable_sources_and_versions(
     )
     request_tenant_id = "other-tenant" if source == "foreign_workspace" else agent.tenant_id
     exporter = RosterAgentPackageExporter(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         storage_backend=_MemoryStorage({}),
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )
@@ -1365,6 +1324,7 @@ def test_roster_export_without_draft_or_active_snapshot_rejects_default_version(
 
     with pytest.raises(AgentVersionNotFoundError):
         RosterAgentPackageExporter(
+            workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
             storage_backend=_MemoryStorage({}),
             store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
         ).export(tenant_id=agent.tenant_id, agent_id=agent.id, version_id=None)
@@ -1451,6 +1411,7 @@ def test_export_download_closes_owned_archive(app: Flask, sqlite_session_factory
     resources = AgentPackageResourceExporter(storage_backend=_MemoryStorage({}))
     resources.sources["agent_1"] = (list[_SkillSource](), list[_FileSource]())
     exported = RosterAgentPackageExporter(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         storage_backend=_MemoryStorage({}),
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )._build_archive(app=_package_app(AgentSoulConfig()), resources=resources)

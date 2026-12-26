@@ -1,13 +1,16 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CollectionType } from '@/app/components/tools/types'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import Tools from '../tools'
 import { ViewType } from '../types'
 import { createTool, createToolProvider } from './factories'
 
-vi.mock('@/context/i18n', () => ({
+vi.mock('@/context/language', () => ({
   useGetLanguage: vi.fn(),
+}))
+
+vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path?: string) => `https://docs.example.com${path || ''}`,
 }))
 

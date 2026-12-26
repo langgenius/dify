@@ -1,4 +1,3 @@
-'use client'
 import type { Annotation } from '@dify/contracts/api/console/apps/types.gen'
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import {
@@ -10,7 +9,7 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { noop, useMutation, useQuery } from '@tanstack/react-query'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { jsonToCSV } from 'react-papaparse'
 import { useLocale } from '#i18n'
@@ -140,15 +139,15 @@ const HeaderOptions = ({ appId, onAdded }: Props) => {
       },
     }),
   )
-  const handleShowBulkImportModal = useCallback(() => {
+  const handleShowBulkImportModal = () => {
     setShowBulkImportModal(true)
-  }, [])
-  const handleClearAll = useCallback(() => {
+  }
+  const handleClearAll = () => {
     setShowClearConfirm(true)
-  }, [])
-  const handleExportJsonl = useCallback(() => {
+  }
+  const handleExportJsonl = () => {
     downloadAnnotationJsonl(list, locale)
-  }, [list, locale])
+  }
 
   return (
     <div className="flex space-x-2">
@@ -194,4 +193,4 @@ const HeaderOptions = ({ appId, onAdded }: Props) => {
     </div>
   )
 }
-export default memo(HeaderOptions)
+export default HeaderOptions

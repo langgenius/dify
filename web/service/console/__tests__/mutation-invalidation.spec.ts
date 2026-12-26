@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { MutationKey, MutationMeta, QueryKey } from '@tanstack/react-query'
 import {
   InfiniteQueryObserver,
@@ -210,6 +212,22 @@ describe('mutation invalidation fallback', () => {
     firstLoad.resolve('before write')
 
     await vi.waitFor(() => expect(observer.getCurrentResult().data).toBe('after write'))
+    expect(queryFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('gives a caller awaiting an observed first load the read that replaces it', async () => {
+    const client = createClient()
+    const firstLoad = createDeferred<string>()
+    const queryFn = vi.fn().mockReturnValueOnce(firstLoad.promise).mockResolvedValue('after write')
+    const observer = new QueryObserver(client, { queryKey: appsListKey(), queryFn })
+    cleanups.push(observer.subscribe(() => undefined))
+    // Such as a publish click that checks the references still loading on screen.
+    const awaited = client.query({ queryKey: appsListKey(), queryFn })
+    tick()
+
+    await mutate(client, { mutationKey: renameApp() })
+
+    await expect(awaited).resolves.toBe('after write')
     expect(queryFn).toHaveBeenCalledTimes(2)
   })
 
@@ -767,4 +785,19 @@ describe('mutation invalidation with console policies', () => {
         ?.alsoInvalidate,
     ).toContain('workspaces.current.customizedSnippets')
   })
+})
+
+it('refreshes the usage counts of trigger subscriptions after a workflow is published', async () => {
+  const client = createClient()
+  const { mutationKey, meta } = consoleQuery.apps.byAppId.workflows.publish.post.mutationOptions()
+  const subscriptions = await mountQuery(
+    client,
+    consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.list.get.queryKey({
+      input: { params: { provider: 'github' } },
+    }),
+  )
+
+  await mutate(client, { mutationKey, meta })
+
+  await vi.waitFor(() => expect(subscriptions).toHaveBeenCalledTimes(2))
 })

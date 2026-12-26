@@ -1,7 +1,7 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { MultipleRetrievalConfig } from './types'
 import { uniq } from 'es-toolkit/array'
-import { xorBy } from 'es-toolkit/compat'
+import xorBy from 'es-toolkit/compat/xorBy'
 import { DATASET_DEFAULT } from '@/config'
 import { DEFAULT_WEIGHTED_SCORE, RerankingModeEnum, WeightedScoreEnum } from '@/models/datasets'
 import { RETRIEVE_METHOD } from '@/types/app'

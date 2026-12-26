@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { MessageDetailResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
@@ -235,19 +237,13 @@ describe('log list utils', () => {
       getConversationRowValues({
         isChatMode: false,
         log: {
-          from_account_name: 'demo-user',
           message: {
             inputs: { query: 'hello' },
             answer: 'world',
           },
         },
-        noChatLabel: 'no chat',
-        noOutputLabel: 'no output',
       }),
     ).toEqual({
-      endUser: 'demo-user',
-      isLeftEmpty: false,
-      isRightEmpty: false,
       leftValue: 'hello',
       rightValue: 'world',
     })
@@ -338,24 +334,26 @@ describe('log list utils', () => {
     )
   })
 
+  it('keeps a numeric zero input ahead of fallback values', () => {
+    const { leftValue } = getConversationRowValues({
+      isChatMode: false,
+      log: { message: { inputs: { query: 0 }, query: 'fallback' } },
+    })
+    expect(leftValue).toBe(0)
+  })
+
   it('should handle default inputs', () => {
     expect(
       getConversationRowValues({
         isChatMode: false,
         log: {
-          from_end_user_session_id: 'session-1',
           message: {
             inputs: { default_input: 'fallback input' },
             answer: 0,
           },
         },
-        noChatLabel: 'no chat',
-        noOutputLabel: 'no output',
       }),
     ).toEqual({
-      endUser: 'session-1',
-      isLeftEmpty: false,
-      isRightEmpty: true,
       leftValue: 'fallback input',
       rightValue: 0,
     })

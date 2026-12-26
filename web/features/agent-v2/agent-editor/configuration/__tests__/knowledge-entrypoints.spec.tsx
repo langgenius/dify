@@ -4,11 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { defaultAgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { AgentComposerProvider } from '@/features/agent-v2/agent-composer/provider'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as render,
-  seedKnowledgeFsFeatures,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedKnowledgeFsFeatures } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { AgentConfigurationPanel } from '..'
 
@@ -26,6 +23,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'agent.byAgentId.difyctlPat.get': async () => ({ enabled: false }),
       'workspaces.current.tools.api.get': emptyToolList,
       'datasets.get': async () => ({
         data: [createDatasetFixture()],
@@ -43,8 +41,10 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 vi.mock('@/features/theme/hooks', () => ({ useResolvedTheme: () => 'light' }))
-vi.mock('@/context/i18n', () => ({
+vi.mock('@/context/language', () => ({
   useGetLanguage: () => 'en_US',
+}))
+vi.mock('@/context/i18n', () => ({
   useDocLink: () => () => 'https://docs.example.com',
 }))
 

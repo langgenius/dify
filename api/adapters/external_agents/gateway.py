@@ -10,6 +10,7 @@ import hashlib
 import ipaddress
 import json
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -36,8 +37,19 @@ from services.external_agents.protocol import (
     VerificationResult,
 )
 
+from .receipts import ReceiptStatus, ReceiptStatusMessage
 from .transport import BoundedTransport, HTTPReply, TransportDiagnostic, TransportError
-from .types import AgentCardV1, MessageRoleV1, MessageV1, ResponseV1, SecurityRequirementV1, TaskV1, strict_json
+from .types import (
+    AgentCardV1,
+    MessageRoleV1,
+    MessageV1,
+    PartV1,
+    ResponseV1,
+    SecurityRequirementV1,
+    TaskStateV1,
+    TaskV1,
+    strict_json,
+)
 from .verification import card_field_errors, invalid_bearer_challenge
 
 _TERMINAL = frozenset({"TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"})
@@ -202,6 +214,12 @@ class A2AGateway:
                 raise GatewayError("invalid_credential", "A nonempty safe Bearer token is required.")
         return token
 
+    def verify_file_content(self, connection: ConnectionSpec, content: bytes) -> None:
+        """Reject binary output reflecting this invocation's exact pinned credential."""
+        secret = self._secret(connection)
+        if secret and (secret.encode() in content or quote(secret, safe="").encode() in content):
+            raise GatewayError("credential_reflection", "Returned file content reflected a private credential.")
+
     def _request(
         self,
         connection: ConnectionSpec,
@@ -245,8 +263,7 @@ class A2AGateway:
             known_receipt = None
             if streaming and error.partial_reply is not None and 200 <= error.partial_reply.status < 300:
                 with suppress(ValueError):
-                    known_receipt = self._stream_receipt(error.partial_reply)
-                    known_receipt = self._scrub_receipt(known_receipt, connection)
+                    known_receipt = self._scrub_receipt(self._stream_receipt(error.partial_reply), connection)
             raise GatewayError(
                 error.code,
                 "The external service request did not produce a complete verified response.",
@@ -522,6 +539,8 @@ class A2AGateway:
         }
         if request.context_id:
             message["contextId"] = request.context_id
+        if request.task_id is not None:
+            message["taskId"] = request.task_id
         try:
             MessageV1.model_validate(message)
         except ValidationError:
@@ -578,7 +597,18 @@ class A2AGateway:
                 response_issue=issue,
             ) from None
         receipt = self._scrub_receipt(receipt, connection)
-        self._correlate(receipt, request.context_id)
+        if request.task_id is not None:
+            actual_task = receipt.task_id if receipt.kind == GatewayReceiptKind.TASK else receipt.payload.get("taskId")
+            if actual_task != request.task_id:
+                raise GatewayError(
+                    "task_correlation_failed", "The response belongs to another task.", submission_unknown=True
+                )
+            if request.context_id and receipt.context_id and receipt.context_id != request.context_id:
+                raise GatewayError(
+                    "context_correlation_failed", "The response changed the requested context.", submission_unknown=True
+                )
+        else:
+            self._correlate(receipt, request.context_id)
         return receipt
 
     def get_task(self, connection: ConnectionSpec, task_id: str, *, timeout_seconds: float = 30) -> GatewayReceipt:
@@ -626,12 +656,19 @@ class A2AGateway:
         return scrubbed
 
     @staticmethod
+    def _scrub_text(value: str, secret: str | None) -> str:
+        """Keep validated public text, redacting both literal and URL-encoded credential matches."""
+        if not secret:
+            return value
+        return value.replace(secret, "[REDACTED]").replace(quote(secret, safe=""), "[REDACTED]")
+
+    @staticmethod
     def _scrub(value: JsonValue, secret: str | None) -> JsonValue:
         """Remove credential reflection recursively; never silently rewrite file bytes."""
         if not secret:
             return value
         if isinstance(value, str):
-            return value.replace(secret, "[REDACTED]").replace(quote(secret, safe=""), "[REDACTED]")
+            return A2AGateway._scrub_text(value, secret)
         if isinstance(value, list):
             return [A2AGateway._scrub(item, secret) for item in value]
         if isinstance(value, dict):
@@ -650,9 +687,33 @@ class A2AGateway:
             return {key: A2AGateway._scrub(item, secret) for key, item in value.items()}
         return value
 
+    @staticmethod
+    def _safe_task_status(task: TaskV1, secret: str | None) -> ReceiptStatus:
+        """Retain only the verified state and correlated, scrubbed authorization text after rejection."""
+        state, message = task.status.state, task.status.message
+        if (
+            state == TaskStateV1.AUTH_REQUIRED
+            and message is not None
+            and message.role == MessageRoleV1.AGENT
+            and message.taskId in (None, task.id)
+            and message.contextId in (None, task.contextId)
+        ):
+            parts = [
+                PartV1(text=A2AGateway._scrub_text(part.text, secret))
+                for part in message.parts
+                if part.text is not None and part.text.strip()
+            ]
+            if parts:
+                return ReceiptStatus(state=state, message=ReceiptStatusMessage(role=message.role, parts=parts))
+        return ReceiptStatus(state=state)
+
     def _scrub_receipt(self, receipt: GatewayReceipt, connection: ConnectionSpec) -> GatewayReceipt:
         secret = self._secret(connection)
-        if secret and any(secret in identifier for identifier in (receipt.task_id, receipt.context_id) if identifier):
+        if secret and any(
+            secret in identifier or quote(secret, safe="") in identifier
+            for identifier in (receipt.task_id, receipt.context_id)
+            if identifier
+        ):
             raise GatewayError(
                 "credential_reflection",
                 "Returned task identifiers reflected a private credential.",
@@ -666,13 +727,14 @@ class A2AGateway:
             )
         except GatewayError as error:
             known = None
-            if receipt.kind == "task":
+            if receipt.kind == GatewayReceiptKind.TASK:
+                safe_status = self._safe_task_status(TaskV1.model_validate(receipt.payload), secret)
                 known = replace(
                     receipt,
                     payload={
                         "id": receipt.task_id,
                         "contextId": receipt.context_id,
-                        "status": {"state": receipt.state},
+                        "status": safe_status.model_dump(mode="json", exclude_unset=True),
                     },
                     usage_carrier=None,
                 )
@@ -749,21 +811,36 @@ class A2AGateway:
         describe only decoded initial direct Messages, never later events after
         a known Task; existing sequence, uncertainty and recovery rules remain.
         """
-        body = reply.body.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-        blocks = body.split(b"\n\n")[:-1]
-        if len(blocks) > self._limits.sse_events:
+        body = reply.body
+        if b"\r" in body:
+            body = body.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        event_count = body.count(b"\n\n")
+        if event_count > self._limits.sse_events:
             raise ValueError("Too many stream events")
-        current: GatewayReceipt | None = None
-        for block in blocks:
+        direct: GatewayReceipt | None = None
+        task: TaskV1 | None = None
+        usage_carrier: GatewayUsageCarrier | None = None
+
+        def known_receipt() -> GatewayReceipt | None:
+            # Serialize the accumulated validated Task only at a return or a
+            # recoverable failure, not on every artifact/status update.
+            if task is None:
+                return direct
+            return replace(self._receipt(ResponseV1(task=task)), usage_carrier=usage_carrier)
+
+        start = 0
+        for _ in range(event_count):
+            end = body.index(b"\n\n", start)
             try:
-                text = block.decode("utf-8", errors="strict")
+                text = body[start:end].decode("utf-8", errors="strict")
             except UnicodeDecodeError:
                 raise GatewayError(
                     "invalid_stream_event",
                     "The stream is not valid UTF-8.",
-                    submission_unknown=current is None,
-                    known_receipt=current,
+                    submission_unknown=task is None and direct is None,
+                    known_receipt=known_receipt(),
                 ) from None
+            start = end + 2
             data = "\n".join(line[5:].lstrip(" ") for line in text.split("\n") if line.startswith("data:"))
             if data:
                 if len(data.encode()) > self._limits.sse_event_bytes:
@@ -773,24 +850,33 @@ class A2AGateway:
                     decoded = strict_json(data)
                     response = ResponseV1.model_validate(decoded)
                 except ValueError:
-                    issue = _response_issue(decoded) if current is None else None
+                    initial = task is None and direct is None
+                    issue = _response_issue(decoded) if initial else None
                     raise GatewayError(
                         "invalid_stream_event",
                         _response_issue_message(issue) if issue is not None else "The stream event is invalid.",
-                        submission_unknown=current is None,
-                        known_receipt=current,
+                        submission_unknown=initial,
+                        known_receipt=known_receipt(),
                         response_issue=issue,
                     ) from None
-                if current is None:
-                    current = self._receipt(response)
-                elif response.task is not None or response.message is not None or current.kind == "message":
+                if task is None and direct is None:
+                    if response.task is not None:
+                        task = response.task
+                        if "usage" in task.metadata:
+                            usage_carrier = GatewayUsageCarrier(
+                                source=GatewayUsageSource.TASK, value=task.metadata["usage"]
+                            )
+                    else:
+                        direct = self._receipt(response)
+                elif response.task is not None or response.message is not None or task is None:
                     raise GatewayError(
                         "invalid_stream_sequence",
                         "The stream changed its initial response shape.",
-                        known_receipt=current,
+                        known_receipt=known_receipt(),
                     )
                 else:
-                    current = self._apply_update(current, response)
+                    usage_carrier = self._apply_update(task, response, known_receipt)
+        current = known_receipt()
         if current is None:
             raise GatewayError(
                 "submission_unknown",
@@ -800,22 +886,28 @@ class A2AGateway:
         return current
 
     @staticmethod
-    def _apply_update(current: GatewayReceipt, response: ResponseV1) -> GatewayReceipt:
+    def _apply_update(
+        task: TaskV1, response: ResponseV1, known_receipt: Callable[[], GatewayReceipt | None]
+    ) -> GatewayUsageCarrier | None:
+        """Apply one validated, correlated event to the private accumulator.
+
+        All rejecting checks run before mutation, so error recovery serializes
+        the last accepted Task. Appended Parts are retained once, without
+        revalidating or copying the full accumulated wire payload on each event.
+        """
         event = response.statusUpdate or response.artifactUpdate
-        if (
-            event is None
-            or event.taskId != current.task_id
-            or (current.context_id and event.contextId != current.context_id)
-        ):
+        if event is None or event.taskId != task.id or (task.contextId and event.contextId != task.contextId):
             raise GatewayError(
-                "task_correlation_failed", "A stream update belongs to another task/context.", known_receipt=current
+                "task_correlation_failed",
+                "A stream update belongs to another task/context.",
+                known_receipt=known_receipt(),
             )
-        task = TaskV1.model_validate(current.payload)
         if task.status.state in _TERMINAL:
             raise GatewayError(
-                "event_after_terminal", "The stream reported activity after a terminal state.", known_receipt=current
+                "event_after_terminal",
+                "The stream reported activity after a terminal state.",
+                known_receipt=known_receipt(),
             )
-        task.contextId = event.contextId
         if response.statusUpdate:
             task.status = response.statusUpdate.status
         elif response.artifactUpdate:
@@ -824,20 +916,28 @@ class A2AGateway:
             if existing is None:
                 if update.append:
                     raise GatewayError(
-                        "invalid_artifact_append", "An append update requires a known artifact.", known_receipt=current
+                        "invalid_artifact_append",
+                        "An append update requires a known artifact.",
+                        known_receipt=known_receipt(),
                     )
-                task.artifacts = [*task.artifacts, update.artifact]
+                if "artifacts" not in task.model_fields_set:
+                    task.artifacts = [update.artifact]
+                else:
+                    task.artifacts.append(update.artifact)
             else:
-                replacement = update.artifact.model_copy(deep=True)
+                replacement = update.artifact
                 if update.append:
-                    replacement.parts = existing.parts + replacement.parts
-                task.artifacts = [replacement if a.artifactId == replacement.artifactId else a for a in task.artifacts]
+                    existing.parts.extend(replacement.parts)
+                    replacement.parts = existing.parts
+                for index, artifact in enumerate(task.artifacts):
+                    if artifact.artifactId == replacement.artifactId:
+                        task.artifacts[index] = replacement
+        task.contextId = event.contextId
         # Assembled Task metadata still belongs to the initial Task. Only the
         # current correlated status event can establish a final usage carrier.
         # Missing event usage clears any partial initial/intermediate counter.
-        usage_carrier = (
+        return (
             GatewayUsageCarrier(source=GatewayUsageSource.STATUS_UPDATE, value=response.statusUpdate.metadata["usage"])
             if response.statusUpdate is not None and "usage" in response.statusUpdate.metadata
             else None
         )
-        return replace(A2AGateway._receipt(ResponseV1(task=task)), usage_carrier=usage_carrier)

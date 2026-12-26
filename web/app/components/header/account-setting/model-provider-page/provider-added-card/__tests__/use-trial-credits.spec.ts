@@ -1,7 +1,8 @@
 import type { ModelProviderCreditsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { act, waitFor } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { useTrialCredits } from '../use-trial-credits'
 
@@ -37,7 +38,10 @@ const renderCredits = (data?: ModelProviderCreditsResponse) => {
       consoleQuery.workspaces.current.modelProviders.credits.get.queryKey(),
       data,
     )
-  return renderHookWithConsoleQuery(() => useTrialCredits(), { queryClient })
+  return renderHookWithConsoleQuery(() => useTrialCredits(), {
+    queryClient,
+    systemFeatures: { deployment_edition: 'CLOUD' },
+  })
 }
 
 describe('useTrialCredits', () => {
@@ -47,7 +51,7 @@ describe('useTrialCredits', () => {
 
   it('returns the remaining credits and reset date', () => {
     const { result } = renderCredits(createCredits())
-    expect(result.current).toEqual({
+    expect(result.current).toMatchObject({
       credits: 60,
       usedCredits: 40,
       totalCredits: 100,
@@ -81,12 +85,13 @@ describe('useTrialCredits', () => {
     const request = createDeferred<ModelProviderCreditsResponse>()
     getCredits.mockReturnValue(request.promise)
     const { result } = renderCredits()
-    expect(result.current).toEqual({
+    expect(result.current).toMatchObject({
       credits: 0,
       usedCredits: 0,
       totalCredits: 0,
       isUnlimited: false,
-      isExhausted: true,
+      isKnown: false,
+      isExhausted: false,
       isLoading: true,
       exhaustedAt: undefined,
       nextCreditResetDate: undefined,
@@ -94,6 +99,26 @@ describe('useTrialCredits', () => {
     await act(async () => request.resolve(createCredits()))
     await waitFor(() => expect(result.current.isLoading).toBe(false))
     expect(result.current.credits).toBe(60)
+  })
+
+  it('does not call an unknown balance exhausted while billing is unavailable', () => {
+    const { result } = renderCredits(
+      createCredits({
+        quota_limit: null,
+        quota_used: null,
+        remaining_credits: null,
+        is_exhausted: true,
+      }),
+    )
+    expect(result.current).toMatchObject({ isKnown: false, isExhausted: false, isLoading: false })
+  })
+
+  it('requests nothing outside Cloud, where there are no credits', () => {
+    const { result } = renderHookWithConsoleQuery(() => useTrialCredits(), {
+      systemFeatures: { deployment_edition: 'COMMUNITY' },
+    })
+    expect(result.current).toMatchObject({ isExhausted: false, isLoading: false })
+    expect(getCredits).not.toHaveBeenCalled()
   })
 
   it('uses the backend exhausted state', () => {

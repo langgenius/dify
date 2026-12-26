@@ -8,7 +8,7 @@ import type {
 import type { ReactNode } from 'react'
 import type { Permissions } from '@/app/components/plugins/types'
 import { QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-query'
-import { act, waitFor } from '@testing-library/react'
+import { act, waitFor as rtlWaitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import {
@@ -29,6 +29,7 @@ import {
   usePluginTaskList,
   useRemoveFilteredInstalledPluginPageOnUnmount,
 } from '@/service/use-plugins'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { renderHook } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 
@@ -64,6 +65,9 @@ vi.mock('@/context/permission-state', async () => {
     workspacePermissionKeys: ['plugin.install'],
   }))
 })
+
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, { interval: 1, ...options })
 
 beforeEach(() => {
   mockGet.mockReset()
@@ -743,6 +747,33 @@ describe('useInstalledPluginList', () => {
     })
   })
 
+  it('keeps the previous result for new filters but never for another category', async () => {
+    const queryClient = createQueryClient()
+    mockGet
+      .mockResolvedValueOnce({
+        plugins: [createInstalledPlugin('slack', PluginCategoryEnum.tool)],
+        has_more: false,
+      })
+      .mockReturnValue(new Promise(() => {}))
+    const { result, rerender } = renderHook(
+      ({ category, query }: { category: PluginCategoryEnum; query: string }) =>
+        useInstalledPluginList({ category, filters: { query } }),
+      {
+        wrapper: createWrapper(queryClient),
+        initialProps: { category: PluginCategoryEnum.tool as PluginCategoryEnum, query: 'slack' },
+      },
+    )
+    await waitFor(() => expect(result.current.data?.plugins).toHaveLength(1))
+
+    rerender({ category: PluginCategoryEnum.tool, query: 'notion' })
+    expect(result.current.data?.plugins).toMatchObject([{ plugin_id: 'slack' }])
+    expect(result.current.isPlaceholderData).toBe(true)
+
+    rerender({ category: PluginCategoryEnum.trigger, query: 'notion' })
+    expect(result.current.data?.plugins).toEqual([])
+    expect(result.current.isLoading).toBe(true)
+  })
+
   it('uses has_more to load the next scoped plugin category page', async () => {
     const queryClient = createQueryClient()
     mockGet
@@ -1070,15 +1101,23 @@ describe('usePluginTaskList', () => {
     vi.clearAllMocks()
   })
 
-  it('adds the task from an install start response to the task list cache', async () => {
-    const queryClient = createQueryClient()
-    queryClient.setQueryData(
-      consoleQuery.workspaces.current.plugin.permission.fetch.get.queryKey(),
-      {
+  it('does not request tasks for a member the workspace policy excludes', async () => {
+    const { queryClient, wrapper } = createConsoleQueryWrapper({
+      currentWorkspace: { role: 'editor' },
+      pluginPolicy: {
         install_permission: PermissionType.admin,
-        debug_permission: PermissionType.admin,
+        debug_permission: PermissionType.everyone,
       },
-    )
+    })
+    const { result } = renderHook(() => usePluginTaskList(PluginCategoryEnum.tool), {
+      wrapper,
+    })
+    expect(result.current.pluginTasks).toEqual([])
+    expect(queryClient.isFetching({ queryKey: pluginTaskListKey })).toBe(0)
+  })
+
+  it('adds the task from an install start response to the task list cache', async () => {
+    const { queryClient, wrapper } = createConsoleQueryWrapper()
     mockGet.mockResolvedValue({ tasks: [] })
 
     const startedTask: PluginInstallTask = {
@@ -1104,7 +1143,7 @@ describe('usePluginTaskList', () => {
     }
 
     const { result } = renderHook(() => usePluginTaskList(PluginCategoryEnum.tool), {
-      wrapper: createWrapper(queryClient),
+      wrapper,
     })
 
     act(() => {
@@ -1132,14 +1171,7 @@ describe('usePluginTaskList', () => {
   })
 
   it('replaces an existing task with the latest start response task data', () => {
-    const queryClient = createQueryClient()
-    queryClient.setQueryData(
-      consoleQuery.workspaces.current.plugin.permission.fetch.get.queryKey(),
-      {
-        install_permission: PermissionType.admin,
-        debug_permission: PermissionType.admin,
-      },
-    )
+    const { queryClient, wrapper } = createConsoleQueryWrapper()
     queryClient.setQueryData(pluginTaskListKey, {
       tasks: [
         {
@@ -1165,7 +1197,7 @@ describe('usePluginTaskList', () => {
     mockGet.mockResolvedValue({ tasks: [] })
 
     const { result } = renderHook(() => usePluginTaskList(PluginCategoryEnum.tool), {
-      wrapper: createWrapper(queryClient),
+      wrapper,
     })
 
     act(() => {
@@ -1209,14 +1241,7 @@ describe('usePluginTaskList', () => {
   })
 
   it('keeps a locally started unfinished task when an immediate refetch returns a stale task list', async () => {
-    const queryClient = createQueryClient()
-    queryClient.setQueryData(
-      consoleQuery.workspaces.current.plugin.permission.fetch.get.queryKey(),
-      {
-        install_permission: PermissionType.admin,
-        debug_permission: PermissionType.admin,
-      },
-    )
+    const { queryClient, wrapper } = createConsoleQueryWrapper()
     const staleTask = {
       id: 'task-old',
       created_at: '2026-06-04T03:34:59.578653Z',
@@ -1250,7 +1275,7 @@ describe('usePluginTaskList', () => {
     }
 
     const { result } = renderHook(() => usePluginTaskList(PluginCategoryEnum.tool), {
-      wrapper: createWrapper(queryClient),
+      wrapper,
     })
 
     await waitFor(() => {
@@ -1280,14 +1305,7 @@ describe('usePluginTaskList', () => {
   })
 
   it('cancels an in-flight first task-list load before invalidating', async () => {
-    const queryClient = createQueryClient()
-    queryClient.setQueryData(
-      consoleQuery.workspaces.current.plugin.permission.fetch.get.queryKey(),
-      {
-        install_permission: PermissionType.admin,
-        debug_permission: PermissionType.admin,
-      },
-    )
+    const { queryClient, wrapper } = createConsoleQueryWrapper()
     const firstLoad = createDeferred<{ tasks: PluginInstallTask[] }>()
     const staleTask: PluginInstallTask = {
       id: 'task-stale',
@@ -1310,7 +1328,7 @@ describe('usePluginTaskList', () => {
     mockGet.mockReturnValueOnce(firstLoad.promise).mockResolvedValueOnce({ tasks: [freshTask] })
 
     const { result } = renderHook(() => usePluginTaskList(PluginCategoryEnum.tool), {
-      wrapper: createWrapper(queryClient),
+      wrapper,
     })
 
     await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(1))

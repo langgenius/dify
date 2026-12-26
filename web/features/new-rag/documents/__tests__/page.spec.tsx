@@ -8,16 +8,18 @@ import {
   zKnowledgeFsLogicalDocumentListResponse,
   zKnowledgeFsSourceListResponse,
 } from '@dify/contracts/api/console/knowledge-fs/zod.gen'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import { consoleQueryKey } from '@/test/console/operation-hooks'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { DocumentsPage } from '../page'
 import {
@@ -26,24 +28,23 @@ import {
   logicalDocumentsInfiniteOptions,
 } from '../queries'
 
+const navigation = createTestNavigation({ url: '/datasets/new/space-1/documents' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 // Confirming a reindex has its own spec; here every request to reindex is confirmed at once.
 vi.mock('../reindex-confirm-dialog', async () => {
-  const { useEffect } = await import('react')
+  const { useEffect, useRef } = await import('react')
   return {
-    ReindexConfirmDialog: ({
-      onConfirm,
-      onOpenChange,
-      open,
-    }: {
-      onConfirm: () => void
-      onOpenChange: (open: boolean) => void
-      open: boolean
-    }) => {
+    ReindexConfirmDialogContent: ({ onConfirm }: { onConfirm: () => void }) => {
+      const confirmedRef = useRef(false)
       useEffect(() => {
-        if (!open) return
-        onOpenChange(false)
+        if (confirmedRef.current) return
+        confirmedRef.current = true
         onConfirm()
-      }, [onConfirm, onOpenChange, open])
+      }, [onConfirm])
       return null
     },
   }
@@ -137,12 +138,12 @@ const systemFeaturesStateMock = vi.hoisted(() => ({
 }))
 const uploadPlanMock = vi.hoisted(() => ({ plan: 'professional' as string | undefined }))
 const toastMock = vi.hoisted(() => ({
+  dismiss: vi.fn(),
   error: vi.fn(),
   info: vi.fn(),
   success: vi.fn(),
   warning: vi.fn(),
 }))
-const routerMock = vi.hoisted(() => ({ push: vi.fn() }))
 const settingsState = vi.hoisted(() => ({
   configurationState: 'active' as 'active' | 'setup-required',
   activeProfileAvailable: undefined as boolean | undefined,
@@ -155,6 +156,7 @@ const workspacePermissions = vi.hoisted(() => (datasetKeys: string[]) => ({
   workspace: { permission_keys: [] },
 }))
 const server = vi.hoisted(() => ({
+  activity: 0,
   inflight: 0,
   inputs: new Map<string, unknown[]>(),
   reads: new Map<string, number>(),
@@ -263,10 +265,6 @@ vi.mock('@/app/components/billing/upgrade-btn', () => ({
   ),
 }))
 vi.mock('@/app/notifications', () => ({ toast: toastMock }))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/datasets/new/space-1/documents',
-  useRouter: () => routerMock,
-}))
 // Saving a Blob is a browser download boundary.
 vi.mock('@/utils/download', () => ({ downloadBlob: downloadBlobMock }))
 
@@ -278,11 +276,13 @@ vi.mock('@/service/console', async (importOriginal) => {
   const { documentDisplayStatus } = await import('../model')
   const forever = () => new Promise<never>(() => {})
   const track = async <T,>(read: () => Promise<T> | T) => {
+    server.activity += 1
     server.inflight += 1
     try {
       return await read()
     } finally {
       server.inflight -= 1
+      server.activity += 1
     }
   }
   const record = (resource: string, input: unknown) =>
@@ -552,15 +552,27 @@ vi.mock('../../upload/knowledge-fs-upload', async (importOriginal) => ({
   },
 }))
 
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, vi.isFakeTimers() ? options : { interval: 1, ...options })
+
 let queryClient = createConsoleQueryClient()
 
-/** Waits until no request is in flight, including requests that depend on earlier responses. */
+/** Waits until no request is in flight or activity stops (for intentionally pending requests). */
 async function settle() {
   // Under fake timers only zero-delay work runs, so scenarios keep full control of their clock.
-  for (let turns = 0, quiet = 0; turns < 400 && quiet < 2; turns += 1) {
+  for (
+    let turns = 0, quiet = 0, lastActivity = server.activity;
+    turns < 400 && quiet < 2;
+    turns += 1
+  ) {
     if (vi.isFakeTimers()) await act(() => vi.advanceTimersByTimeAsync(0))
     else await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
-    quiet = server.inflight === 0 ? quiet + 1 : 0
+    if (server.activity === lastActivity) {
+      quiet += 1
+    } else {
+      lastActivity = server.activity
+      quiet = 0
+    }
   }
 }
 
@@ -897,6 +909,7 @@ async function waitForDocumentFilesStaged() {
 describe('DocumentsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    server.activity = 0
     server.inflight = 0
     server.inputs.clear()
     server.reads.clear()
@@ -1098,6 +1111,10 @@ describe('DocumentsPage', () => {
     streamProcessingTaskEvents.mockImplementation(async function* () {})
   })
 
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('loads logical documents for the routed knowledge space', async () => {
     documentsQuery.isPending = true
 
@@ -1107,8 +1124,9 @@ describe('DocumentsPage', () => {
     expect(lastInput('documents')).toEqual({ params: { control_space_id: 'space-1' }, query: {} })
   })
 
+  // spec: knowledge-documents/status-filter-options
   it('restores document search and status filters from the URL', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -1183,8 +1201,10 @@ describe('DocumentsPage', () => {
     expect(screen.queryByText('Ready handbook.pdf')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/text-is-ready-but-the-knowledge-graph-is-not
+  // spec: knowledge-documents/what-counts-as-needing-attention
   it('keeps published text ready and retries only its failed graph task', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const latestTask = task({
       state: 'succeeded',
       canCancel: false,
@@ -1216,8 +1236,14 @@ describe('DocumentsPage', () => {
     expect(screen.getByText('knowledgeSpace.documentStatus.ready')).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/failed-document-shows-its-reason
   it('reveals the latest document task failure reason from the failed status', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     const latestTask = task({
       documentId: 'failed-document',
       failure: {
@@ -1251,14 +1277,22 @@ describe('DocumentsPage', () => {
     expect(screen.queryByText('knowledgeErrors.taskFailure.modelConfiguration')).toBeNull()
 
     await user.hover(failedStatus)
+    await act(() => vi.advanceTimersByTimeAsync(600))
 
     expect(
       await screen.findByText('knowledgeErrors.taskFailure.modelConfiguration'),
     ).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/failed-document-shows-its-reason
+  // spec: knowledge-documents/failed-task-with-a-known-stage
   it('shows actionable task failures without technical identifiers', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     const latestTask = task({
       documentId: 'failed-document',
       failure: {
@@ -1291,6 +1325,7 @@ describe('DocumentsPage', () => {
       name: 'knowledgeSpace.documentStatus.failed: knowledgeErrors.taskFailure.documentProcessing',
     })
     await user.hover(failedStatus)
+    await act(() => vi.advanceTimersByTimeAsync(600))
     expect(
       await screen.findByText('knowledgeErrors.taskFailure.documentProcessing'),
     ).toBeInTheDocument()
@@ -1318,7 +1353,7 @@ describe('DocumentsPage', () => {
   })
 
   it('downloads the active revision from the document action menu', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [{ items: [document({ id: 'report', title: 'Report.pdf' })] }],
     }
@@ -1327,7 +1362,9 @@ describe('DocumentsPage', () => {
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     await user.click(screen.getByRole('button', { name: /knowledgeDocuments\.documentActions/ }))
-    await user.click(screen.getByRole('menuitem', { name: 'knowledgeDocuments.downloadDocuments' }))
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'knowledgeDocuments.downloadDocuments' }),
+    )
 
     expect(downloadDocumentMutation).toHaveBeenCalledWith({
       params: { control_space_id: 'space-1', document_id: 'report' },
@@ -1335,8 +1372,9 @@ describe('DocumentsPage', () => {
     expect(downloadBlobMock).toHaveBeenCalledWith({ data: file, fileName: 'source-report.md' })
   })
 
+  // spec: knowledge-documents/failed-document
   it('downloads a failed document without an active revision from the document action menu', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -1377,7 +1415,7 @@ describe('DocumentsPage', () => {
   })
 
   it('keeps downloads disabled when a pending document is displayed as failed by a canceled task', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -1423,7 +1461,7 @@ describe('DocumentsPage', () => {
   })
 
   it('keeps downloads available from the document snapshot while task history loads', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [{ items: [document({ latestTask: task({ state: 'succeeded' }) })] }],
     }
@@ -1441,7 +1479,7 @@ describe('DocumentsPage', () => {
   })
 
   it('creates a metadata field without scanning or rewriting documents', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
@@ -1472,7 +1510,7 @@ describe('DocumentsPage', () => {
   })
 
   it('keeps metadata creation open when the field request fails', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     createMetadataField.mockRejectedValueOnce(new Error('conflict'))
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -1496,7 +1534,7 @@ describe('DocumentsPage', () => {
   })
 
   it('disables metadata creation until the field catalog query completes', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [{ items: [document({ id: 'one', title: 'One.pdf' })] }],
     }
@@ -1514,7 +1552,7 @@ describe('DocumentsPage', () => {
   })
 
   it('lets users retry when the metadata field query fails', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [{ items: [document({ id: 'one', title: 'One.pdf' })] }],
     }
@@ -1533,7 +1571,7 @@ describe('DocumentsPage', () => {
   })
 
   it('validates a metadata name in the metadata drawer before submitting it', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     metadataFieldsQuery.data = [metadataField({ name: 'existing_field' })]
     documentsQuery.data = {
       pages: [
@@ -1578,7 +1616,8 @@ describe('DocumentsPage', () => {
     ] as const
     for (const [name, error] of cases) {
       await user.clear(nameInput)
-      await user.type(nameInput, name)
+      await user.click(nameInput)
+      await user.paste(name)
       expect(nameInput).toHaveAccessibleDescription(
         new RegExp(`dataset.metadata.checkName.${error}`),
       )
@@ -1594,7 +1633,7 @@ describe('DocumentsPage', () => {
   })
 
   it('renames metadata through the field catalog endpoint', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     metadataFieldsQuery.data = [metadataField()]
     documentsQuery.data = {
       pages: [
@@ -1631,8 +1670,9 @@ describe('DocumentsPage', () => {
     expect(renameDocumentMutation).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-document-detail/rename-fails
   it('keeps the metadata rename dialog open when the catalog request fails', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     metadataFieldsQuery.data = [metadataField()]
     renameMetadataField.mockRejectedValueOnce(new Error('conflict'))
 
@@ -1653,8 +1693,9 @@ describe('DocumentsPage', () => {
     expect(renameDocumentMutation).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-document-detail/delete-a-field
   it('deletes metadata through the field catalog endpoint', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     metadataFieldsQuery.data = [metadataField({ count: 1 })]
     documentsQuery.data = {
       pages: [
@@ -1687,7 +1728,7 @@ describe('DocumentsPage', () => {
   })
 
   it('starts re-indexing from a document row action', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [{ items: [document({ id: 'one', title: 'One.pdf' })] }],
     }
@@ -1716,7 +1757,7 @@ describe('DocumentsPage', () => {
   it.each(['response', 'item'] as const)(
     'shows the vector quota failure returned by a row re-index %s',
     async (failureSource) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       documentsQuery.data = { pages: [{ items: [document({ id: 'one', title: 'One.pdf' })] }] }
       if (failureSource === 'response') {
         reindexMutation.mutateAsync.mockRejectedValueOnce(
@@ -1762,7 +1803,7 @@ describe('DocumentsPage', () => {
   ] as const)(
     'locks re-index, download, and availability actions while a document is %s',
     async (_status, taskState) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       documentsQuery.data = {
         pages: [
           {
@@ -1807,7 +1848,7 @@ describe('DocumentsPage', () => {
   it.each(['disabled', 'failed'] as const)(
     'reports a %s row re-index without success feedback',
     async (status) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       documentsQuery.data = {
         pages: [{ items: [document({ id: 'one', title: 'One.pdf' })] }],
       }
@@ -1835,7 +1876,7 @@ describe('DocumentsPage', () => {
   )
 
   it('retries a failed document from its row action', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -1893,7 +1934,7 @@ describe('DocumentsPage', () => {
   })
 
   it('shows the quota verification error when retrying a document row', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     getUploadQuotaFailure.mockResolvedValue('taskFailure.documentCountQuotaExceeded')
     const failedTask = task({ documentId: 'one', id: 'failed-task', state: 'failed' })
@@ -1934,7 +1975,7 @@ describe('DocumentsPage', () => {
   it.each(['document', 'document_bulk'] as const)(
     'keeps a historical %s failure in the drawer without changing the document row',
     async (taskKind) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       documentsQuery.data = {
         pages: [
           { items: [document({ latestTask: task({ id: 'current-task', state: 'succeeded' }) })] },
@@ -1992,7 +2033,7 @@ describe('DocumentsPage', () => {
   })
 
   it('keeps a ready document selectable and editable while another document is processing and history is incomplete', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -2037,7 +2078,7 @@ describe('DocumentsPage', () => {
   })
 
   it('discards a cancelled rename draft before reopening', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     const open = async () => {
@@ -2062,8 +2103,9 @@ describe('DocumentsPage', () => {
     expect(renameDocumentMutation).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/save-fails
   it('keeps a pending rename open and retains the draft for retry before returning to the row', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const first = createDeferred()
     renameDocumentMutation.mockReturnValueOnce(first.promise)
     documentsQuery.data = { pages: [{ items: [document()] }] }
@@ -2103,8 +2145,9 @@ describe('DocumentsPage', () => {
     expect(queryClient.getQueryState(goldenQuestionsKey('space-1'))?.isInvalidated).toBe(true)
   })
 
+  // spec: knowledge-documents/disable-and-re-enable
   it('disables the document from the row action', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -2124,8 +2167,9 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/disable-and-re-enable
   it('re-enables a disabled document from the same row action', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({ enabled: false })] }] }
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -2146,8 +2190,9 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/member-cancels-the-prompt
   it('confirms permanent document removal from the row action', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     documentsQuery.data = { pages: [{ items: [document()] }] }
 
@@ -2194,7 +2239,7 @@ describe('DocumentsPage', () => {
   })
 
   it('opens the upload form and consumes the one-shot URL request', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const { onUrlUpdate } = await render(<DocumentsPage knowledgeSpaceId="space-1" />, {
       searchParams: '?upload=1',
     })
@@ -2214,7 +2259,7 @@ describe('DocumentsPage', () => {
   })
 
   it('keeps the upload form opened from the document page in the URL', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const { onUrlUpdate } = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
@@ -2244,6 +2289,7 @@ describe('DocumentsPage', () => {
     })
   })
 
+  // spec: knowledge-documents/uploaded-document
   it('renders revisions, sources, stable cursor-ordered rows, and every designed status', async () => {
     documentsQuery.data = {
       pages: [
@@ -2314,6 +2360,7 @@ describe('DocumentsPage', () => {
     expect(screen.getByText('knowledgeDocuments.lastReadyRevisionHint')).toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/disable-and-enable
   it('does not derive document availability from disabled or unresolved sources', async () => {
     documentsQuery.data = {
       pages: [
@@ -2336,6 +2383,7 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('checkbox', { name: 'Orphaned.pdf' })).toBeEnabled()
   })
 
+  // spec: knowledge-documents/empty-knowledge-base
   it('renders the designed empty state with an available upload action', async () => {
     tasksQuery.data = {
       pages: [
@@ -2446,6 +2494,7 @@ describe('DocumentsPage', () => {
     expect(await screen.findByText('handbook.md')).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/uploads-are-not-enabled-for-the-deployment
   it('keeps direct-upload actions unavailable until the deployment is verified', async () => {
     systemFeaturesStateMock.uploadEnabled = false
 
@@ -2461,6 +2510,7 @@ describe('DocumentsPage', () => {
     expect(addDocument).toHaveAccessibleDescription('dataset.cornerLabel.unavailable')
   })
 
+  // spec: knowledge-documents/uploads-are-not-enabled-for-the-deployment
   it('removes the empty-state drop affordance when uploads are unavailable', async () => {
     permissionStateMock.datasetKeys = ['dataset.acl.readonly']
     permissionStateMock.spaceKeys = []
@@ -2491,6 +2541,7 @@ describe('DocumentsPage', () => {
     expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/empty-knowledge-base
   it('does not expose processing tasks while the document list is empty', async () => {
     tasksQuery.data = { pages: [{ items: [task({ id: 'orphaned-running-task' })] }] }
 
@@ -2503,8 +2554,10 @@ describe('DocumentsPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/member-cannot-write
+  // spec: knowledge-documents/read-only-member-opens-the-documents-page
   it('keeps every write action unavailable for read-only users', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     permissionStateMock.datasetKeys = ['dataset.acl.readonly']
     permissionStateMock.spaceKeys = []
     documentsQuery.data = { pages: [{ items: [document()] }] }
@@ -2555,7 +2608,7 @@ describe('DocumentsPage', () => {
   })
 
   it('does not block task actions while legacy download permission is loading', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     permissionStateMock.loading = true
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = { pages: [{ items: [task()] }] }
@@ -2571,8 +2624,9 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeTasks.interruptTask' })).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/member-confirms-the-upload
   it('stages one or multiple files before uploading them through the Dify API contract', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     const otherSpaceDocuments = logicalDocumentsInfiniteOptions('space-2').queryKey
     queryClient.setQueryData(otherSpaceDocuments, { pageParams: [], pages: [] })
@@ -2635,7 +2689,7 @@ describe('DocumentsPage', () => {
   })
 
   it('refreshes Cloud plan usage only after a staged file becomes a document', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
     await user.upload(uploadInput(), new File(['draft'], 'draft.md', { type: 'text/markdown' }))
@@ -2654,13 +2708,14 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/document-limit-reached
   it.each([
     'taskFailure.documentCountQuotaExceeded',
     'taskFailure.vectorSpaceQuotaExceeded',
     'taskFailure.documentCountQuotaUnavailable',
     'taskFailure.vectorSpaceQuotaUnavailable',
   ])('blocks file transfer and submission for Cloud uploads with %s', async (failureKey) => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     getUploadQuotaFailure.mockResolvedValue(failureKey)
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
@@ -2681,7 +2736,7 @@ describe('DocumentsPage', () => {
   })
 
   it('rechecks Cloud quotas before claiming already staged files', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
     await user.upload(uploadInput(), [
@@ -2706,7 +2761,7 @@ describe('DocumentsPage', () => {
   it.each(['remove', 'cancel'])(
     'does not transfer files after %s while a Cloud quota check is pending',
     async (action) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       systemFeaturesStateMock.deploymentEdition = 'CLOUD'
       let resolveQuota!: (value: string) => void
       getUploadQuotaFailure.mockImplementationOnce(
@@ -2737,7 +2792,7 @@ describe('DocumentsPage', () => {
   )
 
   it('shows progress on only the staged file currently being uploaded', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let resolveFirstUpload!: (value: unknown) => void
     let resolveSecondUpload!: (value: unknown) => void
     uploadMutation.mutateAsync
@@ -2779,8 +2834,9 @@ describe('DocumentsPage', () => {
     await act(async () => resolveSecondUpload({}))
   })
 
+  // spec: knowledge-documents/preview-before-processing
   it('previews a browser-supported staged document from its local file', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const file = new File(['local content'], 'handbook.pdf', { type: 'application/pdf' })
     const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:handbook')
     const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
@@ -2804,6 +2860,7 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(revokeObjectUrl).toHaveBeenCalledWith('blob:handbook'))
   })
 
+  // spec: knowledge-documents/preview-before-processing
   it('does not offer a local preview for an Office document', async () => {
     const file = new File(['local content'], 'handbook.docx', {
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -2819,8 +2876,9 @@ describe('DocumentsPage', () => {
     expect(screen.queryByRole('button', { name: 'knowledgeSpace.preview' })).toBeNull()
   })
 
+  // spec: knowledge-documents/models-are-not-configured
   it('prompts for model setup before uploading staged documents', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     settingsState.configurationState = 'setup-required'
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
@@ -2838,13 +2896,13 @@ describe('DocumentsPage', () => {
         name: 'modelProvider.modelProvider.selector.configure',
       }),
     )
-    expect(routerMock.push).toHaveBeenCalledWith(
+    expect(navigation.router.push).toHaveBeenCalledWith(
       '/datasets/new/space-1/settings?returnTo=%2Fdatasets%2Fnew%2Fspace-1%2Fdocuments&capability=ingest',
     )
   })
 
   it('waits for an authoritative model setup check before uploading', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let resolveSettingsCheck!: (result: {
       data: {
         active_profile_available: true
@@ -2905,8 +2963,9 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(uploadMutation.mutateAsync).toHaveBeenCalledOnce())
   })
 
+  // spec: knowledge-documents/models-are-not-configured
   it('fails closed when the model setup check cannot be refreshed', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     settingsState.refetch.mockResolvedValueOnce({ data: undefined, isError: true })
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
@@ -2919,8 +2978,9 @@ describe('DocumentsPage', () => {
     expect(toastMock.error).toHaveBeenCalledWith('settings refresh failed')
   })
 
+  // spec: knowledge-documents/member-cancels-the-form
   it('discards a staged upload without claiming it', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
@@ -2984,7 +3044,7 @@ describe('DocumentsPage', () => {
   })
 
   it('cancels exact 15 MiB staging and ignores a late failure', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let rejectStaging!: (reason: unknown) => void
     let stagingSignal: AbortSignal | undefined
     stageUploadMutation.mockImplementationOnce(
@@ -3020,7 +3080,7 @@ describe('DocumentsPage', () => {
   })
 
   it('reports a real staging failure when another file in the batch is canceled', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const canceledFile = new File(['cancel'], 'cancel.txt', { type: 'text/plain' })
     const failedFile = new File(['fail'], 'fail.txt', { type: 'text/plain' })
     let canceledSignal: AbortSignal | undefined
@@ -3052,8 +3112,10 @@ describe('DocumentsPage', () => {
     expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/mixed-selection
+  // spec: knowledge-documents/which-files-are-accepted
   it('excludes unsupported files locally while uploading valid files', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     const validFile = new File(['one'], 'one.md', { type: 'text/markdown' })
     const unsupportedFile = new File(['two'], 'two.exe', {
@@ -3076,7 +3138,7 @@ describe('DocumentsPage', () => {
   })
 
   it('rejects empty files locally while staging a one-byte file from a mixed selection', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     const emptyFile = new File([], 'empty.txt', { type: 'text/plain' })
     const oneByteFile = new File(['x'], 'one-byte.txt', { type: 'text/plain' })
@@ -3098,8 +3160,9 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' })).toBeEnabled()
   })
 
+  // spec: knowledge-documents/nothing-valid-was-selected
   it('rejects oversized files before invoking an upload contract', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     const oversizedFile = new File(['one'], 'oversized.pdf', { type: 'application/pdf' })
     Object.defineProperty(oversizedFile, 'size', { value: 16 * 1024 * 1024 })
@@ -3117,7 +3180,7 @@ describe('DocumentsPage', () => {
   })
 
   const openAppendFormForPlan = async (plan: string) => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     uploadPlanMock.plan = plan
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -3256,7 +3319,7 @@ describe('DocumentsPage', () => {
   })
 
   it('blocks accumulated Sandbox append selections and permits another upload after completion', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     uploadPlanMock.plan = 'sandbox'
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
@@ -3285,8 +3348,9 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(uploadMutation.mutateAsync).toHaveBeenCalledTimes(2))
   })
 
+  // spec: knowledge-documents/paid-workspace-selects-several-files
   it.each(['professional', 'team'])('allows multi-file append for the %s plan', async (plan) => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     uploadPlanMock.plan = plan
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
@@ -3300,7 +3364,7 @@ describe('DocumentsPage', () => {
   })
 
   const uploadAppendBoundaryFile = async (plan: string, extraBytes: number) => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     uploadPlanMock.plan = plan
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
@@ -3329,8 +3393,10 @@ describe('DocumentsPage', () => {
     },
   )
 
+  // spec: knowledge-documents/mixed-selection
+  // spec: knowledge-documents/which-files-are-accepted
   it('rejects new RAG files above 15MB even when the legacy workspace limit is 50MB', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     const file = new File(['one'], 'handbook.pdf', { type: 'application/pdf' })
     Object.defineProperty(file, 'size', { value: 16 * 1024 * 1024 })
@@ -3345,8 +3411,9 @@ describe('DocumentsPage', () => {
     ).toBeVisible()
   })
 
+  // spec: knowledge-documents/mixed-selection
   it('rejects empty files locally with a field-level reason', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     const emptyFile = new File([], 'empty.txt', { type: 'text/plain' })
 
@@ -3367,7 +3434,7 @@ describe('DocumentsPage', () => {
   ])(
     'shows %s without losing the staged file or write access',
     async (code, category, status, key) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       systemFeaturesStateMock.deploymentEdition = 'CLOUD'
       uploadMutation.mutateAsync.mockRejectedValueOnce(
         new Response(
@@ -3398,8 +3465,9 @@ describe('DocumentsPage', () => {
     },
   )
 
+  // spec: knowledge-documents/upload-fails-part-way
   it('reports a partial quota failure and only retries files that were not added', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     uploadMutation.mutateAsync.mockResolvedValueOnce({}).mockRejectedValueOnce(
       new Response(
@@ -3460,7 +3528,7 @@ describe('DocumentsPage', () => {
   })
 
   it('reports local exclusions and API upload failures', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     const oversizedFile = new File(['large'], 'too-large.pdf', { type: 'application/pdf' })
     Object.defineProperty(oversizedFile, 'size', { value: 16 * 1024 * 1024 })
@@ -3487,8 +3555,9 @@ describe('DocumentsPage', () => {
     expect(queryClient.invalidateQueries).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/documents-cannot-be-loaded
   it('distinguishes a permission failure and exposes retry for other load errors', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = undefined
     documentsQuery.error = createHttpError(new Response(null, { status: 403 }))
 
@@ -3508,8 +3577,9 @@ describe('DocumentsPage', () => {
     expect(documentsQuery.refetch).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-documents/documents-cannot-be-loaded
   it('reports a failed background document refresh while preserving cached rows', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     const rendered = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     await user.click(screen.getByRole('checkbox', { name: 'sso-enterprise.pdf' }))
@@ -3544,6 +3614,7 @@ describe('DocumentsPage', () => {
     expect(documentsQuery.refetch).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-documents/read-access-is-lost
   it('blocks cached document content when a background refresh loses permission', async () => {
     documentsQuery.data = { pages: [{ items: [document()] }] }
     documentsQuery.error = createHttpError(new Response(null, { status: 403 }))
@@ -3616,7 +3687,7 @@ describe('DocumentsPage', () => {
   })
 
   it('keeps a blocking dependency retry stable while its first page refetches', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     sourcesQuery.data = undefined
     sourcesQuery.error = new Error('task first page failed')
@@ -3645,8 +3716,9 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/read-access-is-lost
   it('closes a task drawer permanently and restores focus when document permission is revoked', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = { pages: [{ items: [task()] }] }
     const { rerender } = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -3693,7 +3765,7 @@ describe('DocumentsPage', () => {
   })
 
   it('moves focus from document controls to the permission alert after dynamic revocation', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     const { rerender } = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     const searchbox = screen.getByRole('searchbox', {
@@ -3715,7 +3787,7 @@ describe('DocumentsPage', () => {
   })
 
   it('moves focus from bulk actions to the permission alert after dynamic revocation', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     const { rerender } = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     await user.click(screen.getByRole('checkbox', { name: 'sso-enterprise.pdf' }))
@@ -3771,8 +3843,14 @@ describe('DocumentsPage', () => {
     }
   })
 
+  // spec: knowledge-documents/search-while-typing
   it('debounces server searches while keeping the input responsive', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({ title: 'Report.pdf' })] }] }
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     server.inputs.set('documents', [])
@@ -3780,6 +3858,7 @@ describe('DocumentsPage', () => {
     await user.type(screen.getByRole('searchbox'), 'report')
     expect(screen.getByRole('searchbox')).toHaveValue('report')
     expect(server.inputs.get('documents')).toEqual([])
+    await act(() => vi.advanceTimersByTimeAsync(300))
     await waitFor(() =>
       expect(server.inputs.get('documents')).toEqual([
         { params: { control_space_id: 'space-1' }, query: { query: 'report' } },
@@ -3789,7 +3868,12 @@ describe('DocumentsPage', () => {
   })
 
   it('clears search immediately and cancels the pending server search', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?query=sso' })
     expect(server.inputs.get('documents')).toEqual([
@@ -3806,6 +3890,8 @@ describe('DocumentsPage', () => {
       { params: { control_space_id: 'space-1' }, query: {} },
     ])
     await user.type(screen.getByRole('searchbox'), 'missing')
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    await settle()
     expect(await screen.findByText('knowledgeDocuments.noMatchingDocuments')).toBeInTheDocument()
     expect(server.inputs.get('documents')).toEqual([
       { params: { control_space_id: 'space-1' }, query: {} },
@@ -3814,16 +3900,22 @@ describe('DocumentsPage', () => {
   })
 
   it('searches the server and only fetches another matching page on request', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({ title: 'Product handbook.pdf' })] }] }
     documentsQuery.hasNextPage = true
     documentsQuery.fetchNextPage.mockReturnValue(new Promise(() => {}))
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     await user.type(screen.getByRole('searchbox'), 'later page')
-    await settle()
+    await act(() => vi.advanceTimersByTimeAsync(300))
     await waitFor(() =>
       expect(lastInput('documents')).toMatchObject({ query: { query: 'later page' } }),
     )
+    await settle()
     expect(documentsQuery.fetchNextPage).not.toHaveBeenCalled()
     expect(screen.queryByText('knowledgeDocuments.noMatchingDocuments')).not.toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: 'knowledgeSpace.loadMore' }))
@@ -3832,7 +3924,12 @@ describe('DocumentsPage', () => {
   })
 
   it('keeps search focused when clearing a direct-link filter while the full list loads', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?query=sso' })
     expect(screen.getByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
@@ -3842,6 +3939,8 @@ describe('DocumentsPage', () => {
     await user.clear(screen.getByRole('searchbox'))
     expect(screen.getByRole('searchbox')).toHaveFocus()
     await user.type(screen.getByRole('searchbox'), 'missing')
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    await settle()
     expect(await screen.findByText('knowledgeDocuments.noMatchingDocuments')).toBeInTheDocument()
     await act(async () => fullList.resolve({ error: null }))
     expect(screen.getByRole('searchbox')).toHaveValue('missing')
@@ -3849,7 +3948,7 @@ describe('DocumentsPage', () => {
   })
 
   it('can clear a failed status request without retrying the broken filter', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = undefined
     documentsQuery.error = createHttpError(new Response(null, { status: 500 }))
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?status=failed' })
@@ -4057,15 +4156,21 @@ describe('DocumentsPage', () => {
   it('tracks a filtered-out document outside loaded task history through succeeded', async () => {
     await runFilteredOutTaskHistoryTransition('succeeded')
     await waitFor(() => expect(getTaskSnapshot).toHaveBeenCalledOnce())
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await user.click(screen.getByRole('combobox'))
     await user.click(screen.getByRole('option', { name: 'knowledgeSpace.documentStatus.ready' }))
     expect(await screen.findByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
     expect(streamProcessingTaskEvents).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-documents/no-match
   it('finds a document beyond twenty unfiltered pages and clears an exhausted search', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: Array.from({ length: 21 }, (_, pageIndex) => ({
         items: Array.from({ length: 50 }, (_, itemIndex) =>
@@ -4081,20 +4186,34 @@ describe('DocumentsPage', () => {
     }
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     expect(screen.queryByText('Unique late document.pdf')).not.toBeInTheDocument()
-    await user.type(screen.getByRole('searchbox'), 'Unique late')
+    const searchbox = screen.getByRole('searchbox')
+    await user.click(searchbox)
+    await user.paste('Unique late')
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    await settle()
     expect(await screen.findByText('Unique late document.pdf')).toBeInTheDocument()
     expect(documentsQuery.fetchNextPage).not.toHaveBeenCalled()
     expect(lastInput('documents')).toMatchObject({ query: { query: 'Unique late' } })
-    await user.clear(screen.getByRole('searchbox'))
-    await user.type(screen.getByRole('searchbox'), 'no such document')
+    await user.clear(searchbox)
+    await user.click(searchbox)
+    await user.paste('no such document')
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    await settle()
     expect(await screen.findByText('knowledgeDocuments.noMatchingDocuments')).toBeInTheDocument()
-    expect(screen.getByRole('searchbox')).toHaveFocus()
-    await user.clear(screen.getByRole('searchbox'))
+    expect(searchbox).toHaveFocus()
+    await user.clear(searchbox)
+    await settle()
     expect(await screen.findByText('Other 0-0')).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/filtered-results-are-incomplete
   it('blocks selection until filtered cursor pages are complete', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [{ items: [document({ title: 'Product handbook.pdf' })], nextCursor: 'next' }],
     }
@@ -4107,6 +4226,7 @@ describe('DocumentsPage', () => {
       screen.getByRole('searchbox', { name: 'knowledgeDocuments.searchDocuments' }),
       'product',
     )
+    await act(() => vi.advanceTimersByTimeAsync(300))
     await waitFor(() =>
       expect(lastInput('documents')).toMatchObject({ query: { query: 'product' } }),
     )
@@ -4122,7 +4242,7 @@ describe('DocumentsPage', () => {
   })
 
   it('surfaces dependent source pagination failures and retries the failed page', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     // The document's source is past the first source page, so the page must load the next one.
     documentsQuery.data = { pages: [{ items: [document({ sourceId: 'source-on-later-page' })] }] }
     sourcesQuery.isFetchNextPageError = true
@@ -4144,7 +4264,7 @@ describe('DocumentsPage', () => {
   })
 
   it('retries a failed task cursor page from the task drawer', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.isFetchNextPageError = true
 
@@ -4169,7 +4289,7 @@ describe('DocumentsPage', () => {
   })
 
   it('returns focus to the drawer close button after a query retry succeeds', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.error = new Error('task refresh failed')
     const { rerender } = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -4190,7 +4310,7 @@ describe('DocumentsPage', () => {
   })
 
   it('moves focus between drawer query retries as each error recovers', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [{ items: [document()], nextCursor: 'document-next' }],
     }
@@ -4237,7 +4357,7 @@ describe('DocumentsPage', () => {
   })
 
   it('loads document titles for tasks whose documents are on a later cursor page', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: Array.from({ length: 20 }, (_, index) => ({
         items: index === 0 ? [document()] : [],
@@ -4267,7 +4387,7 @@ describe('DocumentsPage', () => {
   })
 
   it('defers task title pagination until the task drawer is opened', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [{ items: [document()], nextCursor: 'next' }],
     }
@@ -4288,7 +4408,7 @@ describe('DocumentsPage', () => {
   })
 
   it('reports and retries task title pagination failures inside the drawer', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [{ items: [document()], nextCursor: 'next' }],
     }
@@ -4340,7 +4460,7 @@ describe('DocumentsPage', () => {
   })
 
   it('keeps loaded task actions available when background task pagination fails', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = { pages: [{ items: [task()] }] }
     tasksQuery.error = new Error('poll failed')
@@ -4367,8 +4487,9 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeTasks.interruptTask' })).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/tasks-cannot-be-loaded
   it('reports and retries cached task refresh failures from the document empty state', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     tasksQuery.error = new Error('task refresh failed')
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -4430,8 +4551,14 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/loading-the-next-page-fails
   it('keeps selection disabled after a filtered document page fails', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [{ items: [document({ title: 'Product handbook.pdf' })], nextCursor: 'next' }],
     }
@@ -4443,11 +4570,12 @@ describe('DocumentsPage', () => {
       screen.getByRole('searchbox', { name: 'knowledgeDocuments.searchDocuments' }),
       'product',
     )
+    await act(() => vi.advanceTimersByTimeAsync(300))
     await waitFor(() =>
       expect(lastInput('documents')).toMatchObject({ query: { query: 'product' } }),
     )
     await settle()
-    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.loadMore' }))
+    await user.click(await screen.findByRole('button', { name: 'knowledgeSpace.loadMore' }))
     await settle()
     expect(documentsQuery.fetchNextPage).toHaveBeenCalledOnce()
 
@@ -4468,7 +4596,12 @@ describe('DocumentsPage', () => {
   })
 
   it('keeps a failed document page retry busy while the next page is fetching', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [{ items: [document()], nextCursor: 'next' }],
     }
@@ -4480,9 +4613,10 @@ describe('DocumentsPage', () => {
       screen.getByRole('searchbox', { name: 'knowledgeDocuments.searchDocuments' }),
       'sso',
     )
+    await act(() => vi.advanceTimersByTimeAsync(300))
     await waitFor(() => expect(lastInput('documents')).toMatchObject({ query: { query: 'sso' } }))
     await settle()
-    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.loadMore' }))
+    await user.click(await screen.findByRole('button', { name: 'knowledgeSpace.loadMore' }))
     await settle()
     const retry = screen.getByRole('button', {
       name: 'common.operation.retry · knowledgeSpace.documentsErrorDescription',
@@ -4502,7 +4636,7 @@ describe('DocumentsPage', () => {
     tasksQuery.hasNextPage = true
     preload('tasks')
 
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     documentsQuery.isFetchNextPageError = true
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.loadMore' }))
@@ -4515,8 +4649,9 @@ describe('DocumentsPage', () => {
     ).not.toHaveAttribute('aria-disabled')
   })
 
+  // spec: knowledge-documents/loading-the-next-page-fails
   it('moves pagination focus from load more to retry and then to final results', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()], nextCursor: 'next' }] }
     documentsQuery.hasNextPage = true
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -4542,8 +4677,9 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(screen.getByRole('table').parentElement).toHaveFocus())
   })
 
+  // spec: knowledge-documents/bulk-bar-actions
   it('re-indexes selected documents and keeps the designed bulk action order', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [{ items: [document({ id: 'one', title: 'One.pdf' }), document({ id: 'two' })] }],
     }
@@ -4587,13 +4723,15 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/document-is-queued-processing-or-failed
+  // spec: knowledge-documents/selection-contains-a-processing-document
   it.each([
     ['queued', 'queued'],
     ['processing', 'running'],
   ] as const)(
     'locks bulk re-index, download, and availability actions for a %s document',
     async (_status, taskState) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       documentsQuery.data = {
         pages: [
           {
@@ -4630,8 +4768,10 @@ describe('DocumentsPage', () => {
     },
   )
 
+  // spec: knowledge-documents/bulk-availability-target
+  // spec: knowledge-documents/document-is-queued-processing-or-failed
   it('does not offer a bulk availability action for failed documents', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [{ items: [document({ id: 'failed', status: 'failed', title: 'Failed.pdf' })] }],
     }
@@ -4652,7 +4792,7 @@ describe('DocumentsPage', () => {
   })
 
   it('disables selected documents through the bulk availability API', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -4700,8 +4840,9 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/bulk-availability-target
   it('re-enables selected disabled documents through the bulk availability API', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -4740,8 +4881,9 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/more-than-100-documents-selected
   it('does not submit availability updates for more than 100 selected documents', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -4766,8 +4908,10 @@ describe('DocumentsPage', () => {
     expect(bulkUpdateLogicalDocumentsMutation).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/another-member-changed-a-selected-document
+  // spec: knowledge-documents/document-changed-since-it-was-loaded
   it('refreshes documents after an availability row-version conflict', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     updateLogicalDocumentMutation.mockRejectedValueOnce(
       createHttpError(new Response(null, { status: 409 })),
@@ -4782,7 +4926,7 @@ describe('DocumentsPage', () => {
   })
 
   it('downloads selected active revisions as a ZIP archive', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -4818,8 +4962,9 @@ describe('DocumentsPage', () => {
     })
   })
 
+  // spec: knowledge-documents/download-without-write-permission
   it('allows bulk download without document-write permission', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     permissionStateMock.datasetKeys = ['dataset.acl.readonly', 'dataset.acl.document_download']
     permissionStateMock.spaceKeys = ['knowledge_space_read']
     documentsQuery.data = {
@@ -4854,7 +4999,7 @@ describe('DocumentsPage', () => {
   })
 
   it('downloads selected failed documents without active revisions as a ZIP archive', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -4903,8 +5048,9 @@ describe('DocumentsPage', () => {
     })
   })
 
+  // spec: knowledge-documents/selection-contains-a-document-that-cannot-be-downloaded
   it('disables bulk download when any selected document is pending', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -4935,8 +5081,9 @@ describe('DocumentsPage', () => {
     expect(downloadDocumentsMutation).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/more-than-100-documents-selected
   it('disables bulk download when more than 100 documents are selected', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -4962,7 +5109,7 @@ describe('DocumentsPage', () => {
   })
 
   it('removes selected documents through one bulk deletion request', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     documentsQuery.data = {
       pages: [
@@ -5049,8 +5196,9 @@ describe('DocumentsPage', () => {
     expect(queryClient.invalidateQueries).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/partial-bulk-removal
   it('keeps rejected documents selected after a partial bulk deletion', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -5088,8 +5236,9 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/more-than-100-documents-selected
   it('explains the selection limit instead of sending oversized re-index or delete requests', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -5127,7 +5276,7 @@ describe('DocumentsPage', () => {
   })
 
   it('prompts for model setup before re-indexing selected documents', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     settingsState.configurationState = 'setup-required'
     documentsQuery.data = {
       pages: [{ items: [document({ id: 'one', title: 'One.pdf' })] }],
@@ -5146,7 +5295,7 @@ describe('DocumentsPage', () => {
   })
 
   it('allows an explicit re-index while a complete model selection awaits first activation', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     settingsState.activeProfileAvailable = false
     documentsQuery.data = {
       pages: [
@@ -5170,7 +5319,7 @@ describe('DocumentsPage', () => {
   })
 
   it('explains why re-indexing becomes unavailable while results refresh', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     // The document's source is not among the loaded sources.
     sourcesQuery.data = { pages: [{ items: [] }] }
@@ -5203,8 +5352,9 @@ describe('DocumentsPage', () => {
     ).toBeVisible()
   })
 
+  // spec: knowledge-documents/some-selected-documents-cannot-be-re-indexed
   it('keeps missing documents selected after a partial bulk re-index result', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -5252,10 +5402,11 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/some-selected-documents-cannot-be-re-indexed
   it.each(['disabled', 'failed'] as const)(
     'keeps %s documents selected after a partial bulk re-index result',
     async (status) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       documentsQuery.data = {
         pages: [
           {
@@ -5302,8 +5453,9 @@ describe('DocumentsPage', () => {
     },
   )
 
+  // spec: knowledge-documents/some-selected-documents-cannot-be-re-indexed
   it('keeps quota-blocked documents selected after a partial bulk re-index', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -5337,7 +5489,7 @@ describe('DocumentsPage', () => {
   })
 
   it('clears stale selection and refreshes after every re-index target is missing', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({ id: 'missing' })] }] }
     reindexMutation.mutateAsync.mockResolvedValue({
       bulkJobId: 'reindex-missing',
@@ -5359,8 +5511,10 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/panel-description-and-task-states
+  // spec: knowledge-documents/what-counts-as-needing-attention
   it('counts only attention tasks and opens the designed task panel', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = {
       pages: [
@@ -5414,8 +5568,9 @@ describe('DocumentsPage', () => {
     ).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/dismiss-and-undo
   it('dismisses a failed task from attention and restores it through undo', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = {
       pages: [
@@ -5449,23 +5604,96 @@ describe('DocumentsPage', () => {
     expect(within(panel).queryByText(/failed\.pdf/)).not.toBeInTheDocument()
     expect(within(panel).getByText(/completed\.pdf/)).toBeInTheDocument()
     expect(screen.getByText('knowledgeDocuments.taskAttentionClear')).toBeInTheDocument()
-    expect(toastMock.info).toHaveBeenCalledWith('knowledgeTasks.taskDismissed', {
+    const expectedToastId = 'knowledge-task-dismissed:space-1:failed-task'
+    expect(toastMock.success).toHaveBeenCalledWith('knowledgeTasks.taskDismissed', {
+      id: expectedToastId,
+      description: 'knowledgeSpace.addDocument · failed.pdf',
+      timeout: 10000,
       actionProps: expect.objectContaining({
         children: 'knowledgeTasks.undoTaskDismissal',
+        variant: 'secondary-accent',
+        onClick: expect.any(Function),
       }),
     })
 
-    const toastOptions = toastMock.info.mock.calls.at(-1)?.[1]
-    act(() => toastOptions?.actionProps.onClick())
+    const toastOptions = toastMock.success.mock.calls.at(-1)?.[1]
+    act(() => {
+      toastOptions?.actionProps.onClick()
+    })
 
+    expect(toastMock.dismiss).toHaveBeenCalledWith(expectedToastId)
     expect(within(panel).getByText(/failed\.pdf/)).toBeInTheDocument()
     expect(
       screen.getByText('knowledgeDocuments.taskAttentionErrorCount:{"count":1}'),
     ).toBeInTheDocument()
   })
 
+  it('restores a dismissed task into its original space even after switching spaces', async () => {
+    const user = userEvent.setup({ delay: null })
+    documentsQuery.data = { pages: [{ items: [document({})] }] }
+    tasksQuery.data = {
+      pages: [
+        {
+          items: [
+            task({ documentTitle: 'failed.pdf', id: 'failed-task', state: 'failed' }),
+            task({ documentTitle: 'completed.pdf', id: 'completed-task', state: 'succeeded' }),
+          ],
+        },
+      ],
+    }
+
+    const rendered = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+    await user.click(
+      screen.getByRole('button', {
+        name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
+      }),
+    )
+
+    const panel = screen.getByRole('dialog', { name: 'knowledgeSpace.backgroundTasks' })
+    await user.click(
+      within(panel).getByRole('button', {
+        name: /knowledgeTasks\.dismissTask.*failed-task/,
+      }),
+    )
+    expect(within(panel).queryByText(/failed\.pdf/)).not.toBeInTheDocument()
+    const spaceOneToastOptions = toastMock.success.mock.calls.at(-1)?.[1]
+
+    await rendered.rerender(<DocumentsPage knowledgeSpaceId="space-2" />)
+    await user.click(
+      screen.getByRole('button', {
+        name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
+      }),
+    )
+    const spaceTwoPanel = screen.getByRole('dialog', { name: 'knowledgeSpace.backgroundTasks' })
+    await user.click(
+      within(spaceTwoPanel).getByRole('button', {
+        name: /knowledgeTasks\.dismissTask.*failed-task/,
+      }),
+    )
+    expect(within(spaceTwoPanel).queryByText(/failed\.pdf/)).not.toBeInTheDocument()
+
+    act(() => {
+      spaceOneToastOptions?.actionProps.onClick()
+    })
+
+    expect(toastMock.dismiss).toHaveBeenCalledWith('knowledge-task-dismissed:space-1:failed-task')
+    expect(within(spaceTwoPanel).queryByText(/failed\.pdf/)).not.toBeInTheDocument()
+
+    await rendered.rerender(<DocumentsPage knowledgeSpaceId="space-1" />)
+    await user.click(
+      screen.getByRole('button', {
+        name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
+      }),
+    )
+
+    const restoredPanel = screen.getByRole('dialog', { name: 'knowledgeSpace.backgroundTasks' })
+    expect(within(restoredPanel).getByText(/failed\.pdf/)).toBeInTheDocument()
+  })
+
+  // spec: knowledge-documents/dismiss-and-undo
+  // spec: knowledge-documents/dismissal-is-remembered
   it('keeps a dismissed failed task hidden after the page remounts', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = {
       pages: [
@@ -5499,8 +5727,10 @@ describe('DocumentsPage', () => {
     expect(within(panel).getByText(/completed\.pdf/)).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/active-task
+  // spec: knowledge-documents/dismiss-and-undo
   it('dismisses a completed task while keeping active tasks visible', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = {
       pages: [
@@ -5533,7 +5763,7 @@ describe('DocumentsPage', () => {
   })
 
   it('shows document, bulk re-index, and source tasks returned by the task list', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     sourcesQuery.data = { pages: [{ items: [] }] }
     tasksQuery.data = {
@@ -5581,7 +5811,7 @@ describe('DocumentsPage', () => {
   })
 
   it('shows a single deletion document title and its checkpoint progress', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = {
       pages: [
@@ -5622,7 +5852,7 @@ describe('DocumentsPage', () => {
   })
 
   it('gives duplicate task actions distinct accessible names', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -5663,8 +5893,9 @@ describe('DocumentsPage', () => {
     ).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/no-tasks
   it('shows task loading instead of an empty result while the task query is pending', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = { pages: [{ items: [task({ state: 'running' })] }] }
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -5689,7 +5920,7 @@ describe('DocumentsPage', () => {
   })
 
   it('shows a failed interrupt once, with the translated reason in the task panel', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     cancelMutation.mutateAsync.mockRejectedValueOnce(
       createHttpError(new Response(null, { status: 409 }), {
         code: 'document_already_finished',
@@ -5723,7 +5954,7 @@ describe('DocumentsPage', () => {
   })
 
   it('keeps a rate-limited interrupt failure visible once write access is confirmed', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     // The knowledge rate limit fails with a plain 403, like a permission denial.
     const message = 'Sorry, you have reached the knowledge base request rate limit.'
     cancelMutation.mutateAsync.mockRejectedValueOnce(
@@ -5753,7 +5984,7 @@ describe('DocumentsPage', () => {
   })
 
   it('drops an interrupt failure when the recheck confirms write access was revoked', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     cancelMutation.mutateAsync.mockRejectedValueOnce(
       createHttpError(new Response(null, { status: 403 }), { message: 'Permission denied' }),
     )
@@ -5780,8 +6011,9 @@ describe('DocumentsPage', () => {
     expect(screen.queryByText('Permission denied')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/interrupt-an-active-task
   it('prevents duplicate interrupt requests and refreshes both resources', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let resolveCancel: ((value: DocumentProcessingTask) => void) | undefined
     cancelMutation.mutateAsync.mockImplementation(
       () =>
@@ -5815,7 +6047,7 @@ describe('DocumentsPage', () => {
   })
 
   it('locks cancel and retry together while either task mutation is pending', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let resolveCancel: ((value: DocumentProcessingTask) => void) | undefined
     cancelMutation.mutateAsync.mockImplementation(
       () =>
@@ -5846,7 +6078,7 @@ describe('DocumentsPage', () => {
   })
 
   it('retries a failed task once and reports mutation errors in the panel', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     retryMutation.mutateAsync.mockRejectedValueOnce(new Error('retry failed'))
     documentsQuery.data = {
       pages: [{ items: [document({ latestTask: task({ id: 'failed', state: 'failed' }) })] }],
@@ -5881,8 +6113,9 @@ describe('DocumentsPage', () => {
     expect(screen.queryByText('knowledgeSpace.taskActionFailed')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/retry-is-rejected
   it('shows a retry quota error in the task panel without treating it as a permission denial', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const failedTask = task({ id: 'failed', state: 'failed' })
     documentsQuery.data = { pages: [{ items: [document({ latestTask: failedTask })] }] }
     tasksQuery.data = { pages: [{ items: [failedTask] }] }
@@ -5915,7 +6148,7 @@ describe('DocumentsPage', () => {
   })
 
   it('does not restore an action failure after its drawer cycle closes', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let rejectCancel: ((reason?: unknown) => void) | undefined
     cancelMutation.mutateAsync.mockImplementation(
       () =>
@@ -5945,7 +6178,7 @@ describe('DocumentsPage', () => {
   })
 
   it('does not move focus when an action from an older drawer cycle succeeds', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let resolveCancel: ((value: DocumentProcessingTask) => void) | undefined
     cancelMutation.mutateAsync.mockImplementation(
       () =>
@@ -5985,7 +6218,7 @@ describe('DocumentsPage', () => {
   })
 
   it('does not move focus when the user leaves a pending task action', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let resolveCancel: ((value: DocumentProcessingTask) => void) | undefined
     cancelMutation.mutateAsync.mockImplementation(
       () =>
@@ -6019,7 +6252,7 @@ describe('DocumentsPage', () => {
   })
 
   it('ignores a delayed action success after the task lifecycle advances', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let resolveRetry: ((value: DocumentProcessingTask) => void) | undefined
     retryMutation.mutateAsync.mockImplementation(
       () =>
@@ -6048,7 +6281,7 @@ describe('DocumentsPage', () => {
   })
 
   it('ignores a delayed task action after document permission is revoked', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let resolveCancel: ((value: DocumentProcessingTask) => void) | undefined
     cancelMutation.mutateAsync.mockImplementation(
       () =>
@@ -6087,7 +6320,7 @@ describe('DocumentsPage', () => {
   })
 
   it('keeps a successful task action across a transient permission query failure', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let resolveCancel: ((value: DocumentProcessingTask) => void) | undefined
     cancelMutation.mutateAsync.mockImplementation(
       () =>
@@ -6117,7 +6350,7 @@ describe('DocumentsPage', () => {
   })
 
   it('drops a delayed action failure after the task lifecycle advances', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let rejectRetry: ((reason?: unknown) => void) | undefined
     retryMutation.mutateAsync.mockImplementation(
       () =>
@@ -6146,7 +6379,7 @@ describe('DocumentsPage', () => {
   })
 
   it('offers retry for an interrupted task when the operation is retryable', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = {
       pages: [{ items: [task({ canRetry: true, id: 'canceled', state: 'canceled' })] }],
@@ -6168,7 +6401,7 @@ describe('DocumentsPage', () => {
   })
 
   it('clears an old failure across retry and shows the next terminal error', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = {
       pages: [
@@ -6218,7 +6451,7 @@ describe('DocumentsPage', () => {
   })
 
   it('ignores a delayed retry response older than the current failed list snapshot', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let resolveRetry: ((snapshot: DocumentProcessingTask) => void) | undefined
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = {
@@ -6376,7 +6609,7 @@ describe('DocumentsPage', () => {
   })
 
   it('restores complete terminal error details from an equal list snapshot', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = { pages: [{ items: [task({ id: 'listed-terminal-error' })] }] }
     getTaskSnapshot.mockRejectedValue(createHttpError(new Response(null, { status: 403 })))
@@ -6413,7 +6646,7 @@ describe('DocumentsPage', () => {
   })
 
   it('hides cached documents and closes tasks when terminal reconciliation loses read access', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let releaseStream!: () => void
     const streamGate = new Promise<void>((resolve) => {
       releaseStream = resolve
@@ -6493,7 +6726,7 @@ describe('DocumentsPage', () => {
   })
 
   it('hides cached documents and closes tasks when the task event stream loses read access', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let rejectStream!: () => void
     const streamGate = new Promise<void>((_resolve, reject) => {
       rejectStream = () => reject(createHttpError(new Response(null, { status: 403 })))
@@ -6656,7 +6889,7 @@ describe('DocumentsPage', () => {
   })
 
   it('restarts an active override after a structurally shared terminal confirmation', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let resolveDocumentsRefetch!: (result: { error: null }) => void
     const taskVersion = '2026-07-20T10:02:00Z'
     const sharedTerminalData = {
@@ -6808,7 +7041,7 @@ describe('DocumentsPage', () => {
   })
 
   it('focuses the permission alert when an auxiliary retry becomes a document denial', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     documentsQuery.refetch
       .mockResolvedValueOnce({ error: new Error('verification unavailable') })
@@ -6968,7 +7201,7 @@ describe('DocumentsPage', () => {
   })
 
   it('accepts a later active list snapshot after exact reconciliation saw the terminal state', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = { pages: [{ items: [task({ id: 'later-same-time-retry' })] }] }
     getTaskSnapshot
@@ -7024,7 +7257,7 @@ describe('DocumentsPage', () => {
   })
 
   it('uses a later active list snapshot when exact reconciliation fails', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = { pages: [{ items: [task({ id: 'failed-reconciliation-retry' })] }] }
     getTaskSnapshot.mockRejectedValueOnce(new Error('snapshot unavailable')).mockResolvedValueOnce(
@@ -7071,7 +7304,7 @@ describe('DocumentsPage', () => {
   })
 
   it('does not treat a stale active row from a completed cursor page as a retry', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = {
       pages: [
@@ -7116,7 +7349,7 @@ describe('DocumentsPage', () => {
   })
 
   it('ignores a terminal reconciliation that resolves after a local retry', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let resolveSnapshot: ((snapshot: DocumentProcessingTask) => void) | undefined
     let reconciliationSignal: AbortSignal | undefined
     documentsQuery.data = { pages: [{ items: [document({})] }] }
@@ -7171,7 +7404,7 @@ describe('DocumentsPage', () => {
   })
 
   it('consumes the terminal error after final progress without duplicate side effects', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = { pages: [{ items: [task({ id: 'failed-stream' })] }] }
     streamProcessingTaskEvents.mockImplementation(async function* () {
@@ -7213,6 +7446,7 @@ describe('DocumentsPage', () => {
     }
   })
 
+  // spec: knowledge-documents/states-update-while-work-is-active
   it('applies task events and clears the attention badge after completion', async () => {
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = { pages: [{ items: [task({ id: 'running' })] }] }
@@ -7320,6 +7554,7 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/states-update-while-work-is-active
   it('refreshes logical documents when task-list polling reports a terminal state', async () => {
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     documentsQuery.data = {
@@ -7519,6 +7754,11 @@ describe('DocumentsPage', () => {
   })
 
   it('ignores a stale terminal event after polling observes an external retry', async () => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = { pages: [{ items: [task({ id: 'retry-race' })] }] }
     let releaseTerminal: (() => void) | undefined
@@ -7576,9 +7816,8 @@ describe('DocumentsPage', () => {
         }),
       ).toHaveTextContent('1'),
     )
-    await waitFor(() => expect(streamProcessingTaskEvents).toHaveBeenCalledTimes(2), {
-      timeout: 2000,
-    })
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    await waitFor(() => expect(streamProcessingTaskEvents).toHaveBeenCalledTimes(2))
   })
 
   it('keeps one event stream and its resume cursor when polling updates task versions', async () => {
@@ -7608,7 +7847,7 @@ describe('DocumentsPage', () => {
   })
 
   it('keeps task event progress monotonic and yields to a newer server snapshot', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document({})] }] }
     tasksQuery.data = { pages: [{ items: [task({ id: 'running' })] }] }
     streamProcessingTaskEvents.mockImplementation(async function* () {
@@ -7665,7 +7904,7 @@ describe('DocumentsPage', () => {
   })
 
   it('lets an equal-timestamp terminal list row replace an active stream override', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = { pages: [{ items: [task({ id: 'equal-terminal', state: 'queued' })] }] }
     streamProcessingTaskEvents.mockImplementation(async function* () {
@@ -7698,7 +7937,7 @@ describe('DocumentsPage', () => {
   })
 
   it('moves focus to the drawer close button when an external update removes a task action', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = { pages: [{ items: [task({ id: 'external-terminal' })] }] }
     streamProcessingTaskEvents.mockImplementation(async function* () {
@@ -7734,8 +7973,9 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/long-task-history
   it('limits rendered task history while retaining an active retry for an old document', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     const history = Array.from({ length: 150 }, (_, index) =>
       task({
@@ -7770,8 +8010,9 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeSpace.retryTask' })).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/long-task-history
   it('keeps a failed task actionable when one hundred active tasks fill the drawer', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = {
       pages: [
@@ -7804,8 +8045,9 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeSpace.retryTask' })).toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/long-task-history
   it('keeps an active task actionable when one hundred failed tasks fill the drawer', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = {
       pages: [
@@ -7846,7 +8088,7 @@ describe('DocumentsPage', () => {
   })
 
   it('moves focus to the drawer close button when the final task batch is revealed', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = {
       pages: [
@@ -7876,7 +8118,7 @@ describe('DocumentsPage', () => {
   })
 
   it('preserves focus when the user leaves a pending final-page control', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     const firstPage = [
       task({ id: 'active-focus-target' }),
@@ -8414,7 +8656,7 @@ describe('DocumentsPage', () => {
         expect(getTaskSnapshot).toHaveBeenCalledTimes(expectedSnapshotCalls)
         expect(streamProcessingTaskEvents).toHaveBeenCalledOnce()
         vi.useRealTimers()
-        await userEvent.setup().keyboard('{Escape}')
+        await userEvent.setup({ delay: null }).keyboard('{Escape}')
         expect(
           within(screen.getByRole('row', { name: /sso-enterprise\.pdf/ })).getByText(
             'knowledgeSpace.documentStatus.processing',
@@ -8961,7 +9203,7 @@ describe('DocumentsPage', () => {
   })
 
   it('renders large document results in bounded batches', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -9013,8 +9255,9 @@ describe('DocumentsPage', () => {
     },
   )
 
+  // spec: knowledge-documents/tasks-cannot-be-loaded
   it('retries task history without blocking the document snapshot', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = { pages: [{ items: [], nextCursor: 'older-tasks' }] }
     tasksQuery.isFetchNextPageError = true
@@ -9046,7 +9289,12 @@ describe('DocumentsPage', () => {
   })
 
   it('finishes a server search without waiting for unrelated source pages', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: [
         {
@@ -9060,17 +9308,22 @@ describe('DocumentsPage', () => {
     sourcesQuery.hasNextPage = true
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
-    await user.type(
-      screen.getByRole('searchbox', { name: 'knowledgeDocuments.searchDocuments' }),
-      'source title from next page',
-    )
+    await user.click(screen.getByRole('searchbox', { name: 'knowledgeDocuments.searchDocuments' }))
+    await user.paste('source title from next page')
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    await settle()
 
     expect(await screen.findByText('knowledgeDocuments.noMatchingDocuments')).toBeInTheDocument()
     expect(documentsQuery.fetchNextPage).not.toHaveBeenCalled()
   })
 
   it('does not scan task or source history when paging search matches', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = {
       pages: Array.from({ length: 20 }, (_, index) => ({
         items: index === 0 ? [document({ sourceId: 'source-on-later-page' })] : [],
@@ -9097,6 +9350,7 @@ describe('DocumentsPage', () => {
       screen.getByRole('searchbox', { name: 'knowledgeDocuments.searchDocuments' }),
       'sso',
     )
+    await act(() => vi.advanceTimersByTimeAsync(300))
     await waitFor(() => expect(lastInput('documents')).toMatchObject({ query: { query: 'sso' } }))
     await settle()
 
@@ -9108,13 +9362,14 @@ describe('DocumentsPage', () => {
     )
     await user.clear(screen.getByRole('searchbox'))
     await user.type(screen.getByRole('searchbox'), 'missing')
+    await act(() => vi.advanceTimersByTimeAsync(300))
     await waitFor(() =>
       expect(lastInput('documents')).toMatchObject({ query: { query: 'missing' } }),
     )
     await settle()
     expect(screen.queryByText('knowledgeDocuments.noMatchingDocuments')).not.toBeInTheDocument()
     expect(screen.getByText('knowledgeDocuments.partialDocumentResults')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.loadMore' }))
+    await user.click(await screen.findByRole('button', { name: 'knowledgeSpace.loadMore' }))
     await settle()
     expect(documentsQuery.fetchNextPage).toHaveBeenCalledOnce()
     expect(tasksQuery.fetchNextPage).not.toHaveBeenCalled()
@@ -9193,7 +9448,7 @@ describe('DocumentsPage', () => {
   })
 
   it('retires a failed task action before background invalidation settles', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     retryMutation.mutateAsync.mockRejectedValueOnce(new Error('retry failed'))
     vi.mocked(queryClient.invalidateQueries).mockImplementation(() => new Promise<void>(() => {}))
     documentsQuery.data = { pages: [{ items: [document()] }] }
@@ -9215,7 +9470,7 @@ describe('DocumentsPage', () => {
   })
 
   it('trusts same-version stream progress after a local retry', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const retryVersion = '2026-07-20T10:01:00Z'
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = {
@@ -9298,7 +9553,7 @@ describe('DocumentsPage', () => {
   })
 
   it('restores document focus when a focused bulk toolbar is cleared', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     const rendered = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     await user.click(screen.getByRole('checkbox', { name: 'sso-enterprise.pdf' }))
@@ -9313,7 +9568,7 @@ describe('DocumentsPage', () => {
   })
 
   it('keeps upload and re-index actions focusable and unavailable while pending', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     uploadMutation.mutateAsync.mockImplementation(() => new Promise(() => {}))
     const emptyPage = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
@@ -9337,8 +9592,9 @@ describe('DocumentsPage', () => {
     )
   })
 
+  // spec: knowledge-documents/permission-revoked-while-the-page-is-open
   it('locks uploads after a write mutation reveals revoked permission', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     uploadMutation.mutateAsync.mockRejectedValueOnce(
       createHttpError(new Response(null, { status: 403 })),
     )
@@ -9376,7 +9632,7 @@ describe('DocumentsPage', () => {
   })
 
   it('preserves a newer focus target when an upload later loses write permission', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let rejectUpload!: (error: unknown) => void
     uploadMutation.mutateAsync.mockImplementation(
       () =>
@@ -9406,8 +9662,9 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('heading', { name: 'knowledgeSpace.documents' })).toHaveFocus()
   })
 
+  // spec: knowledge-documents/permission-revoked-while-the-page-is-open
   it('locks re-indexing after a write mutation reveals revoked permission', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     reindexMutation.mutateAsync.mockRejectedValueOnce(
       createHttpError(new Response(null, { status: 403 })),
@@ -9435,8 +9692,9 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('heading', { name: 'knowledgeSpace.documents' })).toHaveFocus()
   })
 
+  // spec: knowledge-documents/permission-revoked-while-the-page-is-open
   it('locks task actions after a write mutation reveals revoked permission', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = { pages: [{ items: [task()] }] }
     cancelMutation.mutateAsync.mockRejectedValueOnce(
@@ -9474,7 +9732,7 @@ describe('DocumentsPage', () => {
   })
 
   it('does not let an older permission refresh release the latest write lock', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let rejectUpload: ((reason: unknown) => void) | undefined
     let rejectCancel: ((reason: unknown) => void) | undefined
     let resolveFirstRefresh: ((value: unknown) => void) | undefined
@@ -9550,7 +9808,7 @@ describe('DocumentsPage', () => {
   })
 
   it('observes a structurally shared same-version retry when response timestamps collide', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const taskVersion = '2026-07-20T10:03:00Z'
     const sharedTaskData = {
       pages: [{ items: [task({ id: 'shared-active-retry', updatedAt: taskVersion })] }],
@@ -9608,7 +9866,7 @@ describe('DocumentsPage', () => {
   })
 
   it('reconciles a same-version terminal list after trusted local retry progress', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const taskVersion = '2026-07-20T10:01:00Z'
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = {
@@ -9678,7 +9936,7 @@ describe('DocumentsPage', () => {
       })
 
     it('shows the translated error code when the metadata fields fail to load', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       documentsQuery.data = { pages: [{ items: [document({ id: 'one', title: 'One.pdf' })] }] }
       metadataFieldsQuery.error = serverError()
 
@@ -9689,7 +9947,7 @@ describe('DocumentsPage', () => {
     })
 
     it('shows the translated error code when a row re-index fails', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       documentsQuery.data = { pages: [{ items: [document({ id: 'one', title: 'One.pdf' })] }] }
       reindexMutation.mutateAsync.mockRejectedValueOnce(serverError())
 
@@ -9705,7 +9963,7 @@ describe('DocumentsPage', () => {
     })
 
     it('shows the translated error code when a bulk re-index fails', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       documentsQuery.data = {
         pages: [
           {
@@ -9729,7 +9987,7 @@ describe('DocumentsPage', () => {
     })
 
     it('shows the translated error code when retrying a document row fails', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const failedTask = task({ documentId: 'one', id: 'failed-task', state: 'failed' })
       documentsQuery.data = {
         pages: [{ items: [document({ id: 'one', status: 'failed', latestTask: failedTask })] }],
@@ -9747,7 +10005,7 @@ describe('DocumentsPage', () => {
     })
 
     it('shows the translated error code when retrying a task in the panel fails', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       retryMutation.mutateAsync.mockRejectedValueOnce(serverError())
       documentsQuery.data = {
         pages: [{ items: [document({ latestTask: task({ id: 'failed', state: 'failed' }) })] }],
@@ -9778,7 +10036,7 @@ describe('DocumentsPage', () => {
     })
 
     it('shows the translated error code when adding staged files fails', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       uploadMutation.mutateAsync.mockRejectedValueOnce(serverError())
       await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
       await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))

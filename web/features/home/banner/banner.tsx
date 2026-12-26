@@ -2,6 +2,7 @@ import type { BannerResponse } from '@dify/contracts/api/console/explore/types.g
 import type {
   ComponentProps,
   FocusEvent as ReactFocusEvent,
+  ReactNode,
   PointerEvent as ReactPointerEvent,
 } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -15,7 +16,7 @@ import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { Carousel } from '@/app/components/base/carousel'
 import { useCarousel } from '@/app/components/base/carousel/context'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { BannerItem } from './banner-item'
+import { BannerItem, BannerItemSkeleton } from './banner-item'
 import { IndicatorButton } from './indicator-button'
 
 const AUTOPLAY_DELAY = 5000
@@ -204,6 +205,20 @@ function setAutoplayPlaying(api: CarouselApi, shouldPlay: boolean) {
   else autoplay.stop()
 }
 
+function BannerLayout({ children }: { children: ReactNode }) {
+  return <div className="relative flex w-full flex-col items-start px-8 pb-4">{children}</div>
+}
+
+export function BannerSkeleton() {
+  return (
+    <BannerLayout>
+      <div className="@container/banner w-full">
+        <BannerItemSkeleton />
+      </div>
+    </BannerLayout>
+  )
+}
+
 type BannerProps = {
   banners: BannerResponse[]
 }
@@ -239,7 +254,8 @@ export function Banner({ banners }: BannerProps) {
     return {
       subscribe: (onStoreChange: () => void) => {
         const handlePlay = () => {
-          playing = isRotationEnabledRef.current && !isPointerInsideRef.current
+          if (isRotationEnabledRef.current && !isPointerInsideRef.current) playing = true
+          else playing = false
           onStoreChange()
         }
         const handleStop = () => {
@@ -267,11 +283,7 @@ export function Banner({ banners }: BannerProps) {
       getSnapshot: () => playing,
     }
   }, [api, banners.length])
-  const isPlaying = useSyncExternalStore(
-    autoplayStore.subscribe,
-    autoplayStore.getSnapshot,
-    getFalseSnapshot,
-  )
+  const isPlaying = useSyncExternalStore(autoplayStore.subscribe, autoplayStore.getSnapshot)
   const [carouselPlugins] = useState(() => [
     Carousel.Plugin.Fade(),
     Carousel.Plugin.Autoplay({
@@ -357,7 +369,7 @@ export function Banner({ banners }: BannerProps) {
   if (banners.length === 0) return null
 
   return (
-    <div className="relative flex w-full flex-col items-start px-8 pb-4">
+    <BannerLayout>
       <Carousel
         opts={CAROUSEL_OPTIONS}
         plugins={carouselPlugins}
@@ -380,6 +392,6 @@ export function Banner({ banners }: BannerProps) {
           onApiChange={setApi}
         />
       </Carousel>
-    </div>
+    </BannerLayout>
   )
 }

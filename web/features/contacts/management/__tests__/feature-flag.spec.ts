@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 const flags = vi.hoisted(() => ({ hitlIm: false, preview: true }))
 
 vi.mock('@/config', () => ({

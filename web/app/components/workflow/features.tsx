@@ -3,7 +3,6 @@ import type { StartNodeType } from './nodes/start/types'
 import type { CommonNodeType, InputVar, Node } from './types'
 import type { PromptVariable } from '@/models/debug'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback } from 'react'
 import { useNodes } from 'reactflow'
 import { useFeaturesStore } from '@/app/components/base/features/hooks'
 import NewFeaturePanel from '@/app/components/base/features/new-feature-panel'
@@ -40,7 +39,7 @@ const Features = () => {
     handleAddVariable(startNodeVariable)
   }
 
-  const handleFeaturesChange = useCallback(async () => {
+  const handleFeaturesChange = async () => {
     if (!appId || !featuresStore) return
 
     try {
@@ -80,7 +79,7 @@ const Features = () => {
     }
 
     setShowFeaturesPanel(true)
-  }, [appId, featuresStore, setShowFeaturesPanel])
+  }
 
   return (
     <NewFeaturePanel
@@ -95,4 +94,4 @@ const Features = () => {
   )
 }
 
-export default memo(Features)
+export default Features

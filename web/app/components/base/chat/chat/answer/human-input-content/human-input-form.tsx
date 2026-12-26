@@ -1,9 +1,8 @@
-'use client'
 import type { HumanInputFieldValue } from './field-renderer'
 import type { HumanInputFormProps } from './type'
 import type { UserAction } from '@/app/components/workflow/nodes/human-input/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ENABLE_HITL_IM } from '@/config'
 import { HumanInputSubmissionPreparationError } from '@/service/human-input-submission'
@@ -105,4 +104,4 @@ const HumanInputForm = (props: HumanInputFormProps) => {
   return <HumanInputFormContent {...props} />
 }
 
-export default memo(HumanInputForm)
+export default HumanInputForm

@@ -1,6 +1,5 @@
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Literal
 from uuid import UUID
 
 from flask import request
@@ -23,6 +22,7 @@ from controllers.common.errors import (
 from controllers.common.fields import AllowedExtensionsResponse, TextContentResponse
 from controllers.common.schema import JsonResponseWithStatus, register_response_schema_models
 from controllers.console import console_ns
+from controllers.console.file_upload_source import FileUploadSource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     account_initialization_required,
@@ -63,17 +63,14 @@ FILE_UPLOAD_PARAMS = {
         "description": "Optional upload source",
         "in": "formData",
         "type": "string",
-        "enum": ["datasets"],
+        "enum": [source.value for source in FileUploadSource],
         "required": False,
     },
 }
 
 
-def _parse_file_upload() -> tuple[FileStorage, str, Literal["datasets"] | None]:
+def _parse_file_upload() -> tuple[FileStorage, str, FileUploadSource | None]:
     """Validate multipart shape before checking source-specific permissions."""
-    source_str = request.args.get("source") or request.form.get("source")
-    source: Literal["datasets"] | None = "datasets" if source_str == "datasets" else None
-
     if "file" not in request.files:
         raise NoFileUploadedError()
 
@@ -84,7 +81,7 @@ def _parse_file_upload() -> tuple[FileStorage, str, Literal["datasets"] | None]:
     if not file.filename:
         raise FilenameNotExistsError()
 
-    return file, file.filename, source
+    return file, file.filename, FileUploadSource.from_request()
 
 
 @contextmanager
@@ -99,50 +96,65 @@ def _file_upload_errors() -> Generator[None]:
         raise BlockedFileExtensionError(blocked_extension_error.description) from blocked_extension_error
 
 
+def _persist_file_upload(
+    *, file: FileStorage, filename: str, source: FileUploadSource | None, actor: FileUploadActor, tenant_id: str
+) -> UploadFileRecord:
+    """Apply the resource workspace's upload limits after admitting the caller."""
+    knowledge_limit = FeatureService.get_knowledge_file_size_limit(tenant_id) if source is not None else None
+
+    with _file_upload_errors():
+        if source is FileUploadSource.KNOWLEDGE_PIPELINE and knowledge_limit is not None:
+            # Media-specific limits also apply in FileService, so cap the read at the knowledge limit.
+            max_bytes = knowledge_limit * 1024 * 1024
+            content = file.stream.read(max_bytes + 1)
+            if len(content) > max_bytes:
+                raise services.errors.file.FileTooLargeError()
+        else:
+            content = file.stream.read()
+
+        return application_services().files.upload_file(
+            filename=filename,
+            content=content,
+            mimetype=file.mimetype,
+            actor=actor,
+            tenant_id=tenant_id,
+            allowed_extensions=frozenset(DOCUMENT_EXTENSIONS) if source is FileUploadSource.DATASETS else None,
+            default_file_size_limit=knowledge_limit,
+        )
+
+
 def upload_file_from_request(*, current_user: Account, resource_tenant_id: str | None = None) -> UploadFileRecord:
     """Validate the multipart request and persist the file under the requested resource tenant."""
     file, filename, source = _parse_file_upload()
-    if source == "datasets" and not current_user.is_dataset_editor:
+    if source is not None and not current_user.is_dataset_editor:
         raise Forbidden()
 
     tenant_id = resource_tenant_id or current_user.current_tenant_id
     if tenant_id is None:
         raise Forbidden()
 
-    default_file_size_limit = FeatureService.get_knowledge_file_size_limit(tenant_id) if source == "datasets" else None
-
-    with _file_upload_errors():
-        return application_services().files.upload_file(
-            filename=filename,
-            content=file.stream.read(),
-            mimetype=file.mimetype,
-            actor=FileUploadActor(id=current_user.id, creator_role=CreatorUserRole.ACCOUNT),
-            tenant_id=tenant_id,
-            allowed_extensions=frozenset(DOCUMENT_EXTENSIONS) if source == "datasets" else None,
-            default_file_size_limit=default_file_size_limit,
-        )
+    return _persist_file_upload(
+        file=file,
+        filename=filename,
+        source=source,
+        actor=FileUploadActor(id=current_user.id, creator_role=CreatorUserRole.ACCOUNT),
+        tenant_id=tenant_id,
+    )
 
 
 def upload_file_from_request_context(*, request_context: RequestContext, resource_tenant_id: str) -> UploadFileRecord:
     """Admit a Console upload and pass only its creator and resource owner to storage."""
     file, filename, source = _parse_file_upload()
-    if source == "datasets" and not current_account_with_tenant().account.is_dataset_editor:
+    if source is not None and not current_account_with_tenant().account.is_dataset_editor:
         raise Forbidden()
 
-    default_file_size_limit = (
-        FeatureService.get_knowledge_file_size_limit(resource_tenant_id) if source == "datasets" else None
+    return _persist_file_upload(
+        file=file,
+        filename=filename,
+        source=source,
+        actor=FileUploadActor(id=request_context.account_id, creator_role=CreatorUserRole.ACCOUNT),
+        tenant_id=resource_tenant_id,
     )
-    actor = FileUploadActor(id=request_context.account_id, creator_role=CreatorUserRole.ACCOUNT)
-    with _file_upload_errors():
-        return application_services().files.upload_file(
-            actor=actor,
-            tenant_id=resource_tenant_id,
-            filename=filename,
-            content=file.stream.read(),
-            mimetype=file.mimetype,
-            allowed_extensions=frozenset(DOCUMENT_EXTENSIONS) if source == "datasets" else None,
-            default_file_size_limit=default_file_size_limit,
-        )
 
 
 @console_ns.route("/files/upload")

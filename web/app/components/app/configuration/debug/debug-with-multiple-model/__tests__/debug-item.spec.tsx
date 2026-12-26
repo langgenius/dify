@@ -4,14 +4,14 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { ModelStatusEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import DebugConfigurationContext from '@/context/debug-configuration'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDebugConfigurationFixture } from '@/test/fixtures/debug-configuration'
 import { DebugWithMultipleModelContext } from '../context'
 import DebugItem from '../debug-item'
@@ -55,12 +55,8 @@ function renderItems({
     const [configs, setConfigs] = useState(models)
     const [single, setSingle] = useState<ModelAndParameter>()
     return (
-      <ContextSelectorProvider
-        context={DebugConfigurationContext}
-        value={createDebugConfigurationFixture({ mode })}
-      >
-        <ContextSelectorProvider
-          context={DebugWithMultipleModelContext}
+      <DebugConfigurationContext value={createDebugConfigurationFixture({ mode })}>
+        <DebugWithMultipleModelContext
           value={{
             multipleModelConfigs: configs,
             onMultipleModelConfigsChange: (_, next) => setConfigs(next),
@@ -78,8 +74,8 @@ function renderItems({
               </section>
             ))
           )}
-        </ContextSelectorProvider>
-      </ContextSelectorProvider>
+        </DebugWithMultipleModelContext>
+      </DebugConfigurationContext>
     )
   }
   const queryClient = createConsoleQueryClient()

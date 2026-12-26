@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { ExternalAgentCaptureSource } from './external-agent-capture-row'
 import type { ExternalTraceSource } from './external-trace-row'
@@ -7,10 +6,11 @@ import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import ErrorHandleTip from '@/app/components/workflow/nodes/_base/components/error-handle/error-handle-tip'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
-import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { BlockEnum } from '@/app/components/workflow/types'
 import { hasRetryNode } from '@/app/components/workflow/utils/node'
 import { ExternalAgentInvocationTraceDetails } from '@/features/agent-v2/external-agent/invocation-trace'
 import LargeDataAlert from '../variable-inspect/large-data-alert'
+import { AgentInputTruncationWarnings } from './agent-input-truncation-warnings'
 import { AgentLogTrigger } from './agent-log/agent-log-trigger'
 import { ExternalAgentCaptureRow } from './external-agent-capture-row'
 import { ExternalTraceRow } from './external-trace-row'
@@ -20,6 +20,7 @@ import MetaData from './meta'
 import RetryLogTrigger from './retry-log/retry-log-trigger'
 import StatusPanel from './status'
 import { getRunStatusPresentation } from './status-presentation'
+import { useAgentInputTruncationWarnings } from './use-agent-input-truncation-warnings'
 
 export type ResultPanelProps = {
   nodeInfo?: NodeTracing
@@ -52,7 +53,7 @@ export type ResultPanelProps = {
   liveExternalWait?: boolean
   externalAgentCaptureSource?: ExternalAgentCaptureSource
   onOpenTracingTab?: () => void
-  renderFailureActions?: (runId: string) => ReactNode
+  afterStatus?: ReactNode
   handleShowIterationResultList?: (detail: NodeTracing[][], iterDurationMap: any) => void
   handleShowLoopResultList?: (detail: NodeTracing[][], loopDurationMap: any) => void
   onShowRetryDetail?: (detail: NodeTracing[]) => void
@@ -87,20 +88,21 @@ const ResultPanel = ({
   liveExternalWait = true,
   externalAgentCaptureSource,
   onOpenTracingTab,
-  renderFailureActions,
+  afterStatus,
   handleShowIterationResultList,
   handleShowLoopResultList,
   onShowRetryDetail,
   handleShowAgentOrToolLog,
 }: ResultPanelProps) => {
   const { t } = useTranslation(['workflow'])
+  const inputTruncationWarnings = useAgentInputTruncationWarnings(nodeInfo, externalInvocationId)
   const isIterationNode = nodeInfo?.node_type === BlockEnum.Iteration && !!nodeInfo?.details?.length
   const isLoopNode = nodeInfo?.node_type === BlockEnum.Loop && !!nodeInfo?.details?.length
   const isRetryNode = hasRetryNode(nodeInfo?.node_type) && !!nodeInfo?.retryDetail?.length
   const isAgentNode = nodeInfo?.node_type === BlockEnum.Agent && !!nodeInfo?.agentLog?.length
   const isToolNode = nodeInfo?.node_type === BlockEnum.Tool && !!nodeInfo?.agentLog?.length
   const isExternalWait = external_wait || (Boolean(externalInvocationId) && status === 'paused')
-  const { displayStatus, staticExternalWait } = getRunStatusPresentation({
+  const { displayStatus } = getRunStatusPresentation({
     status,
     externalWait: isExternalWait,
     humanInputWait: human_input_wait,
@@ -125,10 +127,8 @@ const ResultPanel = ({
           preserveUnknownTokens={Boolean(externalInvocationId)}
         />
       </div>
-      {status === WorkflowRunningStatus.Failed && workflowRunId && renderFailureActions && (
-        <div className="flex items-start px-4 pb-3">{renderFailureActions(workflowRunId)}</div>
-      )}
-      <div className="px-4">
+      <div className="flex flex-col gap-1 px-4">
+        {afterStatus}
         {isIterationNode && handleShowIterationResultList && (
           <IterationLogTrigger
             nodeInfo={nodeInfo}
@@ -158,6 +158,9 @@ const ResultPanel = ({
           language={CodeLanguage.json}
           value={inputs}
           isJSONStringifyBeauty
+          tip={
+            inputTruncationWarnings && <AgentInputTruncationWarnings {...inputTruncationWarnings} />
+          }
           footer={inputs_truncated && <LargeDataAlert textHasNoExport className="mx-1 mt-2 mb-1" />}
         />
         {process_data && (
@@ -212,7 +215,6 @@ const ResultPanel = ({
           tokens={total_tokens}
           steps={steps}
           showSteps={showSteps}
-          staticExternalWait={staticExternalWait}
           preserveUnknownTokens={Boolean(externalInvocationId)}
         >
           {externalTrace && <ExternalTraceRow source={externalTrace} />}

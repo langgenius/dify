@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { expect, it } from 'vite-plus/test'
 import { getEndUserAppHref } from '../app-link'
 

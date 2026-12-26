@@ -86,14 +86,22 @@ def log_export_redis(monkeypatch: pytest.MonkeyPatch) -> Iterator[LogExportRedis
         return int(cache.pop(key, None) is not None)
 
     def save(*, keys: list[str], args: list[Any]) -> int:
-        key, latest, requests, queue = keys
-        member, raw, task_id, entry = args
+        key, latest, requests, queue, _index, original = keys
+        member, raw, task_id, entry, retry_of, _reference = args
         jobs = queues.setdefault(queue, [])
         members = active.setdefault(requests, set())
         if key in cache:
             return 1 if jobs and jobs[0] == entry else 2
         if io.reject_submission or member in members:
             return 0
+        if retry_of:
+            previous = json.loads(cache[original]) if original in cache else None
+            if (
+                previous is None
+                or previous["status"] != "failed"
+                or previous["requested_by"] != json.loads(raw)["requested_by"]
+            ):
+                return -1
         setex(key, -1, raw)
         setex(latest, -1, task_id)
         members.add(member)
@@ -105,8 +113,8 @@ def log_export_redis(monkeypatch: pytest.MonkeyPatch) -> Iterator[LogExportRedis
         return queue[0] if queue else None
 
     def reserve_dispatch(*, keys: list[str], args: list[Any]) -> int:
-        queue, task, lease, dispatch, requests = keys
-        entry, member, lease_seconds, token = args
+        queue, task, lease, dispatch, requests, _index = keys
+        entry, member, lease_seconds, token, _reference = args
         if read_head(keys=[queue]) != entry:
             return 0
         if task not in cache:
@@ -123,7 +131,7 @@ def log_export_redis(monkeypatch: pytest.MonkeyPatch) -> Iterator[LogExportRedis
     def claim(*, keys: tuple[str, ...], args: list[Any]) -> int:
         if (error := io.claim_error) is not None:
             raise error
-        task, lease, _, queue, _, _ = keys
+        task, lease, _, queue, _, _, _index = keys
         current = json.loads(cache[task])
         if current["status"] not in ("pending", "processing"):
             return 0
@@ -138,8 +146,8 @@ def log_export_redis(monkeypatch: pytest.MonkeyPatch) -> Iterator[LogExportRedis
     def finish(*, keys: tuple[str, ...], args: list[Any]) -> int:
         if (error := io.finish_error) is not None:
             raise error
-        task, lease, requests, latest, email, queue = keys
-        status, attempt, raw, member, token, expires, entry, next_status = args
+        task, lease, requests, latest, email, queue, _index = keys
+        status, attempt, raw, member, token, expires, entry, next_status, _completed, _reference = args
         current = json.loads(cache[task])
         if current["status"] == next_status == "canceled":
             return 2
@@ -205,18 +213,30 @@ class LogExportStorageIo:
     load: MagicMock
     save_from_path: MagicMock
     generate_presigned_url: MagicMock
+    exists_for_read: MagicMock
 
 
 @dataclass
 class LogExportArchiveStorageIo:
     files: dict[str, str] = field(default_factory=dict)
     uploads: list[str] = field(default_factory=list)
+    exists_checks: list[str] = field(default_factory=list)
+    missing_keys: set[str] = field(default_factory=set)
+    exists_error: Exception | None = None
     signing_requests: list[tuple[str, int, str | None, str | None]] = field(default_factory=list)
     signing_error: Exception | None = None
 
     def upload_file(self, key: str, filename: str) -> None:
         self.uploads.append(key)
         self.files[key] = Path(filename).read_text(encoding="utf-8-sig")
+
+    def object_exists(self, key: str) -> bool:
+        self.exists_checks.append(key)
+        if self.exists_error is not None:
+            raise self.exists_error
+        if key in self.missing_keys:
+            return False
+        return key in self.files if self.uploads else True
 
     def generate_presigned_url(
         self, key: str, *, expires_in: int, filename: str | None = None, content_type: str | None = None
@@ -234,8 +254,9 @@ def log_export_storage() -> Iterator[LogExportStorageIo]:
         patch.object(storage, "load") as load,
         patch.object(storage, "save_from_path") as save_from_path,
         patch.object(storage, "generate_presigned_url") as sign,
+        patch.object(storage, "exists_for_read", return_value=True) as exists_for_read,
     ):
-        yield LogExportStorageIo(load, save_from_path, sign)
+        yield LogExportStorageIo(load, save_from_path, sign, exists_for_read)
 
 
 @pytest.fixture

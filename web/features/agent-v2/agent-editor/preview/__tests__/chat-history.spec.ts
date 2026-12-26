@@ -1,4 +1,10 @@
-import type { MessageDetailResponse } from '@dify/contracts/api/console/agent/types.gen'
+// @vitest-environment node
+
+import type {
+  CallInputGap,
+  CallLogExchange,
+  MessageDetailResponse,
+} from '@dify/contracts/api/console/agent/types.gen'
 import { describe, expect, it } from 'vite-plus/test'
 import { getFormattedAgentDebugChatTree } from '../chat-history'
 
@@ -57,4 +63,88 @@ describe('Agent history knowledge evidence', () => {
         ?.children?.[0]?.citation,
     ).toBeUndefined()
   })
+})
+
+describe('Agent preview call history', () => {
+  const message: MessageDetailResponse = {
+    id: 'answer',
+    conversation_id: 'conversation',
+    query: 'Check delivery',
+    answer: '',
+    inputs: {},
+    metadata: {},
+    message: [],
+    agent_thoughts: [],
+    message_files: [],
+    feedbacks: [],
+    from_source: 'console',
+    status: 'normal',
+    answer_tokens: 0,
+    message_tokens: 1,
+    provider_response_latency: 0,
+  }
+  const call = {
+    call_id: 'delivery',
+    target_kind: 'dify',
+    target_id: 'courier',
+    target_name: 'Shipping assistant',
+    target_icon: { icon_type: 'emoji', icon: '🚚', icon_background: '#D8E9FC' },
+    status: 'succeeded',
+    status_details: { lifecycle_status: 'succeeded' },
+    created_at: '2026-12-18T02:55:37Z',
+    reply_state: 'received',
+  } satisfies CallLogExchange
+
+  it('restores a call-only answer with the recorded target and input gap', () => {
+    const input_gap = {
+      reason: 'parent_input_unavailable',
+      completed_work: 'Confirmed stock',
+      missing_input: 'Delivery address',
+      artifacts: [],
+    } satisfies CallInputGap
+    const delivery = { ...call, input_gap, output: JSON.stringify(input_gap) }
+    const recorded = { ...message, agent_calls: [delivery] }
+    const [question] = getFormattedAgentDebugChatTree([recorded])
+    expect(question?.agent_calls).toBeUndefined()
+    expect(question?.children?.[0]).toMatchObject({
+      content: '',
+      agent_thoughts: [],
+      agent_calls: [delivery],
+      isError: false,
+    })
+  })
+
+  it('keeps a confirmed stop and partial output alongside malformed history entries', () => {
+    const stopped = {
+      ...call,
+      status: 'stopped',
+      status_details: { lifecycle_status: 'stopped' },
+      status_message: 'Stopped because the parent run ended.',
+      output: 'Partial result',
+    } satisfies CallLogExchange
+    const recorded = { ...message, answer: 'Partial answer', status: 'stopped' }
+    // Simulate malformed history at the wire boundary without weakening the valid fixtures.
+    Object.assign(recorded, {
+      agent_calls: [null, { ...stopped, private_trace: 'private' }, { ...call, status: 'invalid' }],
+    })
+    const answer = getFormattedAgentDebugChatTree([recorded])[0]?.children?.[0]
+    expect(answer).toMatchObject({
+      content: 'Partial answer',
+      isError: false,
+      agent_calls: [stopped],
+    })
+    expect(answer?.agent_calls?.[0]).not.toHaveProperty('private_trace')
+  })
+
+  it.each([undefined, [], 'invalid', [null]])(
+    'leaves no activity for missing or invalid calls (%j)',
+    (agent_calls) => {
+      const recorded = { ...message, answer: 'Ordinary answer' }
+      Object.assign(recorded, { agent_calls })
+      expect(getFormattedAgentDebugChatTree([recorded])[0]?.children?.[0]).toMatchObject({
+        content: 'Ordinary answer',
+        agent_calls: [],
+      })
+    },
+  )
 })

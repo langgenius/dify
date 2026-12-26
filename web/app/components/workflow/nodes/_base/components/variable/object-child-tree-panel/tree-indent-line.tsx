@@ -1,6 +1,4 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 
 type Props = {
   depth?: number
@@ -17,4 +15,4 @@ const TreeIndentLine = ({ depth = 1, className }: Props) => {
     </div>
   )
 }
-export default memo(TreeIndentLine)
+export default TreeIndentLine

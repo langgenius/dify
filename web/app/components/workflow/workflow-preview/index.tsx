@@ -1,10 +1,8 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { EdgeChange, NodeChange, Viewport } from 'reactflow'
 import type { Edge, Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import ReactFlow, {
   applyEdgeChanges,
   applyNodeChanges,
@@ -59,35 +57,29 @@ const WorkflowPreview = ({
   const [nodesData, setNodesData] = useState(() => initialNodes(nodes, edges))
   const [edgesData, setEdgesData] = useState(() => initialEdges(edges, nodes))
 
-  const onNodesChange = useCallback(
-    (changes: NodeChange[]) => setNodesData((nds) => applyNodeChanges(changes, nds)),
-    [],
-  )
-  const onEdgesChange = useCallback(
-    (changes: EdgeChange[]) => setEdgesData((eds) => applyEdgeChanges(changes, eds)),
-    [],
-  )
+  const onNodesChange = (changes: NodeChange[]) =>
+    setNodesData((nds) => applyNodeChanges(changes, nds))
+  const onEdgesChange = (changes: EdgeChange[]) =>
+    setEdgesData((eds) => applyEdgeChanges(changes, eds))
 
   return (
     <div id="workflow-container" className={cn('relative size-full', className)}>
-      <>
-        <MiniMap
-          pannable
-          zoomable
-          style={{
-            width: 102,
-            height: 72,
-          }}
-          maskColor="var(--color-workflow-minimap-bg)"
-          className={cn(
-            'absolute! bottom-14! z-9 m-0! h-18! w-25.5! rounded-lg! border-[0.5px]! border-divider-subtle! bg-background-default-subtle! shadow-md! shadow-shadow-shadow-5!',
-            miniMapToRight ? 'inset-e-4!' : 'inset-s-4!',
-          )}
-        />
-        <div className="absolute inset-s-4 bottom-4 z-9 mt-1 flex items-center gap-2">
-          <ZoomInOut />
-        </div>
-      </>
+      <MiniMap
+        pannable
+        zoomable
+        style={{
+          width: 102,
+          height: 72,
+        }}
+        maskColor="var(--color-workflow-minimap-bg)"
+        className={cn(
+          'absolute! bottom-14! z-9 m-0! h-18! w-25.5! rounded-lg! border-[0.5px]! border-divider-subtle! bg-background-default-subtle! shadow-md! shadow-shadow-shadow-5!',
+          miniMapToRight ? 'inset-e-4!' : 'inset-s-4!',
+        )}
+      />
+      <div className="absolute inset-s-4 bottom-4 z-9 mt-1 flex items-center gap-2">
+        <ZoomInOut />
+      </div>
       <ReactFlow
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}

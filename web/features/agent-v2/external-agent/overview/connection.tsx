@@ -28,7 +28,7 @@ export type ExternalAgentConnectionProps = {
 export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
   const { overview } = props
   const { t, i18n } = useTranslation(['agentRoster', 'common'])
-  const docLink = useDocLink({ product: 'self-host' })
+  const docLink = useDocLink()
   const viewDocs = t(($) => $['userProfile.helpCenter'], { ns: 'common' })
   const canManage = useAtomValue(isCurrentWorkspaceManagerAtom)
   const canEditConnection = canManage && !props.readOnly
@@ -97,7 +97,7 @@ export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
           >
             <span
               aria-hidden
-              className="i-ri-arrow-down-s-line size-4 text-text-tertiary group-data-panel-open:rotate-180"
+              className="i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary transition-transform duration-150 ease-out group-data-panel-open:rotate-90 motion-reduce:transition-none [&:dir(rtl)]:-scale-x-100 [&:dir(rtl)]:group-data-panel-open:-rotate-90"
             />
           </CollapsibleTrigger>
         </div>

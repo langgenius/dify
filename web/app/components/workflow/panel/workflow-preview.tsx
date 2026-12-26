@@ -1,28 +1,32 @@
-import type { ResultPanelProps } from '../run/result-panel'
 import type { Shape } from '../store/workflow'
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore as useReactFlowStore } from 'reactflow'
 import ReasoningPanel from '@/app/components/base/chat/chat/answer/reasoning-panel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ResizeHandle from '@/app/components/base/resize-handle'
+import { TestRunGuidanceCard } from '@/app/components/evaluation/test-run-guidance-card'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { ENABLE_HITL_IM } from '@/config'
 import { submitHumanInputForm } from '@/service/workflow'
 import { editorAppIdAtom } from '../editor-resource/state'
+import { usePreviewCallStatuses } from '../hooks/use-preview-call-statuses'
 import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
+import { AgentInputTruncationCanvasScope } from '../run/agent-input-truncation-canvas-scope'
+import { EmptyTracing } from '../run/empty-tracing'
 import ResultPanel from '../run/result-panel'
 import ResultText from '../run/result-text'
 import TracingPanel from '../run/tracing-panel'
 import { useStore } from '../store/workflow'
 import { WorkflowRunningStatus } from '../types'
 import { formatWorkflowRunIdentifier } from '../utils/common'
+import { isTriggerWorkflow } from '../utils/workflow-entry'
 import HumanInputFilledFormList from './human-input-filled-form-list'
 import HumanInputFormList from './human-input-form-list'
 import InputsPanel from './inputs-panel'
@@ -30,7 +34,9 @@ import { getPreviewPanelMaxWidth } from './panel-width'
 import TestConnections, { TestConnectionSetup } from './test-connections'
 import { useTestConnections } from './test-connections/use-test-connections'
 
-type WorkflowPreviewProps = Pick<ResultPanelProps, 'renderFailureActions'>
+type WorkflowPreviewProps = {
+  evaluationHref?: string
+}
 type WorkflowRunningData = Shape['workflowRunningData']
 
 function resolveAutoTabForRunningData(workflowRunningData: WorkflowRunningData) {
@@ -46,23 +52,41 @@ function resolveAutoTabForRunningData(workflowRunningData: WorkflowRunningData) 
   return undefined
 }
 
-const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
-  const { t } = useTranslation(['common', 'runLog', 'workflow'])
+const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
+  const { t } = useTranslation(['common', 'runLog', 'workflow', 'agentV2'])
   const panelId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   const appId = useAtomValue(editorAppIdAtom)
   const connections = useTestConnections()
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
   const workflowRunningData = useStore((s) => s.workflowRunningData)
+  usePreviewCallStatuses({
+    appId,
+    runId: workflowRunningData?.result.id,
+    status: workflowRunningData?.result.status,
+    tracing: workflowRunningData?.tracing,
+  })
   const isRunActive =
     workflowRunningData?.result.status === WorkflowRunningStatus.Running ||
     workflowRunningData?.result.status === WorkflowRunningStatus.Paused
+  const stopLabel =
+    workflowRunningData?.result.status === WorkflowRunningStatus.Stopped
+      ? t(($) => $['tracing.status.stopped'], { ns: 'workflow' })
+      : workflowRunningData?.result.status === WorkflowRunningStatus.StopUnconfirmed
+        ? t(($) => $['toolCalls.stopUnconfirmed'], { ns: 'agentV2' })
+        : undefined
   const isListening = useStore((s) => s.isListening)
   const showInputsPanel = useStore((s) => s.showInputsPanel)
   const workflowCanvasWidth = useStore((s) => s.workflowCanvasWidth)
   const panelWidth = useStore((s) => s.previewPanelWidth)
   const setPreviewPanelWidth = useStore((s) => s.setPreviewPanelWidth)
   const hasSelectedNode = useReactFlowStore((s) => s.getNodes().some((node) => node.data.selected))
+  const isTriggerMode = useReactFlowStore((s) => isTriggerWorkflow(s.getNodes()))
+  // Evaluation rejects trigger-started workflows, so do not send them there.
+  const evaluationGuidanceHref =
+    !isTriggerMode && workflowRunningData?.result.status === WorkflowRunningStatus.Succeeded
+      ? evaluationHref
+      : undefined
   const maxPanelWidth = getPreviewPanelMaxWidth(workflowCanvasWidth, hasSelectedNode)
   const showDebugAndPreviewPanel = useStore((s) => s.showDebugAndPreviewPanel)
   const humanInputFormDataList = useStore((s) => s.workflowRunningData?.humanInputFormDataList)
@@ -102,10 +126,10 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
 
   const [isResizing, setIsResizing] = useState(false)
 
-  const startResizing = useCallback((e: React.MouseEvent) => {
+  const startResizing = (e: React.MouseEvent) => {
     e.preventDefault()
     setIsResizing(true)
-  }, [])
+  }
 
   const stopResizing = useCallback(() => {
     setIsResizing(false)
@@ -130,23 +154,23 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
     }
   }, [resize, stopResizing])
 
-  const handleSubmitHumanInputForm = useCallback(
-    async (formToken: string, formData: HumanInputFormSubmitData) => {
-      const form = humanInputFormDataList?.find((item) => item.form_token === formToken)
-      try {
-        await submitHumanInputForm(formToken, formData, form?.form_version)
-      } catch (error) {
-        // HITL IM forms leave request failures unreported, as before.
-        if (!ENABLE_HITL_IM) reportRequestError(error)
-        throw error
-      }
-    },
-    [humanInputFormDataList],
-  )
+  const handleSubmitHumanInputForm = async (
+    formToken: string,
+    formData: HumanInputFormSubmitData,
+  ) => {
+    const form = humanInputFormDataList?.find((item) => item.form_token === formToken)
+    try {
+      await submitHumanInputForm(formToken, formData, form?.form_version)
+    } catch (error) {
+      // HITL IM forms leave request failures unreported, as before.
+      if (!ENABLE_HITL_IM) reportRequestError(error)
+      throw error
+    }
+  }
 
-  const handleOpenTracingTab = useCallback(() => {
-    switchTab('TRACING')
-  }, [])
+  const handleOpenTracingTab = () => {
+    setCurrentTab('TRACING')
+  }
 
   return (
     <div
@@ -267,6 +291,14 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
               />
             </>
           )}
+          {(currentTab === 'RESULT' || currentTab === 'TRACING') && stopLabel && (
+            <p
+              role="status"
+              className="px-4 pt-3 pb-1 system-sm-medium text-text-warning-secondary"
+            >
+              {stopLabel}
+            </p>
+          )}
           {currentTab === 'RESULT' && (
             <div className="p-2">
               {humanInputFormDataList && humanInputFormDataList.length > 0 && (
@@ -292,24 +324,28 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
                     }
                   />
                 )}
-              <ResultText
-                isRunning={
-                  workflowRunningData?.result?.status === WorkflowRunningStatus.Running ||
-                  !workflowRunningData?.result
-                }
-                isPaused={
-                  workflowRunningData?.result?.status === WorkflowRunningStatus.Paused &&
-                  !workflowRunningData?.result?.external_wait
-                }
-                isExternalWaiting={
-                  workflowRunningData?.result?.status === WorkflowRunningStatus.Paused &&
-                  workflowRunningData?.result?.external_wait
-                }
-                outputs={workflowRunningData?.resultText}
-                allFiles={workflowRunningData?.result?.files}
-                error={workflowRunningData?.result?.error}
-                onClick={() => switchTab('DETAIL')}
-              />
+              {(!stopLabel ||
+                workflowRunningData?.resultText ||
+                !!workflowRunningData?.result.files?.length) && (
+                <ResultText
+                  isRunning={
+                    workflowRunningData?.result?.status === WorkflowRunningStatus.Running ||
+                    !workflowRunningData?.result
+                  }
+                  isPaused={
+                    workflowRunningData?.result?.status === WorkflowRunningStatus.Paused &&
+                    !workflowRunningData?.result?.external_wait
+                  }
+                  isExternalWaiting={
+                    workflowRunningData?.result?.status === WorkflowRunningStatus.Paused &&
+                    workflowRunningData?.result?.external_wait
+                  }
+                  outputs={workflowRunningData?.resultText}
+                  allFiles={workflowRunningData?.result?.files}
+                  error={stopLabel ? undefined : workflowRunningData?.result?.error}
+                  onClick={() => switchTab('DETAIL')}
+                />
+              )}
               {workflowRunningData?.result.status === WorkflowRunningStatus.Succeeded &&
                 workflowRunningData?.resultText &&
                 typeof workflowRunningData?.resultText === 'string' && (
@@ -326,6 +362,9 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
                     <div>{t(($) => $['operation.copy'], { ns: 'common' })}</div>
                   </Button>
                 )}
+              {evaluationGuidanceHref && (
+                <TestRunGuidanceCard href={evaluationGuidanceHref} className="mx-4 mt-2 mb-4" />
+              )}
             </div>
           )}
           {currentTab === 'DETAIL' && (
@@ -354,8 +393,12 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
                   : undefined
               }
               onOpenTracingTab={handleOpenTracingTab}
-              renderFailureActions={renderFailureActions}
             />
+          )}
+          {currentTab === 'DETAIL' && evaluationGuidanceHref && (
+            <div className="px-4 pb-4">
+              <TestRunGuidanceCard href={evaluationGuidanceHref} />
+            </div>
           )}
           {currentTab === 'DETAIL' && !workflowRunningData?.result && (
             <div className="flex h-full items-center justify-center bg-components-panel-bg">
@@ -363,29 +406,32 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
             </div>
           )}
           {currentTab === 'TRACING' && (
-            <TracingPanel
-              key={workflowRunningData?.result.id}
-              externalTraceRun={
-                appId && workflowRunningData?.result?.id
-                  ? { appId, workflowRunId: workflowRunningData.result.id }
-                  : undefined
-              }
-              className="bg-background-section-burn"
-              list={workflowRunningData?.tracing || []}
-              workflowRun={
-                appId && workflowRunningData?.result.id
-                  ? {
-                      appId,
-                      runId: workflowRunningData.result.id,
-                      status: workflowRunningData.result.status,
-                    }
-                  : undefined
-              }
-            />
+            <AgentInputTruncationCanvasScope>
+              <TracingPanel
+                key={workflowRunningData?.result.id}
+                workflowDraftAppId={appId || undefined}
+                externalTraceRun={
+                  appId && workflowRunningData?.result?.id
+                    ? { appId, workflowRunId: workflowRunningData.result.id }
+                    : undefined
+                }
+                className="bg-background-section-burn"
+                list={workflowRunningData?.tracing || []}
+                workflowRun={
+                  appId && workflowRunningData?.result.id
+                    ? {
+                        appId,
+                        runId: workflowRunningData.result.id,
+                        status: workflowRunningData.result.status,
+                      }
+                    : undefined
+                }
+              />
+            </AgentInputTruncationCanvasScope>
           )}
           {currentTab === 'TRACING' && !workflowRunningData?.tracing?.length && (
             <div className="flex h-full items-center justify-center bg-background-section-burn!">
-              <LoadingPlaceholder />
+              <EmptyTracing status={workflowRunningData?.result?.status} />
             </div>
           )}
         </div>
@@ -394,4 +440,4 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
   )
 }
 
-export default memo(WorkflowPreview)
+export default WorkflowPreview

@@ -6,14 +6,16 @@ import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { memo, use, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, use, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentOutputEditPopoverContext } from './edit-popover-context'
 import {
@@ -89,19 +91,16 @@ const AgentOutputBlockComponent = ({
   const [editor] = useLexicalComposerContext()
   const editPopover = use(AgentOutputEditPopoverContext)
   const editHandle = editPopover?.handle
-  const editTriggerRef = useCallback(
-    (trigger: HTMLElement | null) => {
-      if (!trigger || !editHandle) return
+  const editTriggerRef = (trigger: HTMLElement | null) => {
+    if (!trigger || !editHandle) return
 
-      return () => {
-        queueMicrotask(() => {
-          if (!trigger.isConnected && trigger.getAttribute('aria-expanded') === 'true')
-            editHandle.close()
-        })
-      }
-    },
-    [editHandle],
-  )
+    return () => {
+      queueMicrotask(() => {
+        if (!trigger.isConnected && trigger.getAttribute('aria-expanded') === 'true')
+          editHandle.close()
+      })
+    }
+  }
   const selected = getAgentOutputTypeOption(outputType)
   const [draftName, setDraftName] = useState(name)
   const [lastNodeName, setLastNodeName] = useState(name)
@@ -325,7 +324,8 @@ const AgentOutputBlockComponent = ({
           }}
           onClick={(event) => event.stopPropagation()}
         >
-          {selected.label}
+          <SelectValue>{selected.label}</SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent className="w-40">
           {AGENT_OUTPUT_TYPE_OPTIONS.map((option) => (

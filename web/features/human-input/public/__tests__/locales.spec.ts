@@ -1,8 +1,12 @@
+// @vitest-environment node
+
 import i18next from 'i18next'
 import { loadI18nResource } from '@/i18n/load-resource'
 import { supportedLocales } from '@/i18n/locale'
 import enShare from '@/i18n/locales/en-US/share.json'
 import zhHansShare from '@/i18n/locales/zh-Hans/share.json'
+
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 
 const V2_KEYS = [
   'humanInputV2.accessRateLimited',

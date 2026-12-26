@@ -6,22 +6,46 @@ import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import datasourceDefault from '@/app/components/workflow/nodes/data-source/default'
 import { BlockEnum } from '@/app/components/workflow/types'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { DatasetACLPermission } from '@/utils/permission'
 import CreateFromPipeline from '../index'
 
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1/documents/create-from-pipeline',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
+const workspace = vi.hoisted(() => ({
+  workspace_id: 'workspace-1',
+  workspace_name: 'Workspace',
+  workspace_icon: null,
+  pages: ['Report', 'Notes'].map((page_name) => ({
+    page_id: page_name,
+    page_name,
+    parent_id: 'root',
+    type: 'page',
+    page_icon: null,
+    is_bound: false,
+  })),
+}))
 const api = vi.hoisted(() => ({
   upload: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
   capacity: vi.fn<typeof import('@/service/console').consoleClient.features.vectorSpace.get>(),
-  replace: vi.fn(),
 }))
+// Virtualizer measurement is supplied by the browser in production.
+vi.mock('@tanstack/react-virtual')
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
@@ -30,9 +54,26 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'files.upload.post': api.upload,
+      'rag.pipelines.byPipelineId.workflows.published.datasource.nodes.byNodeId.run.post':
+        async () =>
+          (async function* () {
+            yield { event: 'datasource_completed', time_consuming: 1, data: [workspace] }
+          })(),
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'features.vectorSpace.get': api.capacity,
+      'auth.plugin.datasource.byProviderId.get': async () => ({
+        result: [
+          {
+            id: 'credential-1',
+            name: 'Notion',
+            avatar_url: '',
+            type: 'oauth2',
+            is_default: true,
+            credential: {},
+          },
+        ],
+      }),
       'rag.pipelines.datasourcePlugins.get': async () => [],
       'rag.pipelines.byPipelineId.workflows.published.processing.parameters.get': async () => ({
         variables: [],
@@ -40,15 +81,9 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'dataset-1' }),
-  useRouter: () => ({ push: vi.fn(), replace: api.replace, back: vi.fn() }),
-  usePathname: () => '/datasets/dataset-1/documents/create-from-pipeline',
-}))
 
 beforeEach(() => {
-  api.replace.mockReset()
+  navigation.router.replace.mockReset()
   api.upload.mockReset().mockResolvedValue({
     id: 'file-1',
     name: 'Guide.pdf',
@@ -93,6 +128,20 @@ function renderPage({
               fileExtensions: ['pdf'],
             },
           }),
+          createNode({
+            id: 'notion',
+            data: {
+              ...datasourceDefault.defaultValue,
+              type: BlockEnum.DataSource,
+              title: 'Notion pages',
+              provider_type: DatasourceType.onlineDocument,
+              provider_name: 'notion',
+              datasource_name: 'notion',
+              datasource_label: 'Notion',
+              datasource_parameters: {},
+              plugin_id: 'plugin-1',
+            },
+          }),
         ],
         edges: [],
         viewport: { x: 0, y: 0, zoom: 1 },
@@ -108,8 +157,7 @@ function renderPage({
   })
   renderWithConsoleQuery(
     <NuqsTestingAdapter>
-      <ContextSelectorProvider
-        context={DatasetDetailContext}
+      <DatasetDetailContext
         value={{
           dataset: createDatasetFixture({
             id: 'dataset-1',
@@ -119,7 +167,7 @@ function renderPage({
         }}
       >
         <CreateFromPipeline />
-      </ContextSelectorProvider>
+      </DatasetDetailContext>
     </NuqsTestingAdapter>,
     {
       queryClient,
@@ -142,7 +190,9 @@ async function uploadDocument(user: ReturnType<typeof userEvent.setup>) {
 
 it('redirects users without document-use permission before offering an upload', async () => {
   renderPage({ permissions: [DatasetACLPermission.Edit] })
-  await waitFor(() => expect(api.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents'))
+  await waitFor(() =>
+    expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents'),
+  )
   expect(
     screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
   ).not.toBeInTheDocument()
@@ -203,4 +253,16 @@ it('keeps the uploaded document while the pipeline reloads in the background', a
 
   await waitFor(() => expect(screen.getByText('Guide.pdf')).toBeInTheDocument())
   expect(nextButton()).toBeInTheDocument()
+})
+
+it('counts and selects the pages of the connected workspace', async () => {
+  const user = userEvent.setup()
+  renderPage()
+  await user.click(await screen.findByText('Notion pages'))
+  expect(await screen.findByRole('checkbox', { name: 'Report' })).not.toBeChecked()
+
+  await user.click(screen.getByRole('checkbox', { name: /selectAll/ }))
+  expect(screen.getByRole('checkbox', { name: 'Report' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Notes' })).toBeChecked()
+  await waitFor(() => expect(nextButton()).toBeEnabled())
 })

@@ -2,10 +2,8 @@ import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/w
 import { screen } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderOwner,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderOwner } from '@/test/console/render'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import ModelProviderPage from '../index'
 
@@ -38,30 +36,6 @@ vi.mock('../provider-added-card/quota-panel', () => ({
 
 vi.mock('../install-from-marketplace', () => ({
   default: () => <div data-testid="install-from-marketplace" />,
-}))
-
-vi.mock('@/app/components/plugins/plugin-page/use-reference-setting', () => ({
-  useCanSetPluginSettings: () => ({
-    canSetPermissions: true,
-    canSetPluginPreferences: true,
-  }),
-  usePluginSettingsAccess: () => ({
-    canSetPermissions: true,
-    canSetPluginPreferences: true,
-  }),
-  default: () => ({
-    referenceSetting: {
-      permission: {},
-      auto_upgrade: {
-        strategy_setting: 'latest',
-        upgrade_time_of_day: 0,
-        upgrade_mode: 'all',
-        exclude_plugins: [],
-        include_plugins: [],
-      },
-    },
-    setReferenceSettings: vi.fn(),
-  }),
 }))
 
 vi.mock('@/service/use-plugins', () => ({
@@ -105,7 +79,7 @@ const renderPage: typeof renderWithConsoleQuery = (ui, options) => {
     plugins: {},
   })
   return renderWithConsoleQuery(ui, {
-    workspacePermissionKeys: ['plugin.model_config'],
+    workspacePermissionKeys: ['plugin.model_config', 'plugin.plugin_preferences'],
     ...options,
     queryClient,
   })
@@ -113,9 +87,19 @@ const renderPage: typeof renderWithConsoleQuery = (ui, options) => {
 
 describe('ModelProviderPage non-cloud branch', () => {
   it('should skip the quota panel when cloud edition is disabled', () => {
-    renderPage(<ModelProviderPage searchText="" />, {
-      systemFeatures: { enable_marketplace: false, deployment_edition: 'COMMUNITY' },
-    })
+    renderPage(
+      <ModelProviderPage
+        searchText=""
+        onSearchTextChange={vi.fn()}
+        layout={({ body, toolbar }) => (
+          <>
+            {toolbar}
+            {body}
+          </>
+        )}
+      />,
+      { systemFeatures: { enable_marketplace: false, deployment_edition: 'COMMUNITY' } },
+    )
 
     expect(
       screen.getByRole('button', { name: /modelProvider.systemModelSettings/ }),

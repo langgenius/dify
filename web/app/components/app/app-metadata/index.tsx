@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppPartial, UpdateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { ReactNode } from 'react'
@@ -99,6 +97,7 @@ export function AppMetadataForm({
         : source.icon_type === 'link' && source.icon
           ? { type: 'link', url: source.icon }
           : undefined)
+
   return (
     <Form
       className="contents"
@@ -166,7 +165,7 @@ export function AppMetadataForm({
       </DialogHeader>
       <DialogBody className="flex flex-col gap-4">
         {children}
-        <Fieldset className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
+        <Fieldset className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1">
           <FieldsetLegend className="col-span-2 py-1">
             {t(($) => $['newApp.captionName'], { ns: 'app' })}
           </FieldsetLegend>
@@ -174,6 +173,7 @@ export function AppMetadataForm({
             <IconPickerTrigger
               disabled={isPending}
               aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
+              className="flex shrink-0 rounded-[10px]"
             >
               <IconPickerIcon size="large" />
             </IconPickerTrigger>

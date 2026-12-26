@@ -1,5 +1,4 @@
 import { Badge } from '@langgenius/dify-ui/badge'
-import { memo } from 'react'
 import DownloadCount from './base/download-count'
 
 type Props = {
@@ -8,7 +7,7 @@ type Props = {
   variant?: 'default' | 'marketplace'
 }
 
-const CardMoreInfoComponent = ({ downloadCount, tags, variant = 'default' }: Props) => {
+const CardMoreInfo = ({ downloadCount, tags, variant = 'default' }: Props) => {
   if (variant === 'marketplace') {
     return (
       <div className="flex min-h-7 items-center py-1">
@@ -36,22 +35,19 @@ const CardMoreInfoComponent = ({ downloadCount, tags, variant = 'default' }: Pro
         <div className="mx-2 system-xs-regular text-text-quaternary">·</div>
       )}
       {tags && tags.length > 0 && (
-        <>
-          <div className="flex h-4 flex-wrap space-x-2 overflow-hidden">
-            {tags.map((tag) => (
-              <div key={tag} className="flex max-w-30 space-x-1 overflow-hidden system-xs-regular">
-                <span className="text-text-quaternary">#</span>
-                <span className="truncate text-text-tertiary">{tag}</span>
-              </div>
-            ))}
-          </div>
-        </>
+        <div className="flex h-4 flex-wrap space-x-2 overflow-hidden">
+          {tags.map((tag) => (
+            <div key={tag} className="flex max-w-30 space-x-1 overflow-hidden system-xs-regular">
+              <span className="text-text-quaternary">#</span>
+              <span className="truncate text-text-tertiary">{tag}</span>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   )
 }
 
 // Memoize to prevent unnecessary re-renders when tags array hasn't changed
-const CardMoreInfo = memo(CardMoreInfoComponent)
 
 export default CardMoreInfo

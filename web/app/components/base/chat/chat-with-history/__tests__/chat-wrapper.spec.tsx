@@ -12,7 +12,6 @@ import userEvent from '@testing-library/user-event'
 import { registerWebAppEventTracker } from '@/app/components/base/amplitude/web-app-event'
 import { InstalledAppConnectionsContext } from '@/app/components/explore/installed-app/connections/use-installed-app-connections'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import {
   fetchChatList,
   fetchSuggestedQuestions,
@@ -20,12 +19,13 @@ import {
   submitHumanInputForm,
 } from '@/service/share'
 import { submitHumanInputForm as submitInstalledForm } from '@/service/workflow'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createChatConfigFixture, createChatFileFixture } from '@/test/fixtures/chat'
 import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,
 } from '@/test/fixtures/workflow-process'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import ChatWrapper from '../chat-wrapper'
 import { ChatWithHistoryContext } from '../context'
 import {
@@ -37,16 +37,18 @@ import {
   withChatConnections,
 } from './connection-fixture'
 
+const navigation = createTestNavigation({
+  url: '/chat/test-token',
+  params: { token: 'test-token' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const { sseGet, ssePost } = vi.hoisted(() => ({
   sseGet: vi.fn<RecordedStreamCall>(),
   ssePost: vi.fn<RecordedStreamCall>(),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-  usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({ token: 'test-token' }),
 }))
 
 vi.mock('@/service/base', async (importOriginal) => {
@@ -204,9 +206,9 @@ function renderChat(
   let context = createHistoryContextValue(overrides)
   const tree = () => {
     const chat = (
-      <ContextSelectorProvider context={ChatWithHistoryContext} value={context}>
+      <ChatWithHistoryContext value={context}>
         <ChatWrapper />
-      </ContextSelectorProvider>
+      </ChatWithHistoryContext>
     )
     if (connections && 'installedAppId' in connections)
       return (

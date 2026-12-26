@@ -1,5 +1,4 @@
 import type { EndpointListItemResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { PluginDetail } from '../types'
 import {
   AlertDialog,
@@ -11,15 +10,17 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -36,7 +37,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
   const endpointNameId = useId()
   const endpointID = data.id
   const [isShowDisableConfirm, setIsShowDisableConfirm] = useState(false)
-  const deleteActionsRef = useRef<AlertDialogActions>(null)
+  const [deleteDialogHandle] = useState(createAlertDialogHandle)
   const [isShowEndpointModal, setIsShowEndpointModal] = useState(false)
   const showSaveError = (error: unknown) => {
     toast.error(
@@ -59,7 +60,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
   const { mutate: deleteEndpoint, isPending: isDeleting } = useMutation(
     consoleQuery.workspaces.current.endpoints.byId.delete.mutationOptions({
       meta: { errorToast: false },
-      onSuccess: () => deleteActionsRef.current?.close(),
+      onSuccess: () => deleteDialogHandle.close(),
       onError: showSaveError,
     }),
   )
@@ -76,21 +77,14 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
   }
 
   const [isCopied, setIsCopied] = useState(false)
+  const copyResetTimeout = useTimeout()
   const handleCopy = (value: string) => {
     copy(value)
     setIsCopied(true)
+    copyResetTimeout.start(2000, () => {
+      setIsCopied(false)
+    })
   }
-
-  useEffect(() => {
-    if (isCopied) {
-      const timer = setTimeout(() => {
-        setIsCopied(false)
-      }, 2000)
-      return () => {
-        clearTimeout(timer)
-      }
-    }
-  }, [isCopied])
 
   const copyLabel = t(($) => $[`operation.${isCopied ? 'copied' : 'copy'}`], { ns: 'common' })
 
@@ -125,7 +119,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
                 }
               />
             </IconButton>
-            <AlertDialog actionsRef={deleteActionsRef}>
+            <AlertDialog handle={deleteDialogHandle}>
               <AlertDialogTrigger
                 disabled={isUpdating}
                 render={
@@ -137,7 +131,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
                   </IconButton>
                 }
               />
-              <AlertDialogContent backdropProps={{ forceRender: true }}>
+              <AlertDialogContent>
                 <AlertDialogHeader>
                   <AlertDialogTitle>
                     {t(($) => $['detailPanel.endpointDeleteTip'], { ns: 'plugin' })}
@@ -227,7 +221,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
         open={isShowDisableConfirm}
         onOpenChange={(open) => !open && setIsShowDisableConfirm(false)}
       >
-        <AlertDialogContent backdropProps={{ forceRender: true }}>
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t(($) => $['detailPanel.endpointDisableTip'], { ns: 'plugin' })}

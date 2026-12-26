@@ -1,8 +1,8 @@
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
-import type { EChartsOption } from 'echarts'
+import type { EChartsOption, LineSeriesOption } from 'echarts'
 import dayjs from 'dayjs'
 import Decimal from 'decimal.js'
-import { get } from 'es-toolkit/compat'
+import get from 'es-toolkit/compat/get'
 import { formatNumber } from '@/utils/format'
 
 export const OVERVIEW_QUERY_DATE_FORMAT = 'YYYY-MM-DD HH:mm'
@@ -288,7 +288,7 @@ export const buildChartOptions = ({
             return getTooltipContent(chartType, yField, params as unknown as TooltipParams)
           },
         },
-      },
+      } satisfies LineSeriesOption,
     ],
   }
 }

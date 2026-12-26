@@ -1,8 +1,6 @@
-'use client'
 import type { Timeout as TimeoutPayloadType } from '../../types'
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FieldCollapse } from '@/app/components/workflow/nodes/_base/components/collapse'
 import { useStore } from '@/app/components/workflow/store/workflow'
@@ -123,4 +121,4 @@ const Timeout = ({ readonly, payload, onChange }: Props) => {
     </FieldCollapse>
   )
 }
-export default memo(Timeout)
+export default Timeout

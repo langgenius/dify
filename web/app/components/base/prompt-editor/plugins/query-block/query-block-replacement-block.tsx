@@ -2,7 +2,7 @@ import type { QueryBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
 import { $applyNodeReplacement } from 'lexical'
-import { memo, useEffect, useEffectEvent } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import { QUERY_PLACEHOLDER_TEXT } from '../../constants'
 import { decoratorTransform } from '../../utils'
 import { CustomTextNode } from '../custom-text/node'
@@ -48,4 +48,4 @@ const QueryBlockReplacementBlock = ({ onInsert }: QueryBlockType) => {
   return null
 }
 
-export default memo(QueryBlockReplacementBlock)
+export default QueryBlockReplacementBlock

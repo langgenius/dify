@@ -1,5 +1,5 @@
 import { act, waitFor } from '@testing-library/react'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { useKnowledgeBatchUpload } from '../use-batch-upload'
 
 const getFeatures = vi.hoisted(() => vi.fn())
@@ -47,6 +47,7 @@ it.each(['COMMUNITY', 'ENTERPRISE'] as const)(
   },
 )
 
+// spec: knowledge-documents/sandbox-workspace-selects-two-files
 it('allows only a single file until the paid subscription is available', async () => {
   let resolveFeatures!: (value: unknown) => void
   getFeatures.mockImplementation(

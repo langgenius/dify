@@ -1,6 +1,6 @@
 import type { CommonNodeType, OnSelectBlock } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockSelector from '@/app/components/workflow/block-selector'
 import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
@@ -25,25 +25,22 @@ const Add = ({ nodeId, nodeData, sourceHandle, isParallel, isFailBranch }: AddPr
     nodeData.isInIteration || nodeData.isInLoop,
   )
 
-  const handleSelect = useCallback<OnSelectBlock>(
-    (type, pluginDefaultValue) => {
-      handleNodeAdd(
-        {
-          nodeType: type,
-          pluginDefaultValue,
-        },
-        {
-          prevNodeId: nodeId,
-          prevNodeSourceHandle: sourceHandle,
-        },
-      )
-    },
-    [handleNodeAdd, nodeId, sourceHandle],
-  )
+  const handleSelect: OnSelectBlock = (type, pluginDefaultValue) => {
+    handleNodeAdd(
+      {
+        nodeType: type,
+        pluginDefaultValue,
+      },
+      {
+        prevNodeId: nodeId,
+        prevNodeSourceHandle: sourceHandle,
+      },
+    )
+  }
 
-  const handleOpenChange = useCallback((newOpen: boolean) => {
+  const handleOpenChange = (newOpen: boolean) => {
     setOpen(newOpen)
-  }, [])
+  }
 
   const tip = useMemo(() => {
     if (isFailBranch) return t(($) => $['common.addFailureBranch'], { ns: 'workflow' })
@@ -55,7 +52,7 @@ const Add = ({ nodeId, nodeData, sourceHandle, isParallel, isFailBranch }: AddPr
   const triggerElement = (
     <Button
       variant="ghost"
-      size="large"
+      size="lg"
       className="bg-dropzone-bg hover:bg-dropzone-bg-hover relative w-full justify-start rounded-lg border border-dashed border-divider-regular px-2 text-xs text-text-placeholder data-popup-open:bg-components-dropzone-bg-alt!"
     >
       <div className="flex h-5 w-5 items-center justify-center rounded-[5px] bg-background-default-dimmed">
@@ -78,10 +75,10 @@ const Add = ({ nodeId, nodeData, sourceHandle, isParallel, isFailBranch }: AddPr
       side="top"
       sideOffset={0}
       trigger={triggerElement}
-      popupClassName="w-[328px]!"
+      popupClassName="w-82!"
       availableBlocksTypes={availableNextBlocks}
     />
   )
 }
 
-export default memo(Add)
+export default Add

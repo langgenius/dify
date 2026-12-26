@@ -4,11 +4,11 @@ import type { GenRes } from '@/service/debug'
 import type { CompletionParams, Model, ModelModeType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
@@ -176,7 +176,7 @@ export const GetCodeGeneratorResModal = ({
 
   const renderLoading = (
     <div className="flex h-full w-0 grow flex-col items-center justify-center space-y-3">
-      <LoadingPlaceholder />
+      <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
       <div className="text-[13px] text-text-tertiary">
         {t(($) => $['codegen.loading'], { ns: 'appGeneration' })}
       </div>
@@ -204,7 +204,7 @@ export const GetCodeGeneratorResModal = ({
             </div>
             <div className="mb-4">
               <ModelParameterModal
-                popupClassName="w-[520px]!"
+                popupClassName="w-130!"
                 isAdvancedMode={true}
                 provider={model.provider}
                 completionParams={model.completion_params}
@@ -267,5 +267,3 @@ export const GetCodeGeneratorResModal = ({
     </Dialog>
   )
 }
-
-export default memo(GetCodeGeneratorResModal)

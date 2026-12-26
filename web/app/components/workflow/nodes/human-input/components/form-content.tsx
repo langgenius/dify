@@ -1,4 +1,3 @@
-'use client'
 import type { FormInputItem } from '../types'
 import type { ShortcutPopupInsertHandler } from '@/app/components/base/prompt-editor/plugins/shortcuts-popup-plugin'
 import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types'
@@ -6,7 +5,7 @@ import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Kbd } from '@langgenius/dify-ui/kbd'
 import { useFormatForDisplay } from '@tanstack/react-hotkeys'
-import { createContext, memo, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { INSERT_HITL_INPUT_BLOCK_COMMAND } from '@/app/components/base/prompt-editor/plugins/hitl-input-block/commands'
@@ -117,8 +116,8 @@ const FormContent = ({
   }, [onFormInputsChange, value])
 
   const [isFocus, setIsFocus] = useState(false)
-  const setFocus = useCallback(() => setIsFocus(true), [])
-  const setBlur = useCallback(() => setIsFocus(false), [])
+  const setFocus = () => setIsFocus(true)
+  const setBlur = () => setIsFocus(false)
 
   const workflowNodesMap = availableNodes.reduce<WorkflowNodesMap>((acc, node) => {
     acc[node.id] = {
@@ -136,9 +135,7 @@ const FormContent = ({
     }
     return acc
   }, {})
-  const unavailableVariableNames = useMemo(() => {
-    return formInputs.map((input) => input.output_variable_name)
-  }, [formInputs])
+  const unavailableVariableNames = formInputs.map((input) => input.output_variable_name)
   const addInputFieldConfig = useMemo(
     () => ({
       nodeId,
@@ -153,7 +150,6 @@ const FormContent = ({
     return [
       {
         hotkey: INSERT_INPUT_FIELD_HOTKEY,
-        displayMode: 'workflow-panel-adjacent-center' as const,
         Popup: AddInputFieldShortcutPopup,
       },
     ]
@@ -218,4 +214,4 @@ const FormContent = ({
     </div>
   )
 }
-export default memo(FormContent)
+export default FormContent

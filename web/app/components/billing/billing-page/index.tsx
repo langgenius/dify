@@ -1,27 +1,31 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { usePrefetchQuery, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getBillingErrorMessage } from '../billing-error'
+import { canManageBillingPortalAtom } from '../permissions'
 import { PlanComp, PlanLoading } from '../plan'
+
+function BillingLinkError({ error }: { error: unknown }) {
+  const { t } = useTranslation(['billing'])
+  const describeRequestError = useRequestErrorDescriber()
+  return getBillingErrorMessage(error, t, describeRequestError)
+}
 
 const Billing = () => {
   const { t } = useTranslation(['billing'])
-  const describeRequestError = useRequestErrorDescriber()
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
+  const canManageBillingPortal = useAtomValue(canManageBillingPortalAtom)
   usePrefetchQuery(
     consoleQuery.features.vectorSpace.get.queryOptions({ meta: { errorToast: false } }),
   )
   const billingQuery = useQuery(
     consoleQuery.billing.invoices.get.queryOptions({
-      enabled: deploymentEdition === 'CLOUD' && isCurrentWorkspaceManager,
+      enabled: deploymentEdition === 'CLOUD' && canManageBillingPortal,
       meta: { errorToast: false },
     }),
   )
@@ -34,7 +38,7 @@ const Billing = () => {
           <PlanComp loc="billing-page" />
         </Suspense>
       </div>
-      {deploymentEdition === 'CLOUD' && isCurrentWorkspaceManager && (
+      {deploymentEdition === 'CLOUD' && canManageBillingPortal && (
         <a
           className={cn(
             'mt-3 flex w-full items-center justify-between rounded-xl bg-background-section-burn px-4 py-3 outline-hidden',
@@ -50,9 +54,13 @@ const Billing = () => {
               {t(($) => $.viewBillingTitle, { ns: 'billing' })}
             </div>
             <div className="system-sm-regular text-text-secondary">
-              {!billingUrl && billingQuery.isError
-                ? getBillingErrorMessage(billingQuery.error, t, describeRequestError)
-                : t(($) => $.viewBillingDescription, { ns: 'billing' })}
+              {!billingUrl && billingQuery.isError ? (
+                <Suspense fallback={null}>
+                  <BillingLinkError error={billingQuery.error} />
+                </Suspense>
+              ) : (
+                t(($) => $.viewBillingDescription, { ns: 'billing' })
+              )}
             </div>
           </div>
           <span className="inline-flex h-8 w-24 items-center justify-center gap-0.5 rounded-lg bg-components-button-secondary-bg px-3 py-2 text-saas-dify-blue-accessible shadow-[0_1px_2px_rgba(9,9,11,0.05)] inset-ring-[0.5px] inset-ring-components-button-secondary-border backdrop-blur-[5px]">

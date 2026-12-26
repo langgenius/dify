@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { defaultAgentLogFilters, toAgentLogQuery } from '../log-filters'
 
 describe('toAgentLogQuery', () => {

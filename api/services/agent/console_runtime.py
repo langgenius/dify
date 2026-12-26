@@ -79,18 +79,20 @@ class AgentConsoleRuntime:
         args: Mapping[str, object],
         draft_type: AgentConfigDraftType,
         conversation_id: str | None,
-    ) -> Mapping[str, object] | Iterable[str]:
+    ) -> tuple[str, Mapping[str, object] | Iterable[str]]:
         """Resolve the admitted editor's debug conversation and commit generation preparation.
 
         Build and new Preview mappings commit before generation. A Preview's
         prior Binding is retired in the same commit and scheduled afterward.
+        Returns the resolved debug conversation ID alongside the generation output.
         """
         tenant_id = context.active_workspace_id
         account_id = context.account_id
         with self._sessions(expire_on_commit=False) as session:
-            app = resolve_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
-            if app is None:
+            target = resolve_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
+            if target is None:
                 raise AgentAppNotFoundError
+            _, app = target
             self._require_preview_enabled(draft_type)
             resolved = self._prepare_debug_conversation(
                 session,
@@ -106,7 +108,7 @@ class AgentConsoleRuntime:
                 session, app=app, account=account, args=args, conversation_id=resolved
             )
             session.commit()
-        return response
+        return resolved, response
 
     def generate_chat_for_app(
         self,

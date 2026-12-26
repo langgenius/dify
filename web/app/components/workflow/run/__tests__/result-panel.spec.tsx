@@ -2,7 +2,7 @@ import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWorkflowComponent as render } from '../../__tests__/workflow-test-env'
-import { BlockEnum, NodeRunningStatus, WorkflowRunningStatus } from '../../types'
+import { BlockEnum, NodeRunningStatus } from '../../types'
 import ResultPanel from '../result-panel'
 
 const createNodeInfo = (overrides: Partial<NodeTracing> = {}): NodeTracing => ({
@@ -60,36 +60,6 @@ const createAgentLog = (label: string): AgentLogItemWithChildren => ({
 })
 
 describe('ResultPanel', () => {
-  it('renders supplied actions only for a failed workflow run', async () => {
-    const user = userEvent.setup()
-    const onFixRun = vi.fn()
-    const { rerender } = render(
-      <ResultPanel
-        status={WorkflowRunningStatus.Failed}
-        workflowRunId="failed-run"
-        renderFailureActions={(runId) => (
-          <button type="button" onClick={() => onFixRun(runId)}>
-            Recover run
-          </button>
-        )}
-      />,
-    )
-    await user.click(screen.getByRole('button', { name: 'Recover run' }))
-    expect(onFixRun).toHaveBeenCalledWith('failed-run')
-    rerender(
-      <ResultPanel
-        status={WorkflowRunningStatus.Succeeded}
-        workflowRunId="successful-run"
-        renderFailureActions={(runId) => (
-          <button type="button" onClick={() => onFixRun(runId)}>
-            Recover run
-          </button>
-        )}
-      />,
-    )
-    expect(screen.queryByRole('button', { name: 'Recover run' })).not.toBeInTheDocument()
-  })
-
   it('should render status, editors, alerts, error strategy tip, and metadata', async () => {
     render(
       <ResultPanel
@@ -164,7 +134,7 @@ describe('ResultPanel', () => {
     )
 
     await user.click(
-      screen.getByRole('button', { name: /workflowLogic.nodes.iteration.iteration/ }),
+      screen.getByRole('button', { name: /workflowLogic.nodes.iteration.iterations/ }),
     )
     expect(handleShowIterationResultList).toHaveBeenCalledWith(details, { 0: 3 })
 
@@ -180,7 +150,7 @@ describe('ResultPanel', () => {
       />,
     )
 
-    await user.click(screen.getByRole('button', { name: /workflowLogic.nodes.loop.loop/ }))
+    await user.click(screen.getByRole('button', { name: /workflowLogic.nodes.loop.loops/ }))
     expect(handleShowLoopResultList).toHaveBeenCalledWith(details, { 0: 5 }, {})
   })
 
@@ -202,7 +172,9 @@ describe('ResultPanel', () => {
       />,
     )
 
-    await user.click(screen.getByRole('button', { name: /workflow.nodes.common.retry.retries/ }))
+    await user.click(
+      screen.getByRole('button', { name: /workflow.nodes.common.retry.retriesLabel/ }),
+    )
     expect(onShowRetryDetail).toHaveBeenCalledWith(retryDetail)
 
     rerender(

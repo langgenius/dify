@@ -5,21 +5,23 @@ import userEvent from '@testing-library/user-event'
 import { useLocale } from '#i18n'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import {
   createTriggerEventResponseFixture,
   createTriggerProviderResponseFixture,
   seedTriggerPlugins,
 } from '@/test/console/trigger-plugins'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNode } from '../../__tests__/fixtures'
-import { renderWorkflowComponent } from '../../__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '../../__tests__/workflow-test-env'
 import { BlockEnum } from '../../types'
 import AllStartBlocks from '../all-start-blocks'
 import { createPlugin } from './factories'
 
-vi.mock('@/context/i18n', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/context/i18n')>()),
+const renderWorkflowComponent = createRouterTestRenderer(renderWorkflowComponentWithoutRouter)
+
+vi.mock('@/context/language', () => ({
   useGetLanguage: vi.fn(),
 }))
 

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createHttpError } from '@/service/http-error'
 import {
   createKnowledge,
@@ -119,6 +121,7 @@ describe('createKnowledge', () => {
     })
   })
 
+  // spec: knowledge-spaces/a-selected-model-is-unavailable
   it('rejects creation before the request when model selections are missing', async () => {
     await expect(
       createKnowledge({
@@ -216,6 +219,7 @@ describe('createKnowledge', () => {
 })
 
 describe('isDefinitiveCreationRejection', () => {
+  // spec: knowledge-spaces/definitive-rejection
   it('only treats client authorization and validation failures as definitive', () => {
     expect(
       isDefinitiveCreationRejection(createHttpError(new Response(null, { status: 422 }))),

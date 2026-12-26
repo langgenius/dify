@@ -8,9 +8,9 @@ import AppAccessConfigPage from '@/app/components/app/access-config'
 import ErrorBoundary from '@/app/components/base/error-boundary'
 import DatasetAccessConfigPage from '@/app/components/datasets/access-config'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { AppACLPermission, DatasetACLPermission } from '@/utils/permission'
@@ -104,8 +104,7 @@ describe.each(['app', 'dataset'] as const)('%s resource access page', (resource)
       appDetail,
     )
     const result = renderWithConsoleQuery(
-      <ContextSelectorProvider
-        context={DatasetDetailContext}
+      <DatasetDetailContext
         value={{
           dataset: createDatasetFixture({
             id: 'dataset-1',
@@ -119,7 +118,7 @@ describe.each(['app', 'dataset'] as const)('%s resource access page', (resource)
         ) : (
           <DatasetAccessConfigPage datasetId={resourceId} />
         )}
-      </ContextSelectorProvider>,
+      </DatasetDetailContext>,
       {
         queryClient,
         systemFeatures: { rbac_enabled: rbacEnabled },

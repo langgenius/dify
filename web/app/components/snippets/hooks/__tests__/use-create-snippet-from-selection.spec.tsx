@@ -8,16 +8,21 @@ import { createNode as createWorkflowNode } from '@/app/components/workflow/__te
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { PipelineInputVarType } from '@/models/pipeline'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { useCreateSnippetFromSelection } from '../use-create-snippet-from-selection'
+
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const SNIPPET_INPUT_FIELD_NODE_ID = 'start'
 const api = vi.hoisted(() => ({
   create: vi.fn<typeof consoleClient.workspaces.current.customizedSnippets.post>(),
   save: vi.fn<typeof consoleClient.snippets.bySnippetId.workflows.draft.post>(),
-  push: vi.fn(),
 }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: api.push }) }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -56,7 +61,9 @@ const submitDialog = async (user: ReturnType<typeof userEvent.setup>) => {
     'Reusable selection',
   )
   await user.click(screen.getByRole('button', { name: 'workflow.snippet.confirm' }))
-  await waitFor(() => expect(api.push).toHaveBeenCalledWith('/snippets/snippet-1/orchestrate'))
+  await waitFor(() =>
+    expect(navigation.router.push).toHaveBeenCalledWith('/snippets/snippet-1/orchestrate'),
+  )
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(api.create).toHaveBeenCalledOnce()
   const submitted = api.create.mock.calls[0]![0].body
@@ -105,6 +112,47 @@ describe('useCreateSnippetFromSelection', () => {
       version: 1,
     }))
     api.save.mockResolvedValue({ result: 'success', hash: 'saved', updated_at: 1 })
+  })
+
+  // spec: credential-management/transfer-tools-through-a-snippet
+  it('resets App user authorization in the saved snippet while keeping reuse and the original selection intact', async () => {
+    const source = createNode('source', {
+      type: BlockEnum.Tool,
+      credential_source: 'end_user',
+      end_user_auth: { allowed_credential_types: ['api-key'], purpose: 'Connect {{#env.NAME#}}' },
+      test_credential_id: 'test-key',
+    })
+    const reuse = createNode('reuse', {
+      type: BlockEnum.Tool,
+      credential_source: 'reuse_node',
+      reuse_node_id: source.id,
+    })
+    const user = renderSelection({
+      edges: [],
+      environmentVariables: [],
+      selectedNodes: [source, reuse],
+      onClose: vi.fn(),
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Create from selection' }))
+    const { graph, input_fields } = await submitDialog(user)
+
+    const [copiedSource, copiedReuse] = graph.nodes
+    expect(copiedSource!.data).toMatchObject({
+      credential_source: 'workspace',
+      credential_id: undefined,
+      end_user_auth: undefined,
+      test_credential_id: undefined,
+    })
+    expect(input_fields).toEqual([])
+    expect(copiedReuse!.data).toMatchObject({
+      credential_source: 'reuse_node',
+      reuse_node_id: copiedSource!.id,
+    })
+    expect(source.data).toMatchObject({
+      credential_source: 'end_user',
+      test_credential_id: 'test-key',
+    })
   })
 
   it('should convert environment, conversation, and system variables into snippet input fields', async () => {

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { basename } from 'node:path'
 import { expect, it } from 'vite-plus/test'
 import { supportedLocales } from '../locale'

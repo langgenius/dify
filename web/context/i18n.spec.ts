@@ -1,7 +1,7 @@
 import type { DocPathMap } from './i18n'
 import type { DocPathWithoutLang } from '@/types/doc-paths'
 import { useLocale } from '#i18n'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { defaultDocBaseUrl, enterpriseDocBaseUrl, useDocLink } from './i18n'
 
 const mockDeploymentEdition = vi.hoisted(() => ({
@@ -90,20 +90,6 @@ describe('useDocLink', () => {
   })
 
   describe('Product prefix handling', () => {
-    it.each(['CLOUD', 'ENTERPRISE'] as const)(
-      'can open a localized self-host guide from %s',
-      (edition) => {
-        mockDeploymentEdition.value = edition
-        vi.mocked(useLocale).mockReturnValue('ja-JP')
-
-        const { result } = renderHook(() => useDocLink({ product: 'self-host' }))
-
-        expect(result.current('/use-dify/nodes/agent#external-agents')).toBe(
-          `${defaultDocBaseUrl}/ja/self-host/use-dify/nodes/agent#external-agents`,
-        )
-      },
-    )
-
     it.each([
       ['CLOUD', 'cloud'],
       ['COMMUNITY', 'self-host'],
@@ -116,6 +102,9 @@ describe('useDocLink', () => {
 
         expect(result.current('/use-dify/build/new-agent/overview')).toBe(
           `${defaultDocBaseUrl}/en/${docsProduct}/use-dify/build/new-agent/overview`,
+        )
+        expect(result.current('/use-dify/build/new-agent/external-agents#connect')).toBe(
+          `${defaultDocBaseUrl}/en/${docsProduct}/use-dify/build/new-agent/external-agents#connect`,
         )
         expect(result.current('/use-dify/build/new-agent/build#prompt')).toBe(
           `${defaultDocBaseUrl}/en/${docsProduct}/use-dify/build/new-agent/build#prompt`,
@@ -179,6 +168,15 @@ describe('useDocLink', () => {
       const { result } = renderHook(() => useDocLink())
       const url = result.current()
       expect(url).toBe(`${defaultDocBaseUrl}/en/home`)
+    })
+
+    it('should route permission reference docs to Cloud docs on Cloud', () => {
+      mockDeploymentEdition.value = 'CLOUD'
+
+      const { result } = renderHook(() => useDocLink())
+      expect(result.current('/use-dify/workspace/permission-reference')).toBe(
+        `${defaultDocBaseUrl}/en/cloud/use-dify/workspace/permission-reference`,
+      )
     })
 
     it('should route self-host-only deploy docs to self-host on Cloud', () => {

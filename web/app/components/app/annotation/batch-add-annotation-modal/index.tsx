@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -9,13 +8,15 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AnnotationFull from '@/app/components/billing/annotation-full'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import CSVDownloader from './csv-downloader'
 import CSVUploader from './csv-uploader'
 import { ProcessStatus } from './types'
@@ -88,7 +89,7 @@ const BatchModalContent = ({ importStatus, onCancel, onRunBatch }: BatchModalCon
 const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
   const { t } = useTranslation(['appAnnotation', 'common'])
   const [importStatus, setImportStatus] = useState<string>()
-  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pollTimeout = useTimeout()
   const isMountedRef = useRef(true)
   const isShowRef = useRef(isShow)
 
@@ -100,7 +101,6 @@ const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
     isMountedRef.current = true
     return () => {
       isMountedRef.current = false
-      if (pollTimerRef.current) clearTimeout(pollTimerRef.current)
     }
   }, [])
 
@@ -112,9 +112,9 @@ const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
       if (!isMountedRef.current) return
       setImportStatus(res.job_status)
       if (res.job_status === ProcessStatus.WAITING || res.job_status === ProcessStatus.PROCESSING) {
-        pollTimerRef.current = setTimeout(() => {
+        pollTimeout.start(2500, () => {
           void checkProcess(res.job_id)
-        }, 2500)
+        })
       }
       if (res.job_status === ProcessStatus.ERROR)
         toast.error(`${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}`)
@@ -126,8 +126,9 @@ const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
     } catch (e: any) {
       if (!isMountedRef.current) return
       setImportStatus(ProcessStatus.ERROR)
+      const reason = getErrorMessage(e)
       toast.error(
-        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${'message' in e ? `: ${e.message}` : ''}`,
+        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${reason ? `: ${reason}` : ''}`,
       )
     }
   }
@@ -152,8 +153,9 @@ const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
     } catch (e: any) {
       if (!isMountedRef.current) return
       setImportStatus(ProcessStatus.ERROR)
+      const reason = getErrorMessage(e)
       toast.error(
-        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${'message' in e ? `: ${e.message}` : ''}`,
+        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${reason ? `: ${reason}` : ''}`,
       )
     }
   }
@@ -178,4 +180,4 @@ const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
     </Dialog>
   )
 }
-export default memo(BatchModal)
+export default BatchModal

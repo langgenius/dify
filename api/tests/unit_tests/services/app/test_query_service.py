@@ -179,14 +179,23 @@ def test_external_list_keeps_remote_order_and_total_after_local_filtering(
     assert [entry.workspace_name for entry in result.items] == [None, "Workspace"]
 
 
-@pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.WORKFLOW])
-@pytest.mark.parametrize("foreign_config", [True, False])
+@pytest.mark.parametrize(
+    ("mode", "foreign_config", "draft"),
+    [
+        (AppMode.CHAT, False, False),
+        (AppMode.CHAT, True, False),
+        (AppMode.WORKFLOW, False, False),
+        (AppMode.WORKFLOW, True, False),
+        (AppMode.WORKFLOW, False, True),
+    ],
+)
 def test_description_materializes_only_owned_config_and_closes_session(
     sqlite_session: Session,
     sqlite_engine: Engine,
     service: AppDiscoveryService,
     mode: AppMode,
     foreign_config: bool,
+    draft: bool,
 ) -> None:
     tenant_id = str(uuid4())
     app_id = persist_app(sqlite_session, tenant_id=tenant_id, mode=mode)
@@ -203,7 +212,7 @@ def test_description_materializes_only_owned_config_and_closes_session(
             tenant_id=tenant_id,
             app_id=owner,
             type=WorkflowType.WORKFLOW,
-            version=Workflow.VERSION_DRAFT,
+            version=Workflow.VERSION_DRAFT if draft else "published",
             created_by="account-id",
             _features="{}",
             graph=json.dumps(
@@ -246,7 +255,7 @@ def test_description_materializes_only_owned_config_and_closes_session(
         result = service.describe(context, None)
         assert not connections
         assert result.app.id == app_id
-        if foreign_config:
+        if foreign_config or draft:
             assert result.config is None
         else:
             assert result.config is not None
@@ -261,16 +270,12 @@ def test_description_materializes_only_owned_config_and_closes_session(
         event.remove(sqlite_engine, "checkin", checkin)
 
 
-@pytest.mark.parametrize("uuid_search", [False, True])
 @pytest.mark.parametrize("visibility", ["unrestricted", "whitelisted", "own", "denied"])
-@pytest.mark.parametrize("selected", [False, True])
 def test_personal_token_scope_intersects_account_visibility_before_pagination(
     sqlite_session: Session,
     service: AppDiscoveryService,
     access: DiscoveryAccess,
-    uuid_search: bool,
     visibility: str,
-    selected: bool,
 ) -> None:
     tenant_id = str(uuid4())
     app_id = persist_app(
@@ -280,18 +285,21 @@ def test_personal_token_scope_intersects_account_visibility_before_pagination(
     access.access_filter = AppAccessFilter(
         None if visibility == "unrestricted" else {app_id} if visibility == "whitelisted" else set(),
     )
-    context = RequestContext(
-        "req",
-        None,
-        "account-id",
-        tenant_id,
-        personal_app_ids=frozenset({app_id}) if selected else frozenset(),
-    )
-    result = service.list_apps(context, AppDiscoveryQuery(1, 1, None, app_id if uuid_search else None))
-    expected = [app_id] if selected and visibility != "denied" else []
-    assert access.contexts == [context]
-    assert result.total == len(expected)
-    assert [entry.app.id for entry in result.items] == expected
+    for uuid_search in (False, True):
+        for selected in (False, True):
+            access.contexts.clear()
+            context = RequestContext(
+                "req",
+                None,
+                "account-id",
+                tenant_id,
+                personal_app_ids=frozenset({app_id}) if selected else frozenset(),
+            )
+            result = service.list_apps(context, AppDiscoveryQuery(1, 1, None, app_id if uuid_search else None))
+            expected = [app_id] if selected and visibility != "denied" else []
+            assert access.contexts == [context]
+            assert result.total == len(expected)
+            assert [entry.app.id for entry in result.items] == expected
 
 
 # --- One app list for every login: the rule per login kind and the cross-workspace join ---

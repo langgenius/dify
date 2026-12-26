@@ -1,13 +1,13 @@
 import type { ConsumerConnectionProviderResponse } from '@dify/contracts/api/web/types.gen'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render } from 'vitest-browser-react'
 import { createDeferred } from '@/test/deferred'
 import { route, setupFakeApi } from '@/test/fake-api'
 import { createTestQueryClient } from '@/test/query-client'
+import { render } from '@/test/render-with-router'
 import ConnectionsPage from '../connections-page'
 
 // boundary: fixes the language used to build provider help links.
-vi.mock('@/context/i18n', () => ({ useGetLanguage: () => 'en_US' }))
+vi.mock('@/context/language', () => ({ useGetLanguage: () => 'en_US' }))
 
 const provider: ConsumerConnectionProviderResponse = {
   provider: 'langgenius/firecrawl/firecrawl',

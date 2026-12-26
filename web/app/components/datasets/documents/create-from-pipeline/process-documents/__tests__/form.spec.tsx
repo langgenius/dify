@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef } from 'react'
 import { z } from 'zod'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import Form from '../form'
 
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }))
@@ -28,7 +28,9 @@ function Harness({ onSubmit = vi.fn(), onPreview = vi.fn(), isRunning = false })
         onPreview={onPreview}
         isRunning={isRunning}
       />
-      <button onClick={() => ref.current?.submit()}>Process documents</button>
+      <button type="button" onClick={() => ref.current?.submit()}>
+        Process documents
+      </button>
     </>
   )
 }

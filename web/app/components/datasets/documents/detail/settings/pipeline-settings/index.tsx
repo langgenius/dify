@@ -4,8 +4,9 @@ import type { CrawlResultItem, CustomFile } from '@/models/datasets'
 import type { OnlineDriveFile } from '@/models/pipeline'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
@@ -13,9 +14,8 @@ import {
   selectPipelineExecutionLog,
   selectPreviewRunEstimate,
 } from '@/app/components/rag-pipeline/utils/query-select'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { DatasourceType } from '@/models/pipeline'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import ChunkPreview from '../../../create-from-pipeline/preview/chunk-preview'
 import LeftHeader from './left-header'
@@ -28,18 +28,15 @@ type PipelineSettingsProps = {
 
 const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
   const { t } = useTranslation(['datasetCreation', 'datasetPipeline'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const [estimateData, setEstimateData] = useState<IndexingEstimateResponse | undefined>(undefined)
-  const pipelineId = useDatasetDetailContextWithSelector((state) => state.dataset?.pipeline_id)
+  const { dataset } = useDatasetDetailContext()
+  const pipelineId = dataset?.pipeline_id
 
   const isPreview = useRef(false)
   const formRef = useRef<any>(null)
 
-  const {
-    data: lastRunData,
-    isFetching: isFetchingLastRunData,
-    isError,
-  } = useQuery(
+  const { data: lastRunData, isError } = useQuery(
     consoleQuery.datasets.byDatasetId.documents.byDocumentId.pipelineExecutionLog.get.queryOptions({
       input: { params: { dataset_id: datasetId, document_id: documentId } },
       select: selectPipelineExecutionLog,
@@ -103,96 +100,87 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
     mutateAsync: runPublishedPipeline,
     isIdle,
     isPending,
+    variables,
   } = useMutation(
     consoleQuery.rag.pipelines.byPipelineId.workflows.published.run.post.mutationOptions(),
   )
 
-  const handlePreviewChunks = useCallback(
-    async (data: Record<string, any>) => {
-      if (!lastRunData) return
-      const datasourceInfoList: Record<string, any>[] = []
-      const documentInfo = lastRunData.datasource_info
-      datasourceInfoList.push(documentInfo)
-      await runPublishedPipeline(
-        {
-          params: { pipeline_id: pipelineId! },
-          body: {
-            inputs: data,
-            start_node_id: lastRunData.datasource_node_id,
-            datasource_type: lastRunData.datasource_type,
-            datasource_info_list: datasourceInfoList,
-            is_preview: true,
-            response_mode: 'blocking',
-          },
+  const handlePreviewChunks = async (data: Record<string, any>) => {
+    if (!lastRunData) return
+    const datasourceInfoList: Record<string, any>[] = []
+    const documentInfo = lastRunData.datasource_info
+    datasourceInfoList.push(documentInfo)
+    await runPublishedPipeline(
+      {
+        params: { pipeline_id: pipelineId! },
+        body: {
+          inputs: data,
+          start_node_id: lastRunData.datasource_node_id,
+          datasource_type: lastRunData.datasource_type,
+          datasource_info_list: datasourceInfoList,
+          is_preview: true,
+          response_mode: 'blocking',
         },
-        {
-          onSuccess: (res) => {
-            if (!isPipelineProcessingRun(res)) setEstimateData(selectPreviewRunEstimate(res))
-          },
+      },
+      {
+        onSuccess: (res) => {
+          if (!isPipelineProcessingRun(res)) setEstimateData(selectPreviewRunEstimate(res))
         },
-      )
-    },
-    [lastRunData, pipelineId, runPublishedPipeline],
-  )
-
-  const handleProcess = useCallback(
-    async (data: Record<string, any>) => {
-      if (!lastRunData) return
-      const datasourceInfoList: Record<string, any>[] = []
-      const documentInfo = lastRunData.datasource_info
-      datasourceInfoList.push(documentInfo)
-      await runPublishedPipeline(
-        {
-          params: { pipeline_id: pipelineId! },
-          body: {
-            inputs: data,
-            start_node_id: lastRunData.datasource_node_id,
-            datasource_type: lastRunData.datasource_type,
-            datasource_info_list: datasourceInfoList,
-            original_document_id: documentId,
-            is_preview: false,
-            response_mode: 'blocking',
-          },
-        },
-        {
-          onSuccess: () => {
-            push(`/datasets/${datasetId}/documents`)
-          },
-        },
-      )
-    },
-    [datasetId, documentId, lastRunData, pipelineId, push, runPublishedPipeline],
-  )
-
-  const onClickProcess = useCallback(() => {
-    isPreview.current = false
-    formRef.current?.submit()
-  }, [])
-
-  const onClickPreview = useCallback(() => {
-    isPreview.current = true
-    formRef.current?.submit()
-  }, [])
-
-  const handleSubmit = useCallback(
-    (data: Record<string, any>) => {
-      if (isPreview.current) handlePreviewChunks(data)
-      else handleProcess(data)
-    },
-    [handlePreviewChunks, handleProcess],
-  )
-
-  if (isFetchingLastRunData) {
-    return <LoadingPlaceholder className="h-full" />
+      },
+    )
   }
 
-  if (isError)
+  const handleProcess = async (data: Record<string, any>) => {
+    if (!lastRunData) return
+    const datasourceInfoList: Record<string, any>[] = []
+    const documentInfo = lastRunData.datasource_info
+    datasourceInfoList.push(documentInfo)
+    await runPublishedPipeline(
+      {
+        params: { pipeline_id: pipelineId! },
+        body: {
+          inputs: data,
+          start_node_id: lastRunData.datasource_node_id,
+          datasource_type: lastRunData.datasource_type,
+          datasource_info_list: datasourceInfoList,
+          original_document_id: documentId,
+          is_preview: false,
+          response_mode: 'blocking',
+        },
+      },
+      {
+        onSuccess: () => {
+          void navigate(`/datasets/${datasetId}/documents`)
+        },
+      },
+    )
+  }
+
+  const onClickProcess = () => {
+    isPreview.current = false
+    formRef.current?.submit()
+  }
+
+  const onClickPreview = () => {
+    isPreview.current = true
+    formRef.current?.submit()
+  }
+
+  const handleSubmit = (data: Record<string, any>) => {
+    if (isPreview.current) handlePreviewChunks(data)
+    else handleProcess(data)
+  }
+
+  if (!lastRunData) {
+    if (!isError) return <LoadingPlaceholder className="h-full" />
+
     return (
       <AppUnavailable
         code={500}
         unknownReason={t(($) => $['error.unavailable'], { ns: 'datasetCreation' }) as string}
       />
     )
+  }
 
   return (
     <div className="relative flex h-[calc(100vh-56px)] min-w-5xl overflow-x-auto rounded-t-2xl border-t border-effects-highlight bg-background-default-subtle">
@@ -202,8 +190,8 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
           <div className="grow overflow-y-auto">
             <ProcessDocuments
               ref={formRef}
-              lastRunInputData={lastRunData!.input_data}
-              datasourceNodeId={lastRunData!.datasource_node_id}
+              lastRunInputData={lastRunData.input_data}
+              datasourceNodeId={lastRunData.datasource_node_id}
               onProcess={onClickProcess}
               onPreview={onClickPreview}
               onSubmit={handleSubmit}
@@ -216,13 +204,13 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
       <div className="h-full min-w-0 flex-1">
         <div className="flex h-full flex-col ps-2 pt-2">
           <ChunkPreview
-            dataSourceType={lastRunData!.datasource_type}
+            dataSourceType={lastRunData.datasource_type}
             localFiles={files}
             onlineDocuments={onlineDocuments}
             websitePages={websitePages}
             onlineDriveFiles={onlineDriveFiles}
             isIdle={isIdle}
-            isPending={isPending && isPreview.current}
+            isPending={isPending && variables.body.is_preview === true}
             estimateData={estimateData}
             onPreview={onClickPreview}
             handlePreviewFileChange={noop}

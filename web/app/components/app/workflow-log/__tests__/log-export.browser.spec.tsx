@@ -8,9 +8,12 @@ import { render } from 'vitest-browser-react'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
-  expectedAutoLogExportDownload,
+  expectedLogExportDownload,
+  logExportAccountId,
+  logExportResultDismissHandlers,
+  mockLogExportDownloadHref,
+  mockLogExportDownloadUrlResponse,
 } from '@/features/log-export/__tests__/test-helpers'
-import { MAX_LOG_IDENTITIES_PER_SOURCE } from '@/features/logs/filters/log-identity'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
@@ -54,6 +57,7 @@ const fake = setupFakeApi(() => {
   let task: WorkflowLogExportLatestTaskResponse | null = null
   return {
     console: {
+      workspaces: { current: { logExports: logExportResultDismissHandlers } },
       apps: {
         byAppId: {
           workflowAppLogs: {
@@ -101,6 +105,10 @@ const fake = setupFakeApi(() => {
                 task = { ...task, status: 'ready' }
                 return { task_id: taskId, status: 'ready', estimated_rows: task.estimated_rows }
               },
+              downloadUrl: {
+                post: ({ params }) =>
+                  mockLogExportDownloadUrlResponse('workflow', params.app_id, params.task_id),
+              },
             },
           },
         },
@@ -120,7 +128,7 @@ async function renderLogs(
   { wrapper: UrlState } = createNuqsTestWrapper(),
 ) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
-    accountProfile: { timezone: 'UTC' },
+    accountProfile: { id: logExportAccountId, timezone: 'UTC' },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role },
     systemFeatures: { deployment_edition: 'CLOUD' },
     features: { billing: { subscription: { plan: sandbox ? 'sandbox' : 'professional' } } },
@@ -142,7 +150,10 @@ async function renderLogs(
 }
 
 it('copies Workflow list filters including custom time range into export and resets on clear', async () => {
-  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+  vi.useFakeTimers({
+    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    shouldAdvanceTime: true,
+  })
   vi.setSystemTime(new Date('2026-11-24T12:00:00Z'))
   onTestFinished(() => {
     vi.useRealTimers()
@@ -174,11 +185,13 @@ it('copies Workflow list filters including custom time range into export and res
   await page.getByRole('option', { name: /^Mia Chen\b/ }).click()
   await page
     .getByRole('dialog', { name: identityLabel })
-    .getByRole('combobox', { name: 'common.operation.search' })
+    .getByRole('searchbox', { name: 'common.operation.search' })
     .fill('042')
+  await vi.advanceTimersByTimeAsync(300)
   await page.getByRole('option', { name: /^customer-042\b/ }).click()
-  await page.getByText('appLog.workflowTitle', { exact: true }).click()
+  await userEvent.keyboard('{Escape}')
   await screen.getByRole('searchbox', { name: 'common.operation.search' }).fill('report')
+  await vi.advanceTimersByTimeAsync(500)
   await expect.poll(() => latestListQuery()?.keyword).toBe('report')
   const listFilters = latestListQuery()
   expect(listFilters).toMatchObject({
@@ -190,7 +203,7 @@ it('copies Workflow list filters including custom time range into export and res
 
   await screen.getByRole('button', { name: 'appLog.export.title' }).click()
   const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
-  const timeRange = dialog.getByRole('combobox', { name: 'appLog.export.timeRange' })
+  const timeRange = dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' })
   const status = dialog.getByRole('combobox', { name: 'appLog.table.header.status' })
   await expect.element(timeRange).toHaveTextContent('appLog.filter.period.custom')
   await expect.element(status).toHaveTextContent('appLog.status.succeeded')
@@ -217,17 +230,13 @@ it('copies Workflow list filters including custom time range into export and res
     .poll(() => latestPreviewQuery()?.created_at__before)
     .toBe('2026-11-22T23:59:59.999999Z')
 
-  await dialog
-    .getByRole('button', { name: 'appLog.export.clearFilter:{"label":"appLog.export.timeRange"}' })
-    .click()
+  await timeRange.click()
+  await page.getByRole('option', { name: 'appLog.filter.period.last7days' }).click()
   await expect.element(timeRange).toHaveTextContent('appLog.filter.period.last7days')
   await expect.poll(latestPreviewQuery).toMatchObject(defaultRange)
 
-  await dialog
-    .getByRole('button', {
-      name: 'appLog.export.clearFilter:{"label":"appLog.table.header.status"}',
-    })
-    .click()
+  await status.click()
+  await page.getByRole('option', { name: 'appLog.status.all' }).click()
   await expect.element(status).toHaveTextContent('appLog.status.all')
   await expect.poll(latestPreviewQuery).not.toHaveProperty('status')
   expect(latestPreviewQuery()).toMatchObject({
@@ -237,29 +246,27 @@ it('copies Workflow list filters including custom time range into export and res
 
   await dialog.getByRole('combobox', { name: identityLabel }).click()
   const picker = page.getByRole('dialog', { name: identityLabel })
-  await picker.getByRole('combobox', { name: 'common.operation.search' }).fill('customer-')
-  const selectAll = picker.getByRole('checkbox', { name: 'common.operation.selectAll' })
-  await expect.element(selectAll).toBePartiallyChecked()
-  await selectAll.click()
-  await expect.element(selectAll).toBeChecked()
+  const pickerSearch = picker.getByRole('searchbox', { name: 'common.operation.search' })
+  await pickerSearch.fill('customer-')
+  await vi.advanceTimersByTimeAsync(300)
+  await picker.getByRole('option', { name: /^customer-001\b/ }).click()
   await expect.poll(latestPreviewQuery).toMatchObject({
     end_user_ids: [olderEndUserId, endUserId],
     account_ids: [accountId],
   })
 
-  const removeAccount = picker.getByRole('button', {
-    name: 'appLog.export.removeIdentity:{"name":"Mia Chen"}',
-  })
-  await removeAccount.click()
+  await pickerSearch.fill('')
+  const accountOption = picker.getByRole('option', { name: /^Mia Chen\b/ })
+  await accountOption.click()
   await expect.element(picker).toBeVisible()
-  await expect.element(removeAccount).not.toBeInTheDocument()
+  await expect.element(accountOption).toHaveAttribute('aria-selected', 'false')
   await expect.poll(latestPreviewQuery).not.toHaveProperty('account_ids')
   expect(latestPreviewQuery()?.end_user_ids).toEqual([olderEndUserId, endUserId])
   expect(latestListQuery()).toEqual(listFilters)
   expect(workflowLogExports.post).not.toHaveBeenCalled()
 })
 
-it('clears export identities by keyboard and returns focus to the filter', async () => {
+it('deselects export identities and returns focus to the filter on Escape', async () => {
   const screen = await renderLogs()
   const { workflowLogExports } = fake.console.apps.byAppId
   const latestPreviewQuery = () => workflowLogExports.preview.get.mock.lastCall?.[0].query
@@ -271,23 +278,21 @@ it('clears export identities by keyboard and returns focus to the filter', async
   const identity = dialog.getByRole('combobox', { name: identityLabel })
   await identity.click()
   const picker = page.getByRole('dialog', { name: identityLabel })
-  await picker.getByRole('checkbox', { name: 'common.operation.selectAll' }).click()
+  const endUserOption = picker.getByRole('option', { name: /^customer-001\b/ })
+  const accountOption = picker.getByRole('option', { name: /^Mia Chen\b/ })
+  await endUserOption.click()
+  await accountOption.click()
   await expect.poll(latestPreviewQuery).toMatchObject({
     end_user_ids: [endUserId],
     account_ids: [accountId],
   })
 
+  await endUserOption.click()
+  await accountOption.click()
   await userEvent.keyboard('{Escape}')
-  await expect.element(identity).toHaveFocus()
-  const clear = dialog.getByRole('button', {
-    name: `appLog.export.clearFilter:${JSON.stringify({ label: identityLabel })}`,
-  })
-  await userEvent.keyboard('{Tab}')
-  await expect.element(clear).toHaveFocus()
-  await userEvent.keyboard('{Enter}')
 
   await expect.element(identity).toHaveFocus()
-  await expect.element(identity).toHaveTextContent('appLog.export.identitiesAll')
+  await expect.element(identity).toHaveTextContent('appLog.filter.identitiesAll')
   await expect.poll(latestPreviewQuery).not.toHaveProperty('end_user_ids')
   expect(latestPreviewQuery()).not.toHaveProperty('account_ids')
 })
@@ -331,11 +336,7 @@ it('disables export when preview has zero matches and submits the selected filte
     .toBeVisible()
   await expect
     .poll(() => downloadRequests)
-    .toEqual([
-      expectedAutoLogExportDownload(
-        `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}`,
-      ),
-    ])
+    .toEqual([expectedLogExportDownload(mockLogExportDownloadHref('workflow', appId, taskId))])
 })
 
 it('restores the completed export summary and download link when reopened', async () => {
@@ -348,7 +349,7 @@ it('restores the completed export summary and download link when reopened', asyn
   const identityField = dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' })
   await identityField.click()
   await page.getByRole('option', { name: /^Mia Chen\b/ }).click()
-  await dialog.getByRole('heading', { name: 'appLog.export.title' }).click()
+  await userEvent.keyboard('{Escape}')
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
 
   await expect
@@ -360,11 +361,12 @@ it('restores the completed export summary and download link when reopened', asyn
 
   await trigger.click()
   const last = dialog.getByRole('group', { name: 'appLog.export.last' })
-  const download = last.getByRole('link', { name: 'common.operation.download' })
+  const download = last.getByRole('button', { name: 'common.operation.download' })
   await expect.element(download).toBeVisible()
+  await download.click()
   await expect
-    .element(download)
-    .toHaveAttribute('href', `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}`)
+    .poll(() => downloadRequests.at(-1))
+    .toEqual(expectedLogExportDownload(mockLogExportDownloadHref('workflow', appId, taskId)))
   await expect.element(last.getByText('Mia Chen', { exact: true })).toBeVisible()
 })
 
@@ -378,7 +380,7 @@ it('lets Cloud Sandbox managers edit filters and open pricing without starting a
   const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
   await expect.element(dialog.getByText('appLog.export.upgradeTitle')).toBeVisible()
   await expect
-    .element(dialog.getByRole('combobox', { name: 'appLog.export.timeRange' }))
+    .element(dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' }))
     .toBeEnabled()
   await expect
     .element(dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }))
@@ -408,45 +410,4 @@ it('keeps the Workflow Logs identity filter available to editors', async () => {
   await expect
     .element(screen.getByRole('button', { name: 'appLog.export.title' }))
     .not.toBeInTheDocument()
-})
-
-it('keeps select all clickable to clear visible identities after hitting the per-source cap', async () => {
-  const screen = await renderLogs()
-  const { workflowAppLogs, workflowLogExports } = fake.console.apps.byAppId
-  const latestPreviewQuery = () => workflowLogExports.preview.get.mock.lastCall?.[0].query
-  const bulkEndUsers = Array.from({ length: MAX_LOG_IDENTITIES_PER_SOURCE + 5 }, (_, index) => ({
-    id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
-    label: `bulk-${String(index + 1).padStart(3, '0')}`,
-    source: 'end-user' as const,
-  }))
-  workflowAppLogs.identityOptions.get.mockResolvedValue({ data: bulkEndUsers })
-
-  await expect.element(screen.getByText('Mia Chen', { exact: true })).toBeVisible()
-  await screen.getByRole('button', { name: 'appLog.export.title' }).click()
-  const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
-  const identityLabel = 'appLog.table.header.endUser'
-  await dialog.getByRole('combobox', { name: identityLabel }).click()
-
-  const picker = page.getByRole('dialog', { name: identityLabel })
-  await picker.getByRole('combobox', { name: 'common.operation.search' }).fill('bulk-')
-  await expect
-    .element(
-      picker.getByRole('option', {
-        name: new RegExp(`bulk-${String(MAX_LOG_IDENTITIES_PER_SOURCE + 5).padStart(3, '0')}`),
-      }),
-    )
-    .toBeVisible()
-
-  const selectAll = picker.getByRole('checkbox', { name: 'common.operation.selectAll' })
-  await selectAll.click()
-  await expect
-    .poll(() => latestPreviewQuery()?.end_user_ids?.length)
-    .toBe(MAX_LOG_IDENTITIES_PER_SOURCE)
-  await expect.element(selectAll).toBePartiallyChecked()
-  await expect.element(selectAll).toBeEnabled()
-
-  await selectAll.click()
-  await expect.poll(() => latestPreviewQuery()?.end_user_ids).toBeUndefined()
-  await expect.element(selectAll).not.toBeChecked()
-  await expect.element(selectAll).not.toBePartiallyChecked()
 })

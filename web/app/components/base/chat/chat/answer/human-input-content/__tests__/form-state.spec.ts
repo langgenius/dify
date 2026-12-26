@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ChatItem } from '../../../../types'
 import type { HumanInputFilledFormData, HumanInputFormData } from '@/types/workflow'
 import { areMessagePropsEqual } from '../../../utils'

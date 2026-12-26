@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { InputForm } from '../type'
 import { InputVarType } from '@/app/components/workflow/types'
 import { getProcessedInputs, processInputFileFromServer, processOpeningStatement } from '../utils'

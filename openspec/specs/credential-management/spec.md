@@ -125,6 +125,39 @@ The first saved model provider credential SHALL become active and switch the pro
 - **WHEN** an execution runs
 - **THEN** the credential marked default is selected, or the oldest stored credential if none is marked default
 
+### Requirement: Activate an assigned model credential through the Enterprise service
+
+An authenticated Enterprise service SHALL activate a saved model credential only within its workspace and provider or custom model. Provider activation SHALL prefer the custom configuration. Activation SHALL initialize missing configuration, invalidate affected caches, and return only the selected credential ID.
+
+#### Scenario: EE - Activate the first assigned provider credential
+
+- **GIVEN** a workspace has an assigned provider credential and no active configuration for that provider
+- **WHEN** the Enterprise service activates the assigned credential
+- **THEN** the provider uses that credential and the operation can be repeated for the same credential
+
+#### Scenario: EE - Activate the first assigned custom model credential
+
+- **GIVEN** a workspace has a saved credential for a custom model and no configured model record
+- **WHEN** the Enterprise service activates the assigned credential
+- **THEN** the model is configured with that credential and repeating the operation preserves the selection
+
+#### Scenario: EE - Reject activation using a credential from another workspace
+
+- **GIVEN** a credential is saved under a different workspace
+- **WHEN** the Enterprise service requests activation in the target workspace
+- **THEN** the activation fails and the target workspace's configuration remains unchanged
+
+### Requirement: Preserve the selection during concurrent first activation
+
+When another request initializes the target first, Enterprise activation SHALL accept an equivalent active selection or report a retryable conflict while preserving the existing selection.
+
+#### Scenario: EE - Concurrent first activation preserves the selected credential
+
+- **GIVEN** a provider or custom model has an assigned credential and no active configuration
+- **WHEN** another request commits a configuration while the Enterprise service is activating the assigned credential
+- **THEN** the target has one active configuration, and the Enterprise request succeeds if it already uses the requested credential with the required configuration
+- **AND** a competing selection is preserved and the Enterprise request receives a retryable conflict
+
 ### Requirement: Refresh and resolve credentials when used
 
 When invoked, expired or expiring OAuth tool and datasource credentials SHALL refresh automatically without losing concurrent updates. Existing datasource documents bound to an explicit credential SHALL fail if that credential is missing or unusable rather than falling back to a default. Trigger runs SHALL resolve the bound subscription's credentials regardless of list visibility.
@@ -141,6 +174,40 @@ When invoked, expired or expiring OAuth tool and datasource credentials SHALL re
 - **WHEN** the document is synced or re-read
 - **THEN** credential resolution fails rather than falling back to another workspace credential
 
+### Requirement: Limit App user authorization to app editors
+
+Knowledge pipeline and snippet editors SHALL exclude App user authentication from tool authorization choices, including connections reused from other nodes. Opening a tool node SHALL leave its saved authorization unchanged.
+
+#### Scenario: Knowledge pipelines and snippets exclude App user authorization
+
+- **GIVEN** end-user authentication is enabled and a tool node in a knowledge pipeline or snippet has a saved App user connection
+- **WHEN** a member opens the node's authorization settings
+- **THEN** Workspace is shown without modifying the saved connection, and App user is absent
+- **AND** the member can select a workspace connection or reuse a compatible workspace node
+
+### Requirement: Reset App user authorization when transferring tools into knowledge pipelines or snippets
+
+Pasting or importing tools into a knowledge pipeline or snippet in Studio, including creating a snippet from a selection and inserting a snippet into a pipeline, SHALL reset App user authorization to the workspace default in the destination. The transfer SHALL discard the user authorization settings and test connection, preserve workspace connections and references between transferred nodes, and leave the source unchanged.
+
+#### Scenario: Paste tools into a knowledge pipeline or snippet
+
+- **GIVEN** a copied tool uses App user authorization
+- **WHEN** a member pastes it into a knowledge pipeline or snippet
+- **THEN** it uses the workspace default without the App user settings or test connection
+- **AND** pasting the same tool into an app retains its App user authorization
+
+#### Scenario: Transfer tools through a snippet
+
+- **WHEN** a member creates a snippet from selected tools or inserts a published snippet into a knowledge pipeline
+- **THEN** any tool using App user authorization switches to the workspace default in the copy
+- **AND** tools that reuse it still refer to the transferred source
+
+#### Scenario: Import tools into a knowledge pipeline or snippet
+
+- **WHEN** a member imports a knowledge pipeline or snippet in Studio containing tools with App user and workspace authorization
+- **THEN** Studio resets only the imported draft's App user connections to the workspace default and discards their test connections and user settings
+- **AND** Studio skips the additional save when no App user tools are present
+
 ### Requirement: Validate and resolve end-user tool authentication
 
 Tool nodes MAY configure per-end-user authentication (supporting API keys, OAuth, or both) or explicitly reuse another tool node's authentication for the same provider in the workflow. When invoked by an end user, tool execution SHALL resolve that end user's own connection rather than workspace credentials. In all editions, publishing a workflow SHALL reject incomplete end-user or reuse configurations and SHALL reject combining end-user tool authentication with trigger nodes.
@@ -156,6 +223,17 @@ Tool nodes MAY configure per-end-user authentication (supporting API keys, OAuth
 - **GIVEN** a workflow with two tool nodes for the same provider where the second is configured to reuse the first node's authentication
 - **WHEN** the workflow is published and executed
 - **THEN** publish accepts the configuration and the second node uses the first node's authentication root
+
+#### Scenario: Workflow checklist identifies missing test run connections
+
+- **GIVEN** a tool node uses end-user authentication without a Test Run Connection
+- **WHEN** a member opens the workflow checklist
+- **THEN** the checklist prompts the member to configure a Test Run Connection on the source node only, even when other nodes reuse its authentication
+- **AND** selecting the prompt opens that node's settings
+- **AND** selecting an available connection clears the prompt
+- **AND** the prompt returns if the selected connection is removed or its authentication method is disabled
+- **AND** re-enabling the method restores the selection and clears the prompt if the connection is still available
+- **AND** a missing or incompatible test connection alone does not prevent publishing
 
 #### Scenario: Workflow publish rejects end-user tool authentication with triggers in all editions
 

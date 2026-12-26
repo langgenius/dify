@@ -5,7 +5,7 @@ import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { route, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import { FileItem } from '../../file-uploader-in-chat-input/file-item'
 import { FileContextProvider } from '../../provider'
@@ -40,7 +40,9 @@ async function setup(props: Partial<ComponentProps<typeof FileFromLinkOrLocal>> 
               number_limits: 1,
             }}
             trigger={(triggerProps, state) => (
-              <button {...triggerProps}>{state.open ? 'Close uploads' : 'Open uploads'}</button>
+              <button type="button" {...triggerProps}>
+                {state.open ? 'Close uploads' : 'Open uploads'}
+              </button>
             )}
             {...props}
           />

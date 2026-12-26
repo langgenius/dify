@@ -1,7 +1,7 @@
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { MetadataItemWithEdit, MetadataItemWithValue } from '../../types'
 import { act } from '@testing-library/react'
-import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { DataType, UpdateType } from '../../types'
 import useBatchEditDocumentMetadata from '../use-batch-edit-document-metadata'
 

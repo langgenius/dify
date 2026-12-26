@@ -3,7 +3,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { PluginCategoryEnum, PluginSource } from '@/app/components/plugins/types'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createInstalledPluginFixture } from '@/test/fixtures/plugin'
 import ToolPicker from '../tool-picker'
 
@@ -50,7 +50,7 @@ describe('ToolPicker', () => {
   it('shows the empty installed-plugin state', async () => {
     render(
       <ToolPicker
-        trigger={<button>trigger</button>}
+        trigger={<button type="button">trigger</button>}
         value={[]}
         onChange={vi.fn()}
         isShow
@@ -100,8 +100,8 @@ describe('ToolPicker', () => {
     await user.click(screen.getByRole('button', { name: 'plugin.category.tools' }))
     expect(screen.getAllByRole('checkbox', { name: /^(tool-|model-|datasource-)/ })).toHaveLength(2)
 
-    await user.click(screen.getByRole('button', { name: 'pluginTags.allTags' }))
-    await user.click(screen.getByRole('checkbox', { name: 'pluginTags.tags.rag' }))
+    await user.click(screen.getByRole('combobox', { name: 'pluginTags.allTags' }))
+    await user.click(screen.getByRole('option', { name: 'pluginTags.tags.rag' }))
     expect(screen.getAllByRole('checkbox', { name: /^(tool-|model-|datasource-)/ })).toHaveLength(1)
     expect(screen.getByText('tool-rag')).toBeInTheDocument()
     await user.keyboard('{Escape}')

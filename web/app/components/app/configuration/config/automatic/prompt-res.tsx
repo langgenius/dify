@@ -1,6 +1,4 @@
-'use client'
 import type { WorkflowVariableBlockType } from '@/app/components/base/prompt-editor/types'
-import { memo } from 'react'
 import PromptEditor from '@/app/components/base/prompt-editor'
 
 type Props = {
@@ -19,4 +17,4 @@ const PromptRes = ({ value, workflowVariableBlock }: Props) => {
     />
   )
 }
-export default memo(PromptRes)
+export default PromptRes

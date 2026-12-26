@@ -1,9 +1,11 @@
 import type { ChangeEvent } from 'react'
-import { act, cleanup } from '@testing-library/react'
-import { createElement, useEffect, useRef } from 'react'
-import { afterEach, beforeEach, vi } from 'vite-plus/test'
-import '@testing-library/jest-dom/vitest'
-import 'vitest-canvas-mock'
+import { afterEach, beforeAll, beforeEach, vi } from 'vite-plus/test'
+
+const hasDocument = typeof document !== 'undefined'
+
+beforeAll(async () => {
+  if (hasDocument) await import('@testing-library/jest-dom/vitest')
+})
 
 ;(
   globalThis as typeof globalThis & {
@@ -21,13 +23,24 @@ const unexpectedFetchMock = vi.fn((...args: Parameters<typeof fetch>) => {
 }) as typeof fetch
 globalThis.fetch = unexpectedFetchMock
 
+const isReactActEnvironment = () =>
+  Boolean(
+    (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })
+      .IS_REACT_ACT_ENVIRONMENT,
+  )
+
 afterEach(async () => {
-  // Wrap cleanup in act() to flush pending React scheduler work
+  // Wrap cleanup in act() to flush pending React scheduler work when RTL was used.
   // This prevents "window is not defined" errors from React 19's scheduler
-  // which uses setImmediate/MessageChannel that can fire after DOM cleanup
-  await act(async () => {
-    cleanup()
-  })
+  // which uses setImmediate/MessageChannel that can fire after DOM cleanup.
+  // Guarding on IS_REACT_ACT_ENVIRONMENT avoids loading @testing-library/react
+  // (and React/ReactDOM) in non-component unit specs and node-environment specs.
+  if (hasDocument && isReactActEnvironment()) {
+    const { act, cleanup } = await import('@testing-library/react/pure')
+    await act(async () => {
+      cleanup()
+    })
+  }
 
   if (unexpectedFetchCalls.length) {
     const requests = unexpectedFetchCalls.map(([input]) =>
@@ -51,7 +64,8 @@ vi.mock('react-i18next', async () => {
   }
 })
 
-vi.mock('@monaco-editor/react', () => {
+vi.mock('@monaco-editor/react', async () => {
+  const { createElement, useEffect, useRef } = await import('react')
   const createEditorMock = () => {
     const focusListeners: Array<() => void> = []
     const blurListeners: Array<() => void> = []

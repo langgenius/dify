@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type {
   KnowledgeFsResearchTaskResponse,
   KnowledgeFsTraceResponse,
@@ -13,6 +15,7 @@ import {
 } from '../model'
 
 describe('retrieval test model', () => {
+  // spec: knowledge-retrieval/read-an-evidence-card
   it('normalizes trace evidence metadata and keeps the score readable', () => {
     expect(
       extractRetrievalEvidence({
@@ -165,6 +168,7 @@ describe('retrieval test model', () => {
     ])
   })
 
+  // spec: knowledge-retrieval/open-the-page-with-existing-records
   it('merges trace and research histories newest-first', () => {
     const records = retrievalTestRecords(
       [
@@ -275,6 +279,7 @@ describe('retrieval test model', () => {
 })
 
 describe('retrieval record sources', () => {
+  // spec: knowledge-retrieval/queries-from-other-callers
   it('keeps the trace source and defaults legacy traces to retrieval tests', () => {
     const [workflow, legacy] = retrievalTestRecords(
       [

@@ -3,15 +3,24 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from uuid import UUID
 
+from dify_agent.protocol.snapshot import SessionSnapshot
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.storage.storage_type import StorageType
 from models.model import UploadFile
+from models.tools import ToolFile
 from services.entities.upload_file import UploadFileRecord
 from services.errors.file import UploadFileReferenceNotFoundError
-from services.file_reference_parser import TextLinkedUploadFileId, added_trusted_upload_file_ids
+from services.file_reference_parser import (
+    TextFileReferenceId,
+    TextLinkedUploadFileId,
+    added_trusted_upload_file_ids,
+    trusted_upload_file_ids,
+)
 
 
 def _to_upload_file_record(file: UploadFile) -> UploadFileRecord:
@@ -55,6 +64,57 @@ def lock_added_upload_file_references(
         )
 
 
+def _previous_snapshot(snapshot: str | None) -> SessionSnapshot | None:
+    """Only resumable state may exempt unchanged upload references from validation."""
+    if snapshot is None:
+        return None
+    try:
+        return SessionSnapshot.model_validate_json(snapshot)
+    except (ValidationError, TypeError):
+        # Corrupt legacy slots must not grant exemptions to the replacement snapshot.
+        return None
+
+
+def _snapshot_id(value: str) -> bool:
+    """Accept only UUID-shaped candidates for a database lookup."""
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def lock_added_snapshot_upload_references(
+    session: Session, *, tenant_id: str, previous: str | None, current: str
+) -> None:
+    """Lock new UploadFiles while classifying inert tool locators in execution history.
+
+    Structured upload fields require the actual UploadFile even when their ID
+    was previously present as an opaque locator. An opaque locator in shell or
+    tool output can also name a known ToolFile in this tenant. Classification
+    does not grant permission to open that file.
+    """
+    stored = _previous_snapshot(previous)
+    previous_payload = stored.layers if stored is not None else None
+    current_payload = SessionSnapshot.model_validate_json(current).layers
+    newly_typed = trusted_upload_file_ids(current_payload, include_opaque_references=False) - trusted_upload_file_ids(
+        previous_payload, include_opaque_references=False
+    )
+    candidates = added_trusted_upload_file_ids(previous=previous_payload, current=current_payload) | newly_typed
+    ambiguous_ids = {
+        file_id
+        for file_id in candidates - newly_typed
+        if not isinstance(file_id, TextLinkedUploadFileId) and _snapshot_id(file_id)
+    }
+    if ambiguous_ids:
+        known_tools = set(
+            session.scalars(select(ToolFile.id).where(ToolFile.tenant_id == tenant_id, ToolFile.id.in_(ambiguous_ids)))
+        )
+        candidates.difference_update(known_tools)
+    if candidates:
+        lock_and_validate_owned_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=tuple(candidates))
+
+
 def lock_and_validate_owned_upload_files_in_session(
     session: Session,
     *,
@@ -62,26 +122,43 @@ def lock_and_validate_owned_upload_files_in_session(
     upload_file_ids: Sequence[str],
     optional_ids: Sequence[str] = (),
 ) -> dict[str, UploadFile]:
-    """Take shared locks before a business owner attaches tenant files.
+    """Validate references and lock their UploadFile rows in the owner transaction.
 
-    Optional ids lock portable assets only when present in the workspace.
-    Every plain id in upload_file_ids must be a file of ``tenant_id``; otherwise
-    ``UploadFileReferenceNotFoundError`` is raised. ``TextLinkedUploadFileId``
-    values come from links in free text, which may name another workspace's or
-    a deleted file: those are locked when the tenant owns them and are otherwise
-    ignored, so they are absent from the returned mapping. An id supplied both
-    ways keeps the hard validation.
+    Preconditions: ``session`` is bound to an active database transaction and ``tenant_id``
+    identifies the owning workspace. Plain IDs in ``upload_file_ids`` require a tenant-owned
+    ``UploadFile``; empty IDs are rejected. ``TextFileReferenceId`` values from execution
+    results can also resolve to a tenant ``ToolFile`` (that lookup only classifies the
+    reference and does not attach the tool file or authorize reads).
+    ``TextLinkedUploadFileId`` values from preview links and ``optional_ids`` lock portable
+    assets only when present in the workspace. Plain IDs take precedence when an ID is
+    supplied more than one way.
+
+    Postconditions: acquires ``FOR SHARE`` row locks on tenant-owned ``UploadFile`` rows in
+    ascending ``id`` order, hinting ``FORCE INDEX (PRIMARY)`` on MySQL so InnoDB never
+    traverses ``upload_file_owner_idx`` before locking the clustered index while keeping
+    ``tenant_id`` filtering in SQL. Returns only tenant-owned locked ``UploadFile`` rows keyed
+    by ``id``, or raises ``UploadFileReferenceNotFoundError`` for required IDs that cannot be
+    resolved without mutating rows.
     """
 
     invalid_ids = {file_id for file_id in upload_file_ids if not file_id}
     if invalid_ids:
         raise UploadFileReferenceNotFoundError(invalid_ids)
-    required_ids = {str(file_id) for file_id in upload_file_ids if not isinstance(file_id, TextLinkedUploadFileId)}
+    required_ids = {
+        str(file_id)
+        for file_id in upload_file_ids
+        if not isinstance(file_id, (TextLinkedUploadFileId, TextFileReferenceId))
+    }
+    text_reference_ids = {str(file_id) for file_id in upload_file_ids if isinstance(file_id, TextFileReferenceId)}
     ids = tuple(sorted({str(file_id) for file_id in upload_file_ids}.union(optional_ids)))
     if not ids:
         return {}
+    # Force PRIMARY on MySQL so InnoDB cannot scan upload_file_owner_idx before
+    # the clustered index and invert lock order against concurrent PK-first
+    # DELETEs during reclamation, while preserving SQL tenant_id filtering.
     files = session.scalars(
         select(UploadFile)
+        .with_hint(UploadFile, "FORCE INDEX (PRIMARY)", dialect_name="mysql")
         .where(UploadFile.tenant_id == tenant_id, UploadFile.id.in_(ids))
         .order_by(UploadFile.id)
         .with_for_update(read=True)
@@ -89,6 +166,12 @@ def lock_and_validate_owned_upload_files_in_session(
     ).all()
     files_by_id = {file.id: file for file in files}
     missing_ids = required_ids - files_by_id.keys()
+    unresolved_text_ids = text_reference_ids - files_by_id.keys() - required_ids
+    if unresolved_text_ids:
+        tool_file_ids = session.scalars(
+            select(ToolFile.id).where(ToolFile.tenant_id == tenant_id, ToolFile.id.in_(sorted(unresolved_text_ids)))
+        ).all()
+        missing_ids.update(unresolved_text_ids.difference(tool_file_ids))
     if missing_ids:
         raise UploadFileReferenceNotFoundError(missing_ids)
     return files_by_id
@@ -194,12 +277,27 @@ class UploadFileRepository:
         tenant_id: str,
         file_ids: Sequence[str],
     ) -> tuple[UploadFile, ...]:
+        """Lock candidate UploadFile rows for reclamation in deterministic primary-key order.
+
+        Preconditions: ``session`` is bound to an active database transaction and ``tenant_id``
+        identifies the owning workspace. Empty IDs in ``file_ids`` are ignored.
+
+        Postconditions: acquires ``FOR UPDATE`` row locks on tenant-owned ``UploadFile`` rows in
+        ascending ``id`` order, hinting ``FORCE INDEX (PRIMARY)`` on MySQL so InnoDB never
+        traverses ``upload_file_owner_idx`` before locking the clustered index while keeping
+        ``tenant_id`` filtering in SQL. Returns locked rows in ascending ``id`` order without
+        mutating rows.
+        """
         ids = tuple(sorted({file_id for file_id in file_ids if file_id}))
         if not ids:
             return ()
+        # Force PRIMARY on MySQL so InnoDB cannot scan upload_file_owner_idx
+        # before the clustered index and cause tenant-wide gap locks or
+        # lock-order inversion with concurrent PK deletes.
         return tuple(
             session.scalars(
                 select(UploadFile)
+                .with_hint(UploadFile, "FORCE INDEX (PRIMARY)", dialect_name="mysql")
                 .where(UploadFile.tenant_id == tenant_id, UploadFile.id.in_(ids))
                 .order_by(UploadFile.id)
                 .with_for_update()

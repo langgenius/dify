@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { Viewport } from 'reactflow'
 import type { Node } from '@/app/components/workflow/types'
 import { BlockEnum } from '@/app/components/workflow/types'

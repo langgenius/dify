@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginBanner } from '@dify/contracts/marketplace'
 import type {
   MouseEvent as ReactMouseEvent,
@@ -9,7 +7,8 @@ import type {
 import type { MarketplaceBannerPage } from './banners'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '#i18n'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { trackMarketplaceSiteEvent } from '@/utils/marketplace-site-track'
@@ -99,7 +98,7 @@ function HomeTrending({
   const carouselRootRef = useRef<HTMLDivElement>(null)
   const swipeGestureRef = useRef<SwipeGesture | null>(null)
   const suppressClickRef = useRef(false)
-  const suppressClickTimerRef = useRef<number | null>(null)
+  const suppressClickTimeout = useTimeout()
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [trackIndex, setTrackIndex] = useState(0)
   const [loopPhase, setLoopPhase] = useState<LoopPhase>('idle')
@@ -107,18 +106,18 @@ function HomeTrending({
   const [isDragging, setIsDragging] = useState(false)
   const [isGestureActive, setIsGestureActive] = useState(false)
   const [isRotationPaused, setIsRotationPaused] = useState(false)
-  const selectSlide = useCallback((index: number) => {
+  const selectSlide = (index: number) => {
     setLoopPhase('idle')
     setTrackIndex(index)
     setSelectedIndex(index)
-  }, [])
+  }
   const lastIndex = Math.max(0, banners.length - 1)
   if (selectedIndex > lastIndex) {
     setLoopPhase('idle')
     setSelectedIndex(lastIndex)
     setTrackIndex(lastIndex)
   }
-  const selectNextSlide = useCallback(() => {
+  const selectNextSlide = () => {
     if (selectedIndex < banners.length - 1) {
       const nextIndex = selectedIndex + 1
       setTrackIndex(nextIndex)
@@ -136,18 +135,15 @@ function HomeTrending({
     // transition completes, the track can snap back to the real first slide.
     setLoopPhase('wrapping')
     setTrackIndex(banners.length)
-  }, [banners.length, selectedIndex])
+  }
 
-  const handleTrackTransitionEnd = useCallback(
-    (event: TransitionEvent<HTMLDivElement>) => {
-      if (loopPhase !== 'wrapping' || event.target !== event.currentTarget) return
+  const handleTrackTransitionEnd = (event: TransitionEvent<HTMLDivElement>) => {
+    if (loopPhase !== 'wrapping' || event.target !== event.currentTarget) return
 
-      setLoopPhase('resetting')
-      setTrackIndex(0)
-      setSelectedIndex(0)
-    },
-    [loopPhase],
-  )
+    setLoopPhase('resetting')
+    setTrackIndex(0)
+    setSelectedIndex(0)
+  }
 
   useEffect(() => {
     if (loopPhase !== 'resetting') return
@@ -167,136 +163,110 @@ function HomeTrending({
     }
   }, [loopPhase])
 
-  useEffect(
-    () => () => {
-      if (suppressClickTimerRef.current !== null) window.clearTimeout(suppressClickTimerRef.current)
-    },
-    [],
-  )
+  const canStartSwipe = (event: ReactPointerEvent<HTMLDivElement>) =>
+    isMarketplacePlatform &&
+    banners.length > 1 &&
+    loopPhase === 'idle' &&
+    event.isPrimary &&
+    event.pointerType === 'touch' &&
+    window.matchMedia(MOBILE_VIEWPORT_QUERY).matches
 
-  const canStartSwipe = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) =>
-      isMarketplacePlatform &&
-      banners.length > 1 &&
-      loopPhase === 'idle' &&
-      event.isPrimary &&
-      event.pointerType === 'touch' &&
-      window.matchMedia(MOBILE_VIEWPORT_QUERY).matches,
-    [banners.length, isMarketplacePlatform, loopPhase],
-  )
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!canStartSwipe(event)) return
 
-  const handlePointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (!canStartSwipe(event)) return
+    suppressClickTimeout.clear()
+    suppressClickRef.current = false
+    swipeGestureRef.current = {
+      axis: 'pending',
+      pointerId: event.pointerId,
+      selectedIndex,
+      startX: event.clientX,
+      startY: event.clientY,
+    }
+    setIsGestureActive(true)
+  }
 
-      if (suppressClickTimerRef.current !== null) {
-        window.clearTimeout(suppressClickTimerRef.current)
-        suppressClickTimerRef.current = null
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const gesture = swipeGestureRef.current
+    if (!gesture || gesture.pointerId !== event.pointerId) return
+
+    const deltaX = event.clientX - gesture.startX
+    const deltaY = event.clientY - gesture.startY
+
+    if (gesture.axis === 'pending') {
+      if (Math.max(Math.abs(deltaX), Math.abs(deltaY)) < GESTURE_AXIS_THRESHOLD) return
+
+      if (Math.abs(deltaY) > Math.abs(deltaX)) {
+        gesture.axis = 'vertical'
+        setIsGestureActive(false)
+        return
       }
+
+      gesture.axis = 'horizontal'
+      setIsDragging(true)
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId)
+      } catch {
+        // Touch pointers are implicitly captured; explicit capture is only a
+        // safeguard for browsers that retarget during a horizontal drag.
+      }
+    }
+
+    if (gesture.axis !== 'horizontal') return
+
+    const viewportWidth = event.currentTarget.getBoundingClientRect().width
+    const boundedOffset = Math.max(-viewportWidth, Math.min(viewportWidth, deltaX))
+    const isPastStart = gesture.selectedIndex === 0 && boundedOffset * directionMultiplier > 0
+    const isPastEnd =
+      gesture.selectedIndex === banners.length - 1 && boundedOffset * directionMultiplier < 0
+    setDragOffset(isPastStart || isPastEnd ? boundedOffset * 0.35 : boundedOffset)
+  }
+
+  const finishSwipe = (event: ReactPointerEvent<HTMLDivElement>, wasCanceled = false) => {
+    const gesture = swipeGestureRef.current
+    if (!gesture || gesture.pointerId !== event.pointerId) return
+
+    const deltaX = event.clientX - gesture.startX
+    const wasHorizontal = gesture.axis === 'horizontal'
+    swipeGestureRef.current = null
+    setDragOffset(0)
+    setIsDragging(false)
+    setIsGestureActive(false)
+
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId)
+
+    if (!wasHorizontal) return
+
+    // Once the gesture locks to the horizontal axis, suppress the browser's
+    // trailing click even if the finger returns near its starting point.
+    suppressClickRef.current = true
+    suppressClickTimeout.start(0, () => {
       suppressClickRef.current = false
-      swipeGestureRef.current = {
-        axis: 'pending',
-        pointerId: event.pointerId,
-        selectedIndex,
-        startX: event.clientX,
-        startY: event.clientY,
-      }
-      setIsGestureActive(true)
-    },
-    [canStartSwipe, selectedIndex],
-  )
+    })
 
-  const handlePointerMove = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      const gesture = swipeGestureRef.current
-      if (!gesture || gesture.pointerId !== event.pointerId) return
+    if (wasCanceled) return
 
-      const deltaX = event.clientX - gesture.startX
-      const deltaY = event.clientY - gesture.startY
+    const swipeThreshold = Math.min(
+      MAX_SWIPE_THRESHOLD,
+      Math.max(MIN_SWIPE_THRESHOLD, event.currentTarget.getBoundingClientRect().width * 0.12),
+    )
+    if (Math.abs(deltaX) < swipeThreshold) return
 
-      if (gesture.axis === 'pending') {
-        if (Math.max(Math.abs(deltaX), Math.abs(deltaY)) < GESTURE_AXIS_THRESHOLD) return
+    if (deltaX * directionMultiplier < 0 && gesture.selectedIndex < banners.length - 1)
+      selectSlide(gesture.selectedIndex + 1)
+    else if (deltaX * directionMultiplier > 0 && gesture.selectedIndex > 0)
+      selectSlide(gesture.selectedIndex - 1)
+  }
 
-        if (Math.abs(deltaY) > Math.abs(deltaX)) {
-          gesture.axis = 'vertical'
-          setIsGestureActive(false)
-          return
-        }
-
-        gesture.axis = 'horizontal'
-        setIsDragging(true)
-        try {
-          event.currentTarget.setPointerCapture(event.pointerId)
-        } catch {
-          // Touch pointers are implicitly captured; explicit capture is only a
-          // safeguard for browsers that retarget during a horizontal drag.
-        }
-      }
-
-      if (gesture.axis !== 'horizontal') return
-
-      const viewportWidth = event.currentTarget.getBoundingClientRect().width
-      const boundedOffset = Math.max(-viewportWidth, Math.min(viewportWidth, deltaX))
-      const isPastStart = gesture.selectedIndex === 0 && boundedOffset * directionMultiplier > 0
-      const isPastEnd =
-        gesture.selectedIndex === banners.length - 1 && boundedOffset * directionMultiplier < 0
-      setDragOffset(isPastStart || isPastEnd ? boundedOffset * 0.35 : boundedOffset)
-    },
-    [banners.length, directionMultiplier],
-  )
-
-  const finishSwipe = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>, wasCanceled = false) => {
-      const gesture = swipeGestureRef.current
-      if (!gesture || gesture.pointerId !== event.pointerId) return
-
-      const deltaX = event.clientX - gesture.startX
-      const wasHorizontal = gesture.axis === 'horizontal'
-      swipeGestureRef.current = null
-      setDragOffset(0)
-      setIsDragging(false)
-      setIsGestureActive(false)
-
-      if (event.currentTarget.hasPointerCapture?.(event.pointerId))
-        event.currentTarget.releasePointerCapture(event.pointerId)
-
-      if (!wasHorizontal) return
-
-      // Once the gesture locks to the horizontal axis, suppress the browser's
-      // trailing click even if the finger returns near its starting point.
-      suppressClickRef.current = true
-      suppressClickTimerRef.current = window.setTimeout(() => {
-        suppressClickRef.current = false
-        suppressClickTimerRef.current = null
-      }, 0)
-
-      if (wasCanceled) return
-
-      const swipeThreshold = Math.min(
-        MAX_SWIPE_THRESHOLD,
-        Math.max(MIN_SWIPE_THRESHOLD, event.currentTarget.getBoundingClientRect().width * 0.12),
-      )
-      if (Math.abs(deltaX) < swipeThreshold) return
-
-      if (deltaX * directionMultiplier < 0 && gesture.selectedIndex < banners.length - 1)
-        selectSlide(gesture.selectedIndex + 1)
-      else if (deltaX * directionMultiplier > 0 && gesture.selectedIndex > 0)
-        selectSlide(gesture.selectedIndex - 1)
-    },
-    [banners.length, directionMultiplier, selectSlide],
-  )
-
-  const handleClickCapture = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
+  const handleClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (!suppressClickRef.current) return
 
     event.preventDefault()
     event.stopPropagation()
     suppressClickRef.current = false
-    if (suppressClickTimerRef.current !== null) {
-      window.clearTimeout(suppressClickTimerRef.current)
-      suppressClickTimerRef.current = null
-    }
-  }, [])
+    suppressClickTimeout.clear()
+  }
 
   if (banners.length === 0) return null
 
@@ -313,7 +283,7 @@ function HomeTrending({
         className={cn(
           styles.wrapper,
           'mx-auto w-full',
-          isMarketplacePlatform ? 'max-w-[1200px]' : 'max-w-[1188px]',
+          isMarketplacePlatform ? 'max-w-300' : 'max-w-297',
         )}
       >
         <div
@@ -324,7 +294,7 @@ function HomeTrending({
           aria-roledescription="carousel"
           aria-label={t(($) => $['marketplace.home.trendingTitle'])}
           className={cn(
-            'relative h-[200px] w-full rounded-2xl',
+            'relative h-50 w-full rounded-2xl',
             isMarketplacePlatform && styles.carouselRoot,
           )}
           data-home-trending-carousel-root

@@ -2,7 +2,8 @@ import { act, isInaccessible, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createHttpError } from '@/service/http-error'
 import { marketplaceQuery } from '@/service/marketplace'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import ImportFromMarketplaceTemplateModal from '../import-from-marketplace-template-modal'
 
 const getTemplate = vi.hoisted(() => vi.fn())
@@ -127,11 +128,7 @@ describe('ImportFromMarketplaceTemplateModal', () => {
       }),
       'app.marketplace.template.importFailed',
     ],
-    [
-      'the localized fallback',
-      new TypeError('Failed to fetch'),
-      'app.marketplace.template.importFailed',
-    ],
+    ['the network reason', new TypeError('Failed to fetch'), 'requestErrors.generic.network'],
   ])('reports %s when the template DSL cannot be imported', async (_case, error, message) => {
     const user = userEvent.setup()
     getTemplateDsl.mockRejectedValueOnce(error)

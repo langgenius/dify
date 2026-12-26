@@ -1,5 +1,3 @@
-'use client'
-
 import type { WorkflowVersion } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { Badge } from '@langgenius/dify-ui/badge'
 import {
@@ -45,8 +43,6 @@ export function VersionLabel({
       <Popover>
         <PopoverTrigger
           openOnHover
-          delay={300}
-          closeDelay={200}
           render={
             <button
               type="button"

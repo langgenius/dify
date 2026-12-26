@@ -13,7 +13,6 @@ const item: ChatItem = { id: 'answer', content: 'An answer', isAnswer: true }
 function FeedbackAnswer({ admin = false }: { admin?: boolean }) {
   return (
     <ChatContextProvider
-      chatList={[item]}
       config={{
         opening_statement: '',
         pre_prompt: '',
@@ -88,6 +87,7 @@ async function assertExitAnimationPreservesDraft(close: 'cancel' | 'submit') {
     const closing = await exitFrame
     expect(closing.opacity).toBeGreaterThan(0)
     expect(closing.draft).toBe('Please explain the answer')
+    popup.getAnimations().forEach((animation) => animation.finish())
     await expect.element(dialog).not.toBeInTheDocument()
     await expect.element(trigger).toHaveFocus()
     return { screen, trigger, dialog }
@@ -155,7 +155,17 @@ describe('Feedback dialog focus', () => {
 })
 
 describe('Operation action tooltips', () => {
+  function useTooltipClock() {
+    onTestFinished(() => void vi.useRealTimers())
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ['setTimeout', 'clearTimeout'],
+    })
+    return () => vi.advanceTimersByTimeAsync(600)
+  }
+
   it('shows tooltips on hover for user like, dislike, and regenerate actions', async () => {
+    const advanceTooltipDelay = useTooltipClock()
     const screen = await render(<FeedbackAnswer />)
     const article = screen.getByRole('article', { name: 'Answer' })
     await article.hover()
@@ -163,6 +173,7 @@ describe('Operation action tooltips', () => {
     await screen
       .getByRole('button', { name: 'appLog.table.header.userRate: appLog.detail.operation.like' })
       .hover()
+    await advanceTooltipDelay()
     await expect.element(screen.getByText('appLog.detail.operation.like')).toBeVisible()
 
     await screen
@@ -170,13 +181,16 @@ describe('Operation action tooltips', () => {
         name: 'appLog.table.header.userRate: appLog.detail.operation.dislike',
       })
       .hover()
+    await advanceTooltipDelay()
     await expect.element(screen.getByText('appLog.detail.operation.dislike')).toBeVisible()
 
     await screen.getByRole('button', { name: 'common.operation.regenerate' }).hover()
+    await advanceTooltipDelay()
     await expect.element(screen.getByText('common.operation.regenerate')).toBeVisible()
   })
 
   it('shows distinct tooltips on hover for unrated admin like and dislike actions', async () => {
+    const advanceTooltipDelay = useTooltipClock()
     const screen = await render(<FeedbackAnswer admin />)
     await screen.getByRole('article', { name: 'Answer' }).hover()
 
@@ -185,6 +199,7 @@ describe('Operation action tooltips', () => {
         name: 'appLog.table.header.adminRate: appLog.detail.operation.like',
       })
       .hover()
+    await advanceTooltipDelay()
     await expect
       .element(screen.getByText('appLog.table.header.adminRate: appLog.detail.operation.like'))
       .toBeVisible()
@@ -194,6 +209,7 @@ describe('Operation action tooltips', () => {
         name: 'appLog.table.header.adminRate: appLog.detail.operation.dislike',
       })
       .hover()
+    await advanceTooltipDelay()
     await expect
       .element(screen.getByText('appLog.table.header.adminRate: appLog.detail.operation.dislike'))
       .toBeVisible()

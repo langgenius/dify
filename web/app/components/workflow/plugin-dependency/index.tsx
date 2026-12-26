@@ -1,7 +1,5 @@
-'use client'
-
 import type { InstallBundleCompleteCallback } from '@/app/components/plugins/install-plugin/install-bundle'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import InstallBundle from '@/app/components/plugins/install-plugin/install-bundle'
 import { useStore } from './store'
 
@@ -15,10 +13,10 @@ const PluginDependency = ({ onInstallComplete }: Props) => {
   if (dependencies.length > 0 && dependencies !== retainedDependencies)
     setRetainedDependencies(dependencies)
 
-  const handleCancelInstallBundle = useCallback(() => {
+  const handleCancelInstallBundle = () => {
     const { setDependencies } = useStore.getState()
     setDependencies([])
-  }, [])
+  }
 
   if (!retainedDependencies.length) return null
 

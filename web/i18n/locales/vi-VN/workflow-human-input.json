@@ -52,7 +52,7 @@
   "nodes.humanInput.deliveryMethod.types.teams.description": "Gửi yêu cầu đầu vào qua Teams",
   "nodes.humanInput.deliveryMethod.types.teams.title": "Teams",
   "nodes.humanInput.deliveryMethod.types.webapp.description": "Hiển thị cho người dùng cuối trong webapp",
-  "nodes.humanInput.deliveryMethod.types.webapp.title": "Webapp",
+  "nodes.humanInput.deliveryMethod.types.webapp.title": "Ứng dụng web",
   "nodes.humanInput.deliveryMethod.upgradeTip": "Mở khóa giao hàng Email cho Đầu vào của Con người",
   "nodes.humanInput.deliveryMethod.upgradeTipContent": "Gửi yêu cầu xác nhận qua email trước khi các đại lý hành động — hữu ích cho quy trình phát hành và phê duyệt.",
   "nodes.humanInput.deliveryMethod.upgradeTipHide": "Bỏ qua",

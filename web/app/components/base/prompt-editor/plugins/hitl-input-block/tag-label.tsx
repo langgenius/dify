@@ -1,6 +1,4 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 
 type Props = {
   type: 'edit' | 'variable'
@@ -27,4 +25,4 @@ const TagLabel = ({ type, children, className, onClick }: Props) => {
     </Component>
   )
 }
-export default memo(TagLabel)
+export default TagLabel

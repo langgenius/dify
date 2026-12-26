@@ -3,8 +3,7 @@ import type { NotionPage } from '@/models/common'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createDataSourceStore, DataSourceContext } from '../../data-source/store'
@@ -45,12 +44,11 @@ const render = (ui: ReactElement, credential = 'credential-123') => {
   const store = createDataSourceStore()
   store.getState().setCurrentCredentialId(credential)
   const wrap = (children: ReactNode) => (
-    <ContextSelectorProvider
-      context={DatasetDetailContext}
+    <DatasetDetailContext
       value={{ dataset: createDatasetFixture({ pipeline_id: 'pipeline-123' }) }}
     >
       <DataSourceContext value={store}>{children}</DataSourceContext>
-    </ContextSelectorProvider>
+    </DatasetDetailContext>
   )
   const result = renderWithConsoleQuery(wrap(ui))
   return { ...result, rerender: (next: ReactElement) => result.rerender(wrap(next)) }

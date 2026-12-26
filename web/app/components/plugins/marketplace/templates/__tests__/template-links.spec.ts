@@ -1,10 +1,7 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
-import {
-  buildTemplateDetailHref,
-  buildTemplatesHref,
-  parseTemplateDetailPath,
-  parseTemplatesRoute,
-} from '../template-links'
+import { buildTemplateDetailHref, buildTemplatesHref, parseTemplatesRoute } from '../template-links'
 
 const id = 'c558a1fb-bb8c-4a5e-9404-d681c6659cf2'
 
@@ -24,16 +21,6 @@ describe('embedded template detail URLs', () => {
         publisher_unique_handle: 'acme labs',
       }),
     ).toBe(`/templates/acme%20labs/${id}`)
-  })
-
-  it('reads a template dialog path and ignores catalog or non-uuid segments', () => {
-    expect(parseTemplateDetailPath(`/templates/acme%20labs/${id}`)).toEqual({
-      publisher: 'acme labs',
-      id,
-    })
-    expect(parseTemplateDetailPath('/templates')).toBeUndefined()
-    expect(parseTemplateDetailPath('/templates/marketing')).toBeUndefined()
-    expect(parseTemplateDetailPath('/templates/acme%20labs/Old%20title')).toBeUndefined()
   })
 
   it('keeps /templates/{publisher}/{uuid} on the all catalog with a selected template', () => {

@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { testApiKeySchema } from '@/test/webapp-credential-schema'
 import ApiKeyDialog from '../api-key-dialog'
@@ -98,7 +98,7 @@ describe('ApiKeyDialog', () => {
         name: '',
         credentials: { api_key: '  provider-secret  ' },
       })
-      expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+      expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything())
     },
   )
 
@@ -160,7 +160,7 @@ describe('ApiKeyDialog', () => {
       expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
       expect(token).toHaveValue('provider-secret-retry')
       await user.click(save)
-      expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+      expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything())
       expect(toast.error).toHaveBeenCalledOnce()
     },
   )
@@ -210,6 +210,6 @@ describe('ApiKeyDialog', () => {
     expect(apiKey).toHaveValue('  provider-secret  ')
     await user.click(save)
     expect(onSave).toHaveBeenNthCalledWith(2, values)
-    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything())
   })
 })

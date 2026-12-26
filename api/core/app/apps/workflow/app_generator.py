@@ -5,8 +5,11 @@ import logging
 import threading
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Literal, overload
+from contextlib import AbstractContextManager
+from functools import partial
+from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
+from dify_trace_sdk.emitter import TraceScope
 from flask import Flask, current_app
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -22,7 +25,7 @@ from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.draft_variable_saver import DraftVariableSaverFactory
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.workflow.active_workflow_tasks import active_workflow_task
-from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
+from core.app.apps.workflow.app_config_manager import WorkflowAppConfig, WorkflowAppConfigManager
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow.app_runner import WorkflowAppRunner
 from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
@@ -33,6 +36,12 @@ from core.app.entities.task_entities import (
     WorkflowAppPausedBlockingResponse,
     WorkflowAppStreamResponse,
 )
+from core.app.file_access import (
+    FileAccessScope,
+    bind_file_access_scope,
+    get_current_file_access_scope,
+    grant_upload_file_access,
+)
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db.session_factory import session_factory
 from core.helper.trace_id_helper import (
@@ -40,12 +49,14 @@ from core.helper.trace_id_helper import (
     extract_parent_trace_context_from_args,
     extract_trace_session_id_from_args,
 )
+from core.workflow.file_reference import is_canonical_file_reference, resolve_file_record_id
 from core.workflow.node_factory import get_default_root_node_id
 from extensions.ext_database import db
 from extensions.tracing import create_trace_scope
 from factories import file_factory
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.layer import Layer
+from graphon.file import File, FileTransferMethod
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from graphon.runtime import RuntimeState
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader
@@ -75,15 +86,79 @@ def _extract_trace_session_id_from_debug_args(args: Mapping[str, Any] | Any) -> 
     return extract_trace_session_id_from_args({"trace_session_id": getattr(args, "trace_session_id", None)})
 
 
+def _stream_with_file_access_scope[ResponseT](
+    response: Generator[ResponseT], scope: FileAccessScope
+) -> Generator[ResponseT]:
+    """Resume and close lazy response serialization under the Workflow's original file grants."""
+    try:
+        while True:
+            with bind_file_access_scope(scope):
+                try:
+                    chunk = next(response)
+                except StopIteration:
+                    return
+            yield chunk
+    finally:
+        with bind_file_access_scope(scope):
+            response.close()
+
+
+class _WorkflowTraceScopeFactory(Protocol):
+    """Create a trace scope from workflow execution metadata."""
+
+    def __call__(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str | None,
+        app_tracing: str | None,
+        user_id: str | None,
+        extras: Mapping[str, Any],
+    ) -> TraceScope | None: ...
+
+
+class _WorkflowAppConfigFactory(Protocol):
+    """Create configuration from validated application and workflow rows."""
+
+    def __call__(self, app_model: App, workflow: Workflow) -> WorkflowAppConfig: ...
+
+
+class _WorkflowFileAccessScopeFactory(Protocol):
+    """Bind file access for one workflow request."""
+
+    def __call__(
+        self,
+        *,
+        tenant_id: str,
+        user: Account | EndUser,
+        invoke_from: InvokeFrom,
+    ) -> AbstractContextManager[None]: ...
+
+
 class WorkflowAppGenerator(BaseAppGenerator):
     def __init__(
         self,
         *,
         execution_driver: WorkflowRunDriver,
         knowledge_retrieval: KnowledgeRetriever,
+        repository_session_factory: sessionmaker[Session] | None = None,
+        app_config_factory: _WorkflowAppConfigFactory = WorkflowAppConfigManager.get_app_config,
+        file_access_scope_factory: _WorkflowFileAccessScopeFactory = BaseAppGenerator._bind_file_access_scope,
+        trace_scope_factory: _WorkflowTraceScopeFactory = create_trace_scope,
     ) -> None:
+        """Store workflow repositories and execution-boundary dependencies.
+
+        Preconditions: repository sessions are bound to the database containing the
+        App and Workflow rows; custom factories satisfy their declared contracts.
+        Postconditions: all factories are retained without opening sessions or
+        creating scopes; omitted factories preserve production defaults.
+        """
         self._execution_driver = execution_driver
         self._knowledge_retrieval = knowledge_retrieval
+        self._repository_session_factory = repository_session_factory
+        self._app_config_factory = app_config_factory
+        self._file_access_scope_factory = file_access_scope_factory
+        self._trace_scope_factory = trace_scope_factory
 
     @staticmethod
     def _ensure_snippet_start_node_in_worker(*, session: Session, workflow: Workflow) -> Workflow:
@@ -194,7 +269,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
         connection_context: ConnectionExecutionContext | None = None,
         capture_agent_evaluation_trace: bool = False,
     ) -> Mapping[str, Any] | Generator[Mapping[str, Any] | str]:
-        with self._bind_file_access_scope(tenant_id=app_model.tenant_id, user=user, invoke_from=invoke_from):
+        with self._file_access_scope_factory(tenant_id=app_model.tenant_id, user=user, invoke_from=invoke_from):
             files: Sequence[Mapping[str, Any]] = args.get("files") or []
 
             # parse files
@@ -212,8 +287,20 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 access_controller=self._file_access_controller,
             )
 
+            admitted_upload_ids: set[str] = set()
+
+            def collect_admitted_uploads(files: Sequence[File]) -> None:
+                admitted_upload_ids.update(
+                    file_id
+                    for file in files
+                    if file.transfer_method == FileTransferMethod.LOCAL_FILE
+                    and is_canonical_file_reference(file.reference)
+                    and (file_id := resolve_file_record_id(file.reference)) is not None
+                )
+
+            collect_admitted_uploads(system_files)
             # convert to app config
-            app_config = WorkflowAppConfigManager.get_app_config(
+            app_config = self._app_config_factory(
                 app_model=app_model,
                 workflow=workflow,
             )
@@ -226,7 +313,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 **extract_trace_session_id_from_args(args),
                 "capture_agent_evaluation_trace": capture_agent_evaluation_trace,
             }
-            trace_scope = create_trace_scope(
+            trace_scope = self._trace_scope_factory(
                 tenant_id=app_model.tenant_id,
                 app_id=app_model.id,
                 app_tracing=app_model.tracing,
@@ -244,6 +331,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                     variables=app_config.variables,
                     tenant_id=app_model.tenant_id,
                     strict_type_validation=invoke_from == InvokeFrom.SERVICE_API,
+                    on_admitted_files=collect_admitted_uploads,
                 )
             # init application generate entity
             application_generate_entity = WorkflowAppGenerateEntity(
@@ -269,8 +357,10 @@ class WorkflowAppGenerator(BaseAppGenerator):
 
             # Create repositories
             #
-            # Create session factory
-            session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
+            # Create the repository session factory bound to the request's database.
+            repository_session_factory = self._repository_session_factory
+            if repository_session_factory is None:
+                repository_session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
             # Create workflow execution(aka workflow run) repository
             if triggered_from is not None:
                 # Use explicitly provided triggered_from (for async triggers)
@@ -280,7 +370,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
             else:
                 workflow_triggered_from = WorkflowRunTriggeredFrom.APP_RUN
             workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
-                session_factory=session_factory,
+                session_factory=repository_session_factory,
                 tenant_id=app_model.tenant_id,
                 user=user,
                 app_id=application_generate_entity.app_config.app_id,
@@ -288,12 +378,12 @@ class WorkflowAppGenerator(BaseAppGenerator):
             )
             # Create workflow node execution repository
             workflow_node_execution_repository = WorkflowRepositoryFactory.create_workflow_node_execution_repository(
-                session_factory=session_factory,
+                session_factory=repository_session_factory,
                 tenant_id=app_model.tenant_id,
                 user=user,
                 app_id=application_generate_entity.app_config.app_id,
                 triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                files=build_file_service(session_factory=session_factory),
+                files=build_file_service(session_factory=repository_session_factory),
             )
 
             return self._generate(
@@ -308,6 +398,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 root_node_id=root_node_id,
                 graph_engine_layers=graph_engine_layers,
                 pause_state_config=pause_state_config,
+                restore_file_access=partial(grant_upload_file_access, frozenset(admitted_upload_ids)),
             )
 
     def resume(
@@ -339,7 +430,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
         if application_generate_entity.trace_scope is None:
             application_generate_entity = application_generate_entity.model_copy(
                 update={
-                    "trace_scope": create_trace_scope(
+                    "trace_scope": self._trace_scope_factory(
                         tenant_id=app_model.tenant_id,
                         app_id=app_model.id,
                         app_tracing=app_model.tracing,
@@ -388,8 +479,8 @@ class WorkflowAppGenerator(BaseAppGenerator):
         """
         Generate App response.
 
-        On resume, HITL submissions must already be committed. Restore their
-        EndUser file grants before capturing worker and response contexts.
+        Apply admitted Start uploads and committed HITL file grants before
+        capturing worker and response contexts.
 
         :param app_model: App
         :param workflow: Workflow
@@ -400,7 +491,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
         :param workflow_node_execution_repository: repository for workflow node execution
         :param streaming: is stream
         """
-        with self._bind_file_access_scope(
+        with self._file_access_scope_factory(
             tenant_id=application_generate_entity.app_config.tenant_id,
             user=user,
             invoke_from=invoke_from,
@@ -408,6 +499,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
             grant_file_default_access(application_generate_entity.app_config.variables)
             # Restore grants before copying contexts for both workers and responses.
             restore_file_access()
+            response_file_scope = get_current_file_access_scope()
             # init queue manager
             queue_manager = WorkflowAppQueueManager(
                 task_id=application_generate_entity.task_id,
@@ -473,6 +565,8 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 raise
 
             if isinstance(converted_response, Generator):
+                if response_file_scope is not None:
+                    converted_response = _stream_with_file_access_scope(converted_response, response_file_scope)
                 return self._wrap_stream_with_worker_thread_join(converted_response, worker_thread)
 
             self._join_worker_thread(worker_thread)
@@ -508,7 +602,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
             raise ValueError("inputs is required")
 
         # convert to app config
-        app_config = WorkflowAppConfigManager.get_app_config(app_model=app_model, workflow=workflow)
+        app_config = self._app_config_factory(app_model=app_model, workflow=workflow)
 
         # init application generate entity
         application_generate_entity = WorkflowAppGenerateEntity(
@@ -528,6 +622,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 node_id=node_id, inputs=args["inputs"]
             ),
             workflow_execution_id=str(uuid.uuid4()),
+            allow_human_input=False,
         )
         contexts.plugin_tool_providers.set({})
         contexts.plugin_tool_providers_lock.set(threading.Lock())
@@ -586,6 +681,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
         *,
         execution_identity: WorkflowExecutionIdentity,
         session: Session,
+        trace_session_id: str | None = None,
     ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any]]:
         """
         Generate App response.
@@ -597,6 +693,11 @@ class WorkflowAppGenerator(BaseAppGenerator):
         :param args: request args
         :param streaming: is streamed
         :param session: database session supplied by the caller
+        :param trace_session_id: explicit trace id, or None to derive it from args
+
+        Preconditions: args is a validated LoopNodeRunPayload and session is bound
+        to the workflow database. Postconditions: successful calls return the loop
+        result or stream; missing node_id and inputs retain their ValueErrors.
         """
         if not node_id:
             raise ValueError("node_id is required")
@@ -605,7 +706,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
             raise ValueError("inputs is required")
 
         # convert to app config
-        app_config = WorkflowAppConfigManager.get_app_config(app_model=app_model, workflow=workflow)
+        app_config = self._app_config_factory(app_model=app_model, workflow=workflow)
 
         # init application generate entity
         application_generate_entity = WorkflowAppGenerateEntity(
@@ -619,10 +720,15 @@ class WorkflowAppGenerator(BaseAppGenerator):
             invoke_from=InvokeFrom.DEBUGGER,
             extras={
                 "auto_generate_conversation_name": False,
-                **_extract_trace_session_id_from_debug_args(args),
+                **(
+                    _extract_trace_session_id_from_debug_args(args)
+                    if trace_session_id is None
+                    else extract_trace_session_id_from_args({"trace_session_id": trace_session_id})
+                ),
             },
             single_loop_run=WorkflowAppGenerateEntity.SingleLoopRunEntity(node_id=node_id, inputs=args.inputs or {}),
             workflow_execution_id=str(uuid.uuid4()),
+            allow_human_input=False,
         )
         contexts.plugin_tool_providers.set({})
         contexts.plugin_tool_providers_lock.set(threading.Lock())

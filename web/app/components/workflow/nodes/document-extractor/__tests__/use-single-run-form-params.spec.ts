@@ -21,7 +21,6 @@ describe('document-extractor/use-single-run-form-params', () => {
         id: 'doc-node',
         payload: createData(),
         runInputData: { files: ['old-file'], other: 'preserve' },
-        runInputDataRef: { current: {} },
         getInputVars: () => [],
         setRunInputData,
         toVarInputs: () => [],

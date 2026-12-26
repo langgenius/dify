@@ -1,9 +1,8 @@
-'use client'
-
 import type { Role } from '@/models/access-control'
 import { Field, FieldError } from '@langgenius/dify-ui/field'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -16,7 +15,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
@@ -54,9 +53,8 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
   const { t } = useTranslation(['common', 'permission', 'workspaceMembers'])
   const locale = useLocale()
   const [open, setOpen] = useState(false)
-  const listRef = useRef<HTMLDivElement>(null)
-  const anchorRef = useRef<HTMLDivElement>(null)
-  const [observerReadyKey, setObserverReadyKey] = useState(0)
+  const [listElement, setListElement] = useState<HTMLDivElement | null>(null)
+  const [anchorElement, setAnchorElement] = useState<HTMLDivElement | null>(null)
   const language = getAccessControlTemplateLanguage(locale)
 
   const {
@@ -80,8 +78,8 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
 
     if (rolesError || !open) return
 
-    if (anchorRef.current && listRef.current) {
-      const listHeight = listRef.current.clientHeight
+    if (anchorElement && listElement) {
+      const listHeight = listElement.clientHeight
       const dynamicMargin = Math.max(100, Math.min(listHeight * 0.2, 200))
 
       observer = new IntersectionObserver(
@@ -96,11 +94,11 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
             fetchNextPage()
         },
         {
-          root: listRef.current,
+          root: listElement,
           rootMargin: `${dynamicMargin}px`,
         },
       )
-      observer.observe(anchorRef.current)
+      observer.observe(anchorElement)
     }
 
     return () => observer?.disconnect()
@@ -111,20 +109,11 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
     rolesError,
     hasNextPage,
     open,
-    observerReadyKey,
+    listElement,
+    anchorElement,
   ])
 
   const roles = rolesData?.pages.flatMap((page) => page.data) ?? []
-
-  const setListElement = useCallback((node: HTMLDivElement | null) => {
-    listRef.current = node
-    setObserverReadyKey((key) => key + 1)
-  }, [])
-
-  const setAnchorElement = useCallback((node: HTMLDivElement | null) => {
-    anchorRef.current = node
-    setObserverReadyKey((key) => key + 1)
-  }, [])
 
   const getRoleDescription = (role: Role) => {
     if (role.description) return role.description
@@ -160,6 +149,7 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
           <SelectValue
             placeholder={t(($) => $['members.selectRole'], { ns: 'workspaceMembers' })}
           />
+          <SelectIcon />
         </SelectTrigger>
         <SelectPortal>
           <SelectPositioner>

@@ -1,6 +1,6 @@
 import type { ZodType } from 'zod'
 import type { BaseConfiguration } from '@/app/components/base/form/form-scenarios/base/types'
-import { useCallback, useImperativeHandle } from 'react'
+import { useImperativeHandle } from 'react'
 import { useAppForm } from '@/app/components/base/form'
 import BaseField from '@/app/components/base/form/form-scenarios/base/field'
 import { toast } from '@/app/notifications'
@@ -53,9 +53,9 @@ const Form = ({
     }
   }, [form])
 
-  const handleReset = useCallback(() => {
+  const handleReset = () => {
     form.reset()
-  }, [form])
+  }
 
   return (
     <form
@@ -66,9 +66,8 @@ const Form = ({
         form.handleSubmit()
       }}
     >
-      <form.Subscribe
-        selector={(state) => state.isDirty}
-        children={(isDirty) => (
+      <form.Subscribe selector={(state) => state.isDirty}>
+        {(isDirty) => (
           <Header
             onReset={handleReset}
             resetDisabled={!isDirty}
@@ -76,7 +75,7 @@ const Form = ({
             previewDisabled={isRunning}
           />
         )}
-      />
+      </form.Subscribe>
       <div className="flex flex-col gap-3 border-t border-divider-subtle px-4 py-3">
         {configurations.map((config) => (
           <BaseField key={config.variable} form={form} config={config} />

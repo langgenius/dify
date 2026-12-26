@@ -1,3 +1,4 @@
+import type { EventEmitterValue } from '@/context/event-emitter'
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
@@ -5,8 +6,7 @@ import {
   renderWorkflowComponent,
 } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
-import { EventEmitterContextProvider as EventEmitterProvider } from '@/context/event-emitter-provider'
+import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import RunMode from '../run-mode'
 
 const workflowHookMocks = vi.hoisted(() => ({
@@ -14,18 +14,12 @@ const workflowHookMocks = vi.hoisted(() => ({
   handleStopRun: vi.fn(),
 }))
 
-let emit: NonNullable<ReturnType<typeof useEventEmitterContextContext>['eventEmitter']>['emit']
-const EventSource = () => {
-  const { eventEmitter } = useEventEmitterContextContext()
-  emit = (event) => eventEmitter?.emit(event)
-  return null
-}
-const renderRunMode = (text?: string, workflowRunningData?: ReturnType<typeof baseRunningData>) =>
-  renderWorkflowComponent(
-    <EventEmitterProvider>
-      <EventSource />
+const renderRunMode = (text?: string, workflowRunningData?: ReturnType<typeof baseRunningData>) => {
+  const eventEmitter = new EventEmitter<EventEmitterValue>()
+  const view = renderWorkflowComponent(
+    <EventEmitterContext value={{ eventEmitter }}>
       <RunMode text={text} />
-    </EventEmitterProvider>,
+    </EventEmitterContext>,
     {
       initialStoreState: { workflowRunningData },
       // Start and stop come from the snippet hooks through the hooks store.
@@ -35,6 +29,8 @@ const renderRunMode = (text?: string, workflowRunningData?: ReturnType<typeof ba
       },
     },
   )
+  return { ...view, eventEmitter }
+}
 
 describe('RunMode', () => {
   beforeEach(() => {
@@ -44,10 +40,10 @@ describe('RunMode', () => {
   it('should start a snippet test run when idle', async () => {
     const user = userEvent.setup()
 
-    renderRunMode('Run snippet')
+    const { eventEmitter } = renderRunMode('Run snippet')
     act(() => {
-      emit({ type: 'unrelated-event' })
-      emit('plain-message')
+      eventEmitter.emit({ type: 'unrelated-event' })
+      eventEmitter.emit('plain-message')
     })
 
     await user.click(screen.getByRole('button', { name: /Run snippet/i }))
@@ -59,7 +55,7 @@ describe('RunMode', () => {
   it('should stop the running workflow from the stop button and workflow stop event', async () => {
     const user = userEvent.setup()
 
-    renderRunMode(undefined, baseRunningData())
+    const { eventEmitter } = renderRunMode(undefined, baseRunningData())
 
     expect(screen.getByRole('button', { name: /workflow\.common\.running/i })).toBeDisabled()
 
@@ -69,7 +65,7 @@ describe('RunMode', () => {
 
     expect(workflowHookMocks.handleStopRun).toHaveBeenCalledWith('task-1')
 
-    act(() => emit({ type: EVENT_WORKFLOW_STOP }))
+    act(() => eventEmitter.emit({ type: EVENT_WORKFLOW_STOP }))
 
     expect(workflowHookMocks.handleStopRun).toHaveBeenCalledTimes(2)
   })

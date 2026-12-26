@@ -167,7 +167,7 @@ Convert audio file to text using speech-to-text service.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AudioToTextResponse](#audiototextresponse)<br> |
-| 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderNotSupportSpeechToTextError](#providernotsupportspeechtotexterror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[SpeechToTextDisabledError](#speechtotextdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[SpeechToTextDisabledError](#speechtotextdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 401 | Unauthorized | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 413 | Audio file too large | **application/json**: [AudioTooLargeError](#audiotoolargeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 415 | Unsupported audio type | **application/json**: [UnsupportedAudioTypeError](#unsupportedaudiotypeerror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -1695,7 +1695,7 @@ Convert text to audio using text-to-speech service.
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Success |  |
+| 200 | Success | **application/json**: null<br>**audio/aac**: binary<br>**audio/flac**: binary<br>**audio/mp4**: binary<br>**audio/mpeg**: binary<br>**audio/ogg**: binary<br>**audio/wav**: binary<br>**audio/webm**: binary<br> |
 | 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 401 | Unauthorized | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 500 | Internal Server Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -1956,7 +1956,7 @@ Agent config version not found.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AppMode | string |  |  |
+| AppMode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "channel", "chat", "completion", "rag-pipeline", "workflow" |  |  |
 
 #### AppMoreLikeThisDisabledError
 
@@ -1976,7 +1976,7 @@ The 'More like this' feature is disabled. Please refresh your page.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AppSelectorScope | string |  |  |
+| AppSelectorScope | string, <br>**Available values:** "all", "chat", "completion", "workflow" |  |  |
 
 #### AppSuggestedQuestionsAfterAnswerDisabledError
 
@@ -1993,6 +1993,12 @@ App unavailable, please check your app configurations.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | AppUnavailableError |  | App unavailable, please check your app configurations. |  |
+
+#### AudioBinaryResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AudioBinaryResponse | string |  |  |
 
 #### AudioToTextResponse
 
@@ -2012,7 +2018,7 @@ Audio size exceeded. {message}
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AuthReasonCode | string |  |  |
+| AuthReasonCode | string, <br>**Available values:** "credential_expired", "credential_invalid", "credential_revoked", "provider_network_error", "provider_rate_limited", "provider_timeout", "provider_unavailable" |  |  |
 
 #### AuthenticationFailedError
 
@@ -2050,7 +2056,127 @@ Button styles for user actions.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ButtonStyle | string | Button styles for user actions. |  |
+| ButtonStyle | string, <br>**Available values:** "accent", "default", "ghost", "primary" | Button styles for user actions. |  |
+
+#### CallInputGap
+
+Display data for a native child that concluded without the requested input.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| artifacts | [ [JsonValue](#jsonvalue) ] |  | Yes |
+| completed_work | string |  | Yes |
+| missing_input | string |  | Yes |
+| reason | string, <br>**Available values:** "parent_input_timeout", "parent_input_unavailable", "parent_input_unconfirmed" | *Enum:* `"parent_input_timeout"`, `"parent_input_unavailable"`, `"parent_input_unconfirmed"` | Yes |
+
+#### CallLogAuthorization
+
+Retained provider action with an optional verified help path.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| path | string |  | No |
+| path_available | boolean |  | Yes |
+| reason | string |  | No |
+
+#### CallLogExchange
+
+Handoff fields shared by runtime Thinking and admitted Console Call logs.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| call_id | string |  | Yes |
+| context_id | string |  | No |
+| created_at | dateTime |  | Yes |
+| has_more | boolean |  | No |
+| input | [JsonValue](#jsonvalue) |  | No |
+| input_gap | [CallInputGap](#callinputgap) | Present only when a native child ended without the requested input. Output stays unchanged. | No |
+| last_sequence | integer |  | No |
+| messages | [ [CallLogMessage](#calllogmessage) ] |  | No |
+| next_sequence | integer |  | No |
+| output | [JsonValue](#jsonvalue) |  | No |
+| previous_call_id | string |  | No |
+| reply_state | [CallReplyState](#callreplystate) |  | Yes |
+| status | [CallLogStatus](#calllogstatus) |  | Yes |
+| status_details | [CallLogStatusDetails](#calllogstatusdetails) |  | Yes |
+| status_message | string | Safe explanation of a recorded abnormal outcome, independent of the business output. | No |
+| target_icon | [CallTargetIcon](#calltargeticon) |  | No |
+| target_id | string |  | Yes |
+| target_kind | [TargetKind](#targetkind) |  | Yes |
+| target_name | string | Display name of the configured Dify target. | No |
+| task_name | string | Temporary assignment name, limited by the server to 64 Unicode code points. | No |
+| task_title | string | First line of the original temporary task for display when no explicit task name was supplied. | No |
+
+#### CallLogMessage
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | dateTime |  | Yes |
+| payload | [JsonValue](#jsonvalue) |  | No |
+| role | [CallLogMessageRole](#calllogmessagerole) |  | Yes |
+| sequence | integer |  | Yes |
+| type | [CallLogMessageType](#calllogmessagetype) |  | Yes |
+
+#### CallLogMessageRole
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogMessageRole | string, <br>**Available values:** "parent", "subagent" |  |  |
+
+#### CallLogMessageType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogMessageType | string, <br>**Available values:** "authorization_required", "input_required", "input_unavailable", "needs_input", "progress", "supplement" |  |  |
+
+#### CallLogStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogStatus | string, <br>**Available values:** "authorization_required", "dispatching", "failed", "input_required", "not_executed", "outcome_unknown", "queued", "running", "stop_unconfirmed", "stopped", "succeeded" |  |  |
+
+#### CallLogStatusDetails
+
+Independent lifecycle facts; business replies are only in Input, Output and Messages.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| authorization | [CallLogAuthorization](#calllogauthorization) |  | No |
+| cancel_dispatched_at | string |  | No |
+| deadline_at | string |  | No |
+| last_execution_state | string |  | No |
+| lifecycle_status | [CallStatus](#callstatus) |  | Yes |
+| reason | string |  | No |
+| stop_confirmed_at | string |  | No |
+| stop_confirmed_source | string |  | No |
+| stop_requested_at | string |  | No |
+| stop_requested_reason | string |  | No |
+| terminal_at | string |  | No |
+| wait_ended_at | string |  | No |
+| wait_ended_reason | string |  | No |
+
+#### CallReplyState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallReplyState | string, <br>**Available values:** "no_reply", "pending", "received" |  |  |
+
+#### CallStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallStatus | string, <br>**Available values:** "dispatching", "failed", "not_executed", "outcome_unknown", "queued", "running", "stop_unconfirmed", "stopped", "succeeded" |  |  |
+
+#### CallTargetIcon
+
+Display-only icon of an admitted target. Uploaded images use a signed URL.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| icon | string |  | No |
+| icon_background | string |  | No |
+| icon_type | [IconType](#icontype) |  | Yes |
+| icon_url | string |  | No |
 
 #### ChangeEmailResetPayload
 
@@ -2140,7 +2266,7 @@ Completion request failed.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ConnectionClaimErrorCode | string |  |  |
+| ConnectionClaimErrorCode | string, <br>**Available values:** "app_not_found", "connection_claim_unavailable", "connection_conflict", "end_user_busy", "end_user_login_required", "migration_not_ready", "unauthorized", "web_app_access_denied" |  |  |
 
 #### ConnectionClaimErrorResponse
 
@@ -2250,13 +2376,13 @@ must never be written back as a global credential state change.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ConnectionCredentialStatus | string | Last known credential lifecycle state, not readiness for a particular node.  Keep the existing storage values. App-specific Client mismatches and unbinding must never be written back as a global credential state change. |  |
+| ConnectionCredentialStatus | string, <br>**Available values:** "connected", "invalid", "reconnect_required" | Last known credential lifecycle state, not readiness for a particular node.  Keep the existing storage values. App-specific Client mismatches and unbinding must never be written back as a global credential state change. |  |
 
 #### ConnectionCredentialType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ConnectionCredentialType | string |  |  |
+| ConnectionCredentialType | string, <br>**Available values:** "api-key", "oauth2" |  |  |
 
 #### ConnectionCredentialsInvalidError
 
@@ -2460,7 +2586,7 @@ Outcome of a single provider check, separate from stored credential state.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CredentialCheckStatus | string | Outcome of a single provider check, separate from stored credential state. |  |
+| CredentialCheckStatus | string, <br>**Available values:** "invalid", "temporarily_unavailable", "unsupported", "valid" | Outcome of a single provider check, separate from stored credential state. |  |
 
 #### CredentialCheckUnavailableError
 
@@ -2484,7 +2610,7 @@ Enum representing the deployment edition of the platform.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DeploymentEdition | string | Enum representing the deployment edition of the platform. |  |
+| DeploymentEdition | string, <br>**Available values:** "CLOUD", "COMMUNITY", "ENTERPRISE" | Enum representing the deployment edition of the platform. |  |
 
 #### EmailAlreadyInUseError
 
@@ -2689,7 +2815,7 @@ stays open because ``HTTPException.data`` may carry extra keys.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ExecutionContentType | string |  |  |
+| ExecutionContentType | string, <br>**Available values:** "human_input" |  |  |
 
 #### ExpiredError
 
@@ -2758,13 +2884,13 @@ File size exceeded. {message}
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FileTransferMethod | string |  |  |
+| FileTransferMethod | string, <br>**Available values:** "datasource_file", "local_file", "remote_url", "tool_file" |  |  |
 
 #### FileType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FileType | string |  |  |
+| FileType | string, <br>**Available values:** "audio", "custom", "document", "image", "video" |  |  |
 
 #### FileWithSignedUrl
 
@@ -3035,6 +3161,14 @@ Model class for i18n object.
 | pt_BR | string |  | No |
 | zh_Hans | string |  | No |
 
+#### IconType
+
+Supported App and Site icon representations.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| IconType | string, <br>**Available values:** "emoji", "image", "link" | Supported App and Site icon representations. |  |
+
 #### InvalidAccountPasswordError
 
 The password does not satisfy the account password policy.
@@ -3121,7 +3255,7 @@ Immutable evidence identity; no signed URLs, tokens or storage keys.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| LicenseStatus | string |  |  |
+| LicenseStatus | string, <br>**Available values:** "active", "expired", "expiring", "inactive", "lost", "none" |  |  |
 
 #### LicenseStatusModel
 
@@ -3133,7 +3267,7 @@ Immutable evidence identity; no signed URLs, tokens or storage keys.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| LoginMode | string |  |  |
+| LoginMode | string, <br>**Available values:** "console", "end_user" |  |  |
 
 #### LoginPayload
 
@@ -3220,7 +3354,7 @@ Dify Hosted OpenAI trial currently not support the GPT-4 model.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelSelectorScope | string |  |  |
+| ModelSelectorScope | string, <br>**Available values:** "llm", "moderation", "rerank", "speech2text", "text-embedding", "tts", "vision" |  |  |
 
 #### NoAudioUploadedError
 
@@ -3244,7 +3378,7 @@ The current selection's effective status for one published Tool node.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| NodeConnectionStatus | string | The current selection's effective status for one published Tool node. |  |
+| NodeConnectionStatus | string, <br>**Available values:** "connected", "disconnected", "invalid", "reconnect_required" | The current selection's effective status for one published Tool node. |  |
 
 #### NotChatAppError
 
@@ -3334,7 +3468,7 @@ Too many password reset emails have been sent. Please try again in {minutes} min
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PluginInstallationScope | string |  |  |
+| PluginInstallationScope | string, <br>**Available values:** "all", "none", "official_and_specific_partners", "official_only" |  |  |
 
 #### ProviderConfig
 
@@ -3358,7 +3492,7 @@ Model class for common provider settings like credentials
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ProviderConfigType | string |  |  |
+| ProviderConfigType | string, <br>**Available values:** "app-selector", "array[tools]", "boolean", "model-selector", "secret-input", "select", "text-input" |  |  |
 
 #### ProviderNotInitializeError
 
@@ -3367,14 +3501,6 @@ No valid model provider credentials found. Please go to Settings -> Model Provid
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ProviderNotInitializeError |  | No valid model provider credentials found. Please go to Settings -> Model Provider to complete your provider credentials. |  |
-
-#### ProviderNotSupportSpeechToTextError
-
-Provider not support speech to text.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ProviderNotSupportSpeechToTextError |  | Provider not support speech to text. |  |
 
 #### ProviderQuotaExceededError
 
@@ -3564,7 +3690,7 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| SSOProtocol | string |  |  |
+| SSOProtocol | string, <br>**Available values:** "oauth2", "oidc", "saml" |  |  |
 
 #### SavedMessageCreatePayload
 
@@ -3686,6 +3812,12 @@ Default configuration for form inputs.
 | video_file_size_limit | integer |  | Yes |
 | workflow_file_upload_limit | integer |  | Yes |
 
+#### TargetKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| TargetKind | string, <br>**Available values:** "dify", "external", "temporary" |  |  |
+
 #### TextToAudioPayload
 
 | Name | Type | Description | Required |
@@ -3693,7 +3825,7 @@ Default configuration for form inputs.
 | message_id | string | Message ID. Takes priority over `text` when both are provided. | No |
 | streaming | boolean | Reserved for compatibility; TTS response streaming is determined by the provider output. | No |
 | text | string | Speech content to convert. | No |
-| voice | string | Voice to use for text-to-speech. Available voices depend on the TTS provider configured for this app. Omit to use the app's configured voice when available; that value is exposed by [Get App Parameters](/api-reference/applications/get-app-parameters) as `text_to_speech.voice`. | No |
+| voice | string | Voice to use for text-to-speech. Available voices depend on the TTS provider configured for this app. TTS must be enabled. Omit the voice or send an empty string to use the app's configured voice. The configured voice is exposed by [Get App Parameters](/api-reference/applications/get-app-parameters) as `text_to_speech.voice`. | No |
 
 #### TooManyFilesError
 
@@ -3719,7 +3851,7 @@ Usage at this call's dispatch boundary and its authoritative disposition.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ToolSelectorScope | string |  |  |
+| ToolSelectorScope | string, <br>**Available values:** "all", "builtin", "custom", "workflow" |  |  |
 
 #### TriggerWorkflowServiceModeUnavailableError
 
@@ -3770,7 +3902,7 @@ in form definition, or a variable while the workflow is running.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ValueSourceType | string | ValueSourceType records whether the value comes from a static setting in form definition, or a variable while the workflow is running. |  |
+| ValueSourceType | string, <br>**Available values:** "constant", "variable" | ValueSourceType records whether the value comes from a static setting in form definition, or a variable while the workflow is running. |  |
 
 #### VerificationTokenResponse
 
@@ -3952,6 +4084,7 @@ Web App login is temporarily unavailable. Please retry.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| agent_calls | [ [CallLogExchange](#calllogexchange) ] | Direct calls of this Agent conversation turn, ordered by creation time. No nested logs or traces. | No |
 | agent_thoughts | [ [AgentThought](#agentthought) ] |  | Yes |
 | answer | string |  | Yes |
 | answer_tokens | integer |  | No |

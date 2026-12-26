@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AppDetailSiteResponse,
   AppDetailWithSite,
@@ -30,11 +28,13 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-u
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
@@ -59,6 +59,7 @@ import {
 } from '@/app/components/billing/pricing/query-params'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { languages } from '@/i18n/language'
+import { normalizeLocale } from '@/i18n/locale'
 import { consoleQuery } from '@/service/console'
 
 type SettingsDialogProps = {
@@ -211,7 +212,9 @@ function SettingsForm({
   onSubmit: (params: AppSiteUpdatePayload) => Promise<void>
 }) {
   const [inputInfo, setInputInfo] = useState(() => createInputInfo(appInfo))
-  const [language, setLanguage] = useState(appInfo.site.default_language)
+  const [language, setLanguage] = useState<Language>(() =>
+    normalizeLocale(appInfo.site.default_language),
+  )
   const { t } = useTranslation(['app', 'appOverview', 'common'])
   const [appIcon, setAppIcon] = useState<SettingsAppIconSelection>(() => createAppIcon(appInfo))
   const settingsResetKey = getSettingsResetKey(appInfo)
@@ -220,7 +223,7 @@ function SettingsForm({
   if (previousSettingsResetKey !== settingsResetKey) {
     setPreviousSettingsResetKey(settingsResetKey)
     setInputInfo(createInputInfo(appInfo))
-    setLanguage(appInfo.site.default_language)
+    setLanguage(normalizeLocale(appInfo.site.default_language))
     setAppIcon(createAppIcon(appInfo))
   }
 
@@ -393,7 +396,10 @@ function SettingsForm({
               {t(($) => $[`${prefixSettings}.language`], { ns: 'appOverview' })}
             </SelectLabel>
             <SelectTrigger className="w-50">
-              {selectedLanguage?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+              <SelectValue>
+                {selectedLanguage?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+              </SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {LANGUAGE_OPTIONS.map((item) => (

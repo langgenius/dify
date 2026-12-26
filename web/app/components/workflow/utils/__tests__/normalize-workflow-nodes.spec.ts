@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { BlockEnum } from '../../types'
 import { normalizeWorkflowNodes } from '../normalize-workflow-nodes'
 

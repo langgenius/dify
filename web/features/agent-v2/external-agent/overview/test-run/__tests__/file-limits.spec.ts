@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
 import { getTestFileRules, localFileMime, suggestedLinkFile } from '../file-limits'
 

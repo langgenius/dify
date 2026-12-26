@@ -1,5 +1,5 @@
 import { screen } from '@testing-library/react'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { TemplateDetailRouteProvider } from '../template-detail-route'
 
 // Browser location.replace is non-configurable and would leave the test page. Keep this redirect boundary in unit.

@@ -1,5 +1,3 @@
-'use client'
-
 import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -27,8 +25,6 @@ export function CommunityEditionTip({ tip, side, align, className }: CommunityEd
     <Popover>
       <PopoverTrigger
         openOnHover
-        delay={300}
-        closeDelay={200}
         aria-label={tip}
         render={
           <button

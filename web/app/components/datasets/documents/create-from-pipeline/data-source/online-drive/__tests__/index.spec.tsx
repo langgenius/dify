@@ -7,7 +7,8 @@ import { StrictMode } from 'react'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { DatasourceType, OnlineDriveFileType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { createDataSourceStore, DataSourceContext } from '../../store'
 import OnlineDrive from '../index'
@@ -38,9 +39,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 vi.mock('@/app/notifications', () => ({ toast: { error: toastError } }))
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    select: (state: { dataset: { pipeline_id: string } }) => unknown,
-  ) => select({ dataset: { pipeline_id: 'pipeline-123' } }),
+  useDatasetDetailContext: () => ({ dataset: { pipeline_id: 'pipeline-123' } }),
 }))
 const onUrlUpdate = vi.fn()
 const render = createNuqsTestRenderer(renderWithConsoleQuery, () => ({ onUrlUpdate }))
@@ -67,6 +66,7 @@ function setup({
   single = false,
   draft = false,
   strictMode = false,
+  connected = false,
 } = {}) {
   const store = createDataSourceStore()
   store.setState({
@@ -83,7 +83,20 @@ function setup({
     consoleQuery.auth.plugin.datasource.byProviderId.get.queryOptions({
       input: { params: { provider_id: 'plugin-123/drive' } },
     }).queryKey,
-    { result: [] },
+    {
+      result: connected
+        ? [
+            {
+              id: 'credential-1',
+              name: 'Drive',
+              avatar_url: '',
+              type: 'oauth2',
+              is_default: true,
+              credential: {},
+            },
+          ]
+        : [],
+    },
   )
   const content = (
     <DataSourceContext value={store}>
@@ -102,6 +115,7 @@ function setup({
 function callbacks(): {
   onDataSourceNodeCompleted: (data: DataSourceNodeCompletedResponse) => void
   onDataSourceNodeError: (data: DataSourceNodeErrorResponse) => void
+  onError: (message: string) => void
 } {
   return streamEvents.mock.lastCall![1] as ReturnType<typeof callbacks>
 }
@@ -160,6 +174,21 @@ it.each([true, false])(
 it('does not request files without a credential', () => {
   setup({ cached: false, credential: '' })
   expect(streamEvents).not.toHaveBeenCalled()
+  expect(screen.getByText('datasetPipeline.onlineDrive.emptyFolder')).toBeInTheDocument()
+})
+
+it('loads instead of showing an empty folder until the first credential is selected', () => {
+  setup({ cached: false, credential: '', connected: true })
+  expect(screen.getByRole('progressbar')).toBeInTheDocument()
+  expect(screen.queryByText('datasetPipeline.onlineDrive.emptyFolder')).not.toBeInTheDocument()
+})
+
+it('stops loading when the request itself fails', async () => {
+  setup({ cached: false })
+  await waitFor(() => expect(streamEvents).toHaveBeenCalledOnce())
+  expect(screen.getByRole('progressbar')).toBeInTheDocument()
+  act(() => callbacks().onError('Server Error'))
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
 })
 
 it('uses cached files, selects them independently and clears selection when opening a folder', async () => {

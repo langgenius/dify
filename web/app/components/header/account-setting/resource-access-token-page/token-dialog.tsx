@@ -1,11 +1,11 @@
-'use client'
-
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { SubmitEvent } from 'react'
 import type { DialogState, ResourceCandidate } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -17,7 +17,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -29,26 +29,20 @@ export default function ResourceAccessTokenDialog({
   state,
   onOpenChange,
   onSaved,
-}: {
-  open: boolean
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   state: DialogState
-  onOpenChange: (open: boolean) => void
   onSaved: () => void
 }) {
   const { t } = useTranslation(['common', 'accountSettings'])
   const isEdit = state.mode === 'edit'
   const [name, setName] = useState(isEdit ? state.row.name : '')
-  const initialResources = useMemo<ResourceCandidate[]>(
-    () =>
-      isEdit
-        ? state.row.relations.map((relation) => ({
-            id: relation.resource_id,
-            name: relation.resource_name,
-            type: relation.resource_type,
-          }))
-        : [],
-    [isEdit, state],
-  )
+  const initialResources: ResourceCandidate[] = isEdit
+    ? state.row.relations.map((relation) => ({
+        id: relation.resource_id,
+        name: relation.resource_name,
+        type: relation.resource_type,
+      }))
+    : []
   const [selectedResources, setSelectedResources] = useState<Map<string, ResourceCandidate>>(
     () => new Map(initialResources.map((resource) => [candidateKey(resource), resource])),
   )
@@ -119,7 +113,7 @@ export default function ResourceAccessTokenDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent backdropProps={{ forceRender: true }} className="w-168 overflow-hidden">
+      <DialogContent className="w-2xl overflow-hidden">
         <DialogHeader>
           <DialogTitle>
             {isEdit
@@ -153,9 +147,9 @@ export default function ResourceAccessTokenDialog({
               </div>
             </DialogBody>
             <DialogFooter>
-              <Button onClick={() => onOpenChange(false)}>
+              <DialogClose render={<Button />}>
                 {t(($) => $['resourceAccessToken.done'], { ns: 'accountSettings' })}
-              </Button>
+              </DialogClose>
             </DialogFooter>
           </>
         ) : (
@@ -184,9 +178,9 @@ export default function ResourceAccessTokenDialog({
             </DialogBody>
 
             <DialogFooter>
-              <Button type="button" onClick={() => onOpenChange(false)}>
+              <DialogClose render={<Button type="button" />}>
                 {t(($) => $['operation.cancel'], { ns: 'common' })}
-              </Button>
+              </DialogClose>
               <Button
                 type="submit"
                 variant="primary"

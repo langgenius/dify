@@ -135,27 +135,6 @@ export const zSimpleResultResponse = z.object({
 })
 
 /**
- * DifyBuilderFeatureUnavailableResponse
- *
- * Builder is not enabled for the workspace (the shared ``dify_builder_required`` gate).
- */
-export const zDifyBuilderFeatureUnavailableResponse = z.object({
-  code: z.literal('feature_unavailable'),
-})
-
-/**
- * BuilderPolicyConflictError
- *
- * Workspace Builder policy changed; reload before saving.
- */
-export const zBuilderPolicyConflictError = zErrorResponse.and(
-  z.object({
-    code: z.literal('builder_policy_conflict'),
-    status: z.literal(409),
-  }),
-)
-
-/**
  * EndpointCreatePayload
  */
 export const zEndpointCreatePayload = z.object({
@@ -299,6 +278,73 @@ export const zCreateImBindingRequest = z.object({
 export const zSetContactImOverrideRequest = z.object({
   identity_id: z.string(),
 })
+
+/**
+ * WorkspaceMemberContactCountResponse
+ */
+export const zWorkspaceMemberContactCountResponse = z.object({
+  total: z.int().gte(0),
+})
+
+/**
+ * ForbiddenError
+ *
+ * You don't have the permission to access the requested resource.
+ */
+export const zForbiddenError = zErrorResponse.and(
+  z.object({
+    code: z.literal('forbidden'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * AgentNotFoundError
+ *
+ * Agent not found.
+ */
+export const zAgentNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_not_found_error'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * AppNotFoundError
+ *
+ * App not found.
+ */
+export const zAppNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * LogExportResultNotFoundError
+ *
+ * The failed log export is no longer available.
+ */
+export const zLogExportResultNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_export_result_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * LogExportLimitReachedError
+ *
+ * There is already an active log export for this requester and app.
+ */
+export const zLogExportLimitReachedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_export_limit_reached'),
+    status: z.literal(429),
+  }),
+)
 
 /**
  * MemberInvitePayload
@@ -463,18 +509,6 @@ export const zCannotOperateSelfError = zErrorResponse.and(
   z.object({
     code: z.literal('cannot_operate_self'),
     status: z.literal(400),
-  }),
-)
-
-/**
- * ForbiddenError
- *
- * You don't have the permission to access the requested resource.
- */
-export const zForbiddenError = zErrorResponse.and(
-  z.object({
-    code: z.literal('forbidden'),
-    status: z.literal(403),
   }),
 )
 
@@ -1818,7 +1852,7 @@ export const zImportStatus = z.enum(['completed', 'completed-with-warnings', 'fa
 /**
  * DslImportWarning
  *
- * Portable DSL reference that could not be restored in the target workspace.
+ * Something an import could not carry over as written, such as a reference missing in the target workspace.
  */
 export const zDslImportWarning = z.object({
   code: z.string(),
@@ -1838,56 +1872,6 @@ export const zSnippetImportResponse = z.object({
   snippet_id: z.string().nullable(),
   status: zImportStatus,
   warnings: z.array(zDslImportWarning),
-})
-
-/**
- * CognitionModelResponse
- */
-export const zCognitionModelResponse = z.object({
-  completion_params: z.record(z.string(), z.unknown()),
-  health: z.enum(['configured', 'unavailable', 'unknown']),
-  id: z.string(),
-  mode: z.string(),
-  name: z.string(),
-  provider: z.string(),
-})
-
-/**
- * DifyBuilderPolicyResponse
- */
-export const zDifyBuilderPolicyResponse = z.object({
-  available: z.boolean(),
-  default_model_id: z.string().nullable(),
-  enabled: z.boolean(),
-  fallback_model_ids: z.array(z.string()),
-  models: z.array(zCognitionModelResponse),
-  reason_code: z
-    .enum(['builder_disabled', 'model_availability_unknown', 'model_unavailable'])
-    .nullable(),
-  revision: z.int(),
-  source: z.enum(['explicit', 'workspace_default']),
-})
-
-/**
- * CognitionModelPayload
- */
-export const zCognitionModelPayload = z.object({
-  completion_params: z.record(z.string(), z.unknown()).optional(),
-  id: z.string().min(1).max(255),
-  mode: z.enum(['chat', 'completion']),
-  name: z.string().min(1).max(255),
-  provider: z.string().min(1).max(255),
-})
-
-/**
- * DifyBuilderPolicyPayload
- */
-export const zDifyBuilderPolicyPayload = z.object({
-  default_model_id: z.string().min(1).max(255).nullable(),
-  enabled: z.boolean(),
-  expected_revision: z.int().gte(0),
-  fallback_model_ids: z.array(z.string().min(1).max(255)).max(19).optional(),
-  models: z.array(zCognitionModelPayload).max(20),
 })
 
 /**
@@ -2051,6 +2035,11 @@ export const zDebugChannel = z.enum([
 export const zHumanInputTestChannelsResponse = z.object({
   channels: z.array(zDebugChannel),
 })
+
+/**
+ * LogExportStatus
+ */
+export const zLogExportStatus = z.enum(['canceled', 'failed', 'pending', 'processing', 'ready'])
 
 /**
  * MemberInviteSuccessResponse
@@ -2859,22 +2848,6 @@ export const zI18nObject = z.object({
 })
 
 /**
- * PluginParameterOption
- */
-export const zPluginParameterOption = z.object({
-  icon: z.string().nullish(),
-  label: zI18nObject,
-  value: z.string(),
-})
-
-/**
- * PluginDynamicOptionsResponse
- */
-export const zPluginDynamicOptionsResponse = z.object({
-  options: z.array(zPluginParameterOption),
-})
-
-/**
  * ToolLabel
  *
  * Tool label
@@ -3680,6 +3653,66 @@ export const zGetLatestImSyncRunResponse = z.object({
 })
 
 /**
+ * LogExportKind
+ */
+export const zLogExportKind = z.enum(['agent', 'conversation', 'workflow'])
+
+/**
+ * LogExportResultStatus
+ *
+ * Only ready and failed task states are exposed as result notifications.
+ */
+export const zLogExportResultStatus = z.enum(['failed', 'ready'])
+
+/**
+ * LogExportResultResponse
+ */
+export const zLogExportResultResponse = z.object({
+  app_id: z.string(),
+  app_name: z.string(),
+  end: z.iso.datetime().nullable(),
+  expires_at: z.iso.datetime(),
+  kind: zLogExportKind,
+  start: z.iso.datetime().nullable(),
+  status: zLogExportResultStatus,
+  task_id: z.string(),
+})
+
+/**
+ * LogExportResultsResponse
+ */
+export const zLogExportResultsResponse = z.object({
+  has_active: z.boolean(),
+  next_offset: z.int().nullable(),
+  results: z.array(zLogExportResultResponse),
+})
+
+/**
+ * LogExportStage
+ */
+export const zLogExportStage = z.enum(['preparing', 'uploading', 'writing'])
+
+/**
+ * LogExportProgressResponse
+ *
+ * The last reported stage and CSV data-row count for the current attempt.
+ */
+export const zLogExportProgressResponse = z.object({
+  rows_written: z.int().gte(0),
+  stage: zLogExportStage,
+})
+
+/**
+ * LogExportRetryResponse
+ */
+export const zLogExportRetryResponse = z.object({
+  estimated_rows: z.int().gte(0).nullish(),
+  progress: zLogExportProgressResponse.nullish(),
+  status: zLogExportStatus,
+  task_id: z.string(),
+})
+
+/**
  * ConfigurateMethod
  *
  * Enum class for configurate method of provider model.
@@ -4116,6 +4149,36 @@ export const zPluginTasksResponse = z.object({
  */
 export const zPluginTaskResponse = z.object({
   task: zPluginInstallTask,
+})
+
+/**
+ * PluginParameterShowOnCondition
+ *
+ * YAML ``show_on`` entry: AND-joined sibling parameter visibility.
+ *
+ * The field (or select option) is shown only when every listed sibling's
+ * configured value equals the given string literal.
+ */
+export const zPluginParameterShowOnCondition = z.object({
+  value: z.string(),
+  variable: z.string(),
+})
+
+/**
+ * PluginParameterOption
+ */
+export const zPluginParameterOption = z.object({
+  icon: z.string().nullish(),
+  label: zI18nObject,
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
+  value: z.string(),
+})
+
+/**
+ * PluginDynamicOptionsResponse
+ */
+export const zPluginDynamicOptionsResponse = z.object({
+  options: z.array(zPluginParameterOption),
 })
 
 /**
@@ -5717,6 +5780,7 @@ export const zToolParameter = z.object({
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
   scope: z.string().nullish(),
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),
   type: zToolParameterType,
 })
@@ -5931,6 +5995,7 @@ export const zAgentStrategyParameter = z.object({
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
   scope: z.string().nullish(),
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),
   type: zAgentStrategyParameterType,
 })
@@ -6821,18 +6886,6 @@ export const zPostWorkspacesCurrentDefaultModelBody = zParserPostDefault
  */
 export const zPostWorkspacesCurrentDefaultModelResponse = zSimpleResultResponse
 
-/**
- * Success
- */
-export const zGetWorkspacesCurrentDifyBuilderPolicyResponse = zDifyBuilderPolicyResponse
-
-export const zPutWorkspacesCurrentDifyBuilderPolicyBody = zDifyBuilderPolicyPayload
-
-/**
- * Success
- */
-export const zPutWorkspacesCurrentDifyBuilderPolicyResponse = zDifyBuilderPolicyResponse
-
 export const zPostWorkspacesCurrentEndpointsBody = zEndpointCreatePayload
 
 /**
@@ -7246,6 +7299,12 @@ export const zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsQuery = z.o
 export const zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponse =
   zListLatestImSyncRunResultsResponse
 
+/**
+ * Success
+ */
+export const zGetWorkspacesCurrentHumanInputV2MemberContactsCountResponse =
+  zWorkspaceMemberContactCountResponse
+
 export const zPostWorkspacesCurrentHumanInputV2NodeDataMigrationBody = zNodeDataMigrationPayload
 
 /**
@@ -7270,6 +7329,54 @@ export const zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponse =
  * Success
  */
 export const zGetWorkspacesCurrentHumanInputV2TestChannelsResponse = zHumanInputTestChannelsResponse
+
+export const zGetWorkspacesCurrentLogExportsResultsQuery = z.object({
+  account_id: z.uuid(),
+  offset: z.int().gte(0).lte(2147483647).optional().default(0),
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Export results
+ */
+export const zGetWorkspacesCurrentLogExportsResultsResponse = zLogExportResultsResponse
+
+export const zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdPath = z.object(
+  {
+    export_kind: z.string(),
+    target_id: z.uuid(),
+    task_id: z.uuid(),
+  },
+)
+
+export const zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdQuery =
+  z.object({
+    account_id: z.uuid(),
+    workspace_id: z.uuid(),
+  })
+
+/**
+ * Export result dismissed
+ */
+export const zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse =
+  z.void()
+
+export const zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdPath = z.object({
+  export_kind: z.string(),
+  target_id: z.uuid(),
+  task_id: z.uuid(),
+})
+
+export const zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdQuery = z.object({
+  account_id: z.uuid(),
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Export retry accepted
+ */
+export const zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse =
+  zLogExportRetryResponse
 
 export const zGetWorkspacesCurrentMembersQuery = z.object({
   keyword: z.string().max(255).optional(),
@@ -7308,6 +7415,10 @@ export const zPostWorkspacesCurrentMembersSendOwnerTransferConfirmEmailResponse 
 
 export const zDeleteWorkspacesCurrentMembersByMemberIdPath = z.object({
   member_id: z.uuid(),
+})
+
+export const zDeleteWorkspacesCurrentMembersByMemberIdQuery = z.object({
+  keep_as_platform_contact: z.boolean().optional().default(false),
 })
 
 /**
@@ -8046,6 +8157,10 @@ export const zPutWorkspacesCurrentRbacAccessPoliciesByPolicyIdResponse = zAccess
 
 export const zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath = z.object({
   policy_id: z.uuid(),
+})
+
+export const zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyQuery = z.object({
+  language: z.enum(['en', 'ja', 'zh']).optional(),
 })
 
 /**

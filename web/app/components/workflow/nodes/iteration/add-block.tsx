@@ -1,7 +1,6 @@
 import type { IterationNodeType } from './types'
 import type { OnSelectBlock } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockSelector from '@/app/components/workflow/block-selector'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -19,26 +18,23 @@ const AddBlock = ({ iterationNodeData }: AddBlockProps) => {
   const { handleNodeAdd } = useNodesInteractions()
   const { availableNextBlocks } = useAvailableBlocks(BlockEnum.Start, true)
 
-  const handleSelect = useCallback<OnSelectBlock>(
-    (type, pluginDefaultValue) => {
-      handleNodeAdd(
-        {
-          nodeType: type,
-          pluginDefaultValue,
-        },
-        {
-          prevNodeId: iterationNodeData.start_node_id,
-          prevNodeSourceHandle: 'source',
-        },
-      )
-    },
-    [handleNodeAdd, iterationNodeData.start_node_id],
-  )
+  const handleSelect: OnSelectBlock = (type, pluginDefaultValue) => {
+    handleNodeAdd(
+      {
+        nodeType: type,
+        pluginDefaultValue,
+      },
+      {
+        prevNodeId: iterationNodeData.start_node_id,
+        prevNodeSourceHandle: 'source',
+      },
+    )
+  }
 
   const triggerElement = (
     <Button
       variant="secondary"
-      size="medium"
+      size="md"
       className="relative data-popup-open:bg-components-button-secondary-bg-hover"
     >
       <span aria-hidden="true" className="i-ri-add-line size-4" />
@@ -66,4 +62,4 @@ const AddBlock = ({ iterationNodeData }: AddBlockProps) => {
   )
 }
 
-export default memo(AddBlock)
+export default AddBlock

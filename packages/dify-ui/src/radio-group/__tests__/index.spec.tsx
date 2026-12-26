@@ -45,7 +45,7 @@ function TestRadioOption({ children, ...props }: TestRadioOptionProps) {
   )
 }
 
-function RadioTypeExamples() {
+export function RadioTypeExamples() {
   return (
     <RadioGroup<boolean> value={true} onValueChange={() => {}}>
       <Radio<boolean> value={true} />
@@ -57,8 +57,6 @@ function RadioTypeExamples() {
     </RadioGroup>
   )
 }
-
-void RadioTypeExamples
 
 describe('RadioGroup', () => {
   it('should manage a controlled single selection', async () => {
@@ -313,7 +311,7 @@ describe('accessibility', () => {
           </Fieldset>
         </Field>
         <div className="flex items-center gap-2 system-sm-medium text-text-secondary">
-          <RadioSkeleton aria-hidden="true" />
+          <RadioSkeleton />
           Skeleton
         </div>
       </div>

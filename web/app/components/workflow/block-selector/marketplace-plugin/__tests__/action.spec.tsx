@@ -9,12 +9,6 @@ import OperationMenu from '../action'
 const mockDownloadBlob = vi.fn()
 const mockDownloadPlugin = vi.fn()
 
-vi.mock('next-themes', () => ({
-  useTheme: () => ({
-    theme: 'light',
-  }),
-}))
-
 vi.mock('@/service/marketplace', () => ({
   marketplaceQuery: {
     downloadPlugin: {
@@ -83,7 +77,7 @@ describe('MarketplaceOperationMenu', () => {
 
     await user.click(screen.getByText('common.operation.download'))
 
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
     await waitFor(() => {
       expect(mockDownloadPlugin).toHaveBeenCalledWith({
         params: {

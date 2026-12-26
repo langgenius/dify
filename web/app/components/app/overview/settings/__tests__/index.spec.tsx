@@ -5,10 +5,8 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutPricing,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutPricing } from '@/test/console/render'
 import { createAppSiteFixture } from '@/test/fixtures/app'
 import { SettingsDialog } from '../index'
 
@@ -233,6 +231,25 @@ describe('SettingsDialog', () => {
           default_language: 'zh-Hans',
           copyright: 'Updated copyright',
         }),
+      ),
+    )
+  })
+
+  it('shows and saves English for a site whose language is no longer supported', async () => {
+    const user = userEvent.setup()
+    await renderSettingsDialog(user, {
+      ...mockAppInfo,
+      site: { ...mockAppInfo.site, default_language: 'fa-IR' },
+    })
+
+    expect(
+      screen.getByRole('combobox', { name: 'appOverview.overview.appInfo.settings.language' }),
+    ).toHaveTextContent('English (United States)')
+    await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+
+    await waitFor(() =>
+      expect(mockOnSave).toHaveBeenCalledWith(
+        expect.objectContaining({ default_language: 'en-US' }),
       ),
     )
   })

@@ -8,7 +8,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { IndexingType, ProcessMode } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { RETRIEVE_METHOD } from '@/types/app'
@@ -82,11 +81,7 @@ const createWrapper = (
   const queryClient = createConsoleQueryClient()
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
-      <>
-        <ContextSelectorProvider context={DocumentContext} value={contextValue}>
-          {children}
-        </ContextSelectorProvider>
-      </>
+      <DocumentContext value={contextValue}>{children}</DocumentContext>
     </QueryClientProvider>
   )
 }
@@ -147,6 +142,23 @@ describe('EmbeddingDetail', () => {
       })
     })
   })
+
+  it.each([
+    { indexing_status: 'indexing', isLoading: true },
+    { indexing_status: 'paused', isLoading: false },
+    { indexing_status: 'error', isLoading: false },
+  ] as const)(
+    'shows placeholders for the coming chunks only while they are on their way when $indexing_status',
+    async ({ indexing_status, isLoading }) => {
+      mockFetchIndexingStatus.mockResolvedValue(mockIndexingStatus({ indexing_status }))
+      const { container } = render(<EmbeddingDetail {...defaultProps} />, {
+        wrapper: createWrapper(),
+      })
+
+      await screen.findByText(/50\s*\/\s*100/)
+      expect(container.querySelector('[data-dify-skeleton]') !== null).toBe(isLoading)
+    },
+  )
 
   describe('Pause/Resume Actions', () => {
     it('should call pause API when pause button is clicked', async () => {

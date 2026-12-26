@@ -53,7 +53,7 @@ in [E2B runtime metering](runtime-metering.md).
 | `DIFY_AGENT_API_TOKEN` | empty | Required Bearer token for private run, Execution Binding, Home Snapshot, Binding file, and internal usage control-plane routes; requests fail closed with HTTP 503 when unset or blank. Must match Dify API `AGENT_BACKEND_API_TOKEN`. |
 | `DIFY_AGENT_PLUGIN_DAEMON_URL` | `http://localhost:5002` | Base URL for the Dify plugin daemon. |
 | `DIFY_AGENT_PLUGIN_DAEMON_API_KEY` | empty | API key sent to the Dify plugin daemon. |
-| `DIFY_AGENT_INNER_API_URL` | `http://localhost:5001` | Dify API service root used when dify-agent calls `/inner/api/...` endpoints. |
+| `DIFY_AGENT_INNER_API_URL` | `http://localhost:5001` | Dify API service root used when dify-agent calls `/inner/api/...` endpoints and proxies reverse-tunnel `/difyctl/openapi/v1/*` requests. |
 | `DIFY_AGENT_INNER_API_KEY` | empty | API key sent to Dify API inner plugin endpoints. Set this to Dify API `INNER_API_KEY_FOR_PLUGIN` (Docker: `PLUGIN_DIFY_INNER_API_KEY`). |
 | `DIFY_AGENT_RUNTIME_BACKEND` | `local` | Selects one coherent `local`, `enterprise`, `e2b`, or `openshell` Home Snapshot + Execution Binding backend profile. |
 | `DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT` | empty | Local shellctl data-plane URL. With the default Local selection, leaving it empty disables `dify.runtime` and resource endpoints. |
@@ -608,6 +608,11 @@ progress:
   record remains live returns HTTP `409 Conflict`. Empty or whitespace-only
   keys return HTTP `422` referencing `idempotency_key`; nonblank keys are used
   verbatim, including surrounding whitespace.
+- `GET /runs/admissions/{key_digest}` reads the original accepted run using the
+  lowercase SHA-256 digest of its exact create key. The authenticated endpoint
+  returns the original ID and status while the admission and run record are
+  retained. It only reads Redis. If the lookup returns `404`, the caller has
+  no retained admission to observe.
 - `GET /runs/{run_id}` returns `running`, `succeeded`, `failed`, or `cancelled`.
   Failed records can also expose a stable machine-readable `error_type` alongside
   the diagnostic `error` text.

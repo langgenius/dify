@@ -5,7 +5,7 @@ import { getInitialChatLogListQueryOptions } from '@/app/components/app/log/list
 import { getInitialOverviewPeriodQuery } from '@/app/components/app/overview/app-chart-utils'
 import { getOverviewChartQueryOptions } from '@/app/components/app/overview/chart-queries'
 import { APP_PAGE_LIMIT } from '@/config'
-import { DEFAULT_FOCUS_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
+import { PREFETCH_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { TEST_APP_ID } from '@/test/console/ids'
@@ -14,7 +14,7 @@ import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
 import { installFakeApi, route } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { AppACLPermission } from '@/utils/permission'
 import AppDetailSection from '../app-detail-section'
@@ -23,12 +23,14 @@ async function renderSection({
   mode = 'chat',
   permissions = [],
   rbacEnabled = true,
+  deploymentEdition = 'ENTERPRISE',
   evaluation = 'unavailable',
   publishedWorkflow = false,
 }: {
   mode?: AppDetailWithSite['mode']
   permissions?: string[]
   rbacEnabled?: boolean
+  deploymentEdition?: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD'
   evaluation?: 'enabled' | 'upgrade' | 'unavailable'
   publishedWorkflow?: boolean
 } = {}) {
@@ -36,7 +38,8 @@ async function renderSection({
   seedAccountProfileQuery(queryClient, { id: 'user-1' })
   seedSystemFeatures(queryClient, {
     rbac_enabled: rbacEnabled,
-    enable_app_deploy: false,
+    deployment_edition: deploymentEdition,
+    enable_app_deploy: true,
   })
   seedFeatures(queryClient, {
     evaluation_enabled: evaluation === 'enabled',
@@ -55,7 +58,6 @@ async function renderSection({
   )
   const { NavigationProvider } = createTestNavigation({
     url: '/app/app-1/logs',
-    segments: ['logs'],
   })
   return render(
     <NavigationProvider>
@@ -69,14 +71,12 @@ async function renderSection({
 async function renderPrefetchSection({
   mode,
   url,
-  segments,
   permissions,
   workflow = null,
   evaluationEnabled = false,
 }: {
   mode: AppDetailWithSite['mode']
   url: string
-  segments: string[]
   permissions: string[]
   workflow?: AppDetailWithSite['workflow']
   evaluationEnabled?: boolean
@@ -104,7 +104,7 @@ async function renderPrefetchSection({
     }),
   )
 
-  const { NavigationProvider } = createTestNavigation({ url, segments })
+  const { NavigationProvider } = createTestNavigation({ url })
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
       <AppDetailSection />
@@ -201,6 +201,18 @@ describe('AppDetailSection', () => {
       .not.toBeInTheDocument()
   })
 
+  it('hides resource access on Cloud even when RBAC is enabled', async () => {
+    const screen = await renderSection({
+      permissions: [AppACLPermission.AccessConfig],
+      rbacEnabled: true,
+      deploymentEdition: 'CLOUD',
+    })
+
+    await expect
+      .element(screen.getByRole('link', { name: 'navigation.settings.resourceAccess' }))
+      .not.toBeInTheDocument()
+  })
+
   it('links to evaluation for a published workflow with layout view permission', async () => {
     const screen = await renderSection({
       mode: 'workflow',
@@ -264,223 +276,223 @@ describe('AppDetailSection', () => {
   })
 
   describe('Intent prefetching', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({
+        shouldAdvanceTime: true,
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        now: new Date('2026-12-02T10:00:00Z'),
+      })
+    })
+    afterEach(() => vi.useRealTimers())
+
     it('prefetches target tab queries on sustained hover and skips active tabs, fast sweeps, and fresh cache hits', async () => {
-      vi.setSystemTime(new Date('2026-12-02T10:00:00Z'))
-      try {
-        const fake = installFakeApi({
-          console: {
-            apps: {
-              byAppId: {
-                chatConversations: {
-                  get: () => ({
-                    data: [],
-                    page: 1,
-                    limit: APP_PAGE_LIMIT,
-                    total: 0,
-                    has_more: false,
-                  }),
-                },
-                annotations: {
-                  count: { get: () => ({ count: 2 }) },
-                  get: () => ({
-                    data: [],
-                    page: 1,
-                    limit: APP_PAGE_LIMIT,
-                    total: 0,
-                    has_more: false,
-                  }),
-                },
-                annotationSetting: {
-                  get: () => ({ id: 'setting-1', enabled: false, score_threshold: 0.5 }),
-                },
-                server: {
-                  get: () => ({
-                    id: 'server-1',
-                    server_code: 'code-1',
-                    name: 'MCP',
-                    description: '',
-                    parameters: {},
-                    status: 'inactive' as const,
-                  }),
-                },
-                trace: {
-                  get: () => ({ enabled: false, tracing_provider: null }),
-                },
-                statistics: {
-                  averageSessionInteractions: { get: () => ({ data: [] }) },
-                  dailyConversations: { get: () => ({ data: [] }) },
-                  dailyEndUsers: { get: () => ({ data: [] }) },
-                  dailyMessages: { get: () => ({ data: [] }) },
-                  tokenCosts: { get: () => ({ data: [] }) },
-                  tokensPerSecond: { get: () => ({ data: [] }) },
-                  userSatisfactionRate: { get: () => ({ data: [] }) },
-                },
+      const fake = installFakeApi({
+        console: {
+          apps: {
+            byAppId: {
+              chatConversations: {
+                get: () => ({
+                  data: [],
+                  page: 1,
+                  limit: APP_PAGE_LIMIT,
+                  total: 0,
+                  has_more: false,
+                }),
+              },
+              annotations: {
+                count: { get: () => ({ count: 2 }) },
+                get: () => ({
+                  data: [],
+                  page: 1,
+                  limit: APP_PAGE_LIMIT,
+                  total: 0,
+                  has_more: false,
+                }),
+              },
+              annotationSetting: {
+                get: () => ({ id: 'setting-1', enabled: false, score_threshold: 0.5 }),
+              },
+              server: {
+                get: () => ({
+                  id: 'server-1',
+                  server_code: 'code-1',
+                  name: 'MCP',
+                  description: '',
+                  parameters: {},
+                  status: 'inactive' as const,
+                }),
+              },
+              trace: {
+                get: () => ({ enabled: false, tracing_provider: null }),
+              },
+              statistics: {
+                averageSessionInteractions: { get: () => ({ data: [] }) },
+                dailyConversations: { get: () => ({ data: [] }) },
+                dailyEndUsers: { get: () => ({ data: [] }) },
+                dailyMessages: { get: () => ({ data: [] }) },
+                tokenCosts: { get: () => ({ data: [] }) },
+                tokensPerSecond: { get: () => ({ data: [] }) },
+                userSatisfactionRate: { get: () => ({ data: [] }) },
               },
             },
           },
-        })
-        onTestFinished(fake)
+        },
+      })
+      onTestFinished(fake)
 
-        const { screen, queryClient } = await renderPrefetchSection({
-          mode: 'chat',
-          url: `/app/${TEST_APP_ID}/access-config`,
-          segments: ['access-config'],
-          permissions: [
-            AppACLPermission.ViewLayout,
-            AppACLPermission.AccessPointView,
-            AppACLPermission.LogAndAnnotation,
-            AppACLPermission.Monitor,
-            AppACLPermission.TracingConfig,
-            AppACLPermission.AccessConfig,
-          ],
-        })
+      const { screen, queryClient } = await renderPrefetchSection({
+        mode: 'chat',
+        url: `/app/${TEST_APP_ID}/access-config`,
+        permissions: [
+          AppACLPermission.ViewLayout,
+          AppACLPermission.AccessPointView,
+          AppACLPermission.LogAndAnnotation,
+          AppACLPermission.Monitor,
+          AppACLPermission.TracingConfig,
+          AppACLPermission.AccessConfig,
+        ],
+      })
 
-        const overviewLink = screen.getByRole('link', { name: 'common.appMenus.overview' })
-        const logsLink = screen.getByRole('link', { name: 'common.appMenus.logs' })
-        const annotationsLink = screen.getByRole('link', { name: 'common.appMenus.annotations' })
-        const accessPointLink = screen.getByRole('link', { name: 'common.appMenus.accessPoint' })
-        const accessConfigLink = screen.getByRole('link', {
-          name: 'navigation.settings.resourceAccess',
-        })
+      const overviewLink = screen.getByRole('link', { name: 'common.appMenus.overview' })
+      const logsLink = screen.getByRole('link', { name: 'common.appMenus.logs' })
+      const annotationsLink = screen.getByRole('link', { name: 'common.appMenus.annotations' })
+      const accessPointLink = screen.getByRole('link', { name: 'common.appMenus.accessPoint' })
+      const accessConfigLink = screen.getByRole('link', {
+        name: 'navigation.settings.resourceAccess',
+      })
 
-        // Fast sweep triggers 0 prefetch requests.
-        overviewLink.element().dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }))
-        overviewLink.element().dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }))
-        await new Promise((resolve) => setTimeout(resolve, 180))
-        expect(fake.console.apps.byAppId.trace.get).not.toHaveBeenCalled()
-        expect(fake.console.apps.byAppId.statistics.dailyMessages.get).not.toHaveBeenCalled()
+      // Fast sweep triggers 0 prefetch requests.
+      overviewLink.element().dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }))
+      overviewLink.element().dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }))
+      await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS + 30)
+      expect(fake.console.apps.byAppId.trace.get).not.toHaveBeenCalled()
+      expect(fake.console.apps.byAppId.statistics.dailyMessages.get).not.toHaveBeenCalled()
 
-        // Active tab does not prefetch when hovered.
-        await userEvent.hover(accessConfigLink)
-        await new Promise((resolve) => setTimeout(resolve, 180))
+      // Active tab does not prefetch when hovered.
+      await userEvent.hover(accessConfigLink)
+      await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS + 30)
 
-        // Hover Logs populates initial chat log list + annotations count keys verbatim.
-        await userEvent.hover(logsLink)
-        await expect
-          .poll(() => fake.console.apps.byAppId.chatConversations.get.mock.calls.length)
-          .toBe(1)
-        const expectedLogsKey = getInitialChatLogListQueryOptions({
-          appId: TEST_APP_ID,
-          planState: 'unrestricted',
-          timezone: 'Asia/Shanghai',
-        }).queryKey
-        const expectedAnnotationsCountKey =
-          consoleQuery.apps.byAppId.annotations.count.get.queryKey({
-            input: { params: { app_id: TEST_APP_ID } },
-          })
-        await expect
-          .poll(() => queryClient.getQueryData(expectedLogsKey))
-          .toMatchObject({ data: [] })
-        await expect
-          .poll(() => queryClient.getQueryData(expectedAnnotationsCountKey))
-          .toEqual({ count: 2 })
+      // Hover Logs populates initial chat log list + annotations count keys verbatim.
+      await userEvent.hover(logsLink)
+      await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
+      await expect
+        .poll(() => fake.console.apps.byAppId.chatConversations.get.mock.calls.length)
+        .toBe(1)
+      const expectedLogsKey = getInitialChatLogListQueryOptions({
+        appId: TEST_APP_ID,
+        planState: 'unrestricted',
+        timezone: 'Asia/Shanghai',
+      }).queryKey
+      const expectedAnnotationsCountKey = consoleQuery.apps.byAppId.annotations.count.get.queryKey({
+        input: { params: { app_id: TEST_APP_ID } },
+      })
+      await expect.poll(() => queryClient.getQueryData(expectedLogsKey)).toMatchObject({ data: [] })
+      await expect
+        .poll(() => queryClient.getQueryData(expectedAnnotationsCountKey))
+        .toEqual({ count: 2 })
 
-        // Repeat hover on Logs within staleTime triggers 0 extra network calls.
-        await userEvent.hover(accessConfigLink)
-        await userEvent.hover(logsLink)
-        await new Promise((resolve) => setTimeout(resolve, 180))
-        expect(fake.console.apps.byAppId.chatConversations.get).toHaveBeenCalledTimes(1)
+      // Repeat hover on Logs within staleTime triggers 0 extra network calls.
+      await userEvent.hover(accessConfigLink)
+      await userEvent.hover(logsLink)
+      await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS + 30)
+      expect(fake.console.apps.byAppId.chatConversations.get).toHaveBeenCalledTimes(1)
 
-        // Hover Annotations populates list + setting keys verbatim.
-        await userEvent.hover(annotationsLink)
-        const expectedAnnotationsKey = consoleQuery.apps.byAppId.annotations.get.queryKey({
-          input: {
-            params: { app_id: TEST_APP_ID },
-            query: { page: 1, limit: APP_PAGE_LIMIT, keyword: '' },
-          },
-        })
-        const expectedAnnotationSettingKey =
-          consoleQuery.apps.byAppId.annotationSetting.get.queryKey({
-            input: { params: { app_id: TEST_APP_ID } },
-          })
-        await expect
-          .poll(() => queryClient.getQueryData(expectedAnnotationsKey))
-          .toMatchObject({ data: [] })
-        await expect
-          .poll(() => queryClient.getQueryData(expectedAnnotationSettingKey))
-          .toMatchObject({ id: 'setting-1' })
-
-        // Hover Access Point populates MCP server detail key.
-        await userEvent.hover(accessPointLink)
-        const expectedServerKey = consoleQuery.apps.byAppId.server.get.queryKey({
+      // Hover Annotations populates list + setting keys verbatim.
+      await userEvent.hover(annotationsLink)
+      await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
+      const expectedAnnotationsKey = consoleQuery.apps.byAppId.annotations.get.queryKey({
+        input: {
+          params: { app_id: TEST_APP_ID },
+          query: { page: 1, limit: APP_PAGE_LIMIT, keyword: '' },
+        },
+      })
+      const expectedAnnotationSettingKey = consoleQuery.apps.byAppId.annotationSetting.get.queryKey(
+        {
           input: { params: { app_id: TEST_APP_ID } },
-        })
-        await expect
-          .poll(() => queryClient.getQueryData(expectedServerKey))
-          .toMatchObject({ id: 'server-1' })
+        },
+      )
+      await expect
+        .poll(() => queryClient.getQueryData(expectedAnnotationsKey))
+        .toMatchObject({ data: [] })
+      await expect
+        .poll(() => queryClient.getQueryData(expectedAnnotationSettingKey))
+        .toMatchObject({ id: 'setting-1' })
 
-        // Hover Overview populates every chart key plus tracing config key.
-        await userEvent.hover(overviewLink)
-        const periodQuery = getInitialOverviewPeriodQuery('COMMUNITY')
-        for (const chartOptions of getOverviewChartQueryOptions(TEST_APP_ID, 'chat', periodQuery)) {
-          await expect
-            .poll(() => queryClient.getQueryData(chartOptions.queryKey))
-            .toEqual({ data: [] })
-        }
-        const expectedTraceKey = consoleQuery.apps.byAppId.trace.get.queryKey({
-          input: { params: { app_id: TEST_APP_ID } },
-        })
+      // Hover Access Point populates MCP server detail key.
+      await userEvent.hover(accessPointLink)
+      await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
+      const expectedServerKey = consoleQuery.apps.byAppId.server.get.queryKey({
+        input: { params: { app_id: TEST_APP_ID } },
+      })
+      await expect
+        .poll(() => queryClient.getQueryData(expectedServerKey))
+        .toMatchObject({ id: 'server-1' })
+
+      // Hover Overview populates every chart key plus tracing config key.
+      await userEvent.hover(overviewLink)
+      await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
+      const periodQuery = getInitialOverviewPeriodQuery('COMMUNITY')
+      for (const chartOptions of getOverviewChartQueryOptions(TEST_APP_ID, 'chat', periodQuery)) {
         await expect
-          .poll(() => queryClient.getQueryData(expectedTraceKey))
-          .toMatchObject({ enabled: false, tracing_provider: null })
-      } finally {
-        vi.useRealTimers()
+          .poll(() => queryClient.getQueryData(chartOptions.queryKey))
+          .toEqual({ data: [] })
       }
+      const expectedTraceKey = consoleQuery.apps.byAppId.trace.get.queryKey({
+        input: { params: { app_id: TEST_APP_ID } },
+      })
+      await expect
+        .poll(() => queryClient.getQueryData(expectedTraceKey))
+        .toMatchObject({ enabled: false, tracing_provider: null })
     })
 
     it('prefetches the publish check for an unpublished evaluation tab and skips active route on keyboard focus', async () => {
-      vi.setSystemTime(new Date('2026-12-02T10:00:00Z'))
-      try {
-        const fake = installFakeApi({
-          console: {
-            apps: {
-              byAppId: {
-                annotationSetting: {
-                  get: () => ({ id: 'setting-1', enabled: false, score_threshold: 0.5 }),
-                },
-                annotations: {
-                  count: { get: () => ({ count: 0 }) },
-                  get: () => ({
-                    data: [],
-                    page: 1,
-                    limit: APP_PAGE_LIMIT,
-                    total: 0,
-                    has_more: false,
-                  }),
-                },
+      const fake = installFakeApi({
+        console: {
+          apps: {
+            byAppId: {
+              annotationSetting: {
+                get: () => ({ id: 'setting-1', enabled: false, score_threshold: 0.5 }),
+              },
+              annotations: {
+                count: { get: () => ({ count: 0 }) },
+                get: () => ({
+                  data: [],
+                  page: 1,
+                  limit: APP_PAGE_LIMIT,
+                  total: 0,
+                  has_more: false,
+                }),
               },
             },
           },
-        })
-        onTestFinished(fake)
-        // The backend answers an unpublished app with a `null` body, which the contract does not declare.
-        fake.use({
-          routes: [route('GET', 'console', '/apps/:app_id/workflows/publish', () => null)],
-        })
+        },
+      })
+      onTestFinished(fake)
+      // The backend answers an unpublished app with a `null` body, which the contract does not declare.
+      fake.use({
+        routes: [route('GET', 'console', '/apps/:app_id/workflows/publish', () => null)],
+      })
 
-        const { screen } = await renderPrefetchSection({
-          mode: 'workflow',
-          url: `/app/${TEST_APP_ID}/logs`,
-          segments: ['logs'],
-          workflow: null,
-          evaluationEnabled: true,
-          permissions: [AppACLPermission.ViewLayout, AppACLPermission.LogAndAnnotation],
-        })
+      const { screen } = await renderPrefetchSection({
+        mode: 'workflow',
+        url: `/app/${TEST_APP_ID}/logs`,
+        workflow: null,
+        evaluationEnabled: true,
+        permissions: [AppACLPermission.ViewLayout, AppACLPermission.LogAndAnnotation],
+      })
 
-        // The Evaluation link stays open before publishing and checks for a published version.
-        await userEvent.hover(screen.getByRole('link', { name: 'evaluation.title' }))
-        await expect
-          .poll(() => fake.route('GET', 'console', '/apps/:app_id/workflows/publish').mock.calls)
-          .toHaveLength(1)
+      // The Evaluation link stays open before publishing and checks for a published version.
+      await userEvent.hover(screen.getByRole('link', { name: 'evaluation.title' }))
+      await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
+      await expect
+        .poll(() => fake.route('GET', 'console', '/apps/:app_id/workflows/publish').mock.calls)
+        .toHaveLength(1)
 
-        // Active Logs route does not trigger a duplicate prefetch when focused.
-        const logsLink = screen.getByRole('link', { name: 'common.appMenus.logs' })
-        logsLink.element().focus()
-        await new Promise((resolve) => setTimeout(resolve, DEFAULT_FOCUS_INTENT_DELAY_MS + 30))
-        expect(fake.console.apps.byAppId.annotations.count.get).not.toHaveBeenCalled()
-      } finally {
-        vi.useRealTimers()
-      }
+      // Active Logs route does not trigger a duplicate prefetch when focused.
+      const logsLink = screen.getByRole('link', { name: 'common.appMenus.logs' })
+      logsLink.element().focus()
+      await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS + 30)
+      expect(fake.console.apps.byAppId.annotations.count.get).not.toHaveBeenCalled()
     })
   })
 })

@@ -32,11 +32,13 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
+from models.agent_call import AgentCallContext
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus, ConversationFromSource, ConversationStatus
 from models.model import App, AppMode, Conversation, Message
 from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository, AgentWorkspaceRepository
 from services.agent.resource_collection_store import AgentDeletionInvariantError
+from services.agent_calls.contracts import ParentSurface, TargetKind
 
 _SCOPE = WorkspaceOwnerScope(
     tenant_id="tenant-1",
@@ -306,6 +308,154 @@ def test_retire_all_for_conversations_with_empty_ids_retires_nothing(sqlite_sess
     assert workspace.status is AgentWorkingResourceStatus.ACTIVE
     assert workspace.active_guard == 1
     assert binding.status is AgentWorkingResourceStatus.ACTIVE
+
+
+def _call_context(context_id: str, owner_id: str, surface: ParentSurface) -> AgentCallContext:
+    return AgentCallContext(
+        id=context_id,
+        tenant_id=_SCOPE.tenant_id,
+        app_id=_SCOPE.app_id,
+        parent_agent_id="parent-agent",
+        principal_kind="account",
+        principal_id="account-1",
+        surface=surface.value,
+        target_kind=TargetKind.TEMPORARY.value,
+        target_id=f"temporary-{context_id}",
+        conversation_id=owner_id if surface == ParentSurface.AGENT_APP else None,
+        workflow_run_id=owner_id if surface == ParentSurface.WORKFLOW else None,
+        parent_node_execution_id=f"node-{context_id}" if surface == ParentSurface.WORKFLOW else None,
+    )
+
+
+def _context_workspace(context_id: str) -> AgentWorkspace:
+    return _workspace(
+        f"workspace-{context_id}",
+        replace(_SCOPE, owner_type=AgentWorkspaceOwnerType.AGENT_CALL_CONTEXT, owner_id=context_id),
+    )
+
+
+@pytest.mark.parametrize("surface", list(ParentSurface))
+def test_retirement_correlates_private_temporary_context_to_exact_parent_owner(
+    sqlite_session: Session, surface: ParentSurface
+) -> None:
+    owner_id = "parent-owner"
+    opposite = ParentSurface.WORKFLOW if surface == ParentSurface.AGENT_APP else ParentSurface.AGENT_APP
+    matching_contexts = [
+        _call_context("first-turn", owner_id, surface),
+        _call_context("continued-turn", owner_id, surface),
+    ]
+    excluded_contexts = [
+        _call_context("other-owner", "other-parent", surface),
+        replace(_call_context("foreign-tenant", owner_id, surface), tenant_id="other-tenant"),
+        replace(_call_context("foreign-app", owner_id, surface), app_id="other-app"),
+        _call_context("wrong-surface", owner_id, opposite),
+        replace(_call_context("native-context", owner_id, surface), target_kind=TargetKind.DIFY.value),
+    ]
+    normal_type = (
+        AgentWorkspaceOwnerType.CONVERSATION
+        if surface == ParentSurface.AGENT_APP
+        else AgentWorkspaceOwnerType.WORKFLOW_RUN
+    )
+    matching = [
+        _workspace("normal-parent", replace(_SCOPE, owner_type=normal_type, owner_id=owner_id)),
+        *[_context_workspace(context.id) for context in matching_contexts],
+    ]
+    excluded = [
+        *[_context_workspace(context.id) for context in excluded_contexts],
+        _context_workspace("no-context"),
+        _workspace(
+            "wrong-workspace-app",
+            replace(
+                _SCOPE,
+                app_id="other-app",
+                owner_type=AgentWorkspaceOwnerType.AGENT_CALL_CONTEXT,
+                owner_id="first-turn",
+                owner_scope_key="other-app",
+            ),
+        ),
+        _workspace(
+            "wrong-workspace-tenant",
+            replace(
+                _SCOPE,
+                tenant_id="other-tenant",
+                owner_type=AgentWorkspaceOwnerType.AGENT_CALL_CONTEXT,
+                owner_id="first-turn",
+            ),
+        ),
+    ]
+    bindings = [_binding(f"{workspace.id}-binding", workspace) for workspace in [*matching, *excluded]]
+    sqlite_session.add_all([*matching_contexts, *excluded_contexts, *matching, *excluded, *bindings])
+    sqlite_session.commit()
+    repository = AgentWorkspaceRepository(session=sqlite_session)
+
+    def retire() -> list[str]:
+        if surface == ParentSurface.AGENT_APP:
+            return repository.retire_all_for_conversation(
+                tenant_id=_SCOPE.tenant_id, app_id=_SCOPE.app_id, conversation_id=owner_id
+            )
+        return repository.retire_workflow_run(
+            tenant_id=_SCOPE.tenant_id, app_id=_SCOPE.app_id, workflow_run_id=owner_id
+        )
+
+    # Ending an App round is not conversation deletion and must preserve child continuation workspaces.
+    if surface == ParentSurface.AGENT_APP:
+        assert (
+            repository.retire_workflow_run(
+                tenant_id=_SCOPE.tenant_id, app_id=_SCOPE.app_id, workflow_run_id="unrelated-round-run"
+            )
+            == []
+        )
+        assert all(workspace.status == AgentWorkingResourceStatus.ACTIVE for workspace in matching)
+
+    retired = retire()
+    sqlite_session.commit()
+    sqlite_session.expire_all()
+
+    assert set(retired) == {workspace.id for workspace in matching}
+    for workspace in matching:
+        assert workspace.status == AgentWorkingResourceStatus.RETIRED
+        assert workspace.active_guard is None
+        assert workspace.retired_at is not None
+    for workspace in excluded:
+        assert workspace.status == AgentWorkingResourceStatus.ACTIVE
+        assert workspace.retired_at is None
+    for binding in bindings:
+        assert binding.status == (
+            AgentWorkingResourceStatus.RETIRED if binding.workspace_id in retired else AgentWorkingResourceStatus.ACTIVE
+        )
+    # Existing cleanup callers need retired run IDs for collection retries, while conversation deletion returns new IDs.
+    assert set(retire()) == (set(retired) if surface == ParentSurface.WORKFLOW else set())
+
+
+@pytest.mark.parametrize("surface", list(ParentSurface))
+def test_temporary_context_retirement_is_rolled_back_with_the_owner_transaction(
+    sqlite_session: Session, surface: ParentSurface
+) -> None:
+    context = _call_context("rollback-context", "parent-owner", surface)
+    workspace = _context_workspace(context.id)
+    binding = _binding("rollback-binding", workspace)
+    sqlite_session.add_all([context, workspace, binding])
+    sqlite_session.commit()
+    repository = AgentWorkspaceRepository(session=sqlite_session)
+
+    with sqlite_session.begin() as transaction:
+        if surface == ParentSurface.AGENT_APP:
+            retired = repository.retire_all_for_conversation(
+                tenant_id=_SCOPE.tenant_id, app_id=_SCOPE.app_id, conversation_id="parent-owner"
+            )
+        else:
+            retired = repository.retire_workflow_run(
+                tenant_id=_SCOPE.tenant_id, app_id=_SCOPE.app_id, workflow_run_id="parent-owner"
+            )
+        assert retired == ["workspace-rollback-context"]
+        sqlite_session.flush()
+        assert workspace.status == AgentWorkingResourceStatus.RETIRED
+        assert binding.status == AgentWorkingResourceStatus.RETIRED
+        transaction.rollback()
+
+    assert workspace.status == AgentWorkingResourceStatus.ACTIVE
+    assert workspace.active_guard == 1
+    assert binding.status == AgentWorkingResourceStatus.ACTIVE
 
 
 @pytest.mark.parametrize("operation", ["workspace", "conversation"])

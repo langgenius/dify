@@ -48,8 +48,9 @@ async function openAndRun() {
   const leave = fake.console.externalAgentTests.leavePage.post
   onTestFinished(async () => {
     await rendered.unmount()
-    // Page cleanup sends its best-effort leave request asynchronously; keep the fake installed.
-    await expect.poll(() => leave.mock.calls.length).toBe(1)
+    // Page cleanup sends its best-effort leave request on a microtask; flush before polling.
+    await Promise.resolve()
+    await expect.poll(() => leave.mock.calls.length, { interval: 5 }).toBe(1)
     rendered.queryClient.clear()
   })
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
@@ -394,4 +395,22 @@ it.each([
     .toHaveTextContent(resources['external.overview.testRun.responseContextMissing'])
   await expect.element(localizedResult).not.toMatchTextContent(legacyMessage)
   expect(fake.console.externalAgents.byAgentId.tests.post).toHaveBeenCalledTimes(1)
+})
+
+it('opens the failure details and dismisses the error toast when a closed test fails', async () => {
+  fake.console.externalAgents.byAgentId.tests.byInvocationId.get.mockResolvedValueOnce(
+    testResult('failed', { error_message: 'The agent rejected this task.' }),
+  )
+  usePollClock()
+  await openAndRun()
+  await panel().getByRole('button', { name: 'Close', exact: true }).click()
+  await expect.element(panel()).not.toBeInTheDocument()
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_500)
+  })
+  const notification = page.getByRole('dialog', { name: 'Agent test failed.', exact: true })
+  await expect.element(notification).toBeVisible()
+  await notification.getByRole('button', { name: 'View result', exact: true }).click()
+  await expect.element(notification).not.toBeInTheDocument()
+  await expect.element(resultPanel()).toMatchTextContent('The agent rejected this task.')
 })

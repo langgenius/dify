@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { AudioPlayerManager } from '../audio.player.manager'
 
 type AudioCallback = ((event: string) => void) | null

@@ -1,5 +1,3 @@
-'use client'
-import { memo } from 'react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigurationView from './configuration-view'
 import { useConfiguration } from './hooks/use-configuration'
@@ -9,10 +7,10 @@ const Configuration = () => {
   const viewModel = useConfiguration()
   return (
     <>
-      <AppToaster manager={appConfigurationToastManager} offset={{ top: 60 }} />
+      <AppToaster toastManager={appConfigurationToastManager} offset={{ top: 60 }} />
       <ConfigurationView {...viewModel} />
     </>
   )
 }
 
-export default memo(Configuration)
+export default Configuration

@@ -2,6 +2,7 @@ import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -13,7 +14,6 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { memo } from 'react'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import {
   isFileFormInput,
@@ -36,7 +36,7 @@ const HumanInputFieldRenderer = ({ field, label, value, onChange }: Props) => {
     return (
       <Textarea
         aria-label={label ?? field.output_variable_name}
-        className="h-26 sm:text-xs"
+        className="h-26"
         value={typeof value === 'string' ? value : ''}
         onValueChange={(nextValue) => onChange(nextValue)}
         data-testid="content-item-textarea"
@@ -58,12 +58,9 @@ const HumanInputFieldRenderer = ({ field, label, value, onChange }: Props) => {
           onChange(nextValue)
         }}
       >
-        <SelectTrigger
-          size="large"
-          className="w-full"
-          aria-label={label ?? field.output_variable_name}
-        >
+        <SelectTrigger size="lg" aria-label={label ?? field.output_variable_name}>
           <SelectValue />
+          <SelectIcon />
         </SelectTrigger>
         <SelectPortal>
           <SelectPositioner>
@@ -119,4 +116,4 @@ const HumanInputFieldRenderer = ({ field, label, value, onChange }: Props) => {
   return null
 }
 
-export default memo(HumanInputFieldRenderer)
+export default HumanInputFieldRenderer

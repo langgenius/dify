@@ -1,6 +1,7 @@
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -9,7 +10,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { languages } from '@/i18n/language'
+import { contentLanguages } from '@/i18n/content-languages'
 
 type Props = {
   currentModel: any
@@ -17,8 +18,6 @@ type Props = {
   voice: string
   onChange: (language: string, voice: string) => void
 }
-
-const supportedLanguages = languages.filter((item) => item.supported)
 
 const TTSParamsPanel = ({ currentModel, language, voice, onChange }: Props) => {
   const { t } = useTranslation(['appDebug'])
@@ -49,13 +48,13 @@ const TTSParamsPanel = ({ currentModel, language, voice, onChange }: Props) => {
           }}
         >
           <SelectTrigger
-            className="w-full"
             aria-label={t(($) => $['voice.voiceSettings.language'], { ns: 'appDebug' })}
           >
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent className="w-88.5">
-            {supportedLanguages.map((item) => (
+            {contentLanguages.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 <SelectItemText>{item.name}</SelectItemText>
                 <SelectItemIndicator />
@@ -75,11 +74,9 @@ const TTSParamsPanel = ({ currentModel, language, voice, onChange }: Props) => {
             setVoice(value)
           }}
         >
-          <SelectTrigger
-            className="w-full"
-            aria-label={t(($) => $['voice.voiceSettings.voice'], { ns: 'appDebug' })}
-          >
+          <SelectTrigger aria-label={t(($) => $['voice.voiceSettings.voice'], { ns: 'appDebug' })}>
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent className="w-88.5">
             {voiceList.map((item) => (

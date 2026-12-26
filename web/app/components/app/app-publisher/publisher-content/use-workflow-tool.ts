@@ -50,7 +50,8 @@ export function useWorkflowTool({
   workflowToolAvailable,
 }: UseWorkflowToolParams) {
   const { t } = useTranslation(['workflow'] as const)
-  const [drawerOpen, setDrawerOpen] = useState(false)
+  // Creating the tool publishes it, so the drawer keeps the mode it opened in while it closes.
+  const [drawer, setDrawer] = useState({ open: false, isAdd: false })
   const canManageTools = useCanManageTools()
   const visible = appMode === 'workflow' && !hasTriggerNode
   const published = Boolean(toolPublished)
@@ -70,7 +71,7 @@ export function useWorkflowTool({
   }
 
   function closeDrawer() {
-    setDrawerOpen(false)
+    setDrawer((current) => ({ ...current, open: false }))
   }
 
   const configuration = useConfigureButton({
@@ -92,7 +93,8 @@ export function useWorkflowTool({
     if (!hasPublishedVersion || !availableForUser) return
 
     onClosePublisher()
-    setDrawerOpen(true)
+    if (published) configuration.refreshDetail()
+    setDrawer({ open: true, isAdd: !published })
   }
 
   return {
@@ -100,7 +102,7 @@ export function useWorkflowTool({
     canManageTools,
     closeDrawer,
     configuration,
-    drawerOpen,
+    drawer,
     message,
     tooltipMessage,
     openDrawer,

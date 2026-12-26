@@ -9,15 +9,17 @@ import appMessages from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
+import { prefetchQuery } from '@/service/prefetch-query'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createDeferred } from '@/test/deferred'
 import { installFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { List } from '../list'
+import { getStudioRouteQueries } from '../queries'
 
 vi.unmock('react-i18next')
 // The contract requires UUID app ids; derive a stable one from each readable key.
@@ -88,6 +90,9 @@ async function setup(initialApps: AppPartial[], initialStarredApps: AppPartial[]
       enable_learn_app: false,
     },
   })
+  await Promise.all(
+    getStudioRouteQueries(new URLSearchParams()).map((query) => prefetchQuery(queryClient, query)),
+  )
   const { NavigationProvider } = createTestNavigation({ url: '/apps' })
   const screen = await render(
     <NavigationProvider>
@@ -223,7 +228,7 @@ it('restores the keyboard card action after cancellation and keeps it keyboard-o
     trigger.element().focus()
     await userEvent.keyboard('{Enter}')
     await expect
-      .element(screen.getByRole('menuitem', { name: 'Open Sidebar Web App', exact: true }))
+      .element(screen.getByRole('menuitem', { name: 'Open in Published apps', exact: true }))
       .toHaveFocus()
     await userEvent.keyboard('{End}')
     await expect

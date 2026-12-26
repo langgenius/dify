@@ -1,5 +1,5 @@
 import type { Datasource } from '../types'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import LocalFile from '@/app/components/datasets/documents/create-from-pipeline/data-source/local-file'
@@ -62,98 +62,86 @@ const Preparation = () => {
 
   const { handleRun } = useWorkflowRun()
 
-  const handleProcess = useCallback(
-    (data: Record<string, any>) => {
-      if (!datasource) return
-      const datasourceInfoList: Record<string, any>[] = []
-      const credentialId = dataSourceStore.getState().currentCredentialId
-      if (datasourceType === DatasourceType.localFile) {
-        const { localFileList } = dataSourceStore.getState()
-        const { id, name, type, size, extension, mime_type } = localFileList[0]!.file
-        const documentInfo = {
-          related_id: id,
-          name,
-          type,
-          size,
-          extension,
-          mime_type,
-          url: '',
-          transfer_method: TransferMethod.local_file,
-        }
-        datasourceInfoList.push(documentInfo)
+  const handleProcess = (data: Record<string, any>) => {
+    if (!datasource) return
+    const datasourceInfoList: Record<string, any>[] = []
+    const credentialId = dataSourceStore.getState().currentCredentialId
+    if (datasourceType === DatasourceType.localFile) {
+      const { localFileList } = dataSourceStore.getState()
+      const { id, name, type, size, extension, mime_type } = localFileList[0]!.file
+      const documentInfo = {
+        related_id: id,
+        name,
+        type,
+        size,
+        extension,
+        mime_type,
+        url: '',
+        transfer_method: TransferMethod.local_file,
       }
-      if (datasourceType === DatasourceType.onlineDocument) {
-        const { onlineDocuments } = dataSourceStore.getState()
-        const { workspace_id, ...rest } = onlineDocuments[0]!
-        const documentInfo = {
-          workspace_id,
-          page: rest,
-          credential_id: credentialId,
-        }
-        datasourceInfoList.push(documentInfo)
+      datasourceInfoList.push(documentInfo)
+    }
+    if (datasourceType === DatasourceType.onlineDocument) {
+      const { onlineDocuments } = dataSourceStore.getState()
+      const { workspace_id, ...rest } = onlineDocuments[0]!
+      const documentInfo = {
+        workspace_id,
+        page: rest,
+        credential_id: credentialId,
       }
-      if (datasourceType === DatasourceType.websiteCrawl) {
-        const { websitePages } = dataSourceStore.getState()
-        datasourceInfoList.push({
-          ...websitePages[0],
-          credential_id: credentialId,
-        })
-      }
-      if (datasourceType === DatasourceType.onlineDrive) {
-        const { bucket, onlineDriveFileList, selectedFileIds } = dataSourceStore.getState()
-        const file = onlineDriveFileList.find((file) => file.id === selectedFileIds[0])
-        datasourceInfoList.push({
-          bucket,
-          id: file?.id,
-          name: file?.name,
-          type: file?.type,
-          credential_id: credentialId,
-        })
-      }
-      const { setIsPreparingDataSource } = workflowStore.getState()
-      handleRun({
-        inputs: data,
-        start_node_id: datasource.nodeId,
-        datasource_type: datasourceType,
-        datasource_info_list: datasourceInfoList,
+      datasourceInfoList.push(documentInfo)
+    }
+    if (datasourceType === DatasourceType.websiteCrawl) {
+      const { websitePages } = dataSourceStore.getState()
+      datasourceInfoList.push({
+        ...websitePages[0],
+        credential_id: credentialId,
       })
-      trackEvent('pipeline_start_action_time', { action_type: 'document_processing' })
-      setIsPreparingDataSource?.(false)
-    },
-    [dataSourceStore, datasource, datasourceType, handleRun, workflowStore],
-  )
+    }
+    if (datasourceType === DatasourceType.onlineDrive) {
+      const { bucket, onlineDriveFileList, selectedFileIds } = dataSourceStore.getState()
+      const file = onlineDriveFileList.find((file) => file.id === selectedFileIds[0])
+      datasourceInfoList.push({
+        bucket,
+        id: file?.id,
+        name: file?.name,
+        type: file?.type,
+        credential_id: credentialId,
+      })
+    }
+    const { setIsPreparingDataSource } = workflowStore.getState()
+    handleRun({
+      inputs: data,
+      start_node_id: datasource.nodeId,
+      datasource_type: datasourceType,
+      datasource_info_list: datasourceInfoList,
+    })
+    trackEvent('pipeline_start_action_time', { action_type: 'document_processing' })
+    setIsPreparingDataSource?.(false)
+  }
 
-  const clearDataSourceData = useCallback(
-    (dataSource: Datasource) => {
-      if (dataSource.nodeData.provider_type === DatasourceType.onlineDocument)
-        clearOnlineDocumentData()
-      else if (dataSource.nodeData.provider_type === DatasourceType.websiteCrawl)
-        clearWebsiteCrawlData()
-      else if (dataSource.nodeData.provider_type === DatasourceType.onlineDrive)
-        clearOnlineDriveData()
-    },
-    [clearOnlineDocumentData, clearOnlineDriveData, clearWebsiteCrawlData],
-  )
+  const clearDataSourceData = (dataSource: Datasource) => {
+    if (dataSource.nodeData.provider_type === DatasourceType.onlineDocument)
+      clearOnlineDocumentData()
+    else if (dataSource.nodeData.provider_type === DatasourceType.websiteCrawl)
+      clearWebsiteCrawlData()
+    else if (dataSource.nodeData.provider_type === DatasourceType.onlineDrive)
+      clearOnlineDriveData()
+  }
 
-  const handleSwitchDataSource = useCallback(
-    (dataSource: Datasource) => {
-      const { setCurrentCredentialId, currentNodeIdRef } = dataSourceStore.getState()
-      clearDataSourceData(dataSource)
-      setCurrentCredentialId('')
-      currentNodeIdRef.current = dataSource.nodeId
-      setDatasource(dataSource)
-    },
-    [clearDataSourceData, dataSourceStore],
-  )
+  const handleSwitchDataSource = (dataSource: Datasource) => {
+    const { setCurrentCredentialId, currentNodeIdRef } = dataSourceStore.getState()
+    clearDataSourceData(dataSource)
+    setCurrentCredentialId('')
+    currentNodeIdRef.current = dataSource.nodeId
+    setDatasource(dataSource)
+  }
 
-  const handleCredentialChange = useCallback(
-    (credentialId: string) => {
-      const { setCurrentCredentialId } = dataSourceStore.getState()
-      clearDataSourceData(datasource!)
-      setCurrentCredentialId(credentialId)
-    },
-    [clearDataSourceData, dataSourceStore, datasource],
-  )
+  const handleCredentialChange = (credentialId: string) => {
+    const { setCurrentCredentialId } = dataSourceStore.getState()
+    clearDataSourceData(datasource!)
+    setCurrentCredentialId(credentialId)
+  }
   return (
     <>
       <StepIndicator steps={steps} currentStep={currentStep} />
@@ -215,4 +203,4 @@ const Preparation = () => {
   )
 }
 
-export default memo(Preparation)
+export default Preparation

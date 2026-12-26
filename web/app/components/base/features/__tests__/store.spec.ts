@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createFeaturesStore } from '../store'
 
 it('restores persisted feature configuration and replaces it without leaking settings across apps', () => {

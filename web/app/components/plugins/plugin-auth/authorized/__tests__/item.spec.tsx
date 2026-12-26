@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react'
 import type { Credential } from '../../types'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { CredentialTypeEnum } from '../../types'
 import Item from '../item'
 
@@ -78,11 +78,7 @@ it('routes default, edit and delete actions without selecting the credential', a
   await user.click(screen.getByRole('button', { name: 'plugin.auth.setDefault' }))
   expect(onSetDefault).toHaveBeenCalledExactlyOnceWith('credential-id')
   await user.click(screen.getByRole('button', { name: 'common.operation.edit' }))
-  expect(onEdit).toHaveBeenCalledExactlyOnceWith('credential-id', {
-    api_key: 'test-key',
-    __name__: 'Test Credential',
-    __credential_id__: 'credential-id',
-  })
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith(createCredential())
   await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
   expect(onDelete).toHaveBeenCalledExactlyOnceWith('credential-id')
   expect(onItemClick).not.toHaveBeenCalled()

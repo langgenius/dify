@@ -15,7 +15,7 @@ import { useId, useMemo, useRef, useState } from 'react'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import Empty from '@/app/components/tools/provider/empty'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { renderI18nObject } from '@/i18n/metadata'
 import BlockIcon from '../../../block-icon'
 import { IndexBar } from '../../../block-selector/index-bar'
@@ -75,7 +75,7 @@ function StrategyAction({
         render={
           <Button
             variant="ghost"
-            size="medium"
+            size="md"
             aria-describedby={description ? descriptionId : undefined}
             className="w-full justify-between ps-5.25 pe-1 text-start focus-visible:-outline-offset-2"
             onClick={() => {

@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { PermissionLevel } from '@/models/permission'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import ConnectionActions, { ConnectionActionsTrigger } from '../../connections/connection-actions'
 import { AuthCategory, CredentialTypeEnum } from '../../types'
 import { useWorkspaceConnectionOperations } from '../use-workspace-connection-operations'
@@ -62,7 +62,7 @@ const ActionsHarness = ({ connections, onUpdate, ...props }: ActionsHarnessProps
   })
   const [handle] = useState(() => createMenuHandle<Credential>())
   return (
-    <TooltipProvider delay={0} closeDelay={0}>
+    <TooltipProvider delay={0}>
       {connections.map((credential) => (
         <ConnectionActionsTrigger
           key={credential.id}

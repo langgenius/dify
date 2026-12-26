@@ -8,11 +8,19 @@ import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useState } from 'react'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
-import { createTrialAppDetailFixture } from '@/test/fixtures/app'
+import { createTrialAppDetailFixture } from '@/test/fixtures/trial-app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import TryApp from '../index'
+
+const navigation = createTestNavigation({ url: '/apps' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   detail: vi.fn<typeof consoleClient.trialApps.byAppId.get>(),
@@ -41,11 +49,6 @@ vi.mock('@/service/share', async (importOriginal) => ({
   chatMessagesSender: streams.chatMessagesSender,
   sendCompletionMessage: streams.sendCompletionMessage,
   sendWorkflowMessage: streams.sendWorkflowMessage,
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({}),
-  usePathname: () => '/apps',
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import { createDeferred } from '@/test/deferred'
 import { route, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import ProviderConnectionsPage from '../provider-connections-page'
 
@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn<() => Response | Promise<Response>>(),
 }))
 // boundary: fixes the language used to build provider help links.
-vi.mock('@/context/i18n', () => ({ useGetLanguage: () => 'en_US' }))
+vi.mock('@/context/language', () => ({ useGetLanguage: () => 'en_US' }))
 // boundary: records operation feedback independently of the global toast portal.
 vi.mock('@/app/notifications', () => ({
   toast: { info: mocks.info, success: mocks.success, error: vi.fn() },

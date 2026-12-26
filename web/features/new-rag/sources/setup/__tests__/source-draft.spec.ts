@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import {
   createNewKnowledgeSourceDraft,
   normalizeWebsiteSourceUrl,
@@ -9,12 +11,15 @@ describe('New knowledge source draft', () => {
     expect(createNewKnowledgeSourceDraft('onlineDrive', 'Acme Drive').provider).toBe('Acme Drive')
   })
 
+  // spec: knowledge-sources/policy-options-and-default
   it('defaults every source type to a daily sync policy', () => {
     expect(createNewKnowledgeSourceDraft('onlineDocuments').syncPolicy).toBe('daily')
     expect(createNewKnowledgeSourceDraft('onlineDrive').syncPolicy).toBe('daily')
     expect(createNewKnowledgeSourceDraft('websiteCrawl').syncPolicy).toBe('daily')
   })
 
+  // spec: knowledge-sources/root-url-carries-credentials
+  // spec: knowledge-sources/valid-root-url
   it('rejects credentials embedded in website URLs', () => {
     expect(normalizeWebsiteSourceUrl('https://user:secret@docs.dify.ai')).toBeUndefined()
     expect(normalizeWebsiteSourceUrl('https://docs.dify.ai/docs#intro')?.toString()).toBe(

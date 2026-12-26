@@ -547,7 +547,9 @@ from dify_app import DifyApp
 from extensions.ext_celery import init_app
 
 app = init_app(DifyApp("cleanup-import-test"))
-app.loader.import_default_modules()
+assert set(modules) <= set(app.conf.imports)
+for module in modules:
+    app.loader.import_task_module(module)
 assert modules[0] + ".delete_conversation_related_data" in app.tasks
 assert modules[0] + ".sweep_deleted_conversations" in app.tasks
 assert modules[1] + ".collect_agent_resources" in app.tasks

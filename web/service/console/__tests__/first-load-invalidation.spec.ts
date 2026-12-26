@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { MutationFunctionContext, QueryKey } from '@tanstack/react-query'
 import { MutationCache, MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -87,6 +89,19 @@ describe('invalidation during a first load', () => {
     await settle()
 
     expect(observer.getCurrentResult().data).toEqual({ data: ['after write'] })
+  })
+
+  it('gives a caller awaiting the first load the read that replaces it', async () => {
+    const { client, queryFn, responses } = mountList(annotationListKey())
+    const awaited = client.query({ queryKey: annotationListKey(), queryFn })
+
+    const invalidation = invalidateQueryKeys(client, [annotationListKey()])
+    await settle()
+    responses[1]!.resolve({ data: ['after write'] })
+    await invalidation
+
+    await expect(awaited).resolves.toEqual({ data: ['after write'] })
+    expect(queryFn).toHaveBeenCalledTimes(2)
   })
 
   it('keeps showing loaded data while a refetch restarts, without reverting', async () => {

@@ -63,7 +63,7 @@ export default {
       cookieRewrite: difyCookieRewrite,
     },
     {
-      paths: ['/console/api', '/socket.io'],
+      paths: ['/console/api', '/files', '/socket.io'],
       target: DEV_PROXY_TARGET,
       requestHeaders: cloudflareAccessHeaders,
       cookieRewrite: difyCookieRewrite,

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ResourceUserAccessPolicies } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -8,13 +6,14 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getAvatarInitial } from '@/utils/avatar'
 import { ACCESS_RULE_TABLE_GRID, DEFAULT_ACCESS_POLICY_ID } from './constants'
@@ -63,20 +62,17 @@ function UserAccessPolicyRow({
   const isWorkspaceOwner = setting.roles?.some((role) => role.role_tag === 'owner')
   const isWorkspaceAdmin = setting.roles?.some(isWorkspaceAdminRole)
 
-  const handlePolicyChange = useCallback(
-    (nextPolicyId: string | null) => {
-      if (isPolicySelectDisabled || !nextPolicyId || nextPolicyId === selectedPolicyId) return
+  const handlePolicyChange = (nextPolicyId: string | null) => {
+    if (isPolicySelectDisabled || !nextPolicyId || nextPolicyId === selectedPolicyId) return
 
-      onChange?.(accountId, [nextPolicyId])
-    },
-    [accountId, isPolicySelectDisabled, onChange, selectedPolicyId],
-  )
+    onChange?.(accountId, [nextPolicyId])
+  }
 
-  const handleRemove = useCallback(() => {
+  const handleRemove = () => {
     if (isRemoveDisabled) return
 
     onRemove?.(accountId, selectedPolicyId)
-  }, [accountId, isRemoveDisabled, onRemove, selectedPolicyId])
+  }
 
   return (
     <tr className={cn('grid min-h-19 items-center gap-4 py-4', ACCESS_RULE_TABLE_GRID, className)}>
@@ -123,15 +119,16 @@ function UserAccessPolicyRow({
               ns: 'permission',
               name: accountName,
             })}
-            size="small"
+            size="sm"
             disabled={isPolicySelectDisabled}
-            className="w-full max-w-50"
+            className="max-w-50"
           >
             <SelectValue>
               {selectedPolicyId === DEFAULT_ACCESS_POLICY_ID
                 ? defaultAccessPolicyName
                 : selectedPolicy?.name}
             </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={DEFAULT_ACCESS_POLICY_ID}>

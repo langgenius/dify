@@ -2,7 +2,7 @@ import type { WorkflowPauseDetailsResponse } from '@dify/contracts/api/console/w
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { cloneElement, isValidElement } from 'react'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createDocLinkMock, resolveDocLink } from '../../__tests__/i18n'
 import Status from '../status'
 
@@ -197,6 +197,22 @@ describe('Status', () => {
       expect(mockPauseDetails).toHaveBeenCalledWith({ params: { workflow_run_id: 'run-3' } }),
     )
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { name: 'fails', respond: () => Promise.reject(new Error('Unavailable')) },
+    { name: 'has no reason', respond: () => Promise.resolve(createPausedDetails()) },
+  ])('stops loading a paused run when its pause detail $name', async ({ respond }) => {
+    mockPauseDetails.mockImplementation(respond)
+    const { container } = render(
+      <Status status="paused" time={1.5} tokens={8} workflowRunId="run-3" />,
+    )
+    expect(container.querySelectorAll('[data-dify-skeleton]')).toHaveLength(1)
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-dify-skeleton]')).not.toBeInTheDocument(),
+    )
+    expect(screen.getAllByText('-')).toHaveLength(3)
   })
 
   it('renders paused human-input reasons and backstage URLs', async () => {

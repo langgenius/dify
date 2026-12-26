@@ -1,11 +1,10 @@
-'use client'
 import type { WorkflowNodesMap } from '../../types'
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import type { Type } from '@/app/components/workflow/nodes/llm/types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   createDefaultParagraphFormInput,
@@ -34,15 +33,18 @@ type HITLInputComponentUIProps = {
   readonly?: boolean
 }
 
+const EMPTY_STRING_ARRAY: string[] = []
+const EMPTY_WORKFLOW_NODES_MAP: WorkflowNodesMap = {}
+
 const HITLInputComponentUI = ({
   nodeId,
   varName,
   formInput,
-  unavailableVariableNames = [],
+  unavailableVariableNames = EMPTY_STRING_ARRAY,
   onChange,
   onRename,
   onRemove,
-  workflowNodesMap = {},
+  workflowNodesMap = EMPTY_WORKFLOW_NODES_MAP,
   getVarType,
   environmentVariables,
   conversationVariables,
@@ -55,7 +57,7 @@ const HITLInputComponentUI = ({
     ? resolvedFormInput.default
     : null
   const [isShowEditModal, setIsShowEditModal] = useState(false)
-  const hideEditModal = useCallback(() => setIsShowEditModal(false), [])
+  const hideEditModal = () => setIsShowEditModal(false)
   const [prevReadonly, setPrevReadonly] = useState(readonly)
   if (prevReadonly !== readonly) {
     setPrevReadonly(readonly)
@@ -65,6 +67,7 @@ const HITLInputComponentUI = ({
   // Lexical delegate the click make it unable to add click by the method of react
   const editBtnRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    if (readonly) return
     const editBtn = editBtnRef.current
     const handleEditClick = () => setIsShowEditModal(true)
     if (editBtn) editBtn.addEventListener('click', handleEditClick)
@@ -76,6 +79,7 @@ const HITLInputComponentUI = ({
 
   const removeBtnRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    if (readonly) return
     const removeBtn = removeBtnRef.current
     const removeHandler = () => onRemove(varName)
     if (removeBtn) removeBtn.addEventListener('click', removeHandler)
@@ -85,20 +89,17 @@ const HITLInputComponentUI = ({
     }
   }, [onRemove, varName, readonly])
 
-  const handleChange = useCallback(
-    (newPayload: FormInputItem) => {
-      if (
-        newPayload.output_variable_name !== varName &&
-        unavailableVariableNames.includes(newPayload.output_variable_name)
-      )
-        return
+  const handleChange = (newPayload: FormInputItem) => {
+    if (
+      newPayload.output_variable_name !== varName &&
+      unavailableVariableNames.includes(newPayload.output_variable_name)
+    )
+      return
 
-      if (varName === newPayload.output_variable_name) onChange(newPayload)
-      else onRename(newPayload, varName)
-      hideEditModal()
-    },
-    [hideEditModal, onChange, onRename, unavailableVariableNames, varName],
-  )
+    if (varName === newPayload.output_variable_name) onChange(newPayload)
+    else onRename(newPayload, varName)
+    hideEditModal()
+  }
 
   const isDefaultValueVariable = useMemo(() => {
     return paragraphDefault?.type === 'variable'
@@ -204,4 +205,4 @@ const HITLInputComponentUI = ({
   )
 }
 
-export default memo(HITLInputComponentUI)
+export default HITLInputComponentUI

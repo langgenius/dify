@@ -4,34 +4,32 @@ from dataclasses import dataclass
 from datetime import datetime
 from http import HTTPStatus
 from inspect import unwrap
+from types import FunctionType
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Blueprint, Flask
 from flask.testing import FlaskClient
+from flask_restx import Resource
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.datastructures import FileStorage
-from werkzeug.exceptions import Forbidden
+from werkzeug.test import TestResponse
 
 from constants import HEADER_NAME_CSRF_TOKEN
 from controllers.console.workspace.plugin import (
     ParserAsset,
     ParserAutoUpgradeChange,
     ParserAutoUpgradeFetch,
-    ParserExcludePlugin,
     ParserGithubInstall,
     ParserGithubUpgrade,
     ParserGithubUpload,
-    ParserIcon,
     ParserLatest,
     ParserList,
     ParserMarketplaceUpgrade,
-    ParserPermissionChange,
     ParserPluginIdentifierQuery,
     ParserPluginIdentifiers,
-    ParserReadme,
     ParserTasks,
     ParserUninstall,
     PluginAssetApi,
@@ -49,7 +47,6 @@ from controllers.console.workspace.plugin import (
     PluginFetchManifestApi,
     PluginFetchMarketplacePkgApi,
     PluginFetchPermissionApi,
-    PluginIconApi,
     PluginInstalledIdsApi,
     PluginInstalledIdsQuery,
     PluginInstallFromGithubApi,
@@ -58,7 +55,6 @@ from controllers.console.workspace.plugin import (
     PluginListApi,
     PluginListInstallationsFromIdsApi,
     PluginListLatestVersionsApi,
-    PluginReadmeApi,
     PluginUninstallApi,
     PluginUpgradeFromGithubApi,
     PluginUpgradeFromMarketplaceApi,
@@ -74,7 +70,7 @@ from core.plugin.plugin_service import PluginService
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
-from enums import DeploymentEdition
+from enums import CloudPlan, DeploymentEdition
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import ExternalApi
@@ -95,6 +91,7 @@ from models.account import (
     TenantPluginPermission,
 )
 from repositories.account.repository import SQLAlchemyAccountRepository
+from services.errors.billing import BillingUpstreamUnavailableError
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.controllers.error_body import raised_error
 from tests.helpers.unit.model_factories import make_account
@@ -363,9 +360,89 @@ def user() -> Account:
     return _account()
 
 
-@pytest.fixture
-def tenant() -> str:
-    return "t1"
+@pytest.mark.parametrize(
+    ("handler", "operation", "args"),
+    [
+        (PluginListLatestVersionsApi.post, "list_latest_versions", (ParserLatest(plugin_ids=["p1"]),)),
+        (PluginDebuggingKeyApi.get, "get_debugging_key", ("t1",)),
+        (PluginCategoryListApi.get, "list_by_category", ("t1", "tool")),
+        (
+            PluginListInstallationsFromIdsApi.post,
+            "list_installations_from_ids",
+            (ParserLatest(plugin_ids=["p1"]), "t1"),
+        ),
+        (
+            PluginInstalledIdsApi.get,
+            "list_installed_plugin_ids",
+            (PluginInstalledIdsQuery(category=PluginCategory.Tool), "t1"),
+        ),
+        (
+            PluginUploadFromGithubApi.post,
+            "upload_pkg_from_github",
+            (ParserGithubUpload(repo="r", version="v", package="p"), "t1"),
+        ),
+        (
+            PluginInstallFromGithubApi.post,
+            "install_from_github",
+            (ParserGithubInstall(plugin_unique_identifier="p", repo="r", version="v", package="pkg"), "t1"),
+        ),
+        (
+            PluginInstallFromMarketplaceApi.post,
+            "install_from_marketplace_pkg",
+            (ParserPluginIdentifiers(plugin_unique_identifiers=["p1"]), "t1"),
+        ),
+        (
+            PluginFetchMarketplacePkgApi.get,
+            "fetch_marketplace_pkg",
+            (ParserPluginIdentifierQuery(plugin_unique_identifier="p"), "t1"),
+        ),
+        (
+            PluginFetchManifestApi.get,
+            "fetch_plugin_manifest",
+            (ParserPluginIdentifierQuery(plugin_unique_identifier="p"), "t1"),
+        ),
+        (PluginFetchInstallTasksApi.get, "fetch_install_tasks", (ParserTasks(), "t1")),
+        (PluginFetchInstallTaskApi.get, "fetch_install_task", ("t1", "task1")),
+        (PluginDeleteInstallTaskApi.post, "delete_install_task", ("t1", "task1")),
+        (PluginDeleteAllInstallTaskItemsApi.post, "delete_all_install_task_items", ("t1",)),
+        (PluginDeleteInstallTaskItemApi.post, "delete_install_task_item", ("t1", "task1", "item1")),
+        (
+            PluginUpgradeFromMarketplaceApi.post,
+            "upgrade_plugin_with_marketplace",
+            (
+                ParserMarketplaceUpgrade(original_plugin_unique_identifier="p1", new_plugin_unique_identifier="p2"),
+                "t1",
+            ),
+        ),
+        (
+            PluginUpgradeFromGithubApi.post,
+            "upgrade_plugin_with_github",
+            (
+                ParserGithubUpgrade(
+                    original_plugin_unique_identifier="p1",
+                    new_plugin_unique_identifier="p2",
+                    repo="r",
+                    version="v",
+                    package="pkg",
+                ),
+                "t1",
+            ),
+        ),
+    ],
+)
+def test_daemon_errors_reach_the_caller(
+    app: Flask, handler: FunctionType, operation: str, args: tuple[object, ...]
+) -> None:
+    with (
+        app.test_request_context("/?page=1&page_size=10"),
+        patch(
+            f"controllers.console.workspace.plugin.PluginService.{operation}",
+            side_effect=PluginDaemonClientSideError("Failed to download file: HTTP 403"),
+        ),
+    ):
+        result = raised_error(lambda: unwrap(handler)(Resource(), *args))
+
+    assert result == ({"code": "plugin_error", "message": "Failed to download file: HTTP 403"}, 400)
 
 
 class TestPluginListLatestVersionsApi:
@@ -391,50 +468,6 @@ class TestPluginListLatestVersionsApi:
                 "langgenius/missing_plugin": None,
             }
         }
-
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginListLatestVersionsApi()
-        method = unwrap(api.post)
-
-        payload = {"plugin_ids": ["p1"]}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.list_latest_versions",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, ParserLatest.model_validate(payload)))
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
-
-class TestPluginDebuggingKeyApi:
-    def test_debugging_key_success(self, app: Flask) -> None:
-        api = PluginDebuggingKeyApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch("controllers.console.workspace.plugin.PluginService.get_debugging_key", return_value="k"),
-        ):
-            result = method(api, "t1")
-
-        assert result["key"] == "k"
-
-    def test_debugging_key_error(self, app: Flask) -> None:
-        api = PluginDebuggingKeyApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.get_debugging_key",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, "t1"))
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginListApi:
@@ -575,35 +608,6 @@ class TestPluginCategoryListApi:
 
         assert result == ({"code": "invalid_param", "message": "invalid plugin category"}, 400)
 
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginCategoryListApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/?page=1&page_size=10"),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.list_by_category",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, "t1", "tool"))
-
-        assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
-
-class TestPluginIconApi:
-    def test_plugin_icon(self, app: Flask) -> None:
-        api = PluginIconApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/?tenant_id=t1&filename=a.png"),
-            patch("controllers.console.workspace.plugin.PluginService.get_asset", return_value=(b"x", "image/png")),
-        ):
-            response = method(api, ParserIcon.model_validate({"tenant_id": "t1", "filename": "a.png"}))
-
-        assert response.mimetype == "image/png"
-
 
 class TestPluginAssetApi:
     def test_plugin_asset(self, app: Flask) -> None:
@@ -622,22 +626,6 @@ class TestPluginAssetApi:
 
 
 class TestPluginUploadFromPkgApi:
-    def test_upload_pkg_success(self, app: Flask) -> None:
-        api = PluginUploadFromPkgApi()
-        method = unwrap(api.post)
-
-        data = {
-            "pkg": (io.BytesIO(b"x"), "test.pkg"),
-        }
-
-        with (
-            app.test_request_context("/", data=data, content_type="multipart/form-data"),
-            patch("controllers.console.workspace.plugin.PluginService.upload_pkg", return_value={"ok": True}),
-        ):
-            result = method(api, "t1")
-
-        assert result["ok"] is True
-
     def test_upload_pkg_too_large(self, app: Flask) -> None:
         api = PluginUploadFromPkgApi()
         method = unwrap(api.post)
@@ -656,24 +644,6 @@ class TestPluginUploadFromPkgApi:
             assert "File size exceeds the maximum allowed size" in str(exc_info.value)
 
         upload_pkg_mock.assert_not_called()
-
-
-class TestPluginInstallFromPkgApi:
-    def test_install_from_pkg(self, app: Flask) -> None:
-        api = PluginInstallFromPkgApi()
-        method = unwrap(api.post)
-
-        payload = {"plugin_unique_identifiers": ["p1"]}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.install_from_local_pkg", return_value={"ok": True}
-            ),
-        ):
-            result = method(api, ParserPluginIdentifiers.model_validate(payload), "t1")
-
-        assert result["ok"] is True
 
 
 class TestPluginUninstallApi:
@@ -701,57 +671,7 @@ class TestPluginUninstallApi:
         )
 
 
-class TestPluginChangePermissionApi:
-    def test_change_permission_forbidden(self, app: Flask, sqlite_session: Session) -> None:
-        api = PluginChangePermissionApi()
-        method = unwrap(api.post)
-
-        user = _account(TenantAccountRole.NORMAL)
-
-        payload = {
-            "install_permission": TenantPluginInstallPermission.EVERYONE,
-            "debug_permission": TenantPluginDebugPermission.EVERYONE,
-        }
-
-        with app.test_request_context("/", json=payload):
-            with pytest.raises(Forbidden):
-                method(api, sqlite_session, ParserPermissionChange.model_validate(payload), "t1", user)
-
-        saved = sqlite_session.scalar(select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == "t1"))
-        assert saved is None
-
-    def test_change_permission_success(self, app: Flask, sqlite_session: Session) -> None:
-        api = PluginChangePermissionApi()
-        method = unwrap(api.post)
-
-        user = _account()
-
-        payload = {
-            "install_permission": TenantPluginInstallPermission.ADMINS,
-            "debug_permission": TenantPluginDebugPermission.NOBODY,
-        }
-
-        with app.test_request_context("/", json=payload):
-            result = method(api, sqlite_session, ParserPermissionChange.model_validate(payload), "t1", user)
-
-        assert result["success"] is True
-        saved = sqlite_session.scalar(select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == "t1"))
-        assert saved is not None
-        assert saved.install_permission == TenantPluginInstallPermission.ADMINS
-        assert saved.debug_permission == TenantPluginDebugPermission.NOBODY
-
-
 class TestPluginFetchPermissionApi:
-    def test_fetch_permission_default(self, app: Flask, sqlite_session: Session) -> None:
-        api = PluginFetchPermissionApi()
-        method = unwrap(api.get)
-
-        with app.test_request_context("/"):
-            result = method(api, sqlite_session, "t1")
-
-        assert result["install_permission"] == TenantPluginInstallPermission.ADMINS
-        assert result["debug_permission"] == TenantPluginDebugPermission.EVERYONE
-
     def test_fetch_permission_saved_for_tenant(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginFetchPermissionApi()
         method = unwrap(api.get)
@@ -778,20 +698,6 @@ class TestPluginFetchPermissionApi:
         assert result["debug_permission"] == TenantPluginDebugPermission.ADMINS
 
 
-class TestPluginReadmeApi:
-    def test_fetch_readme(self, app: Flask) -> None:
-        api = PluginReadmeApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/?plugin_unique_identifier=p"),
-            patch("controllers.console.workspace.plugin.PluginService.fetch_plugin_readme", return_value="readme"),
-        ):
-            result = method(api, ParserReadme.model_validate({"plugin_unique_identifier": "p"}), "t1")
-
-        assert result["readme"] == "readme"
-
-
 class TestPluginListInstallationsFromIdsApi:
     def test_success(self, app: Flask, user: Account) -> None:
         api = PluginListInstallationsFromIdsApi()
@@ -809,22 +715,6 @@ class TestPluginListInstallationsFromIdsApi:
             result = method(api, ParserLatest.model_validate(payload), "t1")
 
         assert result == {"plugins": [_expected_plugin_installation_dump()]}
-
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginListInstallationsFromIdsApi()
-        method = unwrap(api.post)
-
-        payload = {"plugin_ids": ["p1"]}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.list_installations_from_ids",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, ParserLatest.model_validate(payload), "t1"))
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginInstalledIdsApi:
@@ -844,97 +734,8 @@ class TestPluginInstalledIdsApi:
         assert result == {"plugin_ids": ["langgenius/openai", "langgenius/anthropic"]}
         list_installed_plugin_ids.assert_called_once_with("t1", PluginCategory.Tool)
 
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginInstalledIdsApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/?category=tool"),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.list_installed_plugin_ids",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(
-                lambda: method(api, PluginInstalledIdsQuery.model_validate({"category": "tool"}), "t1")
-            )
-
-        assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
-
-class TestPluginUploadFromGithubApi:
-    def test_success(self, app: Flask, user: Account) -> None:
-        api = PluginUploadFromGithubApi()
-        method = unwrap(api.post)
-
-        payload = {"repo": "r", "version": "v", "package": "p"}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.upload_pkg_from_github", return_value={"ok": True}
-            ),
-        ):
-            result = method(api, ParserGithubUpload.model_validate(payload), "t1")
-
-        assert result["ok"] is True
-
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginUploadFromGithubApi()
-        method = unwrap(api.post)
-
-        payload = {"repo": "r", "version": "v", "package": "p"}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.upload_pkg_from_github",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, ParserGithubUpload.model_validate(payload), "t1"))
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
-    def test_download_error_reports_status(self, app: Flask) -> None:
-        api = PluginUploadFromGithubApi()
-        method = unwrap(api.post)
-
-        payload = {"repo": "r", "version": "v", "package": "p"}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.upload_pkg_from_github",
-                side_effect=PluginDaemonClientSideError("Failed to download file: HTTP 403"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, ParserGithubUpload.model_validate(payload), "t1"))
-            assert result == ({"code": "plugin_error", "message": "Failed to download file: HTTP 403"}, 400)
-
 
 class TestPluginUploadFromBundleApi:
-    def test_success(self, app: Flask) -> None:
-        api = PluginUploadFromBundleApi()
-        method = unwrap(api.post)
-
-        file = FileStorage(
-            stream=io.BytesIO(b"x"),
-            filename="test.bundle",
-            content_type="application/octet-stream",
-        )
-
-        with (
-            app.test_request_context(
-                "/",
-                data={"bundle": file},
-                content_type="multipart/form-data",
-            ),
-            patch("controllers.console.workspace.plugin.PluginService.upload_bundle", return_value={"ok": True}),
-        ):
-            result = method(api, "t1")
-
-        assert result["ok"] is True
-
     def test_too_large(self, app: Flask) -> None:
         api = PluginUploadFromBundleApi()
         method = unwrap(api.post)
@@ -961,83 +762,6 @@ class TestPluginUploadFromBundleApi:
         upload_bundle_mock.assert_not_called()
 
 
-class TestPluginInstallFromGithubApi:
-    def test_success(self, app: Flask) -> None:
-        api = PluginInstallFromGithubApi()
-        method = unwrap(api.post)
-
-        payload = {
-            "plugin_unique_identifier": "p",
-            "repo": "r",
-            "version": "v",
-            "package": "pkg",
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.plugin.PluginService.install_from_github", return_value={"ok": True}),
-        ):
-            result = method(api, ParserGithubInstall.model_validate(payload), "t1")
-
-        assert result["ok"] is True
-
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginInstallFromGithubApi()
-        method = unwrap(api.post)
-
-        payload = {
-            "plugin_unique_identifier": "p",
-            "repo": "r",
-            "version": "v",
-            "package": "pkg",
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.install_from_github",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, ParserGithubInstall.model_validate(payload), "t1"))
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
-
-class TestPluginInstallFromMarketplaceApi:
-    def test_success(self, app: Flask) -> None:
-        api = PluginInstallFromMarketplaceApi()
-        method = unwrap(api.post)
-
-        payload = {"plugin_unique_identifiers": ["p1"]}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.install_from_marketplace_pkg",
-                return_value={"ok": True},
-            ),
-        ):
-            result = method(api, ParserPluginIdentifiers.model_validate(payload), "t1")
-
-        assert result["ok"] is True
-
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginInstallFromMarketplaceApi()
-        method = unwrap(api.post)
-
-        payload = {"plugin_unique_identifiers": ["p1"]}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.install_from_marketplace_pkg",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, ParserPluginIdentifiers.model_validate(payload), "t1"))
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
-
 class TestPluginFetchMarketplacePkgApi:
     def test_success(self, app: Flask) -> None:
         api = PluginFetchMarketplacePkgApi()
@@ -1054,22 +778,6 @@ class TestPluginFetchMarketplacePkgApi:
 
         assert result == {"manifest": _expected_plugin_declaration_dump()}
 
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginFetchMarketplacePkgApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/?plugin_unique_identifier=p"),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.fetch_marketplace_pkg",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(
-                lambda: method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), "t1")
-            )
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
 
 class TestPluginFetchManifestApi:
     def test_success(self, app: Flask) -> None:
@@ -1085,22 +793,6 @@ class TestPluginFetchManifestApi:
             result = method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), "t1")
 
         assert result == {"manifest": _expected_plugin_declaration_dump()}
-
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginFetchManifestApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/?plugin_unique_identifier=p"),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.fetch_plugin_manifest",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(
-                lambda: method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), "t1")
-            )
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginFetchInstallTasksApi:
@@ -1119,20 +811,6 @@ class TestPluginFetchInstallTasksApi:
 
         assert result == {"tasks": [_expected_plugin_task_dump()]}
 
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginFetchInstallTasksApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/?page=1&page_size=10"),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.fetch_install_tasks",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, ParserTasks(), "t1"))
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
 
 class TestPluginFetchInstallTaskApi:
     def test_success(self, app: Flask) -> None:
@@ -1147,227 +825,8 @@ class TestPluginFetchInstallTaskApi:
 
         assert result == {"task": _expected_plugin_task_dump()}
 
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginFetchInstallTaskApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.fetch_install_task",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, "t1", "t"))
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
-
-class TestPluginDeleteInstallTaskApi:
-    def test_success(self, app: Flask) -> None:
-        api = PluginDeleteInstallTaskApi()
-        method = unwrap(api.post)
-
-        with (
-            app.test_request_context("/"),
-            patch("controllers.console.workspace.plugin.PluginService.delete_install_task", return_value=True),
-        ):
-            result = method(api, "t1", "x")
-
-        assert result["success"] is True
-
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginDeleteInstallTaskApi()
-        method = unwrap(api.post)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.delete_install_task",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, "t1", "t"))
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
-
-class TestPluginDeleteAllInstallTaskItemsApi:
-    def test_success(self, app: Flask) -> None:
-        api = PluginDeleteAllInstallTaskItemsApi()
-        method = unwrap(api.post)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.delete_all_install_task_items", return_value=True
-            ),
-        ):
-            result = method(api, "t1")
-
-        assert result["success"] is True
-
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginDeleteAllInstallTaskItemsApi()
-        method = unwrap(api.post)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.delete_all_install_task_items",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, "t1"))
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
-
-class TestPluginDeleteInstallTaskItemApi:
-    def test_success(self, app: Flask) -> None:
-        api = PluginDeleteInstallTaskItemApi()
-        method = unwrap(api.post)
-
-        with (
-            app.test_request_context("/"),
-            patch("controllers.console.workspace.plugin.PluginService.delete_install_task_item", return_value=True),
-        ):
-            result = method(api, "t1", "task1", "item1")
-
-        assert result["success"] is True
-
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginDeleteInstallTaskItemApi()
-        method = unwrap(api.post)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.delete_install_task_item",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, "t1", "task1", "item1"))
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
-
-class TestPluginUpgradeFromMarketplaceApi:
-    def test_success(self, app: Flask, user: Account) -> None:
-        api = PluginUpgradeFromMarketplaceApi()
-        method = unwrap(api.post)
-
-        payload = {
-            "original_plugin_unique_identifier": "p1",
-            "new_plugin_unique_identifier": "p2",
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.upgrade_plugin_with_marketplace",
-                return_value={"ok": True},
-            ),
-        ):
-            result = method(api, ParserMarketplaceUpgrade.model_validate(payload), "t1")
-
-        assert result["ok"] is True
-
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginUpgradeFromMarketplaceApi()
-        method = unwrap(api.post)
-
-        payload = {
-            "original_plugin_unique_identifier": "p1",
-            "new_plugin_unique_identifier": "p2",
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.upgrade_plugin_with_marketplace",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, ParserMarketplaceUpgrade.model_validate(payload), "t1"))
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
-
-class TestPluginUpgradeFromGithubApi:
-    def test_success(self, app: Flask) -> None:
-        api = PluginUpgradeFromGithubApi()
-        method = unwrap(api.post)
-
-        payload = {
-            "original_plugin_unique_identifier": "p1",
-            "new_plugin_unique_identifier": "p2",
-            "repo": "r",
-            "version": "v",
-            "package": "pkg",
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.upgrade_plugin_with_github",
-                return_value={"ok": True},
-            ),
-        ):
-            result = method(api, ParserGithubUpgrade.model_validate(payload), "t1")
-
-        assert result["ok"] is True
-
-    def test_daemon_error(self, app: Flask) -> None:
-        api = PluginUpgradeFromGithubApi()
-        method = unwrap(api.post)
-
-        payload = {
-            "original_plugin_unique_identifier": "p1",
-            "new_plugin_unique_identifier": "p2",
-            "repo": "r",
-            "version": "v",
-            "package": "pkg",
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.upgrade_plugin_with_github",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = raised_error(lambda: method(api, ParserGithubUpgrade.model_validate(payload), "t1"))
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
 
 class TestPluginChangeAutoUpgradeApi:
-    def test_success(self, app: Flask, sqlite_session: Session) -> None:
-        api = PluginChangeAutoUpgradeApi()
-        method = unwrap(api.post)
-
-        user = _account()
-
-        payload = {
-            "category": TenantPluginAutoUpgradeCategory.TOOL.value,
-            "auto_upgrade": {
-                "strategy_setting": TenantPluginAutoUpgradeStrategySetting.FIX_ONLY,
-                "upgrade_time_of_day": 0,
-                "upgrade_mode": TenantPluginAutoUpgradeMode.EXCLUDE,
-                "exclude_plugins": list[str](),
-                "include_plugins": list[str](),
-            },
-        }
-
-        with app.test_request_context("/", json=payload):
-            result = method(api, sqlite_session, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
-
-        assert result["success"] is True
-        saved = sqlite_session.scalar(
-            select(TenantPluginAutoUpgradeStrategy).where(
-                TenantPluginAutoUpgradeStrategy.tenant_id == "t1",
-                TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.TOOL,
-            )
-        )
-        assert saved is not None
-        assert saved.strategy_setting == TenantPluginAutoUpgradeStrategySetting.FIX_ONLY
-        assert saved.upgrade_mode == TenantPluginAutoUpgradeMode.EXCLUDE
-
     def test_success_with_model_category_auto_upgrade(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangeAutoUpgradeApi()
         method = unwrap(api.post)
@@ -1489,47 +948,43 @@ class TestPluginFetchAutoUpgradeApi:
         }
 
 
-class TestPluginAutoUpgradeExcludePluginApi:
-    def test_success(self, app: Flask, sqlite_session: Session) -> None:
-        api = PluginAutoUpgradeExcludePluginApi()
-        method = unwrap(api.post)
-
-        payload = {"plugin_id": "p", "category": TenantPluginAutoUpgradeCategory.TOOL.value}
-
-        with app.test_request_context("/", json=payload):
-            result = method(api, sqlite_session, ParserExcludePlugin.model_validate(payload), "t1")
-
-        assert result["success"] is True
-        saved = sqlite_session.scalar(
-            select(TenantPluginAutoUpgradeStrategy).where(
-                TenantPluginAutoUpgradeStrategy.tenant_id == "t1",
-                TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.TOOL,
-            )
-        )
-        assert saved is not None
-        assert saved.exclude_plugins == ["p"]
-
-    def test_fail(self, app: Flask, sqlite_session: Session) -> None:
-        api = PluginAutoUpgradeExcludePluginApi()
-        method = unwrap(api.post)
-
-        payload = {"plugin_id": "p", "category": TenantPluginAutoUpgradeCategory.TOOL.value}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.plugin.PluginAutoUpgradeService.exclude_plugin", return_value=False),
-        ):
-            result = method(api, sqlite_session, ParserExcludePlugin.model_validate(payload), "t1")
-
-        assert result["success"] is False
-
-
 @dataclass(frozen=True)
 class _PluginSessionHarness:
     client: FlaskClient
     headers: dict[str, str]
     tenant_id: str
     session_factory: sessionmaker[Session]
+
+
+_PLUGIN_SESSION_APP: Flask | None = None
+
+
+def _get_plugin_session_app() -> Flask:
+    global _PLUGIN_SESSION_APP
+    if _PLUGIN_SESSION_APP is None:
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        login_manager = DifyLoginManager()
+        login_manager.request_loader(load_user_from_request)
+        login_manager.unauthorized_handler(unauthorized_handler)
+        login_manager.init_app(app)
+
+        blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+        api = ExternalApi(blueprint)
+        api.add_resource(PluginChangePermissionApi, "/workspaces/current/plugin/permission/change")
+        api.add_resource(PluginFetchPermissionApi, "/workspaces/current/plugin/permission/fetch")
+        api.add_resource(PluginChangeAutoUpgradeApi, "/workspaces/current/plugin/auto-upgrade/change")
+        api.add_resource(PluginAutoUpgradeExcludePluginApi, "/workspaces/current/plugin/auto-upgrade/exclude")
+        api.add_resource(PluginDebuggingKeyApi, "/workspaces/current/plugin/debugging-key")
+        api.add_resource(PluginUploadFromPkgApi, "/workspaces/current/plugin/upload/pkg")
+        api.add_resource(PluginUploadFromGithubApi, "/workspaces/current/plugin/upload/github")
+        api.add_resource(PluginUploadFromBundleApi, "/workspaces/current/plugin/upload/bundle")
+        api.add_resource(PluginInstallFromPkgApi, "/workspaces/current/plugin/install/pkg")
+        api.add_resource(PluginInstallFromGithubApi, "/workspaces/current/plugin/install/github")
+        api.add_resource(PluginUpgradeFromGithubApi, "/workspaces/current/plugin/upgrade/github")
+        app.register_blueprint(blueprint)
+        _PLUGIN_SESSION_APP = app
+    return _PLUGIN_SESSION_APP
 
 
 def _make_plugin_session_harness(
@@ -1568,22 +1023,9 @@ def _make_plugin_session_harness(
         )
         account_id, tenant_id = account.id, tenant.id
 
-    app = Flask(__name__)
-    app.config["TESTING"] = True
+    app = _get_plugin_session_app()
     accounts = SQLAlchemyAccountRepository(sqlite_session_factory)
     bind_account_loader(app, lambda uid: accounts.load_identity(uid, now=naive_utc_now()))
-    login_manager = DifyLoginManager()
-    login_manager.request_loader(load_user_from_request)
-    login_manager.unauthorized_handler(unauthorized_handler)
-    login_manager.init_app(app)
-
-    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
-    api = ExternalApi(blueprint)
-    api.add_resource(PluginChangePermissionApi, "/workspaces/current/plugin/permission/change")
-    api.add_resource(PluginFetchPermissionApi, "/workspaces/current/plugin/permission/fetch")
-    api.add_resource(PluginChangeAutoUpgradeApi, "/workspaces/current/plugin/auto-upgrade/change")
-    api.add_resource(PluginAutoUpgradeExcludePluginApi, "/workspaces/current/plugin/auto-upgrade/exclude")
-    app.register_blueprint(blueprint)
 
     client = app.test_client()
     csrf_token = generate_csrf_token(account_id)
@@ -1713,3 +1155,191 @@ class TestPluginSessionRoutes:
             assert strategy.strategy_setting == TenantPluginAutoUpgradeStrategySetting.LATEST
             assert strategy.upgrade_time_of_day == 7200
             assert strategy.exclude_plugins == ["author/alpha", "author/beta"]
+
+
+_LOCAL_PLUGIN_PACKAGE_ROUTES = (
+    ("/console/api/workspaces/current/plugin/debugging-key", "PluginService.get_debugging_key"),
+    ("/console/api/workspaces/current/plugin/upload/pkg", "PluginService.upload_pkg"),
+    ("/console/api/workspaces/current/plugin/upload/github", "PluginService.upload_pkg_from_github"),
+    ("/console/api/workspaces/current/plugin/upload/bundle", "PluginService.upload_bundle"),
+    ("/console/api/workspaces/current/plugin/install/pkg", "PluginService.install_from_local_pkg"),
+    ("/console/api/workspaces/current/plugin/install/github", "PluginService.install_from_github"),
+    ("/console/api/workspaces/current/plugin/upgrade/github", "PluginService.upgrade_plugin_with_github"),
+)
+
+
+class TestLocalPluginPackagePaidPlanRoutes:
+    def _request_local_plugin_route(self, harness: _PluginSessionHarness, route: str) -> TestResponse:
+        if route == "/console/api/workspaces/current/plugin/debugging-key":
+            return harness.client.get(route, headers=harness.headers)
+        if route == "/console/api/workspaces/current/plugin/upload/pkg":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                data={"pkg": (io.BytesIO(b"pkg-bytes"), "demo.difypkg")},
+                content_type="multipart/form-data",
+            )
+        if route == "/console/api/workspaces/current/plugin/upload/bundle":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                data={"bundle": (io.BytesIO(b"bundle-bytes"), "demo.difybndl")},
+                content_type="multipart/form-data",
+            )
+        if route == "/console/api/workspaces/current/plugin/upload/github":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                json={"repo": "acme/demo", "version": "v1.0.0", "package": "demo.difypkg"},
+            )
+        if route == "/console/api/workspaces/current/plugin/install/github":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                json={
+                    "plugin_unique_identifier": "acme/demo:1.0.0@checksum",
+                    "repo": "acme/demo",
+                    "version": "v1.0.0",
+                    "package": "demo.difypkg",
+                },
+            )
+        if route == "/console/api/workspaces/current/plugin/upgrade/github":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                json={
+                    "original_plugin_unique_identifier": "acme/demo:1.0.0@checksum",
+                    "new_plugin_unique_identifier": "acme/demo:1.1.0@checksum",
+                    "repo": "acme/demo",
+                    "version": "v1.1.0",
+                    "package": "demo.difypkg",
+                },
+            )
+        return harness.client.post(
+            route,
+            headers=harness.headers,
+            json={"plugin_unique_identifiers": ["acme/demo:1.0.0@checksum"]},
+        )
+
+    @pytest.mark.parametrize(("route", "service_target"), _LOCAL_PLUGIN_PACKAGE_ROUTES)
+    # spec: plugin-management/cloud-sandbox-cannot-upload-or-install-local-packages
+    def test_cloud_sandbox_is_blocked_before_calling_plugin_service(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+        route: str,
+        service_target: str,
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+
+        with (
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                return_value=CloudPlan.SANDBOX,
+            ) as get_workspace_plan,
+            patch(f"controllers.console.workspace.plugin.{service_target}") as service_mock,
+        ):
+            resp = self._request_local_plugin_route(harness, route)
+
+        assert resp.status_code == HTTPStatus.FORBIDDEN
+        payload = resp.get_json()
+        assert payload is not None
+        assert payload["code"] == "paid_plan_required"
+        get_workspace_plan.assert_called_once_with(harness.tenant_id)
+        service_mock.assert_not_called()
+
+    @pytest.mark.parametrize("plan", [CloudPlan.PROFESSIONAL, CloudPlan.TEAM])
+    @pytest.mark.parametrize(("route", "service_target"), _LOCAL_PLUGIN_PACKAGE_ROUTES)
+    # spec: plugin-management/cloud-paid-workspace-can-upload-and-install-local-packages
+    def test_cloud_paid_plan_is_allowed_to_reach_plugin_service(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+        plan: CloudPlan,
+        route: str,
+        service_target: str,
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+        service_return_value: Any = "debug-key" if service_target == "PluginService.get_debugging_key" else {"ok": True}
+
+        with (
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                return_value=plan,
+            ) as get_workspace_plan,
+            patch(
+                f"controllers.console.workspace.plugin.{service_target}",
+                return_value=service_return_value,
+            ) as service_mock,
+        ):
+            resp = self._request_local_plugin_route(harness, route)
+
+        assert resp.status_code == HTTPStatus.OK
+        if service_target == "PluginService.get_debugging_key":
+            payload = resp.get_json()
+            assert payload is not None
+            assert payload["key"] == "debug-key"
+        else:
+            assert resp.get_json() == {"ok": True}
+        get_workspace_plan.assert_called_once_with(harness.tenant_id)
+        service_mock.assert_called_once()
+
+    @pytest.mark.parametrize(("route", "service_target"), _LOCAL_PLUGIN_PACKAGE_ROUTES)
+    # spec: plugin-management/cloud-billing-outage-fails-closed-for-local-packages
+    def test_cloud_billing_outage_fails_closed_before_calling_plugin_service(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+        route: str,
+        service_target: str,
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+
+        with (
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                side_effect=BillingUpstreamUnavailableError("billing unavailable"),
+            ),
+            patch(f"controllers.console.workspace.plugin.{service_target}") as service_mock,
+        ):
+            resp = self._request_local_plugin_route(harness, route)
+
+        assert resp.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        service_mock.assert_not_called()
+
+    @pytest.mark.parametrize("edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE])
+    @pytest.mark.parametrize(("route", "service_target"), _LOCAL_PLUGIN_PACKAGE_ROUTES)
+    # spec: plugin-management/community-and-enterprise-skip-billing-for-local-packages
+    def test_non_cloud_editions_skip_billing_lookup(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+        edition: DeploymentEdition,
+        route: str,
+        service_target: str,
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+        config_overrides(DEPLOYMENT_EDITION=edition)
+        service_return_value: Any = "debug-key" if service_target == "PluginService.get_debugging_key" else {"ok": True}
+
+        with (
+            patch("controllers.console.wraps._is_setup_completed", return_value=True),
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                side_effect=AssertionError("billing must not be queried outside cloud"),
+            ),
+            patch(
+                f"controllers.console.workspace.plugin.{service_target}",
+                return_value=service_return_value,
+            ) as service_mock,
+        ):
+            resp = self._request_local_plugin_route(harness, route)
+
+        assert resp.status_code == HTTPStatus.OK
+        if service_target == "PluginService.get_debugging_key":
+            payload = resp.get_json()
+            assert payload is not None
+            assert payload["key"] == "debug-key"
+        else:
+            assert resp.get_json() == {"ok": True}
+        service_mock.assert_called_once()

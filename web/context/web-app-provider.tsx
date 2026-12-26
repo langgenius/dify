@@ -1,23 +1,20 @@
-'use client'
-
 import type { PropsWithChildren } from 'react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
+import { useLocation, useSearchParams } from 'react-router'
+import { getProcessedSystemVariablesFromUrlParams } from '@/app/components/base/chat/utils'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
   isWebAppSigninPath,
   resolveWebAppLoginRedirect,
-} from '@/app/(webapp)/webapp-signin/login-redirect'
-import { getProcessedSystemVariablesFromUrlParams } from '@/app/components/base/chat/utils'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+} from '@/app/routes/webapp/webapp-signin/login-redirect'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { usePathname, useSearchParams } from '@/next/navigation'
 import { webAppAccessModeQueryOptions } from '@/service/share-queries'
 import { parseWebAppAddress } from '@/service/webapp-address'
 import { useWebAppStore } from './web-app-context'
 
 const getShareCodeFromRedirectUrl = (redirectUrl: string | null): string | null => {
-  const currentOrigin = typeof window === 'undefined' ? undefined : window.location.origin
-  return resolveWebAppLoginRedirect(redirectUrl, currentOrigin)?.address.code || null
+  return resolveWebAppLoginRedirect(redirectUrl, window.location.origin)?.address.code || null
 }
 const getShareCodeFromPathname = (pathname: string): string | null => {
   return parseWebAppAddress(pathname)?.code || null
@@ -29,8 +26,8 @@ const WebAppStoreProvider = ({ children }: PropsWithChildren) => {
   const updateShareCode = useWebAppStore((state) => state.updateShareCode)
   const updateEmbeddedUserId = useWebAppStore((state) => state.updateEmbeddedUserId)
   const updateEmbeddedConversationId = useWebAppStore((state) => state.updateEmbeddedConversationId)
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { pathname } = useLocation()
+  const [searchParams] = useSearchParams()
   const redirectUrlParam = searchParams.get('redirect_url')
   const searchParamsString = searchParams.toString()
 
@@ -46,7 +43,8 @@ const WebAppStoreProvider = ({ children }: PropsWithChildren) => {
     let cancelled = false
     const syncEmbeddedUserId = async () => {
       try {
-        const { user_id, conversation_id } = await getProcessedSystemVariablesFromUrlParams()
+        const { user_id, conversation_id } =
+          await getProcessedSystemVariablesFromUrlParams(searchParamsString)
         if (!cancelled) {
           updateEmbeddedUserId(user_id || null)
           updateEmbeddedConversationId(conversation_id || null)
@@ -68,15 +66,9 @@ const WebAppStoreProvider = ({ children }: PropsWithChildren) => {
 
   useEffect(() => {
     if (accessModeResult?.accessMode) updateWebAppAccessMode(accessModeResult.accessMode)
-  }, [accessModeResult, updateWebAppAccessMode, shareCode])
+  }, [accessModeResult, updateWebAppAccessMode])
 
-  if (isLoading) {
-    return (
-      <div className="flex size-full items-center justify-center">
-        <LoadingPlaceholder />
-      </div>
-    )
-  }
+  if (isLoading) return <LoadingPlaceholder />
   return <>{children}</>
 }
 export default WebAppStoreProvider

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { TextGenerationTranslate } from '../../types'
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { StreamCallbacks } from '@/service/event-stream'

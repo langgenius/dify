@@ -13,7 +13,7 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useMutation } from '@tanstack/react-query'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -44,24 +44,24 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
   )
   const [description, setDescription] = useState(pipeline.description)
 
-  const handleAppNameChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+  const handleAppNameChange = (event: ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value
     setName(value)
-  }, [])
+  }
 
-  const handleSelectAppIcon = useCallback((icon: IconPickerValue) => {
+  const handleSelectAppIcon = (icon: IconPickerValue) => {
     setAppIcon(icon)
-  }, [])
+  }
 
-  const handleDescriptionChange = useCallback((value: string) => {
+  const handleDescriptionChange = (value: string) => {
     setDescription(value)
-  }, [])
+  }
 
   const { mutateAsync: updatePipeline } = useMutation(
     consoleQuery.rag.pipeline.customized.templates.byTemplateId.patch.mutationOptions(),
   )
 
-  const handleSave = useCallback(async () => {
+  const handleSave = async () => {
     if (!name) {
       toast.error(t(($) => $.editPipelineInfoNameRequired, { ns: 'datasetPipeline' }))
       return
@@ -84,7 +84,7 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
         },
       },
     )
-  }, [name, appIcon, description, pipeline.id, updatePipeline, onClose, t])
+  }
 
   return (
     <form
@@ -147,4 +147,4 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
   )
 }
 
-export default memo(EditPipelineInfo)
+export default EditPipelineInfo
