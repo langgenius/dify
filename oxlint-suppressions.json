@@ -4385,14 +4385,6 @@
       "count": 1
     }
   },
-  "web/app/routes/standalone/account/account-page/AvatarWithEdit.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
   "web/app/routes/standalone/account/account-page/personal-access-tokens/resource-picker.tsx": {
     "dify/prefer-react-component": {
       "count": 1
