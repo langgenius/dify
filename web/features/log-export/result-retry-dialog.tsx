@@ -7,6 +7,7 @@ import type { LogExportCancelProcedure, LogExportTaskProcedures } from './types'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { consoleQuery } from '@/service/console'
+import { LogDialogHeader } from './dialog'
 import { LogExportProgress } from './progress-content'
 import { logExportResultApi, logExportResultInput } from './result-state'
 import { useLogExportCancellation } from './use-log-export'
@@ -75,25 +76,31 @@ function RetryProgress<TParams extends Record<string, string>, TError>({
     onCanceled: onClose,
   })
   return (
-    <LogExportProgress
-      key={task.task_id}
-      kind={result.kind}
-      targetId={result.app_id}
-      workspaceId={scope.workspace_id}
-      byTaskId={byTaskId}
-      params={{ ...targetParams, task_id: task.task_id }}
-      open={open}
-      appName={result.app_name}
-      initialTask={task}
-      cancellation={cancellation}
-      retryExport={{
-        pending: retry.isPending,
-        creating: retry.isPending,
-        requiresStatusCheck: false,
-        error: retry.error,
-        onRetry: () =>
-          retry.mutate(logExportResultInput(result.kind, result.app_id, task.task_id, scope)),
-      }}
-    />
+    <>
+      <LogDialogHeader
+        appName={result.app_name}
+        progressTaskId={task.task_id}
+        submitting={retry.isPending}
+      />
+      <LogExportProgress
+        key={task.task_id}
+        kind={result.kind}
+        targetId={result.app_id}
+        workspaceId={scope.workspace_id}
+        byTaskId={byTaskId}
+        params={{ ...targetParams, task_id: task.task_id }}
+        open={open}
+        initialTask={task}
+        cancellation={cancellation}
+        retryExport={{
+          pending: retry.isPending,
+          creating: retry.isPending,
+          requiresStatusCheck: false,
+          error: retry.error,
+          onRetry: () =>
+            retry.mutate(logExportResultInput(result.kind, result.app_id, task.task_id, scope)),
+        }}
+      />
+    </>
   )
 }

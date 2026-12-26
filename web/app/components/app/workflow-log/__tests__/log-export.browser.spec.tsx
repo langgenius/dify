@@ -122,7 +122,7 @@ async function renderLogs(
     role = 'admin',
     sandbox = false,
   }: {
-    role?: 'admin' | 'editor'
+    role?: 'owner' | 'admin' | 'editor'
     sandbox?: boolean
   } = {},
   { wrapper: UrlState } = createNuqsTestWrapper(),
@@ -201,6 +201,9 @@ it('copies Workflow list filters including custom time range into export and res
   const timeRange = dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' })
   const status = dialog.getByRole('combobox', { name: 'appLog.table.header.status' })
   await expect.element(timeRange).toHaveTextContent('appLog.filter.period.custom')
+  await expect
+    .element(dialog.getByRole('tab', { name: 'common.operation.delete' }))
+    .not.toBeInTheDocument()
   await expect.element(status).toHaveTextContent('appLog.status.succeeded')
   await expect
     .element(dialog.getByText('appLog.export.previewWorkflowDescription', { exact: true }))
@@ -364,6 +367,67 @@ it('restores the completed export summary and download link when reopened', asyn
   await expect.element(last.getByText('Mia Chen', { exact: true })).toBeVisible()
 })
 
+// spec: app-log-deletion/resolve-unsupported-filters-before-preview
+// spec: app-log-deletion/review-the-applicable-filters
+it('ignores keywords and defaults running Workflow logs to all final statuses for deletion', async () => {
+  await page.viewport(1024, 800)
+  const screen = await renderLogs({ role: 'owner' })
+  const { workflowAppLogs, workflowLogExports } = fake.console.apps.byAppId
+  await screen
+    .getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' })
+    .click()
+  await page.getByRole('option', { name: 'appLog.status.running' }).click()
+  await screen.getByRole('searchbox', { name: 'common.operation.search' }).fill('report')
+  await expect
+    .poll(() => workflowAppLogs.get.mock.lastCall?.[0].query)
+    .toMatchObject({
+      keyword: 'report',
+      status: 'running',
+    })
+
+  await screen.getByRole('button', { name: 'appLog.management.title' }).click()
+  const dialog = page.getByRole('dialog', { name: 'appLog.management.title' })
+  await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
+  const status = dialog.getByRole('combobox', { name: 'appLog.table.header.status' })
+  await expect.element(status).toHaveTextContent('appLog.deletion.allTerminal')
+  await expect.element(dialog.getByRole('note')).not.toBeInTheDocument()
+
+  await status.click()
+  const options = page.getByRole('listbox').getByRole('option')
+  await expect
+    .element(page.getByRole('option', { name: 'appLog.deletion.allTerminal' }))
+    .toBeVisible()
+  for (const value of ['succeeded', 'failed', 'stopped', 'partial-succeeded']) {
+    await expect
+      .element(page.getByRole('option', { name: `appLog.status.${value}`, exact: true }))
+      .toBeVisible()
+  }
+  expect(options.elements()).toHaveLength(5)
+  await page.getByRole('option', { name: 'appLog.status.failed' }).click()
+  await expect.element(status).toHaveTextContent('appLog.status.failed')
+
+  await dialog.getByRole('tab', { name: 'common.operation.export' }).click()
+  await expect.element(status).toHaveTextContent('appLog.status.running')
+  await expect
+    .poll(() => workflowLogExports.preview.get.mock.lastCall?.[0].query?.status)
+    .toBe('running')
+})
+
+// spec: app-log-deletion/review-the-applicable-filters
+it('carries a final Workflow status from the list into deletion', async () => {
+  const screen = await renderLogs({ role: 'owner' })
+  await screen
+    .getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' })
+    .click()
+  await page.getByRole('option', { name: 'appLog.status.succeeded' }).click()
+  await screen.getByRole('button', { name: 'appLog.management.title' }).click()
+  const dialog = page.getByRole('dialog', { name: 'appLog.management.title' })
+  await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
+  await expect
+    .element(dialog.getByRole('combobox', { name: 'appLog.table.header.status' }))
+    .toHaveTextContent('appLog.status.succeeded')
+})
+
 it('lets Cloud Sandbox managers edit filters and open pricing without starting an export', async () => {
   const urlState = createNuqsTestWrapper()
   const screen = await renderLogs({ sandbox: true }, urlState)
@@ -403,5 +467,8 @@ it('keeps the Workflow Logs identity filter available to editors', async () => {
     .toBeVisible()
   await expect
     .element(screen.getByRole('button', { name: 'appLog.export.title' }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(screen.getByRole('button', { name: 'appLog.management.title' }))
     .not.toBeInTheDocument()
 })

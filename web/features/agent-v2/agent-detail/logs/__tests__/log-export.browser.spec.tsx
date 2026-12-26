@@ -31,6 +31,14 @@ vi.unmock('react-i18next')
 const accountId = 'd0cf95f6-d61e-45c0-baf0-70eae7bdbf68'
 const exportTaskId = '41d982c1-6581-44c9-ae35-b6a7365aa446'
 
+const sourceAppId = '61a8b861-3590-4180-b489-582ce838c8d9'
+const source = {
+  id: `webapp:${sourceAppId}`,
+  type: 'webapp' as const,
+  app_id: sourceAppId,
+  app_name: 'Customer portal',
+}
+
 let downloadRequests: CapturedLogExportDownload[]
 
 beforeEach(() => {
@@ -80,6 +88,29 @@ const fake = setupFakeApi({
   },
 })
 
+async function renderOwnerLogs() {
+  const workspace = { ...initialWorkspaceSummary, id: TEST_WORKSPACE_ID, role: 'owner' } as const
+  fake.console.workspaces.current.summary.get.mockResolvedValue(workspace)
+  const i18n = await createLogsI18n()
+  const { queryClient } = createConsoleQueryWrapper({
+    accountProfile: { id: logExportAccountId, timezone: 'UTC' },
+    systemFeatures: { deployment_edition: 'COMMUNITY' },
+    currentWorkspace: workspace,
+  })
+  const { wrapper: UrlState } = createNuqsTestWrapper()
+
+  const screen = await render(
+    <QueryClientTestProvider queryClient={queryClient}>
+      <UrlState>
+        <I18nextProvider i18n={i18n}>
+          <AgentLogsPage agentId={TEST_AGENT_ID} />
+        </I18nextProvider>
+      </UrlState>
+    </QueryClientTestProvider>,
+  )
+  return { screen, queryClient }
+}
+
 it('preserves both identity types when editing log sources in the list and export', async () => {
   const logs: AgentLogListResponse['data'] = [
     {
@@ -103,13 +134,6 @@ it('preserves both identity types when editing log sources in the list and expor
     },
   ]
   const { logs: logApi, logExports: exportApi, logSources } = fake.console.agent.byAgentId
-  const sourceAppId = '61a8b861-3590-4180-b489-582ce838c8d9'
-  const source = {
-    id: `webapp:${sourceAppId}`,
-    type: 'webapp' as const,
-    app_id: sourceAppId,
-    app_name: 'Customer portal',
-  }
   const workflow = {
     id: `workflow:${TEST_APP_ID}`,
     type: 'workflow' as const,
@@ -135,28 +159,10 @@ it('preserves both identity types when editing log sources in the list and expor
         : logs
     return { ...emptyLogs, data, total: data.length } satisfies AgentLogListResponse
   })
-  const workspace = { ...initialWorkspaceSummary, id: TEST_WORKSPACE_ID, role: 'owner' } as const
-  fake.console.workspaces.current.summary.get.mockResolvedValue(workspace)
-  const i18n = await createLogsI18n()
-  const { queryClient } = createConsoleQueryWrapper({
-    accountProfile: { id: logExportAccountId, timezone: 'UTC' },
-    systemFeatures: { deployment_edition: 'COMMUNITY' },
-    currentWorkspace: workspace,
-  })
-  const { wrapper: UrlState } = createNuqsTestWrapper()
-
+  const { screen, queryClient } = await renderOwnerLogs()
   try {
-    const screen = await render(
-      <QueryClientTestProvider queryClient={queryClient}>
-        <UrlState>
-          <I18nextProvider i18n={i18n}>
-            <AgentLogsPage agentId={TEST_AGENT_ID} />
-          </I18nextProvider>
-        </UrlState>
-      </QueryClientTestProvider>,
-    )
-    const exportButton = screen.getByRole('button', { name: 'Export logs' })
-    await expect.element(exportButton).toBeVisible()
+    const manageButton = screen.getByRole('button', { name: appLog['management.title'] })
+    await expect.element(manageButton).toBeVisible()
     await expect.element(screen.getByRole('cell', { name: accountId })).toBeVisible()
     await expect.element(screen.getByRole('cell', { name: 'customer-001' })).toBeVisible()
     const identityFilter = screen.getByRole('combobox', { name: /^End user or account/ })
@@ -195,9 +201,9 @@ it('preserves both identity types when editing log sources in the list and expor
     expect(listQuery()).not.toHaveProperty('start')
     expect(listQuery()).not.toHaveProperty('end')
     const listFilters = listQuery()
-    await exportButton.click()
+    await manageButton.click()
 
-    const dialog = screen.getByRole('dialog', { name: 'Export logs' })
+    const dialog = screen.getByRole('dialog', { name: appLog['management.title'] })
     await expect.element(dialog.getByRole('status')).toHaveTextContent('1 log · 3 CSV rows')
     const exportIdentity = dialog.getByRole('combobox', { name: 'End user or account' })
     await exportIdentity.click()
@@ -280,13 +286,50 @@ it('preserves both identity types when editing log sources in the list and expor
         },
       },
     })
-    await exportButton.click()
+    await manageButton.click()
     const lastExport = dialog.getByRole('group', { name: 'Last export' })
     await expect.element(lastExport.getByText(/Dec 2, 2026/)).toBeVisible()
     await expect.element(lastExport.getByText(/Dec 3, 2026/)).not.toBeInTheDocument()
   } finally {
     queryClient.clear()
   }
+})
+
+// spec: app-log-deletion/resolve-unsupported-filters-before-preview
+// spec: app-log-deletion/review-the-applicable-filters
+it('ignores the Agent source for deletion while preserving the export source', async () => {
+  const { logSources, logExports } = fake.console.agent.byAgentId
+  logSources.get.mockResolvedValue({
+    data: [source],
+    groups: [{ type: 'webapp', label: 'Webapp', sources: [source] }],
+  })
+  const { screen, queryClient } = await renderOwnerLogs()
+  onTestFinished(() => queryClient.clear())
+  const listSource = screen.getByRole('combobox', { name: /^Log source/ })
+  await listSource.click()
+  const picker = page.getByRole('dialog', { name: 'Log source' })
+  await picker.getByRole('option', { name: source.app_name }).click()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(listSource).toHaveTextContent(source.app_name)
+
+  await screen.getByRole('button', { name: appLog['management.title'] }).click()
+  const dialog = screen.getByRole('dialog', { name: appLog['management.title'] })
+  await dialog.getByRole('tab', { name: 'Delete' }).click()
+  await expect.element(dialog.getByText(appLog['deletion.agentScope'])).toBeVisible()
+  await expect.element(dialog.getByRole('note')).not.toBeInTheDocument()
+  await expect.element(dialog.getByRole('combobox', { name: 'Log source' })).not.toBeInTheDocument()
+  await expect
+    .element(dialog.getByRole('combobox', { name: 'Annotation status' }))
+    .not.toBeInTheDocument()
+  await expect.element(dialog.getByRole('combobox', { name: 'End user or account' })).toBeEnabled()
+
+  await dialog.getByRole('tab', { name: 'Export' }).click()
+  await expect
+    .element(dialog.getByRole('combobox', { name: 'Log source' }))
+    .toHaveTextContent(source.app_name)
+  await expect
+    .poll(() => logExports.preview.get.mock.lastCall?.[0].query?.sources)
+    .toEqual([source.id])
 })
 
 it('falls back to the default date preset when Cloud custom dates become unavailable', async () => {
@@ -325,8 +368,8 @@ it('falls back to the default date preset when Cloud custom dates become unavail
     await expect.element(screen.getByRole('option', { name: 'Custom' })).not.toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
 
-    await screen.getByRole('button', { name: 'Export logs' }).click()
-    const dialog = screen.getByRole('dialog', { name: 'Export logs' })
+    await screen.getByRole('button', { name: appLog['management.title'] }).click()
+    const dialog = screen.getByRole('dialog', { name: appLog['management.title'] })
     await expect.element(dialog.getByText(appLog['export.upgradeTitle'])).toBeVisible()
     await expect.element(dialog.getByRole('button', { name: 'Export as CSV' })).toBeDisabled()
     const exportRange = dialog.getByRole('combobox', { name: 'Time range' })
@@ -334,6 +377,10 @@ it('falls back to the default date preset when Cloud custom dates become unavail
     await exportRange.click()
     await expect.element(page.getByRole('option', { name: 'Last 30 days' })).toBeVisible()
     await expect.element(page.getByRole('option', { name: 'Custom' })).not.toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await dialog.getByRole('tab', { name: 'Delete' }).click()
+    await expect.element(dialog.getByText(appLog['deletion.upgradeTitle'])).toBeVisible()
+    await expect.element(dialog.getByRole('combobox')).not.toBeInTheDocument()
     const { logExports } = fake.console.agent.byAgentId
     expect(logExports.latest.get).not.toHaveBeenCalled()
     expect(logExports.preview.get).not.toHaveBeenCalled()

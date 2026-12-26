@@ -11,6 +11,7 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Field } from '@langgenius/dify-ui/field'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LogDeletionPanel } from '@/features/log-deletion/filters'
 import { LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportSession } from '@/features/log-export/session'
 import { useLogExportOpen } from '@/features/log-export/use-log-export'
@@ -47,11 +48,13 @@ function ConversationLogExportSession({
   identityOptions,
   planState,
   timezone,
+  canDelete,
   open,
   onCanceled,
   lastSubmission,
   onSubmitted,
 }: ConversationLogExportDialogProps & {
+  canDelete: boolean
   open: boolean
   onCanceled: () => void
   lastSubmission: LogExportSubmission<CreateInput> | null
@@ -86,6 +89,26 @@ function ConversationLogExportSession({
       onCanceled={onCanceled}
       lastSubmission={lastSubmission}
       onSubmitted={onSubmitted}
+      deletion={
+        canDelete && (
+          <LogDeletionPanel
+            initial={{
+              kind: 'conversation',
+              period: currentQueryParams.period,
+              customRange: currentQueryParams.customRange,
+              identities: currentQueryParams.identities,
+              annotation_status: currentQueryParams.annotation_status,
+              annotations: filterOptions.annotations,
+              hasAnnotationCount: filterOptions.hasAnnotationCount,
+            }}
+            periods={filterOptions.periods}
+            timezone={timezone}
+            params={params}
+            identityOptionsApi={identityOptionsApi}
+            options={identityOptions}
+          />
+        )
+      }
       exportsApi={exportsApi}
       bodySchema={bodySchema}
       previewQuery={query}
@@ -160,18 +183,22 @@ function ConversationLogExportSession({
 }
 
 export function ConversationLogExportDialog(props: ConversationLogExportDialogProps) {
-  const dialog = useLogExportOpen(exportsApi.post.mutationKey())
+  const dialog = useLogExportOpen(
+    exportsApi.post.mutationKey(),
+    ['chat', 'advanced-chat', 'agent-chat', 'completion'].includes(props.appMode),
+  )
   const [lastSubmission, setLastSubmission] = useState<LogExportSubmission<CreateInput> | null>(
     null,
   )
 
   return (
     <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
-      <LogExportTrigger disabled={props.planState === 'pending'} />
+      <LogExportTrigger canDelete={dialog.canDelete} disabled={props.planState === 'pending'} />
       <DialogContent>
         {props.planState !== 'pending' && (
           <ConversationLogExportSession
             {...props}
+            canDelete={dialog.canDelete}
             open={dialog.open}
             onCanceled={dialog.close}
             lastSubmission={lastSubmission}

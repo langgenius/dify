@@ -4,12 +4,9 @@ The following scenarios still need verification.
 
 | Scenario                                               | Status   | Note                                                                                                                                          |
 | ------------------------------------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Preserve export access for non-Owners                  | partial  | HTTP tests deny deletion to Admins. Check that the dialog still offers export and hides deletion and its history.                             |
 | Export and deletion overlap                            | untested | Verify the export warning and that neither task blocks submission of the other.                                                               |
 | Switch tabs while both tasks run                       | untested | Check independent task status, controls and progress when switching tabs.                                                                     |
-| Select a bounded deletion period                       | partial  | The API requires both bounds. Check the initial all-time state, recent dates and time zone in the dialog.                                     |
-| Resolve unsupported filters before preview             | partial  | The API rejects unsupported filters. Check the dialog prompts for explicit reselection before preview.                                        |
-| Review the applicable filters                          | partial  | Tests cover the supported API selections. Check the controls offered for each application type.                                               |
+| Resolve unsupported filters before preview             | partial  | Check that the deletion preview uses only the displayed filters and calculates its own count.                                                 |
 | A conversation started long ago but has newer messages | partial  | Tests verify the skip count and the surviving conversation. They do not check every message in it.                                            |
 | Confirm a specific application and selection           | partial  | The API checks the name and uses the saved selection once. Check the confirmation summary and reset after editing.                            |
 | Preview the number of workflow runs                    | partial  | Tests verify counts and reject empty selections. Check run count display and the disabled confirmation button.                                |

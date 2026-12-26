@@ -189,6 +189,26 @@ const emailWhenFinishedCheckbox = progressDialog.getByRole('checkbox', {
   exact: true,
 })
 
+it('keeps a queued export available when the owner edits the deletion range', async () => {
+  nextStatus = () => ({ status: 'pending' })
+  const { trigger, dialog } = await renderConversationLogExport({ role: 'owner' })
+  const { conversationLogExports } = fake.console.apps.byAppId
+  await trigger.click()
+  await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
+  const queued = dialog.getByRole('status')
+  await expect.element(queued).toHaveTextContent('appLog.export.progressQueued')
+  await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
+  await expect
+    .element(dialog.getByRole('button', { name: 'appLog.export.cancel' }))
+    .not.toBeInTheDocument()
+  await dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' }).click()
+  await page.getByRole('option', { name: 'appLog.filter.period.today' }).click()
+  await dialog.getByRole('tab', { name: 'common.operation.export' }).click()
+  await expect.element(queued).toHaveTextContent('appLog.export.progressQueued')
+  expect(conversationLogExports.post).toHaveBeenCalledTimes(1)
+  expect(conversationLogExports.byTaskId.cancel.post).not.toHaveBeenCalled()
+})
+
 it('can reopen and cancel a queued export, then submit another one', async () => {
   await renderNotifications()
   nextStatus = () => ({ status: 'pending' })

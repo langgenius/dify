@@ -93,10 +93,12 @@ The Owner SHALL select a bounded time range. Preview and deletion SHALL use the 
 
 #### Scenario: Resolve unsupported filters before preview
 
-- **GIVEN** the current selection includes a keyword, an Agent source or a non-terminal workflow status
-- **WHEN** the Owner switches to Delete
-- **THEN** Console identifies the unsupported selection and requires the Owner to clear or replace it before preview or submission
-- **AND** Console never silently widens the scope or reuses an export count
+- **GIVEN** the log list is filtered by a keyword, an Agent source or a non-terminal workflow status
+- **WHEN** the Owner opens Delete
+- **THEN** Console carries over supported filters and omits keywords and Agent sources without a prompt
+- **AND** if the list shows scheduled, running or paused runs, Delete defaults to all terminal statuses
+- **AND** the log list and Export keep their own selections
+- **AND** the deletion preview counts eligible logs using the filters shown in Delete, independently of any export count
 
 #### Scenario: Review the applicable filters
 

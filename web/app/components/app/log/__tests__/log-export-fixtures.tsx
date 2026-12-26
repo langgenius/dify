@@ -30,13 +30,19 @@ export const sampleConversation: ConversationWithSummary = {
 }
 
 export async function renderConversationLogExport({
+  role = 'admin',
   mode = 'chat',
   timezone = 'UTC',
   isEmailSetup = false,
-}: { mode?: AppDetailWithSite['mode']; timezone?: string; isEmailSetup?: boolean } = {}) {
+}: {
+  role?: 'owner' | 'admin'
+  mode?: AppDetailWithSite['mode']
+  timezone?: string
+  isEmailSetup?: boolean
+} = {}) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     accountProfile: { id: logExportAccountId, timezone },
-    currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
+    currentWorkspace: { id: TEST_WORKSPACE_ID, role },
     systemFeatures: { deployment_edition: 'COMMUNITY', is_email_setup: isEmailSetup },
   })
   const { wrapper: UrlState } = createNuqsTestWrapper({ hasMemory: true })
@@ -47,8 +53,9 @@ export async function renderConversationLogExport({
       </UrlState>
     </ConsoleProvider>,
   )
-  const trigger = screen.getByRole('button', { name: 'appLog.export.title' })
-  const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
+  const name = role === 'owner' ? 'appLog.management.title' : 'appLog.export.title'
+  const trigger = screen.getByRole('button', { name })
+  const dialog = page.getByRole('dialog', { name })
   const lastExport = dialog.getByRole('group', { name: 'appLog.export.last' })
   const activeExport = dialog.getByRole('group', { name: 'appLog.export.inProgress' })
   await expect.element(trigger).toBeEnabled()

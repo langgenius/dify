@@ -12,7 +12,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
-import { useId } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
@@ -172,7 +172,6 @@ function LastLogExport({
 }
 
 export function LogExportFiltersForm({
-  appName,
   timezone,
   phase,
   taskInProgress,
@@ -187,7 +186,6 @@ export function LogExportFiltersForm({
   onRetryStatus,
   children,
 }: {
-  appName: string
   timezone: string
   phase: LogExportPhase
   taskInProgress: boolean
@@ -209,7 +207,6 @@ export function LogExportFiltersForm({
   const requiresUpgrade = phase === 'upgrade'
   const noMatches = phase === 'selecting' && !pendingPreview && counts?.rows === 0
   const canExport = phase === 'selecting' && !pendingPreview && !noMatches
-  const title = t(($) => $['export.title'], { ns: 'appLog' })
   const closeLabel = t(($) => $['operation.close'], { ns: 'common' })
   const cancelLabel = t(($) => $['operation.cancel'], { ns: 'common' })
 
@@ -265,78 +262,121 @@ export function LogExportFiltersForm({
   }
 
   return (
-    <>
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>
-          {t(($) => $['export.subtitle'], { ns: 'appLog', appName })}
-        </DialogDescription>
-        <DialogHeaderCloseButton aria-label={closeLabel} disabled={submitting} />
-      </DialogHeader>
-      <form
-        className="contents"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (retryMode) onRetryStatus()
-          else if (canExport) onSubmit()
-        }}
-      >
-        <DialogBody className="space-y-4">
-          {errorMessage && (
-            <Alert type="error">
-              <AlertTitle>{errorMessage}</AlertTitle>
-            </Alert>
-          )}
-          <div className="min-w-0 space-y-4">{children}</div>
-          {requiresUpgrade && <LogExportUpgradeNotice />}
-          {!requiresUpgrade && !taskInProgress && !retryMode && (
-            <div className="min-h-14 space-y-0.5 rounded-xl bg-background-section p-3">
-              <p role="status" className="system-sm-semibold text-text-secondary">
-                {summary}
-              </p>
-              {showDescription && (
-                <p className="system-xs-regular text-text-tertiary">{description}</p>
-              )}
-            </div>
-          )}
-          {lastExport && <LastLogExport {...lastExport} timezone={timezone} />}
-        </DialogBody>
-        <DialogFooter>
-          <DialogClose disabled={submitting} render={<Button type="button" variant="secondary" />}>
-            {submitting || phase === 'checking' || taskInProgress ? closeLabel : cancelLabel}
-          </DialogClose>
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={!retryMode && !canExport}
-            loading={submitting}
-          >
-            {actionLabel}
-          </Button>
-        </DialogFooter>
-      </form>
-    </>
+    <form
+      className="contents"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (retryMode) onRetryStatus()
+        else if (canExport) onSubmit()
+      }}
+    >
+      <DialogBody className="space-y-4">
+        {errorMessage && (
+          <Alert type="error">
+            <AlertTitle>{errorMessage}</AlertTitle>
+          </Alert>
+        )}
+        <div className="min-w-0 space-y-4">{children}</div>
+        {requiresUpgrade && <LogUpgradeNotice action="export" />}
+        {!requiresUpgrade && !taskInProgress && !retryMode && (
+          <div className="min-h-14 space-y-0.5 rounded-xl bg-background-section p-3">
+            <p role="status" className="system-sm-semibold text-text-secondary">
+              {summary}
+            </p>
+            {showDescription && (
+              <p className="system-xs-regular text-text-tertiary">{description}</p>
+            )}
+          </div>
+        )}
+        {lastExport && <LastLogExport {...lastExport} timezone={timezone} />}
+      </DialogBody>
+      <DialogFooter>
+        <DialogClose disabled={submitting} render={<Button type="button" variant="secondary" />}>
+          {submitting || phase === 'checking' || taskInProgress ? closeLabel : cancelLabel}
+        </DialogClose>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={!retryMode && !canExport}
+          loading={submitting}
+        >
+          {actionLabel}
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }
 
-export function LogExportTrigger({ disabled }: { disabled: boolean }) {
+export function LogDialogHeader({
+  appName,
+  canDelete = false,
+  submitting,
+  progressTaskId,
+}: {
+  appName: string
+  canDelete?: boolean
+  submitting: boolean
+  progressTaskId?: string
+}) {
+  const { t } = useTranslation(['appLog', 'common'])
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (progressTaskId) titleRef.current?.focus()
+  }, [progressTaskId])
+
+  return (
+    <DialogHeader>
+      <DialogTitle ref={titleRef} tabIndex={-1}>
+        {t(($) => $[canDelete ? 'management.title' : 'export.title'], { ns: 'appLog' })}
+      </DialogTitle>
+      <DialogDescription className={!canDelete && progressTaskId ? 'sr-only' : undefined}>
+        {canDelete || progressTaskId
+          ? appName
+          : t(($) => $['export.subtitle'], { ns: 'appLog', appName })}
+      </DialogDescription>
+      <DialogHeaderCloseButton
+        aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+        disabled={submitting}
+      />
+    </DialogHeader>
+  )
+}
+
+export function LogExportTrigger({
+  disabled,
+  canDelete,
+}: {
+  disabled: boolean
+  canDelete: boolean
+}) {
   const { t } = useTranslation(['appLog'])
   return (
     <DialogTrigger render={<Button variant="secondary" disabled={disabled} />}>
-      <span className="i-ri-download-2-line size-4" aria-hidden />
-      {t(($) => $['export.title'], { ns: 'appLog' })}
+      <span
+        className={canDelete ? 'i-ri-file-list-3-line size-4' : 'i-ri-download-2-line size-4'}
+        aria-hidden
+      />
+      {t(($) => $[canDelete ? 'management.title' : 'export.title'], { ns: 'appLog' })}
     </DialogTrigger>
   )
 }
 
-function LogExportUpgradeNotice() {
+export function LogUpgradeNotice({ action }: { action: 'export' | 'delete' }) {
   const { t } = useTranslation(['appLog'])
   return (
     <Alert type="info" role="note">
-      <AlertTitle>{t(($) => $['export.upgradeTitle'])}</AlertTitle>
-      <AlertDescription>{t(($) => $['export.upgradeDescription'])}</AlertDescription>
+      <AlertTitle>
+        {t(($) => $[action === 'delete' ? 'deletion.upgradeTitle' : 'export.upgradeTitle'])}
+      </AlertTitle>
+      {action === 'export' && (
+        <AlertDescription>{t(($) => $['export.upgradeDescription'])}</AlertDescription>
+      )}
       <AlertActions>
-        <UpgradeBtn size="custom" className="ms-auto h-8 rounded-lg px-2" loc="logs-export" />
+        <UpgradeBtn
+          size="custom"
+          className="ms-auto h-8 rounded-lg px-2"
+          loc={action === 'delete' ? 'logs-delete' : 'logs-export'}
+        />
       </AlertActions>
     </Alert>
   )
