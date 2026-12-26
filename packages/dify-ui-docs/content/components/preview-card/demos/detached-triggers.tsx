@@ -4,6 +4,7 @@ import {
   PreviewCardContent,
   PreviewCardTrigger,
 } from '@langgenius/dify-ui/preview-card'
+import { TextLink } from '@langgenius/dify-ui/text-link'
 import * as React from 'react'
 
 type DocumentPreview = {
@@ -24,9 +25,6 @@ const shippingGuide: DocumentPreview = {
   meta: '4 pages · 15 chunks · Updated last week',
 }
 
-const linkClassName =
-  'rounded-xs font-medium text-text-accent underline decoration-text-accent/70 decoration-1 underline-offset-[0.2em] outline-offset-2 outline-state-accent-solid transition-colors hover:decoration-current hover:decoration-2 active:opacity-80 focus-visible:outline-2 focus-visible:outline-solid data-popup-open:decoration-current data-popup-open:decoration-2'
-
 export function PreviewCardDetachedTriggersDemo() {
   const [handle] = React.useState(() => createPreviewCardHandle<DocumentPreview>())
 
@@ -39,7 +37,7 @@ export function PreviewCardDetachedTriggersDemo() {
           payload={refundPolicy}
           href="https://example.com/documents/refund-policy"
           onClick={(event) => event.preventDefault()}
-          className={linkClassName}
+          render={<TextLink />}
         >
           Refund policy.pdf
         </PreviewCardTrigger>{' '}
@@ -49,7 +47,7 @@ export function PreviewCardDetachedTriggersDemo() {
           payload={shippingGuide}
           href="https://example.com/documents/shipping-guide"
           onClick={(event) => event.preventDefault()}
-          className={linkClassName}
+          render={<TextLink />}
         >
           Shipping guide.md
         </PreviewCardTrigger>{' '}
