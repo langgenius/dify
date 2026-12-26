@@ -1,7 +1,9 @@
 from collections.abc import Callable
 
 import pytest
+from sqlalchemy.orm import Session
 
+from core.db.session_factory import session_factory as db_session_factory
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
@@ -33,15 +35,28 @@ def test_list_tool_providers_adds_icons_for_the_requested_type(
         ("user-1", "tenant-1", "builtin"): [slack],
         ("u", "t", None): [],
     }
+    captured_session_factories: list[Callable[[], Session]] = []
+
+    def list_providers_from_api(
+        user_id: str,
+        tenant_id: str,
+        typ: str | None,
+        *,
+        session_factory: Callable[[], Session],
+    ) -> list[ToolProviderApiEntity]:
+        captured_session_factories.append(session_factory)
+        return providers[user_id, tenant_id, typ]
+
     monkeypatch.setattr(
         tools_manage_service.ToolManager,
         "list_providers_from_api",
-        lambda user_id, tenant_id, typ: providers[user_id, tenant_id, typ],
+        list_providers_from_api,
     )
 
     every_type = ToolCommonService.list_tool_providers("user-1", "tenant-1")
     builtin = ToolCommonService.list_tool_providers("user-1", "tenant-1", typ="builtin")
 
+    expected_session_factory = db_session_factory.get_session_maker()
     assert every_type == [weather.to_dict(), google.to_dict()]
     assert [(provider["name"], provider["icon"]) for provider in every_type] == [
         ("weather", f"{prefix}/plugin/icon?tenant_id=tenant-1&filename=weather.svg"),
@@ -50,3 +65,8 @@ def test_list_tool_providers_adds_icons_for_the_requested_type(
     assert builtin == [slack.to_dict()]
     assert [provider["icon"] for provider in builtin] == [f"{prefix}/tool-provider/builtin/slack/icon"]
     assert ToolCommonService.list_tool_providers("u", "t") == []
+    assert captured_session_factories == [
+        expected_session_factory,
+        expected_session_factory,
+        expected_session_factory,
+    ]

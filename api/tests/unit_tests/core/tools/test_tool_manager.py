@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, TypeVar, override
 from unittest.mock import Mock, create_autospec, patch
 
 import pytest
@@ -16,18 +16,24 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.entities.provider_entities import BasicProviderConfig, ProviderConfigType
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.helper.provider_encryption import ProviderConfigEncrypter
-from core.plugin.entities.plugin_daemon import CredentialType
+from core.plugin.entities.plugin_daemon import CredentialType, PluginOAuthCredentialsResponse
 from core.plugin.impl.exc import PluginDaemonNotFoundError, PluginNotFoundError
 from core.tools.__base.tool_runtime import ToolRuntime
+from core.tools.builtin_tool.provider import BuiltinToolProviderController
+from core.tools.builtin_tool.providers.audio.audio import AudioToolProvider
+from core.tools.builtin_tool.tool import BuiltinTool
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
+    ApiProviderSchemaType,
     ToolEntity,
     ToolIdentity,
     ToolInvokeFrom,
+    ToolInvokeMessage,
     ToolParameter,
     ToolProviderEntity,
     ToolProviderEntityWithPlugin,
@@ -44,6 +50,20 @@ from models.base import TypeBase
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
+
+_ModelT = TypeVar("_ModelT", bound=TypeBase)
+
+
+def _plugin_provider_entity(*, name: str = "plugin-provider", icon: str = "plugin.svg") -> ToolProviderEntityWithPlugin:
+    return ToolProviderEntityWithPlugin(
+        identity=ToolProviderIdentity(
+            author="langgenius",
+            name=name,
+            description=I18nObject(en_US=name),
+            icon=icon,
+            label=I18nObject(en_US=name),
+        )
+    )
 
 
 class _CallableSessionProxy:
@@ -67,7 +87,7 @@ class _CallableSessionProxy:
     def expire_all(self) -> None:
         self._session.expire_all()
 
-    def get(self, entity: type[object], ident: object) -> object | None:
+    def get(self, entity: type[_ModelT], ident: object) -> _ModelT | None:
         return self._session.get(entity, ident)
 
     def scalar(self, statement: Any, *args: Any, **kwargs: Any) -> Any:
@@ -131,7 +151,7 @@ def _api_provider(
         name=name,
         icon=icon,
         schema="{}",
-        schema_type_str="openapi",
+        schema_type_str=ApiProviderSchemaType.OPENAPI,
         user_id="00000000-0000-0000-0000-000000000099",
         tenant_id=tenant_id,
         description="desc",
@@ -167,38 +187,28 @@ def _workflow_provider(
 
 
 class _SimpleContextVar:
-    def __init__(self):
+    def __init__(self) -> None:
         self._is_set = False
         self._value: Any = None
 
-    def get(self):
+    def get(self) -> Any:
         if not self._is_set:
             raise LookupError
         return self._value
 
-    def set(self, value: Any):
+    def set(self, value: Any) -> None:
         self._value = value
         self._is_set = True
 
 
 def _setup_list_providers_from_api_mocks(
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
     *,
-    tool_database: _ToolDatabase,
     hardcoded_controller: SimpleNamespace,
     plugin_controller: PluginToolProviderController,
     api_controller: SimpleNamespace,
     workflow_controller: SimpleNamespace,
-):
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
-    monkeypatch.setattr(
-        "core.tools.tool_manager.dify_config",
-        SimpleNamespace(
-            SQLALCHEMY_DATABASE_URI_SCHEME="mysql",
-            POSITION_TOOL_INCLUDES_SET=None,
-            POSITION_TOOL_EXCLUDES_SET=None,
-        ),
-    )
+) -> None:
     monkeypatch.setattr(
         ToolManager,
         "list_builtin_providers",
@@ -246,7 +256,7 @@ def _setup_list_providers_from_api_mocks(
 
 
 @pytest.fixture(autouse=True)
-def _reset_tool_manager_state():
+def _reset_tool_manager_state() -> Iterator[None]:
     from extensions.application_services.tools import resolve_tool_credentials
 
     old_credential_resolver = ToolManager._credential_resolver
@@ -266,11 +276,11 @@ def _reset_tool_manager_state():
         ToolManager._external_hardcoded_provider_classes = old_external
 
 
-def test_get_hardcoded_provider_loads_cache_when_empty():
+def test_get_hardcoded_provider_loads_cache_when_empty() -> None:
     provider = Mock()
     ToolManager._hardcoded_providers = {}
 
-    def _load():
+    def _load() -> None:
         ToolManager._hardcoded_providers["weather"] = provider
 
     with patch.object(ToolManager, "load_hardcoded_providers_cache", side_effect=_load) as mock_load:
@@ -279,7 +289,7 @@ def test_get_hardcoded_provider_loads_cache_when_empty():
     mock_load.assert_called_once()
 
 
-def test_get_builtin_provider_returns_plugin_for_missing_hardcoded():
+def test_get_builtin_provider_returns_plugin_for_missing_hardcoded() -> None:
     hardcoded = Mock()
     plugin_provider = Mock()
     ToolManager._hardcoded_providers = {"time": hardcoded}
@@ -289,7 +299,7 @@ def test_get_builtin_provider_returns_plugin_for_missing_hardcoded():
         assert ToolManager.get_builtin_provider("plugin/time", "tenant-1") is plugin_provider
 
 
-def test_get_plugin_provider_uses_context_cache():
+def test_get_plugin_provider_uses_context_cache() -> None:
     provider_context = _SimpleContextVar()
     lock_context = _SimpleContextVar()
     lock_context.set(threading.Lock())
@@ -309,7 +319,7 @@ def test_get_plugin_provider_uses_context_cache():
     mock_manager_cls.return_value.fetch_tool_provider.assert_called_once()
 
 
-def test_get_plugin_provider_raises_when_provider_missing():
+def test_get_plugin_provider_raises_when_provider_missing() -> None:
     provider_context = _SimpleContextVar()
     lock_context = _SimpleContextVar()
     lock_context.set(threading.Lock())
@@ -333,7 +343,7 @@ def test_get_plugin_provider_raises_when_provider_missing():
         PluginDaemonNotFoundError("daemon not reachable"),
     ],
 )
-def test_get_plugin_provider_translates_plugin_not_found_to_domain_error(daemon_error):
+def test_get_plugin_provider_translates_plugin_not_found_to_domain_error(daemon_error: Exception) -> None:
     """#41805: ``ToolManager.get_builtin_provider`` falls back to
     ``PluginToolManager.fetch_tool_provider``. The pre-fix code let the
     plugin daemon's ``PluginNotFoundError`` bubble up to the console API
@@ -355,7 +365,7 @@ def test_get_plugin_provider_translates_plugin_not_found_to_domain_error(daemon_
                     ToolManager.get_plugin_provider("provider-a", "tenant-1")
 
 
-def test_get_tool_runtime_builtin_without_credentials():
+def test_get_tool_runtime_builtin_without_credentials() -> None:
     tool = Mock()
     tool.fork_tool_runtime.return_value = "runtime-tool"
     controller = SimpleNamespace(get_tool=Mock(return_value=tool), need_credentials=False)
@@ -374,7 +384,7 @@ def test_get_tool_runtime_builtin_without_credentials():
     assert runtime.credentials == {}
 
 
-def test_get_tool_runtime_builtin_missing_tool_raises():
+def test_get_tool_runtime_builtin_missing_tool_raises() -> None:
     controller = SimpleNamespace(get_tool=Mock(return_value=None), need_credentials=False)
 
     with patch.object(ToolManager, "get_builtin_provider", return_value=controller):
@@ -389,7 +399,7 @@ def test_get_tool_runtime_builtin_missing_tool_raises():
 
 def test_get_tool_runtime_builtin_with_credentials_decrypts_and_forks(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
-):
+) -> None:
     tool = Mock()
     tool.fork_tool_runtime.return_value = "runtime-tool"
     controller = SimpleNamespace(
@@ -439,16 +449,16 @@ def test_get_tool_runtime_builtin_with_credentials_decrypts_and_forks(
 @pytest.mark.parametrize("client_credentials", [None, {}, {"client_id": "id"}])
 @pytest.mark.parametrize("credential_selection", ["builtin", "plugin-explicit", "plugin-default"])
 def test_get_tool_runtime_builtin_refreshes_expired_oauth_credentials(
-    mock_check,
-    mock_time,
-    mock_get_oauth_client,
-    mock_oauth_handler_cls,
-    mock_create_provider_encrypter,
+    mock_check: Mock,
+    mock_time: Mock,
+    mock_get_oauth_client: Mock,
+    mock_oauth_handler_cls: Mock,
+    mock_create_provider_encrypter: Mock,
     monkeypatch: pytest.MonkeyPatch,
     tool_database: _ToolDatabase,
     client_credentials: dict[str, str] | None,
     credential_selection: str,
-):
+) -> None:
     tool = Mock()
     tool.fork_tool_runtime.return_value = "runtime-tool"
     controller = SimpleNamespace(
@@ -488,7 +498,7 @@ def test_get_tool_runtime_builtin_refreshes_expired_oauth_credentials(
         credential_type=CredentialType.OAUTH2,
         expires_at=1,
     )
-    refreshed = SimpleNamespace(credentials={"token": "new"}, expires_at=123456)
+    refreshed = PluginOAuthCredentialsResponse(credentials={"token": "new"}, expires_at=123456)
 
     tool_database.session.add(builtin_provider)
     tool_database.session.commit()
@@ -526,7 +536,7 @@ def test_get_tool_runtime_builtin_refreshes_expired_oauth_credentials(
 
 def test_get_tool_runtime_builtin_maps_oauth_refresh_failure_to_credential_error(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
-):
+) -> None:
     tool = Mock()
     controller = SimpleNamespace(
         get_tool=Mock(return_value=tool),
@@ -602,7 +612,7 @@ def _plugin_controller_for_credential_test(plugin_name: str, tool_name: str) -> 
 
 def test_get_tool_runtime_builtin_plugin_credential_deleted_raises(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
-):
+) -> None:
     plugin_controller = _plugin_controller_for_credential_test("time", "weekday")
 
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
@@ -619,7 +629,7 @@ def test_get_tool_runtime_builtin_plugin_credential_deleted_raises(
 
 def test_get_tool_runtime_builtin_plugin_without_workspace_credential_raises(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
-):
+) -> None:
     plugin_controller = _plugin_controller_for_credential_test("dify-gmail", "send_draft")
 
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
@@ -635,7 +645,7 @@ def test_get_tool_runtime_builtin_plugin_without_workspace_credential_raises(
 
 def test_get_tool_runtime_hardcoded_provider_without_credential_raises(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
-):
+) -> None:
     controller = SimpleNamespace(
         get_tool=Mock(return_value=Mock()),
         need_credentials=True,
@@ -652,7 +662,7 @@ def test_get_tool_runtime_hardcoded_provider_without_credential_raises(
             )
 
 
-def test_get_tool_runtime_api_path():
+def test_get_tool_runtime_api_path() -> None:
     api_tool = Mock()
     api_tool.fork_tool_runtime.return_value = "api-runtime"
     api_provider = Mock()
@@ -673,7 +683,7 @@ def test_get_tool_runtime_api_path():
             )
 
 
-def test_get_tool_runtime_workflow_path(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):
+def test_get_tool_runtime_workflow_path(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase) -> None:
     tenant_id = "00000000-0000-0000-0000-000000000001"
     provider_id = "00000000-0000-0000-0000-000000000002"
     workflow_provider = _workflow_provider(provider_id=provider_id, tenant_id=tenant_id)
@@ -731,7 +741,7 @@ def test_get_tool_runtime_workflow_path(monkeypatch: pytest.MonkeyPatch, tool_da
     assert "knowledge_retrieval" not in ToolRuntime.model_fields
 
 
-def test_get_tool_runtime_plugin_path():
+def test_get_tool_runtime_plugin_path() -> None:
     with patch.object(
         ToolManager,
         "get_plugin_provider",
@@ -748,7 +758,7 @@ def test_get_tool_runtime_plugin_path():
         )
 
 
-def test_get_tool_runtime_mcp_path():
+def test_get_tool_runtime_mcp_path() -> None:
     with patch.object(
         ToolManager,
         "get_mcp_provider_controller",
@@ -765,7 +775,7 @@ def test_get_tool_runtime_mcp_path():
         )
 
 
-def test_get_tool_runtime_app_not_implemented():
+def test_get_tool_runtime_app_not_implemented() -> None:
     with pytest.raises(NotImplementedError, match="app provider not implemented"):
         ToolManager.get_tool_runtime(
             provider_type=ToolProviderType.APP,
@@ -775,7 +785,7 @@ def test_get_tool_runtime_app_not_implemented():
         )
 
 
-def test_get_agent_runtime_apply_runtime_parameters():
+def test_get_agent_runtime_apply_runtime_parameters() -> None:
     parameter = ToolParameter.get_simple_instance(
         name="query",
         llm_description="query",
@@ -792,7 +802,7 @@ def test_get_agent_runtime_apply_runtime_parameters():
             manager = Mock()
             manager.decrypt_tool_parameters.return_value = {"query": "decrypted"}
             with patch("core.tools.tool_manager.ToolParameterConfigurationManager", return_value=manager):
-                agent_tool = SimpleNamespace(
+                agent_tool = AgentToolEntity(
                     provider_type=ToolProviderType.API,
                     provider_id="api-1",
                     tool_name="search",
@@ -824,7 +834,7 @@ def test_get_agent_runtime_apply_runtime_parameters():
     )
 
 
-def test_get_workflow_runtime_apply_runtime_parameters():
+def test_get_workflow_runtime_apply_runtime_parameters() -> None:
     parameter = ToolParameter.get_simple_instance(
         name="query",
         llm_description="query",
@@ -875,9 +885,9 @@ def test_get_workflow_runtime_apply_runtime_parameters():
     )
 
 
-def test_get_agent_runtime_raises_when_runtime_missing():
+def test_get_agent_runtime_raises_when_runtime_missing() -> None:
     tool_runtime = SimpleNamespace(runtime=None, get_merged_runtime_parameters=lambda: [])
-    agent_tool = SimpleNamespace(
+    agent_tool = AgentToolEntity(
         provider_type=ToolProviderType.API,
         provider_id="api-1",
         tool_name="search",
@@ -895,7 +905,7 @@ def test_get_agent_runtime_raises_when_runtime_missing():
                     )
 
 
-def test_get_tool_runtime_from_plugin_only_uses_form_parameters():
+def test_get_tool_runtime_from_plugin_only_uses_form_parameters() -> None:
     form_param = ToolParameter.get_simple_instance(
         name="q",
         llm_description="query",
@@ -942,7 +952,7 @@ def test_get_tool_runtime_from_plugin_only_uses_form_parameters():
     )
 
 
-def test_hardcoded_provider_icon_success():
+def test_hardcoded_provider_icon_success() -> None:
     provider = SimpleNamespace(entity=SimpleNamespace(identity=SimpleNamespace(icon="icon.svg")))
     provider.provider_directory = "/providers/time"
     with patch.object(ToolManager, "get_hardcoded_provider", return_value=provider):
@@ -953,7 +963,7 @@ def test_hardcoded_provider_icon_success():
     assert mime == "image/svg+xml"
 
 
-def test_hardcoded_provider_icon_missing_raises():
+def test_hardcoded_provider_icon_missing_raises() -> None:
     provider = SimpleNamespace(entity=SimpleNamespace(identity=SimpleNamespace(icon="icon.svg")))
     provider.provider_directory = "/providers/time"
     with patch.object(ToolManager, "get_hardcoded_provider", return_value=provider):
@@ -962,24 +972,65 @@ def test_hardcoded_provider_icon_missing_raises():
                 ToolManager.get_hardcoded_provider_icon("time")
 
 
-def test_list_hardcoded_providers_cache_hit():
+def test_list_hardcoded_providers_cache_hit() -> None:
     ToolManager._hardcoded_providers = {"p": Mock()}
     ToolManager._builtin_providers_loaded = True
     assert list(ToolManager.list_hardcoded_providers()) == list(ToolManager._hardcoded_providers.values())
 
 
-def test_clear_hardcoded_providers_cache_resets():
+def test_clear_hardcoded_providers_cache_resets() -> None:
     ToolManager._hardcoded_providers = {"p": Mock()}
     ToolManager._builtin_providers_loaded = True
     ToolManager.clear_hardcoded_providers_cache()
     assert ToolManager._hardcoded_providers == {}
-    assert ToolManager._builtin_providers_loaded is False
+    assert not ToolManager._builtin_providers_loaded
 
 
-def test_list_hardcoded_providers_internal_loader():
-    good_provider = SimpleNamespace(
-        entity=SimpleNamespace(identity=SimpleNamespace(name="good")),
-        get_tools=lambda: [SimpleNamespace(entity=SimpleNamespace(identity=SimpleNamespace(name="tool-a", label="A")))],
+class _GoodBuiltinTool(BuiltinTool):
+    @override
+    def _invoke(
+        self,
+        session: Session,
+        user_id: str,
+        tool_parameters: dict[str, Any],
+        conversation_id: str | None = None,
+        app_id: str | None = None,
+        message_id: str | None = None,
+    ) -> list[ToolInvokeMessage]:
+        return []
+
+
+class _GoodBuiltinProvider(BuiltinToolProviderController):
+    @override
+    def _validate_credentials(self, user_id: str, credentials: dict[str, Any]) -> None:
+        return None
+
+
+def test_list_hardcoded_providers_internal_loader() -> None:
+    good_provider = _GoodBuiltinProvider(
+        entity=ToolProviderEntity(
+            identity=ToolProviderIdentity(
+                author="example",
+                name="good",
+                description=I18nObject(en_US="Good"),
+                icon="good.svg",
+                label=I18nObject(en_US="Good"),
+            )
+        ),
+        tools=[
+            _GoodBuiltinTool(
+                provider="good",
+                entity=ToolEntity(
+                    identity=ToolIdentity(
+                        author="example",
+                        name="tool-a",
+                        label=I18nObject(en_US="A"),
+                        provider="good",
+                    )
+                ),
+                runtime=ToolRuntime(tenant_id="tenant-1"),
+            )
+        ],
     )
     provider_class = Mock(return_value=good_provider)
 
@@ -995,43 +1046,35 @@ def test_list_hardcoded_providers_internal_loader():
 
     assert providers == [good_provider]
     assert ToolManager._hardcoded_providers["good"] is good_provider
-    assert ToolManager._builtin_tools_labels["tool-a"] == "A"
+    assert ToolManager._builtin_tools_labels["tool-a"] == I18nObject(en_US="A")
     assert ToolManager._builtin_providers_loaded is True
 
 
-@dataclass(frozen=True)
-class _ExternalIdentity:
-    name: str
-    label: str = ""
-
-
-@dataclass(frozen=True)
-class _ExternalEntity:
-    identity: _ExternalIdentity
-
-
-@dataclass(frozen=True)
-class _ExternalTool:
-    entity: _ExternalEntity
-
-
-class _ExternalProvider:
+class _ExternalProvider(AudioToolProvider):
     created = 0
-    entity = _ExternalEntity(_ExternalIdentity("external"))
 
     def __init__(self) -> None:
         type(self).created += 1
+        identity = ToolProviderIdentity(
+            author="example",
+            name="external",
+            description=I18nObject(en_US="External"),
+            icon="external.svg",
+            label=I18nObject(en_US="External"),
+        )
+        super().__init__(entity=ToolProviderEntity(identity=identity))
 
-    def get_tools(self) -> list[_ExternalTool]:
-        return [_ExternalTool(_ExternalEntity(_ExternalIdentity("external-tool", "External")))]
+    @override
+    def get_tools(self) -> list[BuiltinTool]:
+        return []
 
 
-def test_registered_external_provider_classes_join_hardcoded_providers():
+def test_registered_external_provider_classes_join_hardcoded_providers() -> None:
     ToolManager._builtin_providers_loaded = True
 
     ToolManager.register_hardcoded_provider_class(_ExternalProvider)
     ToolManager.register_hardcoded_provider_class(_ExternalProvider)
-    assert ToolManager._builtin_providers_loaded is False
+    assert not ToolManager._builtin_providers_loaded
 
     with patch("core.tools.tool_manager.listdir", return_value=[]):
         ToolManager._hardcoded_providers = {}
@@ -1041,17 +1084,17 @@ def test_registered_external_provider_classes_join_hardcoded_providers():
     assert [type(provider) for provider in providers] == [_ExternalProvider]
     assert _ExternalProvider.created == 1
     assert ToolManager._hardcoded_providers["external"] is providers[0]
-    assert ToolManager._builtin_tools_labels["external-tool"] == "External"
+    assert ToolManager._builtin_tools_labels == {}
 
 
-def test_get_tool_label_loads_cache_and_handles_missing():
+def test_get_tool_label_loads_cache_and_handles_missing() -> None:
     ToolManager._builtin_tools_labels = {}
 
-    def _load():
-        ToolManager._builtin_tools_labels["tool-a"] = "Label A"
+    def _load() -> None:
+        ToolManager._builtin_tools_labels["tool-a"] = I18nObject(en_US="Label A")
 
     with patch.object(ToolManager, "load_hardcoded_providers_cache", side_effect=_load):
-        assert ToolManager.get_tool_label("tool-a") == "Label A"
+        assert ToolManager.get_tool_label("tool-a") == I18nObject(en_US="Label A")
         assert ToolManager.get_tool_label("missing") is None
 
 
@@ -1060,7 +1103,7 @@ def test_list_default_builtin_providers_uses_persisted_defaults(
     monkeypatch: pytest.MonkeyPatch,
     tool_database: _ToolDatabase,
     database_scheme: str,
-):
+) -> None:
     tenant_id = "00000000-0000-0000-0000-000000000001"
     default_provider = _builtin_provider(
         provider_id="00000000-0000-0000-0000-000000000002",
@@ -1089,9 +1132,16 @@ def test_list_default_builtin_providers_uses_persisted_defaults(
         SimpleNamespace(SQLALCHEMY_DATABASE_URI_SCHEME=database_scheme),
     )
 
-    postgresql_statements = []
+    postgresql_statements: list[str] = []
 
-    def translate_postgresql_distinct_on(_connection, _cursor, statement, parameters, _context, _executemany):
+    def translate_postgresql_distinct_on(
+        _connection: object,
+        _cursor: object,
+        statement: str,
+        parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> tuple[str, object]:
         if "SELECT DISTINCT ON (tenant_id, provider) id" not in statement:
             return statement, parameters
 
@@ -1134,11 +1184,11 @@ def test_list_default_builtin_providers_uses_persisted_defaults(
 
 def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
-):
+) -> None:
     tenant_id = "00000000-0000-0000-0000-000000000001"
     hardcoded_controller = SimpleNamespace(entity=SimpleNamespace(identity=SimpleNamespace(name="hardcoded")))
     plugin_controller = object.__new__(PluginToolProviderController)
-    plugin_controller.entity = SimpleNamespace(identity=SimpleNamespace(name="plugin-provider"))
+    plugin_controller.entity = _plugin_provider_entity()
 
     api_db_provider_good = _api_provider(
         provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id, name="api-good"
@@ -1177,20 +1227,21 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
 
     _setup_list_providers_from_api_mocks(
         monkeypatch,
-        tool_database=tool_database,
         hardcoded_controller=hardcoded_controller,
         plugin_controller=plugin_controller,
         api_controller=api_controller,
         workflow_controller=workflow_controller,
     )
-    providers = ToolManager.list_providers_from_api(user_id="user-1", tenant_id=tenant_id, typ="")
+    providers = ToolManager.list_providers_from_api(
+        user_id="user-1", tenant_id=tenant_id, typ=None, session_factory=lambda: Session(tool_database.engine)
+    )
 
     names = {provider.name for provider in providers}
     assert {"hardcoded", "plugin-provider", "api-provider", "workflow-provider", "mcp-provider"} <= names
 
 
 @pytest.mark.usefixtures("unbound_session_factory")
-def test_get_api_provider_controller_returns_controller_and_credentials(tool_database: _ToolDatabase):
+def test_get_api_provider_controller_returns_controller_and_credentials(tool_database: _ToolDatabase) -> None:
     tenant_id = "00000000-0000-0000-0000-000000000001"
     provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
     tool_database.session.add(provider)
@@ -1205,7 +1256,7 @@ def test_get_api_provider_controller_returns_controller_and_credentials(tool_dat
 
 
 @pytest.mark.usefixtures("unbound_session_factory")
-def test_user_get_api_provider_masks_credentials_and_adds_labels(tool_database: _ToolDatabase):
+def test_user_get_api_provider_masks_credentials_and_adds_labels(tool_database: _ToolDatabase) -> None:
     tenant_id = "00000000-0000-0000-0000-000000000001"
     provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
     tool_database.session.add(provider)
@@ -1228,7 +1279,7 @@ def test_user_get_api_provider_masks_credentials_and_adds_labels(tool_database: 
 
 
 @pytest.mark.usefixtures("unbound_session_factory")
-def test_get_api_provider_controller_not_found_raises(tool_database: _ToolDatabase):
+def test_get_api_provider_controller_not_found_raises(tool_database: _ToolDatabase) -> None:
     provider_id = "00000000-0000-0000-0000-000000000002"
     tool_database.session.add(
         _api_provider(
@@ -1246,7 +1297,7 @@ def test_get_api_provider_controller_not_found_raises(tool_database: _ToolDataba
 
 
 @pytest.mark.usefixtures("unbound_session_factory")
-def test_user_get_api_provider_rejects_another_tenants_provider(tool_database: _ToolDatabase):
+def test_user_get_api_provider_rejects_another_tenants_provider(tool_database: _ToolDatabase) -> None:
     provider = _api_provider(
         provider_id="00000000-0000-0000-0000-000000000002",
         tenant_id="00000000-0000-0000-0000-000000000099",
@@ -1261,7 +1312,9 @@ def test_user_get_api_provider_rejects_another_tenants_provider(tool_database: _
         ToolManager.user_get_api_provider(provider.name, "00000000-0000-0000-0000-000000000001", session=session)
 
 
-def test_get_mcp_provider_controller_returns_controller(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):
+def test_get_mcp_provider_controller_returns_controller(
+    monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
+) -> None:
     provider_entity = SimpleNamespace(provider_icon={"background": "#111", "content": "M"})
     controller = Mock()
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
@@ -1276,7 +1329,7 @@ def test_get_mcp_provider_controller_returns_controller(monkeypatch: pytest.Monk
 
 def test_generate_mcp_tool_icon_url_returns_provider_icon(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
-):
+) -> None:
     provider_entity = SimpleNamespace(provider_icon={"background": "#111", "content": "M"})
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     with patch("core.tools.tool_manager.MCPToolManageService") as mock_service_cls:
@@ -1286,7 +1339,9 @@ def test_generate_mcp_tool_icon_url_returns_provider_icon(
         assert isinstance(mock_service_cls.call_args.kwargs["session"], Session)
 
 
-def test_get_mcp_provider_controller_missing_raises(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):
+def test_get_mcp_provider_controller_missing_raises(
+    monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
+) -> None:
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     with patch("core.tools.tool_manager.MCPToolManageService") as mock_service_cls:
         mock_service_cls.return_value.get_provider_by_persisted_reference.side_effect = ValueError("missing")
@@ -1294,7 +1349,7 @@ def test_get_mcp_provider_controller_missing_raises(monkeypatch: pytest.MonkeyPa
             ToolManager.get_mcp_provider_controller("tenant-1", "mcp-1")
 
 
-def test_generate_tool_icon_urls_for_builtin_and_plugin(config_overrides: Callable[..., None]):
+def test_generate_tool_icon_urls_for_builtin_and_plugin(config_overrides: Callable[..., None]) -> None:
     config_overrides(CONSOLE_API_URL="https://console.example.com")
     builtin_url = ToolManager.generate_builtin_tool_icon_url("time")
     plugin_url = ToolManager.generate_plugin_tool_icon_url("tenant-1", "icon.svg")
@@ -1303,7 +1358,9 @@ def test_generate_tool_icon_urls_for_builtin_and_plugin(config_overrides: Callab
     assert "/plugin/icon" in plugin_url
 
 
-def test_generate_tool_icon_urls_for_workflow_and_api(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):
+def test_generate_tool_icon_urls_for_workflow_and_api(
+    monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
+) -> None:
     tenant_id = "00000000-0000-0000-0000-000000000001"
     workflow_provider = _workflow_provider(
         provider_id="00000000-0000-0000-0000-000000000002",
@@ -1330,7 +1387,7 @@ def test_generate_tool_icon_urls_for_workflow_and_api(monkeypatch: pytest.Monkey
 
 def test_generate_tool_icon_urls_missing_workflow_and_api_use_default(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
-):
+) -> None:
     tenant_id = "00000000-0000-0000-0000-000000000001"
     foreign_tenant_id = "00000000-0000-0000-0000-000000000099"
     workflow_provider_id = "00000000-0000-0000-0000-000000000002"
@@ -1348,9 +1405,9 @@ def test_generate_tool_icon_urls_missing_workflow_and_api_use_default(
     assert ToolManager.generate_api_tool_icon_url(tenant_id, api_provider_id)["background"] == "#252525"
 
 
-def test_get_tool_icon_for_builtin_provider_variants():
+def test_get_tool_icon_for_builtin_provider_variants() -> None:
     plugin_provider = object.__new__(PluginToolProviderController)
-    plugin_provider.entity = SimpleNamespace(identity=SimpleNamespace(icon="plugin.svg"))
+    plugin_provider.entity = _plugin_provider_entity(icon="plugin.svg")
 
     with patch.object(ToolManager, "get_builtin_provider", return_value=plugin_provider):
         with patch.object(ToolManager, "generate_plugin_tool_icon_url", return_value="plugin-icon"):
@@ -1361,7 +1418,7 @@ def test_get_tool_icon_for_builtin_provider_variants():
             assert ToolManager.get_tool_icon("tenant-1", ToolProviderType.BUILT_IN, "time") == "builtin-icon"
 
 
-def test_get_tool_icon_for_api_workflow_and_mcp():
+def test_get_tool_icon_for_api_workflow_and_mcp() -> None:
     with patch.object(ToolManager, "generate_api_tool_icon_url", return_value={"background": "#000"}):
         assert ToolManager.get_tool_icon("tenant-1", ToolProviderType.API, "api-1") == {"background": "#000"}
 
@@ -1372,22 +1429,22 @@ def test_get_tool_icon_for_api_workflow_and_mcp():
         assert ToolManager.get_tool_icon("tenant-1", ToolProviderType.MCP, "mcp-1") == {"background": "#222"}
 
 
-def test_get_tool_icon_plugin_error_returns_default():
+def test_get_tool_icon_plugin_error_returns_default() -> None:
     plugin_provider = object.__new__(PluginToolProviderController)
-    plugin_provider.entity = SimpleNamespace(identity=SimpleNamespace(icon="plugin.svg"))
+    plugin_provider.entity = _plugin_provider_entity(icon="plugin.svg")
 
     with patch.object(ToolManager, "get_plugin_provider", return_value=plugin_provider):
         with patch.object(ToolManager, "generate_plugin_tool_icon_url", side_effect=RuntimeError("fail")):
             icon = ToolManager.get_tool_icon("tenant-1", ToolProviderType.PLUGIN, "plugin-provider")
-            assert icon["background"] == "#252525"
+            assert icon == {"background": "#252525", "content": "\ud83d\ude01"}
 
 
-def test_get_tool_icon_invalid_provider_type_raises():
+def test_get_tool_icon_invalid_provider_type_raises() -> None:
     with pytest.raises(ValueError, match="provider type"):
         ToolManager.get_tool_icon("tenant-1", "invalid", "x")  # type: ignore[arg-type]
 
 
-def test_convert_tool_parameters_type_agent_and_workflow_branches():
+def test_convert_tool_parameters_type_agent_and_workflow_branches() -> None:
     file_param = ToolParameter.get_simple_instance(
         name="file",
         llm_description="file",
@@ -1440,7 +1497,7 @@ def test_convert_tool_parameters_type_agent_and_workflow_branches():
     assert variable == {"text": "from-variable"}
 
 
-def test_convert_tool_parameters_type_constant_branch():
+def test_convert_tool_parameters_type_constant_branch() -> None:
     text_param = ToolParameter.get_simple_instance(
         name="text",
         llm_description="text",
@@ -1460,7 +1517,7 @@ def test_convert_tool_parameters_type_constant_branch():
     assert constant == {"text": "fixed"}
 
 
-def test_convert_tool_parameters_type_model_selector_from_legacy_top_level_config():
+def test_convert_tool_parameters_type_model_selector_from_legacy_top_level_config() -> None:
     model_param = ToolParameter.get_simple_instance(
         name="vision_llm_model",
         llm_description="vision model",
@@ -1496,7 +1553,7 @@ def test_convert_tool_parameters_type_model_selector_from_legacy_top_level_confi
     }
 
 
-def test_convert_tool_parameters_type_model_selector_from_constant_value_config():
+def test_convert_tool_parameters_type_model_selector_from_constant_value_config() -> None:
     model_param = ToolParameter.get_simple_instance(
         name="tts_model",
         llm_description="tts model",
