@@ -5,8 +5,11 @@ import { DialogBody } from '@langgenius/dify-ui/dialog'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
+import { useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
+import { readUsedAgentFaces } from './used-agent-faces'
 
 type AgentFormFieldsProps = {
   defaultValues: AgentFormValues
@@ -25,13 +28,15 @@ export function AgentFormFields({
 }: AgentFormFieldsProps) {
   const { t } = useTranslation(['agentRoster'])
   const { t: tCommon } = useTranslation(['common'])
+  const queryClient = useQueryClient()
+  const [{ usedFaceIds }] = useState(() => readUsedAgentFaces(queryClient))
 
   return (
     <DialogBody className="space-y-5">
       <div className="flex items-start gap-4">
         <IconPicker value={icon} onValueChange={onIconChange}>
           <IconPickerTrigger size="3xl" shape="circle" aria-label={iconAriaLabel} />
-          <IconPickerContent />
+          <IconPickerContent enableAgentFaces usedFaceIds={usedFaceIds} />
         </IconPicker>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-3 pb-1 sm:flex-row">
           <Field
