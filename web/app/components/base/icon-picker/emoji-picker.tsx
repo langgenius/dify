@@ -1,11 +1,10 @@
-import type { ReactNode, Ref } from 'react'
+import type { ReactNode, Ref, RefObject } from 'react'
 import type { Emoji, EmojiGroup } from './emoji-data'
 import {
   Autocomplete,
   AutocompleteClear,
   AutocompleteEmpty,
   AutocompleteGroup,
-  AutocompleteGroupLabel,
   AutocompleteInput,
   AutocompleteInputGroup,
   AutocompleteItem,
@@ -17,7 +16,8 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useDeferredValue, useMemo, useState } from 'react'
+import { defaultRangeExtractor, measureElement, useVirtualizer } from '@tanstack/react-virtual'
+import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { emojiCatalogOptions } from './emoji-data'
 import { recommendedEmojis } from './emoji-styles'
@@ -36,44 +36,66 @@ const itemToString = (item: Emoji) => item.label
 
 type IndexedGroup = EmojiGroup & { startIndex: number }
 
-function EmojiSection({
-  label,
-  items,
+type VirtualRow =
+  | { type: 'label'; key: string }
+  | { type: 'emojis'; key: string; items: Emoji[]; startIndex: number; rowIndex: number }
+
+// Estimates at the default root font size; mounted rows are measured.
+const labelHeight = 34
+const rowHeight = 33
+
+function EmojiGroupLabel({
+  top,
   children,
+  ...props
 }: {
-  label: ReactNode
-  items?: Emoji[]
+  ref?: Ref<HTMLDivElement>
+  'data-index'?: number
+  top?: number
   children: ReactNode
 }) {
   return (
-    <AutocompleteGroup items={items} className="mb-2 first:mt-2">
-      <AutocompleteGroupLabel className="sticky top-0 z-1 mb-0.5 bg-components-panel-bg px-3.5 py-1 system-xs-medium-uppercase text-text-tertiary">
-        {label}
-      </AutocompleteGroupLabel>
+    <div
+      {...props}
+      aria-hidden="true"
+      className={cn(
+        'px-3.5 pt-3 pb-1.5 system-xs-medium-uppercase text-text-tertiary',
+        top !== undefined && 'absolute inset-x-0',
+      )}
+      style={{ top }}
+    >
       {children}
-    </AutocompleteGroup>
-  )
-}
-
-function EmojiRow({ children }: { children: ReactNode }) {
-  return (
-    <AutocompleteRow className="grid grid-cols-9 gap-px px-3 pb-px">{children}</AutocompleteRow>
+    </div>
   )
 }
 
 const EmojiGridRow = memo(
   ({
+    ref,
+    index,
     items,
     startIndex,
+    rowIndex,
+    top,
     currentEmoji,
     onValueChange,
   }: {
+    ref: Ref<HTMLDivElement>
+    index: number
     items: Emoji[]
     startIndex: number
+    rowIndex: number
+    top: number
     currentEmoji?: string
     onValueChange: (emoji: string) => void
   }) => (
-    <EmojiRow>
+    <AutocompleteRow
+      ref={ref}
+      data-index={index}
+      aria-rowindex={rowIndex}
+      className="absolute inset-x-0 grid grid-cols-9 gap-px px-3 pb-px"
+      style={{ top }}
+    >
       {items.map((item, column) => (
         <AutocompleteItem
           key={item.emoji}
@@ -90,54 +112,144 @@ const EmojiGridRow = memo(
           <span aria-hidden="true">{item.emoji}</span>
         </AutocompleteItem>
       ))}
-    </EmojiRow>
+    </AutocompleteRow>
   ),
 )
 
-const EmojiGroups = ({
+function EmojiList({
+  ref,
   groups,
+  highlightedIndex,
   value,
   onValueChange,
+  skeleton,
 }: {
+  ref: RefObject<HTMLDivElement | null>
   groups: IndexedGroup[]
+  highlightedIndex: number
   value?: string
   onValueChange: (emoji: string) => void
-}) => {
-  const rowGroups = useMemo(
-    () =>
-      groups.map((group) => ({
-        ...group,
-        rows: Array.from({ length: Math.ceil(group.items.length / columns) }, (_, row) => ({
-          items: group.items.slice(row * columns, (row + 1) * columns),
-          startIndex: group.startIndex + row * columns,
-        })),
-      })),
-    [groups],
+  /** Shown in place of the groups while the catalog loads. */
+  skeleton?: ReactNode
+}) {
+  const { t } = useTranslation(['app'])
+  const { rows, sections, rowCount } = useMemo(() => {
+    const rows: VirtualRow[] = []
+    let rowCount = 0
+    const sections = groups.map((group) => {
+      const start = rows.length
+      rows.push({ type: 'label', key: `label-${group.id}` })
+      for (let offset = 0; offset < group.items.length; offset += columns) {
+        rowCount += 1
+        rows.push({
+          type: 'emojis',
+          key: `emojis-${group.startIndex + offset}`,
+          items: group.items.slice(offset, offset + columns),
+          startIndex: group.startIndex + offset,
+          rowIndex: rowCount,
+        })
+      }
+      return { id: group.id, label: group.label, start, end: rows.length }
+    })
+    return { rows, sections, rowCount }
+  }, [groups])
+  const highlightedRow = rows.findIndex(
+    (row) =>
+      row.type === 'emojis' &&
+      highlightedIndex >= row.startIndex &&
+      highlightedIndex < row.startIndex + row.items.length,
   )
-  return rowGroups.map((group) => (
-    <EmojiSection key={group.id} items={group.items} label={group.label}>
-      {group.rows.map((row) => (
-        <EmojiGridRow
-          key={row.startIndex}
-          items={row.items}
-          startIndex={row.startIndex}
-          currentEmoji={row.items.some((item) => item.emoji === value) ? value : undefined}
-          onValueChange={onValueChange}
-        />
-      ))}
-    </EmojiSection>
-  ))
+  const getItemKey = useCallback((index: number) => rows[index]!.key, [rows])
+  // oxlint-disable-next-line react/incompatible-library -- @tanstack/react-virtual useVirtualizer returns non-memoizable functions; React Compiler safely opts out here.
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => ref.current,
+    estimateSize: (index) => (rows[index]?.type === 'label' ? labelHeight : rowHeight),
+    getItemKey,
+    // Rows in a hidden tab panel report a zero size; keep the last known one.
+    measureElement: (element, entry, instance) =>
+      measureElement(element, entry, instance) ||
+      instance.measurementsCache[instance.indexFromElement(element)]!.size,
+    overscan: 3,
+    paddingEnd: 8,
+    // Arrow keys and Enter act on mounted cells, so the highlighted row stays mounted with the rows
+    // around it. Two entries on each side reach the next emoji row across a group label.
+    rangeExtractor: (range) => {
+      const indexes = new Set(defaultRangeExtractor(range))
+      if (highlightedRow !== -1) {
+        const last = Math.min(highlightedRow + 2, range.count - 1)
+        for (let index = Math.max(highlightedRow - 2, 0); index <= last; index++) indexes.add(index)
+      }
+      return [...indexes].sort((a, b) => a - b)
+    },
+  })
+  const virtualRows = virtualizer.getVirtualItems()
+
+  return (
+    <AutocompleteList
+      ref={ref}
+      aria-label={t(($) => $['iconPicker.emoji'], { ns: 'app' })}
+      aria-rowcount={skeleton ? undefined : rowCount}
+      className="max-h-none min-h-0 flex-1 scroll-py-8 p-0"
+    >
+      {skeleton ?? (
+        <div
+          role="presentation"
+          className="relative"
+          style={{ height: rows.length ? virtualizer.getTotalSize() : 0 }}
+        >
+          {sections.map((section) => {
+            const sectionRows = virtualRows.filter(
+              ({ index }) => index >= section.start && index < section.end,
+            )
+            if (!sectionRows.length) return null
+            return (
+              <AutocompleteGroup key={section.id} aria-label={section.label}>
+                {sectionRows.map(({ index, key, start }) => {
+                  const row = rows[index]!
+                  return row.type === 'label' ? (
+                    <EmojiGroupLabel
+                      key={key}
+                      ref={virtualizer.measureElement}
+                      data-index={index}
+                      top={start}
+                    >
+                      {section.label}
+                    </EmojiGroupLabel>
+                  ) : (
+                    <EmojiGridRow
+                      key={key}
+                      ref={virtualizer.measureElement}
+                      index={index}
+                      items={row.items}
+                      startIndex={row.startIndex}
+                      rowIndex={row.rowIndex}
+                      top={start}
+                      currentEmoji={
+                        row.items.some((item) => item.emoji === value) ? value : undefined
+                      }
+                      onValueChange={onValueChange}
+                    />
+                  )
+                })}
+              </AutocompleteGroup>
+            )
+          })}
+        </div>
+      )}
+    </AutocompleteList>
+  )
 }
 
 function EmojiRowsSkeleton({ count }: { count: number }) {
   return Array.from({ length: Math.ceil(count / columns) }, (_, row) => (
-    <EmojiRow key={row}>
+    <div key={row} className="grid grid-cols-9 gap-px px-3 pb-px">
       {Array.from({ length: Math.min(columns, count - row * columns) }, (_, column) => (
         <div key={column} className="flex size-8 items-center justify-center">
           <Skeleton className="size-6 rounded-full" />
         </div>
       ))}
-    </EmojiRow>
+    </div>
   ))
 }
 
@@ -147,16 +259,21 @@ function EmojiGroupsSkeleton({ recentCount }: { recentCount: number }) {
   return (
     <div aria-hidden="true">
       {recentCount > 0 && (
-        <EmojiSection label={t(($) => $['iconPicker.recent'], { ns: 'app' })}>
+        <div>
+          <EmojiGroupLabel>{t(($) => $['iconPicker.recent'], { ns: 'app' })}</EmojiGroupLabel>
           <EmojiRowsSkeleton count={recentCount} />
-        </EmojiSection>
+        </div>
       )}
-      <EmojiSection label={t(($) => $['iconPicker.recommend'], { ns: 'app' })}>
+      <div>
+        <EmojiGroupLabel>{t(($) => $['iconPicker.recommend'], { ns: 'app' })}</EmojiGroupLabel>
         <EmojiRowsSkeleton count={recommendedEmojis.length} />
-      </EmojiSection>
-      <EmojiSection label={<SkeletonText className="w-28" />}>
+      </div>
+      <div>
+        <EmojiGroupLabel>
+          <SkeletonText className="w-28" />
+        </EmojiGroupLabel>
         <EmojiRowsSkeleton count={columns * 6} />
-      </EmojiSection>
+      </div>
     </div>
   )
 }
@@ -164,7 +281,9 @@ function EmojiGroupsSkeleton({ recentCount }: { recentCount: number }) {
 /** Search is transient; choosing a candidate changes the caller's value, never the query. */
 export const EmojiPicker = ({ value, onValueChange, className, ref }: EmojiPickerProps) => {
   const { t } = useTranslation(['app', 'common'])
+  const listRef = useRef<HTMLDivElement>(null)
   const [search, setSearch] = useState('')
+  const [highlightedIndex, setHighlightedIndex] = useState(-1)
   const deferredSearch = useDeferredValue(search)
   const recent = useRecentEmojisValue()
   const catalog = useQuery(emojiCatalogOptions)
@@ -230,12 +349,18 @@ export const EmojiPicker = ({ value, onValueChange, className, ref }: EmojiPicke
       inline
       open
       grid
+      virtualized
       autoHighlight
+      // A fast scroll leaves the pointer over unmounted rows, which would otherwise reset the highlight.
+      keepHighlight
       items={groups}
       value={search}
       onValueChange={(next, details) => {
-        if (details.reason !== 'item-press') setSearch(next)
+        if (details.reason === 'item-press') return
+        setSearch(next)
+        listRef.current?.scrollTo({ top: 0 })
       }}
+      onItemHighlighted={(_, { index }) => setHighlightedIndex(index)}
       filteredItems={filteredGroups}
       filter={null}
       itemToStringValue={itemToString}
@@ -285,16 +410,16 @@ export const EmojiPicker = ({ value, onValueChange, className, ref }: EmojiPicke
             {t(($) => $.noData, { ns: 'common' })}
           </AutocompleteEmpty>
         )}
-        <AutocompleteList
-          aria-label={t(($) => $['iconPicker.emoji'], { ns: 'app' })}
-          className="max-h-none min-h-0 flex-1 scroll-py-8 p-0"
-        >
-          {catalog.isPending ? (
-            <EmojiGroupsSkeleton recentCount={recent.length} />
-          ) : (
-            <EmojiGroups groups={filteredGroups} value={value} onValueChange={onValueChange} />
-          )}
-        </AutocompleteList>
+        <EmojiList
+          ref={listRef}
+          groups={filteredGroups}
+          highlightedIndex={highlightedIndex}
+          value={value}
+          onValueChange={onValueChange}
+          skeleton={
+            catalog.isPending ? <EmojiGroupsSkeleton recentCount={recent.length} /> : undefined
+          }
+        />
       </div>
     </Autocomplete>
   )

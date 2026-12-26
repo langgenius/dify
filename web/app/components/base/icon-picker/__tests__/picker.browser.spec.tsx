@@ -213,3 +213,134 @@ it('locks image editing during submission and restores it after failure', async 
   await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
   client.clear()
 })
+
+it('reaches every emoji of a large catalog from the keyboard', async () => {
+  const client = new QueryClient()
+  onTestFinished(() => client.clear())
+  // The first group ends in a partial row, so moving down crosses into the next group.
+  const sizes = { People: 200, Places: 400 }
+  client.setQueryData(
+    emojiCatalogOptions.queryKey,
+    Object.entries(sizes).map(([label, size]) => ({
+      id: label,
+      label,
+      items: Array.from({ length: size }, (_, index) => ({
+        emoji: `${label[1]}${index}`,
+        label: `${label} ${index}`,
+        version: 1,
+      })),
+    })),
+  )
+  await render(
+    <QueryClientProvider client={client}>
+      <Harness />
+    </QueryClientProvider>,
+  )
+  await page.getByRole('button', { name: 'Choose', exact: true }).click()
+  const grid = page.getByRole('grid', { name: 'app.iconPicker.emoji' })
+  const input = page.getByRole('combobox', { name: 'app.iconPicker.search' })
+  await expect.element(grid).toHaveAttribute('aria-rowcount', '68')
+  await expect.element(grid.getByRole('gridcell', { name: 'People 0', exact: true })).toBeVisible()
+  expect(grid.getByRole('gridcell').all().length).toBeLessThan(200)
+
+  await userEvent.keyboard('{ArrowDown>30/}')
+  const target = grid
+    .getByRole('rowgroup', { name: 'Places' })
+    .getByRole('gridcell', { name: 'Places 54', exact: true })
+  await expect.element(target).toBeInViewport({ ratio: 1 })
+  await expect.element(input).toHaveAttribute('aria-activedescendant', target.element().id)
+  await expect
+    .element(
+      grid
+        .getByRole('row')
+        .filter({ has: page.getByRole('gridcell', { name: 'Places 54', exact: true }) }),
+    )
+    .toHaveAttribute('aria-rowindex', '30')
+
+  // Scrolling away keeps the highlight, so the next key continues from it.
+  grid.element().scrollTo({ top: 0 })
+  await expect
+    .element(grid.getByRole('gridcell', { name: 'People 0', exact: true }))
+    .toBeInViewport()
+  await userEvent.keyboard('{ArrowDown}')
+  const next = grid.getByRole('gridcell', { name: 'Places 63', exact: true })
+  await expect.element(next).toBeInViewport({ ratio: 1 })
+  await userEvent.keyboard('{Enter}')
+  await page.getByRole('button', { name: 'app.iconPicker.ok' }).click()
+  await expect.element(page.getByRole('status', { name: 'Saved icon' })).toHaveTextContent('l63')
+})
+
+async function openLargeCatalog() {
+  const client = new QueryClient()
+  onTestFinished(() => client.clear())
+  client.setQueryData(emojiCatalogOptions.queryKey, [
+    {
+      id: 'faces',
+      label: 'Faces',
+      items: Array.from({ length: 600 }, (_, index) => ({
+        emoji: `f${index}`,
+        label: `Face ${index}`,
+        version: 1,
+      })),
+    },
+  ])
+  await render(
+    <QueryClientProvider client={client}>
+      <Harness />
+    </QueryClientProvider>,
+  )
+  await page.getByRole('button', { name: 'Choose', exact: true }).click()
+  const grid = page.getByRole('grid', { name: 'app.iconPicker.emoji' })
+  const cell = (index: number) => grid.getByRole('gridcell', { name: `Face ${index}`, exact: true })
+  await expect.element(cell(0)).toBeVisible()
+  return { grid, cell }
+}
+
+it('shows search results from the top after scrolling', async () => {
+  const { grid, cell } = await openLargeCatalog()
+  grid.element().scrollTo({ top: 1500 })
+  await expect.element(cell(0)).not.toBeInTheDocument()
+
+  await page.getByRole('combobox', { name: 'app.iconPicker.search' }).fill('Face')
+  await expect.element(cell(0)).toBeInViewport({ ratio: 1 })
+})
+
+it('continues from the hovered emoji after a fast scroll', async () => {
+  const { grid, cell } = await openLargeCatalog()
+  grid.element().scrollTo({ top: 1000 })
+  await expect.element(cell(297)).toBeInViewport({ ratio: 1 })
+  await cell(297).hover()
+  await expect.element(cell(297)).toHaveAttribute('data-highlighted')
+
+  await userEvent.wheel(cell(297), { delta: { y: 600 } })
+  await expect.element(cell(450)).toBeInViewport()
+  await userEvent.keyboard('{ArrowDown}')
+  await expect.element(cell(306)).toBeInViewport({ ratio: 1 })
+  await expect.element(cell(306)).toHaveAttribute('data-highlighted')
+})
+
+it('does not overlap rows when the browser font size is larger', async () => {
+  document.documentElement.style.fontSize = '20px'
+  onTestFinished(() => {
+    document.documentElement.style.fontSize = ''
+  })
+  const { cell } = await openLargeCatalog()
+  const bottom = cell(0).element().getBoundingClientRect().bottom
+  expect(cell(9).element().getBoundingClientRect().top).toBeGreaterThanOrEqual(bottom)
+})
+
+it('returns to the same emojis after visiting another tab', async () => {
+  const { grid, cell } = await openLargeCatalog()
+  grid.element().scrollTo({ top: 1000 })
+  await expect.element(cell(297)).toBeInViewport({ ratio: 1 })
+  const top = cell(297).element().getBoundingClientRect().top
+
+  // Rows are measured only once scrolling has settled, which the second visit is sure to follow.
+  for (let visit = 0; visit < 2; visit++) {
+    await page.getByRole('tab', { name: 'app.iconPicker.image' }).click()
+    await expect.element(cell(297)).not.toBeInTheDocument()
+    await page.getByRole('tab', { name: 'app.iconPicker.emoji' }).click()
+    await expect.element(cell(297)).toBeInViewport()
+  }
+  expect(cell(297).element().getBoundingClientRect().top).toBe(top)
+})
