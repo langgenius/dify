@@ -1,7 +1,8 @@
 import type { AppIconType } from '@/types/app'
 import { useEffect } from 'react'
+import { renderAgentFaceSvg } from '@/app/components/base/agent-faces/layers'
+import { resolveAppIcon } from '@/app/components/base/app-icon/resolve'
 import { appDefaultIconBackground } from '@/config'
-import { resolveEmoji } from '@/utils/emoji'
 
 type UseAppFaviconOptions = {
   enable?: boolean
@@ -22,12 +23,14 @@ export function useAppFavicon(options: UseAppFaviconOptions) {
       let href: string | null | undefined
       let type: string | undefined
 
-      if (icon_type === 'image') {
-        href = icon_url
-      } else if (icon_type === 'link') {
-        href = icon
+      const resolved = resolveAppIcon({ icon_type, icon, icon_background, icon_url })
+      if (resolved?.type === 'image') {
+        href = resolved.src
+      } else if (resolved?.type === 'face') {
+        href = `data:image/svg+xml,${encodeURIComponent(renderAgentFaceSvg(resolved.face, icon_background))}`
+        type = 'image/svg+xml'
       } else if (icon_type !== 'emoji' || icon) {
-        const emoji = resolveEmoji(icon)
+        const emoji = resolved?.emoji ?? '🤖'
         href =
           'data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22>' +
           `<rect width=%22100%25%22 height=%22100%25%22 fill=%22${encodeURIComponent(icon_background || appDefaultIconBackground)}%22 rx=%2230%22 ry=%2230%22 />` +

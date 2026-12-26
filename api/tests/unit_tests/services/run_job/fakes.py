@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Final, Self, override
+from typing import Final, override
 
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.streaming_utils import stream_topic_events
@@ -207,10 +207,8 @@ class InMemorySubscription(Subscription):
 class AppSlot(RateLimit):
     """Core's app concurrency limit without Redis: counts the requests it holds."""
 
-    def __new__(cls) -> Self:
-        return object.__new__(cls)
-
-    def __init__(self) -> None:
+    def __init__(self, client_id: str, max_active_requests: int) -> None:
+        super().__init__(client_id, max_active_requests)
         self.held = 0
 
     @override
@@ -229,7 +227,8 @@ class CoreRunStream:
     subscription the test publishes into, inside an app slot. enqueued counts the runs handed to the worker."""
 
     subscription: InMemorySubscription = field(default_factory=InMemorySubscription)
-    slot: AppSlot = field(default_factory=AppSlot)
+    # A unique client id gives each run its own slot; a limit of 0 keeps RateLimit off Redis.
+    slot: AppSlot = field(default_factory=lambda: AppSlot(RateLimit.gen_request_key(), 0))
     enqueued: int = 0
 
     def enqueue(self) -> None:
