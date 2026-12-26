@@ -27,7 +27,7 @@ export type FaceIconEditorProps = {
   pinnedFaceId?: AgentFaceId
   /** Accents set in this session. Other faces show, and select with, their default accent. */
   accentByFaceId: FaceAccents
-  onFaceChange: (icon: AgentFaceIcon, accent: FacePaletteAccent) => void
+  onFaceChange: (id: AgentFaceId) => void
   onBackgroundChange: (accent: FacePaletteAccent) => void
   firstItemRef?: Ref<HTMLElement>
 }
@@ -100,11 +100,7 @@ export function FaceIconEditor({
           value={value.icon}
           onValueChange={(nextIcon) => {
             const nextFace = getAgentFaceByIcon(nextIcon)
-            if (!nextFace) return
-            onFaceChange(
-              formatAgentFaceIcon(nextFace.id),
-              resolveFacePalette(nextFace.defaultPaletteIndex, accentByFaceId[nextFace.id]).accent,
-            )
+            if (nextFace) onFaceChange(nextFace.id)
           }}
           className="grid grid-cols-4 content-start justify-items-center gap-1"
         >

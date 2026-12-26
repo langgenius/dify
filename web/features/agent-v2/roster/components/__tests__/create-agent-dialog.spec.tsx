@@ -120,7 +120,7 @@ describe('CreateAgentDialog', () => {
     const random = vi.spyOn(Math, 'random').mockReturnValue(0)
     onTestFinished(() => random.mockRestore())
     const queryClient = createConsoleQueryClient()
-    queryClient.setQueryData([...consoleQuery.agent.get.key(), 'loaded'], {
+    queryClient.setQueryData(consoleQuery.agent.get.key({ type: 'infinite' }), {
       pageParams: [1],
       pages: [{ data: [{ icon: 'face:f000', icon_background: '#F37200' }] }],
     })
@@ -150,7 +150,7 @@ describe('CreateAgentDialog', () => {
     const [, first, ...others] = getAgentFaces()
     const [taken, free] = others.filter((face) => face.attrs.eyes !== first!.attrs.eyes)
     const queryClient = createConsoleQueryClient()
-    queryClient.setQueryData([...consoleQuery.agent.get.key(), 'loaded'], {
+    queryClient.setQueryData(consoleQuery.agent.get.key({ type: 'infinite' }), {
       pageParams: [1],
       pages: [{ data: [{ icon: 'face:f000' }, { icon: `face:${taken!.id}` }] }],
     })

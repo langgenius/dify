@@ -1,9 +1,8 @@
 import type { DialogActions, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, ReactNode, RefCallback } from 'react'
 import type { ImageIconInputValue } from './image-input'
-import type { FaceAccents, FaceIconDraft } from '@/app/components/base/agent-faces/face-icon-editor'
-import type { AgentFaceIcon, AgentFaceId } from '@/app/components/base/agent-faces/faces'
-import type { FacePaletteAccent } from '@/app/components/base/agent-faces/palette'
+import type { FaceAccents } from '@/app/components/base/agent-faces/face-icon-editor'
+import type { AgentFaceId } from '@/app/components/base/agent-faces/faces'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -23,10 +22,13 @@ import { FaceIconEditor } from '@/app/components/base/agent-faces/face-icon-edit
 import {
   formatAgentFaceIcon,
   getAgentFaceByIcon,
+  getAgentFaceById,
   isAgentFaceIcon,
-  parseAgentFaceId,
 } from '@/app/components/base/agent-faces/faces'
-import { resolveFacePalette } from '@/app/components/base/agent-faces/palette'
+import {
+  resolveFacePalette,
+  resolveFacePaletteByAccent,
+} from '@/app/components/base/agent-faces/palette'
 import { pickAntiCollisionAgentFace } from '@/app/components/base/agent-faces/selection'
 import AppIcon from '@/app/components/base/app-icon'
 import { DISABLE_UPLOAD_IMAGE_AS_ICON } from '@/config'
@@ -287,7 +289,13 @@ export function IconPickerContent({
 }
 
 type IconPickerTab = IconPickerValue['type'] | 'face'
-type FaceEmojiIcon = EmojiIcon & FaceIconDraft
+type FaceSession = {
+  id: AgentFaceId
+  /** The face the session opened with or last shuffled to. It keeps its gallery slot. */
+  pinnedId: AgentFaceId
+  /** Colors chosen in this session; other faces use their default. */
+  accents: FaceAccents
+}
 
 function IconPickerSession({
   open,
@@ -316,25 +324,31 @@ function IconPickerSession({
   const [activeTab, setActiveTab] = useState<IconPickerTab>(
     initialFace ? 'face' : defaultValue?.type === 'image' && imageEnabled ? 'image' : 'emoji',
   )
-  const [faceDraft, setFaceDraft] = useState<FaceEmojiIcon | undefined>(() => {
+  const [faceSession, setFaceSession] = useState<FaceSession | undefined>(() => {
     if (!enableAgentFaces) return undefined
     if (initialFace) {
-      const palette = resolveFacePalette(
-        initialFace.defaultPaletteIndex,
+      const stored = resolveFacePaletteByAccent(
         defaultValue?.type === 'emoji' ? defaultValue.background : undefined,
       )
       return {
-        type: 'emoji',
-        icon: formatAgentFaceIcon(initialFace.id),
-        background: palette.accent,
+        id: initialFace.id,
+        pinnedId: initialFace.id,
+        accents: { [initialFace.id]: stored?.accent },
       }
     }
     const picked = pickAntiCollisionAgentFace({ usedFaceIds })
-    return { type: 'emoji', icon: picked.icon, background: picked.background }
+    return {
+      id: picked.face.id,
+      pinnedId: picked.face.id,
+      accents: { [picked.face.id]: picked.background },
+    }
   })
-  const [pinnedFaceId, setPinnedFaceId] = useState<AgentFaceId | undefined>(() =>
-    faceDraft ? parseAgentFaceId(faceDraft.icon) : undefined,
-  )
+  const face = faceSession && getAgentFaceById(faceSession.id)
+  const faceDraft = face && {
+    type: 'emoji' as const,
+    icon: formatAgentFaceIcon(face.id),
+    background: resolveFacePalette(face.defaultPaletteIndex, faceSession.accents[face.id]).accent,
+  }
   const [emoji, setEmoji] = useState<EmojiIcon | undefined>(() =>
     defaultValue?.type === 'emoji' && !isAgentFaceIcon(defaultValue.icon)
       ? {
@@ -344,16 +358,6 @@ function IconPickerSession({
         }
       : undefined,
   )
-  const [faceAccents, setFaceAccents] = useState<FaceAccents>(() => {
-    const faceId = parseAgentFaceId(faceDraft?.icon)
-    return faceId && faceDraft ? { [faceId]: faceDraft.background } : {}
-  })
-  const updateFace = (icon: AgentFaceIcon, background: FacePaletteAccent) => {
-    const faceId = parseAgentFaceId(icon)
-    if (!faceId) return
-    setFaceDraft({ type: 'emoji', icon, background })
-    setFaceAccents((current) => ({ ...current, [faceId]: background }))
-  }
   const handleEmojiChange = useCallback((icon: string) => {
     setEmoji((current) =>
       current?.icon === icon
@@ -524,65 +528,73 @@ function IconPickerSession({
           </TabsList>
         </div>
       )}
-      {enableAgentFaces && faceDraft && (
-        <TabsPanel
-          keepMounted
-          value="face"
-          tabIndex={-1}
-          className="flex min-h-0 flex-1 flex-col data-hidden:hidden"
-        >
-          <FaceIconEditor
-            firstItemRef={activeTab === 'face' ? initialFocusRef : undefined}
-            value={faceDraft}
-            pinnedFaceId={pinnedFaceId}
-            accentByFaceId={faceAccents}
-            onFaceChange={updateFace}
-            onBackgroundChange={(background) => updateFace(faceDraft.icon, background)}
-          />
-        </TabsPanel>
-      )}
-      {showTabs ? (
-        <TabsPanel
-          keepMounted
-          value="emoji"
-          tabIndex={-1}
-          className="flex min-h-0 flex-1 flex-col data-hidden:hidden"
-        >
-          <EmojiIconEditor
-            inputRef={activeTab === 'emoji' ? initialFocusRef : undefined}
-            value={emoji}
-            onEmojiChange={handleEmojiChange}
-            onBackgroundChange={handleBackgroundChange}
-          />
-        </TabsPanel>
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col pt-3">
-          <EmojiIconEditor
-            inputRef={activeTab === 'emoji' ? initialFocusRef : undefined}
-            value={emoji}
-            onEmojiChange={handleEmojiChange}
-            onBackgroundChange={handleBackgroundChange}
-          />
-        </div>
-      )}
-      {imageEnabled && (
-        <TabsPanel
-          keepMounted
-          value="image"
-          tabIndex={-1}
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto data-hidden:hidden"
-        >
-          <ImageIconInput
-            className="flex-1"
-            previewUrl={imageDraft?.type === 'image' ? imageDraft.url : undefined}
-            initialFocusRef={activeTab === 'image' ? initialFocusRef : undefined}
-            disabled={uploading}
-            onChange={handleImageChange}
-            onEdit={clearImageError}
-          />
-        </TabsPanel>
-      )}
-      {uploadError && (
+      {/* Every panel keeps its layout, so scroll and crop positions survive a visit to another tab. */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1">
+        {faceSession && faceDraft && (
+          <TabsPanel
+            keepMounted
+            value="face"
+            tabIndex={-1}
+            className="col-start-1 row-start-1 flex min-h-0 flex-col data-hidden:invisible"
+          >
+            <FaceIconEditor
+              firstItemRef={activeTab === 'face' ? initialFocusRef : undefined}
+              value={faceDraft}
+              pinnedFaceId={faceSession.pinnedId}
+              accentByFaceId={faceSession.accents}
+              onFaceChange={(id) => setFaceSession({ ...faceSession, id })}
+              onBackgroundChange={(background) =>
+                setFaceSession({
+                  ...faceSession,
+                  accents: { ...faceSession.accents, [faceSession.id]: background },
+                })
+              }
+            />
+          </TabsPanel>
+        )}
+        {showTabs ? (
+          <TabsPanel
+            keepMounted
+            value="emoji"
+            tabIndex={-1}
+            className="col-start-1 row-start-1 flex min-h-0 flex-col data-hidden:invisible"
+          >
+            <EmojiIconEditor
+              inputRef={activeTab === 'emoji' ? initialFocusRef : undefined}
+              value={emoji}
+              onEmojiChange={handleEmojiChange}
+              onBackgroundChange={handleBackgroundChange}
+            />
+          </TabsPanel>
+        ) : (
+          <div className="flex min-h-0 flex-col pt-3">
+            <EmojiIconEditor
+              inputRef={activeTab === 'emoji' ? initialFocusRef : undefined}
+              value={emoji}
+              onEmojiChange={handleEmojiChange}
+              onBackgroundChange={handleBackgroundChange}
+            />
+          </div>
+        )}
+        {imageEnabled && (
+          <TabsPanel
+            keepMounted
+            value="image"
+            tabIndex={-1}
+            className="col-start-1 row-start-1 flex min-h-0 flex-col overflow-y-auto data-hidden:invisible"
+          >
+            <ImageIconInput
+              className="flex-1"
+              previewUrl={imageDraft?.type === 'image' ? imageDraft.url : undefined}
+              initialFocusRef={activeTab === 'image' ? initialFocusRef : undefined}
+              disabled={uploading}
+              onChange={handleImageChange}
+              onEdit={clearImageError}
+            />
+          </TabsPanel>
+        )}
+      </div>
+      {activeTab === 'image' && uploadError && (
         <p role="alert" className="px-3 text-text-destructive">
           {uploadError}
         </p>
@@ -593,16 +605,18 @@ function IconPickerSession({
             className="min-w-0 flex-1"
             onClick={() => {
               if (activeTab === 'face') {
-                if (!faceDraft) return
-                const current = getAgentFaceByIcon(faceDraft.icon)
+                if (!faceSession || !face || !faceDraft) return
                 const next = pickAntiCollisionAgentFace({
                   usedFaceIds,
-                  currentId: parseAgentFaceId(faceDraft.icon),
-                  currentEyes: current?.attrs.eyes,
+                  currentId: face.id,
+                  currentEyes: face.attrs.eyes,
                   currentAccent: faceDraft.background,
                 })
-                updateFace(next.icon, next.background)
-                setPinnedFaceId(next.face.id)
+                setFaceSession({
+                  id: next.face.id,
+                  pinnedId: next.face.id,
+                  accents: { ...faceSession.accents, [next.face.id]: next.background },
+                })
                 return
               }
               setEmoji({

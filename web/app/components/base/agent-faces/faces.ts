@@ -249,9 +249,7 @@ export function getAgentFaceById(id: AgentFaceId): AgentFaceEntry | undefined {
 }
 
 export function parseAgentFaceId(icon?: string | null): AgentFaceId | undefined {
-  if (!icon?.startsWith(AGENT_FACE_PREFIX)) return undefined
-  const entry = getAgentFaceRegistry().byId.get(icon.slice(AGENT_FACE_PREFIX.length))
-  return entry?.id
+  return getAgentFaceByIcon(icon)?.id
 }
 
 export function getAgentFaceByIcon(icon?: string | null): AgentFaceEntry | undefined {

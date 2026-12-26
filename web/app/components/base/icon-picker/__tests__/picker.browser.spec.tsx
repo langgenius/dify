@@ -207,6 +207,23 @@ it('locks image editing during submission and restores it after failure', async 
   upload.reject(apiError({ status: 503, code: 'UPLOAD_FAILED', message: 'Upload failed' }))
   await expect.element(page.getByRole('alert')).toBeVisible()
   await expect.element(zoom).toBeEnabled()
+
+  // Hiding the tab resizes the cropper, which reports a crop after a delay. Run that delay here.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  ;(page.getByRole('tab', { name: 'app.iconPicker.emoji' }).element() as HTMLElement).click()
+  await new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  vi.runAllTimers()
+  vi.useRealTimers()
+  await expect.element(crop).not.toBeInTheDocument()
+  await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
+  await page.getByRole('tab', { name: 'app.iconPicker.image' }).click()
+  await expect.element(page.getByRole('alert')).toBeVisible()
+
   cropElement.focus()
   await expect.element(crop).toHaveFocus()
   await userEvent.tab()

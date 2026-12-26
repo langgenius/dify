@@ -208,6 +208,32 @@ it('rejects several dropped images with the single-file count error', async () =
   await expect.element(page.getByRole('button', { name: 'app.iconPicker.ok' })).toBeDisabled()
 })
 
+it('keeps the crop position after a visit to another tab', async () => {
+  await page.viewport(640, 600)
+  await openPicker()
+  await uploadImage(await createImageFile())
+  const crop = page.getByRole('group', { name: 'app.iconPicker.crop' })
+  await expect.element(crop).toBeVisible()
+  await expect.element(page.getByRole('button', { name: 'app.iconPicker.ok' })).toBeEnabled()
+  const imageLeft = () => {
+    const image = crop.element().closest('[data-testid="image-drop"]')!.querySelector('img')!
+    return image.getBoundingClientRect().left
+  }
+  const centered = imageLeft()
+  ;(crop.element() as HTMLElement).focus()
+  await userEvent.keyboard('{ArrowRight>5/}')
+  await expect.poll(imageLeft).not.toBe(centered)
+  const moved = imageLeft()
+
+  await page.getByRole('tab', { name: 'app.iconPicker.emoji' }).click()
+  await expect.element(crop).not.toBeInTheDocument()
+  // The cropper hears about a size change from its ResizeObserver, within a frame.
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  await page.getByRole('tab', { name: 'app.iconPicker.image' }).click()
+  await expect.element(crop).toBeVisible()
+  expect(imageLeft()).toBe(moved)
+})
+
 it('reports an edit when the user changes the crop, not when the crop area is resized', async () => {
   const onChange = vi.fn()
   const onEdit = vi.fn()

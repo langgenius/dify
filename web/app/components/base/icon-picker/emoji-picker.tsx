@@ -16,12 +16,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
-import {
-  defaultRangeExtractor,
-  measureElement,
-  observeElementOffset,
-  useVirtualizer,
-} from '@tanstack/react-virtual'
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { emojiCatalogOptions } from './emoji-data'
@@ -174,18 +169,6 @@ function EmojiList({
     getScrollElement: () => ref.current,
     estimateSize: (index) => (rows[index]?.type === 'label' ? labelHeight : rowHeight),
     getItemKey,
-    // A hidden tab panel has no layout, so sizes and the scroll offset read as zero. Keep the last
-    // known ones: showing the panel again restores them without a scroll event.
-    measureElement: (element, entry, instance) =>
-      measureElement(element, entry, instance) ||
-      instance.measurementsCache[instance.indexFromElement(element)]!.size,
-    observeElementOffset: (instance, onChange) =>
-      observeElementOffset(instance, (offset, isScrolling) =>
-        onChange(
-          instance.scrollElement?.offsetHeight ? offset : (instance.scrollOffset ?? 0),
-          isScrolling,
-        ),
-      ),
     overscan: 3,
     paddingEnd: 8,
     // Arrow keys and Enter act on mounted cells, so the highlighted row stays mounted with the rows
