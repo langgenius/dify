@@ -15,11 +15,10 @@ import { useStaticDocsSearch } from '../../search/client'
 import { findNavigationEntry } from '../../site/navigation'
 import { pagePath } from '../../site/paths'
 import { insetFocusRingClassName } from '../focus'
-import { textLinkClassName } from '../link'
 import { isComposing } from '../search'
 import { PlatformModifier } from './platform-modifier'
 import { SearchResultItem } from './result'
-import { StateMessage } from './state-message'
+import { StateMessage, stateMessageActionClassName } from './state-message'
 
 const suggestions = [
   {
@@ -133,7 +132,7 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
           <StateMessage icon="i-ri-error-warning-line" title="Search is unavailable">
             <p className="system-xs-regular text-text-tertiary">
               The search index didn&rsquo;t load.{' '}
-              <button type="button" onClick={retry} className={textLinkClassName}>
+              <button type="button" onClick={retry} className={stateMessageActionClassName}>
                 Try again
               </button>
             </p>

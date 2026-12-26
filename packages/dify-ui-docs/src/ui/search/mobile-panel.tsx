@@ -24,12 +24,11 @@ import * as React from 'react'
 import { prefetchSearchIndex, useStaticDocsSearch } from '../../search/client'
 import { githubTree, npmPackage, packageVersion } from '../../site/links'
 import { focusRingClassName } from '../focus'
-import { textLinkClassName } from '../link'
 import { isComposing } from '../search'
 import { revealCurrent } from '../side-nav'
 import { toggleTheme } from '../theme-toggle'
 import { SearchResultItem } from './result'
-import { StateMessage } from './state-message'
+import { StateMessage, stateMessageActionClassName } from './state-message'
 
 type MobileNavPanelProps = {
   renderNavigation: (
@@ -182,7 +181,7 @@ function MobileNavPanel({
                           type="button"
                           onClick={retry}
                           className={cn(
-                            textLinkClassName,
+                            stateMessageActionClassName,
                             'inline-flex min-h-11 touch-manipulation items-center',
                           )}
                         >
@@ -207,7 +206,7 @@ function MobileNavPanel({
                           inputRef.current?.focus({ preventScroll: true })
                         }}
                         className={cn(
-                          textLinkClassName,
+                          stateMessageActionClassName,
                           'mt-1 inline-flex min-h-11 touch-manipulation items-center system-xs-medium',
                         )}
                       >

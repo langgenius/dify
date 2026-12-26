@@ -31,10 +31,10 @@ it('marks a new-tab link for assistive technology and keeps its arrow on the las
   expect(arrowBox.bottom).toBeGreaterThan(lastCharacter.top)
 })
 
-it('keeps a caller rel and leaves same-tab links without the new-tab affordance', async () => {
+it('preserves caller rel tokens while hardening new-tab links and leaves same-tab links without the new-tab affordance', async () => {
   const screen = await render(
     <>
-      <TextLink href="https://example.com" target="_blank" rel="noreferrer">
+      <TextLink href="https://example.com" target="_blank" rel="external">
         Partner
       </TextLink>
       <TextLink href="/apps">Apps</TextLink>
@@ -42,7 +42,7 @@ it('keeps a caller rel and leaves same-tab links without the new-tab affordance'
   )
   await expect
     .element(screen.getByRole('link', { name: 'Partner common.operation.opensInNewTab' }))
-    .toHaveAttribute('rel', 'noreferrer')
+    .toHaveAttribute('rel', 'external noopener noreferrer')
   const sameTab = screen.getByRole('link', { name: 'Apps', exact: true })
   await expect.element(sameTab).not.toHaveAttribute('rel')
   await expect.element(sameTab).not.toHaveAttribute('data-external')
