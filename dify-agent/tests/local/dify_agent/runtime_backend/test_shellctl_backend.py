@@ -6,10 +6,16 @@ from typing import cast, override
 import anyio
 import pytest
 
-from dify_agent.adapters.shell.protocols import ShellCommandResult, ShellCommandStatus, ShellExecutionMode
+from dify_agent.adapters.shell.protocols import (
+    CompleteShellCommandResult,
+    ShellCommandResult,
+    ShellCommandStatus,
+    ShellExecutionMode,
+)
 from dify_agent.adapters.shell.shellctl import ShellctlClientProtocol
 from dify_agent.runtime_backend.protocols import RuntimeLayout
 from dify_agent.runtime_backend.shellctl import (
+    control_command_succeeded,
     create_owned_shellctl_lease,
     create_shellctl_lease,
     run_shellctl_control_command,
@@ -234,3 +240,35 @@ async def test_control_command_error_is_preserved_when_delete_also_fails(
     assert commands.run_scripts == ["exec 2>&1\nfalse"]
     assert commands.run_modes == ["stdio"]
     assert "delete failed" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("status", "exit_code", "expected"),
+    [
+        ("exited", 0, True),
+        ("exited", 1, False),
+        ("exited", None, False),
+        ("terminated", 0, False),
+        ("terminated", None, False),
+        ("failed", 0, False),
+        ("failed", None, False),
+        ("lost", 0, False),
+        ("lost", None, False),
+    ],
+)
+def test_control_command_succeeded_requires_exited_status_and_zero_exit_code(
+    status: str,
+    exit_code: int | None,
+    expected: bool,
+) -> None:
+    result = CompleteShellCommandResult(
+        job_id="job-1",
+        status=status,
+        done=True,
+        exit_code=exit_code,
+        output="",
+        output_complete=True,
+        incomplete_reason=None,
+        offset=0,
+    )
+    assert control_command_succeeded(result) is expected

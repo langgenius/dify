@@ -319,7 +319,7 @@ class Capability(AbstractCapability[Deps]):
                             result = await session._run_internal_script_complete(
                                 script, cwd=session._require_workspace_cwd()
                             )
-                            if result.exit_code != 0 or not result.output_complete:
+                            if result.status != "exited" or result.exit_code != 0 or not result.output_complete:
                                 raise RuntimeError(
                                     f"Failed to bootstrap shell workspace: {result.status} exit_code={result.exit_code}"
                                 )
