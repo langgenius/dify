@@ -59,6 +59,22 @@ A configured plugin or core tool limit SHALL apply to the underlying operation w
 - **WHEN** the model requests valid calls through both aliases in the same batch
 - **THEN** at most one is dispatched, and the denied call does not prevent the model from using other available tools or producing a final result
 
+### Requirement: Honor the Knowledge Set Result Limit
+
+For eager and generated queries in multiple retrieval mode with one internal knowledge base, the backend SHALL allow up to the set's requested `top_k` eligible passages even when the knowledge base has a lower default.
+
+#### Scenario: Retrieve more passages than the knowledge base default
+
+- **GIVEN** a knowledge set selects one high-quality internal knowledge base with a saved limit of two and eight eligible passages
+- **WHEN** the set requests eight results in multiple retrieval mode
+- **THEN** the search returns all eight passages
+
+#### Scenario: Filter a stale hit before limiting results
+
+- **GIVEN** a knowledge base searches eight candidates and its first hit refers to a missing segment
+- **WHEN** the set requests two results and the next two hits are eligible
+- **THEN** the search returns those two passages
+
 ### Requirement: Supply Eager Retrieval as User Context
 
 For standard knowledge retrieval, user-query sets SHALL supply results as user context before model invocation. The backend SHALL reuse restored eager results when set IDs, queries, dataset selections, retrieval options and metadata filters are unchanged, and refresh them when those inputs change.

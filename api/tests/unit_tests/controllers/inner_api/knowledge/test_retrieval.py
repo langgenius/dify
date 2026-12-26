@@ -13,9 +13,12 @@ from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.inner_api import bp as inner_api_bp
+from core.rag.datasource.retrieval_service import RetrievalService
+from core.rag.models.document import Document as RetrievalDocument
 from extensions.application_services.knowledge import KnowledgeServices
 from extensions.ext_application_services import ApplicationServices
-from models.dataset import ExternalKnowledgeApis, ExternalKnowledgeBindings
+from models.dataset import DocumentSegment, ExternalKnowledgeApis, ExternalKnowledgeBindings
+from models.enums import IndexingStatus, SegmentStatus
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
 from repositories.knowledge.retrieval_source_repository import SQLAlchemyRetrievalRepository
 from services.errors.knowledge_retrieval import (
@@ -144,6 +147,88 @@ def _plugin_inner_auth() -> Generator[None]:
         yield
 
 
+# spec: agent-v2-backend-composition/retrieve-more-passages-than-the-knowledge-base-default
+# spec: agent-v2-backend-composition/filter-a-stale-hit-before-limiting-results
+@pytest.mark.parametrize(("saved_top_k", "requested_top_k"), [(2, 8), (8, 2)])
+def test_multiple_retrieval_with_one_internal_dataset_honors_request_top_k(
+    inner_api_app: Flask,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    saved_top_k: int,
+    requested_top_k: int,
+) -> None:
+    """Honor the requested count after discarding hits that no longer map to a segment."""
+    dataset = make_dataset(
+        provider="vendor",
+        indexing_technique="high_quality",
+        embedding_model="model",
+        embedding_model_provider="provider",
+    )
+    dataset.retrieval_model = {"search_method": "semantic_search", "top_k": saved_top_k, "reranking_enable": False}
+    document = make_document()
+    document.indexing_status = IndexingStatus.COMPLETED
+    segments = [
+        DocumentSegment(
+            tenant_id="tenant-1",
+            dataset_id="dataset-1",
+            document_id="document-1",
+            position=i,
+            content=f"passage {i}",
+            word_count=2,
+            tokens=2,
+            created_by="account-1",
+            index_node_id=f"node-{i}",
+            status=SegmentStatus.COMPLETED,
+        )
+        for i in range(1, 9)
+    ]
+    with sqlite_session_factory.begin() as session:
+        session.add_all([make_app(), dataset, document, *segments])
+
+    def retrieve(*, top_k: int, **_kwargs: object) -> list[RetrievalDocument]:
+        """Return at most the candidate limit supplied to the search provider."""
+        hits = [
+            RetrievalDocument(
+                page_content=f"passage {i}",
+                metadata={"document_id": "document-1", "doc_id": f"node-{i}", "score": 1 - i * 0.05},
+            )
+            for i in range(1, 9)
+        ]
+        if saved_top_k > requested_top_k:
+            hits.insert(
+                0,
+                RetrievalDocument(
+                    page_content="stale", metadata={"document_id": "document-1", "doc_id": "missing", "score": 1.0}
+                ),
+            )
+        return hits[:top_k]
+
+    monkeypatch.setattr(RetrievalService, "retrieve", retrieve)
+    # Keep the asynchronous hit counter from writing after the SQLite fixture closes.
+    monkeypatch.setattr(KnowledgeRetrievalApplicationService, "_record_hits", lambda _self, _segment_ids: None)
+    payload = _payload()
+    payload["retrieval"] = {
+        "mode": "multiple",
+        "top_k": requested_top_k,
+        "reranking_mode": "weighted_score",
+        "weights": {
+            "vector_setting": {
+                "vector_weight": 0.7,
+                "embedding_provider_name": "provider",
+                "embedding_model_name": "model",
+            },
+            "keyword_setting": {"keyword_weight": 0.3},
+        },
+    }
+    with _plugin_inner_auth():
+        response = inner_api_app.test_client().post("/inner/api/knowledge/retrieve", json=payload, headers=_headers())
+
+    assert response.status_code == 200
+    assert [item["content"] for item in response.get_json()["results"]] == [
+        f"passage {i}" for i in range(1, requested_top_k + 1)
+    ]
+
+
 @pytest.mark.parametrize("metadata_mode", ["disabled", "manual"])
 @pytest.mark.parametrize("provider_fails", [False, True])
 def test_inner_entry_releases_validation_connections_before_external_http(
@@ -157,8 +242,6 @@ def test_inner_entry_releases_validation_connections_before_external_http(
     dataset = make_dataset(provider="external", indexing_technique="high_quality", enable_api=False)
     dataset.retrieval_model = {"top_k": 4, "score_threshold_enabled": False}
     document = make_document(doc_metadata={"category": "pricing"})
-    from models.enums import IndexingStatus
-
     document.indexing_status = IndexingStatus.COMPLETED
     template = ExternalKnowledgeApis(
         tenant_id="tenant-1",
