@@ -117,7 +117,6 @@ export const AppCard = ({
   }
   const intentHandlers = usePrefetchOnIntent({
     href: appHref,
-    enabled: !isPreviewOnly && Boolean(app.id),
     getQueries: () => [
       consoleQuery.apps.byAppId.get.queryOptions({
         input: { params: { app_id: app.id } },

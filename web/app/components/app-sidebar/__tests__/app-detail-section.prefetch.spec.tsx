@@ -3,7 +3,7 @@ import { act, fireEvent, screen } from '@testing-library/react'
 import { getInitialCompletionLogListQueryOptions } from '@/app/components/app/log/list-query'
 import { getInitialWorkflowLogListQueryOptions } from '@/app/components/app/workflow-log/list-query'
 import { APP_PAGE_LIMIT } from '@/config'
-import { DEFAULT_FOCUS_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
+import { PREFETCH_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
@@ -196,7 +196,7 @@ describe('AppDetailSection intent prefetching (workflow, deploy, access-config, 
 
       fireEvent.focus(promptEngLink)
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(DEFAULT_FOCUS_INTENT_DELAY_MS)
+        await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
       })
       expect(api.publishWorkflow).toHaveBeenCalledTimes(1)
       expect(queryClient.getQueryData(appWorkflowQueryOptions('app-1').queryKey)).toMatchObject({
@@ -205,7 +205,7 @@ describe('AppDetailSection intent prefetching (workflow, deploy, access-config, 
 
       fireEvent.focus(deployLink)
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(DEFAULT_FOCUS_INTENT_DELAY_MS)
+        await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
       })
       expect(api.listEnvironments).toHaveBeenCalledTimes(1)
       expect(api.listDeployments).toHaveBeenCalledTimes(1)
@@ -262,7 +262,7 @@ describe('AppDetailSection intent prefetching (workflow, deploy, access-config, 
 
       fireEvent.focus(logsLink)
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(DEFAULT_FOCUS_INTENT_DELAY_MS)
+        await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
       })
       expect(api.completionLogs).toHaveBeenCalledTimes(1)
       expect(api.annotationsCount).toHaveBeenCalledTimes(1)

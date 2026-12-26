@@ -477,7 +477,7 @@ it.each([
   const queryClient = createConsoleQueryClient()
   await Promise.all(
     getStudioRouteQueries(new URLSearchParams(searchParams)).map((query) =>
-      prefetchQuery(queryClient, query, {}),
+      prefetchQuery(queryClient, query),
     ),
   )
 
