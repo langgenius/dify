@@ -51,13 +51,6 @@ vi.mock('@/features/contacts/im-platform/account-setting-page', () => ({
     canManage && <h2>Channel configuration</h2>,
 }))
 
-vi.mock('next-themes', () => ({
-  useTheme: vi.fn(() => ({
-    theme: 'system',
-    setTheme: vi.fn(),
-  })),
-}))
-
 vi.mock('@/app/components/header/account-setting/model-provider-page', () => ({
   default: ({
     onSearchTextChange,
