@@ -143,10 +143,10 @@ export default function FaceIconEditor({
                   'focus-visible:outline-2 focus-visible:outline-solid',
                   'motion-safe:transition-[transform,background-color] motion-safe:duration-150 motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)] motion-safe:active:scale-[0.96]',
                   '[@media(hover:hover)_and_(pointer:fine)]:hover:bg-state-base-hover',
-                  'data-checked:ring-2 data-checked:ring-components-option-card-option-selected-border data-checked:ring-inset',
+                  'data-checked:ring-[1.5px] data-checked:ring-components-option-card-option-selected-border data-checked:ring-inset',
                 )}
               >
-                <span className="relative block size-11 overflow-hidden rounded-full">
+                <span className="relative block size-11 overflow-hidden rounded-full border-[0.5px] border-divider-regular">
                   <AgentFaceArt face={face} accent={faceAccent} detail="full" shape="circle" />
                 </span>
               </RadioItem>

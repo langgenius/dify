@@ -69,7 +69,6 @@ export function AgentFaceArt({
           <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={1} fill={palette.accent} />
         ))}
       </svg>
-      <span className="absolute inset-0 rounded-[inherit] ring-1 ring-black/8 ring-inset dark:ring-white/14" />
     </span>
   )
 }
