@@ -17,6 +17,7 @@ from dify_agent.layers.user_prompt import DifyUserPromptImageConfig, DifyUserPro
 from dify_agent.protocol.tool_call_limits import AGENT_TOOL_ACTIVITY_META_KEY, AgentToolActivity, ToolCallLimitMetadata
 from psycopg2 import OperationalError as PostgresOperationalError
 from psycopg2 import errors as postgres_errors
+from pytest_mock import MockerFixture
 from sqlalchemy import Connection as SQLAlchemyConnection
 from sqlalchemy import Engine, Select, event, select
 from sqlalchemy.exc import OperationalError
@@ -1891,7 +1892,8 @@ def test_statistics_combine_sources_by_local_day_before_rendering(
     assert first.user_satisfaction_rate == 14.29
     assert report.summary.total_messages == 8
     assert report.summary.total_conversations == 3
-    assert report.summary.total_end_users == 2
+    # The same person appears in both sources, so the range counts them once.
+    assert report.summary.total_end_users == 1
     assert report.summary.total_tokens == 454_113
     assert report.summary.total_price == "2.32957"
     assert report.summary.average_session_interactions == 2.67
@@ -1994,6 +1996,252 @@ def _seed_nested_agent(sqlite_session: Session, *, workflow_type: WorkflowType) 
 
 
 class TestWorkflowToolAgentStatisticsCases:
+    @staticmethod
+    @pytest.mark.parametrize("workflow_type", [WorkflowType.WORKFLOW, WorkflowType.CHAT])
+    @pytest.mark.parametrize(("source", "expected"), [("webapp", 2), ("workflow", 1), ("all", 2)])
+    def test_end_users_shared_by_webapp_and_workflow_are_counted_once(
+        sqlite_session: Session,
+        statistics_service: AgentStatisticsService,
+        workflow_type: WorkflowType,
+        source: str,
+        expected: int,
+    ) -> None:
+        """Given matching source owners, count a returning user once across both sources."""
+        context = _seed_nested_agent(sqlite_session, workflow_type=workflow_type)
+        app = sqlite_session.get(App, "agent-app")
+        assert app is not None
+        conversation = _workflow_tool_agent_statistics_conversation(
+            conversation_id="webapp-shared-user-conversation", app_id=app.id
+        )
+        sqlite_session.add(conversation)
+        for message_id, end_user_id, day in (
+            ("webapp-shared-user-first-day", "end-user-1", 22),
+            ("webapp-shared-user-next-day", "end-user-1", 23),
+            ("webapp-distinct-user", "end-user-2", 23),
+        ):
+            message = _workflow_tool_agent_statistics_message(
+                message_id=message_id, app_id=app.id, created_at=datetime(2026, 7, day, 8, 0)
+            )
+            message.conversation_id = conversation.id
+            message.from_source = ConversationFromSource.API
+            message.invoke_from = InvokeFrom.WEB_APP
+            message.from_account_id = None
+            message.from_end_user_id = end_user_id
+            sqlite_session.add(message)
+        sqlite_session.commit()
+
+        report = statistics_service.summary(
+            context, "agent-1", AgentStatisticsQuery(source=source, start=None, end=None)
+        )
+
+        assert report.summary.total_end_users == expected
+
+    @staticmethod
+    @pytest.mark.parametrize("source", ["webapp", "workflow", "all"])
+    def test_end_user_count_returns_one_database_aggregate(
+        sqlite_session: Session, mocker: MockerFixture, source: str
+    ) -> None:
+        """Given a valid source, transfer one count instead of materializing user identities."""
+        _seed_nested_agent(sqlite_session, workflow_type=WorkflowType.WORKFLOW)
+        app = sqlite_session.get(App, "agent-app")
+        assert app is not None
+        queries = AgentObservabilityQueries(sqlite_session)
+        execute = mocker.spy(sqlite_session, "execute")
+        params = AgentStatisticsQueryParams(source=source)
+
+        total = queries._count_distinct_end_users(
+            app=app,
+            agent_id="agent-1",
+            params=params,
+            source_filter=queries.resolve_source_filter(source),
+        )
+
+        assert total == (0 if source == "webapp" else 1)
+        assert execute.call_count == 1
+        assert str(execute.call_args.args[0]).lstrip().upper().startswith("SELECT COUNT(")
+
+    @staticmethod
+    def test_nested_agent_end_users_counted_once_across_sources_and_days(
+        sqlite_session: Session, statistics_service: AgentStatisticsService
+    ) -> None:
+        """The Active Users card is documented as unique end users, so one person
+        reaching the Agent through both a Chatflow message and a Workflow run on
+        two different days must count once, not once per day per source."""
+        context = _seed_nested_agent(sqlite_session, workflow_type=WorkflowType.CHAT)
+        message = sqlite_session.get(Message, "message-1")
+        assert message is not None
+        # The seeded run and message already share end-user-1; add a second day
+        # for the same person so a per-day sum would double count as well.
+        repeat = _workflow_tool_agent_statistics_message(
+            message_id="message-2", app_id=message.app_id, created_at=datetime(2026, 7, 23, 8, 0)
+        )
+        repeat.conversation_id = message.conversation_id
+        repeat.workflow_run_id = message.workflow_run_id
+        repeat.from_source = ConversationFromSource.API
+        repeat.invoke_from = InvokeFrom.WEB_APP
+        repeat.from_account_id = None
+        repeat.from_end_user_id = "end-user-1"
+        sqlite_session.add(repeat)
+        sqlite_session.commit()
+
+        report = statistics_service.summary(
+            context, "agent-1", AgentStatisticsQuery(source="workflow:source-app", start=None, end=None)
+        )
+
+        assert report.summary.total_messages == 2
+        assert report.summary.total_end_users == 1
+
+    @staticmethod
+    def test_nested_agent_end_users_stay_distinct_per_person(
+        sqlite_session: Session, statistics_service: AgentStatisticsService
+    ) -> None:
+        """The distinct count must not collapse genuinely different people.
+
+        Two Workflow runs by two end users on the same day: the per-day count
+        already distinguishes them, and the range total must keep doing so.
+        """
+        context = _seed_nested_agent(sqlite_session, workflow_type=WorkflowType.WORKFLOW)
+        run = sqlite_session.get(WorkflowRun, "workflow-run-1")
+        assert run is not None
+        second_run = _workflow_tool_agent_statistics_workflow_run(workflow_type=WorkflowType.WORKFLOW)
+        second_run.id = "workflow-run-2"
+        second_run.app_id = run.app_id
+        second_run.workflow_id = run.workflow_id
+        second_run.version = run.version
+        second_run.created_by = "end-user-2"
+        sqlite_session.add(second_run)
+        execution = _workflow_tool_agent_statistics_node_execution(execution_id="tool-agent-execution-second-user")
+        execution.app_id = "source-app"
+        execution.workflow_id = "source-workflow"
+        execution.node_id = "agent-node"
+        execution.triggered_from = WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL
+        execution.process_data = json.dumps({WORKFLOW_AGENT_BINDING_ID_KEY: "source-binding-v1"})
+        execution.workflow_run_id = second_run.id
+        execution.created_by = "end-user-2"
+        sqlite_session.add(execution)
+        sqlite_session.commit()
+
+        report = statistics_service.summary(
+            context, "agent-1", AgentStatisticsQuery(source="workflow:source-app", start=None, end=None)
+        )
+
+        assert report.summary.total_messages == 2
+        assert report.summary.total_end_users == 2
+
+    @staticmethod
+    @pytest.mark.parametrize("workflow_type", [WorkflowType.WORKFLOW, WorkflowType.CHAT])
+    def test_nested_agent_end_users_respect_range_and_ownership(
+        sqlite_session: Session,
+        statistics_service: AgentStatisticsService,
+        workflow_type: WorkflowType,
+    ) -> None:
+        """The distinct count uses the same bounds and owner chain as the charts."""
+        context = _seed_nested_agent(sqlite_session, workflow_type=workflow_type)
+
+        empty = statistics_service.summary(
+            context,
+            "agent-1",
+            AgentStatisticsQuery(source="workflow:source-app", start="2027-01-01 00:00", end="2027-01-02 00:00"),
+        )
+        assert empty.summary.total_end_users == 0
+
+        run = sqlite_session.get(WorkflowRun, "workflow-run-1")
+        assert run is not None
+        run.tenant_id = "other-tenant"
+        sqlite_session.commit()
+
+        foreign = statistics_service.summary(
+            context, "agent-1", AgentStatisticsQuery(source="workflow:source-app", start=None, end=None)
+        )
+        assert foreign.summary.total_end_users == 0
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("start", "end", "web_end_users"),
+        [
+            (datetime(2026, 7, 22, 8, 0, 0, 123456), datetime(2026, 7, 22, 8, 0, 0, 123457), 1),
+            (datetime(2026, 7, 22, 8, 0, 0, 123457), None, 0),
+            (None, datetime(2026, 7, 22, 8, 0, 0, 123456), 0),
+        ],
+    )
+    def test_nested_agent_end_users_honour_an_invoke_from_alias(
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+        start: datetime | None,
+        end: datetime | None,
+        web_end_users: int,
+    ) -> None:
+        """An invoke-from alias and half-open range narrow the webapp scope.
+        The range count must use the same population the daily charts do."""
+        _seed_nested_agent(sqlite_session, workflow_type=WorkflowType.CHAT)
+        app = sqlite_session.get(App, "agent-app")
+        assert app is not None
+        message = sqlite_session.get(Message, "message-1")
+        assert message is not None
+        message.app_id = app.id
+        message.created_at = datetime(2026, 7, 22, 8, 0, 0, 123456)
+        sqlite_session.commit()
+        # Keep the production joins/aggregation; adapt only MySQL functions to SQLite.
+        apply_config_overrides(monkeypatch, DB_TYPE="mysql")
+        monkeypatch.setattr(observability_repository_module, "convert_datetime_to_date", lambda field: f"DATE({field})")
+        connection = sqlite_session.connection().connection.dbapi_connection
+        assert isinstance(connection, Connection)
+        connection.create_function("JSON_UNQUOTE", 1, lambda value: value)
+        queries = AgentObservabilityQueries(sqlite_session)
+
+        for source, expected in (("web", web_end_users), ("debugger", 0)):
+            params = AgentStatisticsQueryParams(source=source, start=start, end=end)
+            total_end_users = queries._count_distinct_end_users(
+                app=app, agent_id="agent-1", params=params, source_filter=queries.resolve_source_filter(source)
+            )
+            rows = queries.load_daily_statistics(app=app, agent_id="agent-1", params=params)
+            total_messages = sum(row.message_count for row in rows.webapp.values())
+            assert total_messages == expected
+            assert total_end_users == expected
+
+    @staticmethod
+    def test_nested_agent_end_users_honour_an_exact_workflow_source(
+        sqlite_session: Session, statistics_service: AgentStatisticsService
+    ) -> None:
+        """An exact app/workflow/version/node source binds all four filters."""
+        context = _seed_nested_agent(sqlite_session, workflow_type=WorkflowType.WORKFLOW)
+
+        for source, expected in (
+            ("workflow:source-app:source-workflow:source-v1:agent-node", 1),
+            ("workflow:source-app:source-workflow:source-v2:agent-node", 0),
+        ):
+            report = statistics_service.summary(
+                context, "agent-1", AgentStatisticsQuery(source=source, start=None, end=None)
+            )
+            assert report.summary.total_messages == expected
+            assert report.summary.total_end_users == expected
+
+    @staticmethod
+    def test_nested_agent_end_users_honour_the_message_window(
+        sqlite_session: Session, statistics_service: AgentStatisticsService
+    ) -> None:
+        """The Chatflow message side has its own date bounds. A window that keeps
+        the seeded run but excludes its message must still count the run's user,
+        and a window that excludes both must count nobody."""
+        context = _seed_nested_agent(sqlite_session, workflow_type=WorkflowType.CHAT)
+
+        # The seeded Chatflow message is dated 2026-07-22; the run is 2026-07-21.
+        before_message = statistics_service.summary(
+            context,
+            "agent-1",
+            AgentStatisticsQuery(source="workflow:source-app", start=None, end="2026-07-22 00:00"),
+        )
+        assert before_message.summary.total_messages == 0
+        assert before_message.summary.total_end_users == 0
+
+        after_message = statistics_service.summary(
+            context,
+            "agent-1",
+            AgentStatisticsQuery(source="workflow:source-app", start="2026-07-22 00:00", end=None),
+        )
+        assert after_message.summary.total_messages == 1
+        assert after_message.summary.total_end_users == 1
+
     @staticmethod
     @pytest.mark.parametrize("workflow_type", [WorkflowType.WORKFLOW, WorkflowType.CHAT])
     def test_nested_agent_daily_statistics_preserve_source_usage_and_date(

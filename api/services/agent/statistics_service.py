@@ -1,7 +1,7 @@
 """Compute Agent monitoring metrics from detached, account-local daily aggregates."""
 
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from machinery.context import RequestContext
@@ -94,8 +94,12 @@ class AgentStatisticsService:
         # Preserve the order of weighted averages at rounding boundaries.
         workflows = _merge_by_day(rows.workflow, rows.chatflow)
         daily = _merge_by_day(rows.webapp, workflows)
+        totals = _aggregate(daily.values())
+        if rows.total_end_users is not None:
+            # The card reports unique people over the range, not a sum of daily uniques.
+            totals = replace(totals, end_user_count=rows.total_end_users)
         return AgentStatisticsReport(
             source=query.source or "all",
-            summary=_metrics(_aggregate(daily.values())),
+            summary=_metrics(totals),
             daily=tuple((day, _metrics(row)) for day, row in daily.items()),
         )
