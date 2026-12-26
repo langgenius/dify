@@ -42,11 +42,13 @@ import {
   useReactFlow,
   useStoreApi,
 } from 'reactflow'
+import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { useDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { IS_DEV } from '@/config'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { fetchAllInspectVars } from '@/service/workflow'
@@ -77,7 +79,6 @@ import { useNodesReadOnly, useWorkflow, useWorkflowReadOnly } from './hooks/use-
 import { useWorkflowControlScale } from './hooks/use-workflow-control-scale'
 import { useWorkflowRefreshDraft } from './hooks/use-workflow-refresh-draft'
 import { useWorkflowSearch } from './hooks/use-workflow-search'
-import { useWorkflowViewport } from './hooks/use-workflow-viewport'
 import CustomNode from './nodes'
 import useMatchSchemaType from './nodes/_base/components/variable/use-match-schema-type'
 import CustomDataSourceEmptyNode from './nodes/data-source-empty'
@@ -91,6 +92,8 @@ import { CUSTOM_NOTE_NODE } from './note-node/constants'
 import Operator from './operator'
 import Control from './operator/control'
 import { WorkflowLocalStorageBridge } from './persistence/local-storage-bridge'
+import PointAndTalk from './point-and-talk'
+import { PointAndTalkToolbarContext } from './point-and-talk/toolbar'
 import { WorkflowCanvas } from './shortcuts/workflow-canvas'
 import CustomSimpleNode from './simple-node'
 import { CUSTOM_SIMPLE_NODE } from './simple-node/constants'
@@ -160,7 +163,6 @@ export const Workflow = memo(
     useWorkflowControlScale(workflowContainerRef)
     const workflowStore = useWorkflowStore()
     const reactflow = useReactFlow()
-    const { handleViewportUserInteraction } = useWorkflowViewport()
     const store = useStoreApi()
     const collaborativeWorkflow = useCollaborativeWorkflow()
     const [isMouseOverCanvas, setIsMouseOverCanvas] = useState(false)
@@ -271,14 +273,13 @@ export const Workflow = memo(
     const { handleSyncWorkflowDraft, syncWorkflowDraftWhenPageClose } = useNodesSyncDraft()
     const { workflowReadOnly } = useWorkflowReadOnly()
     const { nodesReadOnly } = useNodesReadOnly()
-    const { eventEmitter } = useEventEmitterContextContext()
     const pendingComment = useStore((s) => s.pendingComment)
     const showUserCursors = useStore((s) => s.showUserCursors)
     const isCommentPreviewHovering = useStore((s) => s.isCommentPreviewHovering)
     const isCommentPlacing = useStore((s) => s.isCommentPlacing)
     const isCommentInputActive = Boolean(pendingComment) || isCommentPlacing
 
-    eventEmitter?.useSubscription((v: EventEmitterValue) => {
+    useEventEmitterSubscription((v: EventEmitterValue) => {
       if (typeof v === 'object' && v.type === WORKFLOW_DATA_UPDATE) {
         const payload = v.payload as WorkflowDataUpdatePayload
         setNodes(payload.nodes)
@@ -513,6 +514,43 @@ export const Workflow = memo(
     const dataSourceList = useStore((s) => s.dataSourceList)
     // buildInTools, customTools, workflowTools, mcpTools, dataSourceList
     const resource = useAtomValue(editorResourceAtom)
+    const { data: pointAndTalkEnabled = false } = useQuery(
+      consoleQuery.features.get.queryOptions({
+        select: (features) => features.workflow_point_and_talk_enabled === true,
+      }),
+    )
+    const [pointAndTalkApp, setPointAndTalkApp] = useState<string>()
+    const showPointAndTalk = resource.kind === 'app' && pointAndTalkEnabled
+    const canUsePointAndTalk =
+      showPointAndTalk && !nodesReadOnly && !workflowReadOnly && controlMode !== ControlMode.Comment
+    const { data: speechModel } = useDefaultModel(ModelTypeEnum.speech2text, {
+      enabled: canUsePointAndTalk,
+    })
+    const pointAndTalkActive = canUsePointAndTalk && pointAndTalkApp === resource.appId
+    const triggerRef = useRef<HTMLButtonElement>(null)
+    const closePointAndTalk = useCallback(() => setPointAndTalkApp(undefined), [])
+    const pointAndTalkToolbar = showPointAndTalk
+      ? {
+          triggerRef,
+          active: pointAndTalkActive,
+          disabled: !canUsePointAndTalk,
+          open: () => setPointAndTalkApp(resource.appId),
+        }
+      : null
+    const pointAndTalkTools = [
+      ...(buildInTools ?? []),
+      ...(customTools ?? []),
+      ...(workflowTools ?? []),
+      ...(mcpTools ?? []),
+    ]
+    const wasActiveRef = useRef(false)
+    useLayoutEffect(() => {
+      if (wasActiveRef.current && !pointAndTalkActive) {
+        closePointAndTalk()
+        triggerRef.current?.focus({ preventScroll: true })
+      }
+      wasActiveRef.current = pointAndTalkActive
+    }, [pointAndTalkActive, closePointAndTalk])
     const [isLoadedVars, setIsLoadedVars] = useState(false)
     const [vars, setVars] = useState<VarInInspect[]>([])
     useEffect(() => {
@@ -565,7 +603,7 @@ export const Workflow = memo(
       <div
         id="workflow-container"
         className={cn(
-          'relative isolate h-full w-full min-w-[var(--workflow-min-width,60rem)] overflow-hidden',
+          'relative isolate h-full w-full min-w-(--workflow-min-width,60rem) overflow-hidden',
           workflowReadOnly && 'workflow-panel-animation',
           nodeAnimation && 'workflow-node-animation',
         )}
@@ -599,9 +637,6 @@ export const Workflow = memo(
             onPaneContextMenu={handlePaneContextMenu}
             onSelectionContextMenu={handleSelectionContextMenu}
             connectionLineComponent={CustomConnectionLine}
-            onMoveStart={(event) => {
-              if (event) handleViewportUserInteraction()
-            }}
             defaultViewport={viewport}
             fitView={!viewport}
             multiSelectionKeyCode={null}
@@ -641,9 +676,14 @@ export const Workflow = memo(
           {controlMode === ControlMode.Comment && isMouseOverCanvas && <CommentCursor />}
           <WorkflowCommentLayer />
         </div>
-        <div className="workflow-editor-controls pointer-events-none absolute inset-0 isolate">
+        <div
+          inert={pointAndTalkActive}
+          className="workflow-editor-controls pointer-events-none absolute inset-0 isolate"
+        >
           <div className="isolate flex w-12 items-center-safe justify-center p-1 ps-2 [grid-area:toolbar]">
-            <Control />
+            <PointAndTalkToolbarContext value={pointAndTalkToolbar}>
+              <Control />
+            </PointAndTalkToolbarContext>
           </div>
           <div className="@container/variable-inspect isolate min-w-100 [grid-area:bottom]">
             <Operator handleRedo={handleHistoryForward} handleUndo={handleHistoryBack} />
@@ -655,6 +695,14 @@ export const Workflow = memo(
           ) : null}
         </div>
         {children}
+        {pointAndTalkActive && (
+          <PointAndTalk
+            appId={resource.appId}
+            voiceEnabled={!!speechModel?.model}
+            tools={pointAndTalkTools}
+            close={closePointAndTalk}
+          />
+        )}
         <AlertDialog
           open={!!showConfirm}
           onOpenChange={(open) => {
@@ -693,15 +741,19 @@ type WorkflowWithInnerContextProps = WorkflowProps & {
   myUserId?: string | null
   onlineUsers?: OnlineUser[]
 }
-export const WorkflowWithInnerContext = memo(
-  ({ hooksStore, cursors, myUserId, onlineUsers, ...restProps }: WorkflowWithInnerContextProps) => {
-    return (
-      <HooksStoreContextProvider {...hooksStore}>
-        <Workflow {...restProps} cursors={cursors} myUserId={myUserId} onlineUsers={onlineUsers} />
-      </HooksStoreContextProvider>
-    )
-  },
-)
+export const WorkflowWithInnerContext = ({
+  hooksStore,
+  cursors,
+  myUserId,
+  onlineUsers,
+  ...restProps
+}: WorkflowWithInnerContextProps) => {
+  return (
+    <HooksStoreContextProvider {...hooksStore}>
+      <Workflow {...restProps} cursors={cursors} myUserId={myUserId} onlineUsers={onlineUsers} />
+    </HooksStoreContextProvider>
+  )
+}
 
 type WorkflowWithDefaultContextProps = Pick<WorkflowProps, 'edges' | 'nodes'> & {
   children: React.ReactNode
@@ -751,4 +803,4 @@ const WorkflowWithDefaultContext = ({
   )
 }
 
-export default memo(WorkflowWithDefaultContext)
+export default WorkflowWithDefaultContext

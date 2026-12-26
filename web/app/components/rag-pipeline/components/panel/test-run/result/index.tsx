@@ -1,5 +1,5 @@
 import { TabsPanel, Tabs as TabsRoot } from '@langgenius/dify-ui/tabs'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { EmptyTracing } from '@/app/components/workflow/run/empty-tracing'
 import ResultPanel from '@/app/components/workflow/run/result-panel'
@@ -67,4 +67,4 @@ const Result = () => {
   )
 }
 
-export default memo(Result)
+export default Result

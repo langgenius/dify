@@ -9,7 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
+import { useAgentACLCapabilities } from '@/features/agent-v2/permissions'
 import { AccessControlEntry } from '@/features/network-access/app-binding'
 import { consoleQuery } from '@/service/console'
 import { AgentDetailSectionSurface } from '../section-surface'
@@ -34,7 +34,7 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
     }),
   )
   const agent = agentQuery.data
-  const capabilities = getAgentACLCapabilities(agent?.permission_keys)
+  const capabilities = useAgentACLCapabilities(agent?.permission_keys)
 
   return (
     <AgentDetailSectionSurface label={t(($) => $['agentDetail.sections.access'])}>
@@ -82,18 +82,6 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
               </div>
 
               <section aria-labelledby="agent-workflow-access-title">
-                <div className="mb-3">
-                  <h3
-                    id="agent-workflow-access-title"
-                    className="system-md-semibold text-text-primary"
-                  >
-                    {t(($) => $['agentDetail.access.workflow.title'])}
-                  </h3>
-                  <p className="mt-0.5 system-xs-regular text-text-tertiary">
-                    {t(($) => $['agentDetail.access.workflow.description'])}
-                  </p>
-                </div>
-
                 <WorkflowReferencesTable agentId={agentId} enabled={agentQuery.isSuccess} />
               </section>
             </div>

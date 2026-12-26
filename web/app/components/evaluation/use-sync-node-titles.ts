@@ -28,7 +28,7 @@ export const useSyncNodeTitles = (
 
   // Re-run when metrics change too: the saved config can hydrate after the node list loads.
   useEffect(() => {
-    if (nodeTitles.size === 0) return
+    if (nodeTitles.size === 0 || metrics.length === 0) return
 
     syncNodeTitles(resourceType, resourceId, nodeTitles)
   }, [metrics, nodeTitles, resourceId, resourceType, syncNodeTitles])

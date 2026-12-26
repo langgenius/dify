@@ -1,5 +1,4 @@
 import type { Annotation } from '@dify/contracts/api/console/apps/types.gen'
-import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { SheetActions } from '@langgenius/dify-ui/sheet'
 import { AlertDialog, AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
@@ -8,7 +7,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Sheet, SheetContent, SheetTrigger } from '@langgenius/dify-ui/sheet'
 import { useMutation } from '@tanstack/react-query'
-import { useId, useRef } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -34,11 +33,11 @@ function AnnotationTableRow({
   const { t } = useTranslation(['appDebug'])
   const questionId = useId()
   const editTriggerRef = useRef<HTMLButtonElement>(null)
-  const removeConfirmActionsRef = useRef<AlertDialogActions>(null)
+  const [isRemoveConfirmOpen, setIsRemoveConfirmOpen] = useState(false)
   const removeMutation = useMutation(
     consoleQuery.apps.byAppId.annotations.byAnnotationId.delete.mutationOptions({
       onSuccess: () => {
-        removeConfirmActionsRef.current?.close()
+        setIsRemoveConfirmOpen(false)
         onRemoved?.()
       },
     }),
@@ -79,10 +78,10 @@ function AnnotationTableRow({
             }
           />
           <AlertDialog
-            actionsRef={removeConfirmActionsRef}
+            open={isRemoveConfirmOpen}
             onOpenChange={(open, details) => {
-              if (!open && removeMutation.isPending && details.reason !== 'imperative-action')
-                details.cancel()
+              if (!open && removeMutation.isPending) details.cancel()
+              else setIsRemoveConfirmOpen(open)
             }}
           >
             <AlertDialogTrigger

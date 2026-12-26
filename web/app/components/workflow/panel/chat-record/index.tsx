@@ -2,7 +2,7 @@ import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import type { ChatItem } from '@/app/components/base/chat/types'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Chat from '@/app/components/base/chat/chat'
 import { buildChatItemTree, getThreadMessages } from '@/app/components/base/chat/utils'
@@ -14,6 +14,13 @@ import { useWorkflowRun } from '../../hooks/use-workflow-run'
 import { useStore, useWorkflowStore } from '../../store/workflow'
 import { formatWorkflowRunIdentifier } from '../../utils/common'
 import UserInput from './user-input'
+
+const CHAT_RECORD_CONFIG = {
+  supportCitationHitInfo: true,
+  questionEditEnable: false,
+} as any
+
+const canOpenWorkflowRunLog = (item: IChatItem) => !!item.workflow_run_id
 
 function getFormattedChatList(messages: any[]) {
   const res: ChatItem[] = []
@@ -72,7 +79,7 @@ const ChatRecord = () => {
       refetchOnWindowFocus: false,
     }),
   )
-  const chatItems = useMemo(() => getFormattedChatList(data?.data ?? []), [data])
+  const chatItems = getFormattedChatList(data?.data ?? [])
   const chatItemTree = useMemo(() => buildChatItemTree(chatItems), [chatItems])
   const selectedMessageId =
     selectedMessage?.appId === appId && selectedMessage.conversationId === currentConversationID
@@ -113,12 +120,7 @@ const ChatRecord = () => {
           </div>
           <div className="h-0 grow">
             <Chat
-              config={
-                {
-                  supportCitationHitInfo: true,
-                  questionEditEnable: false,
-                } as any
-              }
+              config={CHAT_RECORD_CONFIG}
               chatList={threadChatItems}
               chatContainerClassName="px-3"
               chatContainerInnerClassName="pt-6 w-full max-w-full mx-auto"
@@ -128,7 +130,7 @@ const ChatRecord = () => {
               noChatInput
               allToolIcons={{}}
               onOpenLog={setMessageLogItem}
-              canOpenLog={(item) => !!item.workflow_run_id}
+              canOpenLog={canOpenWorkflowRunLog}
               switchSibling={(messageId) =>
                 setSelectedMessage({ appId, conversationId: currentConversationID, messageId })
               }
@@ -142,4 +144,4 @@ const ChatRecord = () => {
   )
 }
 
-export default memo(ChatRecord)
+export default ChatRecord

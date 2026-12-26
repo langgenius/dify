@@ -191,6 +191,25 @@ it('keeps reporting the installation of the only result while the search refresh
   expect(screen.queryByRole('article', { hidden: true })).not.toBeInTheDocument()
 })
 
+it('keeps reporting an installation when the search that follows it fails', async () => {
+  search.mockResolvedValueOnce({ data: { plugins: [calendar], total: 1 } })
+  const { user } = setup()
+  await user.click(
+    await screen.findByRole('button', { name: 'plugin.detailPanel.operation.install Calendar' }),
+  )
+  install.mockResolvedValue({ all_installed: true, task_id: '' })
+  getInstalledIds.mockResolvedValue({ plugin_ids: [installed.plugin_id, calendar.plugin_id] })
+  search.mockRejectedValue(new Error('Unavailable'))
+  const dialog = await screen.findByRole('dialog', { name: 'plugin.installModal.installPlugin' })
+
+  await user.click(within(dialog).getByRole('button', { name: 'plugin.installModal.install' }))
+
+  expect(await screen.findByText('common.errorBoundary.title')).toBeInTheDocument()
+  expect(
+    screen.getByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' }),
+  ).toBeVisible()
+})
+
 it.each(['CLOUD', 'COMMUNITY', 'ENTERPRISE'] as const)(
   'links provider details to the appropriate destination for %s',
   async (edition) => {
@@ -230,6 +249,19 @@ it('waits for installed IDs and resumes search after retrying a failed request',
   expect(await screen.findByRole('article', { name: 'Calendar' })).toBeVisible()
   expect(screen.queryByRole('article', { name: 'Installed plugin' })).not.toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('reports a failed Marketplace search instead of an empty one, and searches again on retry', async () => {
+  search.mockRejectedValueOnce(new Error('Unavailable'))
+  const { user } = setup()
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+  expect(screen.queryByText('plugin.marketplace.noPluginFound')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+  expect(await screen.findByRole('article', { name: 'Calendar' })).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(getInstalledIds).toHaveBeenCalledOnce()
 })
 
 it('restores collapsed results and appends the next marketplace page', async () => {

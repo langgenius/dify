@@ -21,7 +21,7 @@ import {
 } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { useExportAppDsl, useExportWorkflowAppDsl } from '@/app/components/app/use-export-app-dsl'
@@ -32,8 +32,7 @@ import {
   useStepByStepTourControlledMenu,
 } from '@/app/components/step-by-step-tour/menu'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useAsyncWindowOpen } from '@/hooks/use-async-window-open'
 import { AccessMode } from '@/models/access-control'
@@ -49,7 +48,7 @@ import { getAppACLCapabilities, hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 import { AppPublishStatus } from '../app-publish-status'
 
-const OPERATIONS_MENU_POPUP_CLASS_NAME = 'min-w-[216px]'
+const OPERATIONS_MENU_POPUP_CLASS_NAME = 'min-w-54'
 const APP_MODES_REQUIRING_PUBLISHED_WORKFLOW_IN_EXPLORE = new Set<AppPartial['mode']>([
   'advanced-chat',
   'workflow',
@@ -191,7 +190,9 @@ function AppCardOperationsMenuItems({
       )}
       {shouldShowSwitchOption && (
         <ActionItem className="gap-2 px-3" onClick={(event) => handleMenuAction(event, onSwitch)}>
-          <span className="text-sm/5 text-text-secondary">{t(($) => $.switch, { ns: 'app' })}</span>
+          <span className="system-sm-regular text-text-secondary">
+            {t(($) => $.switch, { ns: 'app' })}
+          </span>
         </ActionItem>
       )}
       {shouldShowOpenInExploreOption && (
@@ -207,7 +208,7 @@ function AppCardOperationsMenuItems({
           className="gap-2 px-3"
           onClick={(event) => handleMenuAction(event, onAccessConfig)}
         >
-          <span className="text-sm/5 text-text-secondary">
+          <span className="system-sm-regular text-text-secondary">
             {t(($) => $['settings.resourceAccess'], { ns: 'navigation' })}
           </span>
         </ActionItem>
@@ -246,39 +247,19 @@ export function AppCardInteractions({
   stepByStepTourActionMenuHighlightPart,
 }: AppCardInteractionsProps) {
   const { t } = useTranslation(['app', 'common'])
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isRbacEnabled = systemFeatures.rbac_enabled
+  const permissionContext = useAtomValue(permissionContextAtom)
   const navigate = useNavigate()
-  const handleStarError = useCallback(
-    (error: unknown) => {
-      toast.error(getErrorMessage(error) ?? t(($) => $['studio.starFailed'], { ns: 'app' }))
-    },
-    [t],
-  )
+  const handleStarError = (error: unknown) => {
+    toast.error(getErrorMessage(error) ?? t(($) => $['studio.starFailed'], { ns: 'app' }))
+  }
   const queryClient = useQueryClient()
   const starSequenceKey = getAppStarSequenceKey(app.id)
-  const subscribeToStarSequence = useCallback(
-    (onStoreChange: () => void) =>
-      subscribeOptimisticSequence(queryClient, starSequenceKey, onStoreChange),
-    [queryClient, starSequenceKey],
-  )
+  const subscribeToStarSequence = (onStoreChange: () => void) =>
+    subscribeOptimisticSequence(queryClient, starSequenceKey, onStoreChange)
   const readLatestStarSequence = () => getLatestOptimisticSequence(queryClient, starSequenceKey)
-  const latestStarSequence = useSyncExternalStore(
-    subscribeToStarSequence,
-    readLatestStarSequence,
-    readLatestStarSequence,
-  )
+  const latestStarSequence = useSyncExternalStore(subscribeToStarSequence, readLatestStarSequence)
   const readOptimisticStarred = () => getOptimisticAppStarred(queryClient, app.id)
-  const optimisticStarred = useSyncExternalStore(
-    subscribeToStarSequence,
-    readOptimisticStarred,
-    readOptimisticStarred,
-  )
+  const optimisticStarred = useSyncExternalStore(subscribeToStarSequence, readOptimisticStarred)
   const [localStarMutation, setLocalStarMutation] = useState<{
     token: symbol
     appId: string
@@ -311,11 +292,8 @@ export function AppCardInteractions({
   const { exportAppDsl, isExporting: isAppDslExporting } = useExportAppDsl()
   const { exportWorkflowAppDsl, isExporting: isWorkflowAppDslExporting } = useExportWorkflowAppDsl()
   const isExporting = isAppDslExporting || isWorkflowAppDslExporting
-  const isLatestLocalSequence = useCallback(
-    (sequence: number | undefined) =>
-      sequence === undefined || isLatestOptimisticSequence(queryClient, starSequenceKey, sequence),
-    [queryClient, starSequenceKey],
-  )
+  const isLatestLocalSequence = (sequence: number | undefined) =>
+    sequence === undefined || isLatestOptimisticSequence(queryClient, starSequenceKey, sequence)
   const hasLatestLocalStarMutation =
     (isStarring || isUnstarring) &&
     localStarMutation?.appId === app.id &&
@@ -324,21 +302,11 @@ export function AppCardInteractions({
   const isStarred = hasLatestLocalStarMutation
     ? localStarMutation.starred
     : (optimisticStarred ?? Boolean(app.is_starred))
-  const resourceMaintainer = app.maintainer ?? undefined
-  const maintainerPermissionOptions = useMemo(
-    () => ({
-      currentUserId,
-      resourceMaintainer,
-      workspacePermissionKeys,
-      isRbacEnabled,
-    }),
-    [currentUserId, isRbacEnabled, resourceMaintainer, workspacePermissionKeys],
+  const appACLCapabilities = getAppACLCapabilities(app, permissionContext)
+  const canCreateApp = hasPermission(
+    permissionContext.workspacePermissionKeys,
+    'app.create_and_management',
   )
-  const appACLCapabilities = useMemo(
-    () => getAppACLCapabilities(app.permission_keys, maintainerPermissionOptions),
-    [app.permission_keys, maintainerPermissionOptions],
-  )
-  const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
 
   const exportCheck = async () => {
     if (isExporting) return
@@ -351,25 +319,22 @@ export function AppCardInteractions({
       dialogs.exportSecrets.openWithPayload({ app, envList: result.secretEnvList })
   }
 
-  const handleToggleStar = useCallback(
-    (pressed: boolean) => {
-      const pending = pendingStarRef.current
-      if (pending?.appId === app.id && isLatestLocalSequence(pending.sequence)) return
+  const handleToggleStar = (pressed: boolean) => {
+    const pending = pendingStarRef.current
+    if (pending?.appId === app.id && isLatestLocalSequence(pending.sequence)) return
 
-      const token = Symbol('app-star-mutation')
-      const mutateStar = pressed ? starAppAsync : unstarAppAsync
-      const request = mutateStar({ params: { app_id: app.id } })
-      const sequence = getLatestOptimisticSequence(queryClient, starSequenceKey)
-      const nextPending = { token, appId: app.id, sequence }
-      pendingStarRef.current = nextPending
-      setLocalStarMutation({ ...nextPending, starred: pressed })
-      void request.catch(noop).finally(() => {
-        if (pendingStarRef.current?.token === token) pendingStarRef.current = null
-        setLocalStarMutation((current) => (current?.token === token ? null : current))
-      })
-    },
-    [app.id, isLatestLocalSequence, queryClient, starAppAsync, starSequenceKey, unstarAppAsync],
-  )
+    const token = Symbol('app-star-mutation')
+    const mutateStar = pressed ? starAppAsync : unstarAppAsync
+    const request = mutateStar({ params: { app_id: app.id } })
+    const sequence = getLatestOptimisticSequence(queryClient, starSequenceKey)
+    const nextPending = { token, appId: app.id, sequence }
+    pendingStarRef.current = nextPending
+    setLocalStarMutation({ ...nextPending, starred: pressed })
+    void request.catch(noop).finally(() => {
+      if (pendingStarRef.current?.token === token) pendingStarRef.current = null
+      setLocalStarMutation((current) => (current?.token === token ? null : current))
+    })
+  }
 
   const shouldShowEditOption = appACLCapabilities.canEdit
   const shouldShowDuplicateOption = canCreateApp

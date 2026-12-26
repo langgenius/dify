@@ -1,5 +1,4 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 import { PluginIdentityArtwork } from '@/app/components/plugins/marketplace/plugin-identity-icon'
 
 type DatasourceIconProps = {
@@ -33,4 +32,4 @@ const DatasourceIcon = ({ size = 'sm', className, iconUrl }: DatasourceIconProps
   )
 }
 
-export default memo(DatasourceIcon)
+export default DatasourceIcon

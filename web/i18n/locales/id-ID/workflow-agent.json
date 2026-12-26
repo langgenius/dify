@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Hubungi pengelola agen.",
+  "nodes.agent.checklist.incomplete": "Pemeriksaan referensi agen tidak dapat diselesaikan. Coba lagi sebelum menerbitkan.",
   "nodes.agent.clickToViewParameterSchema": "Klik untuk melihat skema parameter",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> berisi {{original}} karakter dan melebihi batas {{limit}} karakter per variabel. Agen hanya menerima {{sent}} karakter pertama.",
   "nodes.agent.installPlugin.cancel": "Membatalkan",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "Pengaturan sekali pakai yang hanya berada di simpul ini",
   "nodes.agent.roster.inlineSetup.name": "Pengaturan inline",
   "nodes.agent.roster.inlineSetup.type": "Hanya di simpul ini",
+  "nodes.agent.roster.loadFailed": "Gagal memuat detail agen",
   "nodes.agent.roster.makeCopy": "Buat salinan",
   "nodes.agent.roster.openPanel": "Buka detail {{name}}",
   "nodes.agent.roster.panelLabel": "Detail {{name}}",
+  "nodes.agent.roster.unavailable": "Agen tidak tersedia",
   "nodes.agent.sessionContinuity.description": "Saat aktif, agen menyimpan riwayatnya dalam obrolan ini. Saat nonaktif, agen memulai sesi baru untuk setiap pesan pengguna.",
   "nodes.agent.sessionContinuity.title": "Lanjutkan sesi agen",
   "nodes.agent.strategy.configureTip": "Silakan konfigurasikan strategi agen.",

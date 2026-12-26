@@ -41,6 +41,9 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'apps.byAppId.traceRuns.bySourceKind.bySourceId.get': () => ({ status: 'not_collected' }),
+      'apps.byAppId.workflowAppLogs.byWorkflowRunId.agentCallNodeExecutions.get': () => ({
+        data: [],
+      }),
     }),
   }
 })

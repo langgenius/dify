@@ -463,23 +463,35 @@ it.each(['handleStop', 'handleRestart'] as const)(
     expect(flow.getNode('node-1')?.data._runningStatus).toBe(NodeRunningStatus.Running)
     expect(flow.getEdges()[0]?.data._waitingRun).toBe(true)
 
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     await act(async () => result.current.chat[operation]())
 
+    // Restart retires immediately. Stop waits for the server's terminal event.
+    expect(api.chatRun.mock.lastCall?.[1]?.signal?.aborted).toBe(operation === 'handleRestart')
+    if (operation === 'handleStop') {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+    }
     expect(stopChat).toHaveBeenCalledExactlyOnceWith(started.task_id)
     expect(api.chatRun.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
     const stoppedAnswer = {
       content: 'Partial answer',
       workflowProcess: {
-        status: WorkflowRunningStatus.Stopped,
-        tracing: [{ status: NodeRunningStatus.Stopped }],
+        status: WorkflowRunningStatus.StopUnconfirmed,
+        tracing: [{ status: NodeRunningStatus.StopUnconfirmed }],
       },
     }
     expect(result.current.chat.chatList).toMatchObject(
       operation === 'handleRestart' ? [] : [{ content: 'hello' }, stoppedAnswer],
     )
-    expect(store.getState().workflowRunningData?.result.status).toBe(WorkflowRunningStatus.Stopped)
+    expect(store.getState().workflowRunningData?.result.status).toBe(
+      WorkflowRunningStatus.StopUnconfirmed,
+    )
     expect(store.getState().showVariableInspectPanel).toBe(false)
-    expect(flow.getNode('node-1')?.data._runningStatus).toBeUndefined()
+    expect(flow.getNode('node-1')?.data._runningStatus).toBe(
+      operation === 'handleStop' ? NodeRunningStatus.StopUnconfirmed : undefined,
+    )
     expect(flow.getNode('next')?.data._waitingRun).toBe(false)
     expect(flow.getEdges()[0]?.data._waitingRun).toBe(false)
     expect(api.track).not.toHaveBeenCalledWith('workflow_run_failed', expect.anything())
@@ -881,20 +893,117 @@ it.each([
   },
 )
 
-it('stops an identified task through the stop endpoint', async () => {
+it('keeps streamed text and stops an Agent trace and canvas without child calls or node_finished', async () => {
   const { result, store } = await setup()
   await act(async () => result.current.run.handleRun({ inputs: {} }))
   const callbacks = streamCallbacks()
-  assert(callbacks?.onWorkflowStarted)
-  act(() => callbacks.onWorkflowStarted?.(started))
-  act(() => result.current.run.handleStopRun('task-1'))
+  assert(callbacks?.onWorkflowStarted && callbacks.onNodeStarted && callbacks.onTextChunk)
+  act(() => {
+    callbacks.onWorkflowStarted?.(started)
+    callbacks.onNodeStarted?.({
+      ...started,
+      event: 'node_started',
+      data: createNodeTracing({ node_id: 'node-1', node_type: BlockEnum.AgentV2 }),
+    })
+    callbacks.onTextChunk?.({ ...started, event: 'text_chunk', data: { text: 'Partial' } })
+    result.current.run.handleStopRun('task-1')
+  })
   await waitFor(() =>
     expect(api.stop).toHaveBeenCalledExactlyOnceWith({
       params: { app_id: 'app-1', task_id: 'task-1' },
     }),
   )
-  expect(store.getState().workflowRunningData?.result.status).toBe(WorkflowRunningStatus.Stopped)
+  expect(store.getState().workflowRunningData).toMatchObject({
+    result: { id: 'run-1', status: 'running' },
+    resultText: 'Partial',
+    tracing: [{ node_id: 'node-1' }],
+  })
+  await act(async () =>
+    callbacks.onWorkflowFinished?.({
+      ...finished,
+      data: {
+        ...finished.data,
+        status: 'stopped',
+        outputs: { answer: '' },
+        error: 'User requested stop',
+      },
+    }),
+  )
+  expect(store.getState().workflowRunningData).toMatchObject({
+    result: { id: 'run-1', status: 'stopped' },
+    resultText: 'Partial',
+    tracing: [{ node_id: 'node-1', status: 'stopped' }],
+  })
+  expect(result.current.flow.getNode('node-1')?.data._runningStatus).toBe('stopped')
   expect(store.getState().showVariableInspectPanel).toBe(true)
+})
+
+it.each([
+  { backendStatus: 'running', expected: 'stop_unconfirmed' },
+  { backendStatus: 'stopped', expected: 'stopped' },
+  { backendStatus: 'failed', expected: 'failed' },
+  { backendStatus: 'succeeded', expected: 'succeeded' },
+])(
+  'checks the run when a stop has no terminal frame and the server reports $backendStatus',
+  async ({ backendStatus, expected }) => {
+    const { result, store } = await setup()
+    api.runDetail.mockResolvedValue({
+      id: 'run-1',
+      status: backendStatus,
+      inputs: {},
+      outputs: {},
+      graph: {},
+    })
+    await act(async () => result.current.run.handleRun({ inputs: {} }))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const callbacks = streamCallbacks()
+    assert(callbacks?.onWorkflowStarted && callbacks.onNodeStarted)
+    await act(async () => {
+      callbacks.onWorkflowStarted?.(started)
+      callbacks.onNodeStarted?.({
+        ...started,
+        event: 'node_started',
+        data: createNodeTracing({ node_id: 'node-1', node_type: BlockEnum.AgentV2 }),
+      })
+      result.current.run.handleStopRun('task-1')
+      await vi.advanceTimersByTimeAsync(1500)
+    })
+    expect(store.getState().workflowRunningData).toMatchObject({
+      result: { id: 'run-1', status: expected },
+      tracing: [{ node_id: 'node-1', status: expected }],
+    })
+    expect(result.current.flow.getNode('node-1')?.data._runningStatus).toBe(expected)
+  },
+)
+
+it('ignores an old stop readback once a new run replaces the stream', async () => {
+  const { result, store } = await setup()
+  const pending = createDeferred<Awaited<ReturnType<typeof api.runDetail>>>()
+  api.runDetail.mockReturnValueOnce(pending.promise)
+  await act(async () => result.current.run.handleRun({ inputs: {} }))
+  const signal = api.run.mock.lastCall?.[1]?.signal
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  await act(async () => {
+    streamCallbacks()?.onWorkflowStarted?.(started)
+    result.current.run.handleStopRun('task-1')
+    await vi.advanceTimersByTimeAsync(1500)
+  })
+  expect(api.runDetail).toHaveBeenCalledOnce()
+  await act(async () => result.current.run.handleRun({ inputs: {} }))
+  expect(signal?.aborted).toBe(true)
+  await act(async () => {
+    streamCallbacks()?.onWorkflowStarted?.({
+      ...started,
+      task_id: 'task-2',
+      workflow_run_id: 'run-2',
+      data: { ...started.data, id: 'run-2' },
+    })
+    pending.resolve({ id: 'run-1', status: 'stopped', inputs: {}, outputs: {}, graph: {} })
+  })
+  expect(store.getState().workflowRunningData?.result).toMatchObject({
+    id: 'run-2',
+    status: 'running',
+  })
 })
 
 it('keeps the first draft backup while inspecting another graph and restores its canvas and environment', async () => {
@@ -957,6 +1066,25 @@ it.each([
     expect(api.playAudio).toHaveBeenLastCalledWith('bW9yZQ==', true, 'audio/wav')
   },
 )
+
+it('does not start a preview stopped while the draft is being saved', async () => {
+  const pending = createDeferred<Awaited<ReturnType<typeof api.sync>>>()
+  api.sync.mockReturnValueOnce(pending.promise)
+  const { result } = await setup()
+  const controller = new AbortController()
+  let run: Promise<void>
+  act(() => {
+    run = result.current.run.handleRun({ inputs: {} }, { ownerSignal: controller.signal })
+  })
+  await waitFor(() => expect(api.sync).toHaveBeenCalledOnce())
+  controller.abort()
+  await act(async () => {
+    pending.resolve({ result: 'success', hash: 'saved', updated_at: 1700000000 })
+    await run
+  })
+  expect(api.streamEvents).not.toHaveBeenCalled()
+  expect(api.stop).not.toHaveBeenCalled()
+})
 
 it('aborts the run transport when stopped before a task identifier arrives', async () => {
   const { result, store } = await setup()

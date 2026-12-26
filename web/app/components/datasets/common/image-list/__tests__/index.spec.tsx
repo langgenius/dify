@@ -1,7 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { mockFixtureImageFetch } from '@/test/image-fetch'
 import ImageList from '../index'
 
 const images = Array.from({ length: 3 }, (_, index) => ({
@@ -25,4 +24,17 @@ it('expands hidden attachments and opens the selected image in the actual previe
   expect(screen.getByRole('button', { name: 'image-3.png' })).toBeInTheDocument()
 })
 
-beforeEach(() => mockFixtureImageFetch())
+it('stays on the open image when a refetch signs every URL again', async () => {
+  const user = userEvent.setup()
+  const { rerender } = render(<ImageList images={images} size="md" />)
+  await user.click(screen.getByRole('button', { name: 'image-3.png' }))
+  await screen.findByRole('dialog', { name: 'image-3.png' })
+  rerender(
+    <ImageList
+      images={images.map((image) => ({ ...image, sourceUrl: `${image.sourceUrl}-resigned` }))}
+      size="md"
+    />,
+  )
+  const dialog = screen.getByRole('dialog', { name: 'image-3.png' })
+  expect(within(dialog).getByRole('img')).toHaveAttribute('src', `${images[2]!.sourceUrl}-resigned`)
+})

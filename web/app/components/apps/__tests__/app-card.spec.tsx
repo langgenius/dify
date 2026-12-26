@@ -11,7 +11,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { toast } from '@/app/notifications'
-import { DEFAULT_FOCUS_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
+import { PREFETCH_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
 import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
@@ -82,6 +82,7 @@ const onDelete = vi.fn<ComponentProps<typeof AppCard>['onDelete']>()
 
 let mockWebappAuthEnabled = false
 let mockRbacEnabled = true
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 const mockConsoleState = {
   userProfile: { id: 'user-1' },
   workspacePermissionKeys: ['app.create_and_management'] as string[],
@@ -105,6 +106,7 @@ const render = (ui: ReactElement) =>
       systemFeatures: {
         webapp_auth: { enabled: mockWebappAuthEnabled },
         rbac_enabled: mockRbacEnabled,
+        deployment_edition: mockDeploymentEdition,
       },
     },
   )
@@ -214,6 +216,7 @@ describe('AppCard', () => {
     api.access.mockReset().mockResolvedValue({ result: true })
     mockWebappAuthEnabled = false
     mockRbacEnabled = true
+    mockDeploymentEdition = 'ENTERPRISE'
     mockConsoleState.userProfile = { id: 'user-1' }
     mockConsoleState.workspacePermissionKeys = ['app.create_and_management']
   })
@@ -737,6 +740,25 @@ describe('AppCard', () => {
     expect(screen.queryByText('navigation.settings.resourceAccess')).not.toBeInTheDocument()
   })
 
+  it('should hide resource access option on Cloud even when RBAC is enabled', async () => {
+    mockWebappAuthEnabled = true
+    const user = userEvent.setup()
+    mockDeploymentEdition = 'CLOUD'
+    const appWithAccessConfigPermission = createMockApp({
+      created_by: 'another-user',
+      maintainer: 'another-user',
+      permission_keys: [AppACLPermission.AccessConfig, AppACLPermission.Delete],
+    })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={appWithAccessConfigPermission} />)
+
+    await user.click(getOperationsTrigger())
+
+    await waitFor(() => {
+      expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
+    })
+    expect(screen.queryByText('navigation.settings.resourceAccess')).not.toBeInTheDocument()
+  })
+
   it('should navigate to app access config when resource access is clicked', async () => {
     mockWebappAuthEnabled = true
     const user = userEvent.setup()
@@ -1174,7 +1196,7 @@ describe('AppCard', () => {
       try {
         fireEvent.focus(starredLink)
         await act(async () => {
-          await vi.advanceTimersByTimeAsync(DEFAULT_FOCUS_INTENT_DELAY_MS)
+          await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
         })
         expect(api.appDetail).toHaveBeenCalledTimes(1)
         expect(queryClient.getQueryData(expectedKey)).toMatchObject({ id: starredApp.id })

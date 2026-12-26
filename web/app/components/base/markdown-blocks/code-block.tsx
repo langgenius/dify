@@ -6,6 +6,7 @@ import type { CodeTheme } from './code-highlight'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Toggle } from '@langgenius/dify-ui/toggle'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import {
   lazy,
   memo,
@@ -75,72 +76,70 @@ const getCorrectCapitalizationLanguageName = (language: string) => {
 // visit https://reactjs.org/docs/error-decoder.html?invariant=185 for the full message
 // or use the non-minified dev environment for full errors and additional helpful warnings.
 
-const HighlightedCodeBlock = memo(
-  ({
-    code,
-    language,
-    theme,
-    initial,
-  }: {
-    code: string
-    language: string
-    theme: CodeTheme
-    initial?: ReactElement
-  }) => {
-    const [nodes, setNodes] = useState(initial)
+const HighlightedCodeBlock = ({
+  code,
+  language,
+  theme,
+  initial,
+}: {
+  code: string
+  language: string
+  theme: CodeTheme
+  initial?: ReactElement
+}) => {
+  const [nodes, setNodes] = useState(initial)
 
-    useLayoutEffect(() => {
-      let cancelled = false
+  useLayoutEffect(() => {
+    let cancelled = false
 
-      void highlightCode({
-        code,
-        language,
-        theme,
+    void highlightCode({
+      code,
+      language,
+      theme,
+    })
+      .then((result) => {
+        if (!cancelled) setNodes(result)
       })
-        .then((result) => {
-          if (!cancelled) setNodes(result)
-        })
-        .catch((error) => {
-          console.error('Code highlighting failed:', error)
-          if (!cancelled) setNodes(undefined)
-        })
+      .catch((error) => {
+        console.error('Code highlighting failed:', error)
+        if (!cancelled) setNodes(undefined)
+      })
 
-      return () => {
-        cancelled = true
-      }
-    }, [code, language, theme])
-
-    if (!nodes) {
-      return (
-        <pre
-          style={{
-            paddingLeft: 12,
-            borderBottomLeftRadius: '10px',
-            borderBottomRightRadius: '10px',
-            backgroundColor: 'var(--color-components-input-bg-normal)',
-            margin: 0,
-            overflow: 'auto',
-          }}
-        >
-          <code>{code}</code>
-        </pre>
-      )
+    return () => {
+      cancelled = true
     }
+  }, [code, language, theme])
 
+  if (!nodes) {
     return (
-      <div
+      <pre
         style={{
+          paddingLeft: 12,
           borderBottomLeftRadius: '10px',
           borderBottomRightRadius: '10px',
+          backgroundColor: 'var(--color-components-input-bg-normal)',
+          margin: 0,
           overflow: 'auto',
         }}
-        className="code-line-numbers [&_pre]:m-0! [&_pre]:rounded-t-none! [&_pre]:rounded-b-[10px]! [&_pre]:bg-components-input-bg-normal! [&_pre]:py-2!"
       >
-        {nodes}
-      </div>
+        <code>{code}</code>
+      </pre>
     )
-  },
-)
+  }
+
+  return (
+    <div
+      style={{
+        borderBottomLeftRadius: '10px',
+        borderBottomRightRadius: '10px',
+        overflow: 'auto',
+      }}
+      className="code-line-numbers [&_pre]:m-0! [&_pre]:rounded-t-none! [&_pre]:rounded-b-[10px]! [&_pre]:bg-components-input-bg-normal! [&_pre]:py-2!"
+    >
+      {nodes}
+    </div>
+  )
+}
 HighlightedCodeBlock.displayName = 'HighlightedCodeBlock'
 
 // Define ECharts event parameter types
@@ -227,8 +226,8 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
   const echartsRef = useRef<EChartsReact | null>(null)
   const isInitialRenderRef = useRef<boolean>(true) // Track if this is initial render
   const chartInstanceRef = useRef<EChartsType | null>(null) // Direct reference to ECharts instance
-  const resizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null) // For debounce handling
-  const chartReadyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const resizeTimeout = useTimeout() // For debounce handling
+  const chartReadyTimeout = useTimeout()
   const finishedEventsRef = useRef<{ option: EChartsOption | null; count: number }>({
     option: null,
     count: 0,
@@ -240,20 +239,6 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
   const [chart, setChart] = useState(() => getNextChart(initialChart, language, children))
   if (chart.language !== language || (language === 'echarts' && chart.children !== children))
     setChart(getNextChart(chart, language, children))
-
-  const clearResizeTimer = useCallback(() => {
-    if (!resizeTimerRef.current) return
-
-    clearTimeout(resizeTimerRef.current)
-    resizeTimerRef.current = null
-  }, [])
-
-  const clearChartReadyTimer = useCallback(() => {
-    if (!chartReadyTimerRef.current) return
-
-    clearTimeout(chartReadyTimerRef.current)
-    chartReadyTimerRef.current = null
-  }, [])
 
   const echartsStyle = useMemo(
     () => ({
@@ -273,13 +258,10 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
 
   // Debounce resize operations
   const debouncedResize = useCallback(() => {
-    clearResizeTimer()
-
-    resizeTimerRef.current = setTimeout(() => {
+    resizeTimeout.start(200, () => {
       if (chartInstanceRef.current) chartInstanceRef.current.resize()
-      resizeTimerRef.current = null
-    }, 200)
-  }, [clearResizeTimer])
+    })
+  }, [resizeTimeout])
 
   // Handle ECharts instance initialization
   const handleChartReady = useCallback(
@@ -287,13 +269,11 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
       chartInstanceRef.current = instance
 
       // Force resize to ensure timeline displays correctly
-      clearChartReadyTimer()
-      chartReadyTimerRef.current = setTimeout(() => {
+      chartReadyTimeout.start(200, () => {
         if (chartInstanceRef.current) chartInstanceRef.current.resize()
-        chartReadyTimerRef.current = null
-      }, 200)
+      })
     },
-    [clearChartReadyTimer],
+    [chartReadyTimeout],
   )
 
   // Store event handlers in useMemo to avoid recreating them
@@ -333,20 +313,18 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
 
     return () => {
       window.removeEventListener('resize', handleResize)
-      clearResizeTimer()
-      clearChartReadyTimer()
+      resizeTimeout.clear()
+      chartReadyTimeout.clear()
       chartInstanceRef.current = null
     }
-  }, [language, debouncedResize, clearResizeTimer, clearChartReadyTimer])
+  }, [language, debouncedResize, resizeTimeout, chartReadyTimeout])
 
   useEffect(() => {
     return () => {
-      clearResizeTimer()
-      clearChartReadyTimer()
       chartInstanceRef.current = null
       echartsRef.current = null
     }
-  }, [clearResizeTimer, clearChartReadyTimer])
+  }, [])
 
   // Cache rendered content to avoid unnecessary re-renders
   const renderCodeContent = useMemo(() => {

@@ -1,5 +1,5 @@
 {
-  "agent.agentMode": "Agent Mode",
+  "agent.agentMode": "Agent 模式",
   "agent.agentModeDes": "设置代理的推理模式类型",
   "agent.agentModeType.ReACT": "ReAct",
   "agent.agentModeType.functionCall": "Function Calling",

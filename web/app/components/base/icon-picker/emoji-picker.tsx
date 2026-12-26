@@ -1,4 +1,4 @@
-import type { Ref } from 'react'
+import type { ReactNode, Ref } from 'react'
 import type { Emoji, EmojiGroup } from './emoji-data'
 import {
   Autocomplete,
@@ -15,6 +15,7 @@ import {
 } from '@langgenius/dify-ui/autocomplete'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
 import { memo, useDeferredValue, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -35,6 +36,31 @@ const itemToString = (item: Emoji) => item.label
 
 type IndexedGroup = EmojiGroup & { startIndex: number }
 
+function EmojiSection({
+  label,
+  items,
+  children,
+}: {
+  label: ReactNode
+  items?: Emoji[]
+  children: ReactNode
+}) {
+  return (
+    <AutocompleteGroup items={items} className="mb-2 first:mt-2">
+      <AutocompleteGroupLabel className="sticky top-0 z-1 mb-0.5 bg-components-panel-bg px-3.5 py-1 system-xs-medium-uppercase text-text-tertiary">
+        {label}
+      </AutocompleteGroupLabel>
+      {children}
+    </AutocompleteGroup>
+  )
+}
+
+function EmojiRow({ children }: { children: ReactNode }) {
+  return (
+    <AutocompleteRow className="grid grid-cols-9 gap-px px-3 pb-px">{children}</AutocompleteRow>
+  )
+}
+
 const EmojiGridRow = memo(
   ({
     items,
@@ -47,7 +73,7 @@ const EmojiGridRow = memo(
     currentEmoji?: string
     onValueChange: (emoji: string) => void
   }) => (
-    <AutocompleteRow className="grid grid-cols-9 gap-px px-3 pb-px">
+    <EmojiRow>
       {items.map((item, column) => (
         <AutocompleteItem
           key={item.emoji}
@@ -64,58 +90,79 @@ const EmojiGridRow = memo(
           <span aria-hidden="true">{item.emoji}</span>
         </AutocompleteItem>
       ))}
-    </AutocompleteRow>
+    </EmojiRow>
   ),
 )
 
-const EmojiList = memo(
-  ({
-    groups,
-    value,
-    onValueChange,
-    label,
-  }: {
-    groups: IndexedGroup[]
-    value?: string
-    onValueChange: (emoji: string) => void
-    label: string
-  }) => {
-    const rowGroups = useMemo(
-      () =>
-        groups.map((group) => ({
-          ...group,
-          rows: Array.from({ length: Math.ceil(group.items.length / columns) }, (_, row) => ({
-            items: group.items.slice(row * columns, (row + 1) * columns),
-            startIndex: group.startIndex + row * columns,
-          })),
+const EmojiGroups = ({
+  groups,
+  value,
+  onValueChange,
+}: {
+  groups: IndexedGroup[]
+  value?: string
+  onValueChange: (emoji: string) => void
+}) => {
+  const rowGroups = useMemo(
+    () =>
+      groups.map((group) => ({
+        ...group,
+        rows: Array.from({ length: Math.ceil(group.items.length / columns) }, (_, row) => ({
+          items: group.items.slice(row * columns, (row + 1) * columns),
+          startIndex: group.startIndex + row * columns,
         })),
-      [groups],
-    )
-    return (
-      <AutocompleteList aria-label={label} className="max-h-none min-h-0 flex-1 scroll-py-8 p-0">
-        {rowGroups.map((group) => (
-          <AutocompleteGroup key={group.id} items={group.items} className="mb-2 first:mt-2">
-            <AutocompleteGroupLabel className="sticky top-0 z-1 mb-0.5 bg-components-panel-bg px-3.5 py-1 system-xs-medium-uppercase text-text-tertiary">
-              {group.label}
-            </AutocompleteGroupLabel>
-            {group.rows.map((row) => (
-              <EmojiGridRow
-                key={row.startIndex}
-                items={row.items}
-                startIndex={row.startIndex}
-                currentEmoji={row.items.some((item) => item.emoji === value) ? value : undefined}
-                onValueChange={onValueChange}
-              />
-            ))}
-          </AutocompleteGroup>
-        ))}
-      </AutocompleteList>
-    )
-  },
-)
+      })),
+    [groups],
+  )
+  return rowGroups.map((group) => (
+    <EmojiSection key={group.id} items={group.items} label={group.label}>
+      {group.rows.map((row) => (
+        <EmojiGridRow
+          key={row.startIndex}
+          items={row.items}
+          startIndex={row.startIndex}
+          currentEmoji={row.items.some((item) => item.emoji === value) ? value : undefined}
+          onValueChange={onValueChange}
+        />
+      ))}
+    </EmojiSection>
+  ))
+}
+
+function EmojiRowsSkeleton({ count }: { count: number }) {
+  return Array.from({ length: Math.ceil(count / columns) }, (_, row) => (
+    <EmojiRow key={row}>
+      {Array.from({ length: Math.min(columns, count - row * columns) }, (_, column) => (
+        <div key={column} className="flex size-8 items-center justify-center">
+          <Skeleton className="size-6 rounded-full" />
+        </div>
+      ))}
+    </EmojiRow>
+  ))
+}
+
+/** Recent and recommended emojis are stored outside the catalog, so their sections can already take their size. */
+function EmojiGroupsSkeleton({ recentCount }: { recentCount: number }) {
+  const { t } = useTranslation(['app'])
+  return (
+    <div aria-hidden="true">
+      {recentCount > 0 && (
+        <EmojiSection label={t(($) => $['iconPicker.recent'], { ns: 'app' })}>
+          <EmojiRowsSkeleton count={recentCount} />
+        </EmojiSection>
+      )}
+      <EmojiSection label={t(($) => $['iconPicker.recommend'], { ns: 'app' })}>
+        <EmojiRowsSkeleton count={recommendedEmojis.length} />
+      </EmojiSection>
+      <EmojiSection label={<SkeletonText className="w-28" />}>
+        <EmojiRowsSkeleton count={columns * 6} />
+      </EmojiSection>
+    </div>
+  )
+}
 
 /** Search is transient; choosing a candidate changes the caller's value, never the query. */
-export const EmojiPicker = memo(({ value, onValueChange, className, ref }: EmojiPickerProps) => {
+export const EmojiPicker = ({ value, onValueChange, className, ref }: EmojiPickerProps) => {
   const { t } = useTranslation(['app', 'common'])
   const [search, setSearch] = useState('')
   const deferredSearch = useDeferredValue(search)
@@ -233,21 +280,22 @@ export const EmojiPicker = memo(({ value, onValueChange, className, ref }: Emoji
             </Button>
           </div>
         )}
-        {catalog.isPending && (
-          <div className="p-3 text-text-tertiary">{t(($) => $.loading, { ns: 'common' })}</div>
-        )}
         {!catalog.isPending && !catalog.isError && (
           <AutocompleteEmpty className="p-3 text-text-tertiary">
             {t(($) => $.noData, { ns: 'common' })}
           </AutocompleteEmpty>
         )}
-        <EmojiList
-          groups={filteredGroups}
-          value={value}
-          onValueChange={onValueChange}
-          label={t(($) => $['iconPicker.emoji'], { ns: 'app' })}
-        />
+        <AutocompleteList
+          aria-label={t(($) => $['iconPicker.emoji'], { ns: 'app' })}
+          className="max-h-none min-h-0 flex-1 scroll-py-8 p-0"
+        >
+          {catalog.isPending ? (
+            <EmojiGroupsSkeleton recentCount={recent.length} />
+          ) : (
+            <EmojiGroups groups={filteredGroups} value={value} onValueChange={onValueChange} />
+          )}
+        </AutocompleteList>
       </div>
     </Autocomplete>
   )
-})
+}

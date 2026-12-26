@@ -1,14 +1,15 @@
-import { useMemo, useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 
-const emptySubscribe = () => () => {}
 const getServerSnapshot = () => undefined
 
-// Lives outside the hook so that each blob owns one store: React Compiler caches closures one by one
-// and would keep a `getSnapshot` that reads the variable of a previous blob.
-function createObjectUrlStore(blob: Blob) {
+// Subscribing creates the URL, so a store must keep its identity for as long as its blob is current.
+function createObjectUrlStore(blob: Blob | undefined) {
   let currentUrl: string | undefined
   return {
+    blob,
     subscribe: (onStoreChange: () => void) => {
+      if (!blob) return () => {}
+
       currentUrl = URL.createObjectURL(blob)
       onStoreChange()
       return () => {
@@ -26,11 +27,8 @@ function createObjectUrlStore(blob: Blob) {
  * blob changes or the owning component unmounts.
  */
 export function useObjectUrl(blob: Blob | undefined): string | undefined {
-  const store = useMemo(() => (blob ? createObjectUrlStore(blob) : null), [blob])
+  const [store, setStore] = useState(() => createObjectUrlStore(blob))
+  if (store.blob !== blob) setStore(createObjectUrlStore(blob))
 
-  return useSyncExternalStore(
-    store ? store.subscribe : emptySubscribe,
-    store ? store.getSnapshot : getServerSnapshot,
-    getServerSnapshot,
-  )
+  return useSyncExternalStore(store.subscribe, store.getSnapshot, getServerSnapshot)
 }

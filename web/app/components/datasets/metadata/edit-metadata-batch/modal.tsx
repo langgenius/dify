@@ -14,7 +14,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useMutation } from '@tanstack/react-query'
 import { produce } from 'immer'
-import { memo, useCallback, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -66,88 +66,70 @@ function EditMetadataBatchModalContent({
 
   const { t } = useTranslation(['common', 'dataset'])
   const [templeList, setTempleList] = useState<MetadataItemWithEdit[]>(list)
-  const handleTemplesChange = useCallback(
-    (payload: MetadataItemWithEdit) => {
-      const newTempleList = produce(templeList, (draft) => {
-        const index = draft.findIndex((i) => i.id === payload.id)
-        if (index !== -1) {
-          draft[index] = payload
-          draft[index].isUpdated = true
-          draft[index].updateType = UpdateType.changeValue
-        }
-      })
-      setTempleList(newTempleList)
-    },
-    [templeList],
-  )
-  const handleTempleItemRemove = useCallback(
-    (id: string) => {
-      const newTempleList = produce(templeList, (draft) => {
-        const index = draft.findIndex((i) => i.id === id)
-        if (index !== -1) {
-          draft[index]!.isUpdated = true
-          draft[index]!.updateType = UpdateType.delete
-        }
-      })
-      setTempleList(newTempleList)
-    },
-    [templeList],
-  )
-  const handleItemReset = useCallback(
-    (id: string) => {
-      const newTempleList = produce(templeList, (draft) => {
-        const index = draft.findIndex((i) => i.id === id)
-        if (index !== -1) {
-          draft[index] = { ...list[index]! }
-          draft[index].isUpdated = false
-          delete draft[index].updateType
-        }
-      })
-      setTempleList(newTempleList)
-    },
-    [list, templeList],
-  )
+  const handleTemplesChange = (payload: MetadataItemWithEdit) => {
+    const newTempleList = produce(templeList, (draft) => {
+      const index = draft.findIndex((i) => i.id === payload.id)
+      if (index !== -1) {
+        draft[index] = payload
+        draft[index].isUpdated = true
+        draft[index].updateType = UpdateType.changeValue
+      }
+    })
+    setTempleList(newTempleList)
+  }
+  const handleTempleItemRemove = (id: string) => {
+    const newTempleList = produce(templeList, (draft) => {
+      const index = draft.findIndex((i) => i.id === id)
+      if (index !== -1) {
+        draft[index]!.isUpdated = true
+        draft[index]!.updateType = UpdateType.delete
+      }
+    })
+    setTempleList(newTempleList)
+  }
+  const handleItemReset = (id: string) => {
+    const newTempleList = produce(templeList, (draft) => {
+      const index = draft.findIndex((i) => i.id === id)
+      if (index !== -1) {
+        draft[index] = { ...list[index]! }
+        draft[index].isUpdated = false
+        delete draft[index].updateType
+      }
+    })
+    setTempleList(newTempleList)
+  }
   const { checkName } = useCheckMetadataName()
   const { mutateAsync: createMetaData } = useMutation(
     consoleQuery.datasets.byDatasetId.metadata.post.mutationOptions(),
   )
-  const handleAddMetaData = useCallback(
-    async (payload: BuiltInMetadataItem) => {
-      const errorMsg = checkName(payload.name).errorMsg
-      if (errorMsg) {
-        toast.error(errorMsg)
-        return Promise.reject(new Error(errorMsg))
-      }
-      await createMetaData({ params: { dataset_id: datasetId }, body: payload })
-      toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-    },
-    [checkName, createMetaData, datasetId, t],
-  )
+  const handleAddMetaData = async (payload: BuiltInMetadataItem) => {
+    const errorMsg = checkName(payload.name).errorMsg
+    if (errorMsg) {
+      toast.error(errorMsg)
+      return Promise.reject(new Error(errorMsg))
+    }
+    await createMetaData({ params: { dataset_id: datasetId }, body: payload })
+    toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+  }
   const [addedList, setAddedList] = useState<MetadataItemWithEdit[]>([])
-  const handleAddedListChange = useCallback(
-    (payload: MetadataItemWithEdit) => {
-      const newAddedList = addedList.map((i) => (i.id === payload.id ? payload : i))
+  const handleAddedListChange = (payload: MetadataItemWithEdit) => {
+    const newAddedList = addedList.map((i) => (i.id === payload.id ? payload : i))
+    setAddedList(newAddedList)
+  }
+  const handleAddedItemRemove = (removeIndex: number) => {
+    return () => {
+      const newAddedList = addedList.filter((i, index) => index !== removeIndex)
       setAddedList(newAddedList)
-    },
-    [addedList],
-  )
-  const handleAddedItemRemove = useCallback(
-    (removeIndex: number) => {
-      return () => {
-        const newAddedList = addedList.filter((i, index) => index !== removeIndex)
-        setAddedList(newAddedList)
-      }
-    },
-    [addedList],
-  )
+    }
+  }
   const [isApplyToAllSelectDocument, setIsApplyToAllSelectDocument] = useState(false)
-  const handleSave = useCallback(() => {
+  const handleSave = () => {
     onSave(
       templeList.filter((item) => item.updateType !== UpdateType.delete),
       addedList,
       isApplyToAllSelectDocument,
     )
-  }, [templeList, addedList, isApplyToAllSelectDocument, onSave])
+  }
   return (
     <>
       <DialogHeader>
@@ -228,4 +210,4 @@ function EditMetadataBatchModalContent({
     </>
   )
 }
-export default memo(EditMetadataBatchModal)
+export default EditMetadataBatchModal

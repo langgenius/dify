@@ -1,4 +1,4 @@
-import type { DialogActions } from '@langgenius/dify-ui/dialog'
+import type { DialogActions, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, ReactNode, RefCallback } from 'react'
 import type { ImageIconInputValue } from './image-input'
 import { Button } from '@langgenius/dify-ui/button'
@@ -10,15 +10,18 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
+import { mergeProps } from '@langgenius/dify-ui/merge-props'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useMutation } from '@tanstack/react-query'
 import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { DISABLE_UPLOAD_IMAGE_AS_ICON } from '@/config'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { resolveEmoji } from '@/utils/emoji'
+import { emojiCatalogOptions } from './emoji-data'
 import { EmojiIconEditor } from './emoji-icon-editor'
 import { defaultEmojiBackground, getRandomEmoji, getRandomEmojiBackground } from './emoji-styles'
 import getCroppedImg from './image-crop'
@@ -87,7 +90,13 @@ export function IconPicker({ value, onValueChange, children }: IconPickerProps) 
 }
 
 /** Opens the picker. The caller owns its appearance. */
-export const IconPickerTrigger = DialogTrigger
+export function IconPickerTrigger(props: DialogTriggerProps) {
+  const prefetchHandlers = usePrefetchOnIntent({
+    enabled: !props.disabled,
+    getQueries: () => [emojiCatalogOptions],
+  })
+  return <DialogTrigger {...mergeProps<typeof DialogTrigger>(prefetchHandlers, props)} />
+}
 
 type IconPickerIconProps = Pick<ComponentProps<typeof AppIcon>, 'size' | 'shape' | 'className'>
 
@@ -115,9 +124,9 @@ export function IconPickerContent({ enableImageUpload }: IconPickerContentProps)
   const { value, onValueChange, open, close } = useIconPicker('IconPickerContent')
   const popupRef = useRef<HTMLDivElement>(null)
   const focusTargetRef = useRef<HTMLElement | null>(null)
-  const setFocusTarget = useCallback((element: HTMLElement | null) => {
+  const setFocusTarget = (element: HTMLElement | null) => {
     focusTargetRef.current = element
-  }, [])
+  }
   return (
     <DialogContent
       ref={popupRef}

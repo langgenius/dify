@@ -109,6 +109,8 @@
   "role.ownerOnly": "소유자만 워크스페이스를 양도할 수 있습니다.",
   "role.searchPlaceholder": "역할 검색...",
   "role.tab": "역할",
+  "role.upgradeTip.description": "사용자 지정 역할을 만들고 워크스페이스 권한을 구성하려면 플랜을 업그레이드하세요.",
+  "role.upgradeTip.title": "역할 및 권한을 관리하려면 업그레이드하세요",
   "role.workspaceRoles.description": "역할을 생성하고 각 역할이 이 작업 공간에서 할 수 있는 작업을 정의합니다.",
   "role.workspaceRoles.title": "작업 공간 역할",
   "startFrom.permissionSet": "기존 권한 집합에서 시작",

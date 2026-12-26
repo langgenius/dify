@@ -1,5 +1,5 @@
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type AutomaticIncludeWorkspaceMembersSectionProps = {
@@ -44,4 +44,4 @@ function AutomaticIncludeWorkspaceMembersSection({
   )
 }
 
-export default memo(AutomaticIncludeWorkspaceMembersSection)
+export default AutomaticIncludeWorkspaceMembersSection

@@ -7,7 +7,7 @@ import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
-import Card from '../card'
+import { Card } from '../card'
 
 const item: DatasourceProviderAuthResponse = {
   author: 'Test Author',

@@ -21,14 +21,13 @@ vi.mock('@/context/workspace-state', async () => {
 })
 
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector({
-      dataset: {
-        id: mockDatasetId,
-        permission_keys: mockDatasetPermissionKeys,
-      },
-      mutateDatasetRes: mockMutateDatasetRes,
-    }),
+  useDatasetDetailContext: () => ({
+    dataset: {
+      id: mockDatasetId,
+      permission_keys: mockDatasetPermissionKeys,
+    },
+    mutateDatasetRes: mockMutateDatasetRes,
+  }),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {

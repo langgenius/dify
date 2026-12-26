@@ -15,7 +15,7 @@ import {
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
@@ -68,11 +68,9 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
     )
   }, [data])
   const datasetMap = useMemo(() => new Map(datasets.map((item) => [item.id, item])), [datasets])
-  const selected = useMemo(() => {
-    return selectedIdsInModal.map(
-      (id) => datasetMap.get(id) || ({ id } as DatasetDetailWithPartialMembersResponse),
-    )
-  }, [datasetMap, selectedIdsInModal])
+  const selected = selectedIdsInModal.map(
+    (id) => datasetMap.get(id) || ({ id } as DatasetDetailWithPartialMembersResponse),
+  )
   const hasLoadableNextPage = hasNextPage && !isFetchNextPageError
   const hasNoData = !isLoading && datasets.length === 0 && !hasLoadableNextPage
 
@@ -91,17 +89,14 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
     onSelect(selected)
   }
 
-  const handleClose = useCallback(() => {
+  const handleClose = () => {
     setSelectedIdsInModal(selectedIds)
     onClose()
-  }, [onClose, selectedIds])
+  }
 
-  const handleOpenChange = useCallback(
-    (open: boolean) => {
-      if (!open) handleClose()
-    },
-    [handleClose],
-  )
+  const handleOpenChange = (open: boolean) => {
+    if (!open) handleClose()
+  }
 
   return (
     <Dialog modal={modal} open={isShow} onOpenChange={handleOpenChange}>
@@ -222,4 +217,4 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
     </Dialog>
   )
 }
-export default memo(SelectDataSet)
+export default SelectDataSet

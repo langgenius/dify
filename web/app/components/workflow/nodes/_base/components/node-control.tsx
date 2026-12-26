@@ -1,6 +1,5 @@
 import type { Node } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { NodeActionsMenu } from '@/app/components/workflow/node-actions-menu'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
@@ -64,4 +63,4 @@ const NodeControl = ({ id, data, pluginInstallLocked }: NodeControlProps) => {
   )
 }
 
-export default memo(NodeControl)
+export default NodeControl

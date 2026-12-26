@@ -2,7 +2,7 @@ import type { SubmitEventHandler } from 'react'
 import type { DeploymentConfigurationQueryState } from './use-deployment-configuration-queries'
 import type { DeploymentConfigurationValuesController } from './use-deployment-configuration-values'
 import type { DeploymentFieldError } from './utils/field-id'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useDeployWorkflow } from '../../hooks/use-deploy-workflow'
@@ -39,10 +39,7 @@ export function useDeploymentConfigurationForm({
   const { t: tDeployments } = useTranslation(['deployments'])
   const { t: tWorkflow } = useTranslation(['workflow'])
   const [fieldError, setFieldError] = useState<DeploymentFieldError>()
-  const fieldErrors = useMemo(
-    () => fieldError && { [fieldError.fieldId]: fieldError.message },
-    [fieldError],
-  )
+  const fieldErrors = fieldError && { [fieldError.fieldId]: fieldError.message }
   const formRef = useRef<HTMLFormElement | null>(null)
   // `Form` focuses invalid fields with a registered control; the LLM value group has none.
   useLayoutEffect(() => {

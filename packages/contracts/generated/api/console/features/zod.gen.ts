@@ -115,7 +115,6 @@ export const zConsoleFeatureResponse = z.object({
   apps: zLimitationModel.default({ limit: 10, size: 0 }),
   billing: zBillingModel.default({ subscription: { interval: '', plan: 'sandbox' } }),
   can_replace_logo: z.boolean().default(false),
-  dify_builder_enabled: z.boolean().default(false),
   documents_upload_quota: zLimitationModel.default({ limit: 50, size: 0 }),
   education: zEducationModel.default({ activated: false, enabled: false }),
   enable_file_scan: z.boolean().default(false),
@@ -144,6 +143,7 @@ export const zConsoleFeatureResponse = z.object({
   workflow_collaboration_enabled: z.boolean().default(false),
   workflow_collaboration_upgrade_available: z.boolean().default(false),
   workflow_max_tree_depth: z.int().gt(0).nullable(),
+  workflow_point_and_talk_enabled: z.boolean().default(true),
   workspace_members: zLicenseLimitationModel.default({
     enabled: false,
     limit: 0,

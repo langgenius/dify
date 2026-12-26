@@ -4,7 +4,7 @@ import type { Theme } from '../embedded-chatbot/theme/theme'
 import type { Callback, ChatConfig, ChatItemInTree, OnFeedback } from '../types'
 import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
 import { noop } from 'es-toolkit/function'
-import { createContext, useContextSelector } from 'use-context-selector'
+import { createContext, use } from 'react'
 
 export type ChatWithHistoryContextValue = {
   appMeta?: AppMeta | null
@@ -89,4 +89,4 @@ export const ChatWithHistoryContext = createContext<ChatWithHistoryContextValue>
   initUserVariables: {},
   isNewAgent: false,
 })
-export const useChatWithHistoryContext = () => useContextSelector(ChatWithHistoryContext, (v) => v)
+export const useChatWithHistoryContext = () => use(ChatWithHistoryContext)

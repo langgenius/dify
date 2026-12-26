@@ -3,7 +3,6 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE } from '@/app/components/access-rules-editor/constants'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createAccessPolicyFixture } from '@/test/fixtures/access-policy'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -27,9 +26,9 @@ const datasetContexts = Object.fromEntries(
 
 function AccessConfig({ datasetId }: { datasetId: string }) {
   return (
-    <ContextSelectorProvider context={DatasetDetailContext} value={datasetContexts[datasetId]!}>
+    <DatasetDetailContext value={datasetContexts[datasetId]!}>
       <DatasetAccessConfigPage datasetId={datasetId} />
-    </ContextSelectorProvider>
+    </DatasetDetailContext>
   )
 }
 

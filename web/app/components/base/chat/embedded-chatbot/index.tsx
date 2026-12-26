@@ -1,4 +1,3 @@
-import type { AppData } from '@/models/share'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -6,16 +5,18 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import LogoHeader from '@/app/components/base/logo/logo-embedded-chat-header'
 import { WebAppConnectionsProvider } from '@/app/components/share/connections/connection-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { AppSourceType } from '@/service/share'
 import { resolveWebAppAddress } from '@/service/webapp-address'
 import ChatWrapper from './chat-wrapper'
-import { EmbeddedChatbotContext, useEmbeddedChatbotContext } from './context'
+import {
+  EmbeddedChatbotContext,
+  useEmbeddedChatbotContext,
+  useEmbeddedChatbotContextValue,
+} from './context'
 import Header from './header'
 import { useEmbeddedChatbot } from './hooks'
-import { createTheme } from './theme/theme'
 import { isDify } from './utils'
 
 const Chatbot = () => {
@@ -90,103 +91,32 @@ const Chatbot = () => {
 
 const EmbeddedChatbotWrapper = () => {
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
-
-  const {
-    appData,
-    appParams,
-    appMeta,
-    appChatListDataLoading,
-    currentConversationId,
-    currentConversationItem,
-    appPrevChatList,
-    pinnedConversationList,
-    conversationList,
-    newConversationInputs,
-    newConversationInputsRef,
-    handleNewConversationInputsChange,
-    inputsForms,
-    handleNewConversation,
-    handleStartChat,
-    handleChangeConversation,
-    handleNewConversationCompleted,
-    chatShouldReloadKey,
-    conversationSession,
-    isInstalledApp,
-    allowResetChat,
-    appId,
-    handleFeedback,
-    currentChatInstanceRef,
-    clearChatList,
-    setClearChatList,
-    isResponding,
-    setIsResponding,
-    currentConversationInputs,
-    setCurrentConversationInputs,
-    allInputsHidden,
-    initUserVariables,
-  } = useEmbeddedChatbot(AppSourceType.webApp)
-  const theme = createTheme(
-    appData?.site?.chat_color_theme ?? null,
-    appData?.site?.chat_color_theme_inverted ?? false,
-  )
+  const chatbot = useEmbeddedChatbot(AppSourceType.webApp)
 
   const address = resolveWebAppAddress()
   const chat = <Chatbot />
-  const supportsConnections = appData?.mode === 'advanced-chat' && address?.kind === 'default'
+  const supportsConnections =
+    chatbot.appData?.mode === 'advanced-chat' && address?.kind === 'default'
+
+  const contextValue = useEmbeddedChatbotContextValue(chatbot, {
+    isBelowSm,
+    conversationSession: supportsConnections ? chatbot.conversationSession : undefined,
+  })
 
   return (
-    <ContextSelectorProvider
-      context={EmbeddedChatbotContext}
-      value={{
-        appSourceType: AppSourceType.webApp,
-        appData: (appData as AppData) || null,
-        appParams,
-        appMeta,
-        appChatListDataLoading,
-        currentConversationId,
-        currentConversationItem,
-        appPrevChatList,
-        pinnedConversationList,
-        conversationList,
-        newConversationInputs,
-        newConversationInputsRef,
-        handleNewConversationInputsChange,
-        inputsForms,
-        handleNewConversation,
-        handleStartChat,
-        handleChangeConversation,
-        handleNewConversationCompleted,
-        chatShouldReloadKey,
-        conversationSession: supportsConnections ? conversationSession : undefined,
-        isBelowSm,
-        isInstalledApp,
-        allowResetChat,
-        appId,
-        handleFeedback,
-        currentChatInstanceRef,
-        theme,
-        clearChatList,
-        setClearChatList,
-        isResponding,
-        setIsResponding,
-        currentConversationInputs,
-        setCurrentConversationInputs,
-        allInputsHidden,
-        initUserVariables,
-      }}
-    >
+    <EmbeddedChatbotContext value={contextValue}>
       {supportsConnections ? (
         <WebAppConnectionsProvider
           address={address}
-          conversationId={currentConversationId || undefined}
-          selectionSession={conversationSession}
+          conversationId={chatbot.currentConversationId || undefined}
+          selectionSession={chatbot.conversationSession}
         >
           {chat}
         </WebAppConnectionsProvider>
       ) : (
         chat
       )}
-    </ContextSelectorProvider>
+    </EmbeddedChatbotContext>
   )
 }
 

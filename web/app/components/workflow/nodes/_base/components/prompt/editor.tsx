@@ -7,7 +7,7 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { PROMPT_EDITOR_INSERT_QUICKLY } from '@/app/components/base/prompt-editor/plugins/update-block'
@@ -123,14 +123,14 @@ const Editor = ({
     isInNode: true,
   })
   const [isCopied, setIsCopied] = useState(false)
-  const handleCopy = useCallback(() => {
+  const handleCopy = () => {
     copy(value)
     setIsCopied(true)
-  }, [value])
+  }
 
   const [isFocus, setIsFocus] = useState(false)
-  const setFocus = useCallback(() => setIsFocus(true), [])
-  const setBlur = useCallback(() => setIsFocus(false), [])
+  const setFocus = () => setIsFocus(true)
+  const setBlur = () => setIsFocus(false)
 
   const handleInsertVariable = () => {
     setFocus()
@@ -418,4 +418,4 @@ const Editor = ({
     </Wrap>
   )
 }
-export default memo(Editor)
+export default Editor

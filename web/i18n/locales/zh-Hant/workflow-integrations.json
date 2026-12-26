@@ -7,7 +7,7 @@
   "nodes.http.authorization.authorizationType": "鑑權類型",
   "nodes.http.authorization.basic": "基礎",
   "nodes.http.authorization.bearer": "Bearer",
-  "nodes.http.authorization.custom": "自定義",
+  "nodes.http.authorization.custom": "自訂",
   "nodes.http.authorization.header": "Header",
   "nodes.http.authorization.no-auth": "無",
   "nodes.http.body": "Body",

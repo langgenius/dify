@@ -70,10 +70,9 @@ export const CheckboxList = ({
 
   const selectedCount = value.length
 
-  const selectableOptionValues = useMemo(
-    () => options.filter((option) => !option.disabled).map((option) => option.value),
-    [options],
-  )
+  const selectableOptionValues = options
+    .filter((option) => !option.disabled)
+    .map((option) => option.value)
 
   return (
     <Field name={name} className={cn('flex w-full flex-col gap-1', containerClassName)}>

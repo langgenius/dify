@@ -93,12 +93,8 @@ const EmbeddingProcess = ({
       ['completed', 'error', 'paused'].includes(indexingStatusDetail?.indexing_status || ''),
     )
   }, [indexingStatusBatchDetail])
-  const vectorSpaceAdmissionError = useMemo(
-    () =>
-      indexingStatusBatchDetail.find(
-        (detail) => detail.error_code === 'vector_space_estimate_exceeded',
-      ),
-    [indexingStatusBatchDetail],
+  const vectorSpaceAdmissionError = indexingStatusBatchDetail.find(
+    (detail) => detail.error_code === 'vector_space_estimate_exceeded',
   )
   const showUpgrade =
     deploymentEdition === 'CLOUD' && (plan === 'sandbox' || plan === 'professional')

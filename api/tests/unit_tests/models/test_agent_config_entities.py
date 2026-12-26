@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import pytest
 from pydantic import ValidationError
 
@@ -25,6 +27,20 @@ def _dify_tool_config(**overrides: object) -> dict[str, object]:
         "credential_type": "unauthorized",
         **overrides,
     }
+
+
+def test_call_agent_candidate_ids_are_unique_after_uuid_normalization() -> None:
+    candidate_id = str(uuid4())
+
+    with pytest.raises(ValidationError, match="distinct Agent IDs"):
+        AgentSoulConfig.model_validate(
+            {
+                "call_agents": [
+                    {"agent_id": candidate_id, "kind": "dify"},
+                    {"agent_id": candidate_id.upper(), "kind": "dify"},
+                ]
+            }
+        )
 
 
 @pytest.mark.parametrize("limit", [1, 3, 100])

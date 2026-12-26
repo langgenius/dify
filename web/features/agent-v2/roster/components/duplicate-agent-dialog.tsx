@@ -16,18 +16,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
-import {
-  createAgentIconSelection,
-  readAgentFormValues,
-  toAgentIconFields,
-  useAgentFormAutoAvatar,
-} from './agent-form'
+import { createAgentIconSelection } from './agent-form'
 import { AgentFormFields } from './agent-form-fields'
 
 type DuplicateAgentDialogContentProps = {
   agent: AgentFormSource
   pending: boolean
-  onPreparingChange?: (preparing: boolean) => void
   onSubmit: (body: AgentAppCopyPayload) => void
 }
 
@@ -44,7 +38,6 @@ function DuplicateAgentFormSession({
   agent: listedAgent,
   nameInputRef,
   pending,
-  onPreparingChange,
   onSubmit,
 }: DuplicateAgentFormSessionProps) {
   const { t } = useTranslation(['agentRoster'])
@@ -67,14 +60,7 @@ function DuplicateAgentFormSession({
       sourceName: agent.name,
     }
   })
-  const [fields, setFields] = useState<AgentFormValues>(initialValues.fields)
-  const { autoAvatar, autoAvatarAction, busy, submitWithIcon } = useAgentFormAutoAvatar({
-    defaultAuto: false,
-    initialIcon: initialValues.icon,
-    fields,
-    pending,
-    onPreparingChange,
-  })
+  const [agentIcon, setAgentIcon] = useState(initialValues.icon)
 
   return (
     <>
@@ -90,39 +76,37 @@ function DuplicateAgentFormSession({
         </DialogDescription>
         <DialogHeaderCloseButton
           aria-label={tCommon(($) => $['operation.close'])}
-          disabled={busy}
+          disabled={pending}
         />
       </DialogHeader>
       <Form<AgentFormValues>
         className="contents"
-        onChange={(event) => setFields(readAgentFormValues(event.currentTarget))}
         onFormSubmit={(formValues) =>
-          submitWithIcon(formValues, (resolvedIcon) =>
-            onSubmit({
-              name: formValues.name.trim(),
-              description: formValues.description.trim(),
-              role: formValues.role.trim(),
-              ...toAgentIconFields(resolvedIcon),
-            }),
-          )
+          onSubmit({
+            name: formValues.name.trim(),
+            description: formValues.description.trim(),
+            role: formValues.role.trim(),
+            icon_type: agentIcon.type,
+            icon: agentIcon.type === 'image' ? agentIcon.fileId : agentIcon.icon,
+            icon_background: agentIcon.type === 'emoji' ? agentIcon.background : undefined,
+          })
         }
       >
         <AgentFormFields
           ref={nameInputRef}
           defaultValues={initialValues.fields}
-          icon={autoAvatar.displayIcon}
+          icon={agentIcon}
           iconAriaLabel={t(($) => $['roster.duplicateForm.changeIcon'], {
             ns: 'agentRoster',
             name: initialValues.sourceName,
           })}
-          onIconChange={autoAvatar.selectManualIcon}
-          autoAvatarAction={autoAvatarAction}
+          onIconChange={setAgentIcon}
         />
         <DialogFooter>
-          <DialogClose disabled={busy} render={<Button type="button" className="min-w-18" />}>
+          <DialogClose disabled={pending} render={<Button type="button" className="min-w-18" />}>
             {tCommon(($) => $['operation.cancel'])}
           </DialogClose>
-          <Button type="submit" variant="primary" className="min-w-18" loading={busy}>
+          <Button type="submit" variant="primary" className="min-w-18" loading={pending}>
             {tCommon(($) => $['operation.duplicate'])}
           </Button>
         </DialogFooter>
@@ -134,7 +118,6 @@ function DuplicateAgentFormSession({
 export function DuplicateAgentDialogContent({
   agent,
   pending,
-  onPreparingChange,
   onSubmit,
 }: DuplicateAgentDialogContentProps) {
   const nameInputRef = useRef<HTMLInputElement>(null)
@@ -145,7 +128,6 @@ export function DuplicateAgentDialogContent({
         agent={agent}
         nameInputRef={nameInputRef}
         pending={pending}
-        onPreparingChange={onPreparingChange}
         onSubmit={onSubmit}
       />
     </DialogContent>

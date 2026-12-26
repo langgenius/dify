@@ -7,7 +7,7 @@ import {
   useRouteError,
 } from 'react-router'
 import { trackChunkLoadErrors } from '../chunk-load-error'
-import { useRouteErrorRecovery } from '../route-error'
+import { useRouteErrorRecovery } from '../routes/error-recovery'
 
 const reload = vi.fn()
 const fetchMock = vi.fn<typeof fetch>()

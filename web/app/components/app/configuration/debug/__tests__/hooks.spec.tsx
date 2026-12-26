@@ -6,7 +6,6 @@ import { useState } from 'react'
 import DebugConfigurationContext from '@/context/debug-configuration'
 import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptMode } from '@/models/debug'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import {
@@ -45,9 +44,9 @@ describe('configuration debug hooks', () => {
       value: { eventEmitter: EventEmitter<EventEmitterValue> | null }
     }) {
       return (
-        <ContextSelectorProvider context={EventEmitterContext} value={value}>
+        <EventEmitterContext value={value}>
           <Subscriber />
-        </ContextSelectorProvider>
+        </EventEmitterContext>
       )
     }
 
@@ -134,9 +133,7 @@ describe('configuration debug hooks', () => {
 
     const { result } = renderHook(() => useConfigFromDebugContext(), {
       wrapper: ({ children }: PropsWithChildren) => (
-        <ContextSelectorProvider context={DebugConfigurationContext} value={configuration}>
-          {children}
-        </ContextSelectorProvider>
+        <DebugConfigurationContext value={configuration}>{children}</DebugConfigurationContext>
       ),
     })
 
@@ -172,13 +169,12 @@ describe('configuration debug hooks', () => {
       function Session() {
         const [formattingChanged, setFormattingChanged] = useState(initiallyChanged)
         return (
-          <ContextSelectorProvider
-            context={DebugConfigurationContext}
+          <DebugConfigurationContext
             value={createDebugConfigurationFixture({ formattingChanged, setFormattingChanged })}
           >
             <Conversation />
             <output>{formattingChanged ? 'Refresh required' : 'Up to date'}</output>
-          </ContextSelectorProvider>
+          </DebugConfigurationContext>
         )
       }
       const user = userEvent.setup()

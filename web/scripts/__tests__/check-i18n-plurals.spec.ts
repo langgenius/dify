@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { getTranslationSourceKey } from '@dify/tooling/i18n-plurals'
+import { findMissingKeys, getTranslationSourceKey } from '@dify/tooling/i18n-plurals'
 import { describe, expect, it } from 'vite-plus/test'
 
 describe('locale-specific plural keys', () => {
@@ -17,7 +17,6 @@ describe('locale-specific plural keys', () => {
     ['ar-TN', 'two'],
     ['ar-TN', 'few'],
     ['ar-TN', 'many'],
-    ['sl-SI', 'two'],
     ['fr-FR', 'many'],
     ['en-US', 'zero'],
   ])('accepts %s %s without treating it as an extra key for auto-removal', (locale, category) => {
@@ -43,6 +42,20 @@ describe('locale-specific plural keys', () => {
       'position_ordinal_other',
     )
     expect(getTranslationSourceKey(ordinalKeys, 'position_ordinal_zero', 'en-US')).toBeUndefined()
+  })
+
+  it('requires every source key and each plural form the locale selects', () => {
+    const source = ['save', 'files_one', 'files_other']
+    expect(findMissingKeys(source, new Set(['files_one', 'files_other']), 'ru-RU')).toEqual([
+      'save',
+      'files_few',
+      'files_many',
+    ])
+    expect(findMissingKeys(source, new Set(source), 'en-US')).toEqual([])
+    expect(findMissingKeys(['files_other'], new Set(['files_other']), 'en-US')).toEqual([
+      'files_one',
+    ])
+    expect(findMissingKeys(['files_other'], new Set(['files', 'files_other']), 'en-US')).toEqual([])
   })
 
   it('preserves Russian plural variants when the CLI removes unrelated extra keys', async () => {

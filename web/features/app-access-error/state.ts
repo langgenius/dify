@@ -38,8 +38,8 @@ function withoutBasePath(pathname: string) {
 
 export function getAppAccessScopeKey(
   pathname: string,
-  search = '',
-  origin?: string,
+  search: string,
+  origin: string,
 ): string | null {
   const path = withoutBasePath(pathname)
   const address = parseWebAppAddress(path)
@@ -65,21 +65,20 @@ export function getAppAccessScopeKey(
 
   const redirect = resolveLoginRedirectTarget(new URLSearchParams(search).get('redirect_url'), {
     currentOrigin: origin,
-    allowSameOriginAbsolute: Boolean(origin),
+    allowSameOriginAbsolute: true,
   })
   if (!redirect) return null
 
-  const target = new URL(redirect.href, origin || 'https://login-redirect.invalid')
+  const target = new URL(redirect.href, origin)
   const redirectAddress = parseWebAppAddress(withoutBasePath(target.pathname))
   return redirectAddress ? `webapp:${redirectAddress.kind}:${redirectAddress.code}` : null
 }
 
 /** Capture the route before sending a request, including its current visit. */
-export function captureAppAccessScope(): AppAccessScope | null {
-  if (typeof globalThis.location === 'undefined') return null
-
-  const { pathname, search, origin } = globalThis.location
-  const key = getAppAccessScopeKey(pathname, search, origin)
+export function captureAppAccessScope(
+  { pathname, search }: Pick<Location, 'pathname' | 'search'> = window.location,
+): AppAccessScope | null {
+  const key = getAppAccessScopeKey(pathname, search, window.location.origin)
   if (key !== (currentScope?.key ?? null)) {
     currentScope = key ? { key, epoch: ++scopeEpoch } : null
     appAccessStore.set(appAccessErrorAtom, null)

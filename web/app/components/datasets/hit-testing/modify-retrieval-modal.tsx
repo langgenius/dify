@@ -10,7 +10,7 @@ import {
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { isReRankModelSelected } from '@/app/components/datasets/common/check-rerank-model'
@@ -18,7 +18,7 @@ import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/ec
 import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-method-config'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
 import { checkShowMultiModalTip } from '../settings/utils'
@@ -32,12 +32,9 @@ const ModifyRetrievalModal = ({ indexMethod, value, onSave }: Props) => {
   const { t } = useTranslation(['appDebug', 'common', 'datasetSettings'])
   const docLink = useDocLink()
   const [retrievalConfig, setRetrievalConfig] = useState(value)
-  const embeddingModel = useDatasetDetailContextWithSelector(
-    (state) => state.dataset?.embedding_model,
-  )
-  const embeddingModelProvider = useDatasetDetailContextWithSelector(
-    (state) => state.dataset?.embedding_model_provider,
-  )
+  const { dataset } = useDatasetDetailContext()
+  const embeddingModel = dataset?.embedding_model
+  const embeddingModelProvider = dataset?.embedding_model_provider
   const { data: embeddingModelList = [] } = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
       input: { params: { model_type: ModelTypeEnum.textEmbedding } },
@@ -63,30 +60,20 @@ const ModifyRetrievalModal = ({ indexMethod, value, onSave }: Props) => {
     }
     onSave(retrievalConfig)
   }
-  const showMultiModalTip = useMemo(() => {
-    return checkShowMultiModalTip({
-      embeddingModel: {
-        provider: embeddingModelProvider ?? '',
-        model: embeddingModel ?? '',
-      },
-      rerankingEnable: retrievalConfig.reranking_enable,
-      rerankModel: {
-        rerankingProviderName: retrievalConfig.reranking_model.reranking_provider_name,
-        rerankingModelName: retrievalConfig.reranking_model.reranking_model_name,
-      },
-      indexMethod: indexMethod as IndexingType,
-      embeddingModelList,
-      rerankModelList,
-    })
-  }, [
-    embeddingModelProvider,
-    embeddingModel,
-    retrievalConfig.reranking_enable,
-    retrievalConfig.reranking_model,
-    indexMethod,
+  const showMultiModalTip = checkShowMultiModalTip({
+    embeddingModel: {
+      provider: embeddingModelProvider ?? '',
+      model: embeddingModel ?? '',
+    },
+    rerankingEnable: retrievalConfig.reranking_enable,
+    rerankModel: {
+      rerankingProviderName: retrievalConfig.reranking_model.reranking_provider_name,
+      rerankingModelName: retrievalConfig.reranking_model.reranking_model_name,
+    },
+    indexMethod: indexMethod as IndexingType,
     embeddingModelList,
     rerankModelList,
-  ])
+  })
   return (
     <form
       className="flex min-h-0 flex-1 flex-col"
@@ -136,4 +123,4 @@ const ModifyRetrievalModal = ({ indexMethod, value, onSave }: Props) => {
     </form>
   )
 }
-export default memo(ModifyRetrievalModal)
+export default ModifyRetrievalModal

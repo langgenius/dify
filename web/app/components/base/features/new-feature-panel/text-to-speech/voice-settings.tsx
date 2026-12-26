@@ -2,7 +2,7 @@ import type { PopoverActions } from '@langgenius/dify-ui/popover'
 import type { ReactElement } from 'react'
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo, useRef } from 'react'
+import { useRef } from 'react'
 import ParamConfigContent from './param-config-content'
 
 type VoiceSettingsProps = {
@@ -54,4 +54,4 @@ const VoiceSettings = ({
     </Popover>
   )
 }
-export default memo(VoiceSettings)
+export default VoiceSettings

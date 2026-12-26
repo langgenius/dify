@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import checkTaskStatus from '@/app/components/plugins/install-plugin/base/check-task-status'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { TaskStatus } from '@/app/components/plugins/types'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
@@ -23,7 +23,7 @@ type InstallPluginButtonProps = DistributiveOmit<ButtonProps, 'children' | 'load
 export const InstallPluginButton = (props: InstallPluginButtonProps) => {
   const { className, uniqueIdentifier, extraIdentifiers = [], onSuccess, ...rest } = props
   const { t } = useTranslation(['workflowAgent'])
-  const { canInstallPlugin } = useWorkspacePluginInstallPermission()
+  const { canInstall } = usePluginAccess()
   const identifiers = Array.from(
     new Set(
       [uniqueIdentifier, ...extraIdentifiers].filter((item): item is string => Boolean(item)),
@@ -94,7 +94,7 @@ export const InstallPluginButton = (props: InstallPluginButtonProps) => {
       },
     )
   }
-  if (!canInstallPlugin || !manifest.data) return null
+  if (!canInstall || !manifest.data) return null
   const identifierSet = new Set(identifiers)
   const isInstalled = manifest.data.plugins.some(
     (plugin) =>

@@ -10,7 +10,7 @@ import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { cloneDeep } from 'es-toolkit/object'
 import { isEqual } from 'es-toolkit/predicate'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useTextGenerationCurrentProviderAndModelAndModelList } from '@/app/components/header/account-setting/model-provider-page/hooks'
@@ -866,4 +866,4 @@ const EnvPanel = () => {
   )
 }
 
-export default memo(EnvPanel)
+export default EnvPanel

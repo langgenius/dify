@@ -1508,7 +1508,7 @@ describe('StepByStepTourMount', () => {
     setStepByStepTourTestState({
       activeTaskId: 'studio',
       activeGuideIndex: 2,
-      activeGuideGroup: 'studioEmpty',
+      activeGuideGroup: 'studioEmptyLegacy',
       manuallyEnabledWorkspaceIds: [TEST_WORKSPACE_ID],
       manuallyDisabledWorkspaceIds: [],
       minimized: true,
@@ -1518,14 +1518,14 @@ describe('StepByStepTourMount', () => {
     const targets = [
       createTourTarget(STEP_BY_STEP_TOUR_TARGETS.studioEmptyTemplate, 120),
       createTourTarget(STEP_BY_STEP_TOUR_TARGETS.studioEmptyDSL, 300),
-      createTourTarget(STEP_BY_STEP_TOUR_TARGETS.studioEmptyWorkflow, 390),
+      createTourTarget(STEP_BY_STEP_TOUR_TARGETS.studioEmptyBlank, 390),
     ]
 
     try {
       renderStepByStepTourMount()
 
       expect(
-        await screen.findByRole('dialog', { name: guideDialogName('Create a workflow') }),
+        await screen.findByRole('dialog', { name: guideDialogName('Import a DSL file') }),
       ).toBeInTheDocument()
       expect(screen.getByText('3 of 4')).toBeInTheDocument()
 

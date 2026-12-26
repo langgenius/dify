@@ -5,7 +5,7 @@ import { getInitialChatLogListQueryOptions } from '@/app/components/app/log/list
 import { getInitialOverviewPeriodQuery } from '@/app/components/app/overview/app-chart-utils'
 import { getOverviewChartQueryOptions } from '@/app/components/app/overview/chart-queries'
 import { APP_PAGE_LIMIT } from '@/config'
-import { DEFAULT_FOCUS_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
+import { PREFETCH_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { TEST_APP_ID } from '@/test/console/ids'
@@ -23,12 +23,14 @@ async function renderSection({
   mode = 'chat',
   permissions = [],
   rbacEnabled = true,
+  deploymentEdition = 'ENTERPRISE',
   evaluation = 'unavailable',
   publishedWorkflow = false,
 }: {
   mode?: AppDetailWithSite['mode']
   permissions?: string[]
   rbacEnabled?: boolean
+  deploymentEdition?: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD'
   evaluation?: 'enabled' | 'upgrade' | 'unavailable'
   publishedWorkflow?: boolean
 } = {}) {
@@ -36,7 +38,8 @@ async function renderSection({
   seedAccountProfileQuery(queryClient, { id: 'user-1' })
   seedSystemFeatures(queryClient, {
     rbac_enabled: rbacEnabled,
-    enable_app_deploy: false,
+    deployment_edition: deploymentEdition,
+    enable_app_deploy: true,
   })
   seedFeatures(queryClient, {
     evaluation_enabled: evaluation === 'enabled',
@@ -191,6 +194,18 @@ describe('AppDetailSection', () => {
     const screen = await renderSection({
       permissions: [AppACLPermission.AccessConfig],
       rbacEnabled: false,
+    })
+
+    await expect
+      .element(screen.getByRole('link', { name: 'navigation.settings.resourceAccess' }))
+      .not.toBeInTheDocument()
+  })
+
+  it('hides resource access on Cloud even when RBAC is enabled', async () => {
+    const screen = await renderSection({
+      permissions: [AppACLPermission.AccessConfig],
+      rbacEnabled: true,
+      deploymentEdition: 'CLOUD',
     })
 
     await expect
@@ -471,7 +486,7 @@ describe('AppDetailSection', () => {
         // Active Logs route does not trigger a duplicate prefetch when focused.
         const logsLink = screen.getByRole('link', { name: 'common.appMenus.logs' })
         logsLink.element().focus()
-        await new Promise((resolve) => setTimeout(resolve, DEFAULT_FOCUS_INTENT_DELAY_MS + 30))
+        await new Promise((resolve) => setTimeout(resolve, PREFETCH_INTENT_DELAY_MS + 30))
         expect(fake.console.apps.byAppId.annotations.count.get).not.toHaveBeenCalled()
       } finally {
         vi.useRealTimers()

@@ -34,7 +34,11 @@ const createVariable = (overrides: Partial<VarInInspect> = {}): VarInInspect => 
 })
 
 vi.mock('@/app/components/app/configuration/config/code-generator/get-code-generator-res', () => ({
-  default: ({ onFinished }: { onFinished: (res: { modified: string }) => void }) => (
+  GetCodeGeneratorResModal: ({
+    onFinished,
+  }: {
+    onFinished: (res: { modified: string }) => void
+  }) => (
     <button type="button" onClick={() => onFinished({ modified: 'generated code' })}>
       accept generated code
     </button>

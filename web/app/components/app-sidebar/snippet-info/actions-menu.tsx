@@ -13,7 +13,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { CreateSnippetDialog } from '@/app/components/snippets/create-snippet-dialog'
@@ -56,19 +56,16 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
   const canManageSnippet = canManageSnippets(workspacePermissionKeys)
   const canShowOperations = canCreateAndModifySnippet || canManageSnippet
 
-  const initialValue = useMemo(
-    () => ({
-      name: snippet.name,
-      description: snippet.description ?? undefined,
-    }),
-    [snippet.description, snippet.name],
-  )
+  const initialValue = {
+    name: snippet.name,
+    description: snippet.description ?? undefined,
+  }
 
-  const handleOpenEditDialog = useCallback(() => {
+  const handleOpenEditDialog = () => {
     setIsEditDialogOpen(true)
-  }, [])
+  }
 
-  const handleExportSnippet = useCallback(async () => {
+  const handleExportSnippet = async () => {
     if (!canCreateAndModifySnippet) return
 
     try {
@@ -81,32 +78,35 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
     } catch (error) {
       toast.error(getErrorMessage(error) ?? t(($) => $.exportFailed))
     }
-  }, [canCreateAndModifySnippet, exportSnippet, snippet.id, snippet.name, t])
+  }
 
-  const handleEditSnippet = useCallback(
-    async ({ name, description }: { name: string; description: string }) => {
-      updateSnippet(
-        {
-          params: { snippet_id: snippet.id },
-          body: {
-            name,
-            description,
-          },
+  const handleEditSnippet = async ({
+    name,
+    description,
+  }: {
+    name: string
+    description: string
+  }) => {
+    updateSnippet(
+      {
+        params: { snippet_id: snippet.id },
+        body: {
+          name,
+          description,
         },
-        {
-          onSuccess: () => {
-            setIsEditDialogOpen(false)
-          },
-          onError: (error) => {
-            toast.error(getErrorMessage(error) ?? t(($) => $.editFailed))
-          },
+      },
+      {
+        onSuccess: () => {
+          setIsEditDialogOpen(false)
         },
-      )
-    },
-    [snippet.id, t, updateSnippet],
-  )
+        onError: (error) => {
+          toast.error(getErrorMessage(error) ?? t(($) => $.editFailed))
+        },
+      },
+    )
+  }
 
-  const handleDeleteSnippet = useCallback(() => {
+  const handleDeleteSnippet = () => {
     deleteSnippet(
       {
         params: { snippet_id: snippet.id },
@@ -122,7 +122,7 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
         },
       },
     )
-  }, [deleteSnippet, navigate, snippet.id, t])
+  }
 
   if (!canShowOperations) return null
 
@@ -203,4 +203,4 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
   )
 }
 
-export default memo(SnippetInfoMenu)
+export default SnippetInfoMenu

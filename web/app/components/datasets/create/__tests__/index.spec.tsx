@@ -5,7 +5,6 @@ import type {
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -166,9 +165,9 @@ function setup({
   const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper({ hasMemory: true })
   const view = renderWithConsoleQuery(
     <UrlProvider>
-      <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
+      <DatasetDetailContext value={{ dataset }}>
         <DatasetUpdateForm datasetId={dataset?.id} />
-      </ContextSelectorProvider>
+      </DatasetDetailContext>
     </UrlProvider>,
     {
       queryClient,

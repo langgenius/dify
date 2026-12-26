@@ -69,7 +69,7 @@ const BuiltinMetricCard = ({
         >
           <div
             className={cn(
-              'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px]',
+              'flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-[5px]',
               metricToneClasses.soft,
             )}
           >
@@ -100,7 +100,7 @@ const BuiltinMetricCard = ({
           {metricDescription && (
             <Infotip>
               <InfotipTrigger aria-label={metric.label} />
-              <InfotipContent className="max-w-[260px]">{metricDescription}</InfotipContent>
+              <InfotipContent className="max-w-65">{metricDescription}</InfotipContent>
             </Infotip>
           )}
         </div>
@@ -113,12 +113,12 @@ const BuiltinMetricCard = ({
               return (
                 <div
                   key={nodeInfo.node_id}
-                  className="inline-flex min-w-[18px] items-center rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark p-1.5 shadow-xs"
+                  className="inline-flex min-w-4.5 items-center rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark p-1.5 shadow-xs"
                 >
                   <BlockIcon
                     type={getEvaluationNodeBlockType(nodeInfo)}
                     size="xs"
-                    className="h-[18px] w-[18px] shrink-0"
+                    className="h-4.5 w-4.5 shrink-0"
                   />
                   <span className="px-1 system-xs-regular text-text-primary">{nodeInfo.title}</span>
                   <button
@@ -157,7 +157,7 @@ const BuiltinMetricCard = ({
               <MenuContent
                 side="bottom"
                 align="start"
-                className="w-[252px] rounded-md border-[0.5px] border-components-panel-border py-1 shadow-[0px_12px_16px_-4px_rgba(9,9,11,0.08),0px_4px_6px_-2px_rgba(9,9,11,0.03)]"
+                className="w-63 rounded-md border-[0.5px] border-components-panel-border py-1 shadow-[0px_12px_16px_-4px_rgba(9,9,11,0.08),0px_4px_6px_-2px_rgba(9,9,11,0.03)]"
               >
                 {selectableNodeInfoList.map((nodeInfo) => {
                   return (
@@ -177,7 +177,7 @@ const BuiltinMetricCard = ({
                         <BlockIcon
                           type={getEvaluationNodeBlockType(nodeInfo)}
                           size="xs"
-                          className="h-[18px] w-[18px] shrink-0"
+                          className="h-4.5 w-4.5 shrink-0"
                         />
                         <span className="truncate system-sm-medium text-text-secondary">
                           {nodeInfo.title}

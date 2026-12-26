@@ -1,6 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo } from 'react'
 
 type IconWithTooltipProps = {
   className?: string
@@ -33,4 +32,4 @@ const IconWithTooltip = ({
   )
 }
 
-export default memo(IconWithTooltip)
+export default IconWithTooltip

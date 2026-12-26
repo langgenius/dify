@@ -49,10 +49,10 @@ async function getProcessedInputsFromUrlParams(): Promise<Record<string, string 
   return inputs
 }
 
-async function getProcessedSystemVariablesFromUrlParams(): Promise<
-  Record<string, string | undefined>
-> {
-  const urlParams = new URLSearchParams(window.location.search)
+async function getProcessedSystemVariablesFromUrlParams(
+  search = window.location.search,
+): Promise<Record<string, string | undefined>> {
+  const urlParams = new URLSearchParams(search)
   const redirectUrl = urlParams.get('redirect_url')
   if (redirectUrl) {
     const queryString = redirectUrl.split('?')[1]

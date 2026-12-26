@@ -3,7 +3,6 @@ import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode } from '@/models/datasets'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { TEST_DATASET_ID } from '@/test/console/ids'
@@ -83,8 +82,7 @@ function CompletedHarness({
 }) {
   const [showNewSegmentModal, setShowNewSegmentModal] = useState(false)
   return (
-    <ContextSelectorProvider
-      context={DocumentContext}
+    <DocumentContext
       value={{
         datasetId: TEST_DATASET_ID,
         documentId: DOCUMENT_ID,
@@ -109,7 +107,7 @@ function CompletedHarness({
           />
         </div>
       </EventEmitterContextProvider>
-    </ContextSelectorProvider>
+    </DocumentContext>
   )
 }
 

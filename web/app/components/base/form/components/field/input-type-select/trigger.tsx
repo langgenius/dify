@@ -1,6 +1,5 @@
 import type { FileTypeSelectOption } from './types'
 import { Badge } from '@langgenius/dify-ui/badge'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputTypeIcon from './input-type-icon'
 
@@ -27,4 +26,4 @@ const Trigger = ({ option }: TriggerProps) => {
   )
 }
 
-export default memo(Trigger)
+export default Trigger

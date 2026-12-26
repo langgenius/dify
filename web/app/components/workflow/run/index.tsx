@@ -1,7 +1,9 @@
+import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { WorkflowRunDetailResponse } from '@/models/log'
 import type { WorkflowRunOwner } from '@/service/log'
 import type { NodeTracing } from '@/types/workflow'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
+import { produce } from 'immer'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -9,6 +11,7 @@ import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { fetchRunDetail, fetchTracingList, getRunOwnerId } from '@/service/log'
 import { getErrorMessage } from '@/utils/error-message'
+import { settleActiveTraces } from '@/utils/workflow-run-status'
 import { getExternalAgentInvocationId } from '../nodes/agent-v2/execution'
 import { useStore } from '../store/workflow'
 import OutputPanel from './output-panel'
@@ -19,6 +22,7 @@ import TracingPanel from './tracing-panel'
 type RunProps = {
   appId?: string
   hideResult?: boolean
+  subagentCalls?: 'published' | 'draft' | WorkflowProcess
   activeTab?: 'RESULT' | 'DETAIL' | 'TRACING'
   getResultCallback?: (result: WorkflowRunDetailResponse) => void
   // The run is loaded only when `runId` is set.
@@ -38,6 +42,7 @@ const RunPanel = ({
   appId,
   activeTab = 'RESULT',
   hideResult,
+  subagentCalls,
   getResultCallback,
   runOwner,
   runId,
@@ -55,6 +60,7 @@ const RunPanel = ({
       key={JSON.stringify([runOwner.kind, getRunOwnerId(runOwner), runId])}
       appId={appId}
       hideResult={hideResult}
+      subagentCalls={subagentCalls}
       getResultCallback={getResultCallback}
       runOwner={runOwner}
       runId={runId}
@@ -74,6 +80,7 @@ type RunSessionProps = Omit<RunProps, 'activeTab'> & {
 function RunSession({
   appId,
   hideResult,
+  subagentCalls,
   getResultCallback,
   runOwner,
   runId,
@@ -85,11 +92,21 @@ function RunSession({
   const [loading, setLoading] = useState(true)
   const [runDetail, setRunDetail] = useState<WorkflowRunDetailResponse>()
   const [list, setList] = useState<NodeTracing[]>([])
-  const externalWait = list.some(
+  const preview = typeof subagentCalls === 'object' ? subagentCalls : undefined
+  const status =
+    runDetail?.status === 'running' &&
+    (preview?.status === 'stopped' || preview?.status === 'stop_unconfirmed')
+      ? preview.status
+      : runDetail?.status
+  const traces = useMemo(() => {
+    if (status !== 'stopped' && status !== 'stop_unconfirmed') return list
+    return produce(list, (draft) => settleActiveTraces(draft, status === 'stopped'))
+  }, [list, status])
+  const externalWait = traces.some(
     (execution) =>
       execution.status === 'paused' && Boolean(getExternalAgentInvocationId(execution)),
   )
-  const humanInputWait = list.some(
+  const humanInputWait = traces.some(
     (execution) => execution.status === 'paused' && execution.node_type === 'human-input',
   )
   const requestLifetimeRef = useRef<RequestLifetime | null>(null)
@@ -197,13 +214,15 @@ function RunSession({
   const [height, setHeight] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
 
-  const adjustResultHeight = () => {
-    if (ref.current) setHeight(ref.current?.clientHeight - 16 - 16 - 2 - 1)
-  }
-
   useEffect(() => {
-    adjustResultHeight()
-  }, [loading])
+    const panel = ref.current
+    if (!panel) return
+    const measure = () => setHeight(panel.clientHeight - 16 - 16 - 2 - 1)
+    measure()
+    const resizeObserver = new ResizeObserver(measure)
+    resizeObserver.observe(panel)
+    return () => resizeObserver.disconnect()
+  }, [])
 
   return (
     <Tabs
@@ -267,7 +286,7 @@ function RunSession({
               outputs={runDetail.outputs}
               outputs_truncated={runDetail.outputs_truncated}
               outputs_full_content={runDetail.outputs_full_content}
-              status={runDetail.status}
+              status={status ?? runDetail.status}
               error={runDetail.error}
               elapsed_time={runDetail.elapsed_time}
               total_tokens={runDetail.total_tokens}
@@ -296,12 +315,30 @@ function RunSession({
               externalTraceRun={
                 appId && runDetail ? { appId, workflowRunId: runDetail.id } : undefined
               }
+              workflowLogRun={
+                subagentCalls === 'published' &&
+                runOwner.kind === 'app' &&
+                runDetail &&
+                runDetail.id === runId
+                  ? { appId: runOwner.appId, workflowRunId: runDetail.id }
+                  : undefined
+              }
               key={runDetail?.id}
               className="bg-background-section-burn"
-              list={list}
+              list={traces}
+              previewTracing={
+                runOwner.kind === 'app' && runDetail?.id === runId ? preview?.tracing : undefined
+              }
+              workflowDraftAppId={
+                subagentCalls === 'draft' &&
+                runOwner.kind === 'app' &&
+                runDetail?.version === 'draft'
+                  ? runOwner.appId
+                  : undefined
+              }
               workflowRun={
                 appId && runDetail
-                  ? { appId, runId: runDetail.id, status: runDetail.status }
+                  ? { appId, runId: runDetail.id, status: status ?? runDetail.status }
                   : undefined
               }
             />
