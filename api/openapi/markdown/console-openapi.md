@@ -2745,6 +2745,8 @@ Retire the Agent workspaces of the caller's ended Chatflow debug conversations
 **Preview human input form content and placeholders**
 
 Get human input form preview for advanced chat workflow
+``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+(including tests) can supply a service instance instead of constructing a fresh one.
 
 #### Parameters
 
@@ -2771,6 +2773,8 @@ Get human input form preview for advanced chat workflow
 **Submit human input form preview**
 
 Submit human input form preview for advanced chat workflow
+``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+(including tests) can supply a service instance instead of constructing a fresh one.
 
 #### Parameters
 
@@ -6134,6 +6138,8 @@ Update draft workflow features
 **Test human input delivery**
 
 Test human input delivery for workflow
+``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+(including tests) can supply a service instance instead of constructing a fresh one.
 
 #### Parameters
 
@@ -6160,6 +6166,8 @@ Test human input delivery for workflow
 **Preview human input form content and placeholders**
 
 Get human input form preview for workflow
+``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+(including tests) can supply a service instance instead of constructing a fresh one.
 
 #### Parameters
 
@@ -6186,6 +6194,8 @@ Get human input form preview for workflow
 **Submit human input form preview**
 
 Submit human input form preview for workflow
+``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+(including tests) can supply a service instance instead of constructing a fresh one.
 
 #### Parameters
 
