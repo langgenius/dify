@@ -25,6 +25,7 @@ from domain.log_deletion import (
 from models.log_deletion import AppLogDeletionTask
 from repositories.log_deletion import (
     SQLAlchemyLogDeletionTaskRepository,
+    lock_active_log_deletion_task_in_session,
     record_log_deletion_batch_progress_in_session,
 )
 from services.log_deletion.errors import (
@@ -135,10 +136,15 @@ def test_create_enforces_single_active_task_per_app_and_preserves_history(
     assert completed is not None
     assert completed.status is LogDeletionStatus.COMPLETED
 
+    # An ID collision with completed history must surface as an integrity error.
+    with pytest.raises(IntegrityError):
+        repo.create(first)
+
     second = repo.create(_make_workflow_task(now=t0 + timedelta(seconds=5)))
     latest = repo.get_latest(tenant_id=_TENANT_ID, app_id=_APP_ID)
     assert latest is not None
     assert latest.id == second.id
+    assert repo.get_latest(tenant_id=_TENANT_ID, app_id=_APP_ID, log_kind=LogDeletionKind.CONVERSATION) is None
 
     page_items, total = repo.list_for_app(tenant_id=_TENANT_ID, app_id=_APP_ID, page=1, limit=1)
     assert total == 2
@@ -487,11 +493,51 @@ def test_in_session_progress_refreshes_stale_identity_map_after_lease_takeover(
         assert rejected is None
         stale_session.rollback()
 
+    # A delayed worker cannot finalize, cancel or release a replacement worker's lease.
+    for transition in (repo.complete, repo.finish_canceled, repo.release_for_retry):
+        assert transition(task_id=task.id, claim_token="old-worker", now=t0 + timedelta(seconds=56)) is None
+
     after = repo.get(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.id)
     assert after is not None
     assert after.claim_token == "new-worker"
     assert (after.deleted_log_count, after.deleted_row_count, after.skipped_count) == (5, 10, 1)
     assert after.last_cursor == "c-new"
+
+
+def test_missing_task_cannot_be_checkpointed_or_finalized_by_a_delayed_worker(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """A delivery or recovery scan for a missing ID cannot affect a replacement task for the same app."""
+    repo = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
+    now = datetime(2026, 6, 1)
+    current = repo.create(_make_workflow_task(now=now))
+    missing = str(uuid4())
+    with sqlite_session_factory.begin() as session:
+        assert lock_active_log_deletion_task_in_session(session, task_id=missing, claim_token="old") is None
+        assert (
+            record_log_deletion_batch_progress_in_session(
+                session,
+                task_id=missing,
+                claim_token="old",
+                deleted_logs=1,
+                deleted_rows=2,
+                skipped=0,
+                now=now,
+                lease_duration=timedelta(seconds=30),
+            )
+            is None
+        )
+
+    for transition in (repo.prepare_next_batch, repo.complete, repo.finish_canceled, repo.release_for_retry):
+        assert transition(task_id=missing, claim_token="old", now=now) is None
+    assert repo.fail(task_id=missing, claim_token="old", error_code="failure", error_message="failed", now=now) is None
+    assert (
+        repo.fail_if_expired_and_exhausted(
+            task_id=missing, max_attempts=1, error_code="exhausted", error_message="expired", now=now
+        )
+        is None
+    )
+    assert repo.list_for_app(tenant_id=_TENANT_ID, app_id=_APP_ID, page=1, limit=10) == ((current,), 1)
 
 
 def test_failure_and_exhaustion_paths_prioritize_persisted_cancel_request(

@@ -31,7 +31,7 @@ _TENANT_ID = "11111111-1111-1111-1111-111111111111"
 _APP_ID = "22222222-2222-2222-2222-222222222222"
 _TASK_ID = "33333333-3333-3333-3333-333333333333"
 _ACCOUNT_ID = "44444444-4444-4444-4444-444444444444"
-_USER_UUID = "55555555-5555-5555-5555-555555555555"
+_USER_UUID = "aaaaaaaa-5555-5555-5555-555555555555"
 
 
 @pytest.mark.parametrize(
@@ -70,6 +70,7 @@ def test_normalize_aware_utc_to_naive_rejects_naive_timestamps() -> None:
 
 # spec: app-log-deletion/reject-an-ambiguous-scope
 def test_filter_value_objects_round_trip_and_validate_invariants() -> None:
+    """Round-trip a normalized scope while rejecting invalid and ambiguous inputs."""
     conv = ConversationLogDeletionFilters.parse(
         start=datetime(2026, 1, 1, 0, 0, 0),
         end=datetime(2026, 6, 1, 0, 0, 0),
@@ -111,11 +112,16 @@ def test_filter_value_objects_round_trip_and_validate_invariants() -> None:
             status=None,
         )
 
-    # Non-terminal workflow statuses in snapshot rejected.
-    for non_terminal in ("running", "paused"):
-        bad_snapshot = {**wf.to_snapshot(), "status": non_terminal}
+    # Invalid persisted statuses must never fall back to all terminal runs.
+    for invalid_status in ("running", "paused", 0):
+        bad_snapshot = {**wf.to_snapshot(), "status": invalid_status}
         with pytest.raises(InvalidLogDeletionFilterError):
             WorkflowLogDeletionFilters.from_snapshot(bad_snapshot)
+
+    with pytest.raises(InvalidLogDeletionFilterError, match="naive UTC"):
+        AgentLogDeletionFilters(start=agent.start, end=agent.end.replace(tzinfo=UTC))
+    with pytest.raises(InvalidLogDeletionFilterError, match="canonical"):
+        AgentLogDeletionFilters(start=agent.start, end=agent.end, end_user_ids=(_USER_UUID.upper(),))
 
     # Reject invalid and excessive identity lists.
     with pytest.raises(InvalidLogDeletionFilterError):
@@ -139,15 +145,47 @@ def test_filter_value_objects_round_trip_and_validate_invariants() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("start", None),
+        ("end", "yesterday"),
+        ("annotation_status", None),
+        ("annotation_status", "unknown"),
+        ("end_user_ids", _USER_UUID),
+        ("end_user_ids", [_USER_UUID, None]),
+        ("account_ids", [_ACCOUNT_ID, "invalid"]),
+        ("account_ids", [_ACCOUNT_ID] * (MAX_LOG_DELETION_FILTER_IDS + 1)),
+    ],
+)
+# spec: app-log-deletion/reject-an-ambiguous-scope
+def test_reject_corrupt_snapshot_instead_of_widening_deletion(field: str, invalid_value: object) -> None:
+    """A worker resuming a saved selection must reject the entire scope if any constraint is invalid."""
+    snapshot = ConversationLogDeletionFilters(
+        start=datetime(2026, 1, 1),
+        end=datetime(2026, 1, 2),
+        annotation_status=ConversationAnnotationFilter.ANNOTATED,
+    ).to_snapshot()
+    snapshot[field] = invalid_value
+    with pytest.raises(InvalidLogDeletionFilterError, match=field):
+        deserialize_log_deletion_filters(LogDeletionKind.CONVERSATION, snapshot)
+
+
 # spec: app-log-deletion/a-future-end-time-does-not-extend-a-running-task
 def test_compute_cutoff_at_freezes_at_earlier_of_filter_end_and_submission() -> None:
+    """Compare UTC instants even when a local end time crosses the calendar boundary."""
     submitted = datetime(2026, 6, 1, 10, 0, 0)
+    local_end = datetime.fromisoformat("2026-06-01T01:00:00+08:00")
+    assert compute_cutoff_at(filter_end=local_end, submitted_at=submitted) == datetime(2026, 5, 31, 17)
     assert compute_cutoff_at(filter_end=datetime(2026, 6, 10, 0, 0, 0), submitted_at=submitted) == submitted
     earlier = datetime(2026, 5, 15, 0, 0, 0)
     assert compute_cutoff_at(filter_end=earlier, submitted_at=submitted) == earlier
 
 
-def _make_pending_task(*, now: datetime, filter_end: datetime | None = None) -> LogDeletionTaskAgg:
+def _make_pending_task(
+    *, now: datetime, filter_end: datetime | None = None, estimated_count: int | None = None
+) -> LogDeletionTaskAgg:
+    """Build an unclaimed workflow deletion with a cutoff bounded by submission time."""
     filters = WorkflowLogDeletionFilters(
         created_at_after=datetime(2026, 1, 1, 0, 0, 0),
         created_at_before=filter_end or datetime(2026, 12, 31, 0, 0, 0),
@@ -159,11 +197,66 @@ def _make_pending_task(*, now: datetime, filter_end: datetime | None = None) -> 
         app_id=_APP_ID,
         requested_by=_ACCOUNT_ID,
         filters=filters,
+        estimated_count=estimated_count,
         now=now,
     )
 
 
+def test_invalid_estimate_or_lease_cannot_start_a_deletion() -> None:
+    """Reject invalid counts and leases without consuming an attempt or assigning ownership."""
+    now = datetime(2026, 6, 1)
+    with pytest.raises(InvalidLogDeletionFilterError, match="estimated_count"):
+        _make_pending_task(now=now, estimated_count=-1)
+
+    task = _make_pending_task(now=now)
+    for token, duration in ((" ", timedelta(minutes=1)), ("worker", timedelta(0))):
+        with pytest.raises(InvalidLogDeletionStateTransitionError):
+            task.claim(claim_token=token, now=now, lease_duration=duration, max_attempts=1)
+        assert task.status is LogDeletionStatus.PENDING
+        assert (task.attempt, task.claim_token, task.started_at) == (0, None, None)
+
+
+# spec: app-log-deletion/log-deletion-fails-partway-through
+def test_exhausted_retry_preserves_committed_progress_and_final_result() -> None:
+    """The last attempt can release its lease but cannot restart or overwrite a terminal failure."""
+    now = datetime(2026, 6, 1)
+    lease = timedelta(minutes=1)
+    task = _make_pending_task(now=now)
+    task.claim(claim_token="worker", now=now, lease_duration=lease, max_attempts=1)
+    with pytest.raises(InvalidLogDeletionStateTransitionError):
+        task.finish_canceled(claim_token="worker", now=now)
+    task.record_batch(
+        claim_token="worker",
+        deleted_logs=10,
+        deleted_rows=10,
+        skipped=1,
+        next_cursor="last",
+        now=now,
+        lease_duration=lease,
+    )
+    task.release_for_retry(claim_token="worker", now=now)
+    with pytest.raises(InvalidLogDeletionStateTransitionError, match="attempt limit"):
+        task.claim(claim_token="retry", now=now, lease_duration=lease, max_attempts=1)
+
+    task.fail(claim_token=None, error_code="max_attempts_exceeded", error_message="Retries exhausted", now=now)
+    assert not task.status.is_active
+    assert not task.can_claim(now=now)
+    with pytest.raises(InvalidLogDeletionStateTransitionError):
+        task.claim(claim_token="late", now=now, lease_duration=lease, max_attempts=2)
+    with pytest.raises(InvalidLogDeletionStateTransitionError):
+        task.complete(claim_token="worker", now=now)
+    with pytest.raises(InvalidLogDeletionStateTransitionError):
+        task.finish_canceled(claim_token=None, now=now)
+    with pytest.raises(InvalidLogDeletionStateTransitionError):
+        task.fail(claim_token=None, error_code="late_error", error_message="Late update", now=now)
+
+    assert task.status is LogDeletionStatus.FAILED
+    assert (task.error_code, task.error_message) == ("max_attempts_exceeded", "Retries exhausted")
+    assert (task.deleted_log_count, task.deleted_row_count, task.skipped_count, task.last_cursor) == (10, 10, 1, "last")
+
+
 def test_task_lifecycle_claim_progress_and_complete() -> None:
+    """Reject invalid progress and preserve the checkpoint when a new worker takes over."""
     t0 = datetime(2026, 6, 1, 10, 0, 0)
     task = _make_pending_task(now=t0)
     assert task.status == LogDeletionStatus.PENDING
@@ -221,16 +314,20 @@ def test_task_lifecycle_claim_progress_and_complete() -> None:
     )
     assert task.last_cursor == "2026-05-01T00:00:00|id-5"
 
-    with pytest.raises(InvalidLogDeletionStateTransitionError):
-        task.record_batch(
-            claim_token="lease-1",
-            deleted_logs=0,
-            deleted_rows=0,
-            skipped=0,
-            next_cursor="",
-            now=t2 + timedelta(seconds=2),
-            lease_duration=timedelta(seconds=60),
-        )
+    for skipped, seconds, cursor in ((0, 60, ""), (-1, 60, "next"), (0, 0, "next")):
+        with pytest.raises(InvalidLogDeletionStateTransitionError):
+            task.record_batch(
+                claim_token="lease-1",
+                deleted_logs=1,
+                deleted_rows=1,
+                skipped=skipped,
+                next_cursor=cursor,
+                now=t2 + timedelta(seconds=2),
+                lease_duration=timedelta(seconds=seconds),
+            )
+        assert (task.deleted_log_count, task.deleted_row_count, task.skipped_count) == (5, 12, 1)
+        assert task.last_cursor == "2026-05-01T00:00:00|id-5"
+        assert task.lease_expires_at == t2 + timedelta(seconds=61)
 
     # Expired lease allows a takeover attempt while preserving original started_at and last_cursor.
     t3 = t2 + timedelta(seconds=65)

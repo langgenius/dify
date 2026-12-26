@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Never, override
 from uuid import uuid4
@@ -31,6 +31,8 @@ from repositories.log_deletion import (
 from services.log_deletion import (
     CreateLogDeletionTaskCommand,
     LogDeletionBatchResult,
+    LogDeletionExecutorNotConfiguredError,
+    LogDeletionInvalidFilterAppError,
     LogDeletionRetryableError,
     LogDeletionTaskInProgressError,
     LogDeletionTaskNotCancelableAppError,
@@ -438,6 +440,11 @@ def test_workspace_fifo_serialization_chunk_cursor_and_pacing(
     with pytest.raises(LogDeletionTaskInProgressError):
         service.create_task(_workflow_command(app_id=_APP_1))
 
+    # A misrouted delivery cannot claim the matching ID under a different app or release the true head.
+    assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_2, task_id=task_a.task_id) is None
+    assert service.get_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task_a.task_id) == task_a
+    assert queue.dispatched[_TENANT_ID] == (_APP_1, task_a.task_id)
+
     # Executing task_a runs both batches, paces once between them, completes, and wakes task_b.
     clock.advance(5)
     result_a = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task_a.task_id)
@@ -559,6 +566,55 @@ def test_retryable_errors_retry_up_to_max_attempts_and_fatal_errors_fail_safely(
     assert "sensitive stack trace" not in failed.error_message
 
 
+# spec: app-log-deletion/log-deletion-fails-partway-through
+def test_retry_exhaustion_during_queue_outage_preserves_committed_counts_and_wakes_next_on_redelivery(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """A terminal delivery can repair queue handoff without re-executing the failed deletion."""
+    clock = _SteppingClock(datetime(2026, 6, 1, 12))
+    queue = _InMemoryWorkspaceQueue()
+    dispatcher = _RecordingDispatcher()
+    deleter = _ScriptedDeleter(
+        session_factory=sqlite_session_factory,
+        steps=[
+            _BatchSpec(deleted_logs=10, deleted_rows=10, skipped=2, has_more=True, next_cursor="checkpoint"),
+            LogDeletionRetryableError("temporary outage"),
+            LogDeletionRetryableError("lock wait timeout", error_code="lock_timeout"),
+        ],
+    )
+    service = LogDeletionTaskService(
+        store=SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory),
+        queue=queue,
+        dispatcher=dispatcher,
+        deleters={LogDeletionKind.WORKFLOW: deleter},
+        clock=clock,
+        max_attempts=2,
+    )
+    first = service.create_task(_workflow_command())
+    second = service.create_task(_workflow_command(app_id=_APP_2))
+
+    queue.fail_operations = True
+    assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=first.task_id) is None
+    queue.fail_operations = False
+    queue.dispatched.clear()  # The dispatch lease expires while Redis is unavailable.
+    assert service.recover_stalled_tasks() == 1
+    assert dispatcher.dispatched == [(_TENANT_ID, _APP_1, first.task_id)] * 2
+
+    queue.fail_operations = True
+    failed = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=first.task_id)
+    assert failed is not None
+    assert failed.status is LogDeletionStatus.FAILED
+    assert (failed.error_code, failed.error_message) == ("lock_timeout", "lock wait timeout")
+    assert (failed.deleted_log_count, failed.skipped_count, failed.attempt) == (10, 2, 2)
+
+    queue.fail_operations = False
+    assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=first.task_id) is None
+    assert dispatcher.dispatched[-1] == (_TENANT_ID, _APP_2, second.task_id)
+    (saved,) = service.list_tasks(tenant_id=_TENANT_ID, app_id=_APP_1).items
+    assert (saved.status, saved.error_code, saved.deleted_log_count) == (LogDeletionStatus.FAILED, "lock_timeout", 10)
+    assert deleter.cursors_seen == [None, "checkpoint", "checkpoint"]
+
+
 def test_recover_stalled_tasks_redrives_lost_dispatch_and_fails_exhausted_leases(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -608,6 +664,7 @@ def test_recover_stalled_tasks_redrives_lost_dispatch_and_fails_exhausted_leases
     assert exhausted_after.error_code == "max_attempts_exceeded"
 
 
+# spec: app-log-deletion/reject-an-unsupported-mode-or-mismatched-log-kind
 def test_service_validates_mode_mismatch_missing_task_and_missing_executor(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -623,8 +680,28 @@ def test_service_validates_mode_mismatch_missing_task_and_missing_executor(
         clock=clock,
     )
 
+    command = _workflow_command()
+    mismatched = replace(command, app_mode="chat", log_kind=LogDeletionKind.CONVERSATION)
+    wrong_mode = _workflow_command(app_mode="chat")
+    for selection, error in (
+        (wrong_mode, LogDeletionUnsupportedAppModeAppError),
+        (mismatched, LogDeletionInvalidFilterAppError),
+        (command, LogDeletionExecutorNotConfiguredError),
+    ):
+        with pytest.raises(error):
+            service.preview_logs(
+                tenant_id=selection.tenant_id,
+                app_id=selection.app_id,
+                app_mode=selection.app_mode,
+                log_kind=selection.log_kind,
+                filters=selection.filters,
+            )
+    with pytest.raises(LogDeletionInvalidFilterAppError):
+        service.create_task(mismatched)
     with pytest.raises(LogDeletionUnsupportedAppModeAppError):
-        service.create_task(_workflow_command(app_mode="chat"))
+        service.create_task(wrong_mode)
+    assert service.get_latest_task(tenant_id=_TENANT_ID, app_id=_APP_1) is None
+    assert not dispatcher.dispatched
 
     with pytest.raises(LogDeletionTaskNotFoundError):
         service.get_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id="00000000-0000-0000-0000-000000000000")
@@ -800,6 +877,9 @@ def test_stale_worker_losing_lease_does_not_release_reclaimed_queue_or_wake_next
     assert queue.queues[_TENANT_ID] == [(_APP_1, task_a.task_id), (_APP_2, task_b.task_id)]
     assert queue.dispatched[_TENANT_ID] == (_APP_1, task_a.task_id)
 
+    # Redelivery during a live replacement lease must also preserve the queue.
+    assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task_a.task_id) is None
+    assert queue.dispatched[_TENANT_ID] == (_APP_1, task_a.task_id)
     still_running = store.get(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task_a.task_id)
     assert still_running is not None
     assert still_running.status is LogDeletionStatus.PROCESSING
