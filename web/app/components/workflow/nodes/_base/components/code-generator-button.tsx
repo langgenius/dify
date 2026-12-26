@@ -3,7 +3,7 @@ import type { GenRes } from '@/service/debug'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useAtomValue } from 'jotai'
-import { lazy, memo, Suspense, useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
@@ -59,4 +59,4 @@ const CodeGenerateBtn = ({ nodeId, currentCode, className, codeLanguages, onGene
     </div>
   )
 }
-export default memo(CodeGenerateBtn)
+export default CodeGenerateBtn

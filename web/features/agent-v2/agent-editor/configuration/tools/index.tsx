@@ -39,7 +39,7 @@ import { CollectionType } from '@/app/components/tools/types'
 import { checkToolSettings } from '@/app/components/tools/utils/agent-settings'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { ToolPickerContent } from '@/app/components/workflow/block-selector/tool-picker'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { agentComposerKnowledgeRetrievalsAtom } from '@/features/agent-v2/agent-composer/store-modules/knowledge'
 import {
   addProviderToolsAtom,

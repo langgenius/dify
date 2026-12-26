@@ -2,10 +2,8 @@ import type { ExternalKnowledgeApiResponse } from '@dify/contracts/api/console/d
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import ExternalKnowledgeBaseCreate from '../index'
 

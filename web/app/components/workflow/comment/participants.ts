@@ -3,7 +3,7 @@ import type {
   WorkflowCommentBasic,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { Collaborator } from '../collaboration/components/collaborator-avatar'
-import { uniqBy } from 'es-toolkit'
+import { uniqBy } from 'es-toolkit/array'
 
 /** A comment account as a collaborator; `fallbackName` stands in for a missing account or name. */
 export const toCommentCollaborator = (

@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import VideoPlayer from './VideoPlayer'
 
 type Props = {
@@ -16,4 +15,4 @@ const VideoGallery = ({ srcs }: Props) => {
   )
 }
 
-export default memo(VideoGallery)
+export default VideoGallery

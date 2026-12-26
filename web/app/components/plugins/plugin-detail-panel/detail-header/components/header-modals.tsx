@@ -14,7 +14,7 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useTranslation } from 'react-i18next'
 import PluginInfoContent from '@/app/components/plugins/plugin-page/plugin-info'
 import MarketplaceUpdateDialog from '@/app/components/plugins/update-plugin/from-market-place'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { PluginSource } from '../../../types'
 
 const i18nPrefix = 'action'

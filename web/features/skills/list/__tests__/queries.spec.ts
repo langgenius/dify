@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createConsoleQueryClient } from '@/test/console/query-data'
 import { parseSkillsRouteQuery, skillsListInfiniteOptions } from '../queries'
 

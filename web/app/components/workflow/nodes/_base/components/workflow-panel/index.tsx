@@ -8,7 +8,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { debounce } from 'es-toolkit/compat'
+import debounce from 'es-toolkit/compat/debounce'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import {

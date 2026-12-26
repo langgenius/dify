@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '../../_base/components/field'
 import OptionCard from '../../_base/components/option-card'
@@ -42,4 +41,4 @@ const ReasoningModePicker = ({ type, onChange }: Props) => {
     </Field>
   )
 }
-export default memo(ReasoningModePicker)
+export default ReasoningModePicker

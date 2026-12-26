@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
 import { mergePolicies } from '../policies/merge'

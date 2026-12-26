@@ -8,7 +8,7 @@ import type {
   NetworkAccessGroupResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, getConfig, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { initReactI18next } from 'react-i18next'
@@ -27,7 +27,8 @@ import {
   seedAppNetworkAccessGroup,
   seedNetworkAccessGroups,
 } from '@/test/console/network-access'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AccessControlEntry } from '..'
 
@@ -133,6 +134,33 @@ beforeEach(async () => {
 })
 
 const getChip = () => screen.getByRole('button', { name: /Access Control/ })
+
+const hoverForTooltip = async (
+  target: HTMLElement,
+  assertTooltip: () => void,
+  { unhover = false } = {},
+) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const originalAsyncWrapper = getConfig().asyncWrapper
+  // RTL's asyncWrapper drains a timer it only advances through Jest globals.
+  configure({ asyncWrapper: (callback) => callback() })
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTimeAsync })
+  try {
+    await act(async () => {
+      await user.hover(target)
+    })
+    await act(() => vi.advanceTimersByTimeAsync(600))
+    assertTooltip()
+    if (unhover) {
+      await act(async () => {
+        await user.unhover(target)
+      })
+    }
+  } finally {
+    configure({ asyncWrapper: originalAsyncWrapper })
+    vi.useRealTimers()
+  }
+}
 
 const createBinding = (
   overrides: Partial<AppNetworkAccessGroupBindingResponse> = {},
@@ -378,11 +406,15 @@ describe('AccessControlEntry', () => {
       })
 
       expect(within(getChip()).getByText('PRO')).toBeInTheDocument()
-      await user.hover(getChip())
-      expect(
-        await screen.findByText('No longer protected — available on Professional and Team plans'),
-      ).toBeInTheDocument()
-      await user.unhover(getChip())
+      await hoverForTooltip(
+        getChip(),
+        () => {
+          expect(
+            screen.getByText('No longer protected — available on Professional and Team plans'),
+          ).toBeInTheDocument()
+        },
+        { unhover: true },
+      )
       await user.click(getChip())
       expect(screen.getByText('This app is no longer protected')).toBeInTheDocument()
       expect(
@@ -403,16 +435,16 @@ describe('AccessControlEntry', () => {
   )
 
   it('shows the plan requirement for an unconfigured Cloud sandbox app', async () => {
-    const user = userEvent.setup()
     renderEntry({ plan: 'sandbox' })
 
     const chip = getChip()
     expect(chip).toBeInTheDocument()
     expect(within(chip).getByText('PRO')).toBeInTheDocument()
     expect(within(chip).queryByRole('button')).not.toBeInTheDocument()
-    await user.hover(chip)
-    expect(await screen.findByText('Available on Professional and Team plans')).toBeInTheDocument()
-    expect(screen.queryByText(/No longer protected/)).not.toBeInTheDocument()
+    await hoverForTooltip(chip, () => {
+      expect(screen.getByText('Available on Professional and Team plans')).toBeInTheDocument()
+      expect(screen.queryByText(/No longer protected/)).not.toBeInTheDocument()
+    })
   })
 
   it.each([
@@ -425,7 +457,6 @@ describe('AccessControlEntry', () => {
       tooltip: 'All 4 access points are protected',
     },
   ] as const)('shows "$tooltip" on hover', async ({ accessPoints, tooltip }) => {
-    const user = userEvent.setup()
     renderEntry({
       plan: 'professional',
       groups: [createNetworkAccessGroupFixture()],
@@ -433,9 +464,10 @@ describe('AccessControlEntry', () => {
       availableAccessPoints: ['webapp', 'service_api', 'mcp', 'trigger'],
     })
 
-    await user.hover(getChip())
-    expect(await screen.findByText(tooltip)).toBeInTheDocument()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await hoverForTooltip(getChip(), () => {
+      expect(screen.getByText(tooltip)).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
   })
 
   it.each(['professional', 'team'] as const)(

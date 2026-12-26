@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type PluginAuthInDataSourceNodeProps = {
@@ -29,4 +28,4 @@ const PluginAuthInDataSourceNode = ({
   )
 }
 
-export default memo(PluginAuthInDataSourceNode)
+export default PluginAuthInDataSourceNode

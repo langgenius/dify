@@ -2,7 +2,7 @@ import type { ApiBasedExtensionResponse } from '@dify/contracts/api/console/api-
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { Item } from '../item'
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }))

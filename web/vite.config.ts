@@ -14,6 +14,8 @@ import { loadServerEnvFiles } from './server/load-env.ts'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 const isCI = !!process.env.CI
+const coverageSourceExtensions = ['js', 'jsx', 'ts', 'tsx', 'mjs', 'mts', 'cjs', 'cts'] as const
+const coverageOnlyExecuted = process.env.DIFY_TEST_COVERAGE_ONLY_EXECUTED === 'true'
 // For builds whose revision another build already checks. Only the exact value `true` opts out.
 const skipI18nAnalysis = process.env.DIFY_SKIP_I18N_ANALYSIS === 'true'
 const localeFiles = () =>
@@ -179,12 +181,16 @@ export default defineConfig(({ mode }) => {
       coverage: {
         provider: 'v8',
         // Unit uploads establish the full source denominator; browser uploads add executed code.
-        include:
-          process.env.DIFY_TEST_COVERAGE_ONLY_EXECUTED === 'true'
-            ? undefined
-            : ['**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts}'],
+        include: coverageOnlyExecuted
+          ? undefined
+          : [`**/*.{${coverageSourceExtensions.join(',')}}`],
         reporter: isCI ? ['json', 'json-summary'] : ['text', 'html', 'json', 'json-summary'],
         exclude: [
+          // When `include` is unset so Vitest skips scanning untested files, exclude non-JS/TS
+          // assets (JSON, CSS, SVG, etc.) so V8 coverage does not try to AST-parse or report them.
+          ...(coverageOnlyExecuted
+            ? [`**/!(${coverageSourceExtensions.map((ext) => `*.${ext}`).join('|')})`]
+            : []),
           // Test infrastructure and examples do not belong in the source denominator.
           '**/{__tests__,__mocks__}/**',
           '**/*.{spec,test}.*',

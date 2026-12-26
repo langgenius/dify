@@ -11,11 +11,7 @@ import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { setPreloadableRoutes } from '@/app/routes/preload'
 import { createTestQueryClient } from '@/test/query-client'
-import {
-  DEFAULT_FOCUS_INTENT_DELAY_MS,
-  DEFAULT_HOVER_INTENT_DELAY_MS,
-  usePrefetchOnIntent,
-} from './use-prefetch-on-intent'
+import { PREFETCH_INTENT_DELAY_MS, usePrefetchOnIntent } from './use-prefetch-on-intent'
 
 function createFreshQueryClient(withErrorToast = false) {
   return createTestQueryClient(undefined, {
@@ -26,34 +22,25 @@ function createFreshQueryClient(withErrorToast = false) {
 function PrefetchTarget({
   href,
   enabled = true,
-  hoverDelayMs,
-  focusDelayMs,
   prefetchOnPointerDown,
   getQueries,
 }: {
   href?: string
   enabled?: boolean
-  hoverDelayMs?: number
-  focusDelayMs?: number
   prefetchOnPointerDown?: boolean
   getQueries: Parameters<typeof usePrefetchOnIntent>[0]['getQueries']
 }) {
   const handlers = usePrefetchOnIntent({
     href,
     enabled,
-    hoverDelayMs,
-    focusDelayMs,
     prefetchOnPointerDown,
     getQueries,
   })
 
   return (
-    <div {...handlers} data-testid="row-container">
-      <a href="/target" {...handlers}>
-        Target link
-      </a>
-      <button type="button">Inner action</button>
-    </div>
+    <a href="/target" {...handlers}>
+      Target link
+    </a>
   )
 }
 
@@ -90,11 +77,11 @@ describe('usePrefetchOnIntent', () => {
     const link = screen.getByRole('link', { name: 'Target link' })
     fireEvent.pointerEnter(link)
     act(() => {
-      vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS - 10)
+      vi.advanceTimersByTime(PREFETCH_INTENT_DELAY_MS - 10)
     })
     fireEvent.pointerLeave(link)
     act(() => {
-      vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS * 2)
+      vi.advanceTimersByTime(PREFETCH_INTENT_DELAY_MS * 2)
     })
 
     expect(queryFn).not.toHaveBeenCalled()
@@ -113,7 +100,7 @@ describe('usePrefetchOnIntent', () => {
     const link = screen.getByRole('link', { name: 'Target link' })
     fireEvent.pointerEnter(link)
     act(() => {
-      vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS - 1)
+      vi.advanceTimersByTime(PREFETCH_INTENT_DELAY_MS - 1)
     })
     expect(queryFn).not.toHaveBeenCalled()
 
@@ -137,7 +124,7 @@ describe('usePrefetchOnIntent', () => {
     fireEvent.pointerEnter(screen.getByRole('link', { name: 'Target link' }))
     expect(lazy).not.toHaveBeenCalled()
     act(() => {
-      vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS)
+      vi.advanceTimersByTime(PREFETCH_INTENT_DELAY_MS)
     })
 
     expect(lazy).toHaveBeenCalledOnce()
@@ -155,54 +142,18 @@ describe('usePrefetchOnIntent', () => {
     const link = screen.getByRole('link', { name: 'Target link' })
     fireEvent.focus(link)
     act(() => {
-      vi.advanceTimersByTime(DEFAULT_FOCUS_INTENT_DELAY_MS - 10)
+      vi.advanceTimersByTime(PREFETCH_INTENT_DELAY_MS - 10)
     })
     fireEvent.blur(link, { relatedTarget: document.body })
     act(() => {
-      vi.advanceTimersByTime(DEFAULT_FOCUS_INTENT_DELAY_MS * 2)
+      vi.advanceTimersByTime(PREFETCH_INTENT_DELAY_MS * 2)
     })
     expect(queryFn).not.toHaveBeenCalled()
 
     fireEvent.focus(link)
     await act(async () => {
-      vi.advanceTimersByTime(DEFAULT_FOCUS_INTENT_DELAY_MS)
+      vi.advanceTimersByTime(PREFETCH_INTENT_DELAY_MS)
     })
-    expect(queryFn).toHaveBeenCalledTimes(1)
-  })
-
-  it('keeps pending focus intent when moving focus to a child inside the same container', async () => {
-    const queryClient = createFreshQueryClient()
-    const queryFn = vi.fn(async () => ({ id: 'item-row' }))
-    const options = queryOptions({ queryKey: ['item', 'row'], queryFn })
-
-    const RowContainer = ({ enabled = true }: { enabled?: boolean }) => {
-      const handlers = usePrefetchOnIntent({
-        enabled,
-        getQueries: () => [options],
-      })
-      return (
-        <div {...handlers} data-testid="row">
-          <a href="/row">Row link</a>
-          <button type="button">Row action</button>
-        </div>
-      )
-    }
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <RowContainer />
-      </QueryClientProvider>,
-    )
-
-    const row = screen.getByTestId('row')
-    const button = screen.getByRole('button', { name: 'Row action' })
-    fireEvent.focus(row)
-    fireEvent.blur(row, { relatedTarget: button })
-
-    await act(async () => {
-      vi.advanceTimersByTime(DEFAULT_FOCUS_INTENT_DELAY_MS)
-    })
-
     expect(queryFn).toHaveBeenCalledTimes(1)
   })
 
@@ -224,7 +175,7 @@ describe('usePrefetchOnIntent', () => {
     // First sustained hover populates cache.
     fireEvent.pointerEnter(link)
     await act(async () => {
-      vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS)
+      vi.advanceTimersByTime(PREFETCH_INTENT_DELAY_MS)
     })
     fireEvent.pointerLeave(link)
     expect(queryFn).toHaveBeenCalledTimes(1)
@@ -233,7 +184,7 @@ describe('usePrefetchOnIntent', () => {
     for (let i = 0; i < 3; i += 1) {
       fireEvent.pointerEnter(link)
       await act(async () => {
-        vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS)
+        vi.advanceTimersByTime(PREFETCH_INTENT_DELAY_MS)
       })
       fireEvent.pointerLeave(link)
     }
@@ -245,7 +196,7 @@ describe('usePrefetchOnIntent', () => {
     })
     fireEvent.pointerEnter(link)
     await act(async () => {
-      vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS)
+      vi.advanceTimersByTime(PREFETCH_INTENT_DELAY_MS)
     })
     expect(queryFn).toHaveBeenCalledTimes(2)
   })
@@ -269,7 +220,7 @@ describe('usePrefetchOnIntent', () => {
     view.unmount()
 
     act(() => {
-      vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS * 2)
+      vi.advanceTimersByTime(PREFETCH_INTENT_DELAY_MS * 2)
     })
 
     expect(queryFn).not.toHaveBeenCalled()
@@ -289,7 +240,7 @@ describe('usePrefetchOnIntent', () => {
     fireEvent.pointerEnter(link)
     fireEvent.focus(link)
     act(() => {
-      vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS * 2)
+      vi.advanceTimersByTime(PREFETCH_INTENT_DELAY_MS * 2)
     })
     expect(queryFn).not.toHaveBeenCalled()
 
@@ -306,7 +257,7 @@ describe('usePrefetchOnIntent', () => {
       </QueryClientProvider>,
     )
     act(() => {
-      vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS * 2)
+      vi.advanceTimersByTime(PREFETCH_INTENT_DELAY_MS * 2)
     })
     expect(queryFn).not.toHaveBeenCalled()
   })
@@ -327,7 +278,6 @@ describe('usePrefetchOnIntent', () => {
     })
 
     renderTarget(queryClient, {
-      focusDelayMs: 0,
       getQueries: () => [failingOptions, skippedOptions],
     })
 
@@ -372,7 +322,6 @@ describe('usePrefetchOnIntent', () => {
     })
 
     renderTarget(queryClient, {
-      focusDelayMs: 0,
       getQueries: () => [listOptions, failingInfiniteOptions, skippedInfiniteOptions],
     })
 
@@ -398,10 +347,10 @@ describe('usePrefetchOnIntent', () => {
     const options = queryOptions({
       queryKey: ['item', 'pointer-down'],
       queryFn,
-      staleTime: 60_000,
+      staleTime: 0,
     })
 
-    // Disabled by default so card/row callers with inner buttons are unaffected.
+    // Off by default.
     const defaultView = renderTarget(queryClient, {
       getQueries: () => [options],
     })
@@ -430,7 +379,7 @@ describe('usePrefetchOnIntent', () => {
     expect(queryFn).toHaveBeenCalledTimes(1)
 
     await act(async () => {
-      vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS * 2)
+      vi.advanceTimersByTime(PREFETCH_INTENT_DELAY_MS * 2)
     })
     expect(queryFn).toHaveBeenCalledTimes(1)
   })
@@ -447,7 +396,7 @@ describe('usePrefetchOnIntent', () => {
         .mockRejectedValueOnce(new ORPCError('FAILED', { status }))
         .mockResolvedValue({})
       const options = queryOptions({ queryKey: ['item', 'retry'], queryFn })
-      renderTarget(createFreshQueryClient(), { focusDelayMs: 0, getQueries: () => [options] })
+      renderTarget(createFreshQueryClient(), { getQueries: () => [options] })
 
       await act(async () => {
         fireEvent.focus(screen.getByRole('link', { name: 'Target link' }))

@@ -139,8 +139,7 @@ export function getLinkQueries(
 
 /**
  * Requests the queries of a page that is being opened, and settles when they do, except for those of
- * `SECTION_QUERIES`. The page's components join these requests and show the errors, so failures stay
- * silent here.
+ * `SECTION_QUERIES`. The page's components join these requests and show the errors.
  */
 export async function requestPageQueries(
   queryClient: QueryClient,
@@ -148,11 +147,7 @@ export async function requestPageQueries(
   context: PageContext,
 ) {
   const request = (queries: PrefetchQuery[]) =>
-    Promise.all(
-      queries.map((query) =>
-        prefetchQuery(queryClient, query, { meta: { ...query.meta, errorToast: false } }),
-      ),
-    )
+    Promise.all(queries.map((query) => prefetchQuery(queryClient, query)))
   const requestFeatureQueries = async () => {
     const getFeatureQueries = FEATURE_QUERIES[route]
     const getSectionQueries = SECTION_QUERIES[route]

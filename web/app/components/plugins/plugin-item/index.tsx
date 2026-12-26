@@ -6,7 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useId, useMemo } from 'react'
+import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
@@ -302,4 +302,4 @@ const PluginItem = ({ className, isSelected, onDelete, onSelect, plugin }: Props
   )
 }
 
-export default memo(PluginItem)
+export default PluginItem

@@ -11,7 +11,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { startWebAppAccountSession } from '@/service/webapp-auth'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import ConnectionsPage from '../connections-page'
@@ -25,7 +25,7 @@ const renderWithConsoleQuery = createRouterTestRenderer(
 
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn(), info: vi.fn() } }))
 const locale = vi.hoisted(() => ({ language: 'en_US' }))
-vi.mock('@/context/i18n', () => ({ useGetLanguage: () => locale.language }))
+vi.mock('@/context/language', () => ({ useGetLanguage: () => locale.language }))
 
 const provider = 'langgenius/google/drive'
 const providerMetadata: ConsumerConnectionProviderResponse = {

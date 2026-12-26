@@ -10,7 +10,7 @@ import {
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { isReRankModelSelected } from '@/app/components/datasets/common/check-rerank-model'
@@ -123,4 +123,4 @@ const ModifyRetrievalModal = ({ indexMethod, value, onSave }: Props) => {
     </form>
   )
 }
-export default memo(ModifyRetrievalModal)
+export default ModifyRetrievalModal

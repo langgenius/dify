@@ -156,7 +156,7 @@ vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: trackEventMock,
 }))
 
-vi.mock('@/context/i18n', () => ({
+vi.mock('@/context/language', () => ({
   useGetLanguage: () => 'en_US',
 }))
 

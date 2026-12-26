@@ -104,3 +104,12 @@ export function captureLogExportDownloads() {
   })
   return requests
 }
+
+export function useFakeLogExportTimers() {
+  onTestFinished(() => void vi.useRealTimers())
+  vi.useFakeTimers({
+    shouldAdvanceTime: true,
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+  })
+  return (ms = 1_500) => vi.advanceTimersByTimeAsync(ms)
+}

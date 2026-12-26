@@ -5,7 +5,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import copy from 'copy-to-clipboard'
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore as useReactFlowStore } from 'reactflow'
 import { useCheckInputsForms } from '@/app/components/base/chat/chat/check-input-forms-hooks'
@@ -341,4 +341,4 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
   )
 }
 
-export default memo(SnippetRunPanel)
+export default SnippetRunPanel

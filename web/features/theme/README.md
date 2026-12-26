@@ -1,6 +1,6 @@
 # Theme
 
-This feature owns the color theme contract and is the only Web module that imports `next-themes`.
+This feature owns the color theme contract (`index.html` applies the initial theme before React mounts).
 
 - `theme.ts`: the `ThemePreference` and `ResolvedTheme` types and the shared option list.
 - `provider.tsx`: the provider configuration.

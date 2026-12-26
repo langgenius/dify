@@ -49,7 +49,7 @@ const MetaData = ({
       </div>
       <dl className="py-1">
         <MetaDataRow label={t(($) => $['meta.status'], { ns: 'runLog' })}>
-          {status === 'running' && <SkeletonText className="w-16 system-xs-regular" />}
+          {status === 'running' && <SkeletonText className="w-16" />}
           {status === 'scheduled' && (
             <span>{t(($) => $['status.scheduled'], { ns: 'appLog' })}</span>
           )}
@@ -67,11 +67,11 @@ const MetaData = ({
           {status === 'paused' && <span>{t(($) => $['status.paused'], { ns: 'appLog' })}</span>}
         </MetaDataRow>
         <MetaDataRow label={t(($) => $['meta.executor'], { ns: 'runLog' })}>
-          {status === 'running' && <SkeletonText className="w-22 system-xs-regular" />}
+          {status === 'running' && <SkeletonText className="w-22" />}
           {status !== 'running' && <span>{executor || 'N/A'}</span>}
         </MetaDataRow>
         <MetaDataRow label={t(($) => $['meta.startTime'], { ns: 'runLog' })}>
-          {status === 'running' && <SkeletonText className="w-18 system-xs-regular" />}
+          {status === 'running' && <SkeletonText className="w-18" />}
           {status !== 'running' && (
             <span>
               {startTime
@@ -81,12 +81,12 @@ const MetaData = ({
           )}
         </MetaDataRow>
         <MetaDataRow label={t(($) => $['meta.time'], { ns: 'runLog' })}>
-          {status === 'running' && <SkeletonText className="w-18 system-xs-regular" />}
+          {status === 'running' && <SkeletonText className="w-18" />}
           {status !== 'running' && <span>{time ? `${time.toFixed(3)}s` : '-'}</span>}
         </MetaDataRow>
         <MetaDataRow label={t(($) => $['meta.tokens'], { ns: 'runLog' })}>
           {status === 'running' ? (
-            <SkeletonText className="w-12 system-xs-regular" />
+            <SkeletonText className="w-12" />
           ) : status === 'paused' ? (
             <span>-</span>
           ) : (
@@ -95,7 +95,7 @@ const MetaData = ({
         </MetaDataRow>
         {showSteps && (
           <MetaDataRow label={t(($) => $['meta.steps'], { ns: 'runLog' })}>
-            {status === 'running' && <SkeletonText className="w-6 system-xs-regular" />}
+            {status === 'running' && <SkeletonText className="w-6" />}
             {status !== 'running' && <span>{steps}</span>}
           </MetaDataRow>
         )}

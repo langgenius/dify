@@ -1,6 +1,6 @@
 import type { Node, ValueSelector, Var } from '../../types'
 import type { VarGroupItem, VariableAssignerNodeType } from './types'
-import { uniqBy } from 'es-toolkit/compat'
+import uniqBy from 'es-toolkit/compat/uniqBy'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
 import { useNodes, useStoreApi } from 'reactflow'

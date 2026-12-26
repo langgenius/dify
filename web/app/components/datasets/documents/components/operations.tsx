@@ -7,7 +7,6 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { isDownloadableFileDocument } from '@/app/components/datasets/documents/document-source'
@@ -450,4 +449,4 @@ const Operations = ({
     </div>
   )
 }
-export default memo(Operations)
+export default Operations

@@ -26,10 +26,8 @@ import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutPricingWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutPricingWithoutRouter } from '@/test/console/render'
 import { createStepByStepTourService } from '@/test/fixtures/onboarding'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { MainNav } from '../index'

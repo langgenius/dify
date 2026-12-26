@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
 import { FileAppearanceTypeEnum } from '@/app/components/base/file-uploader/types'
 import { getFileExtension, getFileType } from '../utils'

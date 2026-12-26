@@ -1,5 +1,5 @@
 import type { Datasource } from '../types'
-import { memo, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import LocalFile from '@/app/components/datasets/documents/create-from-pipeline/data-source/local-file'
@@ -203,4 +203,4 @@ const Preparation = () => {
   )
 }
 
-export default memo(Preparation)
+export default Preparation

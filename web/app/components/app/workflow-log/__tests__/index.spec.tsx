@@ -8,7 +8,7 @@ import type {
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { ILogsProps } from '../index'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import dayjs from 'dayjs'
 import { APP_PAGE_LIMIT } from '@/config'
@@ -21,6 +21,8 @@ import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import Logs from '../index'
 
 const render = createRouterTestRenderer(renderWithoutRouter)
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, vi.isFakeTimers() ? options : { interval: 1, ...options })
 
 const mockPlanState = vi.hoisted(() => ({
   value: 'unrestricted' as CloudSandboxPlanState,
@@ -139,6 +141,10 @@ describe('Logs Container', () => {
     mockPlanState.value = 'unrestricted'
   })
 
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   describe('Loading State', () => {
     it('keeps the workflow header visible while logs load', () => {
       mockedUseWorkflowLogs.mockReturnValue(new Promise(() => {}))
@@ -192,7 +198,12 @@ describe('Logs Container', () => {
 
   describe('Filter Integration', () => {
     it('should update query when selecting status filter', async () => {
-      const user = userEvent.setup()
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        shouldAdvanceTime: true,
+        advanceTimeDelta: 1,
+      })
+      const user = userEvent.setup({ delay: null })
       mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
@@ -201,6 +212,7 @@ describe('Logs Container', () => {
         screen.getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' }),
       )
       await user.click(await screen.findByText('appLog.status.succeeded'))
+      await act(async () => vi.advanceTimersByTimeAsync(500))
 
       await waitFor(() => {
         const lastCall = getMockCallParams()
@@ -211,13 +223,19 @@ describe('Logs Container', () => {
     })
 
     it('should update query when selecting period filter', async () => {
-      const user = userEvent.setup()
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        shouldAdvanceTime: true,
+        advanceTimeDelta: 1,
+      })
+      const user = userEvent.setup({ delay: null })
       mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
       await user.click(screen.getByText('appLog.filter.period.last7days'))
       await user.click(await screen.findByText('appLog.filter.period.allTime'))
+      await act(async () => vi.advanceTimersByTimeAsync(500))
 
       await waitFor(() => {
         const lastCall = getMockCallParams()
@@ -227,9 +245,13 @@ describe('Logs Container', () => {
     })
 
     it('should start each period on the current date after the page stays open past midnight', async () => {
-      vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        shouldAdvanceTime: true,
+        advanceTimeDelta: 1,
+      })
       try {
-        const user = userEvent.setup()
+        const user = userEvent.setup({ delay: null })
         mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
         renderWithQueryClient(<Logs {...defaultProps} />)
         const selectPeriod = async (current: string, next: string) => {
@@ -237,6 +259,7 @@ describe('Logs Container', () => {
             screen.getByRole('combobox', { name: `appLog.filter.period.${current}` }),
           )
           await user.click(await screen.findByText(`appLog.filter.period.${next}`))
+          await act(async () => vi.advanceTimersByTimeAsync(500))
         }
         const expectStart = (date: string) =>
           waitFor(() =>
@@ -266,7 +289,12 @@ describe('Logs Container', () => {
     })
 
     it('should query the last 30 days when a Sandbox user selects the longest period', async () => {
-      const user = userEvent.setup()
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        shouldAdvanceTime: true,
+        advanceTimeDelta: 1,
+      })
+      const user = userEvent.setup({ delay: null })
       mockPlanState.value = 'sandbox'
       mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
 
@@ -274,6 +302,7 @@ describe('Logs Container', () => {
 
       await user.click(screen.getByText('appLog.filter.period.last7days'))
       await user.click(await screen.findByText('appLog.filter.period.last30days'))
+      await act(async () => vi.advanceTimersByTimeAsync(500))
 
       expect(
         screen.getByRole('combobox', { name: 'appLog.filter.period.last30days' }),
@@ -287,13 +316,19 @@ describe('Logs Container', () => {
     })
 
     it('should update query when typing keyword', async () => {
-      const user = userEvent.setup()
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        shouldAdvanceTime: true,
+        advanceTimeDelta: 1,
+      })
+      const user = userEvent.setup({ delay: null })
       mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
       const searchInput = screen.getByPlaceholderText('common.operation.search')
       await user.type(searchInput, 'test-keyword')
+      await act(async () => vi.advanceTimersByTimeAsync(500))
 
       await waitFor(() => {
         const lastCall = getMockCallParams()
@@ -316,7 +351,7 @@ describe('Logs Container', () => {
     })
 
     it('requests page one directly when increasing the page size on the last page', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([createMockWorkflowLog()], 40))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
@@ -334,7 +369,7 @@ describe('Logs Container', () => {
     })
 
     it('keeps previous logs visible and blocks pagination until the new page arrives', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const page1Logs = [
         createMockWorkflowLog({
           id: 'wf-log-1',
@@ -390,7 +425,12 @@ describe('Logs Container', () => {
     })
 
     it('shows loading instead of the empty state while a filter that follows an empty one loads', async () => {
-      const user = userEvent.setup()
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        shouldAdvanceTime: true,
+        advanceTimeDelta: 1,
+      })
+      const user = userEvent.setup({ delay: null })
       let resolveSucceeded!: (value: ReturnType<typeof createMockLogsResponse>) => void
       mockedUseWorkflowLogs
         .mockResolvedValueOnce(createMockLogsResponse([], 0))
@@ -407,6 +447,7 @@ describe('Logs Container', () => {
         screen.getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' }),
       )
       await user.click(await screen.findByText('appLog.status.succeeded'))
+      await act(async () => vi.advanceTimersByTimeAsync(500))
       await waitFor(() => expect(getMockCallParams()?.params?.status).toBe('succeeded'))
 
       expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()

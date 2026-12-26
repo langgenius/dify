@@ -1,6 +1,6 @@
 import type { CommonNodeType, OnSelectBlock } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockSelector from '@/app/components/workflow/block-selector'
 import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
@@ -81,4 +81,4 @@ const Add = ({ nodeId, nodeData, sourceHandle, isParallel, isFailBranch }: AddPr
   )
 }
 
-export default memo(Add)
+export default Add

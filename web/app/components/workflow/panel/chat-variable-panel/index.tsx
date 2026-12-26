@@ -4,7 +4,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useAtomValue } from 'jotai'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { webSocketClient } from '@/app/components/workflow/collaboration/core/websocket-manager'
@@ -13,7 +13,7 @@ import RemoveEffectVarConfirm from '@/app/components/workflow/nodes/_base/compon
 import {
   findUsedVarNodes,
   updateNodeVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+} from '@/app/components/workflow/nodes/_base/components/variable/node-used-vars'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { reportRequestError } from '@/app/query-error-toast'
@@ -278,4 +278,4 @@ const ChatVariablePanel = () => {
   )
 }
 
-export default memo(ChatVariablePanel)
+export default ChatVariablePanel

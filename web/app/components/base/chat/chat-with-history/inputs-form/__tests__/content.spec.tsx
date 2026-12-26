@@ -2,9 +2,9 @@ import type { ChatWithHistoryContextValue } from '../../context'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
-import { fileUpload } from '@/app/components/base/file-uploader/utils'
+import { fileUpload } from '@/app/components/base/file-uploader/file-upload'
 import { InputVarType } from '@/app/components/workflow/types'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createChatConfigFixture, createChatFileFixture } from '@/test/fixtures/chat'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
@@ -18,8 +18,7 @@ const renderWithConsoleQuery = createRouterTestRenderer(
   navigation,
 )
 
-vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
+vi.mock('@/app/components/base/file-uploader/file-upload', () => ({
   fileUpload: vi.fn(),
 }))
 

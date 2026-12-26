@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createActivity } from '../activity-buffer'
 
 // spec: workflow-point-and-talk/inspect-generation-activity

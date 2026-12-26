@@ -1,5 +1,4 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 import { Markdown } from '@/app/components/base/markdown'
 import { useSegmentListCollapsed } from '../segment-list-context'
 
@@ -58,4 +57,4 @@ const ChunkContent = ({ detail, isFullDocMode, className }: ChunkContentProps) =
   )
 }
 
-export default memo(ChunkContent)
+export default ChunkContent

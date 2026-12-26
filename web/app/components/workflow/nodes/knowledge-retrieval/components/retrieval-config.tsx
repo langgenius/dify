@@ -6,7 +6,7 @@ import type { ModelParameterModalProps } from '@/app/components/header/account-s
 import type { DatasetConfigs } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigRetrievalContent from '@/app/components/app/configuration/dataset-config/params-config/config-content'
 import { DATASET_DEFAULT } from '@/config'
@@ -145,4 +145,4 @@ const RetrievalConfig = ({
     </Popover>
   )
 }
-export default memo(RetrievalConfig)
+export default RetrievalConfig

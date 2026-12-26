@@ -1,7 +1,7 @@
 import type { PipelineTemplateListResponse } from '@dify/contracts/api/console/rag/types.gen'
 import { act, screen, waitFor } from '@testing-library/react'
 import { ChunkingMode } from '@/models/datasets'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createRouterTestRenderer } from '@/test/navigation'
 import BuiltInPipelineList from '../built-in-pipeline-list'

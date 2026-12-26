@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createLoader } from 'nuqs/server'
 import { describe, expect, it } from 'vite-plus/test'
 import { PLUGIN_TYPE_SEARCH_MAP } from '../constants'

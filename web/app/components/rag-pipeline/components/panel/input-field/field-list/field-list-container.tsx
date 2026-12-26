@@ -1,7 +1,7 @@
 import type { SortableItem } from './types'
 import type { InputVar } from '@/models/pipeline'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import FieldItem from './field-item'
@@ -94,4 +94,4 @@ const FieldListContainer = ({
   )
 }
 
-export default memo(FieldListContainer)
+export default FieldListContainer

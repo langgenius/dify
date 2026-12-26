@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { TFunction } from 'i18next'
 import type { InputVar } from '@/app/components/workflow/types'
 import { BlockEnum, InputVarType } from '@/app/components/workflow/types'

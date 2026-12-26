@@ -32,7 +32,7 @@ import { consoleQuery } from '@/service/console'
 import { selectDynamicOptions } from '@/service/plugin-list-queries'
 import { useWorkflowVariables } from '../../../../hooks/use-workflow-variables'
 import useAvailableVarList from '../../hooks/use-available-var-list'
-import { removeFileVars, varTypeToStructType } from './utils'
+import { removeFileVars } from './utils'
 import VarFullPathPanel from './var-full-path-panel'
 import {
   getDynamicSelectSchema,
@@ -51,6 +51,7 @@ import {
 } from './var-reference-picker.helpers'
 import VarReferencePickerTrigger from './var-reference-picker.trigger'
 import VarReferencePopup from './var-reference-popup'
+import { varTypeToStructType } from './var-type'
 
 const TRIGGER_DEFAULT_WIDTH = 227
 
@@ -291,7 +292,7 @@ const VarReferencePicker = ({
         kind: 'full-path',
         panel: (
           <VarFullPathPanel
-            nodeName={outputVarNode?.title}
+            nodeName={outputVarNode?.title ?? ''}
             path={(value as ValueSelector).slice(1)}
             varType={varTypeToStructType(type)}
             nodeType={outputVarNode?.type}

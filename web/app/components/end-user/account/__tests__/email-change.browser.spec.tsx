@@ -123,12 +123,23 @@ async function verifyOriginalEmail(screen: Awaited<ReturnType<typeof openEmailCh
   await expect.element(screen.getByRole('dialog', { name: labels.newEmail })).toBeVisible()
 }
 
+function setupEmailCheckClock() {
+  onTestFinished(() => void vi.useRealTimers())
+  vi.useFakeTimers({
+    shouldAdvanceTime: true,
+    toFake: ['setTimeout', 'clearTimeout'],
+  })
+  return () => vi.advanceTimersByTimeAsync(500)
+}
+
 async function sendCodeToNewEmail(screen: Awaited<ReturnType<typeof openEmailChange>>) {
+  const advanceEmailCheck = setupEmailCheckClock()
   await verifyOriginalEmail(screen)
   const addressDialog = screen.getByRole('dialog', { name: labels.newEmail })
   await addressDialog
     .getByLabelText('accountSettings.account.changeEmail.emailLabel')
     .fill(newEmail)
+  await advanceEmailCheck()
   await expect.element(addressDialog.getByRole('button', { name: labels.send })).toBeEnabled()
   await addressDialog.getByRole('button', { name: labels.send }).click()
   const verificationDialog = screen.getByRole('dialog', { name: labels.verifyNew })
@@ -269,6 +280,7 @@ it('retries an invalid verification code in the same step using its send token',
 })
 
 it('prevents sending a verification code to an already registered new email', async () => {
+  const advanceEmailCheck = setupEmailCheckClock()
   const api = mockEmailApi()
   api.unique.mockReturnValue(
     Response.json(
@@ -280,6 +292,7 @@ it('prevents sending a verification code to an already registered new email', as
   await verifyOriginalEmail(screen)
   const dialog = screen.getByRole('dialog', { name: labels.newEmail })
   await dialog.getByLabelText('accountSettings.account.changeEmail.emailLabel').fill(newEmail)
+  await advanceEmailCheck()
   await expect
     .element(dialog.getByText('accountSettings.account.changeEmail.existingEmail'))
     .toBeVisible()
@@ -289,6 +302,7 @@ it('prevents sending a verification code to an already registered new email', as
 })
 
 it('keeps sending disabled when checking new-email uniqueness fails', async () => {
+  const advanceEmailCheck = setupEmailCheckClock()
   const api = mockEmailApi()
   api.unique.mockReturnValue(
     Response.json(
@@ -300,6 +314,7 @@ it('keeps sending disabled when checking new-email uniqueness fails', async () =
   await verifyOriginalEmail(screen)
   const dialog = screen.getByRole('dialog', { name: labels.newEmail })
   await dialog.getByLabelText('accountSettings.account.changeEmail.emailLabel').fill(newEmail)
+  await advanceEmailCheck()
   await expect.element(dialog.getByText('Email check unavailable.')).toBeVisible()
   await expect.element(dialog.getByRole('button', { name: labels.send })).toBeDisabled()
   expect(api.send).toHaveBeenCalledOnce()

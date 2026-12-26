@@ -6,7 +6,7 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
-import { memo, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import AppTypeSelector from '@/app/components/app/type-selector'
@@ -207,7 +207,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
   )
 }
 
-export default memo(Apps)
+export default Apps
 
 function NoTemplateFound() {
   const { t } = useTranslation(['app'])

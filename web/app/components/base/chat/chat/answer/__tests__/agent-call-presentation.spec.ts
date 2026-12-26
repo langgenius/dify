@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
 import { callIcon } from '../agent-call-presentation'
 

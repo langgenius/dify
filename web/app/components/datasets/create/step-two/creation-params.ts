@@ -12,7 +12,7 @@ import type {
   IndexingType,
   ProcessRule,
 } from '@/models/datasets'
-import { groupBy } from 'es-toolkit/compat'
+import groupBy from 'es-toolkit/compat/groupBy'
 
 export const getNotionInfo = (
   notionPages: StepTwoNotionPage[],

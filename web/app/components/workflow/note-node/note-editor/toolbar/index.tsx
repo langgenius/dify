@@ -1,6 +1,5 @@
 import type { ColorPickerProps } from './color-picker'
 import type { OperatorProps } from './operator'
-import { memo } from 'react'
 import ColorPicker from './color-picker'
 import Command from './command'
 import Divider from './divider'
@@ -47,4 +46,4 @@ const Toolbar = ({
   )
 }
 
-export default memo(Toolbar)
+export default Toolbar

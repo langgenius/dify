@@ -1,5 +1,4 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type EmptySearchResultProps = {
@@ -29,4 +28,4 @@ const EmptySearchResult = ({
   )
 }
 
-export default memo(EmptySearchResult)
+export default EmptySearchResult

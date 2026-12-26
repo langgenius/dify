@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { Var } from '@/app/components/workflow/types'
 import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { VarType } from '@/app/components/workflow/types'

@@ -1,11 +1,8 @@
 import { act, screen } from '@testing-library/react'
 import { buildStateFromEvaluationConfig } from '@/app/components/evaluation/store-utils'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery,
-  seedAppDetail,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedAppDetail } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
 import CustomMetricEditorCard from '../index'

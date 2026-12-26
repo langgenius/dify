@@ -1,6 +1,6 @@
 import { act, waitFor } from '@testing-library/react'
 import { PipelineInputVarType } from '@/models/pipeline'
-import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createTestNavigation } from '@/test/navigation'
 import { useCreateSnippet } from '../use-create-snippet'

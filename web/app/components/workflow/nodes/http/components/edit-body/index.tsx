@@ -4,9 +4,9 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
-import { uniqueId } from 'es-toolkit/compat'
+import uniqueId from 'es-toolkit/compat/uniqueId'
 import { produce } from 'immer'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputWithVar from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import { VarType } from '@/app/components/workflow/types'
@@ -219,4 +219,4 @@ const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
     </div>
   )
 }
-export default memo(EditBody)
+export default EditBody

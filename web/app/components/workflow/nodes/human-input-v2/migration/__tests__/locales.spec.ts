@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import i18next from 'i18next'
 import { describe, expect, it } from 'vite-plus/test'
 import { loadI18nResource } from '@/i18n/load-resource'

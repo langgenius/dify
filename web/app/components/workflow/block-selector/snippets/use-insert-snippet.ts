@@ -15,7 +15,10 @@ import { editorResourceKindAtom } from '../../editor-resource/state'
 import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
 import { useNodesSyncDraft } from '../../hooks/use-nodes-sync-draft'
 import { useWorkflowHistory, WorkflowHistoryEvent } from '../../hooks/use-workflow-history'
-import { getNodeUsedVars, updateNodeVars } from '../../nodes/_base/components/variable/utils'
+import {
+  getNodeUsedVars,
+  updateNodeVars,
+} from '../../nodes/_base/components/variable/node-used-vars'
 import { hasAgentV2OutputRoutes } from '../../nodes/agent-v2/types'
 import { AssignerNodeInputType } from '../../nodes/assigner/types'
 import { notifyHumanInputInsertionBlocked } from '../../nodes/human-input-v2/migration/insertion-feedback'

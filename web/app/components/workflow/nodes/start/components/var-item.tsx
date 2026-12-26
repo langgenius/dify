@@ -3,7 +3,7 @@ import type { InputVar, MoreInfo } from '@/app/components/workflow/types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { noop } from 'es-toolkit/function'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigVarModal from '@/app/components/app/configuration/config-var/config-modal'
 import InputVarTypeIcon from '../../_base/components/input-var-type-icon'
@@ -137,4 +137,4 @@ const VarItem = ({
     </div>
   )
 }
-export default memo(VarItem)
+export default VarItem

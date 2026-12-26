@@ -168,7 +168,6 @@ catalog:
   mitt: 3.0.1
   motion: 15.0.2
   negotiator: 1.1.0
-  next-themes: 0.4.6
   nuqs: 2.10.3
   open: 11.0.4
   oxc-transform-react: 0.164.0
@@ -215,7 +214,6 @@ catalog:
   vite-plus: 1.11.1
   vitest: 5.1.2
   vitest-browser-react: 2.3.0
-  vitest-canvas-mock: 1.2.0
   wrangler: 4.173.1
   zod: 4.6.7
   zundo: 2.3.0

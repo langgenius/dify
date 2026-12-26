@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { RecommendedAppDetailResponse } from '@dify/contracts/api/console/explore/types.gen'
 import { describe, expect, it } from 'vite-plus/test'
 import { getTemplateImportSource } from '../template-import'

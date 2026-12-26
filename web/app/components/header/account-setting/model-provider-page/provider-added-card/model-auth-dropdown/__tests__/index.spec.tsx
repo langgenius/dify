@@ -2,12 +2,12 @@ import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/w
 import type { CredentialPanelState } from '../../use-credential-panel-state'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { modelProviderDetailsQueryOptions } from '@/app/components/header/account-setting/model-provider-page/utils'
+import { modelProviderDetailsQueryOptions } from '@/app/components/header/account-setting/model-provider-page/query-options'
 import {
   createProviderResponseFixture,
   createProviderSummaryFixture,
 } from '@/test/console/model-provider'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import ModelAuthDropdown from '../index'
 

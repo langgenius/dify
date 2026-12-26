@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { validateJSONSchema } from '../utils'
 
 describe('validateJSONSchema', () => {

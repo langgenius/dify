@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { ORPCError } from '@orpc/client'
 import { oc } from '@orpc/contract'
 import { describe, expect, it, vi } from 'vite-plus/test'

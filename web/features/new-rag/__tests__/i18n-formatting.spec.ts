@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { compactNumber, formatDuration, formatMetricChange } from '../overview/overview-format'
 import { formatQualityEvaluationCreatedAt, formatQualityUpdatedAt } from '../quality/quality-model'
 

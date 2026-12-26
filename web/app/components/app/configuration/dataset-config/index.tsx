@@ -7,10 +7,10 @@ import type {
   MetadataFilteringModeEnum,
 } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { intersectionBy } from 'es-toolkit/compat'
+import intersectionBy from 'es-toolkit/compat/intersectionBy'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -332,4 +332,4 @@ const DatasetConfig = ({ readonly, hideMetadataFilter }: Props) => {
     </FeaturePanel>
   )
 }
-export default memo(DatasetConfig)
+export default DatasetConfig

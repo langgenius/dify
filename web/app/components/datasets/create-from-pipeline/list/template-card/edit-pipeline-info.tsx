@@ -13,7 +13,7 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useMutation } from '@tanstack/react-query'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -147,4 +147,4 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
   )
 }
 
-export default memo(EditPipelineInfo)
+export default EditPipelineInfo

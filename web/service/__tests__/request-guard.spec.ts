@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { RequestGuard } from '@/service/request-guard'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 

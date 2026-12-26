@@ -5,7 +5,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { DeleteDatasetConfirmation } from '@/app/components/datasets/delete-dataset-confirmation'
@@ -171,4 +171,4 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
   )
 }
 
-export default memo(DropDown)
+export default DropDown

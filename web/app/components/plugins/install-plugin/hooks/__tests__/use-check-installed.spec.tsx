@@ -1,5 +1,5 @@
 import { act, waitFor } from '@testing-library/react'
-import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createPluginEntity } from '@/test/fixtures/plugin'
 import useCheckInstalled from '../use-check-installed'

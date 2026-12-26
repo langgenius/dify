@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ScheduleTriggerNodeType } from '../../types'
 import { BlockEnum } from '../../../../types'
 import { getNextExecutionTime, getNextExecutionTimes } from '../execution-time-calculator'

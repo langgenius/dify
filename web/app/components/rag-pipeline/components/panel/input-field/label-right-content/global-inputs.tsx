@@ -1,5 +1,5 @@
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const GlobalInputs = () => {
@@ -22,4 +22,4 @@ const GlobalInputs = () => {
   )
 }
 
-export default memo(GlobalInputs)
+export default GlobalInputs

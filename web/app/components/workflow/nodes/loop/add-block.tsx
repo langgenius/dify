@@ -1,7 +1,6 @@
 import type { LoopNodeType } from './types'
 import type { OnSelectBlock } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockSelector from '@/app/components/workflow/block-selector'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -63,4 +62,4 @@ const AddBlock = ({ loopNodeData }: AddBlockProps) => {
   )
 }
 
-export default memo(AddBlock)
+export default AddBlock

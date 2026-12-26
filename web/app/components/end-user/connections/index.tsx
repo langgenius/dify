@@ -1,7 +1,7 @@
 import type { ConsumerConnectionProviderResponse } from '@dify/contracts/api/web/types.gen'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { getConnectionProviderLabel } from './model'
 import ProviderIcon from './provider-icon'
 

@@ -12,7 +12,7 @@ import { isSearchResultEmpty } from '@/app/components/base/search-input/search-s
 import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
 import PluginDetailPanel from '@/app/components/plugins/plugin-detail-panel'
 import ProviderDetail from '@/app/components/tools/provider/detail'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { useMarketplace } from '@/features/marketplace/client'
 import { renderI18nObject } from '@/i18n/metadata'
 import { invalidateInstalledPluginList } from '@/service/plugin-refresh'

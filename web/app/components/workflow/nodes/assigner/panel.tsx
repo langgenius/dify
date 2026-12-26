@@ -1,7 +1,6 @@
 import type { AssignerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarList from './components/var-list'
 import { useHandleAddOperationItem } from './hooks'
@@ -65,4 +64,4 @@ const Panel = ({ id, data }: NodePanelProps<AssignerNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

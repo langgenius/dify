@@ -9,7 +9,7 @@ type NodeHandleProps = {
   handleClassName?: string
 } & Pick<Node, 'id' | 'data'>
 
-export const NodeTargetHandle = memo(({ data, handleId, handleClassName }: NodeHandleProps) => {
+export const NodeTargetHandle = ({ data, handleId, handleClassName }: NodeHandleProps) => {
   const connected = data._connectedTargetHandleIds?.includes(handleId)
 
   return (
@@ -31,7 +31,7 @@ export const NodeTargetHandle = memo(({ data, handleId, handleClassName }: NodeH
       )}
     ></Handle>
   )
-})
+}
 NodeTargetHandle.displayName = 'NodeTargetHandle'
 
 export const NodeSourceHandle = memo(({ data, handleId, handleClassName }: NodeHandleProps) => {
