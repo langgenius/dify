@@ -8,6 +8,7 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
+import { useWorkspacePermissionVisibility } from '../workspace-permission-visibility'
 import { AccessLevelLabel } from './access-level-label'
 import {
   getAccessLevels,
@@ -204,6 +205,7 @@ function RoleResourceAccess({
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data } = useSuspenseQuery(permissionSetListOptions(resourceType, language))
   const { data: catalog } = useSuspenseQuery(roleCatalogOptions())
+  const isVisible = useWorkspacePermissionVisibility()
   const matrix = data.items ?? []
   const heldKeys = new Set([
     ...(role.permission_keys ?? []),
@@ -212,9 +214,14 @@ function RoleResourceAccess({
   const areaKeys =
     catalog.groups
       ?.find(({ group_key }) => group_key === resourceType)
-      ?.permissions?.map(({ key }) => key) ?? []
+      ?.permissions?.map(({ key }) => key)
+      .filter(isVisible) ?? []
 
-  const access = getResourceAccess(getAccessLevels(resourceType, matrix), areaKeys, heldKeys)
+  const access = getResourceAccess(
+    getAccessLevels(resourceType, matrix, isVisible),
+    areaKeys,
+    heldKeys,
+  )
   const { level, extraKeys } = access
   // Deleting is what cannot be undone, so it is named before anything else.
   const namedKey = extraKeys.find((key) => key === `${resourceType}.acl.delete`) ?? extraKeys[0]

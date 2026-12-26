@@ -8,14 +8,12 @@ import type { PermissionSelection } from './permission-checklist'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { SearchInput } from '@/app/components/base/search-input'
-import { deploymentEditionAtom } from '@/features/system-features/state'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
-import { isWorkspacePermissionVisible } from '../workspace-permission-visibility'
+import { useWorkspacePermissionVisibility } from '../workspace-permission-visibility'
 import { AccessLevelLabel } from './access-level-label'
 import {
   getAccessLevels,
@@ -42,7 +40,7 @@ export function PermissionEditor({
   onKeysChange,
 }: Omit<PermissionSelection, 'defaultSetPermissions'> & { roleId?: string }) {
   const { t } = useTranslation(['permission', 'permissionDescriptions', 'permissionKeys'])
-  const deploymentEdition = useAtomValue(deploymentEditionAtom)
+  const isVisible = useWorkspacePermissionVisibility()
   const { data: catalog } = useSuspenseQuery(roleCatalogOptions())
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase()
@@ -51,9 +49,7 @@ export function PermissionEditor({
     ...areas.filter(({ group_key }) => isResourceType(group_key)),
     ...areas.filter(({ group_key }) => !isResourceType(group_key)),
   ].flatMap((group) => {
-    const permissions = (group.permissions ?? []).filter(({ key }) =>
-      isWorkspacePermissionVisible(key, deploymentEdition),
-    )
+    const permissions = (group.permissions ?? []).filter(({ key }) => isVisible(key))
     const matches = permissions.filter((permission) =>
       `${getPermissionName(t, permission.key, permission.name)} ${getPermissionDescription(t, permission)}`
         .toLocaleLowerCase()
@@ -117,11 +113,15 @@ function ResourcePermissionArea({
 }) {
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data } = useSuspenseQuery(permissionSetListOptions(resourceType, language))
+  const isVisible = useWorkspacePermissionVisibility()
   const matrix = data.items ?? []
 
   return (
     <PermissionArea
-      resource={{ type: resourceType, levels: getAccessLevels(resourceType, matrix) }}
+      resource={{
+        type: resourceType,
+        levels: getAccessLevels(resourceType, matrix, isVisible),
+      }}
       defaultSetPermissions={roleId ? getDefaultSetPermissions(roleId, matrix) : undefined}
       {...props}
     />
