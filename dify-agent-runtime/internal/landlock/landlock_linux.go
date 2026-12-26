@@ -12,6 +12,13 @@ import (
 // Overridden in tests.
 var getABIVersion = ll.LandlockGetABIVersion
 
+// CheckSupport probes whether the running kernel supports Landlock and returns
+// any kernel/syscall error reported by LandlockGetABIVersion.
+func CheckSupport() error {
+	_, err := getABIVersion()
+	return err
+}
+
 // Restrict applies Landlock filesystem restrictions for the current process.
 // ABI v1 kernels get a V1 ruleset: REFER cannot be granted there, so all
 // cross-directory rename/link fail with EXDEV. BestEffort is not an option

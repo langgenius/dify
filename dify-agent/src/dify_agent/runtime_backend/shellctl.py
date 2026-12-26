@@ -165,6 +165,16 @@ async def create_owned_shellctl_lease(
         raise
 
 
+def format_control_command_error(result: CompleteShellCommandResult) -> str:
+    """Return a non-empty diagnostic message for a failed shellctl control command."""
+    output = result.output.strip()
+    if output:
+        return output
+    if result.exit_code is not None:
+        return f"control command failed with exit code {result.exit_code} (no output)"
+    return f"control command failed with status {result.status!r} (no output)"
+
+
 async def run_shellctl_control_command(
     commands: ShellCommandProtocol,
     script: str,
@@ -211,5 +221,6 @@ __all__ = [
     "build_tunnel_dial_config",
     "create_owned_shellctl_lease",
     "create_shellctl_lease",
+    "format_control_command_error",
     "run_shellctl_control_command",
 ]

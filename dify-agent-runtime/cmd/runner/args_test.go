@@ -39,26 +39,67 @@ func TestParseParentArgsWithAndWithoutROFile(t *testing.T) {
 }
 
 func TestBuildAndParseChildArgsRoundTrip(t *testing.T) {
-	args := buildChildArgs(true, []string{"/rt/tunnels/abc/token"}, "/job/script", "/cwd")
-	want := []string{"--exec", "--landlock", "--ro-file", "/rt/tunnels/abc/token", "/job/script", "/cwd"}
-	if !reflect.DeepEqual(args, want) {
-		t.Fatalf("buildChildArgs = %v, want %v", args, want)
+	cases := []struct {
+		name      string
+		isolation bool
+		stdio     bool
+		roFiles   []string
+		script    string
+		cwd       string
+		wantArgs  []string
+	}{
+		{
+			name:      "landlock_and_pty",
+			isolation: true,
+			stdio:     false,
+			roFiles:   []string{"/rt/tunnels/abc/token"},
+			script:    "/job/script",
+			cwd:       "/cwd",
+			wantArgs:  []string{"--exec", "--landlock", "--ro-file", "/rt/tunnels/abc/token", "/job/script", "/cwd"},
+		},
+		{
+			name:      "landlock_and_stdio",
+			isolation: true,
+			stdio:     true,
+			roFiles:   []string{"/rt/tunnels/abc/token"},
+			script:    "/job/script",
+			cwd:       "/cwd",
+			wantArgs:  []string{"--exec", "--landlock", "--stdio", "--ro-file", "/rt/tunnels/abc/token", "/job/script", "/cwd"},
+		},
+		{
+			name:      "no_landlock_and_pty",
+			isolation: false,
+			stdio:     false,
+			roFiles:   []string{"/a", "/b"},
+			script:    "/s",
+			cwd:       "/c",
+			wantArgs:  []string{"--exec", "--ro-file", "/a", "--ro-file", "/b", "/s", "/c"},
+		},
+		{
+			name:      "no_landlock_and_stdio",
+			isolation: false,
+			stdio:     true,
+			roFiles:   nil,
+			script:    "/s",
+			cwd:       "/c",
+			wantArgs:  []string{"--exec", "--stdio", "/s", "/c"},
+		},
 	}
 
-	applyLL, roFiles, scriptPath, cwd, err := parseChildArgs(args[1:])
-	if err != nil {
-		t.Fatalf("parseChildArgs: %v", err)
-	}
-	if !applyLL || !reflect.DeepEqual(roFiles, []string{"/rt/tunnels/abc/token"}) || scriptPath != "/job/script" || cwd != "/cwd" {
-		t.Fatalf("got (%v, %v, %q, %q)", applyLL, roFiles, scriptPath, cwd)
-	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := buildChildArgs(tc.isolation, tc.stdio, tc.roFiles, tc.script, tc.cwd)
+			if !reflect.DeepEqual(args, tc.wantArgs) {
+				t.Fatalf("buildChildArgs = %v, want %v", args, tc.wantArgs)
+			}
 
-	noLL := buildChildArgs(false, []string{"/a", "/b"}, "/s", "/c")
-	applyLL, roFiles, scriptPath, cwd, err = parseChildArgs(noLL[1:])
-	if err != nil {
-		t.Fatalf("parseChildArgs without landlock: %v", err)
-	}
-	if applyLL || !reflect.DeepEqual(roFiles, []string{"/a", "/b"}) || scriptPath != "/s" || cwd != "/c" {
-		t.Fatalf("got (%v, %v, %q, %q)", applyLL, roFiles, scriptPath, cwd)
+			applyLL, stdioMode, roFiles, scriptPath, cwd, err := parseChildArgs(args[1:])
+			if err != nil {
+				t.Fatalf("parseChildArgs: %v", err)
+			}
+			if applyLL != tc.isolation || stdioMode != tc.stdio || !reflect.DeepEqual(roFiles, tc.roFiles) || scriptPath != tc.script || cwd != tc.cwd {
+				t.Fatalf("got (%v, %v, %v, %q, %q)", applyLL, stdioMode, roFiles, scriptPath, cwd)
+			}
+		})
 	}
 }

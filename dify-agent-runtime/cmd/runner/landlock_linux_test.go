@@ -78,15 +78,35 @@ func TestRunnerMissingKernelLandlockSupportDoesNotExecuteScript(t *testing.T) {
 				if !os.IsNotExist(markerErr) {
 					t.Fatalf("user script side effect exists: %v", markerErr)
 				}
+				diagnostics := []string{"apply Landlock restrictions", "missing kernel Landlock support"}
 				if mode == "stdio" {
-					output, err = os.ReadFile(filepath.Join(jobDir, "stderr.log"))
+					stderrLog, err := os.ReadFile(filepath.Join(jobDir, "stderr.log"))
 					if err != nil {
 						t.Fatal(err)
 					}
-				}
-				for _, diagnostic := range []string{"apply Landlock restrictions", "missing kernel Landlock support"} {
-					if !strings.Contains(string(output), diagnostic) {
-						t.Errorf("missing diagnostic %q: %s", diagnostic, output)
+					outputLog, err := os.ReadFile(filepath.Join(jobDir, "output.log"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, diagnostic := range diagnostics {
+						if !strings.Contains(string(stderrLog), diagnostic) {
+							t.Errorf("stderr.log missing diagnostic %q: %q", diagnostic, stderrLog)
+						}
+						if !strings.Contains(string(outputLog), diagnostic) {
+							t.Errorf("output.log missing diagnostic %q: %q", diagnostic, outputLog)
+						}
+					}
+					if string(outputLog) != string(stderrLog) {
+						t.Errorf("output.log = %q, want exact match with stderr.log = %q", outputLog, stderrLog)
+					}
+				} else {
+					for _, diagnostic := range diagnostics {
+						if !strings.Contains(string(output), diagnostic) {
+							t.Errorf("pty output missing diagnostic %q: %q", diagnostic, output)
+						}
+					}
+					if count := strings.Count(string(output), "apply Landlock restrictions"); count != 1 {
+						t.Errorf("pty Landlock diagnostic count = %d, want 1: %q", count, output)
 					}
 				}
 			})
