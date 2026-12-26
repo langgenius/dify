@@ -27,7 +27,7 @@ from graphon.file import FileTransferMethod, FileType
 from models.agent import AgentDebugConversation
 from models.agent_call import AgentCallParentRun
 from models.enums import ConversationFromSource, MessageFileBelongsTo, MessageStatus
-from models.execution_extra_content import ExecutionExtraContent
+from models.execution_extra_content import ExecutionExtraContent, HumanInputContent
 from models.external_agent import ExternalAgentContextSlot
 from models.human_input import (
     HumanInputDelivery,
@@ -246,6 +246,60 @@ def _build_conversation_predicates(
     return predicates
 
 
+def _lock_conversation_forms(
+    session: Session,
+    *,
+    tenant_id: str,
+    app_id: str,
+    conversation_ids: Sequence[str],
+    unshared_run_ids: set[str],
+    message_ids: Sequence[str],
+    agent_message_ids: Sequence[str],
+) -> list[tuple[str, str, str, str | None]]:
+    """Lock forms for the caller's deletable batch and return their IDs and upload-bearing payloads.
+
+    Keep each lookup on the run/node index or the form primary key. A conversation
+    ID alone cannot locate a runless form efficiently. Leave unlinked forms intact.
+    The caller owns the transaction and rolls it back on query or lock failure.
+    """
+    if not unshared_run_ids and not agent_message_ids:
+        return []
+
+    forms = (
+        select(
+            HumanInputForm.id,
+            HumanInputForm.form_definition,
+            HumanInputForm.rendered_content,
+            HumanInputForm.submitted_data,
+        )
+        .where(
+            HumanInputForm.tenant_id == tenant_id,
+            HumanInputForm.app_id == app_id,
+            HumanInputForm.conversation_id.in_(conversation_ids),
+        )
+        .order_by(HumanInputForm.id)
+        .with_for_update()
+    )
+    runless = forms.where(HumanInputForm.workflow_run_id.is_(None))
+    rows: list[tuple[str, str, str, str | None]] = []
+    if unshared_run_ids:
+        rows.extend(session.execute(forms.where(HumanInputForm.workflow_run_id.in_(unshared_run_ids))).tuples())
+        # A Chatflow message can still identify a form that has no run ID of its own.
+        linked_ids = session.scalars(
+            select(HumanInputContent.form_id).where(
+                HumanInputContent.workflow_run_id.in_(unshared_run_ids),
+                HumanInputContent.message_id.in_(message_ids),
+            )
+        )
+        remaining_ids = set(linked_ids).difference(row[0] for row in rows)
+        if remaining_ids:
+            rows.extend(session.execute(runless.where(HumanInputForm.id.in_(remaining_ids))).tuples())
+    if agent_message_ids:
+        # Legacy Agent ask_human stored the turn's message ID as the node ID.
+        rows.extend(session.execute(runless.where(HumanInputForm.node_id.in_(agent_message_ids))).tuples())
+    return rows
+
+
 def delete_conversations_batch_in_session(
     session: Session,
     *,
@@ -452,24 +506,20 @@ def delete_conversations_batch_in_session(
             extract_upload_ids_from_payloads([value for row in thought_payload_rows for value in row])
         )
 
-    # Lock forms owned by this batch. Legacy conversation-only forms have no run ID.
-    conv_hitl_stmt = (
-        select(
-            HumanInputForm.id,
-            HumanInputForm.form_definition,
-            HumanInputForm.rendered_content,
-            HumanInputForm.submitted_data,
-        )
-        .where(
-            HumanInputForm.tenant_id == tenant_id,
-            HumanInputForm.conversation_id.in_(deletable_conversation_ids),
-            or_(HumanInputForm.workflow_run_id.is_(None), HumanInputForm.workflow_run_id.in_(unshared_run_ids)),
-        )
-        .order_by(HumanInputForm.id.asc())
-        .with_for_update()
-        .execution_options(populate_existing=True)
+    conv_hitl_rows = _lock_conversation_forms(
+        session,
+        tenant_id=tenant_id,
+        app_id=app_id,
+        conversation_ids=deletable_conversation_ids,
+        unshared_run_ids=unshared_run_ids,
+        message_ids=deletable_message_ids,
+        agent_message_ids=[
+            msg_id
+            for cid in deletable_conversation_ids
+            if conversation_modes[cid] == AppMode.AGENT
+            for msg_id in message_ids_by_conv[cid]
+        ],
     )
-    conv_hitl_rows = session.execute(conv_hitl_stmt).all()
     conv_hitl_form_ids = [row[0] for row in conv_hitl_rows]
     candidate_upload_ids.update(
         extract_upload_ids_from_payloads([value for row in conv_hitl_rows for value in row[1:]])

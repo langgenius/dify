@@ -9,8 +9,8 @@ from time import monotonic
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import event, select
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from core.human_input_v2.resolved_form import ResolvedForm
 from core.workflow.file_reference import build_file_reference
@@ -1093,6 +1093,77 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
     assert len(collector.collected) == 1
     assert collector.collected[0][0] == _TENANT_ID
     assert set(collector.collected[0][1]) == {ids["conv_ws"], ids["run_ws"]}
+
+
+def test_plain_chat_deletion_does_not_lock_human_input_forms(sqlite_session: Session) -> None:
+    start = datetime(2026, 5, 10)
+    _seed_app(sqlite_session, mode=AppMode.CHAT)
+    target = _seed_conversation(sqlite_session, created_at=start, mode=AppMode.CHAT)
+    _seed_message(sqlite_session, conversation_id=target.id, created_at=start)
+    form_locks: list[str] = []
+
+    def capture_form_locks(state: ORMExecuteState) -> None:
+        if state.is_select:
+            sql = str(state.statement)
+            if "FROM human_input_forms" in sql and "FOR UPDATE" in sql:
+                form_locks.append(sql)
+
+    event.listen(sqlite_session, "do_orm_execute", capture_form_locks)
+    try:
+        result = delete_conversations_batch_in_session(
+            sqlite_session,
+            tenant_id=_TENANT_ID,
+            app_id=_APP_ID,
+            conversation_ids=[target.id],
+            upper_bound=start,
+            now=start,
+        )
+    finally:
+        event.remove(sqlite_session, "do_orm_execute", capture_form_locks)
+
+    assert result.deleted_conversations == 1
+    assert not form_locks
+
+
+def test_legacy_agent_form_is_owned_by_the_conversation_and_message(sqlite_session: Session) -> None:
+    start = datetime(2026, 5, 10)
+    _seed_app(sqlite_session, mode=AppMode.AGENT)
+    target = _seed_conversation(sqlite_session, created_at=start, mode=AppMode.AGENT)
+    other = _seed_conversation(sqlite_session, created_at=start, mode=AppMode.AGENT)
+    message = _seed_message(sqlite_session, conversation_id=target.id, created_at=start)
+
+    def add_form(conversation_id: str, node_id: str) -> str:
+        form = HumanInputForm(
+            tenant_id=_TENANT_ID,
+            app_id=_APP_ID,
+            workflow_run_id=None,
+            conversation_id=conversation_id,
+            node_id=node_id,
+            form_definition="{}",
+            rendered_content="approve?",
+            status=HumanInputFormStatus.SUBMITTED,
+            expiration_time=start + timedelta(hours=1),
+        )
+        sqlite_session.add(form)
+        sqlite_session.flush()
+        return form.id
+
+    owned = add_form(target.id, message.id)
+    unrelated = add_form(other.id, message.id)
+    missing_message = add_form(target.id, str(uuid4()))
+    result = delete_conversations_batch_in_session(
+        sqlite_session,
+        tenant_id=_TENANT_ID,
+        app_id=_APP_ID,
+        conversation_ids=[target.id],
+        upper_bound=start,
+        now=start,
+    )
+
+    assert result.deleted_conversations == 1
+    assert sqlite_session.get(HumanInputForm, owned) is None
+    assert sqlite_session.get(HumanInputForm, unrelated) is not None
+    assert sqlite_session.get(HumanInputForm, missing_message) is not None
 
 
 @pytest.mark.parametrize("shared", [False, True])
