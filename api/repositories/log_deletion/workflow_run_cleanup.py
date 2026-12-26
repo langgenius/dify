@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final, Protocol
+from typing import Any, Final, Protocol
 
 from psycopg2.errors import QueryCanceled
 from pymysql.constants import ER
@@ -183,7 +183,7 @@ def _decode_json_payload(payload: object) -> object:
     return payload
 
 
-def extract_upload_ids_from_payloads(payloads: Sequence[object]) -> set[str]:
+def extract_upload_ids_from_payloads(payloads: Iterable[object]) -> set[str]:
     """Collect upload candidates from selected log payloads, excluding text-only preview links."""
     return {
         file_id
@@ -191,6 +191,18 @@ def extract_upload_ids_from_payloads(payloads: Sequence[object]) -> set[str]:
         for file_id in trusted_upload_file_ids(_decode_json_payload(payload))
         if not isinstance(file_id, TextLinkedUploadFileId)
     }
+
+
+def collect_payload_upload_ids(session: Session, *queries: Select[tuple[Any, ...]]) -> set[str]:
+    """Stream payload-only projections in the caller's transaction and retain only file IDs.
+
+    Close each cursor before issuing the next query, including on extraction errors.
+    """
+    file_ids: set[str] = set()
+    for query in queries:
+        with session.execute(query.execution_options(yield_per=64)) as rows:
+            file_ids.update(extract_upload_ids_from_payloads(value for row in rows for value in row))
+    return file_ids
 
 
 def deleted_rowcount(result: object) -> int:
@@ -264,10 +276,10 @@ def find_shared_workflow_run_ids(
     *,
     tenant_id: str,
     run_ids: Sequence[str],
-    ignored_message_ids: Sequence[str] = (),
+    ignored_conversation_ids: Sequence[str] = (),
     check_workflow_app_logs: bool = False,
 ) -> set[str]:
-    """Return workflow run IDs still referenced by records outside the current deletion target."""
+    """Return runs referenced outside the batch, excluding only conversations being deleted in full."""
     if not run_ids:
         return set()
 
@@ -283,8 +295,8 @@ def find_shared_workflow_run_ids(
     )
 
     msg_stmt = workflow_run_message_references(tenant_id=tenant_id).where(Message.workflow_run_id.in_(run_ids))
-    if ignored_message_ids:
-        msg_stmt = msg_stmt.where(Message.id.notin_(ignored_message_ids))
+    if ignored_conversation_ids:
+        msg_stmt = msg_stmt.where(Message.conversation_id.notin_(ignored_conversation_ids))
     shared_ids.update(run_id for run_id in session.scalars(msg_stmt) if run_id is not None)
 
     if check_workflow_app_logs:
@@ -310,85 +322,56 @@ def collect_workflow_run_cleanup_artifacts(
         return WorkflowRunCleanupArtifacts(exclusive_blob_keys=(), candidate_upload_file_ids=())
 
     blob_keys: set[str] = set()
-    candidate_file_ids: set[str] = set()
 
-    # 1. Exclusive pause state blobs.
+    # Exclusive pause state blobs.
     for key in session.scalars(
         select(WorkflowPause.state_object_key).where(WorkflowPause.workflow_run_id.in_(run_ids))
     ):
         if key:
             blob_keys.add(key)
 
-    # 2. WorkflowRun payload UploadFile references.
-    run_payload_rows = session.execute(
+    # Read node and form payloads without materializing their IDs or the entire result set.
+    nodes = (
+        WorkflowNodeExecutionModel.tenant_id == tenant_id,
+        WorkflowNodeExecutionModel.workflow_run_id.in_(run_ids),
+    )
+    forms = (HumanInputForm.tenant_id == tenant_id, HumanInputForm.workflow_run_id.in_(run_ids))
+    candidate_file_ids = collect_payload_upload_ids(
+        session,
         select(WorkflowRun.inputs, WorkflowRun.outputs).where(
-            WorkflowRun.tenant_id == tenant_id,
-            WorkflowRun.id.in_(run_ids),
-        )
-    ).all()
-    candidate_file_ids.update(extract_upload_ids_from_payloads([value for row in run_payload_rows for value in row]))
-
-    # 3. Node executions + offloaded UploadFile records.
-    node_exec_rows = session.execute(
+            WorkflowRun.tenant_id == tenant_id, WorkflowRun.id.in_(run_ids)
+        ),
         select(
-            WorkflowNodeExecutionModel.id,
             WorkflowNodeExecutionModel.inputs,
             WorkflowNodeExecutionModel.process_data,
             WorkflowNodeExecutionModel.outputs,
             WorkflowNodeExecutionModel.execution_metadata,
-        ).where(
-            WorkflowNodeExecutionModel.tenant_id == tenant_id,
-            WorkflowNodeExecutionModel.workflow_run_id.in_(run_ids),
-        )
-    ).all()
-    node_exec_ids = [row[0] for row in node_exec_rows]
-    candidate_file_ids.update(extract_upload_ids_from_payloads([value for row in node_exec_rows for value in row[1:]]))
-    if node_exec_ids:
-        candidate_file_ids.update(
-            session.scalars(
-                select(WorkflowNodeExecutionOffload.file_id).where(
-                    WorkflowNodeExecutionOffload.tenant_id == tenant_id,
-                    WorkflowNodeExecutionOffload.node_execution_id.in_(node_exec_ids),
-                )
-            )
-        )
-
-    # 4. Legacy HITL forms + direct upload associations.
-    legacy_form_rows = session.execute(
-        select(
-            HumanInputForm.id,
-            HumanInputForm.form_definition,
-            HumanInputForm.rendered_content,
-            HumanInputForm.submitted_data,
-        ).where(
-            HumanInputForm.tenant_id == tenant_id,
-            HumanInputForm.workflow_run_id.in_(run_ids),
-        )
-    ).all()
-    legacy_form_ids = [row[0] for row in legacy_form_rows]
-    candidate_file_ids.update(
-        extract_upload_ids_from_payloads([value for row in legacy_form_rows for value in row[1:]])
-    )
-    if legacy_form_ids:
-        candidate_file_ids.update(
-            session.scalars(
-                select(HumanInputFormUploadFile.upload_file_id).where(
-                    HumanInputFormUploadFile.tenant_id == tenant_id,
-                    HumanInputFormUploadFile.form_id.in_(legacy_form_ids),
-                )
-            )
-        )
-
-    # 5. HITL v2 forms submission UploadFile references.
-    v2_form_rows = session.execute(
+        ).where(*nodes),
+        select(HumanInputForm.form_definition, HumanInputForm.rendered_content, HumanInputForm.submitted_data).where(
+            *forms
+        ),
         select(HitlV2Form.raw_submission_inputs, HitlV2Form.normalized_submission_data).where(
-            HitlV2Form.tenant_id == tenant_id,
-            HitlV2Form.workflow_run_id.in_(run_ids),
+            HitlV2Form.tenant_id == tenant_id, HitlV2Form.workflow_run_id.in_(run_ids)
+        ),
+    )
+    candidate_file_ids.update(
+        session.scalars(
+            select(WorkflowNodeExecutionOffload.file_id).where(
+                WorkflowNodeExecutionOffload.tenant_id == tenant_id,
+                WorkflowNodeExecutionOffload.node_execution_id.in_(select(WorkflowNodeExecutionModel.id).where(*nodes)),
+            )
         )
-    ).all()
-    candidate_file_ids.update(extract_upload_ids_from_payloads([value for row in v2_form_rows for value in row]))
+    )
+    candidate_file_ids.update(
+        session.scalars(
+            select(HumanInputFormUploadFile.upload_file_id).where(
+                HumanInputFormUploadFile.tenant_id == tenant_id,
+                HumanInputFormUploadFile.form_id.in_(select(HumanInputForm.id).where(*forms)),
+            )
+        )
+    )
 
-    # 6. External Agent file leases (UploadFile IDs + unshared temporary storage copies).
+    # External Agent file leases (UploadFile IDs + unshared temporary storage copies).
     invocation_ids = list(
         session.scalars(
             select(ExternalAgentInvocation.id).where(
@@ -674,27 +657,19 @@ def delete_workflow_runs_in_session(
     )
 
     # 7. Node executions (including nested workflow-tool rows with the same workflow_run_id) & offloads.
-    node_exec_ids = list(
-        session.scalars(
-            select(WorkflowNodeExecutionModel.id).where(
-                WorkflowNodeExecutionModel.tenant_id == tenant_id,
-                WorkflowNodeExecutionModel.workflow_run_id.in_(run_id_list),
-            )
-        )
+    nodes = (
+        WorkflowNodeExecutionModel.tenant_id == tenant_id,
+        WorkflowNodeExecutionModel.workflow_run_id.in_(run_id_list),
     )
-    if node_exec_ids:
-        session.execute(
-            delete(WorkflowNodeExecutionOffload).where(
-                WorkflowNodeExecutionOffload.tenant_id == tenant_id,
-                WorkflowNodeExecutionOffload.node_execution_id.in_(node_exec_ids),
-            )
+    session.execute(
+        delete(WorkflowNodeExecutionOffload)
+        .where(
+            WorkflowNodeExecutionOffload.tenant_id == tenant_id,
+            WorkflowNodeExecutionOffload.node_execution_id.in_(select(WorkflowNodeExecutionModel.id).where(*nodes)),
         )
-        session.execute(
-            delete(WorkflowNodeExecutionModel).where(
-                WorkflowNodeExecutionModel.tenant_id == tenant_id,
-                WorkflowNodeExecutionModel.id.in_(node_exec_ids),
-            )
-        )
+        .execution_options(synchronize_session=False)
+    )
+    session.execute(delete(WorkflowNodeExecutionModel).where(*nodes).execution_options(synchronize_session=False))
 
     # 8. Trigger logs, app logs, and root workflow runs.
     session.execute(

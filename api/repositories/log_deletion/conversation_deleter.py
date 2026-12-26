@@ -65,13 +65,13 @@ from repositories.log_deletion.transaction import log_deletion_transaction
 from repositories.log_deletion.workflow_run_cleanup import (
     ACTIVE_WORKFLOW_RUN_STATUSES,
     AgentResourceCollectorPort,
+    collect_payload_upload_ids,
     collect_workflow_run_cleanup_artifacts,
     decode_keyset_cursor,
     delete_workflow_runs_in_session,
     deleted_rowcount,
     effective_log_deletion_upper_bound,
     encode_keyset_cursor,
-    extract_upload_ids_from_payloads,
     find_active_workflow_run_ids,
     find_shared_workflow_run_ids,
     run_post_commit_log_deletion_cleanup,
@@ -253,25 +253,20 @@ def _lock_conversation_forms(
     app_id: str,
     conversation_ids: Sequence[str],
     unshared_run_ids: set[str],
-    message_ids: Sequence[str],
-    agent_message_ids: Sequence[str],
-) -> list[tuple[str, str, str, str | None]]:
-    """Lock forms for the caller's deletable batch and return their IDs and upload-bearing payloads.
+    message_ids: Select[tuple[str]],
+    agent_conversation_ids: Sequence[str],
+) -> list[str]:
+    """Lock forms for the caller's deletable batch and return their IDs for cleanup.
 
     Keep each lookup on the run/node index or the form primary key. A conversation
     ID alone cannot locate a runless form efficiently. Leave unlinked forms intact.
     The caller owns the transaction and rolls it back on query or lock failure.
     """
-    if not unshared_run_ids and not agent_message_ids:
+    if not unshared_run_ids and not agent_conversation_ids:
         return []
 
     forms = (
-        select(
-            HumanInputForm.id,
-            HumanInputForm.form_definition,
-            HumanInputForm.rendered_content,
-            HumanInputForm.submitted_data,
-        )
+        select(HumanInputForm.id)
         .where(
             HumanInputForm.tenant_id == tenant_id,
             HumanInputForm.app_id == app_id,
@@ -281,9 +276,9 @@ def _lock_conversation_forms(
         .with_for_update()
     )
     runless = forms.where(HumanInputForm.workflow_run_id.is_(None))
-    rows: list[tuple[str, str, str, str | None]] = []
+    form_ids: list[str] = []
     if unshared_run_ids:
-        rows.extend(session.execute(forms.where(HumanInputForm.workflow_run_id.in_(unshared_run_ids))).tuples())
+        form_ids.extend(session.scalars(forms.where(HumanInputForm.workflow_run_id.in_(unshared_run_ids))))
         # A Chatflow message can still identify a form that has no run ID of its own.
         linked_ids = session.scalars(
             select(HumanInputContent.form_id).where(
@@ -291,13 +286,14 @@ def _lock_conversation_forms(
                 HumanInputContent.message_id.in_(message_ids),
             )
         )
-        remaining_ids = set(linked_ids).difference(row[0] for row in rows)
+        remaining_ids = set(linked_ids).difference(form_ids)
         if remaining_ids:
-            rows.extend(session.execute(runless.where(HumanInputForm.id.in_(remaining_ids))).tuples())
-    if agent_message_ids:
-        # Legacy Agent ask_human stored the turn's message ID as the node ID.
-        rows.extend(session.execute(runless.where(HumanInputForm.node_id.in_(agent_message_ids))).tuples())
-    return rows
+            form_ids.extend(session.scalars(runless.where(HumanInputForm.id.in_(remaining_ids))))
+    if agent_conversation_ids:
+        # Legacy Agent ask_human stored the message UUID as a text node ID. Keep the indexed node_id uncast.
+        agent_message_ids = select(Message.id.cast(String)).where(Message.conversation_id.in_(agent_conversation_ids))
+        form_ids.extend(session.scalars(runless.where(HumanInputForm.node_id.in_(agent_message_ids))))
+    return form_ids
 
 
 def delete_conversations_batch_in_session(
@@ -354,26 +350,30 @@ def delete_conversations_batch_in_session(
         )
 
     # 2. Load messages and lock linked workflow runs before evaluating active/post-cutoff state.
-    msg_rows = session.execute(
-        select(
-            Message.id,
-            Message.conversation_id,
-            Message.workflow_run_id,
-            Message.created_at,
-            Message.status,
-        ).where(Message.conversation_id.in_(existing_conversation_ids))
-    ).all()
-    message_ids_by_conv: dict[str, list[str]] = {cid: [] for cid in existing_conversation_ids}
+    messages = select(
+        Message.id,
+        Message.conversation_id,
+        Message.workflow_run_id,
+        Message.created_at,
+        Message.status,
+    ).where(Message.conversation_id.in_(existing_conversation_ids))
+    conversations_with_messages: set[str] = set()
+    agent_message_ids: dict[str, list[str]] = {
+        cid: [] for cid, mode in conversation_modes.items() if mode == AppMode.AGENT
+    }
     run_ids_by_conv: dict[str, set[str]] = {cid: set() for cid in existing_conversation_ids}
     skipped_by_message_guard: set[str] = set()
     all_linked_run_ids_set: set[str] = set()
-    for msg_id, conv_id, run_id, msg_created_at, msg_status in msg_rows:
-        message_ids_by_conv[conv_id].append(msg_id)
-        if ensure_naive_utc_datetime(msg_created_at) > upper_bound or msg_status == MessageStatus.PAUSED:
-            skipped_by_message_guard.add(conv_id)
-        if run_id is not None:
-            run_ids_by_conv[conv_id].add(run_id)
-            all_linked_run_ids_set.add(run_id)
+    with session.execute(messages.execution_options(yield_per=64)) as msg_rows:
+        for msg_id, conv_id, run_id, msg_created_at, msg_status in msg_rows:
+            conversations_with_messages.add(conv_id)
+            if conv_id in agent_message_ids:
+                agent_message_ids[conv_id].append(msg_id)
+            if ensure_naive_utc_datetime(msg_created_at) > upper_bound or msg_status == MessageStatus.PAUSED:
+                skipped_by_message_guard.add(conv_id)
+            if run_id is not None:
+                run_ids_by_conv[conv_id].add(run_id)
+                all_linked_run_ids_set.add(run_id)
 
     locked_linked_run_ids: list[str] = []
     if all_linked_run_ids_set:
@@ -397,8 +397,8 @@ def delete_conversations_batch_in_session(
     # Resolve only this batch's Agent turns by primary key, without rescanning the app's call history.
     root_ids = [
         agent_app_call_root_id(app_id, message_id)
-        for cid, ids in message_ids_by_conv.items()
-        if conversation_modes[cid] == AppMode.AGENT and cid not in skipped_by_message_guard
+        for cid, ids in agent_message_ids.items()
+        if cid not in skipped_by_message_guard
         for message_id in ids
     ]
     if root_ids:
@@ -434,7 +434,10 @@ def delete_conversations_batch_in_session(
             retired_workspace_ids=(),
         )
 
-    deletable_message_ids = [msg_id for cid in deletable_conversation_ids for msg_id in message_ids_by_conv[cid]]
+    # All message-dependent queries run before the parent messages are deleted.
+    has_messages = not conversations_with_messages.isdisjoint(deletable_conversation_ids)
+    message_scope = Message.conversation_id.in_(deletable_conversation_ids)
+    deletable_message_ids = select(Message.id).where(message_scope)
 
     # 4. Partition linked workflow runs into exclusive (hard-delete) vs shared (preserve).
     # Conversation forms can outlive their run row. Check all message links, but only cascade locked runs.
@@ -443,7 +446,7 @@ def delete_conversations_batch_in_session(
         session,
         tenant_id=tenant_id,
         run_ids=sorted(linked_run_ids),
-        ignored_message_ids=deletable_message_ids,
+        ignored_conversation_ids=deletable_conversation_ids,
         check_workflow_app_logs=True,
     )
     unshared_run_ids = linked_run_ids - shared_run_ids
@@ -458,32 +461,32 @@ def delete_conversations_batch_in_session(
     candidate_upload_ids.update(run_artifacts.candidate_upload_file_ids)
 
     # A copied URL in chat text does not establish ownership of the linked file.
-    conversation_inputs = session.scalars(
-        select(Conversation._inputs).where(Conversation.id.in_(deletable_conversation_ids))
-    ).all()
-    candidate_upload_ids.update(extract_upload_ids_from_payloads(conversation_inputs))
-
-    conv_var_payloads = list(
-        session.scalars(
+    candidate_upload_ids.update(
+        collect_payload_upload_ids(
+            session,
+            select(Conversation._inputs).where(Conversation.id.in_(deletable_conversation_ids)),
             select(ConversationVariable.data).where(
                 ConversationVariable.app_id == app_id,
                 ConversationVariable.conversation_id.in_(deletable_conversation_ids),
-            )
-        )
-    )
-    tool_var_payloads = list(
-        session.scalars(
+            ),
             select(ToolConversationVariables.variables_str).where(
                 ToolConversationVariables.tenant_id == tenant_id,
                 ToolConversationVariables.conversation_id.in_(deletable_conversation_ids),
-            )
+            ),
         )
     )
-    candidate_upload_ids.update(extract_upload_ids_from_payloads([*conv_var_payloads, *tool_var_payloads]))
-
-    if deletable_message_ids:
-        message_inputs = session.scalars(select(Message._inputs).where(Message.id.in_(deletable_message_ids))).all()
-        candidate_upload_ids.update(extract_upload_ids_from_payloads(message_inputs))
+    if has_messages:
+        candidate_upload_ids.update(
+            collect_payload_upload_ids(
+                session,
+                select(Message._inputs).where(message_scope),
+                select(
+                    MessageAgentThought.tool_input,
+                    MessageAgentThought.observation,
+                    MessageAgentThought.message_files,
+                ).where(MessageAgentThought.message_id.in_(deletable_message_ids)),
+            )
+        )
         candidate_upload_ids.update(
             file_id
             for file_id in session.scalars(
@@ -495,36 +498,25 @@ def delete_conversations_batch_in_session(
             )
             if file_id is not None
         )
-        thought_payload_rows = session.execute(
-            select(
-                MessageAgentThought.tool_input,
-                MessageAgentThought.observation,
-                MessageAgentThought.message_files,
-            ).where(MessageAgentThought.message_id.in_(deletable_message_ids))
-        ).all()
-        candidate_upload_ids.update(
-            extract_upload_ids_from_payloads([value for row in thought_payload_rows for value in row])
-        )
 
-    conv_hitl_rows = _lock_conversation_forms(
+    conv_hitl_form_ids = _lock_conversation_forms(
         session,
         tenant_id=tenant_id,
         app_id=app_id,
         conversation_ids=deletable_conversation_ids,
         unshared_run_ids=unshared_run_ids,
         message_ids=deletable_message_ids,
-        agent_message_ids=[
-            msg_id
-            for cid in deletable_conversation_ids
-            if conversation_modes[cid] == AppMode.AGENT
-            for msg_id in message_ids_by_conv[cid]
-        ],
-    )
-    conv_hitl_form_ids = [row[0] for row in conv_hitl_rows]
-    candidate_upload_ids.update(
-        extract_upload_ids_from_payloads([value for row in conv_hitl_rows for value in row[1:]])
+        agent_conversation_ids=[cid for cid in deletable_conversation_ids if agent_message_ids.get(cid)],
     )
     if conv_hitl_form_ids:
+        candidate_upload_ids.update(
+            collect_payload_upload_ids(
+                session,
+                select(
+                    HumanInputForm.form_definition, HumanInputForm.rendered_content, HumanInputForm.submitted_data
+                ).where(HumanInputForm.tenant_id == tenant_id, HumanInputForm.id.in_(conv_hitl_form_ids)),
+            )
+        )
         candidate_upload_ids.update(
             session.scalars(
                 select(HumanInputFormUploadFile.upload_file_id).where(
@@ -540,13 +532,14 @@ def delete_conversations_batch_in_session(
     )
     # BaseAppRunner saves model images without a conversation ID. Match its exact attachment
     # format so that tool outputs linking to existing files do not establish ownership.
-    model_message_ids = [
-        msg_id
+    model_conversation_ids = [
+        cid
         for cid in deletable_conversation_ids
-        if conversation_modes[cid] in (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION)
-        for msg_id in message_ids_by_conv[cid]
+        if cid in conversations_with_messages
+        and conversation_modes[cid] in (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION)
     ]
-    if model_message_ids:
+    if model_conversation_ids:
+        model_message_ids = select(Message.id).where(Message.conversation_id.in_(model_conversation_ids))
         model_images = (
             select(ToolFile.id)
             .join(MessageFile, MessageFile.upload_file_id == ToolFile.id)
@@ -566,14 +559,19 @@ def delete_conversations_batch_in_session(
         candidate_tool_file_ids = tuple(session.scalars(conversation_files))
 
     # 6. Detach application-level annotations (preserve rows, clear conversation/message FKs).
-    annotation_filter: ColumnElement[bool] = MessageAnnotation.conversation_id.in_(deletable_conversation_ids)
-    if deletable_message_ids:
-        annotation_filter = or_(annotation_filter, MessageAnnotation.message_id.in_(deletable_message_ids))
-    session.execute(
+    # Keep conversation and message lookups separate so both indexes remain usable.
+    detach = (
         update(MessageAnnotation)
-        .where(MessageAnnotation.app_id == app_id, annotation_filter)
+        .where(MessageAnnotation.app_id == app_id)
         .values(conversation_id=None, message_id=None)
     )
+    session.execute(detach.where(MessageAnnotation.conversation_id.in_(deletable_conversation_ids)))
+    if has_messages:
+        session.execute(
+            detach.where(MessageAnnotation.message_id.in_(deletable_message_ids)).execution_options(
+                synchronize_session=False
+            )
+        )
 
     # 7. Retire CONVERSATION-owned Agent Workspaces before removing conversations.
     retired_workspace_ids: list[str] = AgentWorkspaceRepository(session=session).retire_all_for_conversations(
@@ -583,32 +581,33 @@ def delete_conversations_batch_in_session(
     )
 
     # 8. Hard-delete message-dependent records.
-    if deletable_message_ids:
-        session.execute(
-            delete(AppAnnotationHitHistory).where(
-                AppAnnotationHitHistory.app_id == app_id,
-                AppAnnotationHitHistory.message_id.in_(deletable_message_ids),
-            )
-        )
-        session.execute(
-            delete(DatasetRetrieverResource).where(DatasetRetrieverResource.message_id.in_(deletable_message_ids))
-        )
+    if has_messages:
         extra_content_stmt = delete(ExecutionExtraContent).where(
             ExecutionExtraContent.message_id.in_(deletable_message_ids)
         )
         if shared_run_ids:
             extra_content_stmt = extra_content_stmt.where(ExecutionExtraContent.workflow_run_id.notin_(shared_run_ids))
-        session.execute(extra_content_stmt)
-
-        session.execute(delete(MessageAgentThought).where(MessageAgentThought.message_id.in_(deletable_message_ids)))
-        session.execute(delete(MessageChain).where(MessageChain.message_id.in_(deletable_message_ids)))
-        session.execute(delete(MessageFile).where(MessageFile.message_id.in_(deletable_message_ids)))
-        session.execute(
+        # ORM synchronization would fetch affected primary keys back into the worker for these subqueries.
+        for statement in (
+            delete(AppAnnotationHitHistory).where(
+                AppAnnotationHitHistory.app_id == app_id,
+                AppAnnotationHitHistory.message_id.in_(deletable_message_ids),
+            ),
+            delete(DatasetRetrieverResource).where(DatasetRetrieverResource.message_id.in_(deletable_message_ids)),
+            extra_content_stmt,
+            delete(MessageAgentThought).where(MessageAgentThought.message_id.in_(deletable_message_ids)),
+            delete(MessageChain).where(MessageChain.message_id.in_(deletable_message_ids)),
+            delete(MessageFile).where(MessageFile.message_id.in_(deletable_message_ids)),
             delete(SavedMessage).where(
                 SavedMessage.app_id == app_id,
                 SavedMessage.message_id.in_(deletable_message_ids),
-            )
-        )
+            ),
+            delete(MessageFeedback).where(
+                MessageFeedback.app_id == app_id,
+                MessageFeedback.message_id.in_(deletable_message_ids),
+            ),
+        ):
+            session.execute(statement.execution_options(synchronize_session=False))
 
     # 9. Hard-delete conversation-dependent records.
     session.execute(
@@ -618,10 +617,12 @@ def delete_conversations_batch_in_session(
             ExternalAgentContextSlot.conversation_id.in_(deletable_conversation_ids),
         )
     )
-    feedback_filter: ColumnElement[bool] = MessageFeedback.conversation_id.in_(deletable_conversation_ids)
-    if deletable_message_ids:
-        feedback_filter = or_(feedback_filter, MessageFeedback.message_id.in_(deletable_message_ids))
-    session.execute(delete(MessageFeedback).where(MessageFeedback.app_id == app_id, feedback_filter))
+    session.execute(
+        delete(MessageFeedback).where(
+            MessageFeedback.app_id == app_id,
+            MessageFeedback.conversation_id.in_(deletable_conversation_ids),
+        )
+    )
     session.execute(
         delete(ToolConversationVariables).where(
             ToolConversationVariables.tenant_id == tenant_id,
@@ -677,7 +678,7 @@ def delete_conversations_batch_in_session(
     )
 
     # 10. Hard-delete messages before conversations to satisfy messages.conversation_id -> conversations.id FK.
-    msg_result = session.execute(delete(Message).where(Message.conversation_id.in_(deletable_conversation_ids)))
+    msg_result = session.execute(delete(Message).where(message_scope))
     deleted_messages = deleted_rowcount(msg_result)
     conv_result = session.execute(
         delete(Conversation).where(

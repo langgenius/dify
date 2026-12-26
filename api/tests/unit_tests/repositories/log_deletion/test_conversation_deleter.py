@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from time import monotonic
@@ -1093,6 +1093,59 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
     assert len(collector.collected) == 1
     assert collector.collected[0][0] == _TENANT_ID
     assert set(collector.collected[0][1]) == {ids["conv_ws"], ids["run_ws"]}
+
+
+# spec: app-log-deletion/a-conversation-started-long-ago-but-has-newer-messages
+def test_chatflow_batch_streams_uploads_and_keeps_runs_shared_with_skipped_chats(sqlite_session: Session) -> None:
+    cutoff = datetime(2026, 5, 10)
+    _seed_app(sqlite_session)
+    target = _seed_conversation(sqlite_session, created_at=cutoff)
+    skipped = _seed_conversation(sqlite_session, created_at=cutoff)
+    shared = _seed_workflow_run(sqlite_session, created_at=cutoff)
+
+    # Every row has a distinct upload so a missed page is detectable regardless of query order.
+    uploads = [str(uuid4()) for _ in range(65)]
+    message_ids: set[str] = set()
+    for index, file_id in enumerate(uploads):
+        message = _seed_message(
+            sqlite_session,
+            conversation_id=target.id,
+            created_at=cutoff,
+            workflow_run_id=shared.id if index == 0 else None,
+        )
+        message_ids.add(message.id)
+        message._inputs = {"doc": {"transfer_method": "local_file", "upload_file_id": file_id}}
+    newer = _seed_message(
+        sqlite_session,
+        conversation_id=skipped.id,
+        created_at=cutoff + timedelta(seconds=1),
+        workflow_run_id=shared.id,
+    )
+    newer._inputs = {"doc": {"transfer_method": "local_file", "upload_file_id": str(uuid4())}}
+    sqlite_session.flush()
+
+    @event.listens_for(sqlite_session.connection(), "before_cursor_execute")
+    def check_message_parameters(
+        _conn: object, _cursor: object, _sql: str, parameters: Mapping[str, object] | Sequence[object], *_args: object
+    ) -> None:
+        """Keep message IDs in subqueries even when a conversation spans multiple fetches."""
+        values = parameters.values() if isinstance(parameters, Mapping) else parameters
+        assert message_ids.isdisjoint(values)
+
+    result = delete_conversations_batch_in_session(
+        sqlite_session,
+        tenant_id=_TENANT_ID,
+        app_id=_APP_ID,
+        conversation_ids=[target.id, skipped.id],
+        upper_bound=cutoff,
+        now=cutoff + timedelta(days=1),
+    )
+
+    assert (result.deleted_conversations, result.deleted_messages, result.skipped_conversations) == (1, len(uploads), 1)
+    assert set(result.candidate_upload_file_ids) == set(uploads)
+    assert sqlite_session.scalars(select(Conversation.id)).all() == [skipped.id]
+    assert sqlite_session.scalars(select(Message.id)).all() == [newer.id]
+    assert sqlite_session.scalars(select(WorkflowRun.id)).all() == [shared.id]
 
 
 def test_plain_chat_deletion_does_not_lock_human_input_forms(sqlite_session: Session) -> None:
