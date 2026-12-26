@@ -85,16 +85,16 @@ export default function McpConnections() {
                 <tr className="border-t border-divider-regular">
                   <td className="px-3 py-2.5">
                     <SkeletonText className="w-28 system-xs-medium" />
-                    <SkeletonText className="w-40 system-xs-regular" />
+                    <SkeletonText className="w-40" />
                   </td>
                   <td className="px-3">
-                    <SkeletonText className="w-24 system-xs-regular" />
+                    <SkeletonText className="w-24" />
                   </td>
                   <td className="px-3">
-                    <SkeletonText className="w-14 system-xs-regular" />
+                    <SkeletonText className="w-14" />
                   </td>
                   <td className="px-3">
-                    <SkeletonText className="w-16 system-xs-regular" />
+                    <SkeletonText className="w-16" />
                   </td>
                   <td className="px-3">
                     <Skeleton className="ms-auto h-6 w-20 rounded-md" />
