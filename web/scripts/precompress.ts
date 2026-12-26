@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -27,9 +27,15 @@ export async function precompress(directory: string, concurrency = availablePara
   const compressNext = async () => {
     for (let file = files.pop(); file; file = files.pop()) {
       const source = await readFile(file)
-      if (source.length < MIN_BYTES) continue
-      const output = await gzip(source, { level: 9 })
-      if (output.length < source.length) await writeFile(`${file}.gz`, output)
+      const output = source.length < MIN_BYTES ? null : await gzip(source, { level: 9 })
+      if (output && output.length < source.length) {
+        await writeFile(`${file}.gz`, output)
+      } else {
+        // Rerunning over a previous build must not leave a stale `.gz` next to a
+        // replaced asset that is now too small or no longer benefits from gzip:
+        // the server would keep serving the old bytes to gzip clients.
+        await rm(`${file}.gz`, { force: true })
+      }
     }
   }
   await Promise.all(Array.from({ length: concurrency }, compressNext))
