@@ -173,7 +173,9 @@ class WorkflowAgentComposerApi(Resource):
     )
     @console_ns.doc(params=query_params_from_model(WorkflowAgentComposerQuery))
     @error_responses(AppNotFoundError)
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_COMPOSER_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())]
+    )
     @model_validate(WorkflowAgentComposerQuery)
     def get(
         self, req_data: WorkflowAgentComposerQuery, context: RequestContext, app_id: UUID, node_id: str
@@ -258,7 +260,9 @@ class WorkflowAgentComposerValidateApi(Resource):
         console_ns.models[AgentComposerValidateResponse.__name__],
     )
     @error_responses(AppNotFoundError)
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_COMPOSER_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())]
+    )
     @model_validate(ComposerSavePayload)
     def post(
         self, req_data: ComposerSavePayload, context: RequestContext, app_id: UUID, node_id: str
@@ -277,7 +281,9 @@ class WorkflowAgentComposerCandidatesApi(Resource):
         HTTPStatus.OK, "Workflow agent composer candidates", console_ns.models[AgentComposerCandidatesResponse.__name__]
     )
     @error_responses(AppNotFoundError)
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_COMPOSER_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())]
+    )
     def get(self, context: RequestContext, app_id: UUID, node_id: str) -> dict[str, object]:
         """Return candidates for the admitted workflow or snippet node."""
         with _workflow_composer_errors():
@@ -294,7 +300,9 @@ class WorkflowAgentComposerImpactApi(Resource):
         HTTPStatus.OK, "Workflow agent composer impact", console_ns.models[AgentComposerImpactResponse.__name__]
     )
     @error_responses(AppNotFoundError)
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_COMPOSER_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())]
+    )
     @model_validate(ComposerSavePayload)
     def post(
         self, req_data: ComposerSavePayload, context: RequestContext, app_id: UUID, node_id: str
@@ -356,7 +364,10 @@ class SnippetAgentComposerApi(Resource):
         HTTPStatus.OK, "Snippet agent composer state", console_ns.models[WorkflowAgentComposerResponse.__name__]
     )
     @console_ns.doc(params=query_params_from_model(WorkflowAgentComposerQuery))
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_COMPOSER_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace())],
+    )
     @model_validate(WorkflowAgentComposerQuery)
     def get(
         self, req_data: WorkflowAgentComposerQuery, context: RequestContext, snippet_id: UUID, node_id: str
@@ -436,7 +447,10 @@ class SnippetAgentComposerValidateApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Snippet agent composer validation", console_ns.models[AgentComposerValidateResponse.__name__]
     )
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_COMPOSER_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace())],
+    )
     @model_validate(ComposerSavePayload)
     def post(
         self, req_data: ComposerSavePayload, context: RequestContext, snippet_id: UUID, node_id: str
@@ -454,7 +468,10 @@ class SnippetAgentComposerCandidatesApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Snippet agent composer candidates", console_ns.models[AgentComposerCandidatesResponse.__name__]
     )
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_COMPOSER_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace())],
+    )
     def get(self, context: RequestContext, snippet_id: UUID, node_id: str) -> dict[str, object]:
         """Return candidates for the admitted workflow or snippet node."""
         with _workflow_composer_errors():
@@ -470,7 +487,10 @@ class SnippetAgentComposerImpactApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Snippet agent composer impact", console_ns.models[AgentComposerImpactResponse.__name__]
     )
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_COMPOSER_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace())],
+    )
     @model_validate(ComposerSavePayload)
     def post(
         self, req_data: ComposerSavePayload, context: RequestContext, snippet_id: UUID, node_id: str

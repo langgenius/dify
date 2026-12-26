@@ -5,12 +5,15 @@ from http import HTTPStatus
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
+from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.datasets.error import WebsiteCrawlRequestError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
+from core.rbac.entities import RBACPermission
 from domain.website_crawl.provider import WebsiteCrawlProvider
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -92,6 +95,12 @@ def _crawl_errors() -> Generator[None]:
         raise WebsiteCrawlRequestError(str(error)) from error
 
 
+_DATASET_EDIT_ROLES = frozenset(
+    {TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR, TenantAccountRole.DATASET_OPERATOR}
+)
+_WEBSITE_CRAWL_RBAC = (RBACCheck(RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace()),)
+
+
 @console_ns.route("/website/crawl")
 class WebsiteCrawlApi(Resource):
     @error_responses(WebsiteCrawlRequestError)
@@ -100,7 +109,10 @@ class WebsiteCrawlApi(Resource):
     @console_ns.expect(console_ns.models[WebsiteCrawlPayload.__name__])
     @console_ns.response(200, "Website crawl initiated successfully", console_ns.models[WebsiteCrawlResponse.__name__])
     @console_ns.response(HTTPStatus.UNPROCESSABLE_ENTITY, "Invalid crawl parameters")
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_DATASET_EDIT_ROLES,
+        rbac_checks=_WEBSITE_CRAWL_RBAC,
+    )
     @model_validate(WebsiteCrawlPayload)
     def post(self, req_data: WebsiteCrawlPayload, request_context: RequestContext) -> tuple[dict[str, object], int]:
         with _crawl_errors():
@@ -120,7 +132,10 @@ class WebsiteCrawlStatusApi(Resource):
         200, "Crawl status retrieved successfully", console_ns.models[WebsiteCrawlProgressResponse.__name__]
     )
     @console_ns.response(HTTPStatus.UNPROCESSABLE_ENTITY, "Invalid provider")
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_DATASET_EDIT_ROLES,
+        rbac_checks=_WEBSITE_CRAWL_RBAC,
+    )
     @model_validate(WebsiteCrawlStatusQuery)
     def get(
         self, req_data: WebsiteCrawlStatusQuery, request_context: RequestContext, job_id: str
