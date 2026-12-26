@@ -327,6 +327,11 @@ vi.mock('../client', () => ({
   uploadSkillFile: mocks.uploadSkillFile,
 }))
 
+// boundary: decorative 4,608-cell dot grid rendered twice per panel has no interactive contract and dominates happy-dom render cost.
+vi.mock('../detail/builder/grid-texture', () => ({
+  SkillBuilderGridTexture: () => null,
+}))
+
 export function createSkillDetail(
   overrides: Partial<SkillDetailResponse> = {},
 ): SkillDetailResponse {
