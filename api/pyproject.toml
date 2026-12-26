@@ -136,6 +136,7 @@ exclude = ["providers/vdb/__pycache__", "providers/trace/__pycache__"]
 [tool.uv.sources]
 dify-agent = { path = "../dify-agent", editable = true }
 flask-restx = { git = "https://github.com/asukaminato0721/flask-restx", rev = "e44a2861b854" }
+dify-vdb-aerospike = { workspace = true }
 dify-vdb-alibabacloud-mysql = { workspace = true }
 dify-vdb-analyticdb = { workspace = true }
 dify-vdb-baidu = { workspace = true }
@@ -331,6 +332,7 @@ evaluation = [
 # Use: uv sync --group vdb-all | uv sync --group vdb-qdrant
 ############################################################
 vdb-all = [
+    "dify-vdb-aerospike",
     "dify-vdb-alibabacloud-mysql",
     "dify-vdb-analyticdb",
     "dify-vdb-baidu",
@@ -362,6 +364,7 @@ vdb-all = [
     "dify-vdb-vikingdb",
     "dify-vdb-weaviate",
 ]
+vdb-aerospike = ["dify-vdb-aerospike"]
 vdb-alibabacloud-mysql = ["dify-vdb-alibabacloud-mysql"]
 vdb-analyticdb = ["dify-vdb-analyticdb"]
 vdb-baidu = ["dify-vdb-baidu"]

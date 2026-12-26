@@ -152,6 +152,7 @@ def migrate_knowledge_vector_database():
     total_count = 0
     vector_type = dify_config.VECTOR_STORE
     upper_collection_vector_types = {
+        VectorType.AEROSPIKE,
         VectorType.MILVUS,
         VectorType.PGVECTOR,
         VectorType.VASTBASE,

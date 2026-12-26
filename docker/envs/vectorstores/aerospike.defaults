@@ -1,0 +1,22 @@
+# Defaults for aerospike. Copy this file to aerospike.env to customize it.
+# Edit the settings below in the copy; docker/.env takes precedence.
+# Optional application settings are commented to retain their application defaults.
+# Requires Aerospike Server 8.2.1+ on every node for vector and Top-K support.
+# For private/enterprise TLS CAs, set AEROSPIKE_TLS_CA_FILE explicitly; when it
+# is omitted the SDK uses built-in public CA roots, not the OS trust store.
+
+# Dify vector client settings (API, workers and Beat)
+AEROSPIKE_HOST=${AEROSPIKE_HOST-aerospike}
+# AEROSPIKE_PORT=3000
+# AEROSPIKE_SEEDS=
+# AEROSPIKE_NAMESPACE=test
+# AEROSPIKE_SET=dify_vectors
+# AEROSPIKE_USER=
+# AEROSPIKE_PASSWORD=
+# AEROSPIKE_TLS_ENABLED=false
+# AEROSPIKE_TLS_CA_FILE=
+# AEROSPIKE_TLS_NAME=
+# AEROSPIKE_TLS_CERT_FILE=
+# AEROSPIKE_TLS_KEY_FILE=
+# AEROSPIKE_MAX_CANDIDATES=
+# AEROSPIKE_RPS=
