@@ -24,8 +24,8 @@ function Skeleton({ className, ...props }: SkeletonProps) {
 type SkeletonTextProps = SkeletonProps
 
 /**
- * A loading placeholder for one line of text, hidden from assistive technology. It is as tall as a
- * line of the typography class it is given, so the text that replaces it does not move the layout.
+ * A loading placeholder for one line of text, as tall as a line of the surrounding typography and
+ * hidden from assistive technology.
  * Renders a `<span>` element.
  */
 function SkeletonText({ className, ...props }: SkeletonTextProps) {
