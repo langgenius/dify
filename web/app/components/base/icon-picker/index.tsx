@@ -496,12 +496,7 @@ function IconPickerSession({
       onValueChange={(value) => {
         if (value === 'face' || value === 'emoji' || value === 'image') setActiveTab(value)
       }}
-      className={cn(
-        'flex min-h-0 flex-col',
-        activeTab !== 'image'
-          ? 'h-[min(479px,calc(100dvh-2rem-1px))]'
-          : 'max-h-[calc(100dvh-2rem)]',
-      )}
+      className="flex h-[min(479px,calc(100dvh-2rem-1px))] min-h-0 flex-col"
     >
       {showTabs && (
         <div
@@ -598,9 +593,10 @@ function IconPickerSession({
           keepMounted
           value="image"
           tabIndex={-1}
-          className="min-h-0 overflow-y-auto data-hidden:hidden"
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto data-hidden:hidden"
         >
           <ImageIconInput
+            className="flex-1"
             previewUrl={imageDraft?.type === 'image' ? imageDraft.url : undefined}
             initialFocusRef={activeTab === 'image' ? initialFocusRef : undefined}
             disabled={uploading}
@@ -613,57 +609,55 @@ function IconPickerSession({
           {uploadError}
         </p>
       )}
-      {(activeTab !== 'image' || imageDraft) && (
-        <div className="flex shrink-0 gap-2 border-t border-divider-subtle bg-components-panel-bg-blur p-3 backdrop-blur-sm">
-          {activeTab !== 'image' ? (
-            <Button
-              className="min-w-0 flex-1"
-              onClick={() => {
-                if (activeTab === 'face') {
-                  if (!faceDraft) return
-                  const current = getAgentFaceByIcon(faceDraft.icon)
-                  const next = pickAntiCollisionAgentFace({
-                    usedFaceIds,
-                    currentId: parseAgentFaceId(faceDraft.icon),
-                    currentEyes: current?.attrs.eyes,
-                    currentAccent: faceDraft.background,
-                  })
-                  setFaceDraft({
-                    type: 'emoji',
-                    icon: next.icon,
-                    background: next.background,
-                  })
-                  setPinnedFaceId(next.face.id)
-                  return
-                }
-                setEmoji({
-                  type: 'emoji',
-                  icon: getRandomEmoji(emoji?.icon),
-                  background: getRandomEmojiBackground(emoji?.background),
-                })
-              }}
-            >
-              <span className="i-ri-dice-line size-4" aria-hidden="true" />
-              {t(($) => $['iconPicker.tryYourLuck'], { ns: 'app' })}
-            </Button>
-          ) : (
-            <DialogClose render={<Button className="min-w-0 flex-1" />}>
-              {t(($) => $['iconPicker.cancel'], { ns: 'app' })}
-            </DialogClose>
-          )}
+      <div className="flex shrink-0 gap-2 border-t border-divider-subtle bg-components-panel-bg-blur p-3 backdrop-blur-sm">
+        {activeTab !== 'image' ? (
           <Button
-            variant="primary"
             className="min-w-0 flex-1"
-            disabled={
-              activeTab === 'face' ? !faceDraft : activeTab === 'emoji' ? !emoji : !imageDraft
-            }
-            loading={uploading}
-            onClick={() => void confirm()}
+            onClick={() => {
+              if (activeTab === 'face') {
+                if (!faceDraft) return
+                const current = getAgentFaceByIcon(faceDraft.icon)
+                const next = pickAntiCollisionAgentFace({
+                  usedFaceIds,
+                  currentId: parseAgentFaceId(faceDraft.icon),
+                  currentEyes: current?.attrs.eyes,
+                  currentAccent: faceDraft.background,
+                })
+                setFaceDraft({
+                  type: 'emoji',
+                  icon: next.icon,
+                  background: next.background,
+                })
+                setPinnedFaceId(next.face.id)
+                return
+              }
+              setEmoji({
+                type: 'emoji',
+                icon: getRandomEmoji(emoji?.icon),
+                background: getRandomEmojiBackground(emoji?.background),
+              })
+            }}
           >
-            {t(($) => $['iconPicker.ok'], { ns: 'app' })}
+            <span className="i-ri-dice-line size-4" aria-hidden="true" />
+            {t(($) => $['iconPicker.tryYourLuck'], { ns: 'app' })}
           </Button>
-        </div>
-      )}
+        ) : (
+          <DialogClose render={<Button className="min-w-0 flex-1" />}>
+            {t(($) => $['iconPicker.cancel'], { ns: 'app' })}
+          </DialogClose>
+        )}
+        <Button
+          variant="primary"
+          className="min-w-0 flex-1"
+          disabled={
+            activeTab === 'face' ? !faceDraft : activeTab === 'emoji' ? !emoji : !imageDraft
+          }
+          loading={uploading}
+          onClick={() => void confirm()}
+        >
+          {t(($) => $['iconPicker.ok'], { ns: 'app' })}
+        </Button>
+      </div>
     </Tabs>
   )
 }

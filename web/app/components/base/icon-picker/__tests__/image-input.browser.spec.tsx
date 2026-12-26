@@ -105,9 +105,7 @@ it('releases the selected resource on Cancel and opens a fresh image session', a
   await expect
     .element(page.getByRole('button', { name: 'common.imageInput.browse' }))
     .toHaveAccessibleDescription('common.imageInput.supportedFormats')
-  await expect
-    .element(page.getByRole('button', { name: 'app.iconPicker.ok' }))
-    .not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: 'app.iconPicker.ok' })).toBeDisabled()
 })
 
 it('invalidates an unreadable image and lets a replacement be saved', async () => {
@@ -117,9 +115,7 @@ it('invalidates an unreadable image and lets a replacement be saved', async () =
   await expect
     .element(page.getByRole('alert'))
     .toHaveTextContent('common.imageUploader.uploadFromComputerReadError')
-  await expect
-    .element(page.getByRole('button', { name: 'app.iconPicker.ok' }))
-    .not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: 'app.iconPicker.ok' })).toBeDisabled()
   await expect.element(page.getByRole('button', { name: 'common.imageInput.browse' })).toBeVisible()
   await expect
     .element(page.getByRole('button', { name: 'common.imageInput.browse' }))
@@ -209,7 +205,5 @@ it('rejects several dropped images with the single-file count error', async () =
   await expect
     .element(page.getByRole('img', { name: 'app.iconPicker.image' }))
     .not.toBeInTheDocument()
-  await expect
-    .element(page.getByRole('button', { name: 'app.iconPicker.ok' }))
-    .not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: 'app.iconPicker.ok' })).toBeDisabled()
 })

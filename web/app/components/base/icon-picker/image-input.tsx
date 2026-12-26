@@ -109,15 +109,15 @@ export function ImageIconInput({
             : t(($) => $['imageInput.supportedFormats'], { ns: 'common' }),
         )
       }}
-      className={cn('group/image-drop w-full p-3', className)}
+      className={cn('group/image-drop flex w-full flex-col p-3', className)}
       data-testid="image-drop"
     >
       <div
         className={cn(
-          'relative flex flex-col items-center justify-center overflow-hidden text-center',
+          'relative flex flex-1 flex-col items-center justify-center overflow-hidden text-center',
           showPreview
-            ? 'h-46 gap-3'
-            : 'h-60 gap-2 rounded-[10px] border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-4 py-3 text-text-secondary',
+            ? 'min-h-46 gap-3'
+            : 'min-h-60 gap-2 rounded-[10px] border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-4 py-3 text-text-secondary',
           'group-data-dragging/image-drop:border-components-dropzone-border-accent group-data-dragging/image-drop:bg-components-dropzone-bg-accent',
         )}
       >
@@ -141,7 +141,7 @@ export function ImageIconInput({
             <img
               src={inputImage.url}
               alt={t(($) => $['iconPicker.image'], { ns: 'app' })}
-              className="h-full w-full object-contain"
+              className="absolute inset-0 size-full object-contain"
               data-testid="animated-image"
               onError={handleImageError}
             />
