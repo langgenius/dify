@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { hold, networkError, route, setupFakeApi } from '@/test/fake-api'
@@ -62,11 +62,11 @@ it('offers a retry while the browser is offline', async () => {
   const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
   onTestFinished(() => {
     onLine.mockRestore()
-    window.dispatchEvent(new Event('online'))
+    onlineManager.setOnline(true)
   })
   fake.route('GET', 'origin', `${catalogPath}/data.json`).mockRejectedValueOnce(networkError())
   await renderPicker()
-  window.dispatchEvent(new Event('offline'))
+  onlineManager.setOnline(false)
 
   await trigger.click()
   const retry = page.getByRole('button', { name: 'common.errorBoundary.tryAgain' })
