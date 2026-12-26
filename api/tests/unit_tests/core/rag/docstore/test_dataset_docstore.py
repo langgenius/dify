@@ -273,6 +273,12 @@ def test_add_documents_replaces_children_of_existing_segment(sqlite_session: Ses
     document = _document(doc_hash="new-hash", content="Updated content")
     store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
 
+    # Neither an empty list nor an update without save_child replaces existing chunks.
+    for save_child, children in [(True, []), (False, [_child("ignored", "ignored-hash", "Ignored")])]:
+        document.children = children
+        store.add_documents(session=sqlite_session, docs=[document], token_counts=[0], save_child=save_child)
+        assert _saved_children(sqlite_session, segment_id) == [(1, "old-child", "old-child-hash", "Old child", 9)]
+
     document.children = [_child("child-1", "new-child-hash", "Updated child content")]
     store.add_documents(session=sqlite_session, docs=[document], token_counts=[0], save_child=True)
     assert _saved_children(sqlite_session, segment_id) == [
@@ -402,6 +408,24 @@ def test_attachment_binding_records_its_owner(sqlite_session: Session) -> None:
     assert binding.document_id == DOCUMENT_ID
     assert binding.segment_id == "seg-1"
     assert binding.attachment_id == ATTACHMENT_ID
+
+
+@pytest.mark.parametrize("existing", [False, True], ids=["insert", "update"])
+def test_add_documents_binds_attachments_without_saving_children(sqlite_session: Session, existing: bool) -> None:
+    """Given an uploaded file, inserting or updating a segment must bind it even with child saving disabled."""
+    if existing:
+        _persist_segment(sqlite_session)
+    sqlite_session.add(make_upload_file(file_id=ATTACHMENT_ID, tenant_id=TENANT_ID))
+    sqlite_session.flush()
+    document = _document()
+    document.attachments = [AttachmentDocument(page_content="attachment", metadata={"doc_id": ATTACHMENT_ID})]
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
+
+    store.add_documents(session=sqlite_session, docs=[document], token_counts=[0], save_child=False)
+
+    segment = sqlite_session.scalars(select(DocumentSegment)).one()
+    binding = sqlite_session.scalars(select(SegmentAttachmentBinding)).one()
+    assert (binding.segment_id, binding.attachment_id) == (segment.id, ATTACHMENT_ID)
 
 
 @pytest.mark.parametrize(
