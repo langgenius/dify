@@ -382,7 +382,7 @@ class AgentConfigService:
             "warnings": [],
         }
 
-    def preview_skill_file(
+    def _load_target_skill_archive_member(
         self,
         *,
         tenant_id: str,
@@ -392,7 +392,7 @@ class AgentConfigService:
         name: str,
         path: str,
         user_id: str | None = None,
-    ) -> dict[str, object]:
+    ) -> tuple[str, bytes]:
         target = self.resolve_target(
             tenant_id=tenant_id,
             agent_id=agent_id,
@@ -407,6 +407,28 @@ class AgentConfigService:
             tenant_id=tenant_id,
             file_id=file_id,
             path=member_path,
+        )
+        return member_path, payload
+
+    def preview_skill_file(
+        self,
+        *,
+        tenant_id: str,
+        agent_id: str,
+        config_version_id: str,
+        config_version_kind: AgentConfigVersionKind,
+        name: str,
+        path: str,
+        user_id: str | None = None,
+    ) -> dict[str, object]:
+        member_path, payload = self._load_target_skill_archive_member(
+            tenant_id=tenant_id,
+            agent_id=agent_id,
+            config_version_id=config_version_id,
+            config_version_kind=config_version_kind,
+            name=name,
+            path=path,
+            user_id=user_id,
         )
         return self._preview_bytes(path=member_path, size=len(payload), payload=payload)
 
@@ -421,20 +443,14 @@ class AgentConfigService:
         path: str,
         user_id: str | None = None,
     ) -> ConfigDownload:
-        target = self.resolve_target(
+        member_path, payload = self._load_target_skill_archive_member(
             tenant_id=tenant_id,
             agent_id=agent_id,
             config_version_id=config_version_id,
             config_version_kind=config_version_kind,
+            name=name,
+            path=path,
             user_id=user_id,
-        )
-        skill = self._require_skill(target.agent_soul, name=name)
-        file_id = self._available_skill_file_id(skill)
-        member_path = self._normalize_archive_member_path(path)
-        payload = self._load_skill_archive_member(
-            tenant_id=tenant_id,
-            file_id=file_id,
-            path=member_path,
         )
         return ConfigDownload(
             filename=member_path.rsplit("/", 1)[-1],
@@ -453,20 +469,14 @@ class AgentConfigService:
         path: str,
         user_id: str | None = None,
     ) -> str:
-        target = self.resolve_target(
+        member_path, _ = self._load_target_skill_archive_member(
             tenant_id=tenant_id,
             agent_id=agent_id,
             config_version_id=config_version_id,
             config_version_kind=config_version_kind,
+            name=name,
+            path=path,
             user_id=user_id,
-        )
-        skill = self._require_skill(target.agent_soul, name=name)
-        file_id = self._available_skill_file_id(skill)
-        member_path = self._normalize_archive_member_path(path)
-        self._load_skill_archive_member(
-            tenant_id=tenant_id,
-            file_id=file_id,
-            path=member_path,
         )
         return member_path
 
