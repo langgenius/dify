@@ -192,8 +192,26 @@ def require_undeployed_app(app_id: str) -> None:
 
 class EnterpriseConsoleAppAccess(ConsoleAppAccess):
     @override
-    def require_import(self, context: RequestContext, kind: Literal["url", "dsl", "agent"]) -> None:
+    def require_import(
+        self, context: RequestContext, kind: Literal["url", "dsl", "agent"], *, app_id: str | None = None
+    ) -> None:
         if not dify_config.RBAC_ENABLED:
+            return
+        if app_id and kind != "agent":
+            if (
+                self._app_maintainer is not None
+                and self._app_maintainer(context.active_workspace_id, app_id) == context.account_id
+            ):
+                return
+            allowed = rbac_service.RBACService.CheckAccess.check(
+                context.active_workspace_id,
+                context.account_id,
+                scene=RBACPermission.APP_IMPORT_EXPORT_DSL,
+                resource_type=RBACResourceScope.APP,
+                resource_id=app_id,
+            )
+            if not allowed:
+                raise NoPermissionError("You do not have permission to overwrite this app")
             return
         permissions = (
             (RBACPermission.AGENT_CREATE, RBACPermission.AGENT_IMPORT_EXPORT_DSL)
@@ -220,8 +238,14 @@ class EnterpriseConsoleAppAccess(ConsoleAppAccess):
     def inherit_access(self, source_app_id: str, app_id: str) -> None:
         start_like_source(source_app_id, app_id)
 
-    def __init__(self, *, members: MemberService) -> None:
+    def __init__(
+        self,
+        *,
+        members: MemberService,
+        app_maintainer: Callable[[str, str], str | None] | None = None,
+    ) -> None:
         self._members = members
+        self._app_maintainer = app_maintainer
 
     @override
     def permissions(self, context: RequestContext, *, app_id: str | None = None) -> ConsoleAppPermissions:
