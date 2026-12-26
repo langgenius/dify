@@ -4,7 +4,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { produce } from 'immer'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { v4 as uuid4 } from 'uuid'
@@ -245,4 +245,4 @@ const ConfigPrompt = ({
     </div>
   )
 }
-export default memo(ConfigPrompt)
+export default ConfigPrompt

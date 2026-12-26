@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
@@ -53,4 +52,4 @@ function EditingTitle({ saveStatus }: { saveStatus?: ReactNode }) {
   )
 }
 
-export default memo(EditingTitle)
+export default EditingTitle

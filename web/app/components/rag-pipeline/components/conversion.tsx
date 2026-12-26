@@ -11,7 +11,7 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { toast } from '@/app/notifications'
@@ -133,4 +133,4 @@ const Conversion = () => {
     </div>
   )
 }
-export default memo(Conversion)
+export default Conversion

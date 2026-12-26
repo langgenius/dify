@@ -3,7 +3,7 @@ import type { ExternalTraceRun } from '../external-trace-row'
 import type { TracingPanelProps } from '../tracing-panel'
 import type { IterationDurationMap, NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import TracingList from '../tracing-list'
@@ -157,4 +157,4 @@ const IterationResultPanel = ({
     </div>
   )
 }
-export default memo(IterationResultPanel)
+export default IterationResultPanel

@@ -2,7 +2,6 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { produce } from 'immer'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import RemoveButton from '@/app/components/workflow/nodes/_base/components/remove-button'
 
@@ -78,4 +77,4 @@ const ArrayValueList = ({ isString = true, list, onChange }: Props) => {
     </div>
   )
 }
-export default memo(ArrayValueList)
+export default ArrayValueList

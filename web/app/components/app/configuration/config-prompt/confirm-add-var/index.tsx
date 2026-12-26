@@ -1,5 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useId, useRef } from 'react'
+import { useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarHighlight from '../../base/var-highlight'
 
@@ -82,4 +82,4 @@ const ConfirmAddVar = ({
     </div>
   )
 }
-export default memo(ConfirmAddVar)
+export default ConfirmAddVar

@@ -20,7 +20,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 import { useAtomValue } from 'jotai'
-import { memo, useDeferredValue, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { createWorkflowAppHref } from '@/app/components/apps/query-params'
@@ -224,4 +224,4 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
   )
 }
 
-export default memo(WorkflowSelector)
+export default WorkflowSelector

@@ -10,7 +10,7 @@ import type { Node } from '@/app/components/workflow/types'
 import type { AppData, ToolIcon } from '@/models/share'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useEffect, useImperativeHandle, useRef } from 'react'
+import { useEffect, useImperativeHandle, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStableCallback } from '@/hooks/use-stable-callback'
 import Answer from './answer'
@@ -345,4 +345,4 @@ const Chat = ({
   )
 }
 
-export default memo(Chat)
+export default Chat

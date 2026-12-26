@@ -92,29 +92,27 @@ const VersionChoice = memo(
 )
 VersionChoice.displayName = 'VersionChoice'
 
-const VersionChoices = memo(
-  ({
-    currentVersionId,
-    disabled,
-    onSelect,
-    versions,
-  }: {
-    currentVersionId?: string
-    disabled: boolean
-    onSelect: (version: DeploymentVersion) => void
-    versions: DeploymentVersion[]
-  }) => {
-    return versions.map((version) => (
-      <VersionChoice
-        key={version.id}
-        version={version}
-        current={version.id === currentVersionId}
-        disabled={disabled}
-        onSelect={onSelect}
-      />
-    ))
-  },
-)
+const VersionChoices = ({
+  currentVersionId,
+  disabled,
+  onSelect,
+  versions,
+}: {
+  currentVersionId?: string
+  disabled: boolean
+  onSelect: (version: DeploymentVersion) => void
+  versions: DeploymentVersion[]
+}) => {
+  return versions.map((version) => (
+    <VersionChoice
+      key={version.id}
+      version={version}
+      current={version.id === currentVersionId}
+      disabled={disabled}
+      onSelect={onSelect}
+    />
+  ))
+}
 VersionChoices.displayName = 'VersionChoices'
 
 export function VersionList({

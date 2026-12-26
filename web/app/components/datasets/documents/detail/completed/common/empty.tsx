@@ -15,7 +15,7 @@ type LineProps = {
   className?: string
 }
 
-const Line = memo(({ className }: LineProps) => {
+const Line = ({ className }: LineProps) => {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -42,7 +42,7 @@ const Line = memo(({ className }: LineProps) => {
       </defs>
     </svg>
   )
-})
+}
 
 Line.displayName = 'Line'
 

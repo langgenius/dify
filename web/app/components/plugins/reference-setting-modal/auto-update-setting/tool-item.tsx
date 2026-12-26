@@ -1,6 +1,5 @@
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import { memo } from 'react'
 import { useGetLanguage } from '@/context/i18n'
 import { renderI18nObject } from '@/i18n/metadata'
 import PluginIcon from './plugin-icon'
@@ -34,4 +33,4 @@ const ToolItem = ({ payload, isChecked, onCheckChange }: Props) => {
     </div>
   )
 }
-export default memo(ToolItem)
+export default ToolItem

@@ -1,7 +1,7 @@
 import type { SchemaRoot } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Spinner } from '@langgenius/dify-ui/spinner'
-import { memo, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getValidationErrorMessage, validateSchemaAgainstDraft7 } from '../../../utils'
 import CodeEditor from '../code-editor'
@@ -112,4 +112,4 @@ const GeneratedResult = ({
   )
 }
 
-export default memo(GeneratedResult)
+export default GeneratedResult

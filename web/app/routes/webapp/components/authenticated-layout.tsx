@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { WebAppAddress } from '@/service/webapp-address'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useEffect } from 'react'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
@@ -175,4 +175,4 @@ const AuthenticatedLayout = ({ children }: { children: ReactNode }) => {
   )
 }
 
-export default memo(AuthenticatedLayout)
+export default AuthenticatedLayout

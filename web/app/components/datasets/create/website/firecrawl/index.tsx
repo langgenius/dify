@@ -1,6 +1,6 @@
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
@@ -267,4 +267,4 @@ const FireCrawl = ({
     </div>
   )
 }
-export default memo(FireCrawl)
+export default FireCrawl
