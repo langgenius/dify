@@ -1143,7 +1143,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     const confirmationInput = within(dialog).getByRole('textbox')
     expect(confirmationInput).toHaveFocus()
     const confirmButton = within(dialog).getByRole('button', {
-      name: 'common.operation.confirm',
+      name: 'common.operation.delete',
     })
 
     expect(confirmationInput).toHaveAttribute(
@@ -1175,7 +1175,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
     const dialog = await screen.findByRole('alertdialog')
     await fillInput(user, within(dialog).getByRole('textbox'), 'Camera Technical Spec')
-    await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.delete' }))
 
     await waitFor(() =>
       expect(navigation.router.replace).toHaveBeenCalledWith('/datasets?view=agent'),
@@ -1191,11 +1191,11 @@ describe('KnowledgeSettingsPage workflows', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
     const dialog = await screen.findByRole('alertdialog')
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.fill' }))
-    await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.delete' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
     expect(within(dialog).getByRole('textbox')).toHaveValue('Camera Technical Spec')
     expect(navigation.router.replace).not.toHaveBeenCalled()
-    await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.delete' }))
     await waitFor(() =>
       expect(navigation.router.replace).toHaveBeenCalledWith('/datasets?view=agent'),
     )
@@ -1214,7 +1214,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
     const dialog = await screen.findByRole('alertdialog')
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.fill' }))
-    await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.delete' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'requestErrors.code.invalid_input',
     )
@@ -1235,7 +1235,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
     const dialog = await screen.findByRole('alertdialog')
     await fillInput(user, within(dialog).getByRole('textbox'), 'Camera Technical Spec')
-    await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.delete' }))
     await waitFor(() => expect(serviceMock.deleteSpace).toHaveBeenCalledOnce())
 
     const cancelButton = within(dialog).getByRole('button', { name: 'common.operation.cancel' })

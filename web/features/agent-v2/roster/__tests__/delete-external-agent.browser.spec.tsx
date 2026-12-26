@@ -56,16 +56,14 @@ it('recovers a failed deletion-impact read before enabling deletion and shows th
   const dialog = page.getByRole('alertdialog', { name: 'Delete agent?', exact: true })
   const confirm = dialog.getByRole('button', { name: 'Delete agent', exact: true })
   const error = dialog.getByRole('alert')
-  await expect
-    .element(error)
-    .toMatchTextContent('Could not load the impact of deleting this agent.')
+  await expect.element(error).toMatchTextContent('Could not confirm the affected apps.')
   await expect.element(confirm).toBeDisabled()
 
   await error.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect.element(error).not.toBeInTheDocument()
   await expect.element(confirm).toBeEnabled()
   const warning = 'There may be tasks still in progress.'
-  await expect.element(dialog).toMatchTextContent(warning)
+  await expect.element(dialog.getByText(warning)).toBeVisible()
   expect(dialog.element().textContent?.split(warning)).toHaveLength(2)
   expect(references).toHaveBeenCalledTimes(2)
   expect(api.console.externalAgents.byAgentId.delete).not.toHaveBeenCalled()

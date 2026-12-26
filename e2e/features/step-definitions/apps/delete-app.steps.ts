@@ -18,7 +18,7 @@ When('I type the app name in the deletion confirmation', async function (this: D
 
 When('I confirm the deletion', async function (this: DifyWorld) {
   const dialog = this.getPage().getByRole('alertdialog')
-  await dialog.getByRole('button', { name: 'Confirm' }).click()
+  await dialog.getByRole('button', { name: 'Delete' }).click()
 })
 
 Then('the app should no longer appear in the apps console', async function (this: DifyWorld) {

@@ -103,7 +103,7 @@ describe('Classic dataset deletion', () => {
     const { screen, open, fake } = await setup(['Alpha', 'Beta'])
     await open('Alpha')
     const refresh = hold(fake.console.datasets.get)
-    await screen.getByRole('button', { name: 'common.operation.confirm' }).click()
+    await screen.getByRole('button', { name: 'common.operation.delete' }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect
       .element(screen.getByRole('link', { name: 'Alpha', exact: true }))
@@ -122,7 +122,7 @@ describe('Classic dataset deletion', () => {
     await expect.element(screen.getByRole('alert')).toHaveTextContent('common.api.actionFailed')
     expect(fake.console.datasets.byDatasetId.delete).not.toHaveBeenCalled()
     await screen.getByRole('button', { name: 'common.operation.retry' }).click()
-    await screen.getByRole('button', { name: 'common.operation.confirm' }).click()
+    await screen.getByRole('button', { name: 'common.operation.delete' }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     expect(fake.console.datasets.byDatasetId.delete).toHaveBeenCalledTimes(1)
   })
@@ -133,14 +133,14 @@ describe('Classic dataset deletion', () => {
     fake.console.datasets.byDatasetId.useCheck.get.mockReturnValueOnce(earlier.promise)
     await open('Alpha')
     await expect
-      .element(screen.getByRole('button', { name: 'common.operation.confirm' }))
+      .element(screen.getByRole('button', { name: 'common.operation.delete' }))
       .toBeEnabled()
     await screen.getByRole('button', { name: 'common.operation.cancel' }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await open('Beta')
     earlier.resolve({ is_using: true })
     await earlier.promise
-    await screen.getByRole('button', { name: 'common.operation.confirm' }).click()
+    await screen.getByRole('button', { name: 'common.operation.delete' }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     expect(fake.console.datasets.byDatasetId.delete).toHaveBeenCalledWith({
       params: { dataset_id: datasetId('Beta') },
@@ -155,7 +155,7 @@ describe('Classic dataset deletion', () => {
   ])('restores focus after deleting $remove from $ids', async ({ ids, remove, next }) => {
     const { screen, open } = await setup(ids)
     await open(remove)
-    await screen.getByRole('button', { name: 'common.operation.confirm' }).click()
+    await screen.getByRole('button', { name: 'common.operation.delete' }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect
       .element(screen.getByRole('link', { name: remove, exact: true }))
@@ -170,7 +170,7 @@ describe('Classic dataset deletion', () => {
     const { screen, open, fake } = await setup(['Alpha'])
     const request = hold(fake.console.datasets.byDatasetId.delete)
     await open('Alpha')
-    const confirm = screen.getByRole('button', { name: 'common.operation.confirm' })
+    const confirm = screen.getByRole('button', { name: 'common.operation.delete' })
     await confirm.click()
     await expect.element(confirm).toHaveFocus()
     await userEvent.keyboard('{Escape}')

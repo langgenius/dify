@@ -343,7 +343,7 @@ describe('ActionsMenu', () => {
       // Act
       await openMenu(user)
       await user.click(screen.getByText('common.operation.delete'))
-      await user.click(await screen.findByRole('button', { name: 'common.operation.confirm' }))
+      await user.click(await screen.findByRole('button', { name: 'common.operation.delete' }))
 
       // Assert
       await waitFor(() => {

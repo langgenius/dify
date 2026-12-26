@@ -67,7 +67,7 @@ export function DeleteDatasetConfirmation({
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </AlertDialogCancelButton>
         <AlertDialogConfirmButton loading={isPending} onClick={onConfirm}>
-          {t(($) => $['operation.confirm'], { ns: 'common' })}
+          {t(($) => $['operation.delete'], { ns: 'common' })}
         </AlertDialogConfirmButton>
       </AlertDialogFooter>
     </>

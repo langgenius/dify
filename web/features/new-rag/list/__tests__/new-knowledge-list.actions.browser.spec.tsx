@@ -98,7 +98,7 @@ describe('NewKnowledgeList card actions', () => {
       const dialog = page.getByRole('alertdialog')
       const confirmation = dialog.getByRole('textbox')
       await expect.element(confirmation).toHaveFocus()
-      const deleteButton = dialog.getByRole('button', { name: 'common.operation.confirm' })
+      const deleteButton = dialog.getByRole('button', { name: 'common.operation.delete' })
 
       await user.type(confirmation, 'Support')
       await expect.element(deleteButton).toBeDisabled()

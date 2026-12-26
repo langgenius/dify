@@ -8,8 +8,8 @@ import {
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
@@ -41,6 +41,8 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
   const agentCopy = useMutation(consoleQuery.agent.byAgentId.copy.post.mutationOptions())
   const { exportAppDsl, isExporting } = useExportAppDsl()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const deleteInputRef = useRef<HTMLInputElement>(null)
   const capabilities = useAgentACLCapabilities(agent.permission_keys)
   const canDuplicate = useCanCreateAgents() && capabilities.canPreview
   const handleExport = () => {
@@ -66,7 +68,20 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
 
   return (
     <>
-      <Menu>
+      <Menu
+        onOpenChange={(open) => {
+          if (open && capabilities.canDelete && capabilities.canPreview)
+            queryClient
+              .query(
+                consoleQuery.agent.byAgentId.referencingWorkflows.get.queryOptions({
+                  input: { params: { agent_id: agent.id } },
+                  retry: false,
+                  meta: { errorToast: false },
+                }),
+              )
+              .catch(() => {})
+        }}
+      >
         <MenuTrigger
           render={
             <IconButton
@@ -183,8 +198,9 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
             if (!open) deletion.reset()
           }}
         >
-          <AlertDialogContent>
+          <AlertDialogContent initialFocus={deleteInputRef}>
             <DeleteAgentForm
+              inputRef={deleteInputRef}
               agent={agent}
               isPending={deletion.isPending}
               error={

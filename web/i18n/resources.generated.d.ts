@@ -196,6 +196,7 @@ export default interface Resources {
     'resourceAccessToken.total': '{{total}} total'
   }
   agentRoster: {
+    'affectedApps.loadFailed': 'Could not confirm the affected apps.'
     'external.api.apps': 'Apps'
     'external.api.conflict': 'This configuration changed. Load the latest version before saving again.'
     'external.api.discardAndStartOver': 'Discard and start over'
@@ -295,14 +296,13 @@ export default interface Resources {
     'external.connection.warnings.streamingRemovedDescription': 'Workflows that require streaming may fail. Review the workflows using this agent before saving.'
     'external.connection.warnings.traceabilityRemoved': 'Internal tracing is no longer supported.'
     'external.delete': 'Delete agent'
-    'external.deleteDialog.impactLoadFailed': 'Could not load the impact of deleting this agent.'
     'external.deleteDialog.pauseInstead': 'Want to pause it instead?'
     'external.deleteDialog.retention': 'Node configurations will be kept. The external agent and its data will not be deleted. Historical runs remain available according to retention settings.'
     'external.deleteDialog.title': 'Delete agent?'
-    'external.deleteDialog.usage':
-      | '<apps>{{count}} app</apps> uses this agent. Deleting it will disconnect its agent nodes.'
-      | '<apps>{{count}} apps</apps> use this agent. Deleting it will disconnect their agent nodes.'
     'external.disable': 'Disable agent'
+    'external.disableDialog.affectedApps':
+      | '{{count}} app will no longer be able to call this agent'
+      | '{{count}} apps will no longer be able to call this agent'
     'external.disableDialog.description': 'Block new app calls and node tests. Submitted tasks continue. Testing in Overview remains available.'
     'external.disableDialog.title': 'Disable agent?'
     'external.editDialog.descriptionHint': 'Changes to the agent’s own description won’t overwrite your edits.'
@@ -499,7 +499,10 @@ export default interface Resources {
     'roster.createForm.roleLabel': 'Role'
     'roster.createForm.rolePlaceholder': 'e.g. Research Assistant'
     'roster.dateTimeFormat': 'MM/DD/YYYY hh:mm:ss A'
-    'roster.deleteDialog.description': 'This permanently deletes {{name}}. Its web app, API access, and workflows that use it stop working immediately.'
+    'roster.deleteDialog.affectedApps':
+      | '{{count}} app will no longer be able to call this agent'
+      | '{{count}} apps will no longer be able to call this agent'
+    'roster.deleteDialog.description': 'This can’t be undone. Its web app and API access stop working immediately.'
     'roster.deleteDialog.inputLabel': 'Type <name>{{name}}</name> to confirm'
     'roster.deleteDialog.inputPlaceholder': 'Enter agent name'
     'roster.deleteDialog.title': 'Delete {{name}}?'
@@ -540,7 +543,6 @@ export default interface Resources {
     'roster.nodeSelector.tabs.all': 'All'
     'roster.nodeSelector.tabs.dify': 'Dify'
     'roster.nodeSelector.tabs.external': 'External'
-    'roster.references.agentImpact': 'Agent apps that call this agent will no longer be able to use it.'
     'roster.references.label': 'Apps using {{name}}'
     'roster.references.trigger': 'Apps using {{name}}'
     'roster.saveToRoster': 'Save to Agents'

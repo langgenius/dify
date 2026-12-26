@@ -68,7 +68,7 @@ When('I delete the configured Agent v2 from the Agent Roster', async function (t
       response.request().method() === 'DELETE' &&
       new URL(response.url()).pathname.endsWith(`/console/api/agent/${id}`),
   )
-  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
   expect((await deletion).status()).toBe(204)
   this.agentBuilder.lifecycle.deletedAgent = { id, name }
   this.createdAgentIds = this.createdAgentIds.filter((agentId) => agentId !== id)

@@ -182,9 +182,9 @@ it('retains deletion confirmation after failure and prevents repeated submission
   render(<OperationsEntry operation="delete" />)
   await openOperation()
   await user.click(screen.getByRole('button', { name: 'common.operation.fill' }))
-  await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
+  await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
   await waitFor(() => expect(service.request).toHaveBeenCalledTimes(1))
-  await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
+  await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
   expect(service.request).toHaveBeenCalledTimes(1)
   await user.keyboard('{Escape}')
   expect(screen.getByRole('alertdialog')).toBeInTheDocument()
@@ -340,7 +340,7 @@ it.each(['duplicate', 'delete'] as const)(
       await user.click(screen.getByRole('button', { name: 'common.operation.fill' }))
     await user.click(
       screen.getByRole('button', {
-        name: operation === 'delete' ? 'common.operation.confirm' : /app.duplicate/,
+        name: operation === 'delete' ? 'common.operation.delete' : /app.duplicate/,
       }),
     )
     await waitFor(() =>
