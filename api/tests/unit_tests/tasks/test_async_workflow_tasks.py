@@ -15,7 +15,7 @@ from celery import current_app
 from redis.exceptions import RedisError
 from sqlalchemy import Table
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
@@ -32,6 +32,7 @@ from services.knowledge.entities.retrieval import (
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow.entities import TriggerData, WorkflowTaskData
 from tasks import async_workflow_tasks
+from tasks.app_generate.workflow_execute_task import ResumeWorkflowPayload
 from tests.helpers.unit.model_factories import make_account, make_end_user, make_tenant
 
 SQLITE_MODELS = (
@@ -688,22 +689,27 @@ def resume_retrieval(monkeypatch: pytest.MonkeyPatch) -> KnowledgeRetriever:
 
 
 def test_legacy_resume_task_keeps_name_and_delegates_to_shared_execution(
-    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
     resume_retrieval: KnowledgeRetriever,
 ) -> None:
-    calls: list[tuple[dict[str, str], KnowledgeRetriever, bool]] = []
+    calls: list[tuple[ResumeWorkflowPayload, KnowledgeRetriever, sessionmaker[Session], bool]] = []
 
-    def resume(payload: dict[str, str], *, knowledge_retrieval: KnowledgeRetriever, reconcile_only: bool) -> None:
-        calls.append((payload, knowledge_retrieval, reconcile_only))
+    def resume(
+        payload: ResumeWorkflowPayload,
+        *,
+        knowledge_retrieval: KnowledgeRetriever,
+        session_maker: sessionmaker[Session],
+        reconcile_only: bool = False,
+    ) -> None:
+        calls.append((payload, knowledge_retrieval, session_maker, reconcile_only))
 
-    monkeypatch.setattr(async_workflow_tasks, "_resume_app_execution", resume)
-    payload = {"workflow_run_id": "workflow-run-id"}
+    payload: ResumeWorkflowPayload = {"workflow_run_id": "workflow-run-id"}
     registered_task = current_app.tasks["resume_workflow_execution"]
 
-    registered_task.run(payload)
+    registered_task.run(payload, resume_executor=resume)
 
     assert registered_task.name == "resume_workflow_execution"
-    assert calls == [(payload, resume_retrieval, False)]
+    assert calls == [(payload, resume_retrieval, sqlite_session_factory, False)]
 
 
 @pytest.mark.usefixtures("resume_retrieval")
@@ -721,15 +727,23 @@ def test_legacy_resume_task_propagates_execution_failure(
 
 def test_legacy_resume_retries_publication_with_its_own_request_context(
     monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
     resume_retrieval: KnowledgeRetriever,
 ) -> None:
     registered_task = current_app.tasks["resume_workflow_execution"]
     calls: list[tuple[int, bool]] = []
-    payload = {"workflow_run_id": "workflow-run-id"}
+    payload: ResumeWorkflowPayload = {"workflow_run_id": "workflow-run-id"}
 
-    def resume(value: dict[str, str], *, knowledge_retrieval: KnowledgeRetriever, reconcile_only: bool) -> None:
+    def resume(
+        value: ResumeWorkflowPayload,
+        *,
+        knowledge_retrieval: KnowledgeRetriever,
+        session_maker: sessionmaker[Session],
+        reconcile_only: bool,
+    ) -> None:
         assert value == payload
         assert knowledge_retrieval is resume_retrieval
+        assert session_maker is sqlite_session_factory
         assert registered_task.request.called_directly is False
         calls.append((registered_task.request.retries, reconcile_only))
         if not reconcile_only:
@@ -746,6 +760,7 @@ def test_legacy_resume_retries_publication_with_its_own_request_context(
 def test_canonical_resume_owner_is_noop_when_pause_is_missing(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     from tasks.app_generate import workflow_execute_task
 
@@ -774,10 +789,6 @@ def test_canonical_resume_owner_is_noop_when_pause_is_missing(
         def get_workflow_pause(self, workflow_run_id: str) -> None:
             queried_run_ids.append(workflow_run_id)
 
-    class DatabaseStub:
-        engine = sqlite_session.get_bind()
-
-    monkeypatch.setattr(workflow_execute_task, "db", DatabaseStub())
     monkeypatch.setattr(
         workflow_execute_task.WorkflowRepositoryFactory,
         "create_api_workflow_run_repository",
@@ -787,6 +798,7 @@ def test_canonical_resume_owner_is_noop_when_pause_is_missing(
     workflow_execute_task._resume_app_execution(
         {"workflow_run_id": "missing-pause-run"},
         knowledge_retrieval=_UNUSED_KNOWLEDGE_RETRIEVER,
+        session_maker=sqlite_session_factory,
     )
 
     assert queried_run_ids == ["missing-pause-run"]
