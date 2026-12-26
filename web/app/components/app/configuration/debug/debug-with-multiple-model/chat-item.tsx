@@ -1,8 +1,7 @@
-import type { FC } from 'react'
 import type { ModelAndParameter } from '../types'
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { ChatConfig, OnSend } from '@/app/components/base/chat/types'
-import { Avatar } from '@langgenius/dify-ui/avatar'
+import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useMemo } from 'react'
 import { toast } from '@/app/components/app/configuration/toast'
@@ -15,23 +14,24 @@ import {
   ModelTypeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { consoleQuery } from '@/service/console'
-import {
-  fetchConversationMessages,
-  fetchSuggestedQuestions,
-  stopChatMessageResponding,
-} from '@/service/debug'
+import { consoleClient, consoleQuery } from '@/service/console'
+import { appChatMessagesSender } from '@/service/console-chat-messages'
+import { fetchConversationMessages, fetchSuggestedQuestions } from '@/service/debug'
+import { getAvatarInitial } from '@/utils/avatar'
 import { matchesProviderReference } from '@/utils/provider-reference'
-import { useConfigFromDebugContext, useFormattingChangedSubscription } from '../hooks'
+import {
+  useConfigFromDebugContext,
+  useDebugEventSubscription,
+  useFormattingChangedSubscription,
+} from '../hooks'
 import { APP_CHAT_WITH_MULTIPLE_MODEL, APP_CHAT_WITH_MULTIPLE_MODEL_RESTART } from '../types'
 import { useDebugWithMultipleModelContext } from './context'
 
 type ChatItemProps = {
   modelAndParameter: ModelAndParameter
 }
-const ChatItem: FC<ChatItemProps> = ({ modelAndParameter }) => {
+const ChatItem = ({ modelAndParameter }: ChatItemProps) => {
   const { onOpenLog } = useDebugWithMultipleModelContext()
   const { data: userProfile } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -81,7 +81,10 @@ const ChatItem: FC<ChatItemProps> = ({ modelAndParameter }) => {
       inputsForm,
     },
     [],
-    (taskId) => stopChatMessageResponding(appId, taskId),
+    (taskId) =>
+      consoleClient.apps.byAppId.chatMessages.byTaskId.stop.post({
+        params: { app_id: appId, task_id: taskId },
+      }),
   )
   useFormattingChangedSubscription(chatList)
 
@@ -115,7 +118,7 @@ const ChatItem: FC<ChatItemProps> = ({ modelAndParameter }) => {
 
       if ((config.file_upload as any).enabled && files?.length && supportVision) data.files = files
 
-      handleSend(`apps/${appId}/chat-messages`, data, {
+      handleSend(appChatMessagesSender(appId), data, {
         onNotifyError: (message) => toast.error(message),
         onGetConversationMessages: (conversationId, getAbortController) =>
           fetchConversationMessages(appId, conversationId, getAbortController),
@@ -137,16 +140,19 @@ const ChatItem: FC<ChatItemProps> = ({ modelAndParameter }) => {
     ],
   )
 
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription((v: any) => {
-    if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL) doSend(v.payload.message, v.payload.files)
+  useDebugEventSubscription((v) => {
+    if (typeof v === 'string') return
+    if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL) {
+      const { message, files } = v.payload as { message: string; files?: Parameters<OnSend>[1] }
+      void doSend(message, files)
+    }
     if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL_RESTART) handleRestart()
   })
 
   const allToolIcons = useMemo(() => {
     const icons: Record<string, any> = {}
     modelConfig.agentConfig.tools?.forEach((item: any) => {
-      icons[item.tool_name] = collectionList.find((collection: any) =>
+      icons[item.tool_name] = collectionList.find((collection) =>
         matchesProviderReference(collection, item.provider_id),
       )?.icon
     })
@@ -167,7 +173,12 @@ const ChatItem: FC<ChatItemProps> = ({ modelAndParameter }) => {
       suggestedQuestions={suggestedQuestions}
       onSend={doSend}
       onOpenLog={onOpenLog}
-      questionIcon={<Avatar avatar={userProfile.avatar_url} name={userProfile.name} size="xl" />}
+      questionIcon={
+        <Avatar size="xl" role="img" aria-label={userProfile.name}>
+          <AvatarFallback>{getAvatarInitial(userProfile.name)}</AvatarFallback>
+          <AvatarImage src={userProfile.avatar_url || undefined} alt="" />
+        </Avatar>
+      }
       allToolIcons={allToolIcons}
       noSpacing
     />

@@ -31,26 +31,7 @@ class TestGuessFileInfoFromResponse:
 
         info = guess_file_info_from_response(response)
 
-        assert info.filename == "test.pdf"
-        assert info.extension == ".pdf"
-        assert info.mimetype == "application/pdf"
-
-    def test_filename_from_content_disposition(self) -> None:
-        headers = {
-            "Content-Disposition": "attachment; filename=myfile.csv",
-            "Content-Type": "text/csv",
-        }
-        response = make_response(
-            url="https://example.com/",
-            headers=headers,
-            content=b"Hello World",
-        )
-
-        info = guess_file_info_from_response(response)
-
-        assert info.filename == "myfile.csv"
-        assert info.extension == ".csv"
-        assert info.mimetype == "text/csv"
+        assert info == FileInfo(filename="test.pdf", extension=".pdf", mimetype="application/pdf", size=11)
 
     @pytest.mark.parametrize(
         ("magic_available", "expected_ext"),
@@ -104,8 +85,7 @@ class TestGuessFileInfoFromResponse:
 
         info = guess_file_info_from_response(response)
 
-        assert info.extension == ".png"
-        assert info.filename.endswith(".png")
+        assert info == FileInfo(filename="image.png", extension=".png", mimetype="image/png", size=11)
 
     def test_content_length_used_as_size(self) -> None:
         headers = {
@@ -127,7 +107,7 @@ class TestGuessFileInfoFromResponse:
 
         info = guess_file_info_from_response(response)
 
-        assert info.size == -1
+        assert info == FileInfo(filename="a.txt", extension=".txt", mimetype="text/plain", size=-1)
 
     def test_invalid_content_length_raises_typed_metadata_error(self) -> None:
         response = make_response(headers={"Content-Length": "not-a-number"})
@@ -150,12 +130,47 @@ class TestGuessFileInfoFromResponse:
         assert info.extension == ".bin"
         assert info.filename.endswith(".bin")
 
-    def test_return_type(self) -> None:
-        response = make_response()
 
-        info = guess_file_info_from_response(response)
+@pytest.mark.parametrize("url", ["https://example.com/download", "https://example.com/"])
+@pytest.mark.parametrize(
+    ("content_type", "expected_mimetype", "expected_extension"),
+    [
+        ("image/png; charset=binary", "image/png", ".png"),
+        ('application/pdf; name="a;b.pdf"', "application/pdf", ".pdf"),
+        ("Text/Plain; charset=UTF-8", "text/plain", ".txt"),
+        ("application/octet-stream; version=1", "application/octet-stream", ".bin"),
+        ("image/png", "image/png", ".png"),
+        (None, "application/octet-stream", ".bin"),
+    ],
+)
+def test_header_media_type_drives_extensionless_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
+    content_type: str | None,
+    expected_mimetype: str,
+    expected_extension: str,
+) -> None:
+    # Metadata must work without optional content sniffing, including HEAD responses.
+    monkeypatch.setattr(remote_file_metadata, "magic", None)
+    headers = {"Content-Type": content_type} if content_type is not None else {}
+    response = httpx.Response(200, request=httpx.Request("HEAD", url), headers=headers)
 
-        assert isinstance(info, FileInfo)
+    info = guess_file_info_from_response(response)
+
+    assert info.mimetype == expected_mimetype
+    assert info.extension == expected_extension
+    assert info.filename.endswith(expected_extension)
+
+
+def test_filename_mimetype_keeps_priority_over_parameterized_header() -> None:
+    response = make_response(
+        url="https://example.com/report.pdf",
+        headers={"Content-Type": "text/plain; charset=utf-8"},
+    )
+
+    info = guess_file_info_from_response(response)
+
+    assert (info.filename, info.extension, info.mimetype) == ("report.pdf", ".pdf", "application/pdf")
 
 
 class TestMagicImportWarnings:
@@ -207,3 +222,38 @@ class TestMagicImportWarnings:
         finally:
             if original_metadata is not None:
                 sys.modules[remote_file_metadata.__name__] = original_metadata
+
+
+@pytest.mark.parametrize(
+    ("headers", "content", "expected"),
+    [
+        pytest.param(
+            {"Content-Disposition": "attachment; filename=myfile.csv", "Content-Type": "text/csv"},
+            b"Hello World",
+            FileInfo(filename="myfile.csv", extension=".csv", mimetype="text/csv", size=11),
+            id="unquoted-with-content-type",
+        ),
+        pytest.param(
+            {"Content-Disposition": "attachment; filename=myfile.csv"},
+            b"",
+            FileInfo(filename="myfile.csv", extension=".csv", mimetype="text/csv", size=-1),
+            id="unquoted",
+        ),
+        pytest.param(
+            {"Content-Disposition": 'attachment; filename="report.pdf"'},
+            b"",
+            FileInfo(filename="report.pdf", extension=".pdf", mimetype="application/pdf", size=-1),
+            id="quoted-strips-quotes",
+        ),
+        pytest.param(
+            {"Content-Disposition": 'attachment; filename="a;b.csv"'},
+            b"",
+            FileInfo(filename="a;b.csv", extension=".csv", mimetype="text/csv", size=-1),
+            id="quoted-keeps-semicolon",
+        ),
+    ],
+)
+def test_filename_from_content_disposition(headers: dict[str, str], content: bytes, expected: FileInfo) -> None:
+    response = make_response(url="https://example.com/", headers=headers, content=content)
+
+    assert guess_file_info_from_response(response) == expected

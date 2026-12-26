@@ -1,12 +1,13 @@
 import type { ChangeEvent, InputHTMLAttributes, KeyboardEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 
 type TagInputProps = Pick<
   InputHTMLAttributes<HTMLInputElement>,
-  'aria-label' | 'aria-describedby' | 'aria-invalid'
+  'id' | 'aria-label' | 'aria-describedby' | 'aria-invalid'
 > & {
   items: string[]
   onChange: (items: string[]) => void
@@ -20,6 +21,7 @@ type TagInputProps = Pick<
 }
 
 const TagInput = ({
+  id,
   items,
   onChange,
   disableAdd,
@@ -36,6 +38,7 @@ const TagInput = ({
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const [value, setValue] = useState('')
   const [focused, setFocused] = useState(false)
+  const clearInputTimeout = useTimeout()
   const isSpecialMode = customizedConfirmKey === 'Tab'
   const inputPlaceholder =
     placeholder ||
@@ -63,11 +66,11 @@ const TagInput = ({
         return
       }
       onChange([...items, valueTrimmed])
-      setTimeout(() => {
+      clearInputTimeout.start(0, () => {
         setValue('')
       })
     },
-    [items, onChange, t, required],
+    [clearInputTimeout, items, onChange, t, required],
   )
   const handleKeyDown = (e: KeyboardEvent) => {
     if (isSpecialMode && e.key === 'Enter') setValue(`${value}↵`)
@@ -85,14 +88,14 @@ const TagInput = ({
       className={cn(
         'flex flex-wrap',
         !isInWorkflow && 'min-w-50',
-        isSpecialMode ? 'rounded-lg bg-components-input-bg-normal pb-1 pl-1' : '',
+        isSpecialMode ? 'rounded-lg bg-components-input-bg-normal ps-1 pb-1' : '',
       )}
     >
       {(items || []).map((item, index) => (
         <div
           key={item}
           className={cn(
-            'mt-1 mr-1 flex items-center rounded-md border border-divider-deep bg-components-badge-white-to-dark py-1 pr-1 pl-1.5 system-xs-regular text-text-secondary',
+            'me-1 mt-1 flex items-center rounded-md border border-divider-deep bg-components-badge-white-to-dark py-1 ps-1.5 pe-1 system-xs-regular text-text-secondary',
           )}
         >
           {item}
@@ -100,11 +103,11 @@ const TagInput = ({
             <button
               type="button"
               aria-label={`${t(($) => $['operation.remove'], { ns: 'common' })} ${item}`}
-              className="flex size-4 cursor-pointer items-center justify-center border-none bg-transparent p-0 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+              className="flex size-4 items-center justify-center border-none bg-transparent p-0 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
               onClick={() => handleRemove(index)}
             >
               <span
-                className="ml-0.5 i-ri-close-line size-3.5 text-text-tertiary"
+                className="ms-0.5 i-ri-close-line size-3.5 text-text-tertiary"
                 aria-hidden="true"
               />
             </button>
@@ -132,6 +135,7 @@ const TagInput = ({
             )}
           >
             <input
+              id={id}
               aria-label={ariaLabel}
               aria-describedby={ariaDescribedBy}
               aria-invalid={ariaInvalid}

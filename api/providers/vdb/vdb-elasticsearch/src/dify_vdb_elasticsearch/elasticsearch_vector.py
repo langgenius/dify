@@ -1,11 +1,11 @@
 import json
 import logging
 import math
-from typing import Any, cast, override
+from typing import Any, Protocol, cast, override
 from urllib.parse import urlparse
 
 from elasticsearch import ConnectionError as ElasticsearchConnectionError
-from elasticsearch import Elasticsearch
+from elasticsearch import Elasticsearch, NotFoundError
 from flask import current_app
 from packaging.version import parse as parse_version
 from pydantic import BaseModel, model_validator
@@ -71,10 +71,25 @@ class ElasticSearchConfig(BaseModel):
         return values
 
 
+class ElasticsearchClientFactory(Protocol):
+    """Build a connected SDK client for the supplied vector configuration."""
+
+    def __call__(self, config: ElasticSearchConfig, /) -> Elasticsearch: ...
+
+
 class ElasticSearchVector(BaseVector):
-    def __init__(self, index_name: str, config: ElasticSearchConfig, attributes: list):
+    def __init__(
+        self,
+        index_name: str,
+        config: ElasticSearchConfig,
+        attributes: list,
+        *,
+        client_factory: ElasticsearchClientFactory | None = None,
+    ) -> None:
+        """Normalize the index name and check the server version, using the configured connection by default."""
         super().__init__(index_name.lower())
-        self._client = self._init_client(config)
+        create_client = self._init_client if client_factory is None else client_factory
+        self._client: Elasticsearch = create_client(config)
         self._version = self._get_version()
         self._check_version()
         self._attributes = attributes
@@ -140,9 +155,9 @@ class ElasticSearchVector(BaseVector):
                 raise ConnectionError("Failed to connect to Elasticsearch")
 
         except ElasticsearchConnectionError as e:
-            raise ConnectionError(f"Vector database connection error: {str(e)}")
+            raise ConnectionError(f"Vector database connection error: {str(e)}") from e
         except Exception as e:
-            raise ConnectionError(f"Elasticsearch client initialization failed: {str(e)}")
+            raise ConnectionError(f"Elasticsearch client initialization failed: {str(e)}") from e
 
         return client
 
@@ -195,8 +210,15 @@ class ElasticSearchVector(BaseVector):
             self.delete_by_ids(ids)
 
     @override
-    def delete(self):
-        self._client.indices.delete(index=self._collection_name)
+    def delete(self) -> None:
+        try:
+            self._client.indices.delete(index=self._collection_name)
+        except NotFoundError as exc:
+            error = exc.body.get("error") if isinstance(exc.body, dict) else None
+            if not isinstance(error, dict) or error.get("type") != "index_not_found_exception":
+                raise
+            # A previous attempt may have deleted the index before a relational commit failed.
+            logger.debug("Elasticsearch index already absent: %s", self._collection_name)
 
     @override
     def search_by_vector(self, query_vector: list[float], **kwargs: Any) -> list[Document]:
@@ -365,6 +387,6 @@ class ElasticSearchVectorFactory(AbstractVectorFactory):
 
         return ElasticSearchVector(
             index_name=collection_name,
-            config=ElasticSearchConfig(**config_dict),
+            config=ElasticSearchConfig.model_validate(config_dict),
             attributes=[],
         )

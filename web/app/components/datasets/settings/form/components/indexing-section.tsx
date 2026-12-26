@@ -1,12 +1,14 @@
-'use client'
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import type { DataSet, SummaryIndexSetting as SummaryIndexSettingType } from '@/models/datasets'
+import type { SummaryIndexSetting as SummaryIndexSettingType } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
+import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/economical-retrieval-method-config'
 import {
   MultimodalRetrievalGuidance,
@@ -16,8 +18,8 @@ import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-me
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 import { useDocLink } from '@/context/i18n'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { ChunkingMode } from '@/models/datasets'
-import { IndexingType } from '../../../create/step-two'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
+import { toChunkingMode } from '../../../dataset-fields'
 import ChunkStructure from '../../chunk-structure'
 import IndexMethod from '../../index-method'
 import SummaryIndexSetting from '../../summary-index-setting'
@@ -26,7 +28,7 @@ const rowClass = 'flex min-w-0 flex-col gap-2 @3xl/settings:flex-row @3xl/settin
 const labelClass = 'flex shrink-0 flex-col pt-1 @3xl/settings:w-45'
 
 type IndexingSectionProps = {
-  currentDataset: DataSet | undefined
+  currentDataset: DatasetDetailWithPartialMembersResponse | undefined
   indexMethod: IndexingType | undefined
   setIndexMethod: (value: IndexingType | undefined) => void
   keywordNumber: number
@@ -71,6 +73,7 @@ const IndexingSection = ({
   })
   const isNonCloudEdition = deploymentEdition === 'COMMUNITY' || deploymentEdition === 'ENTERPRISE'
   const docLink = useDocLink()
+  const chunkingMode = toChunkingMode(currentDataset?.doc_form)
 
   const isShowIndexMethod =
     currentDataset &&
@@ -84,13 +87,14 @@ const IndexingSection = ({
 
   const showSummaryIndexSetting =
     indexMethod === IndexingType.QUALIFIED &&
-    embeddingChunkingModes.includes(currentDataset?.doc_form as ChunkingMode) &&
+    !!chunkingMode &&
+    embeddingChunkingModes.includes(chunkingMode) &&
     isNonCloudEdition
 
   return (
     <>
       {/* Chunk Structure */}
-      {!!currentDataset?.doc_form && (
+      {!!chunkingMode && (
         <>
           <Separator orientation="horizontal" className="my-1 bg-divider-subtle" />
           <div className={rowClass}>
@@ -99,19 +103,17 @@ const IndexingSection = ({
                 {t(($) => $['form.chunkStructure.title'], { ns: 'datasetSettings' })}
               </div>
               <div className="body-xs-regular text-text-tertiary">
-                <a
+                <TextLink
                   target="_blank"
-                  rel="noopener noreferrer"
                   href={docLink('/use-dify/knowledge/create-knowledge/chunking-and-cleaning-text')}
-                  className="text-text-accent"
                 >
                   {t(($) => $['form.chunkStructure.learnMore'], { ns: 'datasetSettings' })}
-                </a>
+                </TextLink>
                 {t(($) => $['form.chunkStructure.description'], { ns: 'datasetSettings' })}
               </div>
             </div>
             <div className="min-w-0 grow">
-              <ChunkStructure chunkStructure={currentDataset?.doc_form} />
+              <ChunkStructure chunkStructure={chunkingMode} />
             </div>
           </div>
         </>
@@ -131,26 +133,19 @@ const IndexingSection = ({
           </div>
           <div className="min-w-0 grow">
             <IndexMethod
-              value={indexMethod!}
+              value={indexMethod}
               disabled={!currentDataset?.embedding_available || readonly}
               onChange={setIndexMethod}
-              currentValue={currentDataset.indexing_technique}
+              currentValue={currentDataset.indexing_technique ?? undefined}
               keywordNumber={keywordNumber}
               onKeywordNumberChange={setKeywordNumber}
             />
             {showUpgradeWarning && (
-              <div className="relative mt-2 flex min-h-10 items-start gap-x-0.5 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur px-2 py-2 shadow-xs shadow-shadow-shadow-3">
-                <div className="pointer-events-none absolute inset-0 rounded-xl bg-toast-warning-bg opacity-40" />
-                <div className="relative shrink-0 p-1">
-                  <span
-                    aria-hidden
-                    className="i-ri-alert-fill size-4 text-text-warning-secondary"
-                  />
-                </div>
-                <span className="relative min-w-0 py-1 system-xs-medium wrap-anywhere text-text-primary">
+              <Alert type="warning" className="mt-2">
+                <AlertTitle>
                   {t(($) => $['form.upgradeHighQualityTip'], { ns: 'datasetSettings' })}
-                </span>
-              </div>
+                </AlertTitle>
+              </Alert>
             )}
           </div>
         </div>
@@ -207,14 +202,12 @@ const IndexingSection = ({
                   {t(($) => $['form.retrievalSetting.title'], { ns: 'datasetSettings' })}
                 </div>
                 <div className="body-xs-regular text-text-tertiary">
-                  <a
+                  <TextLink
                     target="_blank"
-                    rel="noopener noreferrer"
                     href={docLink('/use-dify/knowledge/create-knowledge/setting-indexing-methods')}
-                    className="text-text-accent"
                   >
                     {t(($) => $['form.retrievalSetting.learnMore'], { ns: 'datasetSettings' })}
-                  </a>
+                  </TextLink>
                   {t(($) => $['form.retrievalSetting.description'], { ns: 'datasetSettings' })}
                 </div>
               </div>

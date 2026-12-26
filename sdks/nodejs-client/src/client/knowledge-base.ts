@@ -1,6 +1,9 @@
 import type { SdkFormData } from '../http/form-data'
 import type { DifyResponse, DifyStream, QueryParams } from '../types/common'
 import type {
+  ChildChunkCreateRequest,
+  ChildChunkListOptions,
+  ChildChunkUpdateRequest,
   DatasetCreateRequest,
   DatasetListOptions,
   DatasetTagBindingRequest,
@@ -9,26 +12,23 @@ import type {
   DatasetTagUnbindingRequest,
   DatasetTagUpdateRequest,
   DatasetUpdateRequest,
+  DatasourceNodeRunRequest,
+  DatasourcePluginListOptions,
   DocumentGetOptions,
   DocumentListOptions,
   DocumentStatusAction,
   DocumentTextCreateRequest,
   DocumentTextUpdateRequest,
-  SegmentCreateRequest,
-  SegmentListOptions,
-  SegmentUpdateRequest,
-  ChildChunkCreateRequest,
-  ChildChunkListOptions,
-  ChildChunkUpdateRequest,
+  HitTestingRequest,
+  KnowledgeBaseResponse,
   MetadataCreateRequest,
   MetadataOperationRequest,
   MetadataUpdateRequest,
-  HitTestingRequest,
-  DatasourcePluginListOptions,
-  DatasourceNodeRunRequest,
   PipelineRunRequest,
-  KnowledgeBaseResponse,
   PipelineStreamEvent,
+  SegmentCreateRequest,
+  SegmentListOptions,
+  SegmentUpdateRequest,
 } from '../types/knowledge-base'
 import { FileUploadError, ValidationError } from '../errors/dify-error'
 import { isFormData } from '../http/form-data'
@@ -57,7 +57,9 @@ export class KnowledgeBaseClient extends DifyClient {
   async listDatasets(options?: DatasetListOptions): Promise<DifyResponse<KnowledgeBaseResponse>> {
     ensureOptionalInt(options?.page, 'page')
     ensureOptionalInt(options?.limit, 'limit')
-    ensureOptionalString(options?.keyword, 'keyword')
+    if (options?.keyword !== '') {
+      ensureOptionalString(options?.keyword, 'keyword')
+    }
     ensureOptionalBoolean(options?.includeAll, 'includeAll')
 
     const query: QueryParams = {
@@ -207,11 +209,12 @@ export class KnowledgeBaseClient extends DifyClient {
   ): Promise<DifyResponse<KnowledgeBaseResponse>> {
     ensureNonEmptyString(datasetId, 'datasetId')
     ensureNonEmptyString(request.name, 'name')
-    ensureNonEmptyString(request.text, 'text')
+    ensureNonEmptyString(request.text, 'text', Infinity)
     return this.http.request({
       method: 'POST',
       path: `/datasets/${datasetId}/document/create_by_text`,
       data: request,
+      unboundedBodyStringFields: ['text'],
     })
   }
 
@@ -229,6 +232,7 @@ export class KnowledgeBaseClient extends DifyClient {
       method: 'POST',
       path: `/datasets/${datasetId}/documents/${documentId}/update_by_text`,
       data: request,
+      unboundedBodyStringFields: ['text'],
     })
   }
 
@@ -267,7 +271,9 @@ export class KnowledgeBaseClient extends DifyClient {
     ensureNonEmptyString(datasetId, 'datasetId')
     ensureOptionalInt(options?.page, 'page')
     ensureOptionalInt(options?.limit, 'limit')
-    ensureOptionalString(options?.keyword, 'keyword')
+    if (options?.keyword !== '') {
+      ensureOptionalString(options?.keyword, 'keyword')
+    }
     ensureOptionalString(options?.status, 'status')
 
     return this.http.request({
@@ -352,7 +358,9 @@ export class KnowledgeBaseClient extends DifyClient {
     ensureNonEmptyString(documentId, 'documentId')
     ensureOptionalInt(options?.page, 'page')
     ensureOptionalInt(options?.limit, 'limit')
-    ensureOptionalString(options?.keyword, 'keyword')
+    if (options?.keyword !== '') {
+      ensureOptionalString(options?.keyword, 'keyword')
+    }
     if (options?.status && options.status.length > 0) {
       ensureStringArray(options.status, 'status')
     }
@@ -445,7 +453,9 @@ export class KnowledgeBaseClient extends DifyClient {
     ensureNonEmptyString(segmentId, 'segmentId')
     ensureOptionalInt(options?.page, 'page')
     ensureOptionalInt(options?.limit, 'limit')
-    ensureOptionalString(options?.keyword, 'keyword')
+    if (options?.keyword !== '') {
+      ensureOptionalString(options?.keyword, 'keyword')
+    }
 
     return this.http.request({
       method: 'GET',
@@ -580,11 +590,12 @@ export class KnowledgeBaseClient extends DifyClient {
     request: HitTestingRequest,
   ): Promise<DifyResponse<KnowledgeBaseResponse>> {
     ensureNonEmptyString(datasetId, 'datasetId')
-    if (request.query !== undefined && request.query !== null) {
-      ensureOptionalString(request.query, 'query')
-    }
-    if (request.attachment_ids && request.attachment_ids.length > 0) {
+    const hasAttachments = Boolean(request.attachment_ids?.length)
+    if (hasAttachments) {
       ensureStringArray(request.attachment_ids, 'attachment_ids')
+    }
+    if (request.query !== '' || !hasAttachments) {
+      ensureOptionalString(request.query, 'query')
     }
     return this.http.request({
       method: 'POST',

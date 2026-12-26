@@ -1,11 +1,10 @@
-'use client'
-import type { FC } from 'react'
-import type { Dependency, Plugin, PluginDeclaration } from '../../../types'
+import type { Dependency, PluginDeclaration } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { ORPCError } from '@orpc/client'
+import { memo, useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { uploadFile } from '@/service/plugins'
-import Card from '../../../card'
+import { consoleClient } from '@/service/console'
+import Placeholder from '../../../card/base/placeholder'
 
 const i18nPrefix = 'installModal'
 
@@ -14,8 +13,14 @@ type PackageUploadResponse = {
   manifest: PluginDeclaration
 }
 
-type UploadFailureResponse = {
-  message?: string
+// Packages can be large: the upload transport keeps the legacy XHR behavior of no client timeout.
+const uploadOptions = { context: { onUploadProgress: () => {} } }
+
+function uploadPluginFile(file: File, isBundle: boolean): Promise<unknown> {
+  const upload = consoleClient.workspaces.current.plugin.upload
+  return isBundle
+    ? upload.bundle.post({ body: { bundle: file } }, uploadOptions)
+    : upload.pkg.post({ body: { pkg: file } }, uploadOptions)
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -28,42 +33,30 @@ function isPackageUploadResponse(value: unknown): value is PackageUploadResponse
   return typeof value.unique_identifier === 'string' && isObject(value.manifest)
 }
 
-function getRejectedResponse(error: unknown): unknown {
-  if (!isObject(error) || !('response' in error)) return undefined
-
-  return error.response
-}
-
-function getUploadFailureMessage(response: unknown): string | undefined {
-  if (!isObject(response)) return undefined
-
-  return (response as UploadFailureResponse).message
-}
-
-type Props = Readonly<{
+type Props = {
   isBundle: boolean
   file: File
   onCancel: () => void
   onPackageUploaded: (result: { uniqueIdentifier: string; manifest: PluginDeclaration }) => void
   onBundleUploaded: (result: Dependency[]) => void
   onFailed: (errorMsg: string) => void
-}>
+}
 
-const Uploading: FC<Props> = ({
+const Uploading = ({
   isBundle,
   file,
   onCancel,
   onPackageUploaded,
   onBundleUploaded,
   onFailed,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const fileName = file.name
-  const handleUploadedResponse = React.useCallback(
+  const handleUploadedResponse = useCallback(
     (response: unknown) => {
       if (isBundle) {
         if (Array.isArray(response)) {
-          onBundleUploaded(response as Dependency[])
+          onBundleUploaded(response)
           return
         }
         onFailed(t(($) => $[`${i18nPrefix}.uploadFailed`], { ns: 'plugin' }))
@@ -83,21 +76,21 @@ const Uploading: FC<Props> = ({
     [isBundle, onBundleUploaded, onFailed, onPackageUploaded, t],
   )
 
-  const handleUpload = React.useCallback(async () => {
+  const handleUpload = useCallback(async () => {
     try {
-      handleUploadedResponse(await uploadFile(file, isBundle))
+      handleUploadedResponse(await uploadPluginFile(file, isBundle))
     } catch (error: unknown) {
-      const response = getRejectedResponse(error)
-      const message = getUploadFailureMessage(response)
+      // Only server answers carry a user-facing message; transport errors use the localized fallback.
+      const message = error instanceof ORPCError ? error.message : undefined
       if (message) {
         onFailed(message)
         return
       }
-      handleUploadedResponse(response)
+      onFailed(t(($) => $[`${i18nPrefix}.uploadFailed`], { ns: 'plugin' }))
     }
-  }, [file, handleUploadedResponse, isBundle, onFailed])
+  }, [file, handleUploadedResponse, isBundle, onFailed, t])
 
-  React.useEffect(() => {
+  useEffect(() => {
     handleUpload()
   }, [handleUpload])
   return (
@@ -113,13 +106,7 @@ const Uploading: FC<Props> = ({
           </div>
         </div>
         <div className="flex flex-wrap content-start items-start gap-1 self-stretch rounded-2xl bg-background-section-burn p-2">
-          <Card
-            className="w-full"
-            payload={{ name: fileName } as Plugin}
-            isLoading
-            loadingFileName={fileName}
-            installed={false}
-          />
+          <Placeholder className="w-full" loadingFileName={fileName} />
         </div>
       </div>
 
@@ -136,4 +123,4 @@ const Uploading: FC<Props> = ({
   )
 }
 
-export default React.memo(Uploading)
+export default memo(Uploading)

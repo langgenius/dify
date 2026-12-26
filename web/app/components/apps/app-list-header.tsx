@@ -1,10 +1,9 @@
-'use client'
-
 import type { GetAppsData } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppListUrlQuery } from './query-params'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
-import { CreateAppDropdown } from '@/app/components/app/create-app-dropdown'
+import { CreateAppMenu } from '@/app/components/app/create-app-menu'
+import { FilterCheckbox } from '@/app/components/base/filter-checkbox'
 import { SearchInput } from '@/app/components/base/search-input'
 import {
   activeStepByStepTourGuideGroupAtom,
@@ -15,11 +14,14 @@ import {
   getStepByStepTourGuides,
   STEP_BY_STEP_TOUR_TARGETS,
 } from '@/app/components/step-by-step-tour/target-registry'
-import { TagFilter } from '@/features/tag-management/components/tag-filter'
-import Link from '@/next/link'
+import { CreateAppEntry } from '@/features/app-creation/entry'
+import { TagFilter } from '@/features/tag-management/tag-filter'
 import { AppSortFilter } from './app-sort-filter'
+import { supportsPublishStatusFilter } from './app-type'
 import { AppTypeFilter } from './app-type-filter'
 import CreatorsFilter from './creators-filter'
+import { StudioListLink } from './list-navigation'
+import { useStudioListHref } from './list-navigation-state'
 import { StudioListHeader } from './studio-list-header'
 
 type AppListQuery = NonNullable<GetAppsData['query']>
@@ -33,11 +35,15 @@ type AppListHeaderProps = {
   keywords: string
   creatorIDs: string[]
   sortBy: AppListSortBy
+  unpublishedOnly: boolean
+  isBuilderEnabled: boolean
+  isBuilderFeaturePending?: boolean
   onCategoryChange: (category: AppListCategory) => void
   onTagIDsChange: (tagIDs: string[]) => void
   onKeywordsChange: (keywords: string) => void
   onCreatorIDsChange: (creatorIDs: string[]) => void
   onSortByChange: (sortBy: AppListSortBy) => void
+  onUnpublishedOnlyChange: (unpublishedOnly: boolean) => void
   onCreateBlank: () => void
   onCreateTemplate: () => void
   onImportDSL: () => void
@@ -52,18 +58,23 @@ export function AppListHeader({
   keywords,
   creatorIDs,
   sortBy,
+  unpublishedOnly,
+  isBuilderEnabled,
+  isBuilderFeaturePending = false,
   onCategoryChange,
   onTagIDsChange,
   onKeywordsChange,
   onCreatorIDsChange,
   onSortByChange,
+  onUnpublishedOnlyChange,
   onCreateBlank,
   onCreateTemplate,
   onImportDSL,
   onOpenTagManagement,
   showCreateButton,
 }: AppListHeaderProps) {
-  const { t } = useTranslation(['app', 'navigation'])
+  const { t } = useTranslation(['app', 'navigation', 'workflow'])
+  const snippetsHref = useStudioListHref('/snippets')
   const activeStepByStepTourTaskId = useAtomValue(activeStepByStepTourTaskIdAtom)
   const activeStepByStepTourGuideIndex = useAtomValue(activeStepByStepTourGuideIndexAtom)
   const activeStepByStepTourGuideGroup = useAtomValue(activeStepByStepTourGuideGroupAtom)
@@ -74,6 +85,15 @@ export function AppListHeader({
   const activeStudioGuide = activeStudioGuides[activeStepByStepTourGuideIndex ?? 0]
   const shouldOpenStepByStepTourCreateMenu =
     activeStudioGuide?.target === STEP_BY_STEP_TOUR_TARGETS.studioWithAppsCreate
+  const createMenuProps = {
+    onCreateTemplate,
+    onImportDSL,
+    stepByStepTourControlledOpen: activeStudioGuide
+      ? shouldOpenStepByStepTourCreateMenu
+      : undefined,
+    stepByStepTourTarget: STEP_BY_STEP_TOUR_TARGETS.studioWithAppsCreate,
+    stepByStepTourHighlightPart: STEP_BY_STEP_TOUR_TARGETS.studioWithAppsCreateMenu,
+  }
 
   return (
     <StudioListHeader
@@ -87,7 +107,7 @@ export function AppListHeader({
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <AppTypeFilter value={category} onChange={onCategoryChange} />
+          <AppTypeFilter value={category} onValueChange={onCategoryChange} />
           <TagFilter
             type="app"
             value={tagIDs}
@@ -97,6 +117,11 @@ export function AppListHeader({
             triggerClassName="min-w-0"
           />
           <CreatorsFilter value={creatorIDs} onChange={onCreatorIDsChange} />
+          {supportsPublishStatusFilter(category) && (
+            <FilterCheckbox checked={unpublishedOnly} onCheckedChange={onUnpublishedOnlyChange}>
+              {t(($) => $['common.unpublished'], { ns: 'workflow' })}
+            </FilterCheckbox>
+          )}
           <AppSortFilter value={sortBy} onChange={onSortByChange} />
           <SearchInput
             className="w-50 max-w-full"
@@ -105,26 +130,22 @@ export function AppListHeader({
             aria-label={t(($) => $['gotoAnything.actions.searchApplications'], { ns: 'app' })}
           />
         </div>
-        <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
-          <Link
-            href="/snippets"
-            className="inline-flex h-8 cursor-pointer items-center justify-center gap-1 rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3.5 text-[13px] leading-4 font-medium whitespace-nowrap text-components-button-secondary-text shadow-xs outline-hidden backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+        <div className="ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
+          <StudioListLink
+            href={snippetsHref}
+            className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3.5 text-[13px] leading-4 font-medium whitespace-nowrap text-components-button-secondary-text shadow-xs outline-hidden backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <span aria-hidden className="i-ri-braces-line size-4 shrink-0" />
             {t(($) => $['studio.viewSnippets'], { ns: 'app' })}
-          </Link>
-          {showCreateButton && (
-            <CreateAppDropdown
-              onCreateBlank={onCreateBlank}
-              onCreateTemplate={onCreateTemplate}
-              onImportDSL={onImportDSL}
-              stepByStepTourControlledOpen={
-                activeStudioGuide ? shouldOpenStepByStepTourCreateMenu : undefined
-              }
-              stepByStepTourTarget={STEP_BY_STEP_TOUR_TARGETS.studioWithAppsCreate}
-              stepByStepTourHighlightPart={STEP_BY_STEP_TOUR_TARGETS.studioWithAppsCreateMenu}
-            />
-          )}
+          </StudioListLink>
+          {showCreateButton &&
+            (isBuilderFeaturePending ? (
+              <CreateAppMenu disabled />
+            ) : isBuilderEnabled ? (
+              <CreateAppEntry {...createMenuProps} />
+            ) : (
+              <CreateAppMenu {...createMenuProps} onCreateBlank={onCreateBlank} />
+            ))}
         </div>
       </div>
     </StudioListHeader>

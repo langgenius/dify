@@ -13,7 +13,7 @@ class CleanProcessor:
         # Unicode  U+FFFE
         text = re.sub("\ufffe", "", text)
 
-        rules = process_rule["rules"] if process_rule else {}
+        rules = (process_rule.get("rules") or {}) if process_rule else {}
         if "pre_processing_rules" in rules:
             pre_processing_rules = rules["pre_processing_rules"]
             for pre_processing_rule in pre_processing_rules:
@@ -24,10 +24,6 @@ class CleanProcessor:
                     pattern = r"[\t\f\r\x20\u00a0\u1680\u180e\u2000-\u200a\u202f\u205f\u3000]{2,}"
                     text = re.sub(pattern, " ", text)
                 elif pre_processing_rule["id"] == "remove_urls_emails" and pre_processing_rule["enabled"] is True:
-                    # Remove email
-                    pattern = r"([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+)"
-                    text = re.sub(pattern, "", text)
-
                     # Remove URL but keep Markdown image URLs and link URLs
                     # Replace the ENTIRE markdown link/image with a single placeholder to protect
                     # the link text (which might also be a URL) from being removed
@@ -54,6 +50,18 @@ class CleanProcessor:
                     text = re.sub(markdown_link_pattern, replace_markdown_with_placeholder, text)
                     # Then protect markdown images
                     text = re.sub(markdown_image_pattern, replace_image_with_placeholder, text)
+
+                    # Remove email (after protection so Markdown link/image URLs are left intact)
+                    # Same output as removing r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+", in linear time.
+                    # The lookbehind lets a full match attempt start only at the first character of a local-part
+                    # run, so each position gets bounded work instead of a re-scan of the rest of the run. The
+                    # trailing repeat removes an email that starts where a removed one ends ("_d@e.f" after
+                    # "a@b.c"), which the unanchored pattern removed as a separate match; it is possessive so it
+                    # keeps no backtracking state per email.
+                    local_char = r"[a-zA-Z0-9_.+-]"
+                    domain = r"@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"
+                    pattern = rf"{local_char}(?<!{local_char}.){local_char}*{domain}(?:{local_char}+{domain})*+"
+                    text = re.sub(pattern, "", text)
 
                     # Now remove all remaining URLs
                     url_pattern = r"https?://\S+"

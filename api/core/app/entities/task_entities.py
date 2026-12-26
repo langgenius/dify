@@ -1,16 +1,18 @@
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, ClassVar, Final, Literal, override
 
+from dify_agent.protocol.tool_call_limits import AgentToolActivity
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from typing_extensions import TypedDict
 
 from core.app.entities.agent_strategy import AgentStrategyInfo
-from core.rag.entities import RetrievalSourceMetadata
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
+from services.knowledge.entities.citation import RetrievalSourceMetadata
 
 
 class AnnotationReplyAccount(BaseModel):
@@ -95,13 +97,38 @@ class StreamEvent(StrEnum):
     HUMAN_INPUT_FORM_TIMEOUT = "human_input_form_timeout"
 
 
+class StreamTopicEvent(TypedDict, total=False, extra_items=JsonValue):
+    """One event object as it travels over the app stream topic.
+
+    Publishers serialise a ``StreamResponse`` to JSON before publishing it, so
+    subscribers decode this shape rather than the model: the fields model the
+    keywords the stream machinery reads, and every other keyword a response
+    carries stays readable as a JSON value. All fields are optional because an
+    event may be any response variant, and a topic may also carry payloads that
+    are not events at all.
+    """
+
+    event: str
+    task_id: str
+    message_id: str
+    answer: str
+    metadata: dict[str, JsonValue]
+
+
 class StreamResponse(BaseModel):
     """
     StreamResponse entity
     """
 
+    hidden_details: ClassVar[frozenset[str]] = frozenset()
+    """The ``data`` fields ``to_ignore_detail_dict`` leaves out."""
+
     event: StreamEvent
     task_id: str
+
+    def to_ignore_detail_dict(self) -> dict[str, Any]:
+        """Return the event as people who only use the published app may see it."""
+        return self.model_dump(mode="json", exclude={"data": set(self.hidden_details)})
 
 
 class ErrorStreamResponse(StreamResponse):
@@ -191,6 +218,7 @@ class AgentThoughtStreamResponse(StreamResponse):
     tool_labels: Mapping[str, object] = Field(default_factory=dict)
     tool_input: str | None = None
     message_files: list[str] | None = None
+    tool_activity: AgentToolActivity | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AgentMessageStreamResponse(StreamResponse):
@@ -230,6 +258,8 @@ class WorkflowFinishStreamResponse(StreamResponse):
     WorkflowFinishStreamResponse entity
     """
 
+    hidden_details = frozenset({"total_tokens"})
+
     class Data(BaseModel):
         """
         Data entity
@@ -259,6 +289,8 @@ class WorkflowPauseStreamResponse(StreamResponse):
     WorkflowPauseStreamResponse entity
     """
 
+    hidden_details = frozenset({"total_tokens"})
+
     class Data(BaseModel):
         """
         Data entity
@@ -285,7 +317,9 @@ class HumanInputRequiredResponse(StreamResponse):
         Data entity
         """
 
+        form_version: Literal["1", "2"] = "1"
         form_id: str
+        node_execution_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
         node_id: str
         node_title: str
         form_content: str
@@ -309,7 +343,9 @@ class HumanInputRequiredPauseReasonPayload(BaseModel):
     """
 
     TYPE: Literal[DifyHITLEventType.HUMAN_INPUT_REQUIRED] = DifyHITLEventType.HUMAN_INPUT_REQUIRED
+    form_version: Literal["1", "2"] = "1"
     form_id: str
+    node_execution_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     node_id: str
     node_title: str
     form_content: str
@@ -324,7 +360,9 @@ class HumanInputRequiredPauseReasonPayload(BaseModel):
     @classmethod
     def from_response_data(cls, data: HumanInputRequiredResponse.Data) -> "HumanInputRequiredPauseReasonPayload":
         return cls(
+            form_version=data.form_version,
             form_id=data.form_id,
+            node_execution_id=data.node_execution_id,
             node_id=data.node_id,
             node_title=data.node_title,
             form_content=data.form_content,
@@ -344,6 +382,7 @@ class HumanInputFormFilledResponse(StreamResponse):
         Data entity
         """
 
+        form_id: str
         node_id: str
         node_title: str
         rendered_content: str
@@ -363,6 +402,7 @@ class HumanInputFormTimeoutResponse(StreamResponse):
         Data entity
         """
 
+        form_id: str
         node_id: str
         node_title: str
         expiration_time: int
@@ -400,6 +440,7 @@ class NodeStartStreamResponse(StreamResponse):
     workflow_run_id: str
     data: Data
 
+    @override
     def to_ignore_detail_dict(self) -> dict[str, JsonValue]:
         return {
             "event": self.event.value,
@@ -457,6 +498,7 @@ class NodeFinishStreamResponse(StreamResponse):
     workflow_run_id: str
     data: Data
 
+    @override
     def to_ignore_detail_dict(self) -> dict[str, JsonValue]:
         return {
             "event": self.event.value,
@@ -522,6 +564,7 @@ class NodeRetryStreamResponse(StreamResponse):
     workflow_run_id: str
     data: Data
 
+    @override
     def to_ignore_detail_dict(self):
         return {
             "event": self.event.value,
@@ -551,10 +594,15 @@ class NodeRetryStreamResponse(StreamResponse):
         }
 
 
+_CONTAINER_NODE_DETAILS: Final = frozenset({"inputs", "outputs", "total_tokens", "execution_metadata"})
+
+
 class IterationNodeStartStreamResponse(StreamResponse):
     """
     NodeStartStreamResponse entity
     """
+
+    hidden_details = frozenset({"inputs"})
 
     class Data(BaseModel):
         """
@@ -604,6 +652,8 @@ class IterationNodeCompletedStreamResponse(StreamResponse):
     NodeCompletedStreamResponse entity
     """
 
+    hidden_details = _CONTAINER_NODE_DETAILS
+
     class Data(BaseModel):
         """
         Data entity
@@ -637,6 +687,8 @@ class LoopNodeStartStreamResponse(StreamResponse):
     NodeStartStreamResponse entity
     """
 
+    hidden_details = frozenset({"inputs"})
+
     class Data(BaseModel):
         """
         Data entity
@@ -662,6 +714,8 @@ class LoopNodeNextStreamResponse(StreamResponse):
     NodeStartStreamResponse entity
     """
 
+    hidden_details = frozenset({"pre_loop_output"})
+
     class Data(BaseModel):
         """
         Data entity
@@ -685,6 +739,8 @@ class LoopNodeCompletedStreamResponse(StreamResponse):
     """
     NodeCompletedStreamResponse entity
     """
+
+    hidden_details = _CONTAINER_NODE_DETAILS
 
     class Data(BaseModel):
         """

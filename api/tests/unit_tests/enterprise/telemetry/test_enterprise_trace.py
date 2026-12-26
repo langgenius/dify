@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-import json
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, cast
-from unittest.mock import MagicMock, patch
+from typing import Any, NamedTuple
+from unittest.mock import patch
 
 import pytest
+from opentelemetry.util.types import AttributeValue
 
-from core.ops.entities.trace_entity import (
+from enterprise.telemetry.enterprise_trace import EnterpriseOtelTrace
+from enterprise.telemetry.entities import EnterpriseTelemetryCounter, EnterpriseTelemetryHistogram
+from services.tracing.records import (
+    BaseTraceInfo,
     DatasetRetrievalTraceInfo,
     DraftNodeExecutionTrace,
     GenerateNameTraceInfo,
@@ -19,15 +24,9 @@ from core.ops.entities.trace_entity import (
     PromptGenerationTraceInfo,
     SuggestedQuestionTraceInfo,
     ToolTraceInfo,
+    TraceMessage,
     WorkflowNodeTraceInfo,
     WorkflowTraceInfo,
-)
-from enterprise.telemetry.enterprise_trace import EnterpriseOtelTrace
-from enterprise.telemetry.entities import (
-    EnterpriseTelemetryCounter,
-    EnterpriseTelemetryEvent,
-    EnterpriseTelemetryHistogram,
-    EnterpriseTelemetrySpan,
 )
 
 # ---------------------------------------------------------------------------
@@ -35,20 +34,108 @@ from enterprise.telemetry.entities import (
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
-def mock_exporter():
-    exporter = MagicMock()
-    exporter.include_content = True
-    return exporter
+class _Span(NamedTuple):
+    name: str
+    attributes: dict[str, AttributeValue | None]
+    correlation_id: str | None
+    span_id_source: str | None
+    start_time: datetime | None
+    end_time: datetime | None
+    trace_correlation_override: str | None
+    parent_span_id_source: str | None
+
+
+class _Counter(NamedTuple):
+    name: EnterpriseTelemetryCounter
+    value: int
+    labels: dict[str, AttributeValue]
+
+
+class _Histogram(NamedTuple):
+    name: EnterpriseTelemetryHistogram
+    value: float
+    labels: dict[str, AttributeValue]
+
+
+class _Log(NamedTuple):
+    attributes: dict[str, AttributeValue | None]
+    tenant_id: str | None
+    user_id: str | None
+
+
+@dataclass
+class _RecordingExporter:
+    """Records every span and metric the handler exports, in order."""
+
+    include_content: bool = True
+    spans: list[_Span] = field(default_factory=list)
+    counters: list[_Counter] = field(default_factory=list)
+    histograms: list[_Histogram] = field(default_factory=list)
+
+    def export_span(
+        self,
+        name: str,
+        attributes: dict[str, AttributeValue | None],
+        correlation_id: str | None = None,
+        span_id_source: str | None = None,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        trace_correlation_override: str | None = None,
+        parent_span_id_source: str | None = None,
+    ) -> None:
+        self.spans.append(
+            _Span(
+                name,
+                dict(attributes),
+                correlation_id,
+                span_id_source,
+                start_time,
+                end_time,
+                trace_correlation_override,
+                parent_span_id_source,
+            )
+        )
+
+    def increment_counter(
+        self, name: EnterpriseTelemetryCounter, value: int, labels: dict[str, AttributeValue]
+    ) -> None:
+        self.counters.append(_Counter(name, value, labels))
+
+    def record_histogram(
+        self, name: EnterpriseTelemetryHistogram, value: float, labels: dict[str, AttributeValue]
+    ) -> None:
+        self.histograms.append(_Histogram(name, value, labels))
+
+    @property
+    def counter_names(self) -> list[EnterpriseTelemetryCounter]:
+        return [counter.name for counter in self.counters]
+
+
+@dataclass
+class _Telemetry:
+    """A trace handler with the exporter and logger it writes to."""
+
+    handler: EnterpriseOtelTrace
+    exporter: _RecordingExporter
+    caplog: pytest.LogCaptureFixture
+
+    def trace(self, info: BaseTraceInfo) -> _Log:
+        """Trace one record and return the only telemetry log line it wrote."""
+        self.caplog.clear()
+        with self.caplog.at_level(logging.INFO, logger="dify.telemetry"):
+            self.handler.trace(info)
+        (record,) = [record for record in self.caplog.records if record.name == "dify.telemetry"]
+        assert record.levelno == logging.INFO
+        fields = record.__dict__
+        return _Log(fields["attributes"], fields.get("tenant_id"), fields.get("user_id"))
 
 
 @pytest.fixture
-def trace_handler(mock_exporter):
-    with patch("extensions.ext_enterprise_telemetry.get_enterprise_exporter", return_value=mock_exporter):
-        from enterprise.telemetry.enterprise_trace import EnterpriseOtelTrace
-
+def telemetry(caplog: pytest.LogCaptureFixture) -> _Telemetry:
+    exporter = _RecordingExporter()
+    with patch("extensions.ext_enterprise_telemetry.get_enterprise_exporter", return_value=exporter):
         handler = EnterpriseOtelTrace()
-    return handler
+    return _Telemetry(handler, exporter, caplog)
 
 
 # ---------------------------------------------------------------------------
@@ -59,12 +146,35 @@ _T0 = datetime(2024, 1, 10, 12, 0, 0, tzinfo=UTC)
 _T1 = datetime(2024, 1, 10, 12, 0, 5, tzinfo=UTC)
 
 
+def _trace_message() -> TraceMessage:
+    return TraceMessage(
+        id="msg-001",
+        app_id="app-001",
+        conversation_id="conv-001",
+        workflow_run_id=None,
+        query="user input",
+        answer="assistant output",
+        error=None,
+        created_at=_T0,
+        model_provider="openai",
+        model_id="gpt-4",
+        total_price=None,
+        currency="USD",
+    )
+
+
 def make_workflow_info(**overrides) -> WorkflowTraceInfo:
     defaults: dict[str, Any] = {
+        "node_executions": [],
+        "conversation_id": None,
+        "message_started_at": None,
+        "workflow_app_log_id": None,
+        "error": None,
+        "invoked_by": None,
         "workflow_id": "wf-001",
         "tenant_id": "tenant-abc",
         "workflow_run_id": "run-001",
-        "workflow_run_elapsed_time": 5.0,
+        "workflow_run_elapsed_time": 4.5,
         "workflow_run_status": "succeeded",
         "workflow_run_inputs": {"query": "hello"},
         "workflow_run_outputs": {"answer": "world"},
@@ -141,6 +251,12 @@ def make_draft_node_info(**overrides) -> DraftNodeExecutionTrace:
 def make_message_info(**overrides) -> MessageTraceInfo:
     defaults: dict[str, Any] = {
         "message_id": "msg-001",
+        "message_data": _trace_message(),
+        "error": None,
+        "file_list": [],
+        "gen_ai_server_time_to_first_token": None,
+        "llm_streaming_time_to_generate": None,
+        "is_streaming_request": False,
         "conversation_model": "gpt-4",
         "message_tokens": 40,
         "answer_tokens": 60,
@@ -172,6 +288,8 @@ def make_tool_info(**overrides) -> ToolTraceInfo:
         "tool_config": {"max_results": 5},
         "tool_parameters": {"verbose": True},
         "time_cost": 1.5,
+        "error": None,
+        "file_url": None,
         "metadata": {"app_id": "app-001", "tenant_id": "tenant-abc"},
     }
     defaults.update(overrides)
@@ -198,6 +316,12 @@ def make_suggested_question_info(**overrides) -> SuggestedQuestionTraceInfo:
         "suggested_question": ["Question A?", "Question B?"],
         "level": "info",
         "status": "succeeded",
+        "status_message": None,
+        "error": None,
+        "from_account_id": None,
+        "agent_based": False,
+        "from_source": "api",
+        "workflow_run_id": None,
         "model_provider": "openai",
         "model_id": "gpt-3.5-turbo",
         "start_time": _T0,
@@ -223,6 +347,7 @@ def make_dataset_retrieval_info(**overrides) -> DatasetRetrievalTraceInfo:
             }
         ],
         "inputs": "search query",
+        "error": None,
         "metadata": {
             "app_id": "app-001",
             "tenant_id": "tenant-abc",
@@ -266,330 +391,164 @@ def make_prompt_generation_info(**overrides) -> PromptGenerationTraceInfo:
         "model_provider": "openai",
         "model_name": "gpt-4",
         "latency": 3.2,
+        "total_price": None,
+        "currency": None,
+        "error": None,
         "metadata": {"app_id": "app-001", "tenant_id": "tenant-abc"},
     }
     defaults.update(overrides)
     return PromptGenerationTraceInfo(**defaults)
 
 
+_APP = {"tenant_id": "tenant-abc", "app_id": "app-001"}
+_MODEL = {"model_provider": "openai", "model_name": "gpt-4"}
+
+# Attributes that every non-span event of the default message carries.
+_COMMON_ATTRIBUTES = {
+    "dify.event.signal": "metric_only",
+    "dify.trace_id": "msg-001",
+    "dify.tenant_id": "tenant-abc",
+    "dify.app_id": "app-001",
+    "dify.app.name": None,
+    "dify.workspace.name": None,
+    "gen_ai.user.id": None,
+    "dify.message.id": "msg-001",
+}
+
+
 # ---------------------------------------------------------------------------
-# Constructor
+# Constructor and helper methods
 # ---------------------------------------------------------------------------
 
 
 def test_init_raises_when_exporter_is_none():
     with patch("extensions.ext_enterprise_telemetry.get_enterprise_exporter", return_value=None):
-        from enterprise.telemetry.enterprise_trace import EnterpriseOtelTrace
-
         with pytest.raises(RuntimeError, match="exporter is not initialized"):
             EnterpriseOtelTrace()
 
 
-def test_init_succeeds_with_valid_exporter(mock_exporter):
-    with patch("extensions.ext_enterprise_telemetry.get_enterprise_exporter", return_value=mock_exporter):
-        from enterprise.telemetry.enterprise_trace import EnterpriseOtelTrace
-
-        handler = EnterpriseOtelTrace()
-    assert handler._exporter is mock_exporter
-
-
-# ---------------------------------------------------------------------------
-# Helper methods
-# ---------------------------------------------------------------------------
-
-
-class TestSafePayloadValue:
-    def test_string_passthrough(self, trace_handler: EnterpriseOtelTrace):
-        assert trace_handler._safe_payload_value("hello") == "hello"
-
-    def test_dict_passthrough(self, trace_handler: EnterpriseOtelTrace):
-        d = {"key": "val"}
-        assert trace_handler._safe_payload_value(d) == d
-
-    def test_list_passthrough(self, trace_handler: EnterpriseOtelTrace):
-        lst = [1, 2, 3]
-        assert trace_handler._safe_payload_value(lst) == lst
-
-    def test_none_returns_none(self, trace_handler: EnterpriseOtelTrace):
-        assert trace_handler._safe_payload_value(None) is None
-
-    def test_int_returns_none(self, trace_handler: EnterpriseOtelTrace):
-        assert trace_handler._safe_payload_value(42) is None
-
-    def test_bool_returns_none(self, trace_handler: EnterpriseOtelTrace):
-        assert trace_handler._safe_payload_value(True) is None
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("hello", "hello"),
+        ({"key": "val"}, {"key": "val"}),
+        ([1, 2, 3], [1, 2, 3]),
+        (None, None),
+        (42, None),
+        (True, None),
+    ],
+)
+def test_safe_payload_value(
+    telemetry: _Telemetry,
+    value: str | dict[str, str] | list[int] | int | None,
+    expected: str | dict[str, str] | list[int] | None,
+):
+    assert telemetry.handler._safe_payload_value(value) == expected
 
 
-class TestMaybeJson:
-    def test_none_returns_none(self, trace_handler: EnterpriseOtelTrace):
-        assert trace_handler._maybe_json(None) is None
-
-    def test_string_passthrough(self, trace_handler: EnterpriseOtelTrace):
-        assert trace_handler._maybe_json("hello") == "hello"
-
-    def test_dict_serialised(self, trace_handler: EnterpriseOtelTrace):
-        result = trace_handler._maybe_json({"a": 1})
-        assert result == json.dumps({"a": 1})
-
-    def test_list_serialised(self, trace_handler: EnterpriseOtelTrace):
-        result = trace_handler._maybe_json([1, 2])
-        assert result == "[1, 2]"
-
-    def test_non_serialisable_falls_back_to_str(self, trace_handler: EnterpriseOtelTrace):
-        class Unserializable:
-            def __repr__(self):
-                return "Unserializable()"
-
-        obj = Unserializable()
-        result = trace_handler._maybe_json(obj)
-        assert isinstance(result, str)
-
-
-class TestContentOrRef:
-    def test_returns_content_when_include_content_true(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = True
-        result = trace_handler._content_or_ref("actual content", "ref:x=1")
-        assert result == "actual content"
-
-    def test_returns_ref_when_include_content_false(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = False
-        result = trace_handler._content_or_ref("actual content", "ref:x=1")
-        assert result == "ref:x=1"
-
-    def test_dict_serialised_when_include_content_true(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = True
-        result = trace_handler._content_or_ref({"key": "val"}, "ref:x=1")
-        assert result == json.dumps({"key": "val"})
-
-    def test_none_returns_none_when_include_content_true(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = True
-        result = trace_handler._content_or_ref(None, "ref:x=1")
-        assert result is None
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, None),
+        ("hello", "hello"),
+        ({"a": 1}, '{"a": 1}'),
+        ([1, 2], "[1, 2]"),
+        # Values JSON cannot represent are written as strings.
+        (_T0, '"2024-01-10 12:00:00+00:00"'),
+        (ValueError("not a JSON type"), '"not a JSON type"'),
+    ],
+)
+def test_maybe_json(
+    telemetry: _Telemetry,
+    value: str | dict[str, int] | list[int] | datetime | ValueError | None,
+    expected: str | None,
+):
+    assert telemetry.handler._maybe_json(value) == expected
 
 
 # ---------------------------------------------------------------------------
-# trace() dispatcher
-# ---------------------------------------------------------------------------
-
-
-class TestTraceDispatcher:
-    def test_dispatches_workflow_trace(self, trace_handler: EnterpriseOtelTrace):
-        with patch.object(trace_handler, "_workflow_trace") as mock_method:
-            info = make_workflow_info()
-            trace_handler.trace(info)
-            mock_method.assert_called_once_with(info)
-
-    def test_dispatches_message_trace(self, trace_handler: EnterpriseOtelTrace):
-        with patch.object(trace_handler, "_message_trace") as mock_method:
-            info = make_message_info()
-            trace_handler.trace(info)
-            mock_method.assert_called_once_with(info)
-
-    def test_dispatches_tool_trace(self, trace_handler: EnterpriseOtelTrace):
-        with patch.object(trace_handler, "_tool_trace") as mock_method:
-            info = make_tool_info()
-            trace_handler.trace(info)
-            mock_method.assert_called_once_with(info)
-
-    def test_dispatches_draft_node_execution_trace(self, trace_handler: EnterpriseOtelTrace):
-        with patch.object(trace_handler, "_draft_node_execution_trace") as mock_method:
-            info = make_draft_node_info()
-            trace_handler.trace(info)
-            mock_method.assert_called_once_with(info)
-
-    def test_dispatches_node_execution_trace(self, trace_handler: EnterpriseOtelTrace):
-        with patch.object(trace_handler, "_node_execution_trace") as mock_method:
-            info = make_node_info()
-            trace_handler.trace(info)
-            mock_method.assert_called_once_with(info)
-
-    def test_dispatches_moderation_trace(self, trace_handler: EnterpriseOtelTrace):
-        with patch.object(trace_handler, "_moderation_trace") as mock_method:
-            info = make_moderation_info()
-            trace_handler.trace(info)
-            mock_method.assert_called_once_with(info)
-
-    def test_dispatches_suggested_question_trace(self, trace_handler: EnterpriseOtelTrace):
-        with patch.object(trace_handler, "_suggested_question_trace") as mock_method:
-            info = make_suggested_question_info()
-            trace_handler.trace(info)
-            mock_method.assert_called_once_with(info)
-
-    def test_dispatches_dataset_retrieval_trace(self, trace_handler: EnterpriseOtelTrace):
-        with patch.object(trace_handler, "_dataset_retrieval_trace") as mock_method:
-            info = make_dataset_retrieval_info()
-            trace_handler.trace(info)
-            mock_method.assert_called_once_with(info)
-
-    def test_dispatches_generate_name_trace(self, trace_handler: EnterpriseOtelTrace):
-        with patch.object(trace_handler, "_generate_name_trace") as mock_method:
-            info = make_generate_name_info()
-            trace_handler.trace(info)
-            mock_method.assert_called_once_with(info)
-
-    def test_dispatches_prompt_generation_trace(self, trace_handler: EnterpriseOtelTrace):
-        with patch.object(trace_handler, "_prompt_generation_trace") as mock_method:
-            info = make_prompt_generation_info()
-            trace_handler.trace(info)
-            mock_method.assert_called_once_with(info)
-
-    def test_draft_node_dispatched_before_node(self, trace_handler: EnterpriseOtelTrace):
-        """DraftNodeExecutionTrace is a subclass of WorkflowNodeTraceInfo;
-        it must be dispatched to _draft_node_execution_trace, not _node_execution_trace."""
-        with (
-            patch.object(trace_handler, "_draft_node_execution_trace") as mock_draft,
-            patch.object(trace_handler, "_node_execution_trace") as mock_node,
-        ):
-            info = make_draft_node_info()
-            trace_handler.trace(info)
-            mock_draft.assert_called_once_with(info)
-            mock_node.assert_not_called()
-
-
-# ---------------------------------------------------------------------------
-# _workflow_trace
+# Workflow runs
 # ---------------------------------------------------------------------------
 
 
 class TestWorkflowTrace:
-    def test_emits_correct_span_attributes(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log") as mock_log:
-            info = make_workflow_info()
-            trace_handler._workflow_trace(info)
+    def test_emits_span_companion_log_and_metrics(self, telemetry: _Telemetry):
+        log = telemetry.trace(make_workflow_info())
 
-        mock_exporter.export_span.assert_called_once()
-        span_call = mock_exporter.export_span.call_args
-        assert span_call[0][0] == EnterpriseTelemetrySpan.WORKFLOW_RUN
-        attrs = span_call[0][1]
-        assert attrs["dify.workflow.run_id"] == "run-001"
-        assert attrs["dify.workflow.id"] == "wf-001"
-        assert attrs["dify.tenant_id"] == "tenant-abc"
-        assert attrs["dify.workflow.status"] == "succeeded"
-        assert attrs["gen_ai.usage.total_tokens"] == 100
-
-    def test_span_timing_passed_correctly(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            info = make_workflow_info()
-            trace_handler._workflow_trace(info)
-
-        span_call = mock_exporter.export_span.call_args
-        assert span_call[1]["start_time"] == _T0
-        assert span_call[1]["end_time"] == _T1
-
-    def test_emits_companion_log_with_event_name(
-        self,
-        trace_handler: EnterpriseOtelTrace,
-        caplog: pytest.LogCaptureFixture,
-    ):
-        with caplog.at_level(logging.INFO, logger="dify.telemetry"):
-            trace_handler._workflow_trace(make_workflow_info())
-
-        records = [record for record in caplog.records if record.name == "dify.telemetry"]
-
-        assert len(records) == 1
-        record = records[0]
-
-        attrs = cast(dict[str, Any], record.__dict__["attributes"])
-
-        assert attrs["dify.event.name"] == EnterpriseTelemetryEvent.WORKFLOW_RUN
-        assert attrs["dify.event.signal"] == "span_detail"
-        assert record.__dict__["tenant_id"] == "tenant-abc"
-
-    def test_companion_log_includes_content_when_enabled(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = True
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log") as mock_log:
-            trace_handler._workflow_trace(make_workflow_info())
-
-        log_attrs = mock_log.call_args[1]["attributes"]
-        assert log_attrs["dify.workflow.inputs"] == json.dumps({"query": "hello"})
-        assert log_attrs["dify.workflow.outputs"] == json.dumps({"answer": "world"})
-
-    def test_companion_log_uses_ref_when_content_disabled(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = False
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log") as mock_log:
-            trace_handler._workflow_trace(make_workflow_info())
-
-        log_attrs = mock_log.call_args[1]["attributes"]
-        assert log_attrs["dify.workflow.inputs"].startswith("ref:workflow_run_id=")
-        assert log_attrs["dify.workflow.outputs"].startswith("ref:workflow_run_id=")
-
-    def test_increments_token_counter(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            trace_handler._workflow_trace(make_workflow_info())
-
-        token_calls = [
-            c for c in mock_exporter.increment_counter.call_args_list if c[0][0] == EnterpriseTelemetryCounter.TOKENS
+        span_attributes: dict[str, AttributeValue | None] = {
+            "dify.trace_id": "run-001",
+            "dify.tenant_id": "tenant-abc",
+            "dify.app_id": "app-001",
+            "dify.workflow.id": "wf-001",
+            "dify.workflow.run_id": "run-001",
+            "dify.workflow.status": "succeeded",
+            "dify.workflow.error": None,
+            "dify.workflow.elapsed_time": 4.5,
+            "dify.invoke_from": "api",
+            "dify.conversation.id": None,
+            "dify.message.id": None,
+            "dify.invoked_by": None,
+            "gen_ai.usage.total_tokens": 100,
+            "gen_ai.user.id": None,
+        }
+        assert telemetry.exporter.spans == [
+            _Span(
+                name="dify.workflow.run",
+                attributes=span_attributes,
+                correlation_id="run-001",
+                span_id_source="run-001",
+                start_time=_T0,
+                end_time=_T1,
+                trace_correlation_override=None,
+                parent_span_id_source=None,
+            )
         ]
-        assert len(token_calls) == 1
-        assert token_calls[0][0][1] == 100
-
-    def test_increments_input_and_output_token_counters(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            trace_handler._workflow_trace(make_workflow_info())
-
-        all_calls = mock_exporter.increment_counter.call_args_list
-        counter_names = [c[0][0] for c in all_calls]
-        assert EnterpriseTelemetryCounter.INPUT_TOKENS in counter_names
-        assert EnterpriseTelemetryCounter.OUTPUT_TOKENS in counter_names
-
-    def test_no_input_token_counter_when_prompt_tokens_zero(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            info = make_workflow_info(prompt_tokens=0)
-            trace_handler._workflow_trace(info)
-
-        all_calls = mock_exporter.increment_counter.call_args_list
-        counter_names = [c[0][0] for c in all_calls]
-        assert EnterpriseTelemetryCounter.INPUT_TOKENS not in counter_names
-
-    def test_records_workflow_duration_histogram(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            trace_handler._workflow_trace(make_workflow_info())
-
-        mock_exporter.record_histogram.assert_called_once()
-        hist_call = mock_exporter.record_histogram.call_args
-        assert hist_call[0][0] == EnterpriseTelemetryHistogram.WORKFLOW_DURATION
-        assert hist_call[0][1] == pytest.approx(5.0)
-
-    def test_duration_falls_back_to_elapsed_time_when_timestamps_missing(
-        self, trace_handler: EnterpriseOtelTrace, mock_exporter
-    ):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            info = make_workflow_info(start_time=None, end_time=None, workflow_run_elapsed_time=7.3)
-            trace_handler._workflow_trace(info)
-
-        hist_call = mock_exporter.record_histogram.call_args
-        assert hist_call[0][1] == pytest.approx(7.3)
-
-    def test_duration_defaults_to_zero_when_no_timing(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            info = make_workflow_info(start_time=None, end_time=None, workflow_run_elapsed_time=0)
-            trace_handler._workflow_trace(info)
-
-        hist_call = mock_exporter.record_histogram.call_args
-        assert hist_call[0][1] == pytest.approx(0.0)
-
-    def test_error_path_increments_error_counter(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            info = make_workflow_info(error="Something went wrong", workflow_run_status="failed")
-            trace_handler._workflow_trace(info)
-
-        error_calls = [
-            c for c in mock_exporter.increment_counter.call_args_list if c[0][0] == EnterpriseTelemetryCounter.ERRORS
+        assert log.tenant_id == "tenant-abc"
+        assert log.attributes == {
+            **span_attributes,
+            "dify.event.name": "dify.workflow.run",
+            "dify.event.signal": "span_detail",
+            "dify.app.name": "MyApp",
+            "dify.workspace.name": "WS",
+            "dify.workflow.version": "1",
+            "dify.workflow.inputs": '{"query": "hello"}',
+            "dify.workflow.outputs": '{"answer": "world"}',
+            "dify.workflow.query": "hello",
+        }
+        token_labels = {
+            **_APP,
+            "operation_type": "workflow",
+            "model_provider": "",
+            "model_name": "",
+            "node_type": "",
+        }
+        assert telemetry.exporter.counters == [
+            (EnterpriseTelemetryCounter.TOKENS, 100, token_labels),
+            (EnterpriseTelemetryCounter.INPUT_TOKENS, 60, token_labels),
+            (EnterpriseTelemetryCounter.OUTPUT_TOKENS, 40, token_labels),
+            (
+                EnterpriseTelemetryCounter.REQUESTS,
+                1,
+                {**_APP, "type": "workflow", "status": "succeeded", "invoke_from": "api"},
+            ),
         ]
-        assert len(error_calls) == 1
-
-    def test_no_error_counter_on_success(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            trace_handler._workflow_trace(make_workflow_info())
-
-        error_calls = [
-            c for c in mock_exporter.increment_counter.call_args_list if c[0][0] == EnterpriseTelemetryCounter.ERRORS
+        # The duration is the wall-clock time, not the recorded elapsed time.
+        assert telemetry.exporter.histograms == [
+            (EnterpriseTelemetryHistogram.WORKFLOW_DURATION, 5.0, {**_APP, "status": "succeeded"})
         ]
-        assert len(error_calls) == 0
 
-    def test_parent_trace_context_injected_into_span_attrs(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            info = make_workflow_info(
+    def test_no_input_token_counter_when_prompt_tokens_zero(self, telemetry: _Telemetry):
+        telemetry.trace(make_workflow_info(prompt_tokens=0))
+
+        assert telemetry.exporter.counter_names == [
+            EnterpriseTelemetryCounter.TOKENS,
+            EnterpriseTelemetryCounter.OUTPUT_TOKENS,
+            EnterpriseTelemetryCounter.REQUESTS,
+        ]
+
+    def test_parent_trace_context_injected_into_span_attrs(self, telemetry: _Telemetry):
+        telemetry.trace(
+            make_workflow_info(
                 metadata={
                     "app_id": "app-001",
                     "tenant_id": "tenant-abc",
@@ -601,821 +560,617 @@ class TestWorkflowTrace:
                     },
                 }
             )
-            trace_handler._workflow_trace(info)
+        )
 
-        attrs = mock_exporter.export_span.call_args[0][1]
+        (span,) = telemetry.exporter.spans
+        attrs = span.attributes
         assert attrs["dify.parent.trace_id"] == "outer-trace"
         assert attrs["dify.parent.node.execution_id"] == "outer-ne-001"
         assert attrs["dify.parent.workflow.run_id"] == "outer-run-001"
         assert attrs["dify.parent.app.id"] == "outer-app-001"
 
-    def test_node_executions_read_through_repository(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        """Node executions must be read through the repository factory so the active storage backend
-        (e.g. LogStore/Aliyun SLS) is honoured, not via a direct DB query that only sees the RDBMS."""
-        mock_repo = MagicMock()
-        mock_repo.get_executions_by_workflow_run.return_value = []
-        with (
-            patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"),
-            # db.engine requires a Flask app context that unit tests don't set up; patch the db
-            # object so the repository factory is reachable (the mocked repo never opens a session).
-            patch("extensions.ext_database.db", MagicMock()),
-            patch(
-                "repositories.factory.DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository",
-                return_value=mock_repo,
-            ) as mock_create,
-        ):
-            trace_handler._workflow_trace(make_workflow_info())
-
-        mock_create.assert_called_once()
-        mock_repo.get_executions_by_workflow_run.assert_called_once_with(
-            tenant_id="tenant-abc",
-            app_id="app-001",
-            workflow_run_id="run-001",
-        )
-
 
 # ---------------------------------------------------------------------------
-# _node_execution_trace / _emit_node_execution_trace
+# Node executions
 # ---------------------------------------------------------------------------
 
 
 class TestNodeExecutionTrace:
-    def test_emits_span_with_node_execution_span_name(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            trace_handler._node_execution_trace(make_node_info())
+    def test_emits_span_companion_log_and_metrics(self, telemetry: _Telemetry):
+        log = telemetry.trace(make_node_info())
 
-        span_call = mock_exporter.export_span.call_args
-        assert span_call[0][0] == EnterpriseTelemetrySpan.NODE_EXECUTION
-
-    def test_span_contains_core_node_attributes(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            trace_handler._node_execution_trace(make_node_info())
-
-        attrs = mock_exporter.export_span.call_args[0][1]
-        assert attrs["dify.node.execution_id"] == "ne-001"
-        assert attrs["dify.node.id"] == "node-001"
-        assert attrs["dify.node.type"] == "llm"
-        assert attrs["dify.node.status"] == "succeeded"
-        assert attrs["gen_ai.request.model"] == "gpt-4"
-        assert attrs["gen_ai.provider.name"] == "openai"
-
-    def test_increments_token_counters_when_tokens_present(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            trace_handler._node_execution_trace(make_node_info())
-
-        counter_names = [c[0][0] for c in mock_exporter.increment_counter.call_args_list]
-        assert EnterpriseTelemetryCounter.TOKENS in counter_names
-        assert EnterpriseTelemetryCounter.INPUT_TOKENS in counter_names
-        assert EnterpriseTelemetryCounter.OUTPUT_TOKENS in counter_names
-
-    def test_no_token_counters_when_total_tokens_zero(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            trace_handler._node_execution_trace(make_node_info(total_tokens=0))
-
-        counter_names = [c[0][0] for c in mock_exporter.increment_counter.call_args_list]
-        assert EnterpriseTelemetryCounter.TOKENS not in counter_names
-        assert EnterpriseTelemetryCounter.INPUT_TOKENS not in counter_names
-
-    def test_records_node_duration_histogram(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            trace_handler._node_execution_trace(make_node_info())
-
-        hist_call = mock_exporter.record_histogram.call_args
-        assert hist_call[0][0] == EnterpriseTelemetryHistogram.NODE_DURATION
-        assert hist_call[0][1] == pytest.approx(2.5)
-
-    def test_error_path_increments_error_counter(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            trace_handler._node_execution_trace(make_node_info(error="Node failed", status="failed"))
-
-        error_calls = [
-            c for c in mock_exporter.increment_counter.call_args_list if c[0][0] == EnterpriseTelemetryCounter.ERRORS
+        span_attributes: dict[str, AttributeValue | None] = {
+            "dify.trace_id": "run-001",
+            "dify.tenant_id": "tenant-abc",
+            "dify.app_id": "app-001",
+            "dify.workflow.id": "wf-001",
+            "dify.workflow.run_id": "run-001",
+            "dify.message.id": None,
+            "dify.conversation.id": None,
+            "dify.node.execution_id": "ne-001",
+            "dify.node.id": "node-001",
+            "dify.node.type": "llm",
+            "dify.node.title": "LLM Node",
+            "dify.node.status": "succeeded",
+            "dify.node.error": None,
+            "dify.node.elapsed_time": 2.5,
+            "dify.node.index": 1,
+            "dify.node.predecessor_node_id": None,
+            "dify.node.iteration_id": None,
+            "dify.node.loop_id": None,
+            "dify.node.parallel_id": None,
+            "dify.node.invoked_by": None,
+            "gen_ai.usage.input_tokens": 50,
+            "gen_ai.usage.output_tokens": 30,
+            "gen_ai.usage.total_tokens": 80,
+            "gen_ai.request.model": "gpt-4",
+            "gen_ai.provider.name": "openai",
+            "gen_ai.user.id": None,
+        }
+        assert telemetry.exporter.spans == [
+            _Span(
+                name="dify.node.execution",
+                attributes=span_attributes,
+                correlation_id="run-001",
+                span_id_source="ne-001",
+                start_time=_T0,
+                end_time=_T1,
+                trace_correlation_override=None,
+                parent_span_id_source="run-001",
+            )
         ]
-        assert len(error_calls) == 1
+        assert log.tenant_id == "tenant-abc"
+        assert log.attributes == {
+            **span_attributes,
+            "dify.event.name": "dify.node.execution",
+            "dify.event.signal": "span_detail",
+            "dify.app.name": "MyApp",
+            "dify.workspace.name": None,
+            "dify.invoke_from": None,
+            "dify.node.total_price": 0.0,
+            "dify.node.currency": None,
+            "gen_ai.tool.name": None,
+            "dify.node.iteration_index": None,
+            "dify.node.loop_index": None,
+            "dify.plugin.name": None,
+            "dify.credential.name": None,
+            "dify.credential.id": None,
+            "dify.dataset.ids": None,
+            "dify.dataset.names": None,
+            "dify.node.inputs": None,
+            "dify.node.outputs": None,
+            "dify.node.process_data": None,
+        }
+        node_labels = {**_APP, **_MODEL, "node_type": "llm"}
+        token_labels = {**node_labels, "operation_type": "node_execution"}
+        assert telemetry.exporter.counters == [
+            (EnterpriseTelemetryCounter.TOKENS, 80, token_labels),
+            (EnterpriseTelemetryCounter.INPUT_TOKENS, 50, token_labels),
+            (EnterpriseTelemetryCounter.OUTPUT_TOKENS, 30, token_labels),
+            (EnterpriseTelemetryCounter.REQUESTS, 1, {**node_labels, "type": "node", "status": "succeeded"}),
+        ]
+        assert telemetry.exporter.histograms == [(EnterpriseTelemetryHistogram.NODE_DURATION, 2.5, node_labels)]
 
-    def test_emits_companion_log_with_span_name_as_event(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log") as mock_log:
-            trace_handler._node_execution_trace(make_node_info())
+    def test_no_token_counters_when_total_tokens_zero(self, telemetry: _Telemetry):
+        telemetry.trace(make_node_info(total_tokens=0))
 
-        mock_log.assert_called_once()
-        assert mock_log.call_args[1]["event_name"] == EnterpriseTelemetrySpan.NODE_EXECUTION.value
+        assert telemetry.exporter.counter_names == [EnterpriseTelemetryCounter.REQUESTS]
 
-    def test_plugin_name_added_to_duration_labels_for_tool_node(
-        self, trace_handler: EnterpriseOtelTrace, mock_exporter
+    @pytest.mark.parametrize(("node_type", "plugin_labels"), [("tool", {"plugin_name": "my-plugin"}), ("llm", {})])
+    def test_plugin_name_labels_the_duration_of_tool_nodes_only(
+        self, telemetry: _Telemetry, node_type: str, plugin_labels: dict[str, str]
     ):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            info = make_node_info(
-                node_type="tool",
-                metadata={
-                    "app_id": "app-001",
-                    "tenant_id": "tenant-abc",
-                    "plugin_name": "my-plugin",
-                },
-            )
-            trace_handler._node_execution_trace(info)
+        metadata = {"app_id": "app-001", "tenant_id": "tenant-abc", "plugin_name": "my-plugin"}
+        telemetry.trace(make_node_info(node_type=node_type, metadata=metadata))
 
-        hist_call = mock_exporter.record_histogram.call_args
-        duration_labels = hist_call[0][2]
-        assert duration_labels.get("plugin_name") == "my-plugin"
+        (histogram,) = telemetry.exporter.histograms
+        assert histogram.labels == {**_APP, **_MODEL, "node_type": node_type, **plugin_labels}
 
-    def test_plugin_name_not_added_for_non_tool_node(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            info = make_node_info(
-                node_type="llm",
-                metadata={
-                    "app_id": "app-001",
-                    "tenant_id": "tenant-abc",
-                    "plugin_name": "my-plugin",
-                },
-            )
-            trace_handler._node_execution_trace(info)
+    def test_draft_node_uses_its_own_span_name_and_correlation(self, telemetry: _Telemetry):
+        """DraftNodeExecutionTrace is a subclass of WorkflowNodeTraceInfo, but it must not be traced as one."""
+        log = telemetry.trace(make_draft_node_info())
 
-        hist_call = mock_exporter.record_histogram.call_args
-        duration_labels = hist_call[0][2]
-        assert "plugin_name" not in duration_labels
-
-    def test_companion_log_inputs_use_ref_when_content_disabled(
-        self, trace_handler: EnterpriseOtelTrace, mock_exporter
-    ):
-        mock_exporter.include_content = False
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log") as mock_log:
-            trace_handler._node_execution_trace(
-                make_node_info(node_inputs={"prompt": "hello"}, node_outputs={"text": "world"})
-            )
-
-        log_attrs = mock_log.call_args[1]["attributes"]
-        assert log_attrs["dify.node.inputs"].startswith("ref:node_execution_id=")
-        assert log_attrs["dify.node.outputs"].startswith("ref:node_execution_id=")
+        (span,) = telemetry.exporter.spans
+        assert span._replace(attributes={}) == _Span(
+            name="dify.node.execution.draft",
+            attributes={},
+            correlation_id="ne-draft-001",
+            span_id_source="ne-draft-001",
+            start_time=_T0,
+            end_time=_T1,
+            trace_correlation_override="run-draft-001",
+            parent_span_id_source=None,
+        )
+        assert log.attributes["dify.event.name"] == "dify.node.execution.draft"
+        labels = {**_APP, "node_type": "llm", "model_provider": "", "model_name": ""}
+        assert telemetry.exporter.counters == [
+            (EnterpriseTelemetryCounter.TOKENS, 50, {**labels, "operation_type": "node_execution"}),
+            (EnterpriseTelemetryCounter.REQUESTS, 1, {**labels, "type": "draft_node", "status": "succeeded"}),
+        ]
 
 
 # ---------------------------------------------------------------------------
-# _draft_node_execution_trace
-# ---------------------------------------------------------------------------
-
-
-class TestDraftNodeExecutionTrace:
-    def test_uses_draft_span_name(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            trace_handler._draft_node_execution_trace(make_draft_node_info())
-
-        span_call = mock_exporter.export_span.call_args
-        assert span_call[0][0] == EnterpriseTelemetrySpan.DRAFT_NODE_EXECUTION
-
-    def test_correlation_id_is_node_execution_id(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            info = make_draft_node_info()
-            trace_handler._draft_node_execution_trace(info)
-
-        span_call = mock_exporter.export_span.call_args
-        assert span_call[1]["correlation_id"] == "ne-draft-001"
-
-    def test_trace_correlation_override_is_workflow_run_id(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            info = make_draft_node_info()
-            trace_handler._draft_node_execution_trace(info)
-
-        span_call = mock_exporter.export_span.call_args
-        assert span_call[1]["trace_correlation_override"] == "run-draft-001"
-
-    def test_companion_log_uses_draft_span_name(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log") as mock_log:
-            trace_handler._draft_node_execution_trace(make_draft_node_info())
-
-        assert mock_log.call_args[1]["event_name"] == EnterpriseTelemetrySpan.DRAFT_NODE_EXECUTION.value
-
-
-# ---------------------------------------------------------------------------
-# _message_trace
+# Messages
 # ---------------------------------------------------------------------------
 
 
 class TestMessageTrace:
-    def test_emits_event_with_correct_name(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._message_trace(make_message_info())
+    def test_emits_event_and_metrics(self, telemetry: _Telemetry):
+        log = telemetry.trace(make_message_info())
 
-        mock_emit.assert_called_once()
-        assert mock_emit.call_args[1]["event_name"] == EnterpriseTelemetryEvent.MESSAGE_RUN
-
-    def test_emits_correct_tenant_and_user(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._message_trace(make_message_info())
-
-        assert mock_emit.call_args[1]["tenant_id"] == "tenant-abc"
-
-    def test_duration_computed_from_timestamps(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._message_trace(make_message_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.message.duration"] == pytest.approx(5.0)
-
-    def test_no_duration_when_timestamps_missing(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._message_trace(make_message_info(start_time=None, end_time=None))
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert "dify.message.duration" not in attrs
-
-    def test_records_duration_histogram_when_timestamps_present(
-        self, trace_handler: EnterpriseOtelTrace, mock_exporter
-    ):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._message_trace(make_message_info())
-
-        hist_calls = [
-            c
-            for c in mock_exporter.record_histogram.call_args_list
-            if c[0][0] == EnterpriseTelemetryHistogram.MESSAGE_DURATION
+        assert log.tenant_id == "tenant-abc"
+        assert log.attributes == {
+            **_COMMON_ATTRIBUTES,
+            "dify.event.name": "dify.message.run",
+            "dify.workflow.run_id": None,
+            "dify.invoke_from": "api",
+            "dify.conversation.id": None,
+            "dify.conversation.mode": "chat",
+            "gen_ai.provider.name": "openai",
+            "gen_ai.request.model": "gpt-4",
+            "gen_ai.usage.input_tokens": 40,
+            "gen_ai.usage.output_tokens": 60,
+            "gen_ai.usage.total_tokens": 100,
+            "dify.message.status": "succeeded",
+            "dify.message.error": None,
+            "dify.message.from_source": "api",
+            "dify.message.from_end_user_id": None,
+            "dify.message.from_account_id": None,
+            "dify.streaming": False,
+            "dify.message.time_to_first_token": None,
+            "dify.message.streaming_duration": None,
+            "dify.message.duration": 5.0,
+            "dify.message.inputs": "user input",
+            "dify.message.outputs": "assistant output",
+        }
+        labels = {**_APP, **_MODEL}
+        token_labels = {**labels, "operation_type": "message", "node_type": ""}
+        assert telemetry.exporter.spans == []
+        assert telemetry.exporter.counters == [
+            (EnterpriseTelemetryCounter.TOKENS, 100, token_labels),
+            (EnterpriseTelemetryCounter.INPUT_TOKENS, 40, token_labels),
+            (EnterpriseTelemetryCounter.OUTPUT_TOKENS, 60, token_labels),
+            (
+                EnterpriseTelemetryCounter.REQUESTS,
+                1,
+                {**labels, "type": "message", "status": "succeeded", "invoke_from": "api"},
+            ),
         ]
-        assert len(hist_calls) == 1
-        assert hist_calls[0][0][1] == pytest.approx(5.0)
+        assert telemetry.exporter.histograms == [(EnterpriseTelemetryHistogram.MESSAGE_DURATION, 5.0, labels)]
 
-    def test_no_duration_histogram_when_timestamps_missing(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._message_trace(make_message_info(start_time=None, end_time=None))
+    def test_no_duration_when_timestamps_missing(self, telemetry: _Telemetry):
+        log = telemetry.trace(make_message_info(start_time=None, end_time=None))
 
-        hist_names = [c[0][0] for c in mock_exporter.record_histogram.call_args_list]
-        assert EnterpriseTelemetryHistogram.MESSAGE_DURATION not in hist_names
+        assert "dify.message.duration" not in log.attributes
+        assert telemetry.exporter.histograms == []
 
-    def test_records_ttft_histogram_when_present(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._message_trace(make_message_info(gen_ai_server_time_to_first_token=0.42))
+    def test_records_time_to_first_token_when_present(self, telemetry: _Telemetry):
+        log = telemetry.trace(make_message_info(gen_ai_server_time_to_first_token=0.42))
 
-        ttft_calls = [
-            c
-            for c in mock_exporter.record_histogram.call_args_list
-            if c[0][0] == EnterpriseTelemetryHistogram.MESSAGE_TTFT
+        assert log.attributes["dify.message.time_to_first_token"] == 0.42
+        labels = {**_APP, **_MODEL}
+        assert telemetry.exporter.histograms == [
+            (EnterpriseTelemetryHistogram.MESSAGE_DURATION, 5.0, labels),
+            (EnterpriseTelemetryHistogram.MESSAGE_TTFT, 0.42, labels),
         ]
-        assert len(ttft_calls) == 1
-        assert ttft_calls[0][0][1] == pytest.approx(0.42)
-
-    def test_ttft_histogram_has_required_labels(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._message_trace(make_message_info(gen_ai_server_time_to_first_token=0.42))
-
-        ttft_calls = [
-            c
-            for c in mock_exporter.record_histogram.call_args_list
-            if c[0][0] == EnterpriseTelemetryHistogram.MESSAGE_TTFT
-        ]
-        labels = ttft_calls[0][0][2]
-        for key in ("tenant_id", "app_id", "model_provider", "model_name"):
-            assert key in labels, f"Missing required TTFT label: {key}"
-
-    def test_no_ttft_histogram_when_not_present(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._message_trace(make_message_info(gen_ai_server_time_to_first_token=None))
-
-        hist_names = [c[0][0] for c in mock_exporter.record_histogram.call_args_list]
-        assert EnterpriseTelemetryHistogram.MESSAGE_TTFT not in hist_names
-
-    def test_increments_token_counters(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._message_trace(make_message_info())
-
-        counter_names = [c[0][0] for c in mock_exporter.increment_counter.call_args_list]
-        assert EnterpriseTelemetryCounter.TOKENS in counter_names
-        assert EnterpriseTelemetryCounter.INPUT_TOKENS in counter_names
-        assert EnterpriseTelemetryCounter.OUTPUT_TOKENS in counter_names
-
-    def test_error_path_increments_error_counter(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._message_trace(make_message_info(error="LLM failed"))
-
-        error_calls = [
-            c for c in mock_exporter.increment_counter.call_args_list if c[0][0] == EnterpriseTelemetryCounter.ERRORS
-        ]
-        assert len(error_calls) == 1
-
-    def test_inputs_and_outputs_gated_by_include_content(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = False
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._message_trace(make_message_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.message.inputs"].startswith("ref:message_id=")
-        assert attrs["dify.message.outputs"].startswith("ref:message_id=")
 
 
 # ---------------------------------------------------------------------------
-# _tool_trace
+# Tools
 # ---------------------------------------------------------------------------
 
 
-class TestToolTrace:
-    def test_emits_event_with_correct_name(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._tool_trace(make_tool_info())
+def test_tool_trace_emits_event_and_metrics(telemetry: _Telemetry):
+    log = telemetry.trace(make_tool_info())
 
-        assert mock_emit.call_args[1]["event_name"] == EnterpriseTelemetryEvent.TOOL_EXECUTION
-
-    def test_status_is_succeeded_on_success(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._tool_trace(make_tool_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.tool.status"] == "succeeded"
-
-    def test_status_is_failed_on_error(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._tool_trace(make_tool_info(error="Tool error"))
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.tool.status"] == "failed"
-
-    def test_records_tool_duration_histogram(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._tool_trace(make_tool_info())
-
-        hist_call = mock_exporter.record_histogram.call_args
-        assert hist_call[0][0] == EnterpriseTelemetryHistogram.TOOL_DURATION
-        assert hist_call[0][1] == pytest.approx(1.5)
-
-    def test_error_increments_error_counter(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._tool_trace(make_tool_info(error="Tool crashed"))
-
-        error_calls = [
-            c for c in mock_exporter.increment_counter.call_args_list if c[0][0] == EnterpriseTelemetryCounter.ERRORS
-        ]
-        assert len(error_calls) == 1
-
-    def test_inputs_and_outputs_gated_by_include_content(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = False
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._tool_trace(make_tool_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.tool.inputs"].startswith("ref:message_id=")
-        assert attrs["dify.tool.outputs"].startswith("ref:message_id=")
-
-    def test_inputs_present_when_include_content_true(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = True
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._tool_trace(make_tool_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.tool.inputs"] == json.dumps({"query": "test"})
-        assert attrs["dify.tool.outputs"] == "search results"
-
-    def test_increments_requests_counter(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._tool_trace(make_tool_info())
-
-        request_calls = [
-            c for c in mock_exporter.increment_counter.call_args_list if c[0][0] == EnterpriseTelemetryCounter.REQUESTS
-        ]
-        assert len(request_calls) == 1
-        assert request_calls[0][0][2]["type"] == "tool"
+    assert log.tenant_id == "tenant-abc"
+    assert log.attributes == {
+        **_COMMON_ATTRIBUTES,
+        "dify.event.name": "dify.tool.execution",
+        "dify.workflow.run_id": None,
+        "dify.tool.name": "web_search",
+        "dify.tool.duration": 1.5,
+        "dify.tool.status": "succeeded",
+        "dify.tool.error": None,
+        "dify.tool.inputs": '{"query": "test"}',
+        "dify.tool.outputs": "search results",
+        "dify.tool.parameters": '{"verbose": true}',
+        "dify.tool.config": '{"max_results": 5}',
+    }
+    labels = {**_APP, "tool_name": "web_search"}
+    assert telemetry.exporter.spans == []
+    assert telemetry.exporter.counters == [(EnterpriseTelemetryCounter.REQUESTS, 1, {**labels, "type": "tool"})]
+    assert telemetry.exporter.histograms == [(EnterpriseTelemetryHistogram.TOOL_DURATION, 1.5, labels)]
 
 
 # ---------------------------------------------------------------------------
-# _moderation_trace
+# Moderation
 # ---------------------------------------------------------------------------
 
 
-class TestModerationTrace:
-    def test_emits_event_with_correct_name(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._moderation_trace(make_moderation_info())
+@pytest.mark.parametrize("flagged", [False, True])
+def test_moderation_trace_emits_event_and_metrics(telemetry: _Telemetry, flagged: bool):
+    log = telemetry.trace(make_moderation_info(flagged=flagged))
 
-        assert mock_emit.call_args[1]["event_name"] == EnterpriseTelemetryEvent.MODERATION_CHECK
-
-    def test_flagged_true_sets_attribute(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._moderation_trace(make_moderation_info(flagged=True))
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.moderation.flagged"] is True
-
-    def test_flagged_false_sets_attribute(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._moderation_trace(make_moderation_info(flagged=False))
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.moderation.flagged"] is False
-
-    def test_query_gated_by_include_content(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = False
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._moderation_trace(make_moderation_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.moderation.query"].startswith("ref:message_id=")
-
-    def test_query_present_when_include_content_true(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = True
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._moderation_trace(make_moderation_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.moderation.query"] == "is this ok?"
-
-    def test_increments_requests_counter(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._moderation_trace(make_moderation_info())
-
-        request_calls = [
-            c for c in mock_exporter.increment_counter.call_args_list if c[0][0] == EnterpriseTelemetryCounter.REQUESTS
-        ]
-        assert len(request_calls) == 1
-        assert request_calls[0][0][2]["type"] == "moderation"
+    assert log.tenant_id == "tenant-abc"
+    assert log.attributes["dify.moderation.flagged"] is flagged
+    assert log.attributes == {
+        **_COMMON_ATTRIBUTES,
+        "dify.event.name": "dify.moderation.check",
+        "dify.workflow.run_id": None,
+        "dify.moderation.flagged": flagged,
+        "dify.moderation.action": "pass",
+        "dify.moderation.preset_response": "",
+        "dify.moderation.type": "input",
+        "dify.moderation.categories": "[]",
+        "dify.moderation.query": "is this ok?",
+    }
+    assert telemetry.exporter.spans == []
+    assert telemetry.exporter.counters == [(EnterpriseTelemetryCounter.REQUESTS, 1, {**_APP, "type": "moderation"})]
+    assert telemetry.exporter.histograms == []
 
 
 # ---------------------------------------------------------------------------
-# _suggested_question_trace
+# Suggested questions
 # ---------------------------------------------------------------------------
 
 
 class TestSuggestedQuestionTrace:
-    def test_emits_event_with_correct_name(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._suggested_question_trace(make_suggested_question_info())
+    def test_emits_event_and_metrics(self, telemetry: _Telemetry):
+        log = telemetry.trace(make_suggested_question_info())
 
-        assert mock_emit.call_args[1]["event_name"] == EnterpriseTelemetryEvent.SUGGESTED_QUESTION_GENERATION
-
-    def test_duration_computed_from_timestamps(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._suggested_question_trace(make_suggested_question_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.suggested_question.duration"] == pytest.approx(5.0)
-
-    def test_duration_is_none_when_timestamps_missing(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._suggested_question_trace(make_suggested_question_info(start_time=None, end_time=None))
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.suggested_question.duration"] is None
-
-    def test_status_is_failed_when_error_present(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._suggested_question_trace(make_suggested_question_info(error="Generation failed"))
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.suggested_question.status"] == "failed"
-
-    def test_status_falls_back_to_succeeded_when_no_error(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._suggested_question_trace(make_suggested_question_info(status=None, error=None))
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.suggested_question.status"] == "succeeded"
-
-    def test_question_count_attribute(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._suggested_question_trace(make_suggested_question_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.suggested_question.count"] == 2
-
-    def test_questions_gated_by_include_content(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = False
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._suggested_question_trace(make_suggested_question_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.suggested_question.questions"].startswith("ref:message_id=")
-
-    def test_increments_requests_counter(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._suggested_question_trace(make_suggested_question_info())
-
-        request_calls = [
-            c for c in mock_exporter.increment_counter.call_args_list if c[0][0] == EnterpriseTelemetryCounter.REQUESTS
+        assert log.tenant_id == "tenant-abc"
+        assert log.attributes == {
+            **_COMMON_ATTRIBUTES,
+            "dify.event.name": "dify.suggested_question.generation",
+            "dify.workflow.run_id": None,
+            "gen_ai.usage.total_tokens": 30,
+            "dify.suggested_question.status": "succeeded",
+            "dify.suggested_question.error": None,
+            "dify.suggested_question.duration": 5.0,
+            "gen_ai.provider.name": "openai",
+            "gen_ai.request.model": "gpt-3.5-turbo",
+            "dify.suggested_question.count": 2,
+            "dify.suggested_question.questions": '["Question A?", "Question B?"]',
+        }
+        assert telemetry.exporter.spans == []
+        assert telemetry.exporter.counters == [
+            (
+                EnterpriseTelemetryCounter.REQUESTS,
+                1,
+                {
+                    **_APP,
+                    "type": "suggested_question",
+                    "model_provider": "openai",
+                    "model_name": "gpt-3.5-turbo",
+                },
+            )
         ]
-        assert len(request_calls) == 1
-        assert request_calls[0][0][2]["type"] == "suggested_question"
+        assert telemetry.exporter.histograms == []
+
+    def test_duration_is_none_when_timestamps_missing(self, telemetry: _Telemetry):
+        log = telemetry.trace(make_suggested_question_info(start_time=None, end_time=None))
+
+        assert log.attributes["dify.suggested_question.duration"] is None
+
+    def test_status_falls_back_to_succeeded_when_no_error(self, telemetry: _Telemetry):
+        log = telemetry.trace(make_suggested_question_info(status=None, error=None))
+
+        assert log.attributes["dify.suggested_question.status"] == "succeeded"
 
 
 # ---------------------------------------------------------------------------
-# _dataset_retrieval_trace
+# Dataset retrieval
 # ---------------------------------------------------------------------------
 
 
 class TestDatasetRetrievalTrace:
-    def test_emits_event_with_correct_name(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._dataset_retrieval_trace(make_dataset_retrieval_info())
+    def test_emits_event_and_metrics(self, telemetry: _Telemetry):
+        log = telemetry.trace(make_dataset_retrieval_info())
 
-        assert mock_emit.call_args[1]["event_name"] == EnterpriseTelemetryEvent.DATASET_RETRIEVAL
-
-    def test_document_count_attribute(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._dataset_retrieval_trace(make_dataset_retrieval_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.retrieval.document_count"] == 1
-
-    def test_dataset_ids_extracted(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._dataset_retrieval_trace(make_dataset_retrieval_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert "ds-001" in attrs["dify.dataset.id"]
-
-    def test_empty_documents_has_zero_count(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._dataset_retrieval_trace(make_dataset_retrieval_info(documents=[]))
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.retrieval.document_count"] == 0
-
-    def test_status_succeeded_when_no_error(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._dataset_retrieval_trace(make_dataset_retrieval_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.retrieval.status"] == "succeeded"
-
-    def test_status_failed_when_error_present(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._dataset_retrieval_trace(make_dataset_retrieval_info(error="DB error"))
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.retrieval.status"] == "failed"
-
-    def test_embedding_model_attributes_set_when_present(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._dataset_retrieval_trace(make_dataset_retrieval_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert "dify.dataset.embedding_providers" in attrs
-        assert "dify.dataset.embedding_models" in attrs
-
-    def test_no_embedding_model_attributes_when_not_provided(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._dataset_retrieval_trace(
-                make_dataset_retrieval_info(metadata={"app_id": "app-001", "tenant_id": "tenant-abc"})
-            )
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert "dify.dataset.embedding_providers" not in attrs
-        assert "dify.dataset.embedding_models" not in attrs
-
-    def test_rerank_attributes_set_when_present(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._dataset_retrieval_trace(
-                make_dataset_retrieval_info(
-                    metadata={
-                        "app_id": "app-001",
-                        "tenant_id": "tenant-abc",
-                        "rerank_model_provider": "cohere",
-                        "rerank_model_name": "rerank-english",
-                    }
-                )
-            )
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.retrieval.rerank_provider"] == "cohere"
-        assert attrs["dify.retrieval.rerank_model"] == "rerank-english"
-
-    def test_no_rerank_attributes_when_not_present(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._dataset_retrieval_trace(
-                make_dataset_retrieval_info(metadata={"app_id": "app-001", "tenant_id": "tenant-abc"})
-            )
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert "dify.retrieval.rerank_provider" not in attrs
-        assert "dify.retrieval.rerank_model" not in attrs
-
-    def test_dataset_retrieval_counter_incremented_per_dataset(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._dataset_retrieval_trace(make_dataset_retrieval_info())
-
-        ds_calls = [
-            c
-            for c in mock_exporter.increment_counter.call_args_list
-            if c[0][0] == EnterpriseTelemetryCounter.DATASET_RETRIEVALS
+        documents = '[{"dataset_id": "ds-001", "document_id": "doc-001", "segment_id": "seg-001", "score": 0.95}]'
+        assert log.tenant_id == "tenant-abc"
+        assert log.attributes == {
+            **_COMMON_ATTRIBUTES,
+            "dify.event.name": "dify.dataset.retrieval",
+            "dify.workflow.run_id": None,
+            "dify.retrieval.error": None,
+            "dify.retrieval.status": "succeeded",
+            "dify.dataset.id": '["ds-001"]',
+            "dify.dataset.name": '["MyDataset"]',
+            "dify.retrieval.document_count": 1,
+            "dify.dataset.embedding_providers": '["openai"]',
+            "dify.dataset.embedding_models": '["text-embedding-3-small"]',
+            "dify.retrieval.query": "search query",
+            "dify.dataset.documents": documents,
+        }
+        assert telemetry.exporter.spans == []
+        assert telemetry.exporter.counters == [
+            (EnterpriseTelemetryCounter.REQUESTS, 1, {**_APP, "type": "dataset_retrieval"}),
+            (
+                EnterpriseTelemetryCounter.DATASET_RETRIEVALS,
+                1,
+                {
+                    **_APP,
+                    "dataset_id": "ds-001",
+                    "embedding_model_provider": "openai",
+                    "embedding_model": "text-embedding-3-small",
+                    "rerank_model_provider": "",
+                    "rerank_model": "",
+                },
+            ),
         ]
-        assert len(ds_calls) == 1
-        assert ds_calls[0][0][2]["dataset_id"] == "ds-001"
+        assert telemetry.exporter.histograms == []
 
-    def test_no_dataset_retrieval_counter_when_no_documents(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._dataset_retrieval_trace(make_dataset_retrieval_info(documents=[]))
+    def test_no_dataset_counter_when_no_documents(self, telemetry: _Telemetry):
+        log = telemetry.trace(make_dataset_retrieval_info(documents=[]))
 
-        ds_calls = [
-            c
-            for c in mock_exporter.increment_counter.call_args_list
-            if c[0][0] == EnterpriseTelemetryCounter.DATASET_RETRIEVALS
-        ]
-        assert len(ds_calls) == 0
+        assert log.attributes["dify.retrieval.document_count"] == 0
+        assert telemetry.exporter.counter_names == [EnterpriseTelemetryCounter.REQUESTS]
 
-    def test_query_gated_by_include_content(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = False
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._dataset_retrieval_trace(make_dataset_retrieval_info())
+    def test_no_model_attributes_when_not_provided(self, telemetry: _Telemetry):
+        log = telemetry.trace(make_dataset_retrieval_info(metadata={"app_id": "app-001", "tenant_id": "tenant-abc"}))
 
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.retrieval.query"].startswith("ref:message_id=")
+        assert "dify.dataset.embedding_providers" not in log.attributes
+        assert "dify.dataset.embedding_models" not in log.attributes
+        assert "dify.retrieval.rerank_provider" not in log.attributes
+        assert "dify.retrieval.rerank_model" not in log.attributes
+
+    def test_rerank_attributes_set_when_present(self, telemetry: _Telemetry):
+        log = telemetry.trace(
+            make_dataset_retrieval_info(
+                metadata={
+                    "app_id": "app-001",
+                    "tenant_id": "tenant-abc",
+                    "rerank_model_provider": "cohere",
+                    "rerank_model_name": "rerank-english",
+                }
+            )
+        )
+
+        assert log.attributes["dify.retrieval.rerank_provider"] == "cohere"
+        assert log.attributes["dify.retrieval.rerank_model"] == "rerank-english"
 
 
 # ---------------------------------------------------------------------------
-# _generate_name_trace
+# Conversation names
 # ---------------------------------------------------------------------------
 
 
 class TestGenerateNameTrace:
-    def test_emits_event_with_correct_name(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._generate_name_trace(make_generate_name_info())
+    def test_emits_event_and_metrics(self, telemetry: _Telemetry):
+        log = telemetry.trace(make_generate_name_info())
 
-        assert mock_emit.call_args[1]["event_name"] == EnterpriseTelemetryEvent.GENERATE_NAME_EXECUTION
-
-    def test_duration_computed_from_timestamps(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._generate_name_trace(make_generate_name_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.generate_name.duration"] == pytest.approx(5.0)
-
-    def test_no_duration_when_timestamps_missing(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._generate_name_trace(make_generate_name_info(start_time=None, end_time=None))
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.generate_name.duration"] is None
-
-    def test_status_succeeded_on_success(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._generate_name_trace(make_generate_name_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.generate_name.status"] == "succeeded"
-
-    def test_status_failed_when_metadata_has_error(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._generate_name_trace(
-                make_generate_name_info(
-                    metadata={
-                        "app_id": "app-001",
-                        "tenant_id": "tenant-abc",
-                        "error": "Name generation failed",
-                    }
-                )
-            )
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.generate_name.status"] == "failed"
-
-    def test_inputs_and_outputs_gated_by_include_content(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = False
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._generate_name_trace(make_generate_name_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.generate_name.inputs"].startswith("ref:conversation_id=")
-        assert attrs["dify.generate_name.outputs"].startswith("ref:conversation_id=")
-
-    def test_increments_requests_counter(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._generate_name_trace(make_generate_name_info())
-
-        request_calls = [
-            c for c in mock_exporter.increment_counter.call_args_list if c[0][0] == EnterpriseTelemetryCounter.REQUESTS
+        assert log.tenant_id == "tenant-abc"
+        assert log.attributes == {
+            **_COMMON_ATTRIBUTES,
+            "dify.event.name": "dify.generate_name.execution",
+            "dify.conversation.id": "conv-001",
+            "dify.generate_name.duration": 5.0,
+            "dify.generate_name.status": "succeeded",
+            "dify.generate_name.error": None,
+            "dify.generate_name.inputs": "some content",
+            "dify.generate_name.outputs": "My Conversation",
+        }
+        assert telemetry.exporter.spans == []
+        assert telemetry.exporter.counters == [
+            (EnterpriseTelemetryCounter.REQUESTS, 1, {**_APP, "type": "generate_name"})
         ]
-        assert len(request_calls) == 1
-        assert request_calls[0][0][2]["type"] == "generate_name"
+        assert telemetry.exporter.histograms == []
+
+    def test_no_duration_when_timestamps_missing(self, telemetry: _Telemetry):
+        log = telemetry.trace(make_generate_name_info(start_time=None, end_time=None))
+
+        assert log.attributes["dify.generate_name.duration"] is None
 
 
 # ---------------------------------------------------------------------------
-# _prompt_generation_trace
+# Prompt generation
 # ---------------------------------------------------------------------------
 
 
 class TestPromptGenerationTrace:
-    def test_emits_event_with_correct_name(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._prompt_generation_trace(make_prompt_generation_info())
+    @pytest.mark.parametrize("operation_type", ["rule_generate", "code_generate"])
+    def test_emits_event_and_metrics(self, telemetry: _Telemetry, operation_type: str):
+        log = telemetry.trace(make_prompt_generation_info(operation_type=operation_type))
 
-        assert mock_emit.call_args[1]["event_name"] == EnterpriseTelemetryEvent.PROMPT_GENERATION_EXECUTION
-
-    def test_status_succeeded_on_success(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._prompt_generation_trace(make_prompt_generation_info())
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.prompt_generation.status"] == "succeeded"
-
-    def test_status_failed_when_error_present(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._prompt_generation_trace(make_prompt_generation_info(error="Generation error"))
-
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.prompt_generation.status"] == "failed"
-
-    def test_token_counters_incremented(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._prompt_generation_trace(make_prompt_generation_info())
-
-        counter_names = [c[0][0] for c in mock_exporter.increment_counter.call_args_list]
-        assert EnterpriseTelemetryCounter.TOKENS in counter_names
-        assert EnterpriseTelemetryCounter.INPUT_TOKENS in counter_names
-        assert EnterpriseTelemetryCounter.OUTPUT_TOKENS in counter_names
-
-    def test_records_duration_histogram(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._prompt_generation_trace(make_prompt_generation_info())
-
-        hist_calls = [
-            c
-            for c in mock_exporter.record_histogram.call_args_list
-            if c[0][0] == EnterpriseTelemetryHistogram.PROMPT_GENERATION_DURATION
+        assert log.tenant_id == "tenant-abc"
+        assert log.user_id == "user-001"
+        # Without a price there is neither a total_price nor a currency attribute.
+        assert log.attributes == {
+            "dify.event.name": "dify.prompt_generation.execution",
+            "dify.event.signal": "metric_only",
+            "dify.trace_id": None,
+            "dify.tenant_id": "tenant-abc",
+            "gen_ai.user.id": "user-001",
+            "dify.app_id": "app-001",
+            "dify.app.name": None,
+            "dify.workspace.name": None,
+            "dify.prompt_generation.operation_type": operation_type,
+            "gen_ai.provider.name": "openai",
+            "gen_ai.request.model": "gpt-4",
+            "gen_ai.usage.input_tokens": 50,
+            "gen_ai.usage.output_tokens": 100,
+            "gen_ai.usage.total_tokens": 150,
+            "dify.prompt_generation.duration": 3.2,
+            "dify.prompt_generation.status": "succeeded",
+            "dify.prompt_generation.error": None,
+            "dify.prompt_generation.instruction": "Generate a helpful prompt",
+            "dify.prompt_generation.output": None,
+        }
+        labels = {**_APP, **_MODEL, "operation_type": operation_type}
+        token_labels = {**labels, "node_type": ""}
+        assert telemetry.exporter.spans == []
+        assert telemetry.exporter.counters == [
+            (EnterpriseTelemetryCounter.TOKENS, 150, token_labels),
+            (EnterpriseTelemetryCounter.INPUT_TOKENS, 50, token_labels),
+            (EnterpriseTelemetryCounter.OUTPUT_TOKENS, 100, token_labels),
+            (
+                EnterpriseTelemetryCounter.REQUESTS,
+                1,
+                {**labels, "type": "prompt_generation", "status": "succeeded"},
+            ),
         ]
-        assert len(hist_calls) == 1
-        assert hist_calls[0][0][1] == pytest.approx(3.2)
-
-    def test_duration_histogram_has_required_labels(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._prompt_generation_trace(make_prompt_generation_info())
-
-        hist_calls = [
-            c
-            for c in mock_exporter.record_histogram.call_args_list
-            if c[0][0] == EnterpriseTelemetryHistogram.PROMPT_GENERATION_DURATION
+        assert telemetry.exporter.histograms == [
+            (EnterpriseTelemetryHistogram.PROMPT_GENERATION_DURATION, 3.2, {**labels, "status": "succeeded"})
         ]
-        labels = hist_calls[0][0][2]
-        for key in ("tenant_id", "app_id", "operation_type", "model_provider", "model_name", "status"):
-            assert key in labels, f"Missing required label: {key}"
 
-    def test_duration_histogram_status_succeeded(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._prompt_generation_trace(make_prompt_generation_info())
+    def test_duration_histogram_status_failed(self, telemetry: _Telemetry):
+        telemetry.trace(make_prompt_generation_info(error="boom"))
 
-        hist_calls = [
-            c
-            for c in mock_exporter.record_histogram.call_args_list
-            if c[0][0] == EnterpriseTelemetryHistogram.PROMPT_GENERATION_DURATION
-        ]
-        assert hist_calls[0][0][2]["status"] == "succeeded"
+        labels = {**_APP, **_MODEL, "operation_type": "rule_generate", "status": "failed"}
+        assert telemetry.exporter.histograms == [(EnterpriseTelemetryHistogram.PROMPT_GENERATION_DURATION, 3.2, labels)]
 
-    def test_duration_histogram_status_failed(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._prompt_generation_trace(make_prompt_generation_info(error="boom"))
+    def test_total_price_attribute_set_when_present(self, telemetry: _Telemetry):
+        log = telemetry.trace(make_prompt_generation_info(total_price=0.05, currency="USD"))
 
-        hist_calls = [
-            c
-            for c in mock_exporter.record_histogram.call_args_list
-            if c[0][0] == EnterpriseTelemetryHistogram.PROMPT_GENERATION_DURATION
-        ]
-        assert hist_calls[0][0][2]["status"] == "failed"
+        assert log.attributes["dify.prompt_generation.total_price"] == 0.05
+        assert log.attributes["dify.prompt_generation.currency"] == "USD"
 
-    def test_total_price_attribute_set_when_present(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._prompt_generation_trace(make_prompt_generation_info(total_price=0.05, currency="USD"))
 
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.prompt_generation.total_price"] == pytest.approx(0.05)
-        assert attrs["dify.prompt_generation.currency"] == "USD"
+# ---------------------------------------------------------------------------
+# Errors and content gating
+# ---------------------------------------------------------------------------
 
-    def test_no_total_price_attribute_when_none(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._prompt_generation_trace(make_prompt_generation_info(total_price=None))
+_ERROR_TEXT = "failed on: user text"
 
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert "dify.prompt_generation.total_price" not in attrs
 
-    def test_error_increments_error_counter(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._prompt_generation_trace(make_prompt_generation_info(error="Prompt failed"))
+def _generate_name_info(error: str | None) -> GenerateNameTraceInfo:
+    return make_generate_name_info(metadata={"app_id": "app-001", "tenant_id": "tenant-abc", "error": error})
 
-        error_calls = [
-            c for c in mock_exporter.increment_counter.call_args_list if c[0][0] == EnterpriseTelemetryCounter.ERRORS
-        ]
-        assert len(error_calls) == 1
 
-    def test_no_error_counter_on_success(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._prompt_generation_trace(make_prompt_generation_info())
+@pytest.mark.parametrize(
+    ("make_info", "name", "status", "error_labels"),
+    [
+        (
+            lambda: make_workflow_info(error=_ERROR_TEXT, workflow_run_status="failed"),
+            "workflow",
+            "failed",
+            [{**_APP, "type": "workflow"}],
+        ),
+        (
+            lambda: make_node_info(error=_ERROR_TEXT, status="failed"),
+            "node",
+            "failed",
+            [{**_APP, **_MODEL, "node_type": "llm", "type": "node"}],
+        ),
+        # The message status comes from the message itself.
+        (lambda: make_message_info(error=_ERROR_TEXT), "message", "succeeded", [{**_APP, **_MODEL, "type": "message"}]),
+        (
+            lambda: make_tool_info(error=_ERROR_TEXT),
+            "tool",
+            "failed",
+            [{**_APP, "tool_name": "web_search", "type": "tool"}],
+        ),
+        (lambda: make_suggested_question_info(error=_ERROR_TEXT), "suggested_question", "failed", []),
+        (lambda: make_dataset_retrieval_info(error=_ERROR_TEXT), "retrieval", "failed", []),
+        (lambda: _generate_name_info(_ERROR_TEXT), "generate_name", "failed", []),
+        (
+            lambda: make_prompt_generation_info(error=_ERROR_TEXT),
+            "prompt_generation",
+            "failed",
+            [{**_APP, **_MODEL, "operation_type": "rule_generate", "type": "prompt_generation"}],
+        ),
+    ],
+)
+def test_error_sets_status_and_error_counter(
+    telemetry: _Telemetry,
+    make_info: Callable[[], BaseTraceInfo],
+    name: str,
+    status: str,
+    error_labels: list[dict[str, str]],
+):
+    log = telemetry.trace(make_info())
 
-        error_calls = [
-            c for c in mock_exporter.increment_counter.call_args_list if c[0][0] == EnterpriseTelemetryCounter.ERRORS
-        ]
-        assert len(error_calls) == 0
+    assert log.attributes[f"dify.{name}.status"] == status
+    errors = [counter for counter in telemetry.exporter.counters if counter.name == EnterpriseTelemetryCounter.ERRORS]
+    assert errors == [(EnterpriseTelemetryCounter.ERRORS, 1, labels) for labels in error_labels]
 
-    def test_instruction_gated_by_include_content(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        mock_exporter.include_content = False
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._prompt_generation_trace(make_prompt_generation_info())
 
-        attrs = mock_emit.call_args[1]["attributes"]
-        assert attrs["dify.prompt_generation.instruction"].startswith("ref:trace_id=")
+@pytest.mark.parametrize(
+    ("make_info", "ref", "content_attributes"),
+    [
+        (
+            make_workflow_info,
+            "ref:workflow_run_id=run-001",
+            ["dify.workflow.inputs", "dify.workflow.outputs", "dify.workflow.query"],
+        ),
+        (
+            lambda: make_node_info(
+                node_inputs={"prompt": "hello"}, node_outputs={"text": "world"}, process_data={"step": 1}
+            ),
+            "ref:node_execution_id=ne-001",
+            ["dify.node.inputs", "dify.node.outputs", "dify.node.process_data"],
+        ),
+        (make_message_info, "ref:message_id=msg-001", ["dify.message.inputs", "dify.message.outputs"]),
+        (
+            make_tool_info,
+            "ref:message_id=msg-001",
+            ["dify.tool.inputs", "dify.tool.outputs", "dify.tool.parameters", "dify.tool.config"],
+        ),
+        (make_moderation_info, "ref:message_id=msg-001", ["dify.moderation.query"]),
+        (make_suggested_question_info, "ref:message_id=msg-001", ["dify.suggested_question.questions"]),
+        (
+            make_dataset_retrieval_info,
+            "ref:message_id=msg-001",
+            ["dify.retrieval.query", "dify.dataset.documents"],
+        ),
+        (
+            make_generate_name_info,
+            "ref:conversation_id=conv-001",
+            ["dify.generate_name.inputs", "dify.generate_name.outputs"],
+        ),
+        (
+            lambda: make_prompt_generation_info(trace_id="t-1", outputs="generated prompt"),
+            "ref:trace_id=t-1",
+            ["dify.prompt_generation.instruction", "dify.prompt_generation.output"],
+        ),
+    ],
+)
+def test_content_is_replaced_by_a_reference_when_disabled(
+    telemetry: _Telemetry, make_info: Callable[[], BaseTraceInfo], ref: str, content_attributes: list[str]
+):
+    telemetry.exporter.include_content = False
 
-    def test_operation_type_label_used_in_token_counters(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event"):
-            trace_handler._prompt_generation_trace(make_prompt_generation_info(operation_type="code_generate"))
+    attributes = telemetry.trace(make_info()).attributes
 
-        token_calls = [
-            c for c in mock_exporter.increment_counter.call_args_list if c[0][0] == EnterpriseTelemetryCounter.TOKENS
-        ]
-        assert len(token_calls) == 1
-        assert token_calls[0][0][2]["operation_type"] == "code_generate"
+    assert {name: attributes[name] for name in content_attributes} == dict.fromkeys(content_attributes, ref)
 
-    def test_emits_correct_tenant_id(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as mock_emit:
-            trace_handler._prompt_generation_trace(make_prompt_generation_info())
 
-        assert mock_emit.call_args[1]["tenant_id"] == "tenant-abc"
+@pytest.mark.parametrize(
+    ("make_info", "name", "ref"),
+    [
+        (lambda error: make_workflow_info(error=error), "workflow", "ref:workflow_run_id=run-001"),
+        (lambda error: make_node_info(error=error), "node", "ref:node_execution_id=ne-001"),
+        (lambda error: make_draft_node_info(error=error), "node", "ref:node_execution_id=ne-draft-001"),
+        (lambda error: make_message_info(error=error), "message", "ref:message_id=msg-001"),
+        (lambda error: make_tool_info(error=error), "tool", "ref:message_id=msg-001"),
+        (lambda error: make_suggested_question_info(error=error), "suggested_question", "ref:message_id=msg-001"),
+        (lambda error: make_dataset_retrieval_info(error=error), "retrieval", "ref:message_id=msg-001"),
+        (_generate_name_info, "generate_name", "ref:conversation_id=conv-001"),
+        (
+            lambda error: make_prompt_generation_info(error=error, trace_id="t-1"),
+            "prompt_generation",
+            "ref:trace_id=t-1",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    ("include_content", "error"), [(False, _ERROR_TEXT), (True, _ERROR_TEXT), (False, None), (True, None)]
+)
+def test_error_text_follows_include_content(
+    make_info: Callable[[str | None], BaseTraceInfo],
+    name: str,
+    ref: str,
+    include_content: bool,
+    error: str | None,
+    telemetry: _Telemetry,
+) -> None:
+    telemetry.exporter.include_content = include_content
+    expected = ref if error and not include_content else error
+
+    log = telemetry.trace(make_info(error))
+
+    for attributes in (log.attributes, *(span.attributes for span in telemetry.exporter.spans)):
+        assert attributes[f"dify.{name}.error"] == expected
+        assert f"dify.{name}.status" in attributes

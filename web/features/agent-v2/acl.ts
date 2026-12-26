@@ -1,3 +1,4 @@
+import type { PermissionContext } from '@/utils/permission'
 import { hasPermission } from '@/utils/permission'
 
 export const AgentPermission = {
@@ -15,7 +16,10 @@ export const AgentPermission = {
   Delete: 'agent.acl.delete',
 } as const
 
-export function getAgentACLCapabilities(permissionKeys: readonly string[] | undefined) {
+export function getAgentACLCapabilities(
+  permissionKeys: readonly string[] | undefined,
+  context: Pick<PermissionContext, 'resourceAccessConfigAvailable'>,
+) {
   const canEdit = hasPermission(permissionKeys, AgentPermission.Edit)
   const canTestAndRun = hasPermission(permissionKeys, AgentPermission.TestAndRun)
   const canReleaseAndVersion = hasPermission(permissionKeys, AgentPermission.ReleaseAndVersion)
@@ -31,7 +35,9 @@ export function getAgentACLCapabilities(permissionKeys: readonly string[] | unde
     canManageAccessPoint: hasPermission(permissionKeys, AgentPermission.AccessPointManage),
     canManageLogs: hasPermission(permissionKeys, AgentPermission.LogManage),
     canMonitor: hasPermission(permissionKeys, AgentPermission.Monitor),
-    canAccessConfig: hasPermission(permissionKeys, AgentPermission.AccessConfig),
+    canAccessConfig:
+      context.resourceAccessConfigAvailable &&
+      hasPermission(permissionKeys, AgentPermission.AccessConfig),
     canImportExportDSL: hasPermission(permissionKeys, AgentPermission.ImportExportDSL),
     canDelete: hasPermission(permissionKeys, AgentPermission.Delete),
   }
@@ -49,6 +55,7 @@ export function getAgentDefaultSection(capabilities: ReturnType<typeof getAgentA
 export function getAgentSectionAccess(capabilities: ReturnType<typeof getAgentACLCapabilities>) {
   return {
     configure: capabilities.canConfigure,
+    evaluation: capabilities.canTestAndRun,
     access: capabilities.canViewAccessPoint,
     logs: capabilities.canManageLogs,
     monitoring: capabilities.canMonitor,

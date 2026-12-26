@@ -19,15 +19,24 @@ from controllers.console.wraps import model_validate
 from controllers.web import web_ns
 from controllers.web.error import WebFormRateLimitExceededError
 from controllers.web.site import WebAppSiteResponse
+from core.db.session_factory import session_factory
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from fields.base import ResponseModel
+from libs.external_api import error_responses
 from libs.helper import RateLimiter, dump_response, extract_remote_ip, to_timestamp
-from models.account import TenantStatus
+from models.account import Tenant, TenantStatus
+from models.human_input import RecipientType
 from models.model import App, AppMode, Site
 from services.feature_service import FeatureService
-from services.human_input_service import Form, FormNotFoundError, HumanInputService
+from services.human_input_service import (
+    Form,
+    FormExpiredError,
+    FormNotFoundError,
+    FormSubmittedError,
+    HumanInputService,
+    InvalidFormDataError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +110,7 @@ _FORM_UPLOAD_TOKEN_RATE_LIMITER = RateLimiter(
 class HumanInputFormUploadTokenApi(Resource):
     """API for issuing HITL upload tokens for active human input forms."""
 
+    @error_responses(FormExpiredError, FormSubmittedError, WebFormRateLimitExceededError)
     @web_ns.doc("create_human_input_form_upload_token")
     @web_ns.doc(description="Issue an upload token for an active human input form")
     @web_ns.doc(params={"form_token": "Human input form token"})
@@ -128,10 +138,11 @@ class HumanInputFormUploadTokenApi(Resource):
             raise WebFormRateLimitExceededError()
         _FORM_UPLOAD_TOKEN_RATE_LIMITER.increment_rate_limit(ip_address)
 
+        _get_public_form_by_token(HumanInputService(session_factory.get_session_maker()), form_token)
         try:
             token = application_services().human_input_file_uploads.issue_upload_token(form_token)
-        except FormNotFoundError:
-            raise NotFoundError("Form not found")
+        except FormNotFoundError as caught_error:
+            raise NotFoundError("Form not found") from caught_error
 
         return HumanInputUploadTokenResponse(
             upload_token=token.upload_token, expires_at=to_timestamp(token.expires_at)
@@ -144,6 +155,7 @@ class HumanInputFormApi(Resource):
 
     # NOTE(QuantumGhost): this endpoint is unauthenticated on purpose for now.
 
+    @error_responses(FormExpiredError, FormSubmittedError, WebFormRateLimitExceededError)
     @web_ns.doc("get_human_input_form")
     @web_ns.doc(description="Get a human input form definition by token")
     @web_ns.doc(params={"form_token": "Human input form token"})
@@ -172,19 +184,11 @@ class HumanInputFormApi(Resource):
             raise WebFormRateLimitExceededError()
         _FORM_ACCESS_RATE_LIMITER.increment_rate_limit(ip_address)
 
-        service = HumanInputService(db.engine)
-        # TODO(QuantumGhost): forbid submission for form tokens
-        # that are only for console.
-        form = service.get_form_by_token(form_token)
-
-        if form is None:
-            raise NotFoundError("Form not found")
+        service = HumanInputService(session_factory.get_session_maker())
+        form = _get_public_form_by_token(service, form_token)
 
         service.ensure_form_active(form)
-        app_model, site = _get_app_site_from_form(form)
-        tenant = app_model.tenant(db.session)
-        if tenant is None:
-            raise Forbidden()
+        app_model, site, tenant = _get_app_site_from_form(form)
         inputs = service.resolve_form_inputs(form)
         features = FeatureService.get_features(app_model.tenant_id, exclude_vector_space=True)
 
@@ -205,6 +209,7 @@ class HumanInputFormApi(Resource):
             ),
         )
 
+    @error_responses(FormExpiredError, FormSubmittedError, InvalidFormDataError, WebFormRateLimitExceededError)
     @web_ns.expect(web_ns.models[HumanInputFormSubmitPayload.__name__])
     @web_ns.doc("submit_human_input_form")
     @web_ns.doc(description="Submit a human input form by token")
@@ -243,10 +248,8 @@ class HumanInputFormApi(Resource):
             raise WebFormRateLimitExceededError()
         _FORM_SUBMIT_RATE_LIMITER.increment_rate_limit(ip_address)
 
-        service = HumanInputService(db.engine)
-        form = service.get_form_by_token(form_token)
-        if form is None:
-            raise NotFoundError("Form not found")
+        service = HumanInputService(session_factory.get_session_maker())
+        form = _get_public_form_by_token(service, form_token)
 
         if (recipient_type := form.recipient_type) is None:
             logger.warning("Recipient type is None for form, form_id=%s", form.id)
@@ -260,24 +263,45 @@ class HumanInputFormApi(Resource):
                 form_data=payload.inputs,
                 submission_end_user_id=None,
             )
-        except FormNotFoundError:
-            raise NotFoundError("Form not found")
+        except FormNotFoundError as caught_error:
+            raise NotFoundError("Form not found") from caught_error
 
         return HumanInputFormSubmitResponse().model_dump(mode="json"), 200
 
 
-def _get_app_site_from_form(form: Form) -> tuple[App, Site]:
-    """Resolve App/Site for the form's app and validate tenant status."""
-    app_model = db.session.get(App, form.app_id)
-    if app_model is None or app_model.tenant_id != form.tenant_id:
+def _get_public_form_by_token(service: HumanInputService, form_token: str) -> Form:
+    """Reject Console tokens before public form operations.
+
+    Email delivery links also use this Web API, so email recipients remain
+    allowed alongside standalone Web App recipients.
+
+    TODO(QuantumGhost): Remove temporary Backstage access once its authenticated
+    v1 form entry is available (#46236). Pause-details links currently use this page.
+    """
+    form = service.get_form_by_token(form_token)
+    if form is None or form.recipient_type not in {
+        RecipientType.STANDALONE_WEB_APP,
+        RecipientType.EMAIL_MEMBER,
+        RecipientType.EMAIL_EXTERNAL,
+        RecipientType.BACKSTAGE,
+    }:
         raise NotFoundError("Form not found")
+    return form
 
-    site = db.session.scalar(select(Site).where(Site.app_id == app_model.id).limit(1))
-    if site is None:
-        raise Forbidden()
 
-    tenant = app_model.tenant(db.session)
-    if tenant is None or tenant.status == TenantStatus.ARCHIVE:
-        raise Forbidden()
+def _get_app_site_from_form(form: Form) -> tuple[App, Site, Tenant]:
+    """Resolve App, Site, and active Tenant for the form's app."""
+    with session_factory.create_session() as session:
+        app_model = session.get(App, form.app_id)
+        if app_model is None or app_model.tenant_id != form.tenant_id:
+            raise NotFoundError("Form not found")
 
-    return app_model, site
+        site = session.scalar(select(Site).where(Site.app_id == app_model.id).limit(1))
+        if site is None:
+            raise Forbidden()
+
+        tenant = app_model.tenant(session)
+        if tenant is None or tenant.status == TenantStatus.ARCHIVE:
+            raise Forbidden()
+
+        return app_model, site, tenant

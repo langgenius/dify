@@ -1,73 +1,64 @@
-'use client'
-import type { FC } from 'react'
-import type { ToolWithProvider } from '../../../workflow/types'
-import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
-import * as React from 'react'
+import type { SheetContentProps } from '@langgenius/dify-ui/sheet'
+import type { DeleteMCPDialogPayload } from '../delete-mcp-dialog-content'
+import type { ToolWithProvider } from '@/app/components/workflow/types'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
+import { useIsMutating } from '@tanstack/react-query'
+import { useState } from 'react'
+import { consoleQuery } from '@/service/console'
 import MCPDetailContent from './content'
 
-type Props = Readonly<{
+type Props = Pick<SheetContentProps, 'finalFocus'> & {
   detail?: ToolWithProvider
-  onUpdate: () => void
   onEdit: (providerID: string) => void
-  onDelete: (providerID: string) => void
+  onDeleted: (deleted: DeleteMCPDialogPayload) => void
+  getAdjacentCards: (providerID: string) => HTMLElement[]
   onHide: () => void
-  isTriggerAuthorize: boolean
-  onFirstCreate: () => void
-}>
+  authorizeOnOpen: boolean
+  onAuthorizeStarted: () => void
+}
 
-const MCPDetailPanel: FC<Props> = ({
+const MCPDetailPanel = ({
   detail,
-  onUpdate,
   onEdit,
-  onDelete,
+  onDeleted,
+  getAdjacentCards,
+  finalFocus,
   onHide,
-  isTriggerAuthorize,
-  onFirstCreate,
-}) => {
-  if (!detail) return null
+  authorizeOnOpen,
+  onAuthorizeStarted,
+}: Props) => {
+  const [shownDetail, setShownDetail] = useState(detail)
+  if (detail && detail !== shownDetail) setShownDetail(detail)
+  // The list drops the provider before its deletion settles; the confirmation inside must outlive that.
+  const isDeleting =
+    useIsMutating({
+      mutationKey: consoleQuery.workspaces.current.toolProvider.mcp.delete.mutationKey(),
+      exact: true,
+    }) > 0
 
   return (
-    <Drawer
-      open={!!detail}
-      modal
-      swipeDirection="right"
+    <Sheet
+      open={!!detail || (isDeleting && !!shownDetail)}
       onOpenChange={(open) => {
         if (!open) onHide()
       }}
+      onOpenChangeComplete={(open) => {
+        if (!open) setShownDetail(undefined)
+      }}
     >
-      <DrawerPortal>
-        <DrawerBackdrop className="bg-transparent" />
-        <DrawerViewport>
-          <DrawerPopup
-            className={cn(
-              'justify-start bg-components-panel-bg! p-0! shadow-xl data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-100 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-2xl data-[swipe-direction=right]:border-[0.5px] data-[swipe-direction=right]:border-components-panel-border',
-            )}
-          >
-            <DrawerContent className="flex min-h-0 flex-1 flex-col p-0 pb-0">
-              {detail && (
-                <MCPDetailContent
-                  detail={detail}
-                  onHide={onHide}
-                  onUpdate={onUpdate}
-                  onEdit={onEdit}
-                  onDelete={onDelete}
-                  isTriggerAuthorize={isTriggerAuthorize}
-                  onFirstCreate={onFirstCreate}
-                />
-              )}
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
+      <SheetContent className="w-100" finalFocus={finalFocus}>
+        {shownDetail && (
+          <MCPDetailContent
+            detail={shownDetail}
+            onEdit={onEdit}
+            onDeleted={onDeleted}
+            getAdjacentCards={getAdjacentCards}
+            authorizeOnOpen={authorizeOnOpen}
+            onAuthorizeStarted={onAuthorizeStarted}
+          />
+        )}
+      </SheetContent>
+    </Sheet>
   )
 }
 

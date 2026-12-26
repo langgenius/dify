@@ -1,221 +1,272 @@
-import { waitFor } from '@testing-library/react'
+import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
+import { act, cleanup, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { createNode } from '@/app/components/workflow/__tests__/fixtures'
+import datasourceDefault from '@/app/components/workflow/nodes/data-source/default'
+import { BlockEnum } from '@/app/components/workflow/types'
+import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
+import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
+import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { DatasetACLPermission } from '@/utils/permission'
 import CreateFromPipeline from '../index'
 
-const mockPlan = {
-  usage: { vectorSpace: 50 },
-  total: { vectorSpace: 100 },
-  type: 'professional' as 'professional' | 'sandbox',
-}
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1/documents/create-from-pipeline',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
-const render = (ui: React.ReactElement, vectorSpaceUsageUnknown = false) => {
+const workspace = vi.hoisted(() => ({
+  workspace_id: 'workspace-1',
+  workspace_name: 'Workspace',
+  workspace_icon: null,
+  pages: ['Report', 'Notes'].map((page_name) => ({
+    page_id: page_name,
+    page_name,
+    parent_id: 'root',
+    type: 'page',
+    page_icon: null,
+    is_bound: false,
+  })),
+}))
+const api = vi.hoisted(() => ({
+  upload: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
+  capacity: vi.fn<typeof import('@/service/console').consoleClient.features.vectorSpace.get>(),
+}))
+// Virtualizer measurement is supplied by the browser in production.
+vi.mock('@tanstack/react-virtual')
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'files.upload.post': api.upload,
+      'rag.pipelines.byPipelineId.workflows.published.datasource.nodes.byNodeId.run.post':
+        async () =>
+          (async function* () {
+            yield { event: 'datasource_completed', time_consuming: 1, data: [workspace] }
+          })(),
+    }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'features.vectorSpace.get': api.capacity,
+      'auth.plugin.datasource.byProviderId.get': async () => ({
+        result: [
+          {
+            id: 'credential-1',
+            name: 'Notion',
+            avatar_url: '',
+            type: 'oauth2',
+            is_default: true,
+            credential: {},
+          },
+        ],
+      }),
+      'rag.pipelines.datasourcePlugins.get': async () => [],
+      'rag.pipelines.byPipelineId.workflows.published.processing.parameters.get': async () => ({
+        variables: [],
+      }),
+    }),
+  }
+})
+
+beforeEach(() => {
+  navigation.router.replace.mockReset()
+  api.upload.mockReset().mockResolvedValue({
+    id: 'file-1',
+    name: 'Guide.pdf',
+    size: 8,
+    extension: 'pdf',
+    mime_type: 'application/pdf',
+    created_by: 'user-1',
+    created_at: 1700000000,
+  })
+  api.capacity.mockReset().mockResolvedValue({ size: 0, limit: 50, usage_unknown: false })
+})
+afterEach(async () => {
+  await act(async () => cleanup())
+})
+
+function renderPage({
+  plan = 'professional',
+  permissions = [DatasetACLPermission.Use],
+}: {
+  plan?: CloudPlan
+  permissions?: NonNullable<ReturnType<typeof createDatasetFixture>['permission_keys']>
+} = {}) {
   const queryClient = createConsoleQueryClient()
-  queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryOptions().queryKey, {
-    size: mockPlan.usage.vectorSpace,
-    limit: mockPlan.total.vectorSpace,
-    usage_unknown: vectorSpaceUsageUnknown,
-  })
-  return renderWithConsoleQuery(ui, {
-    queryClient,
-    systemFeatures: { deployment_edition: 'CLOUD' },
-    features: { billing: { subscription: { plan: mockPlan.type } } },
-  })
-}
-
-let mockDatasetPermissionKeys = ['dataset.acl.use']
-let mockAllFileLoaded = false
-const mockRouterReplace = vi.fn()
-const mockStepOneContent = vi.fn()
-
-vi.mock('@/context/workspace-state', async () => {
-  const { createWorkspaceStateModuleMock } = await import('@/test/console/state-fixture')
-
-  return createWorkspaceStateModuleMock(() => ({
-    userProfile: { id: 'user-1' },
-    workspacePermissionKeys: ['dataset.create_and_management'],
-    isLoadingWorkspacePermissionKeys: false,
-    deploymentEdition: 'CLOUD',
-  }))
-})
-
-vi.mock('@/context/permission-state', async () => {
-  const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
-
-  return createPermissionStateModuleMock(() => ({
-    userProfile: { id: 'user-1' },
-    workspacePermissionKeys: ['dataset.create_and_management'],
-    isLoadingWorkspacePermissionKeys: false,
-    deploymentEdition: 'CLOUD',
-  }))
-})
-
-vi.mock('@/features/system-features/state', async () => {
-  const { createSystemFeaturesStateModuleMock } = await import('@/test/console/state-fixture')
-
-  return createSystemFeaturesStateModuleMock(() => ({
-    userProfile: { id: 'user-1' },
-    workspacePermissionKeys: ['dataset.create_and_management'],
-    isLoadingWorkspacePermissionKeys: false,
-    deploymentEdition: 'CLOUD',
-  }))
-})
-
-vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: {
-      dataset: {
-        id: string
-        pipeline_id: string
-        permission_keys: string[]
-      }
-    }) => unknown,
-  ) =>
-    selector({
-      dataset: {
-        id: 'test-dataset-id',
-        pipeline_id: 'test-pipeline-id',
-        permission_keys: mockDatasetPermissionKeys,
+  queryClient.setQueryData(
+    consoleQuery.rag.pipelines.byPipelineId.workflows.publish.get.queryKey({
+      input: { params: { pipeline_id: 'pipeline-1' } },
+    }),
+    createWorkflowResponseFixture({
+      graph: {
+        nodes: [
+          createNode({
+            id: 'source',
+            data: {
+              ...datasourceDefault.defaultValue,
+              type: BlockEnum.DataSource,
+              title: 'Local documents',
+              provider_type: DatasourceType.localFile,
+              provider_name: 'upload-file',
+              datasource_name: 'upload-file',
+              datasource_label: 'Local documents',
+              plugin_id: '',
+              fileExtensions: ['pdf'],
+            },
+          }),
+          createNode({
+            id: 'notion',
+            data: {
+              ...datasourceDefault.defaultValue,
+              type: BlockEnum.DataSource,
+              title: 'Notion pages',
+              provider_type: DatasourceType.onlineDocument,
+              provider_name: 'notion',
+              datasource_name: 'notion',
+              datasource_label: 'Notion',
+              datasource_parameters: {},
+              plugin_id: 'plugin-1',
+            },
+          }),
+        ],
+        edges: [],
+        viewport: { x: 0, y: 0, zoom: 1 },
       },
     }),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ datasetId: 'test-dataset-id' }),
-  useRouter: () => ({
-    push: vi.fn(),
-    replace: mockRouterReplace,
-    back: vi.fn(),
-  }),
-}))
-
-vi.mock('@/service/use-common', () => ({
-  useFileUploadConfig: () => ({
-    data: { file_size_limit: 15, batch_count_limit: 5 },
-  }),
-}))
-
-vi.mock('@/service/use-pipeline', () => ({
-  usePublishedPipelineInfo: () => ({
-    data: { graph: { nodes: [] } },
-    isFetching: false,
-  }),
-}))
-
-vi.mock('../data-source/store', () => ({
-  useDataSourceStore: () => ({ getState: () => ({}) }),
-}))
-
-vi.mock('../data-source/store/provider', () => ({
-  default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}))
-
-vi.mock('../steps', () => ({
-  StepOneContent: (props: object) => {
-    mockStepOneContent(props)
-    return null
-  },
-  StepTwoContent: () => null,
-  StepThreeContent: () => null,
-}))
-
-vi.mock('../hooks', () => ({
-  useAddDocumentsSteps: () => ({
-    steps: [],
-    currentStep: 1,
-    handleNextStep: vi.fn(),
-    handleBackStep: vi.fn(),
-  }),
-  useLocalFile: () => ({
-    localFileList: [],
-    allFileLoaded: mockAllFileLoaded,
-    currentLocalFile: undefined,
-    hidePreviewLocalFile: vi.fn(),
-  }),
-  useOnlineDocument: () => ({
-    currentWorkspace: undefined,
-    onlineDocuments: [],
-    currentDocument: undefined,
-    PagesMapAndSelectedPagesId: {},
-    hidePreviewOnlineDocument: vi.fn(),
-    clearOnlineDocumentData: vi.fn(),
-  }),
-  useWebsiteCrawl: () => ({
-    websitePages: [],
-    currentWebsite: undefined,
-    hideWebsitePreview: vi.fn(),
-    clearWebsiteCrawlData: vi.fn(),
-  }),
-  useOnlineDrive: () => ({
-    onlineDriveFileList: [],
-    selectedFileIds: [],
-    selectedOnlineDriveFileList: [],
-    clearOnlineDriveData: vi.fn(),
-  }),
-  useDatasourceUIState: () => ({
-    datasourceType: undefined,
-    isShowVectorSpaceFull: false,
-    nextBtnDisabled: true,
-    showSelect: false,
-    totalOptions: 0,
-    selectedOptions: 0,
-    tip: '',
-  }),
-  useDatasourceActions: () => ({
-    isPreview: { current: false },
-    formRef: { current: null },
-    isIdle: true,
-    isPending: false,
-    onClickProcess: vi.fn(),
-    onClickPreview: vi.fn(),
-    handleSubmit: vi.fn(),
-    handlePreviewFileChange: vi.fn(),
-    handlePreviewOnlineDocumentChange: vi.fn(),
-    handlePreviewWebsiteChange: vi.fn(),
-    handlePreviewOnlineDriveFileChange: vi.fn(),
-    handleSelectAll: vi.fn(),
-    handleSwitchDataSource: vi.fn(),
-    handleCredentialChange: vi.fn(),
-  }),
-}))
-
-describe('CreateFromPipeline permission guard', () => {
-  beforeEach(() => {
-    mockRouterReplace.mockClear()
-    mockStepOneContent.mockClear()
-    mockDatasetPermissionKeys = ['dataset.acl.use']
-    mockAllFileLoaded = false
-    mockPlan.type = 'professional'
+  )
+  queryClient.setQueryData(
+    consoleQuery.files.upload.get.queryKey(),
+    createFileUploadConfigFixture(),
+  )
+  queryClient.setQueryData(consoleQuery.files.supportType.get.queryKey(), {
+    allowed_extensions: ['pdf'],
   })
+  renderWithConsoleQuery(
+    <NuqsTestingAdapter>
+      <ContextSelectorProvider
+        context={DatasetDetailContext}
+        value={{
+          dataset: createDatasetFixture({
+            id: 'dataset-1',
+            pipeline_id: 'pipeline-1',
+            permission_keys: permissions,
+          }),
+        }}
+      >
+        <CreateFromPipeline />
+      </ContextSelectorProvider>
+    </NuqsTestingAdapter>,
+    {
+      queryClient,
+      systemFeatures: { deployment_edition: 'CLOUD' },
+      features: { billing: { subscription: { plan } } },
+      workspacePermissionKeys: ['dataset.create_and_management'],
+    },
+  )
+  return { queryClient }
+}
 
-  it('redirects users who cannot add documents to the dataset', async () => {
-    mockDatasetPermissionKeys = ['dataset.acl.edit']
+const nextButton = () => screen.getByRole('button', { name: 'datasetCreation.stepOne.button' })
+async function uploadDocument(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' })
+  await user.upload(
+    document.querySelector<HTMLInputElement>('input[type="file"]')!,
+    new File(['document'], 'Guide.pdf', { type: 'application/pdf' }),
+  )
+}
 
-    render(<CreateFromPipeline />)
+it('redirects users without document-use permission before offering an upload', async () => {
+  renderPage({ permissions: [DatasetACLPermission.Edit] })
+  await waitFor(() =>
+    expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents'),
+  )
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
+  expect(api.upload).not.toHaveBeenCalled()
+})
 
-    await waitFor(() => {
-      expect(mockRouterReplace).toHaveBeenCalledWith('/datasets/test-dataset-id/documents')
+it('keeps Sandbox users on source selection until an unavailable capacity check succeeds on retry', async () => {
+  const user = userEvent.setup()
+  api.capacity.mockResolvedValueOnce({ size: 0, limit: 50, usage_unknown: true })
+  renderPage({ plan: 'sandbox' })
+  expect(nextButton()).toBeDisabled()
+  await uploadDocument(user)
+  expect(await screen.findByRole('alert')).toHaveTextContent('billing.plansCommon.unavailable')
+  expect(nextButton()).toBeDisabled()
+  const retry = createDeferred<Awaited<ReturnType<typeof api.capacity>>>()
+  api.capacity.mockReturnValueOnce(retry.promise)
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+  await waitFor(() => expect(api.capacity).toHaveBeenCalledTimes(2))
+  expect(nextButton()).toBeDisabled()
+  await act(async () => retry.resolve({ size: 0, limit: 50, usage_unknown: false }))
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  await user.click(nextButton())
+  expect(
+    await screen.findByRole('button', { name: 'datasetPipeline.operations.saveAndProcess' }),
+  ).toBeEnabled()
+})
+
+it('lets paid users advance after an upload even when capacity usage is unknown', async () => {
+  const user = userEvent.setup()
+  api.capacity.mockResolvedValueOnce({ size: 0, limit: 100, usage_unknown: true })
+  renderPage()
+  await uploadDocument(user)
+  await waitFor(() => expect(nextButton()).toBeEnabled())
+  expect(api.capacity).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await user.click(nextButton())
+  expect(
+    await screen.findByRole('button', { name: 'datasetPipeline.operations.saveAndProcess' }),
+  ).toBeEnabled()
+})
+
+it('keeps the uploaded document while the pipeline reloads in the background', async () => {
+  const user = userEvent.setup()
+  const { queryClient } = renderPage()
+  await uploadDocument(user)
+  expect(await screen.findByText('Guide.pdf')).toBeInTheDocument()
+
+  // A refetch that has not landed yet, such as one after a write elsewhere in the pipeline.
+  void queryClient
+    .query({
+      queryKey: consoleQuery.rag.pipelines.byPipelineId.workflows.publish.get.queryKey({
+        input: { params: { pipeline_id: 'pipeline-1' } },
+      }),
+      queryFn: () => new Promise<never>(() => {}),
+      staleTime: 0,
     })
-  })
+    .catch(() => undefined)
 
-  it('requires sandbox users to retry when vector space usage is unknown', () => {
-    mockAllFileLoaded = true
-    mockPlan.type = 'sandbox'
+  await waitFor(() => expect(screen.getByText('Guide.pdf')).toBeInTheDocument())
+  expect(nextButton()).toBeInTheDocument()
+})
 
-    render(<CreateFromPipeline />, true)
+it('counts and selects the pages of the connected workspace', async () => {
+  const user = userEvent.setup()
+  renderPage()
+  await user.click(await screen.findByText('Notion pages'))
+  expect(await screen.findByRole('checkbox', { name: 'Report' })).not.toBeChecked()
 
-    expect(mockStepOneContent).toHaveBeenCalledWith(
-      expect.objectContaining({ isShowVectorSpaceUnavailable: true }),
-    )
-  })
-
-  it('allows paid users to continue when vector space usage is unknown', () => {
-    mockAllFileLoaded = true
-
-    render(<CreateFromPipeline />, true)
-
-    expect(mockStepOneContent).toHaveBeenCalledWith(
-      expect.objectContaining({ isShowVectorSpaceUnavailable: false }),
-    )
-  })
+  await user.click(screen.getByRole('checkbox', { name: /selectAll/ }))
+  expect(screen.getByRole('checkbox', { name: 'Report' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Notes' })).toBeChecked()
+  await waitFor(() => expect(nextButton()).toBeEnabled())
 })

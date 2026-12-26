@@ -1,12 +1,9 @@
 import { useMemo } from 'react'
 import { VAR_SHOW_NAME_MAP } from '@/app/components/workflow/constants'
 import { VarInInspectType } from '@/types/workflow'
-import { isConversationVar, isENV, isGlobalVar, isRagVariableVar, isSystemVar } from '../utils'
+import { isConversationVar, isENV, isGlobalVar, isRagVariableVar, isSystemVar } from '../var-prefix'
 
-export const getVarIconClass = (
-  variables: string[],
-  variableCategory?: VarInInspectType | string,
-) => {
+export const getVarIconClass = (variables: string[], variableCategory?: string) => {
   if (variableCategory === 'loop') return 'i-custom-vender-workflow-loop'
 
   if (variableCategory === 'rag' || isRagVariableVar(variables))
@@ -35,7 +32,7 @@ export const getVarIconClass = (
 export const useVarColor = (
   variables: string[],
   isExceptionVariable?: boolean,
-  variableCategory?: VarInInspectType | string,
+  variableCategory?: string,
 ) => {
   return useMemo(() => {
     if (isExceptionVariable) return 'text-text-warning'
@@ -81,7 +78,7 @@ export const useVarName = (variables: string[], notShowFullPath?: boolean) => {
   return varName
 }
 
-export const useVarBgColorInEditor = (variables: string[], hasError?: boolean) => {
+export const getVarBgColorInEditor = (variables: string[], hasError?: boolean) => {
   if (hasError) {
     return {
       hoverBorderColor: 'hover:border-state-destructive-active',

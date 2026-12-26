@@ -1,27 +1,32 @@
-'use client'
-
 import type { Dependency, PluginDeclaration, PluginManifestInMarket } from '../../types'
 import { useEffect, useState } from 'react'
-import { MARKETPLACE_API_PREFIX } from '@/config'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
+import { parseMarketplacePluginId } from '@/app/components/plugins/plugin-routes'
+import { reportRequestError } from '@/app/query-error-toast'
+import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
+import {
+  fetchMarketplaceBundleDetail,
+  fetchMarketplacePluginByIdentifier,
+  fetchMarketplacePluginDetail,
+} from '@/features/marketplace/lookups'
 import { usePluginInstallation } from '@/hooks/use-query-params'
-import { fetchBundleInfoFromMarketPlace, fetchManifestFromMarketPlace } from '@/service/plugins'
 
 type MarketplaceInstall = {
   manifest: PluginDeclaration | PluginManifestInMarket
+  packageId: string
   uniqueIdentifier: string
 }
 
-export type UseInstallFromMarketplaceQueryOptions = {
-  canInstallPlugin: boolean
-  isPermissionLoading?: boolean
-  onPackageCategoryResolved?: (category: string | undefined, packageId: string) => boolean
+async function resolveMarketplaceUniqueIdentifier(packageId: string) {
+  const pluginId = parseMarketplacePluginId(packageId)
+  if (!pluginId) return packageId
+
+  const { data } = await fetchMarketplacePluginDetail(pluginId)
+  return data.plugin.latest_package_identifier
 }
 
-export const useInstallFromMarketplaceQuery = ({
-  canInstallPlugin,
-  isPermissionLoading = false,
-  onPackageCategoryResolved,
-}: UseInstallFromMarketplaceQueryOptions) => {
+export const useInstallFromMarketplaceQuery = () => {
+  const { canInstall, isInstallError, isInstallPending, retryInstall } = usePluginAccess()
   const [{ packageId, bundleInfo }, setInstallState] = usePluginInstallation()
   const [marketplaceInstall, setMarketplaceInstall] = useState<MarketplaceInstall | null>(null)
   const [dependencies, setDependencies] = useState<Dependency[]>([])
@@ -30,9 +35,10 @@ export const useInstallFromMarketplaceQuery = ({
   useEffect(() => {
     if (!packageId && !bundleInfo) return
 
-    if (isPermissionLoading) return
+    // Not a refusal: the link stays until the answer is known.
+    if (isInstallPending || isInstallError) return
 
-    if (!canInstallPlugin) {
+    if (!canInstall) {
       setInstallState(null)
       return
     }
@@ -42,37 +48,37 @@ export const useInstallFromMarketplaceQuery = ({
     const loadMarketplaceInstall = async () => {
       if (packageId) {
         try {
-          const { data } = await fetchManifestFromMarketPlace(encodeURIComponent(packageId))
+          const uniqueIdentifier = await resolveMarketplaceUniqueIdentifier(packageId)
+          const { data } = await fetchMarketplacePluginByIdentifier(uniqueIdentifier)
           if (ignore) return
 
           const { plugin, version } = data
-          const redirected = onPackageCategoryResolved?.(plugin.category, packageId)
-          if (redirected) return
-
           setMarketplaceInstall({
-            uniqueIdentifier: packageId,
+            packageId,
+            uniqueIdentifier,
             manifest: {
               ...plugin,
               version: version.version,
-              icon: `${MARKETPLACE_API_PREFIX}/plugins/${plugin.org}/${plugin.name}/icon`,
+              icon: getMarketplacePluginIconUrl(`${plugin.org}/${plugin.name}`),
             },
           })
           setIsShowInstallFromMarketplace(true)
         } catch (error) {
-          if (!ignore) console.error('Failed to load marketplace plugin manifest:', error)
+          // The deep link opens nothing when the lookup fails, so the failure is reported here.
+          if (!ignore) reportRequestError(error)
         }
         return
       }
 
       if (bundleInfo) {
         try {
-          const { data } = await fetchBundleInfoFromMarketPlace(bundleInfo)
+          const { data } = await fetchMarketplaceBundleDetail(bundleInfo)
           if (ignore) return
 
           setDependencies(data.version.dependencies)
           setIsShowInstallFromMarketplace(true)
         } catch (error) {
-          if (!ignore) console.error('Failed to load bundle info:', error)
+          if (!ignore) reportRequestError(error)
         }
       }
     }
@@ -82,14 +88,7 @@ export const useInstallFromMarketplaceQuery = ({
     return () => {
       ignore = true
     }
-  }, [
-    bundleInfo,
-    canInstallPlugin,
-    isPermissionLoading,
-    onPackageCategoryResolved,
-    packageId,
-    setInstallState,
-  ])
+  }, [bundleInfo, canInstall, isInstallError, isInstallPending, packageId, setInstallState])
 
   const hideInstallFromMarketplace = () => {
     setMarketplaceInstall(null)
@@ -99,11 +98,12 @@ export const useInstallFromMarketplaceQuery = ({
   }
 
   return {
+    accessFailed: isInstallError && Boolean(packageId || bundleInfo),
     bundleInfo,
     dependencies,
     hideInstallFromMarketplace,
     isShowInstallFromMarketplace,
-    marketplaceInstall:
-      marketplaceInstall?.uniqueIdentifier === packageId ? marketplaceInstall : null,
+    marketplaceInstall: marketplaceInstall?.packageId === packageId ? marketplaceInstall : null,
+    retryAccess: retryInstall,
   }
 }

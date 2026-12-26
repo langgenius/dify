@@ -1,12 +1,10 @@
 import type { Step } from './step-indicator'
 import { cn } from '@langgenius/dify-ui/cn'
 import { iconButtonVariants } from '@langgenius/dify-ui/icon-button'
-import { RiArrowLeftLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useParams } from 'react-router'
 import Effect from '@/app/components/base/effect'
-import Link from '@/next/link'
-import { useParams } from '@/next/navigation'
 import StepIndicator from './step-indicator'
 
 type LeftHeaderProps = {
@@ -16,7 +14,7 @@ type LeftHeaderProps = {
 }
 
 const LeftHeader = ({ steps, title, currentStep }: LeftHeaderProps) => {
-  const { datasetId } = useParams()
+  const { datasetId } = useParams<{ datasetId: string }>()
   const { t } = useTranslation(['common'])
 
   return (
@@ -32,19 +30,19 @@ const LeftHeader = ({ steps, title, currentStep }: LeftHeaderProps) => {
       {currentStep !== steps.length && (
         <Link
           aria-label={t(($) => $['operation.back'], { ns: 'common' })}
-          href={`/datasets/${datasetId}/documents`}
+          to={`/datasets/${datasetId}/documents`}
           replace
           className={cn(
             iconButtonVariants({ variant: 'secondary-accent', size: 'xl' }),
-            'absolute top-3.5 -left-11 rounded-full',
+            'absolute -inset-s-11 top-3.5 rounded-full',
           )}
         >
-          <RiArrowLeftLine aria-hidden className="size-5" />
+          <span aria-hidden="true" className="i-ri-arrow-left-line size-5" />
         </Link>
       )}
-      <Effect className="-top-8.5 left-8 opacity-20" />
+      <Effect className="inset-s-8 -top-8.5 opacity-20" />
     </div>
   )
 }
 
-export default React.memo(LeftHeader)
+export default memo(LeftHeader)

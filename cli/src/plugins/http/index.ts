@@ -1,7 +1,9 @@
+import type { Dispatcher, FormData, RequestInit } from 'undici'
 import type { ServerErrorBody } from '@/errors/base'
 import type { ErrorCodeValue } from '@/errors/codes'
 import type { CatalogService } from '@/plugins/catalog'
-import { BaseError, HttpClientError, LOGIN_HINT, unknownError } from '@/errors/base'
+import { Agent, fetch, Headers } from 'undici'
+import { BaseError, HttpClientError, LOGIN_REJECTED_HINT, unknownError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 import { errorMessage } from '@/errors/message'
 import { definePlugin } from '@/kernel/plugin'
@@ -12,6 +14,8 @@ import { config } from '@/plugins/config'
 import { env } from '@/plugins/env'
 import { session } from '@/plugins/session'
 import { token } from '@/plugins/token'
+import { parseHints } from '@/protocol/hint'
+import { parseUnixServer } from '@/util/host'
 import { userAgent } from '@/version/info'
 
 export type HttpRequest = Readonly<{
@@ -40,7 +44,9 @@ const HttpStatus = {
 
 const CATALOG_STALE_CODE = 'catalog_stale'
 const CATALOG_UNAVAILABLE_PREFIX = 'failed to fetch the catalog: '
-const CATALOG_UNAVAILABLE_HINT = 'check the server URL or run difyctl refresh cache'
+// `refresh cache` would only repeat the fetch that failed, so it is not suggested.
+const CATALOG_UNAVAILABLE_HINT =
+  'check that the saved server URL is right and the server is reachable, then retry'
 
 // The catalog fetch is the CLI's first request, so its failure has to name itself:
 // a rejected status for the catalog route, or whatever the network said.
@@ -50,11 +56,15 @@ function catalogFailure(cause: unknown): string {
   return errorMessage(cause)
 }
 
-type StatusMapping = Readonly<{ code: ErrorCodeValue; hint?: string }>
+const PERMISSION_DENIED_HINT = 'permission denied: this account may not do this'
+
+// `hint` replaces the server's hint; `fallbackHint` only fills in when it sent none.
+type StatusMapping = Readonly<{ code: ErrorCodeValue; hint?: string; fallbackHint?: string }>
 
 const STATUS_MAPPINGS: Readonly<Record<number, StatusMapping>> = {
-  [HttpStatus.Unauthorized]: { code: ErrorCode.AuthExpired, hint: LOGIN_HINT },
-  [HttpStatus.Forbidden]: { code: ErrorCode.AccessDenied, hint: LOGIN_HINT },
+  [HttpStatus.Unauthorized]: { code: ErrorCode.AuthExpired, hint: LOGIN_REJECTED_HINT },
+  // Logging in again does not grant a permission.
+  [HttpStatus.Forbidden]: { code: ErrorCode.AccessDenied, fallbackHint: PERMISSION_DENIED_HINT },
   [HttpStatus.TooManyRequests]: { code: ErrorCode.RateLimited },
 }
 
@@ -75,7 +85,8 @@ function parseServerErrorBody(raw: string): ServerErrorBody | undefined {
   if (record.code !== undefined && typeof record.code !== 'string') return undefined
   const message = typeof record.message === 'string' ? record.message : record.error
   if (typeof message !== 'string') return undefined
-  return { ...record, message } as ServerErrorBody
+  const body = { ...record, message } as ServerErrorBody
+  return record.hints === undefined ? body : { ...body, hints: parseHints(record.hints) }
 }
 
 function appendQuery(url: URL, query: HttpRequest['query']): void {
@@ -129,6 +140,33 @@ async function resolveRequest(
   return build(catalogService)
 }
 
+type ResolvedTarget = Readonly<{
+  origin: string
+  basePath: string
+  socketPath?: string
+  dispatcher?: Dispatcher
+}>
+
+function resolveServerTarget(server: string, insecure: boolean): ResolvedTarget {
+  const unix = parseUnixServer(server)
+  if (unix !== undefined) {
+    // Unix-socket transport bypasses HTTP(S) proxies and targets http://localhost
+    // so HTTP/1.1 requests carry a valid Host header over the local socket.
+    return {
+      origin: 'http://localhost',
+      basePath: unix.basePath,
+      socketPath: unix.socketPath,
+      dispatcher: new Agent({ connect: { socketPath: unix.socketPath } }),
+    }
+  }
+  const parsed = new URL(server)
+  return {
+    origin: parsed.origin,
+    basePath: parsed.pathname.replace(/\/+$/, ''),
+    dispatcher: insecure ? proxyDispatcher({ insecure: true }) : proxyDispatcher(),
+  }
+}
+
 export const http = definePlugin({
   name: 'http',
   needs: [env, config, session, token, catalog],
@@ -139,11 +177,14 @@ export const http = definePlugin({
     const catalogService = await ctx.get(catalog)
 
     const login = await sessionService.require()
-    const dispatcher = login.insecure ? proxyDispatcher({ insecure: true }) : proxyDispatcher()
+    const { origin, basePath, socketPath, dispatcher } = resolveServerTarget(
+      login.server,
+      login.insecure,
+    )
     if (dispatcher !== undefined) ctx.defer(() => dispatcher.close())
 
     async function send(req: HttpRequest): Promise<Response> {
-      const url = new URL(req.path, login.server)
+      const url = new URL(`${basePath}${req.path}`, origin)
       appendQuery(url, req.query)
 
       const headers = new Headers(req.headers)
@@ -173,7 +214,7 @@ export const http = definePlugin({
 
       const init = buildFetchInit(
         { method: req.method, headers, body, signal },
-        { insecure: login.insecure, dispatcher },
+        { insecure: login.insecure, dispatcher, unix: socketPath },
       )
 
       let res: Response
@@ -183,8 +224,8 @@ export const http = definePlugin({
         throw new BaseError({
           code: ErrorCode.NetworkConnection,
           message: deadlineExpired
-            ? `${req.method} ${url} timed out after ${timeoutMs}ms`
-            : `network error calling ${req.method} ${url}`,
+            ? `${req.method} ${url.href} timed out after ${timeoutMs}ms`
+            : `network error calling ${req.method} ${url.href}`,
           cause,
         })
       } finally {
@@ -194,11 +235,11 @@ export const http = definePlugin({
 
       const rawResponse = await res.text()
       const serverError = parseServerErrorBody(rawResponse)
-      const { code, hint } = classifyStatus(res)
+      const { code, hint, fallbackHint } = classifyStatus(res)
       throw new HttpClientError({
         code,
         message: serverError?.message ?? `HTTP ${res.status}`,
-        hint: hint ?? serverError?.hint,
+        hint: hint ?? serverError?.hint ?? fallbackHint,
         httpStatus: res.status,
         method: req.method,
         url: url.toString(),

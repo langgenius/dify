@@ -1,17 +1,17 @@
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum, auto
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
-
 from core.app.entities.agent_strategy import AgentStrategyInfo
-from core.rag.entities import RetrievalSourceMetadata
 from core.workflow.nodes.human_input.pause_reason import PauseReason
+from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from graphon.entities import WorkflowStartReason
 from graphon.enums import NodeType, WorkflowNodeExecutionMetadataKey
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk
 from graphon.variables.segments import Segment
+from services.knowledge.entities.citation import RetrievalSourceMetadata
 
 
 class QueueEvent(StrEnum):
@@ -54,15 +54,16 @@ class QueueEvent(StrEnum):
     HUMAN_INPUT_FORM_TIMEOUT = "human_input_form_timeout"
 
 
-class AppQueueEvent(BaseModel):
+@dataclass(kw_only=True, slots=True)
+class AppQueueEvent:
     """
     QueueEvent abstract entity
     """
 
     event: QueueEvent
-    model_config = ConfigDict(arbitrary_types_allowed=True)
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueLLMChunkEvent(AppQueueEvent):
     """
     QueueLLMChunkEvent entity
@@ -73,6 +74,7 @@ class QueueLLMChunkEvent(AppQueueEvent):
     chunk: LLMResultChunk
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueIterationStartEvent(AppQueueEvent):
     """
     QueueIterationStartEvent entity
@@ -85,11 +87,11 @@ class QueueIterationStartEvent(AppQueueEvent):
     node_title: str
     start_at: datetime
 
-    node_run_index: int
-    inputs: Mapping[str, object] = Field(default_factory=dict)
-    metadata: Mapping[str, object] = Field(default_factory=dict)
+    inputs: Mapping[str, object] = field(default_factory=dict)
+    metadata: Mapping[str, object] = field(default_factory=dict)
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueIterationNextEvent(AppQueueEvent):
     """
     QueueIterationNextEvent entity
@@ -102,10 +104,10 @@ class QueueIterationNextEvent(AppQueueEvent):
     node_id: str
     node_type: NodeType
     node_title: str
-    node_run_index: int
     output: Any = None  # output for the current iteration
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueIterationCompletedEvent(AppQueueEvent):
     """
     QueueIterationCompletedEvent entity
@@ -119,15 +121,15 @@ class QueueIterationCompletedEvent(AppQueueEvent):
     node_title: str
     start_at: datetime
 
-    node_run_index: int
-    inputs: Mapping[str, object] = Field(default_factory=dict)
-    outputs: Mapping[str, object] = Field(default_factory=dict)
-    metadata: Mapping[str, object] = Field(default_factory=dict)
+    inputs: Mapping[str, object] = field(default_factory=dict)
+    outputs: Mapping[str, object] = field(default_factory=dict)
+    metadata: Mapping[str, object] = field(default_factory=dict)
     steps: int = 0
 
     error: str | None = None
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueLoopStartEvent(AppQueueEvent):
     """
     QueueLoopStartEvent entity
@@ -140,11 +142,11 @@ class QueueLoopStartEvent(AppQueueEvent):
     node_title: str
     start_at: datetime
 
-    node_run_index: int
-    inputs: Mapping[str, object] = Field(default_factory=dict)
-    metadata: Mapping[str, object] = Field(default_factory=dict)
+    inputs: Mapping[str, object] = field(default_factory=dict)
+    metadata: Mapping[str, object] = field(default_factory=dict)
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueLoopNextEvent(AppQueueEvent):
     """
     QueueLoopNextEvent entity
@@ -157,10 +159,10 @@ class QueueLoopNextEvent(AppQueueEvent):
     node_id: str
     node_type: NodeType
     node_title: str
-    node_run_index: int
     output: Any = None  # output for the current loop
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueLoopCompletedEvent(AppQueueEvent):
     """
     QueueLoopCompletedEvent entity
@@ -174,15 +176,15 @@ class QueueLoopCompletedEvent(AppQueueEvent):
     node_title: str
     start_at: datetime
 
-    node_run_index: int
-    inputs: Mapping[str, object] = Field(default_factory=dict)
-    outputs: Mapping[str, object] = Field(default_factory=dict)
-    metadata: Mapping[str, object] = Field(default_factory=dict)
+    inputs: Mapping[str, object] = field(default_factory=dict)
+    outputs: Mapping[str, object] = field(default_factory=dict)
+    metadata: Mapping[str, object] = field(default_factory=dict)
     steps: int = 0
 
     error: str | None = None
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueTextChunkEvent(AppQueueEvent):
     """
     QueueTextChunkEvent entity
@@ -198,6 +200,7 @@ class QueueTextChunkEvent(AppQueueEvent):
     """loop id if node is in loop"""
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueReasoningChunkEvent(AppQueueEvent):
     """
     QueueReasoningChunkEvent entity
@@ -218,6 +221,7 @@ class QueueReasoningChunkEvent(AppQueueEvent):
     """loop id if node is in loop"""
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueAgentMessageEvent(AppQueueEvent):
     """
     QueueMessageEvent entity
@@ -227,6 +231,7 @@ class QueueAgentMessageEvent(AppQueueEvent):
     chunk: LLMResultChunk
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueMessageReplaceEvent(AppQueueEvent):
     """
     QueueMessageReplaceEvent entity
@@ -244,6 +249,7 @@ class QueueMessageReplaceEvent(AppQueueEvent):
     reason: str
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueRetrieverResourcesEvent(AppQueueEvent):
     """
     QueueRetrieverResourcesEvent entity
@@ -257,6 +263,7 @@ class QueueRetrieverResourcesEvent(AppQueueEvent):
     """loop id if node is in loop"""
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueAnnotationReplyEvent(AppQueueEvent):
     """
     QueueAnnotationReplyEvent entity
@@ -266,6 +273,7 @@ class QueueAnnotationReplyEvent(AppQueueEvent):
     message_annotation_id: str
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueMessageEndEvent(AppQueueEvent):
     """
     QueueMessageEndEvent entity
@@ -275,6 +283,7 @@ class QueueMessageEndEvent(AppQueueEvent):
     llm_result: LLMResult | None = None
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueAdvancedChatMessageEndEvent(AppQueueEvent):
     """
     QueueAdvancedChatMessageEndEvent entity
@@ -283,23 +292,39 @@ class QueueAdvancedChatMessageEndEvent(AppQueueEvent):
     event: QueueEvent = QueueEvent.ADVANCED_CHAT_MESSAGE_END
 
 
+@dataclass(kw_only=True, slots=True)
+class NodeExecutionSnapshot:
+    """Materialized node metadata supplied by the run owner when resuming streaming."""
+
+    execution_id: str
+    title: str
+    index: int
+    start_at: datetime
+    iteration_id: str = ""
+    loop_id: str = ""
+
+
+@dataclass(kw_only=True, slots=True)
 class QueueWorkflowStartedEvent(AppQueueEvent):
     """QueueWorkflowStartedEvent entity."""
 
     event: QueueEvent = QueueEvent.WORKFLOW_STARTED
     # Always present; mirrors GraphRunStartedEvent.reason for downstream consumers.
     reason: WorkflowStartReason = WorkflowStartReason.INITIAL
+    node_execution_snapshots: tuple[NodeExecutionSnapshot, ...] = ()
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueWorkflowSucceededEvent(AppQueueEvent):
     """
     QueueWorkflowSucceededEvent entity
     """
 
     event: QueueEvent = QueueEvent.WORKFLOW_SUCCEEDED
-    outputs: Mapping[str, object] = Field(default_factory=dict)
+    outputs: Mapping[str, object] = field(default_factory=dict)
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueWorkflowFailedEvent(AppQueueEvent):
     """
     QueueWorkflowFailedEvent entity
@@ -310,6 +335,7 @@ class QueueWorkflowFailedEvent(AppQueueEvent):
     exceptions_count: int
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueWorkflowPartialSuccessEvent(AppQueueEvent):
     """
     QueueWorkflowFailedEvent entity
@@ -317,9 +343,10 @@ class QueueWorkflowPartialSuccessEvent(AppQueueEvent):
 
     event: QueueEvent = QueueEvent.WORKFLOW_PARTIAL_SUCCEEDED
     exceptions_count: int
-    outputs: Mapping[str, object] = Field(default_factory=dict)
+    outputs: Mapping[str, object] = field(default_factory=dict)
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueNodeStartedEvent(AppQueueEvent):
     """
     QueueNodeStartedEvent entity
@@ -331,7 +358,7 @@ class QueueNodeStartedEvent(AppQueueEvent):
     node_id: str
     node_title: str
     node_type: NodeType
-    node_run_index: int = 1  # FIXME(-LAN-): may not used
+    node_run_index: int = 1
     in_iteration_id: str | None = None
     in_loop_id: str | None = None
     start_at: datetime
@@ -342,6 +369,7 @@ class QueueNodeStartedEvent(AppQueueEvent):
     provider_id: str
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueNodeSucceededEvent(AppQueueEvent):
     """
     QueueNodeSucceededEvent entity
@@ -359,14 +387,15 @@ class QueueNodeSucceededEvent(AppQueueEvent):
     start_at: datetime
     finished_at: datetime | None = None
 
-    inputs: Mapping[str, object] = Field(default_factory=dict)
-    process_data: Mapping[str, object] = Field(default_factory=dict)
-    outputs: Mapping[str, object] = Field(default_factory=dict)
+    inputs: Mapping[str, object] = field(default_factory=dict)
+    process_data: Mapping[str, object] = field(default_factory=dict)
+    outputs: Mapping[str, object] = field(default_factory=dict)
     execution_metadata: Mapping[WorkflowNodeExecutionMetadataKey, Any] | None = None
 
     error: str | None = None
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueAgentLogEvent(AppQueueEvent):
     """
     QueueAgentLogEvent entity
@@ -380,24 +409,26 @@ class QueueAgentLogEvent(AppQueueEvent):
     error: str | None = None
     status: str
     data: Mapping[str, Any]
-    metadata: Mapping[str, object] = Field(default_factory=dict)
+    metadata: Mapping[str, object] = field(default_factory=dict)
     node_id: str
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueNodeRetryEvent(QueueNodeStartedEvent):
     """QueueNodeRetryEvent entity"""
 
     event: QueueEvent = QueueEvent.RETRY
 
-    inputs: Mapping[str, object] = Field(default_factory=dict)
-    process_data: Mapping[str, object] = Field(default_factory=dict)
-    outputs: Mapping[str, object] = Field(default_factory=dict)
+    inputs: Mapping[str, object] = field(default_factory=dict)
+    process_data: Mapping[str, object] = field(default_factory=dict)
+    outputs: Mapping[str, object] = field(default_factory=dict)
     execution_metadata: Mapping[WorkflowNodeExecutionMetadataKey, Any] | None = None
 
     error: str
     retry_index: int  # retry index
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueNodeExceptionEvent(AppQueueEvent):
     """
     QueueNodeExceptionEvent entity
@@ -415,14 +446,15 @@ class QueueNodeExceptionEvent(AppQueueEvent):
     start_at: datetime
     finished_at: datetime | None = None
 
-    inputs: Mapping[str, object] = Field(default_factory=dict)
-    process_data: Mapping[str, object] = Field(default_factory=dict)
-    outputs: Mapping[str, object] = Field(default_factory=dict)
+    inputs: Mapping[str, object] = field(default_factory=dict)
+    process_data: Mapping[str, object] = field(default_factory=dict)
+    outputs: Mapping[str, object] = field(default_factory=dict)
     execution_metadata: Mapping[WorkflowNodeExecutionMetadataKey, Any] | None = None
 
     error: str
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueNodeFailedEvent(AppQueueEvent):
     """
     QueueNodeFailedEvent entity
@@ -440,14 +472,15 @@ class QueueNodeFailedEvent(AppQueueEvent):
     start_at: datetime
     finished_at: datetime | None = None
 
-    inputs: Mapping[str, object] = Field(default_factory=dict)
-    process_data: Mapping[str, object] = Field(default_factory=dict)
-    outputs: Mapping[str, object] = Field(default_factory=dict)
+    inputs: Mapping[str, object] = field(default_factory=dict)
+    process_data: Mapping[str, object] = field(default_factory=dict)
+    outputs: Mapping[str, object] = field(default_factory=dict)
     execution_metadata: Mapping[WorkflowNodeExecutionMetadataKey, Any] | None = None
 
     error: str
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueAgentThoughtEvent(AppQueueEvent):
     """
     QueueAgentThoughtEvent entity
@@ -457,6 +490,7 @@ class QueueAgentThoughtEvent(AppQueueEvent):
     agent_thought_id: str
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueMessageFileEvent(AppQueueEvent):
     """
     QueueAgentThoughtEvent entity
@@ -466,6 +500,7 @@ class QueueMessageFileEvent(AppQueueEvent):
     message_file_id: str
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueErrorEvent(AppQueueEvent):
     """
     QueueErrorEvent entity
@@ -475,6 +510,7 @@ class QueueErrorEvent(AppQueueEvent):
     error: Any = None
 
 
+@dataclass(kw_only=True, slots=True)
 class QueuePingEvent(AppQueueEvent):
     """
     QueuePingEvent entity
@@ -483,6 +519,7 @@ class QueuePingEvent(AppQueueEvent):
     event: QueueEvent = QueueEvent.PING
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueStopEvent(AppQueueEvent):
     """
     QueueStopEvent entity
@@ -519,6 +556,7 @@ class QueueStopEvent(AppQueueEvent):
         return reason_mapping.get(self.stopped_by, "Stopped by unknown reason.")
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueHumanInputFormFilledEvent(AppQueueEvent):
     """
     QueueHumanInputFormFilledEvent entity
@@ -526,7 +564,7 @@ class QueueHumanInputFormFilledEvent(AppQueueEvent):
 
     event: QueueEvent = QueueEvent.HUMAN_INPUT_FORM_FILLED
 
-    node_execution_id: str
+    form_id: str
     node_id: str
     node_type: NodeType
     node_title: str
@@ -539,6 +577,7 @@ class QueueHumanInputFormFilledEvent(AppQueueEvent):
     submitted_data: Mapping[str, Segment] | None = None
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueHumanInputFormTimeoutEvent(AppQueueEvent):
     """
     QueueHumanInputFormTimeoutEvent entity
@@ -546,13 +585,15 @@ class QueueHumanInputFormTimeoutEvent(AppQueueEvent):
 
     event: QueueEvent = QueueEvent.HUMAN_INPUT_FORM_TIMEOUT
 
+    form_id: str
     node_id: str
     node_type: NodeType
     node_title: str
     expiration_time: datetime
 
 
-class QueueMessage(BaseModel):
+@dataclass(kw_only=True, slots=True)
+class QueueMessage:
     """
     QueueMessage abstract entity
     """
@@ -562,6 +603,7 @@ class QueueMessage(BaseModel):
     event: AppQueueEvent
 
 
+@dataclass(kw_only=True, slots=True)
 class MessageQueueMessage(QueueMessage):
     """
     MessageQueueMessage entity
@@ -571,6 +613,7 @@ class MessageQueueMessage(QueueMessage):
     conversation_id: str
 
 
+@dataclass(kw_only=True, slots=True)
 class WorkflowQueueMessage(QueueMessage):
     """
     WorkflowQueueMessage entity
@@ -579,12 +622,16 @@ class WorkflowQueueMessage(QueueMessage):
     pass
 
 
+@dataclass(kw_only=True, slots=True)
 class QueueWorkflowPausedEvent(AppQueueEvent):
     """
     QueueWorkflowPausedEvent entity
     """
 
     event: QueueEvent = QueueEvent.PAUSE
-    reasons: Sequence[PauseReason] = Field(default_factory=list)
-    outputs: Mapping[str, object] = Field(default_factory=dict)
-    paused_nodes: Sequence[str] = Field(default_factory=list)
+    reasons: Sequence[PauseReason] = field(default_factory=list)
+    outputs: Mapping[str, object] = field(default_factory=dict)
+    paused_nodes: Sequence[str] = field(default_factory=list)
+    # Live node snapshots consumed by Dify's response converter, never included
+    # in the public pause reason or the persisted graph resumption state.
+    human_input_v2_forms: Mapping[str, PreparedForm] = field(default_factory=dict, repr=False)

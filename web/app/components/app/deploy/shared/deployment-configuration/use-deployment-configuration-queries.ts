@@ -1,19 +1,5 @@
-'use client'
-
-import type { QueryFunction } from '@tanstack/react-query'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
-import { normalizeDeploymentError } from './utils/deployment-error'
-
-function withNormalizedDeploymentError<TData>(queryFn: QueryFunction<TData>): QueryFunction<TData> {
-  return async (context) => {
-    try {
-      return await queryFn(context)
-    } catch (error) {
-      throw await normalizeDeploymentError(error)
-    }
-  }
-}
 
 export function useDeploymentConfigurationQueries({
   appId,
@@ -26,7 +12,6 @@ export function useDeploymentConfigurationQueries({
 }) {
   const precheckQueryOptions =
     consoleQuery.enterprise.appDeploy.deploymentService.precheckWorkflowDeployment.queryOptions({
-      gcTime: 0,
       input: appId
         ? {
             params: {
@@ -37,17 +22,12 @@ export function useDeploymentConfigurationQueries({
         : skipToken,
       retry: false,
     })
-  const precheckQuery = useQuery({
-    ...precheckQueryOptions,
-    queryFn: withNormalizedDeploymentError(precheckQueryOptions.queryFn),
-  })
+  const precheckQuery = useQuery(precheckQueryOptions)
   const precheck = precheckQuery.data
-  const precheckPassed =
-    precheckQuery.isSuccess && !precheckQuery.isFetching && precheck?.unsupported_nodes.length === 0
+  const precheckPassed = precheck?.unsupported_nodes.length === 0
 
   const deploymentOptionsQueryOptions =
     consoleQuery.enterprise.appDeploy.deploymentService.getWorkflowDeploymentOptions.queryOptions({
-      gcTime: 0,
       input: appId
         ? {
             params: {
@@ -60,28 +40,25 @@ export function useDeploymentConfigurationQueries({
       enabled: precheckPassed,
       retry: false,
     })
-  const deploymentOptionsQuery = useQuery({
-    ...deploymentOptionsQueryOptions,
-    queryFn: withNormalizedDeploymentError(deploymentOptionsQueryOptions.queryFn),
-  })
+  const deploymentOptionsQuery = useQuery(deploymentOptionsQueryOptions)
 
-  const isPrechecking = Boolean(appId) && (precheckQuery.isLoading || precheckQuery.isFetching)
-  const isLoadingDeploymentOptions =
-    precheckPassed && (deploymentOptionsQuery.isLoading || deploymentOptionsQuery.isFetching)
-  const isPrecheckBlocked =
-    precheckQuery.isSuccess &&
-    !precheckQuery.isFetching &&
-    Boolean(precheck?.unsupported_nodes.length)
-  const deploymentOptionsReady =
-    precheckPassed && deploymentOptionsQuery.isSuccess && !deploymentOptionsQuery.isFetching
+  // Checking again in the background keeps the form and what is filled in. Deploying waits for the
+  // check, also while it is paused offline, and stays off when it fails.
+  const canDeploy =
+    precheckPassed &&
+    [precheckQuery, deploymentOptionsQuery].every(
+      ({ fetchStatus, isSuccess }) => isSuccess && fetchStatus === 'idle',
+    )
 
   return {
-    canDeploy: deploymentOptionsReady,
-    deploymentOptions: deploymentOptionsReady ? deploymentOptionsQuery.data : undefined,
-    deploymentOptionsError: precheckPassed ? deploymentOptionsQuery.error : null,
-    isLoadingDeploymentOptions,
-    isPrecheckBlocked,
-    isPrechecking,
+    canDeploy,
+    deploymentOptions: precheckPassed ? deploymentOptionsQuery.data : undefined,
+    // Both fail alike when the connection does.
+    deploymentOptionsError:
+      precheckPassed && !precheckQuery.error ? deploymentOptionsQuery.error : null,
+    isLoadingDeploymentOptions: precheckPassed && deploymentOptionsQuery.isLoading,
+    isPrecheckBlocked: Boolean(precheck?.unsupported_nodes.length),
+    isPrechecking: precheckQuery.isLoading,
     precheck,
     precheckError: precheckQuery.error,
   }

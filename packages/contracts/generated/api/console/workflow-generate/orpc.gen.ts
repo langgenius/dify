@@ -3,7 +3,15 @@
 import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
+  zCompletionRequestError,
+  zModelCurrentlyNotSupportError,
+  zProviderNotInitializeError,
+  zProviderQuotaExceededError,
+} from './zod.gen.ts'
+import {
   zPostWorkflowGenerateBody,
+  zPostWorkflowGenerateImproveBody,
+  zPostWorkflowGenerateImproveResponse,
   zPostWorkflowGenerateResponse,
   zPostWorkflowGenerateStreamBody,
   zPostWorkflowGenerateStreamResponse,
@@ -12,9 +20,28 @@ import {
 } from './zod.gen.ts'
 
 /**
- * Stream a Dify workflow graph (plan then result) via SSE
+ * Expand a workflow-generator instruction with the details it leaves unstated
  */
 export const post = oc
+  .route({
+    description: 'Expand a workflow-generator instruction with the details it leaves unstated',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postWorkflowGenerateImprove',
+    path: '/workflow-generate/improve',
+    tags: ['console'],
+  })
+  .input(z.object({ body: zPostWorkflowGenerateImproveBody }))
+  .output(zPostWorkflowGenerateImproveResponse)
+
+export const improve = {
+  post,
+}
+
+/**
+ * Stream a Dify workflow graph (plan then result) via SSE
+ */
+export const post2 = oc
   .route({
     description: 'Stream a Dify workflow graph (plan then result) via SSE',
     inputStructure: 'detailed',
@@ -27,32 +54,48 @@ export const post = oc
   .output(zPostWorkflowGenerateStreamResponse)
 
 export const stream = {
-  post,
+  post: post2,
 }
 
 /**
+ * Generate suggestions using the request-scoped read-only Session
+ *
  * Suggest example workflow-generator instructions for the tenant
+ * Preconditions: decorators validate the payload and tenant ID; session is the
+ * active SQLAlchemy Session injected by with_session.
+ * Args:
+ * req_data: Validated workflow instruction suggestion options.
+ * session: Request-scoped Session used for tenant context reads.
+ * current_tenant_id: Tenant whose default model generates suggestions.
+ * Returns: The response payload containing generated suggestions, including an
+ * empty list when the generator soft-fails.
+ * Side effects: Calls the LLM generator with the injected Session. The handler
+ * does not commit or close the request-scoped Session.
+ * Failure behavior: Validation failures remain handled by the decorators; the
+ * generator's soft-failure result is returned as an empty suggestions list.
  */
-export const post2 = oc
+export const post3 = oc
   .route({
-    description: 'Suggest example workflow-generator instructions for the tenant',
+    description:
+      "Suggest example workflow-generator instructions for the tenant\nPreconditions: decorators validate the payload and tenant ID; session is the\nactive SQLAlchemy Session injected by with_session.\nArgs:\n    req_data: Validated workflow instruction suggestion options.\n    session: Request-scoped Session used for tenant context reads.\n    current_tenant_id: Tenant whose default model generates suggestions.\nReturns: The response payload containing generated suggestions, including an\n    empty list when the generator soft-fails.\nSide effects: Calls the LLM generator with the injected Session. The handler\n    does not commit or close the request-scoped Session.\nFailure behavior: Validation failures remain handled by the decorators; the\n    generator's soft-failure result is returned as an empty suggestions list.",
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postWorkflowGenerateSuggestions',
     path: '/workflow-generate/suggestions',
+    summary: 'Generate suggestions using the request-scoped read-only Session',
     tags: ['console'],
   })
   .input(z.object({ body: zPostWorkflowGenerateSuggestionsBody }))
   .output(zPostWorkflowGenerateSuggestionsResponse)
 
 export const suggestions = {
-  post: post2,
+  post: post3,
 }
 
 /**
  * Generate a Dify workflow graph from natural language
  */
-export const post3 = oc
+export const post4 = oc
   .route({
     description: 'Generate a Dify workflow graph from natural language',
     inputStructure: 'detailed',
@@ -63,9 +106,16 @@ export const post3 = oc
   })
   .input(z.object({ body: zPostWorkflowGenerateBody }))
   .output(zPostWorkflowGenerateResponse)
+  .errors({
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  })
 
 export const workflowGenerate = {
-  post: post3,
+  post: post4,
+  improve,
   stream,
   suggestions,
 }

@@ -1,20 +1,12 @@
-'use client'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
+import type { AppType } from './app-type'
+import { lazy, Suspense } from 'react'
+import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
 
-import type { AppListUrlQuery } from './query-params'
-import { zPostAppsBody } from '@dify/contracts/api/console/apps/zod.gen'
-import dynamic from 'next/dynamic'
-
-type AppListCategory = AppListUrlQuery['category']
-
-const CreateFromDSLModal = dynamic(() => import('@/app/components/app/create-from-dsl-modal'), {
-  ssr: false,
-})
-const CreateAppModal = dynamic(() => import('@/app/components/app/create-app-modal'), {
-  ssr: false,
-})
-const CreateAppTemplateDialog = dynamic(() => import('@/app/components/app/create-app-dialog'), {
-  ssr: false,
-})
+const BlankAppDialog = lazy(() => import('@/features/app-creation/blank-dialog'))
+const CreateAppModal = lazy(() => import('@/app/components/app/create-app-modal'))
+const CreateFromDSLDialog = lazy(() => import('@/features/app-creation/dsl-dialog'))
+const CreateAppTemplateDialog = lazy(() => import('@/features/app-creation/template-dialog'))
 
 export type AppListCreationDialog =
   | { type: 'blank' }
@@ -24,38 +16,61 @@ export type AppListCreationDialog =
 
 export function AppListCreationModals({
   canCreateApp,
-  category,
+  defaultMode,
   dialog,
-  onClose,
+  onOpenChange,
   onOpenBlank,
   onOpenTemplate,
 }: {
   canCreateApp: boolean
-  category: AppListCategory
+  defaultMode: AppType
   dialog: AppListCreationDialog
-  onClose: () => void
+  onOpenChange: DialogProps['onOpenChange']
   onOpenBlank: () => void
   onOpenTemplate: () => void
 }) {
+  const { enabled: isBuilderEnabled, isPending: isBuilderFeaturePending } =
+    useDifyBuilderAvailability()
   if (!canCreateApp) return null
-  const defaultAppModeResult = zPostAppsBody.shape.mode.safeParse(category)
 
   return (
     <>
-      {dialog?.type === 'dsl' && (
-        <CreateFromDSLModal show onClose={onClose} droppedFile={dialog.droppedFile} />
+      {isBuilderEnabled ? (
+        <Suspense fallback={null}>
+          <BlankAppDialog
+            open={dialog?.type === 'blank'}
+            defaultMode={defaultMode}
+            onOpenChange={onOpenChange}
+            onCreateTemplate={onOpenTemplate}
+          />
+        </Suspense>
+      ) : (
+        !isBuilderFeaturePending && (
+          <Suspense fallback={null}>
+            <CreateAppModal
+              open={dialog?.type === 'blank'}
+              defaultAppMode={defaultMode}
+              onOpenChange={onOpenChange}
+              onCreateFromTemplate={onOpenTemplate}
+            />
+          </Suspense>
+        )
       )}
-      {dialog?.type === 'blank' && (
-        <CreateAppModal
-          show
-          onClose={onClose}
-          onCreateFromTemplate={onOpenTemplate}
-          defaultAppMode={defaultAppModeResult.success ? defaultAppModeResult.data : undefined}
+      <Suspense fallback={null}>
+        <CreateFromDSLDialog
+          open={dialog?.type === 'dsl'}
+          listMode="all"
+          onOpenChange={onOpenChange}
+          droppedFile={dialog?.type === 'dsl' ? dialog.droppedFile : undefined}
         />
-      )}
-      {dialog?.type === 'template' && (
-        <CreateAppTemplateDialog show onClose={onClose} onCreateFromBlank={onOpenBlank} />
-      )}
+      </Suspense>
+      <Suspense fallback={null}>
+        <CreateAppTemplateDialog
+          open={dialog?.type === 'template'}
+          onOpenChange={onOpenChange}
+          onCreateFromBlank={isBuilderEnabled ? undefined : onOpenBlank}
+        />
+      </Suspense>
     </>
   )
 }

@@ -1,63 +1,74 @@
-import type { Plugin } from '@/app/components/plugins/types'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { ReactElement } from 'react'
+import type { consoleClient } from '@/service/console'
+import { Dialog } from '@langgenius/dify-ui/dialog'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ThemeProvider } from 'next-themes'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
-import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import MarketplaceDetailDialog from '../index'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { ThemeProvider } from '@/features/theme/provider'
+import { seedModelProviderQueries } from '@/test/console/model-provider'
+import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
+import { createMarketplacePluginFixture, createPluginEntity } from '@/test/fixtures/plugin'
+import { stubIframeContentWindow } from '@/test/iframe'
+import { MarketplaceInstallPermissionContext } from '../../install-permission'
+import { PluginDetailDialogContent } from '../index'
 
 const mocks = vi.hoisted(() => ({
-  install: vi.fn(),
+  install: vi.fn<typeof consoleClient.workspaces.current.plugin.install.marketplace.post>(),
+  installations:
+    vi.fn<typeof consoleClient.workspaces.current.plugin.list.installations.ids.post>(),
 }))
 
-vi.mock('../../utils', () => ({
-  getPluginLinkInMarketplace: (
-    plugin: Plugin,
-    params: {
-      canInstall?: string
-      installed: string
-      language: string
-      source?: string
-      theme?: string
-      view: string
+// Preserve query construction while keeping the external iframe document local.
+vi.mock('@/features/marketplace/links', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/marketplace/links')>()
+  const toBlank = (url: string) =>
+    `about:blank${new URL(url, 'https://marketplace.example.test').search}`
+  return {
+    ...actual,
+    marketplaceLinks: {
+      ...actual.marketplaceLinks,
+      plugin: (...args: Parameters<typeof actual.marketplaceLinks.plugin>) =>
+        toBlank(actual.marketplaceLinks.plugin(...args)),
     },
-  ) =>
-    `about:blank?plugin=${plugin.org}/${plugin.name}&installed=${params.installed}&language=${params.language}&source=${params.source}&theme=${params.theme}&view=${params.view}&canInstall=${params.canInstall}`,
-}))
+  }
+})
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.plugin.list.installations.ids.post': mocks.installations,
+      'workspaces.current.plugin.install.marketplace.post': mocks.install,
+    }),
+  }
+})
 
-vi.mock('../use-silent-install', () => ({
-  useSilentMarketplaceInstall: () => ({ install: mocks.install }),
-}))
+const render = (ui: ReactElement, canInstall = true) => {
+  const queryClient = createConsoleQueryClient()
+  seedModelProviderQueries(queryClient)
+  const withPermission = (content: ReactElement) => (
+    <MarketplaceInstallPermissionContext value={canInstall}>
+      {content}
+    </MarketplaceInstallPermissionContext>
+  )
+  const view = renderWithConsoleQuery(withPermission(ui), { queryClient })
+  return { ...view, rerender: (content: ReactElement) => view.rerender(withPermission(content)) }
+}
 
-const plugin = {
-  type: 'plugin',
-  org: 'dify',
-  name: 'plugin-a',
-  plugin_id: 'plugin-a',
-  version: '1.0.0',
-  latest_version: '1.0.0',
-  latest_package_identifier: 'pkg',
-  icon: 'icon.png',
-  verified: true,
-  label: { 'en-US': 'Plugin A' },
-  brief: { 'en-US': 'Brief' },
-  description: { 'en-US': 'Description' },
-  introduction: 'Intro',
-  repository: 'https://github.com/dify/plugin-a',
-  category: PluginCategoryEnum.tool,
-  install_count: 42,
-  endpoint: { settings: [] },
-  tags: [],
-  badges: [],
-  verification: { authorized_category: 'community' },
-  from: 'marketplace',
-} as Plugin
+const plugin = createMarketplacePluginFixture()
 
-describe('MarketplaceDetailDialog', () => {
+describe('PluginDetailDialogContent', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
-    mocks.install.mockResolvedValue({ status: 'success' })
+    stubIframeContentWindow()
+    mocks.install.mockReset().mockResolvedValue({ all_installed: true, task_id: '' })
+    mocks.installations.mockReset().mockResolvedValue({ plugins: [] })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.useRealTimers()
   })
 
   it('renders the marketplace detail route in modal mode and closes in place', async () => {
@@ -65,47 +76,95 @@ describe('MarketplaceDetailDialog', () => {
     const onOpenChange = vi.fn()
 
     render(
-      <ThemeProvider forcedTheme="dark">
-        <MarketplaceDetailDialog open isInstalled plugin={plugin} onOpenChange={onOpenChange} />
+      <ThemeProvider defaultPreference="dark">
+        <Dialog open onOpenChange={onOpenChange}>
+          <PluginDetailDialogContent isInstalled plugin={plugin} />
+        </Dialog>
       </ThemeProvider>,
     )
 
     const frame = screen.getByTitle('Plugin A · plugin.detailPanel.operation.detail')
-    expect(frame).toHaveAttribute(
-      'src',
-      // resolvedTheme maps the "system" preference to the concrete value, so
-      // the embedded detail page receives light/dark rather than "system".
-      'about:blank?plugin=dify/plugin-a&installed=true&language=en-US&source=http://localhost:3000&theme=light&view=modal&canInstall=true',
-    )
-    expect(document.querySelector('.bg-linear-to-t')).not.toBeInTheDocument()
+    const params = new URL(frame.getAttribute('src')!).searchParams
+    expect(Object.fromEntries(params)).toMatchObject({
+      installed: 'true',
+      language: 'en-US',
+      source: window.location.origin,
+      theme: 'dark',
+      view: 'modal',
+      canInstall: 'true',
+    })
+    expect(frame).toHaveAttribute('allow', 'clipboard-write')
 
     await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
   })
 
-  it('delegates clipboard-write permission to the marketplace detail iframe', () => {
+  const getInstalledFlag = (frame: HTMLElement) =>
+    new URL(frame.getAttribute('src')!).searchParams.get('installed')
+
+  it('looks the plugin up again on each open instead of trusting an earlier answer', async () => {
+    const dialog = (open: boolean) => (
+      <ThemeProvider defaultPreference="dark">
+        <Dialog open={open}>
+          <PluginDetailDialogContent plugin={plugin} />
+        </Dialog>
+      </ThemeProvider>
+    )
+    const { rerender } = render(dialog(true))
+    expect(getInstalledFlag(await screen.findByTitle(/^Plugin A/))).toBe('false')
+
+    rerender(dialog(false))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    mocks.installations.mockResolvedValue({
+      plugins: [createPluginEntity({ plugin_id: plugin.plugin_id })],
+    })
+    rerender(dialog(true))
+
+    expect(getInstalledFlag(await screen.findByTitle(/^Plugin A/))).toBe('true')
+  })
+
+  it('shows the plugin as not installed when the lookup fails', async () => {
+    mocks.installations.mockRejectedValue(new Error('Lookup failed'))
     render(
-      <ThemeProvider forcedTheme="dark">
-        <MarketplaceDetailDialog open isInstalled plugin={plugin} onOpenChange={vi.fn()} />
+      <ThemeProvider defaultPreference="dark">
+        <Dialog open>
+          <PluginDetailDialogContent plugin={plugin} />
+        </Dialog>
       </ThemeProvider>,
     )
 
-    expect(screen.getByTitle('Plugin A · plugin.detailPanel.operation.detail')).toHaveAttribute(
-      'allow',
-      'clipboard-write',
+    expect(getInstalledFlag(await screen.findByTitle(/^Plugin A/))).toBe('false')
+  })
+
+  it('keeps the open document when the plugin becomes installed', () => {
+    const dialog = (isInstalled: boolean) => (
+      <ThemeProvider defaultPreference="dark">
+        <Dialog open>
+          <PluginDetailDialogContent isInstalled={isInstalled} plugin={plugin} />
+        </Dialog>
+      </ThemeProvider>
     )
+    const { rerender } = render(dialog(false))
+    const frame = screen.getByTitle(/^Plugin A/)
+
+    rerender(dialog(true))
+
+    expect(screen.getByTitle(/^Plugin A/)).toBe(frame)
+    expect(getInstalledFlag(frame)).toBe('false')
   })
 
   it('installs from the embedded detail frame without opening a confirmation dialog', async () => {
     render(
-      <ThemeProvider forcedTheme="dark">
-        <MarketplaceDetailDialog open isInstalled={false} plugin={plugin} onOpenChange={vi.fn()} />
+      <ThemeProvider defaultPreference="dark">
+        <Dialog open onOpenChange={vi.fn()}>
+          <PluginDetailDialogContent isInstalled={false} plugin={plugin} />
+        </Dialog>
       </ThemeProvider>,
     )
 
-    const frame = screen.getByTitle(
+    const frame = screen.getByTitle<HTMLIFrameElement>(
       'Plugin A · plugin.detailPanel.operation.detail',
-    ) as HTMLIFrameElement
+    )
     const postMessage = vi.spyOn(frame.contentWindow!, 'postMessage')
     const installRequest = {
       type: 'dify-marketplace:install-plugin',
@@ -141,8 +200,10 @@ describe('MarketplaceDetailDialog', () => {
       }),
     )
 
-    expect(mocks.install).toHaveBeenCalledOnce()
-    expect(mocks.install).toHaveBeenCalledWith(plugin)
+    await waitFor(() => expect(mocks.install).toHaveBeenCalledOnce())
+    expect(mocks.install).toHaveBeenCalledWith({
+      body: { plugin_unique_identifiers: [plugin.latest_package_identifier] },
+    })
     expect(screen.queryByRole('dialog', { name: 'plugin.installModal.installPlugin' })).toBeNull()
 
     await waitFor(() => {
@@ -159,25 +220,18 @@ describe('MarketplaceDetailDialog', () => {
 
   it('does not install when the workspace lacks plugin.install', async () => {
     render(
-      <PluginInstallPermissionProvider canInstallPlugin={false}>
-        <ThemeProvider forcedTheme="dark">
-          <MarketplaceDetailDialog
-            open
-            isInstalled={false}
-            plugin={plugin}
-            onOpenChange={vi.fn()}
-          />
-        </ThemeProvider>
-      </PluginInstallPermissionProvider>,
+      <ThemeProvider defaultPreference="dark">
+        <Dialog open onOpenChange={vi.fn()}>
+          <PluginDetailDialogContent isInstalled={false} plugin={plugin} />
+        </Dialog>
+      </ThemeProvider>,
+      false,
     )
 
-    const frame = screen.getByTitle(
+    const frame = screen.getByTitle<HTMLIFrameElement>(
       'Plugin A · plugin.detailPanel.operation.detail',
-    ) as HTMLIFrameElement
-    expect(frame).toHaveAttribute(
-      'src',
-      'about:blank?plugin=dify/plugin-a&installed=false&language=en-US&source=http://localhost:3000&theme=light&view=modal&canInstall=false',
     )
+    expect(new URL(frame.getAttribute('src')!).searchParams.get('canInstall')).toBe('false')
     const postMessage = vi.spyOn(frame.contentWindow!, 'postMessage')
     fireEvent(
       window,
@@ -206,29 +260,21 @@ describe('MarketplaceDetailDialog', () => {
 
   it('ignores a late install result after the timeout has already settled', async () => {
     vi.useFakeTimers()
-    let finishInstall: ((result: { status: 'success' }) => void) | undefined
-    mocks.install.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finishInstall = resolve
-        }),
-    )
+    const installation = createDeferred<Awaited<ReturnType<typeof mocks.install>>>()
+    mocks.install.mockReturnValue(installation.promise)
 
     try {
       render(
-        <ThemeProvider forcedTheme="dark">
-          <MarketplaceDetailDialog
-            open
-            isInstalled={false}
-            plugin={plugin}
-            onOpenChange={vi.fn()}
-          />
+        <ThemeProvider defaultPreference="dark">
+          <Dialog open onOpenChange={vi.fn()}>
+            <PluginDetailDialogContent isInstalled={false} plugin={plugin} />
+          </Dialog>
         </ThemeProvider>,
       )
 
-      const frame = screen.getByTitle(
+      const frame = screen.getByTitle<HTMLIFrameElement>(
         'Plugin A · plugin.detailPanel.operation.detail',
-      ) as HTMLIFrameElement
+      )
       const postMessage = vi.spyOn(frame.contentWindow!, 'postMessage')
       fireEvent(
         window,
@@ -242,7 +288,7 @@ describe('MarketplaceDetailDialog', () => {
         }),
       )
 
-      await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+      await act(async () => vi.advanceTimersByTimeAsync(5 * 60 * 1000))
       expect(postMessage).toHaveBeenCalledWith(
         {
           type: 'dify-marketplace:install-plugin-status',
@@ -252,9 +298,11 @@ describe('MarketplaceDetailDialog', () => {
         'null',
       )
 
-      finishInstall?.({ status: 'success' })
-      await Promise.resolve()
-      await vi.runAllTimersAsync()
+      await act(async () => {
+        installation.resolve({ all_installed: true, task_id: '' })
+        await installation.promise
+        await vi.advanceTimersByTimeAsync(0)
+      })
 
       expect(postMessage).toHaveBeenCalledTimes(1)
     } finally {

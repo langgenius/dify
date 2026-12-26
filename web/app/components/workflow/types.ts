@@ -1,21 +1,23 @@
 import type { RagPipelineDatasourceProviderResponse } from '@dify/contracts/api/console/rag/types.gen'
+import type { SchemaDefinitionItemResponse } from '@dify/contracts/api/console/spec/types.gen'
+import type { MarketplacePlugin } from '@dify/contracts/marketplace'
 import type { Edge as ReactFlowEdge, Node as ReactFlowNode, Viewport, XYPosition } from 'reactflow'
-import type { Plugin, PluginMeta } from '@/app/components/plugins/types'
-import type { Collection, Tool } from '@/app/components/tools/types'
 import type {
   BlockClassification,
   BlockDefaultValue,
   PluginDefaultValue,
-} from '@/app/components/workflow/block-selector/types'
+} from './block-selector/types'
 import type {
   DefaultValueForm,
   ErrorHandleTypeEnum,
-} from '@/app/components/workflow/nodes/_base/components/error-handle/types'
-import type { WorkflowRetryConfig } from '@/app/components/workflow/nodes/_base/components/retry/types'
-import type { VarKindType } from '@/app/components/workflow/nodes/_base/types'
-import type { StructuredOutput } from '@/app/components/workflow/nodes/llm/types'
-import type { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
-import type { SchemaTypeDefinition } from '@/service/use-common'
+} from './nodes/_base/components/error-handle/types'
+import type { WorkflowRetryConfig } from './nodes/_base/components/retry/types'
+import type { VarKindType } from './nodes/_base/types'
+import type { StructuredOutput } from './nodes/llm/types'
+import type { ChatVarType } from './panel/chat-variable-panel/type'
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
+import type { PluginMeta } from '@/app/components/plugins/types'
+import type { Collection, Tool } from '@/app/components/tools/types'
 import type { Resolution, TransferMethod } from '@/types/app'
 import type {
   FileResponse,
@@ -32,6 +34,7 @@ export const BlockEnum = {
   Answer: 'answer',
   LLM: 'llm',
   KnowledgeRetrieval: 'knowledge-retrieval',
+  KnowledgeRetrievalV2: 'knowledge-retrieval-v2',
   QuestionClassifier: 'question-classifier',
   IfElse: 'if-else',
   Code: 'code',
@@ -52,6 +55,7 @@ export const BlockEnum = {
   LoopStart: 'loop-start',
   LoopEnd: 'loop-end',
   HumanInput: 'human-input',
+  HumanInputV2: 'human-input-v2',
   DataSource: 'datasource',
   DataSourceEmpty: 'datasource-empty',
   KnowledgeBase: 'knowledge-index',
@@ -81,7 +85,7 @@ export type Branch = {
   name: string
 }
 
-export type CommonNodeType<T = {}> = {
+export type CommonNodeType<T = unknown> = {
   _connectedSourceHandleIds?: string[]
   _connectedTargetHandleIds?: string[]
   _targetBranches?: Branch[]
@@ -147,7 +151,7 @@ export type CommonEdgeType = {
   _isTemp?: boolean
 }
 
-export type Node<T = {}> = ReactFlowNode<CommonNodeType<T>>
+export type Node<T = unknown> = ReactFlowNode<CommonNodeType<T>>
 export type NodeProps<T = unknown> = { id: string; data: CommonNodeType<T> }
 export type NodePanelProps<T> = {
   id: string
@@ -246,7 +250,7 @@ export type InputVar = {
       }
   variable: string
   max_length?: number
-  default?: string | number | boolean
+  default?: string | number | boolean | FileEntity | FileEntity[]
   required: boolean
   hint?: string
   options?: string[]
@@ -367,7 +371,7 @@ export type WorkflowPluginCatalogs = {
   dataSourceList?: RagPipelineDatasourceProviderResponse[]
 }
 
-export type NodeDefault<T = {}> = {
+export type NodeDefault<T = object> = {
   metaData: {
     classification: BlockClassification
     sort: number
@@ -394,7 +398,7 @@ export type NodeDefault<T = {}> = {
     allPluginInfoList: WorkflowPluginCatalogs,
     ragVariables?: Var[],
     utils?: {
-      schemaTypeDefinitions?: SchemaTypeDefinition[]
+      schemaTypeDefinitions?: SchemaDefinitionItemResponse[]
     },
   ) => Var[]
 }
@@ -461,6 +465,7 @@ export type WorkflowRunningData = {
   message_id?: string
   conversation_id?: string
   result: {
+    id?: string
     workflow_id?: string
     inputs?: string
     inputs_truncated: boolean
@@ -472,6 +477,8 @@ export type WorkflowRunningData = {
       download_url: string
     }
     status: string
+    external_wait?: boolean
+    human_input_wait?: boolean
     error?: string
     elapsed_time?: number
     total_tokens?: number
@@ -519,7 +526,7 @@ export type ToolWithProvider = Collection & {
 
 export type RAGRecommendedPlugins = {
   installed_recommended_plugins: ToolWithProvider[]
-  uninstalled_recommended_plugins: Plugin[]
+  uninstalled_recommended_plugins: MarketplacePlugin[]
 }
 
 export const SupportUploadFileTypes = {

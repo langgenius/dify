@@ -1,19 +1,18 @@
-'use client'
-
 import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValue } from 'jotai'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
+import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
 import { hasOnlyAppPreviewPermission } from '@/utils/permission'
 
@@ -25,6 +24,30 @@ const appModeLabelKeys = {
   workflow: 'types.workflow',
 } as const satisfies Record<RecentAppResponse['mode'], string>
 
+function ContinueWorkCard({ className, ...props }: ComponentProps<'div'>) {
+  return (
+    <div
+      className={cn(
+        'relative flex min-w-0 items-center gap-3 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg px-4 pt-4 pb-4 text-start shadow-xs shadow-shadow-shadow-3',
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+export function ContinueWorkItemSkeleton() {
+  return (
+    <ContinueWorkCard>
+      <Skeleton className="size-10 rounded-[10px]" />
+      <div className="min-w-0 flex-1 py-px">
+        <SkeletonText className="w-2/3 system-md-semibold" />
+        <SkeletonText className="w-1/2 system-xs-regular" />
+      </div>
+    </ContinueWorkCard>
+  )
+}
+
 type ContinueWorkItemProps = {
   app: RecentAppResponse
 }
@@ -32,48 +55,36 @@ type ContinueWorkItemProps = {
 export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
   const { t } = useTranslation(['app', 'explore'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const permissionContext = useAtomValue(permissionContextAtom)
   const appNameId = useId()
   const appModeId = useId()
   const appMetadataId = useId()
-  const [isPrefetchEnabled, setIsPrefetchEnabled] = useState(false)
-  const isRbacEnabled = systemFeatures.rbac_enabled
   const updatedAt = app.updated_at * 1000
   const appModeLabel = t(($) => $[appModeLabelKeys[app.mode]], { ns: 'app' })
   const isPreviewOnly = hasOnlyAppPreviewPermission(app.permission_keys)
-  const href = getRedirectionPath(app, {
-    currentUserId,
-    resourceMaintainer: app.maintainer,
-    workspacePermissionKeys,
-    isRbacEnabled,
-  })
-  const cardClassName = cn(
-    'relative flex min-w-0 items-center gap-3 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg px-4 pt-4 pb-4 text-left shadow-xs shadow-shadow-shadow-3',
-    isPreviewOnly && 'cursor-not-allowed opacity-60',
-  )
+  const href = getRedirectionPath(app, permissionContext)
 
   const showPreviewOnlyAccessWarning = () => {
     toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
   }
 
+  const intentHandlers = usePrefetchOnIntent({
+    href,
+    enabled: !isPreviewOnly && Boolean(app.id),
+    getQueries: () => [
+      consoleQuery.apps.byAppId.get.queryOptions({
+        input: { params: { app_id: app.id } },
+      }),
+    ],
+  })
+
   const cardContent = (
     <>
       <div className="relative shrink-0">
-        <AppIcon
-          size="large"
-          iconType={app.icon_type}
-          icon={app.icon ?? undefined}
-          background={app.icon_background}
-          imageUrl={app.icon_url}
-        />
+        <AppIcon size="large" icon={app} />
         <AppTypeIcon
           type={app.mode}
-          wrapperClassName="absolute -right-0.5 -bottom-0.5 size-4 rounded-sm border-components-panel-on-panel-item-bg shadow-xs shadow-shadow-shadow-3"
+          wrapperClassName="absolute -inset-e-0.5 -bottom-0.5 size-4 rounded-sm border-components-panel-on-panel-item-bg shadow-xs shadow-shadow-shadow-3"
           className="size-3"
         />
       </div>
@@ -109,31 +120,32 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
 
   if (isPreviewOnly) {
     return (
-      <div className={cardClassName}>
+      <ContinueWorkCard className="cursor-not-allowed opacity-60">
         <button
           type="button"
           aria-labelledby={`${appNameId} ${appModeId}`}
           aria-describedby={appMetadataId}
-          className="absolute inset-0 z-10 cursor-not-allowed touch-manipulation appearance-none rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+          className="absolute inset-0 z-10 cursor-not-allowed touch-manipulation appearance-none rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={showPreviewOnlyAccessWarning}
         />
         {cardContent}
-      </div>
+      </ContinueWorkCard>
     )
   }
 
   return (
-    <div className={cardClassName}>
+    <ContinueWorkCard>
       <Link
-        href={href}
-        prefetch={isPrefetchEnabled ? null : false}
-        onMouseEnter={() => setIsPrefetchEnabled(true)}
-        onFocus={() => setIsPrefetchEnabled(true)}
+        to={href}
+        onPointerEnter={intentHandlers.onPointerEnter}
+        onPointerLeave={intentHandlers.onPointerLeave}
+        onFocus={intentHandlers.onFocus}
+        onBlur={intentHandlers.onBlur}
         aria-labelledby={`${appNameId} ${appModeId}`}
         aria-describedby={appMetadataId}
-        className="absolute inset-0 z-10 touch-manipulation rounded-xl outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+        className="absolute inset-0 z-10 touch-manipulation rounded-xl outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       />
       {cardContent}
-    </div>
+    </ContinueWorkCard>
   )
 }

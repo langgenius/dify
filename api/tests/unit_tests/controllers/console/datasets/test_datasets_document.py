@@ -5,10 +5,12 @@ from unittest.mock import MagicMock, create_autospec, patch
 from uuid import UUID
 
 import pytest
+from flask import Flask
 from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.common.errors import InvalidArgumentError, NotFoundError
 from controllers.common.rbac import DatasetByDocument, DatasetId, RBACPermission
+from controllers.console import bp as console_blueprint
 from controllers.console.app.error import ProviderNotInitializeError
 from controllers.console.datasets import datasets_document as controller
 from controllers.console.datasets.datasets_document import (
@@ -26,7 +28,6 @@ from controllers.console.datasets.datasets_document import (
     DocumentMetadataUpdatePayload,
     DocumentPauseApi,
     DocumentPipelineExecutionLogApi,
-    DocumentProcessingApi,
     DocumentRecoverApi,
     DocumentRenameApi,
     DocumentRenamePayload,
@@ -39,6 +40,7 @@ from controllers.console.datasets.datasets_document import (
     WebsiteDocumentSyncApi,
 )
 from controllers.console.datasets.error import (
+    ArchivedDocumentImmutableError,
     DatasetAccessDeniedRequestError,
     DocumentAlreadyFinishedError,
     DocumentIndexingError,
@@ -46,16 +48,18 @@ from controllers.console.datasets.error import (
     InvalidActionError,
     InvalidMetadataError,
 )
+from enums.knowledge import KnowledgeProviderFailure
 from machinery.context import RequestContext
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.documents.application import (
     DatasetDocumentApplicationService,
+    DocumentArchivedError,
     DocumentIndexingStateError,
     DocumentInvalidActionError,
-    DocumentListFilter,
     DocumentNotFoundError,
     DocumentProviderError,
 )
+from services.knowledge.documents.contracts import DocumentListFilter
 from services.knowledge.indexing.estimate import (
     EstimateDocumentAlreadyFinishedError,
     EstimateDocumentNotFoundError,
@@ -65,7 +69,7 @@ from services.knowledge.indexing.estimate import (
     IndexingEstimateProviderUnavailableError,
     UnsupportedEstimateSourceError,
 )
-from tests.unit_tests.controllers.rbac_introspection import rbac_checks
+from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 
 CONTEXT = RequestContext("request-1", None, "account-1", "tenant-1")
 DS = UUID(int=1)
@@ -80,6 +84,29 @@ def documents(monkeypatch):
     )
     monkeypatch.setattr(controller, "check_knowledge_rate_limit", lambda: None)
     return documents
+
+
+@pytest.fixture(scope="module")
+def console_route_app() -> Flask:
+    route_app = Flask(__name__)
+    route_app.register_blueprint(console_blueprint)
+    return route_app
+
+
+def test_document_processing_only_registers_static_handlers(console_route_app: Flask) -> None:
+    adapter = console_route_app.url_map.bind("")
+    base_path = f"/console/api/datasets/{DS}/documents/{DOC}/processing"
+
+    for action, expected_endpoint in (
+        ("pause", "console.console_document_pause_api"),
+        ("resume", "console.console_document_recover_api"),
+    ):
+        endpoint, values = adapter.match(f"{base_path}/{action}", method="PATCH")
+        assert endpoint == expected_endpoint
+        assert values == {"dataset_id": DS, "document_id": DOC}
+
+    with pytest.raises(NotFound):
+        adapter.match(f"{base_path}/invalid", method="PATCH")
 
 
 def test_process_rule_authorizes_document_dataset_before_read(app, documents):
@@ -99,14 +126,6 @@ def test_process_rule_authorizes_document_dataset_before_read(app, documents):
     assert check.scene is RBACPermission.DATASET_READONLY
     assert isinstance(check.locator, DatasetByDocument)
     documents.get_process_rule.assert_not_called()
-
-
-def test_default_process_rule_does_not_require_dataset_permission(app, documents):
-    documents.get_process_rule.return_value = {"mode": "automatic", "rules": {}, "limits": {}}
-    with app.test_request_context("/"), patch.object(controller, "enforce_rbac_checks") as enforce_checks:
-        unwrap(GetProcessRuleApi.get)(GetProcessRuleApi(), CONTEXT)
-    enforce_checks.assert_not_called()
-    documents.get_process_rule.assert_called_once_with(CONTEXT, document_id=None)
 
 
 @pytest.mark.parametrize(
@@ -162,12 +181,6 @@ def test_default_process_rule_does_not_require_dataset_permission(app, documents
             DocumentBatchDownloadZipApi.post,
             lambda service: service.build_download_zip,
             {"dataset_id": DS},
-        ),
-        (
-            DocumentProcessingApi,
-            DocumentProcessingApi.patch,
-            lambda service: service.update_processing,
-            {"dataset_id": DS, "document_id": DOC, "action": "pause"},
         ),
         (
             DocumentMetadataApi,
@@ -273,6 +286,8 @@ def test_document_detail_metadata_projection_and_raw_source(app, documents, meta
         "doc_type": "others",
         "doc_metadata": [],
         "name": "Name",
+        "enabled": True,
+        "error": "provider unavailable",
         "data_source_info": {"file_path": "/path/to/local/file"},
         "data_source_detail_dict": {},
     }
@@ -286,6 +301,8 @@ def test_document_detail_metadata_projection_and_raw_source(app, documents, meta
         assert response == {"id": str(DOC), "doc_type": "others", "doc_metadata": []}
     else:
         assert response["data_source_info"] == {"file_path": "/path/to/local/file"}
+        assert response["enabled"] is True
+        assert response["error"] == "provider unavailable"
         assert ("doc_metadata" in response) is (metadata == "all")
 
 
@@ -315,12 +332,6 @@ def test_no_content_mutations_return_empty_204(app, resource, verb, kwargs):
 @pytest.mark.parametrize(
     ("resource", "verb", "operation", "kwargs"),
     [
-        (
-            DocumentProcessingApi,
-            DocumentProcessingApi.patch,
-            lambda service: service.update_processing,
-            {"document_id": DOC, "action": "resume"},
-        ),
         (DocumentStatusApi, DocumentStatusApi.patch, lambda service: service.change_status, {"action": "disable"}),
         (
             WebsiteDocumentSyncApi,
@@ -390,6 +401,7 @@ def test_indexing_status_keeps_timestamps_counts_and_error_fields(app, documents
         ),
     }
     value["processing_started_at"] = datetime.datetime(2024, 1, 1, tzinfo=datetime.UTC)
+    value["error"] = "provider unavailable"
     batch = resource is DocumentBatchIndexingStatusApi
     operation = documents.get_batch_indexing_status if batch else documents.get_indexing_status
     operation.return_value = {"data": [value]} if batch else value
@@ -402,30 +414,41 @@ def test_indexing_status_keeps_timestamps_counts_and_error_fields(app, documents
         )
     row = response["data"][0] if batch else response
     assert row["indexing_status"] == "paused"
+    assert row["error"] == "provider unavailable"
     assert row["processing_started_at"] == 1704067200
     assert row["completed_segments"] == 2
     assert row["total_segments"] == 3
 
 
 @pytest.mark.parametrize(
-    ("error", "http_error"),
+    ("translate", "error", "http_error"),
     [
-        (DatasetNotFoundError(), NotFound),
-        (DocumentNotFoundError("missing"), NotFound),
-        (DatasetAccessDeniedError(), Forbidden),
-        (DocumentIndexingStateError("indexing"), DocumentIndexingError),
-        (DocumentInvalidActionError("invalid"), InvalidActionError),
-        (DocumentProviderError("provider", kind="uninitialized"), ProviderNotInitializeError),
+        (controller._raise_document_error, DatasetNotFoundError(), NotFound),
+        (controller._raise_document_error, DocumentNotFoundError("missing"), NotFound),
+        (controller._raise_document_error, DatasetAccessDeniedError(), Forbidden),
+        (controller._raise_document_indexing_error, DocumentIndexingStateError("indexing"), DocumentIndexingError),
+        (
+            controller._raise_document_indexing_error,
+            DocumentProviderError("provider", kind=KnowledgeProviderFailure.UNINITIALIZED),
+            ProviderNotInitializeError,
+        ),
+        (controller._raise_document_indexing_error, DocumentInvalidActionError("invalid"), InvalidActionError),
+        (controller._raise_document_status_error, DocumentInvalidActionError("invalid"), InvalidActionError),
+        (controller._raise_document_status_error, DocumentIndexingStateError("indexing"), DocumentIndexingError),
+        (controller._raise_document_archive_error, DocumentArchivedError(), ArchivedDocumentImmutableError),
+        (controller._raise_document_archive_error, DocumentIndexingStateError("indexing"), DocumentIndexingError),
+        # Every narrow translator falls back to the shared scope mapping.
+        (controller._raise_document_archive_error, DatasetNotFoundError(), NotFound),
     ],
 )
-def test_document_errors_are_mapped_at_transport_boundary(error, http_error):
+def test_document_errors_are_mapped_at_transport_boundary(translate, error, http_error):
     with pytest.raises(http_error):
-        controller._raise_document_error(error)
+        translate(error)
 
 
-def test_unexpected_error_is_not_hidden():
-    error = RuntimeError("unexpected")
-    with pytest.raises(RuntimeError) as raised:
+def test_scope_translator_does_not_map_other_operations_errors():
+    error = DocumentInvalidActionError("invalid")
+    with pytest.raises(DocumentInvalidActionError) as raised:
         controller._raise_document_error(error)
     assert raised.value is error
 

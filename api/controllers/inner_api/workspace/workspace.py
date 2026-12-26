@@ -1,16 +1,24 @@
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
 from flask_restx import Resource
-from pydantic import BaseModel
+from pydantic import UUID4, BaseModel, Field
 
 from controllers.common.errors import InvalidArgumentError
-from controllers.common.schema import register_schema_models
+from controllers.common.fields import SimpleMessageResponse
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.wraps import setup_required, validate_request
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import inner_api_only
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
+from fields.base import ResponseModel
 from services.account_errors import AccountNotFoundError
 from services.errors.workspace import (
     InvalidWorkspaceMemberRoleError,
+    WorkspaceIDConflictError,
+    WorkspaceInvitationQuotaError,
     WorkspaceNotFoundError,
     WorkspaceOwnerNotFoundError,
     WorkspacesLimitExceededError,
@@ -20,6 +28,10 @@ from services.errors.workspace import (
 class WorkspaceCreatePayload(BaseModel):
     name: str
     owner_email: str
+    workspace_id: UUID4 | None = Field(
+        default=None,
+        description="An internal caller-assigned workspace ID for confirming creation if the response is lost.",
+    )
 
 
 class WorkspaceOwnerlessPayload(BaseModel):
@@ -38,6 +50,56 @@ class WorkspaceMemberPayload(BaseModel):
 register_schema_models(inner_api_ns, WorkspaceCreatePayload, WorkspaceOwnerlessPayload, WorkspaceMemberPayload)
 
 
+class WorkspaceResponse(ResponseModel):
+    id: str
+    name: str
+    plan: str
+    status: str
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
+class WorkspaceOwnerlessTenantResponse(WorkspaceResponse):
+    encrypt_public_key: str | None = None
+    custom_config: dict[str, Any]
+
+
+class WorkspaceCreateResponse(ResponseModel):
+    message: str
+    tenant: WorkspaceResponse
+
+
+class WorkspaceOwnerlessCreateResponse(ResponseModel):
+    message: str
+    tenant: WorkspaceOwnerlessTenantResponse
+
+
+class WorkspaceMemberInfoResponse(ResponseModel):
+    workspace_id: str
+    account_id: str
+    role: str
+
+
+class WorkspaceMemberResponse(ResponseModel):
+    message: str
+    member: WorkspaceMemberInfoResponse
+
+
+def _iso_utc(value: datetime | None) -> str | None:
+    return value.isoformat() + "Z" if value else None
+
+
+register_response_schema_models(
+    inner_api_ns,
+    WorkspaceResponse,
+    WorkspaceOwnerlessTenantResponse,
+    WorkspaceCreateResponse,
+    WorkspaceOwnerlessCreateResponse,
+    WorkspaceMemberResponse,
+    SimpleMessageResponse,
+)
+
+
 @inner_api_ns.route("/enterprise/workspace")
 class EnterpriseWorkspace(Resource):
     @setup_required
@@ -45,32 +107,34 @@ class EnterpriseWorkspace(Resource):
     @inner_api_ns.doc("create_enterprise_workspace")
     @inner_api_ns.doc(description="Create a new enterprise workspace with owner assignment")
     @inner_api_ns.expect(inner_api_ns.models[WorkspaceCreatePayload.__name__])
-    @inner_api_ns.doc(
-        responses={
-            200: "Workspace created successfully",
-            401: "Unauthorized - invalid API key",
-            404: "Owner account not found or service not available",
-        }
-    )
+    @inner_api_ns.response(200, "Workspace created successfully", inner_api_ns.models[WorkspaceCreateResponse.__name__])
+    @inner_api_ns.response(404, "Owner account not found", inner_api_ns.models[SimpleMessageResponse.__name__])
+    @inner_api_ns.response(409, "Workspace ID already exists", inner_api_ns.models[SimpleMessageResponse.__name__])
     def post(self):
         args = validate_request(WorkspaceCreatePayload)
         try:
-            tenant = application_services().workspaces.provisioning.create(name=args.name, owner_email=args.owner_email)
+            tenant = application_services().workspaces.provisioning.create(
+                name=args.name,
+                owner_email=args.owner_email,
+                workspace_id=str(args.workspace_id) if args.workspace_id is not None else None,
+            )
         except WorkspaceOwnerNotFoundError:
             return {"message": "owner account not found."}, 404
+        except WorkspaceIDConflictError:
+            return {"message": "workspace ID already exists."}, 409
         except WorkspacesLimitExceededError as exc:
             raise InvalidArgumentError(str(exc)) from exc
-        return {
-            "message": "enterprise workspace created.",
-            "tenant": {
-                "id": tenant.id,
-                "name": tenant.name,
-                "plan": tenant.plan,
-                "status": tenant.status,
-                "created_at": tenant.created_at.isoformat() + "Z" if tenant.created_at else None,
-                "updated_at": tenant.updated_at.isoformat() + "Z" if tenant.updated_at else None,
-            },
-        }
+        return WorkspaceCreateResponse(
+            message="enterprise workspace created.",
+            tenant=WorkspaceResponse(
+                id=tenant.id,
+                name=tenant.name,
+                plan=tenant.plan,
+                status=tenant.status,
+                created_at=_iso_utc(tenant.created_at),
+                updated_at=_iso_utc(tenant.updated_at),
+            ),
+        ).model_dump(mode="json")
 
 
 @inner_api_ns.route("/enterprise/workspace/ownerless")
@@ -80,29 +144,28 @@ class EnterpriseWorkspaceNoOwnerEmail(Resource):
     @inner_api_ns.doc("create_enterprise_workspace_ownerless")
     @inner_api_ns.doc(description="Create a new enterprise workspace without initial owner assignment")
     @inner_api_ns.expect(inner_api_ns.models[WorkspaceOwnerlessPayload.__name__])
-    @inner_api_ns.doc(
-        responses={
-            200: "Workspace created successfully",
-            401: "Unauthorized - invalid API key",
-            404: "Service not available",
-        }
+    @inner_api_ns.response(
+        200, "Workspace created successfully", inner_api_ns.models[WorkspaceOwnerlessCreateResponse.__name__]
     )
     def post(self):
         args = validate_request(WorkspaceOwnerlessPayload)
-        tenant = application_services().workspaces.provisioning.create(name=args.name)
-        return {
-            "message": "enterprise workspace created.",
-            "tenant": {
-                "id": tenant.id,
-                "name": tenant.name,
-                "encrypt_public_key": tenant.encrypt_public_key,
-                "plan": tenant.plan,
-                "status": tenant.status,
-                "custom_config": tenant.custom_config,
-                "created_at": tenant.created_at.isoformat() + "Z" if tenant.created_at else None,
-                "updated_at": tenant.updated_at.isoformat() + "Z" if tenant.updated_at else None,
-            },
-        }
+        try:
+            tenant = application_services().workspaces.provisioning.create(name=args.name)
+        except WorkspacesLimitExceededError as exc:
+            raise InvalidArgumentError(str(exc)) from exc
+        return WorkspaceOwnerlessCreateResponse(
+            message="enterprise workspace created.",
+            tenant=WorkspaceOwnerlessTenantResponse(
+                id=tenant.id,
+                name=tenant.name,
+                plan=tenant.plan,
+                status=tenant.status,
+                created_at=_iso_utc(tenant.created_at),
+                updated_at=_iso_utc(tenant.updated_at),
+                encrypt_public_key=tenant.encrypt_public_key,
+                custom_config=tenant.custom_config,
+            ),
+        ).model_dump(mode="json")
 
 
 @inner_api_ns.route("/enterprise/workspace/member")
@@ -112,14 +175,11 @@ class EnterpriseWorkspaceMember(Resource):
     @inner_api_ns.doc("join_enterprise_workspace_member")
     @inner_api_ns.doc(description="Add an existing account to an enterprise workspace")
     @inner_api_ns.expect(inner_api_ns.models[WorkspaceMemberPayload.__name__])
-    @inner_api_ns.doc(
-        responses={
-            200: "Workspace member joined successfully",
-            400: "Invalid workspace member role",
-            401: "Unauthorized - invalid API key",
-            404: "Workspace or account not found",
-        }
+    @inner_api_ns.response(
+        200, "Workspace member joined successfully", inner_api_ns.models[WorkspaceMemberResponse.__name__]
     )
+    @inner_api_ns.response(400, "Invalid workspace member role", inner_api_ns.models[SimpleMessageResponse.__name__])
+    @inner_api_ns.response(404, "Workspace or account not found", inner_api_ns.models[SimpleMessageResponse.__name__])
     def post(self):
         args = validate_request(WorkspaceMemberPayload)
         try:
@@ -136,11 +196,25 @@ class EnterpriseWorkspaceMember(Resource):
             return {"message": "workspace not found."}, 404
         except AccountNotFoundError:
             return {"message": "account not found."}, 404
-        return {
-            "message": "enterprise workspace member joined.",
-            "member": {
-                "workspace_id": member.workspace_id,
-                "account_id": member.account_id,
-                "role": member.role,
-            },
-        }
+        except WorkspaceInvitationQuotaError as exc:
+            raise InvalidArgumentError(str(exc)) from exc
+        return WorkspaceMemberResponse(
+            message="enterprise workspace member joined.",
+            member=WorkspaceMemberInfoResponse(
+                workspace_id=member.workspace_id,
+                account_id=member.account_id,
+                role=member.role,
+            ),
+        ).model_dump(mode="json")
+
+
+@inner_api_ns.route("/enterprise/workspace/<uuid:workspace_id>/resources")
+class EnterpriseWorkspaceResourceDeletion(Resource):
+    @setup_required
+    @inner_api_only
+    @inner_api_ns.doc("delete_enterprise_workspace_resources")
+    @inner_api_ns.doc(description="Schedule App, Dataset and Agent cleanup; retain the workspace and memberships")
+    @inner_api_ns.response(202, "Cleanup accepted", inner_api_ns.models[SimpleMessageResponse.__name__])
+    def delete(self, workspace_id: UUID):
+        application_services().workspaces.resource_cleanup.cleanup(str(workspace_id))
+        return SimpleMessageResponse(message="workspace resource cleanup accepted.").model_dump(mode="json"), 202

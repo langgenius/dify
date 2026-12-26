@@ -1,49 +1,83 @@
-import type { ReactElement } from 'react'
 import type { LLMNodeType } from '@/app/components/workflow/nodes/llm/types'
-import type { Edge, EnvironmentVariable, Node } from '@/app/components/workflow/types'
-import type { SnippetCanvasData, SnippetInputField } from '@/models/snippet'
-import { act, renderHook } from '@testing-library/react'
+import type { Edge, EnvironmentVariable } from '@/app/components/workflow/types'
+import type { SnippetCanvasData } from '@/models/snippet'
+import type { consoleClient } from '@/service/console'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createNode as createWorkflowNode } from '@/app/components/workflow/__tests__/fixtures'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { PipelineInputVarType } from '@/models/pipeline'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { useCreateSnippetFromSelection } from '../use-create-snippet-from-selection'
 
-const SNIPPET_INPUT_FIELD_NODE_ID = 'start'
-const mockHandleOpenCreateSnippetDialog = vi.fn()
-const mockHandleCloseCreateSnippetDialog = vi.fn()
-const mockHandleCreateSnippet = vi.fn()
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
-vi.mock('../use-create-snippet', () => ({
-  useCreateSnippet: () => ({
-    createSnippetMutation: {
-      isPending: false,
-    },
-    handleCloseCreateSnippetDialog: mockHandleCloseCreateSnippetDialog,
-    handleCreateSnippet: mockHandleCreateSnippet,
-    handleOpenCreateSnippetDialog: mockHandleOpenCreateSnippetDialog,
-    isCreateSnippetDialogOpen: true,
-    isCreatingSnippet: false,
-  }),
+const SNIPPET_INPUT_FIELD_NODE_ID = 'start'
+const api = vi.hoisted(() => ({
+  create: vi.fn<typeof consoleClient.workspaces.current.customizedSnippets.post>(),
+  save: vi.fn<typeof consoleClient.snippets.bySnippetId.workflows.draft.post>(),
 }))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.customizedSnippets.post': api.create,
+      'snippets.bySnippetId.workflows.draft.post': api.save,
+    }),
+  }
+})
+
+function renderSelection(params: Parameters<typeof useCreateSnippetFromSelection>[0]) {
+  function Selection() {
+    const { handleOpenCreateSnippet, createSnippetDialog } = useCreateSnippetFromSelection(params)
+    return (
+      <>
+        <button type="button" onClick={handleOpenCreateSnippet}>
+          Create from selection
+        </button>
+        {createSnippetDialog}
+      </>
+    )
+  }
+  renderWithConsoleQuery(<Selection />, { workspacePermissionKeys: ['snippets.create_and_modify'] })
+  return userEvent.setup()
+}
 
 vi.mock('@/app/notifications', () => ({
   toast: { error: vi.fn() },
 }))
 
-type DialogProps = {
-  selectedGraph?: SnippetCanvasData
-  inputFields?: SnippetInputField[]
+const submitDialog = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.type(
+    screen.getByRole('textbox', { name: 'workflow.snippet.nameLabel' }),
+    'Reusable selection',
+  )
+  await user.click(screen.getByRole('button', { name: 'workflow.snippet.confirm' }))
+  await waitFor(() =>
+    expect(navigation.router.push).toHaveBeenCalledWith('/snippets/snippet-1/orchestrate'),
+  )
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(api.create).toHaveBeenCalledOnce()
+  const submitted = api.create.mock.calls[0]![0].body
+  expect(api.save).toHaveBeenCalledExactlyOnceWith({
+    params: { snippet_id: 'snippet-1' },
+    body: { graph: submitted.graph, input_fields: submitted.input_fields },
+  })
+  return { ...submitted, graph: submitted.graph as SnippetCanvasData }
 }
 
-const createNode = (id: string, data: Record<string, unknown>): Node =>
-  ({
-    id,
-    type: 'custom',
-    position: { x: 0, y: 0 },
-    width: 200,
-    height: 100,
-    data,
-  }) as unknown as Node
+const createNode = (
+  id: string,
+  data: NonNullable<Parameters<typeof createWorkflowNode>[0]>['data'],
+) => createWorkflowNode({ id, width: 200, height: 100, data })
 
 const llmEnvironmentVariable: EnvironmentVariable = {
   id: 'model-env',
@@ -60,10 +94,68 @@ const llmEnvironmentVariable: EnvironmentVariable = {
 
 describe('useCreateSnippetFromSelection', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    api.create.mockImplementation(async ({ body }) => ({
+      id: 'snippet-1',
+      name: body.name,
+      type: body.type ?? 'group',
+      description: body.description ?? null,
+      graph: body.graph ?? {},
+      input_fields: body.input_fields ?? [],
+      created_at: 1,
+      created_by: null,
+      updated_at: 1,
+      updated_by: null,
+      is_published: false,
+      icon_info: null,
+      tags: [],
+      use_count: 0,
+      version: 1,
+    }))
+    api.save.mockResolvedValue({ result: 'success', hash: 'saved', updated_at: 1 })
   })
 
-  it('should convert environment, conversation, and system variables into snippet input fields', () => {
+  // spec: credential-management/transfer-tools-through-a-snippet
+  it('resets App user authorization in the saved snippet while keeping reuse and the original selection intact', async () => {
+    const source = createNode('source', {
+      type: BlockEnum.Tool,
+      credential_source: 'end_user',
+      end_user_auth: { allowed_credential_types: ['api-key'], purpose: 'Connect {{#env.NAME#}}' },
+      test_credential_id: 'test-key',
+    })
+    const reuse = createNode('reuse', {
+      type: BlockEnum.Tool,
+      credential_source: 'reuse_node',
+      reuse_node_id: source.id,
+    })
+    const user = renderSelection({
+      edges: [],
+      environmentVariables: [],
+      selectedNodes: [source, reuse],
+      onClose: vi.fn(),
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Create from selection' }))
+    const { graph, input_fields } = await submitDialog(user)
+
+    const [copiedSource, copiedReuse] = graph.nodes
+    expect(copiedSource!.data).toMatchObject({
+      credential_source: 'workspace',
+      credential_id: undefined,
+      end_user_auth: undefined,
+      test_credential_id: undefined,
+    })
+    expect(input_fields).toEqual([])
+    expect(copiedReuse!.data).toMatchObject({
+      credential_source: 'reuse_node',
+      reuse_node_id: copiedSource!.id,
+    })
+    expect(source.data).toMatchObject({
+      credential_source: 'end_user',
+      test_credential_id: 'test-key',
+    })
+  })
+
+  it('should convert environment, conversation, and system variables into snippet input fields', async () => {
     const selectedNodes = [
       createNode('llm', {
         type: BlockEnum.LLM,
@@ -81,22 +173,18 @@ describe('useCreateSnippetFromSelection', () => {
     const edges: Edge[] = []
     const onClose = vi.fn()
 
-    const { result } = renderHook(() =>
-      useCreateSnippetFromSelection({
-        edges,
-        environmentVariables: [llmEnvironmentVariable],
-        selectedNodes,
-        onClose,
-      }),
-    )
-
-    act(() => {
-      result.current.handleOpenCreateSnippet()
+    const user = renderSelection({
+      edges,
+      environmentVariables: [llmEnvironmentVariable],
+      selectedNodes,
+      onClose,
     })
 
-    const dialogProps = (result.current.createSnippetDialog as ReactElement<DialogProps>).props
+    await user.click(screen.getByRole('button', { name: 'Create from selection' }))
 
-    expect(dialogProps.inputFields).toEqual([
+    const submitted = await submitDialog(user)
+
+    expect(submitted.input_fields).toEqual([
       {
         label: 'API_KEY',
         variable: 'API_KEY',
@@ -122,9 +210,7 @@ describe('useCreateSnippetFromSelection', () => {
         required: true,
       },
     ])
-    const nodeData = dialogProps.selectedGraph?.nodes[0]?.data as
-      | Record<string, unknown>
-      | undefined
+    const nodeData = submitted.graph?.nodes[0]?.data as Record<string, unknown> | undefined
 
     expect(nodeData?.prompt).toBe(
       [
@@ -145,7 +231,7 @@ describe('useCreateSnippetFromSelection', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('should preserve legacy non-environment model selectors', () => {
+  it('should preserve legacy non-environment model selectors', async () => {
     const selectedNodes = [
       createNode('llm', {
         type: BlockEnum.LLM,
@@ -158,26 +244,24 @@ describe('useCreateSnippetFromSelection', () => {
         model_selector: ['start', 'MODEL_NAME'],
       }),
     ]
-    const { result } = renderHook(() =>
-      useCreateSnippetFromSelection({
-        edges: [],
-        environmentVariables: [],
-        selectedNodes,
-        onClose: vi.fn(),
-      }),
-    )
+    const user = renderSelection({
+      edges: [],
+      environmentVariables: [],
+      selectedNodes,
+      onClose: vi.fn(),
+    })
 
-    act(() => result.current.handleOpenCreateSnippet())
+    await user.click(screen.getByRole('button', { name: 'Create from selection' }))
 
-    const dialogProps = (result.current.createSnippetDialog as ReactElement<DialogProps>).props
-    expect(dialogProps.inputFields).toEqual([])
-    expect((dialogProps.selectedGraph?.nodes[0]?.data as LLMNodeType).model_selector).toEqual([
+    const submitted = await submitDialog(user)
+    expect(submitted.input_fields).toEqual([])
+    expect((submitted.graph?.nodes[0]?.data as LLMNodeType | undefined)?.model_selector).toEqual([
       'start',
       'MODEL_NAME',
     ])
   })
 
-  it('should reject an unresolved LLM environment model when creating a snippet', () => {
+  it('should reject an unresolved LLM environment model when creating a snippet', async () => {
     const selectedNodes = [
       createNode('llm', {
         type: BlockEnum.LLM,
@@ -191,23 +275,24 @@ describe('useCreateSnippetFromSelection', () => {
       }),
     ]
     const onClose = vi.fn()
-    const { result } = renderHook(() =>
-      useCreateSnippetFromSelection({
-        edges: [],
-        environmentVariables: [],
-        selectedNodes,
-        onClose,
-      }),
+    const user = renderSelection({
+      edges: [],
+      environmentVariables: [],
+      selectedNodes,
+      onClose,
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Create from selection' }))
+
+    expect(toast.error).toHaveBeenCalledWith(
+      'workflow.errorMsg.fieldRequired:{"field":"workflow.errorMsg.fields.model"}',
     )
-
-    act(() => result.current.handleOpenCreateSnippet())
-
-    expect(toast.error).toHaveBeenCalled()
-    expect(mockHandleOpenCreateSnippetDialog).not.toHaveBeenCalled()
+    expect(api.create).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('should convert system variables used by if-else and variable aggregator nodes', () => {
+  it('should convert system variables used by if-else and variable aggregator nodes', async () => {
     const selectedNodes = [
       createNode('llm', {
         type: BlockEnum.LLM,
@@ -249,22 +334,18 @@ describe('useCreateSnippetFromSelection', () => {
     ]
     const onClose = vi.fn()
 
-    const { result } = renderHook(() =>
-      useCreateSnippetFromSelection({
-        edges: [],
-        environmentVariables: [],
-        selectedNodes,
-        onClose,
-      }),
-    )
-
-    act(() => {
-      result.current.handleOpenCreateSnippet()
+    const user = renderSelection({
+      edges: [],
+      environmentVariables: [],
+      selectedNodes,
+      onClose,
     })
 
-    const dialogProps = (result.current.createSnippetDialog as ReactElement<DialogProps>).props
+    await user.click(screen.getByRole('button', { name: 'Create from selection' }))
 
-    expect(dialogProps.inputFields).toEqual([
+    const submitted = await submitDialog(user)
+
+    expect(submitted.input_fields).toEqual([
       {
         label: 'query',
         variable: 'query',
@@ -285,10 +366,8 @@ describe('useCreateSnippetFromSelection', () => {
       },
     ])
 
-    const ifElseNode = dialogProps.selectedGraph?.nodes.find((node) => node.id === 'if-else')
-    const aggregatorNode = dialogProps.selectedGraph?.nodes.find(
-      (node) => node.id === 'variable-aggregator',
-    )
+    const ifElseNode = submitted.graph?.nodes.find((node) => node.id === 'if-else')
+    const aggregatorNode = submitted.graph?.nodes.find((node) => node.id === 'variable-aggregator')
     const ifElseData = ifElseNode?.data as Record<string, unknown>
     const aggregatorData = aggregatorNode?.data as {
       variables?: string[][]
@@ -317,7 +396,7 @@ describe('useCreateSnippetFromSelection', () => {
     ])
   })
 
-  it('should keep #context# prompt placeholders when creating a snippet from workflow selection', () => {
+  it('should keep #context# prompt placeholders when creating a snippet from workflow selection', async () => {
     const selectedNodes = [
       createNode('llm', {
         type: BlockEnum.LLM,
@@ -330,21 +409,17 @@ describe('useCreateSnippetFromSelection', () => {
     ]
     const onClose = vi.fn()
 
-    const { result } = renderHook(() =>
-      useCreateSnippetFromSelection({
-        edges: [],
-        environmentVariables: [],
-        selectedNodes,
-        onClose,
-      }),
-    )
-
-    act(() => {
-      result.current.handleOpenCreateSnippet()
+    const user = renderSelection({
+      edges: [],
+      environmentVariables: [],
+      selectedNodes,
+      onClose,
     })
 
-    const dialogProps = (result.current.createSnippetDialog as ReactElement<DialogProps>).props
-    const nodeData = dialogProps.selectedGraph?.nodes[0]?.data as {
+    await user.click(screen.getByRole('button', { name: 'Create from selection' }))
+
+    const submitted = await submitDialog(user)
+    const nodeData = submitted.graph?.nodes[0]?.data as {
       context?: {
         enabled: boolean
         variable_selector: string[]
@@ -352,7 +427,7 @@ describe('useCreateSnippetFromSelection', () => {
       prompt?: string
     }
 
-    expect(dialogProps.inputFields).toEqual([
+    expect(submitted.input_fields).toEqual([
       {
         label: 'result',
         variable: 'result',

@@ -1,27 +1,27 @@
 import type { useNodesSyncDraft } from './use-nodes-sync-draft'
 import type { useWorkflowRun } from './use-workflow-run'
+import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { useFeaturesStore } from '@/app/components/base/features/hooks'
-import { TriggerType } from '@/app/components/workflow/header/test-run-menu'
-import { useIsChatMode } from '@/app/components/workflow/hooks/use-workflow'
+import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
+import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
 import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-workflow-panel-interactions'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { getTestCredentialNodes } from '@/app/components/workflow/nodes/tool/authorization'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
-import { useNodesSyncDraftByCanEdit } from './use-nodes-sync-draft'
-import { useWorkflowRunByCanEdit } from './use-workflow-run'
 
 type HandleRun = ReturnType<typeof useWorkflowRun>['handleRun']
 type DoSyncWorkflowDraft = ReturnType<typeof useNodesSyncDraft>['doSyncWorkflowDraft']
 
-const useWorkflowStartRunBase = (
+export const useWorkflowStartRun = (
   handleRun: HandleRun,
   doSyncWorkflowDraft: DoSyncWorkflowDraft,
 ) => {
   const store = useStoreApi()
   const workflowStore = useWorkflowStore()
   const featuresStore = useFeaturesStore()
-  const isChatMode = useIsChatMode()
+  const isChatflow = useAtomValue(isChatflowAtom)
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
 
   const handleWorkflowStartRunInWorkflow = useCallback(async () => {
@@ -37,6 +37,7 @@ const useWorkflowStartRunBase = (
     const startVariables = startNode?.data.variables || []
     const fileSettings = featuresStore!.getState().features.file
     const {
+      debugPreviewController,
       showDebugAndPreviewPanel,
       setShowDebugAndPreviewPanel,
       setShowInputsPanel,
@@ -52,8 +53,13 @@ const useWorkflowStartRunBase = (
       return
     }
 
-    if (!startVariables.length && !fileSettings?.image?.enabled) {
+    if (
+      !startVariables.length &&
+      !fileSettings?.image?.enabled &&
+      !getTestCredentialNodes(nodes).length
+    ) {
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({ inputs: {}, files: [] })
       setShowDebugAndPreviewPanel(true)
       setShowInputsPanel(false)
@@ -75,6 +81,7 @@ const useWorkflowStartRunBase = (
       if (!nodeId) return
 
       const {
+        debugPreviewController,
         workflowRunningData,
         showDebugAndPreviewPanel,
         setShowDebugAndPreviewPanel,
@@ -114,6 +121,7 @@ const useWorkflowStartRunBase = (
       setListeningTriggerIsAll(false)
 
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({}, undefined, {
         mode: TriggerType.Schedule,
         scheduleNodeId: nodeId,
@@ -129,6 +137,7 @@ const useWorkflowStartRunBase = (
       if (!nodeId) return
 
       const {
+        debugPreviewController,
         workflowRunningData,
         showDebugAndPreviewPanel,
         setShowDebugAndPreviewPanel,
@@ -166,6 +175,7 @@ const useWorkflowStartRunBase = (
       setListeningTriggerIsAll(false)
 
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({ node_id: nodeId }, undefined, {
         mode: TriggerType.Webhook,
         webhookNodeId: nodeId,
@@ -178,6 +188,7 @@ const useWorkflowStartRunBase = (
     async (nodeId?: string) => {
       if (!nodeId) return
       const {
+        debugPreviewController,
         workflowRunningData,
         showDebugAndPreviewPanel,
         setShowDebugAndPreviewPanel,
@@ -215,6 +226,7 @@ const useWorkflowStartRunBase = (
       setListeningTriggerIsAll(false)
 
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({ node_id: nodeId }, undefined, {
         mode: TriggerType.Plugin,
         pluginNodeId: nodeId,
@@ -227,6 +239,7 @@ const useWorkflowStartRunBase = (
     async (nodeIds: string[]) => {
       if (!nodeIds.length) return
       const {
+        debugPreviewController,
         workflowRunningData,
         showDebugAndPreviewPanel,
         setShowDebugAndPreviewPanel,
@@ -250,23 +263,31 @@ const useWorkflowStartRunBase = (
       if (!showDebugAndPreviewPanel) setShowDebugAndPreviewPanel(true)
 
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({ node_ids: nodeIds }, undefined, {
         mode: TriggerType.All,
         allNodeIds: nodeIds,
       })
     },
-    [store, workflowStore, handleRun, doSyncWorkflowDraft],
+    [workflowStore, handleRun, doSyncWorkflowDraft],
   )
 
   const handleWorkflowStartRunInChatflow = useCallback(async () => {
     const {
       showDebugAndPreviewPanel,
+      checklistItems,
+      setChecklistOpen,
       setShowDebugAndPreviewPanel,
       setHistoryWorkflowData,
       setShowEnvPanel,
       setShowChatVariablePanel,
       setShowGlobalVariablePanel,
     } = workflowStore.getState()
+
+    if (!showDebugAndPreviewPanel && checklistItems.length > 0) {
+      setChecklistOpen(true)
+      return
+    }
 
     setShowEnvPanel(false)
     setShowChatVariablePanel(false)
@@ -279,9 +300,9 @@ const useWorkflowStartRunBase = (
   }, [workflowStore, handleCancelDebugAndPreviewPanel])
 
   const handleStartWorkflowRun = useCallback(() => {
-    if (!isChatMode) handleWorkflowStartRunInWorkflow()
+    if (!isChatflow) handleWorkflowStartRunInWorkflow()
     else handleWorkflowStartRunInChatflow()
-  }, [isChatMode, handleWorkflowStartRunInWorkflow, handleWorkflowStartRunInChatflow])
+  }, [isChatflow, handleWorkflowStartRunInWorkflow, handleWorkflowStartRunInChatflow])
 
   return {
     handleStartWorkflowRun,
@@ -292,11 +313,4 @@ const useWorkflowStartRunBase = (
     handleWorkflowTriggerPluginRunInWorkflow,
     handleWorkflowRunAllTriggersInWorkflow,
   }
-}
-
-export const useWorkflowStartRunByCanEdit = (canEdit: boolean) => {
-  const { handleRun } = useWorkflowRunByCanEdit(canEdit)
-  const { doSyncWorkflowDraft } = useNodesSyncDraftByCanEdit(canEdit)
-
-  return useWorkflowStartRunBase(handleRun, doSyncWorkflowDraft)
 }

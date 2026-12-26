@@ -3,6 +3,58 @@
 import * as z from 'zod'
 
 /**
+ * ErrorResponse
+ *
+ * Documented non-2xx body emitted by ``register_external_error_handlers``.
+ *
+ * ``params`` and ``details`` appear only on the errors that set them. The schema
+ * stays open because ``HTTPException.data`` may carry extra keys.
+ */
+export const zErrorResponse = z.object({
+  code: z.string(),
+  details: z.record(z.string(), z.unknown()).optional(),
+  message: z.string(),
+  params: z.string().optional(),
+  status: z.int(),
+})
+
+/**
+ * AppUnavailableError
+ *
+ * App unavailable, please check your app configurations.
+ */
+export const zAppUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_unavailable'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * AppSiteUnavailableError
+ *
+ * The app preview site is unavailable.
+ */
+export const zAppSiteUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_site_unavailable'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * AppNotFoundError
+ *
+ * App not found.
+ */
+export const zAppNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
  * AgentConfigDownloadResponse
  */
 export const zAgentConfigDownloadResponse = z.object({
@@ -39,6 +91,138 @@ export const zAudioTranscriptResponse = z.object({
 })
 
 /**
+ * CompletionRequestError
+ *
+ * Completion request failed.
+ */
+export const zCompletionRequestError = zErrorResponse.and(
+  z.object({
+    code: z.literal('completion_request_error'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * ModelCurrentlyNotSupportError
+ *
+ * Dify Hosted OpenAI trial currently not support the GPT-4 model.
+ */
+export const zModelCurrentlyNotSupportError = zErrorResponse.and(
+  z.object({
+    code: z.literal('model_currently_not_support'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * NoAudioUploadedError
+ *
+ * Please upload your audio.
+ */
+export const zNoAudioUploadedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('no_audio_uploaded'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * ProviderNotInitializeError
+ *
+ * No valid model provider credentials found. Please go to Settings -> Model Provider to complete your provider credentials.
+ */
+export const zProviderNotInitializeError = zErrorResponse.and(
+  z.object({
+    code: z.literal('provider_not_initialize'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * ProviderQuotaExceededError
+ *
+ * Your quota for Dify Hosted Model Provider has been exhausted. Please go to Settings -> Model Provider to complete your own provider credentials.
+ */
+export const zProviderQuotaExceededError = zErrorResponse.and(
+  z.object({
+    code: z.literal('provider_quota_exceeded'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * SpeechToTextDisabledError
+ *
+ * Speech to text is disabled.
+ */
+export const zSpeechToTextDisabledError = zErrorResponse.and(
+  z.object({
+    code: z.literal('speech_to_text_disabled'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * TrialAppFeatureDisabledError
+ *
+ * Trial app feature is not enabled.
+ */
+export const zTrialAppFeatureDisabledError = zErrorResponse.and(
+  z.object({
+    code: z.literal('trial_app_feature_disabled'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * TrialAppLimitExceededError
+ *
+ * The user has exceeded the trial app limit.
+ */
+export const zTrialAppLimitExceededError = zErrorResponse.and(
+  z.object({
+    code: z.literal('trial_app_limit_exceeded'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * TrialAppNotAllowedError
+ *
+ * the app is not allowed to be trial.
+ */
+export const zTrialAppNotAllowedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('trial_app_not_allowed'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * AudioTooLargeError
+ *
+ * Audio size exceeded. {message}
+ */
+export const zAudioTooLargeError = zErrorResponse.and(
+  z.object({
+    code: z.literal('audio_too_large'),
+    status: z.literal(413),
+  }),
+)
+
+/**
+ * UnsupportedAudioTypeError
+ *
+ * Audio type not allowed.
+ */
+export const zUnsupportedAudioTypeError = zErrorResponse.and(
+  z.object({
+    code: z.literal('unsupported_audio_type'),
+    status: z.literal(415),
+  }),
+)
+
+/**
  * ChatRequest
  */
 export const zChatRequest = z.object({
@@ -49,6 +233,30 @@ export const zChatRequest = z.object({
   query: z.string(),
   retriever_from: z.string().optional().default('explore_app'),
 })
+
+/**
+ * NotChatAppError
+ *
+ * App mode is invalid.
+ */
+export const zNotChatAppError = zErrorResponse.and(
+  z.object({
+    code: z.literal('not_chat_app'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * RateLimitError
+ *
+ * Rate Limit Error
+ */
+export const zRateLimitError = zErrorResponse.and(
+  z.object({
+    code: z.literal('rate_limit_error'),
+    status: z.literal(429),
+  }),
+)
 
 /**
  * SimpleResultResponse
@@ -69,11 +277,59 @@ export const zCompletionRequest = z.object({
 })
 
 /**
+ * NotCompletionAppError
+ *
+ * Not Completion App
+ */
+export const zNotCompletionAppError = zErrorResponse.and(
+  z.object({
+    code: z.literal('not_completion_app'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * NeedAddIdsError
+ *
+ * Need to add ids.
+ */
+export const zNeedAddIdsError = zErrorResponse.and(
+  z.object({
+    code: z.literal('need_add_ids'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * AppExportResponse
  */
 export const zAppExportResponse = z.object({
   data: z.string(),
 })
+
+/**
+ * RecommendedAppNotFoundError
+ *
+ * Recommended app not found.
+ */
+export const zRecommendedAppNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('recommended_app_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * RosterAgentPackageExportFailedError
+ *
+ * The Roster Agent package could not be exported.
+ */
+export const zRosterAgentPackageExportFailedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('roster_agent_package_export_failed'),
+    status: z.literal(500),
+  }),
+)
 
 /**
  * FileResponse
@@ -97,11 +353,107 @@ export const zFileResponse = z.object({
 })
 
 /**
+ * FileExtensionBlockedError
+ *
+ * The file extension is blocked for security reasons.
+ */
+export const zFileExtensionBlockedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('file_extension_blocked'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * FilenameNotExistsError
+ *
+ * The specified filename does not exist.
+ */
+export const zFilenameNotExistsError = zErrorResponse.and(
+  z.object({
+    code: z.literal('filename_not_exists_error'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * NoFileUploadedError
+ *
+ * Please upload your file.
+ */
+export const zNoFileUploadedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('no_file_uploaded'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * TooManyFilesError
+ *
+ * Only one file is allowed.
+ */
+export const zTooManyFilesError = zErrorResponse.and(
+  z.object({
+    code: z.literal('too_many_files'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * FileTooLargeError
+ *
+ * File size exceeded. {message}
+ */
+export const zFileTooLargeError = zErrorResponse.and(
+  z.object({
+    code: z.literal('file_too_large'),
+    status: z.literal(413),
+  }),
+)
+
+/**
+ * UnsupportedFileTypeError
+ *
+ * File type not allowed.
+ */
+export const zUnsupportedFileTypeError = zErrorResponse.and(
+  z.object({
+    code: z.literal('unsupported_file_type'),
+    status: z.literal(415),
+  }),
+)
+
+/**
  * SuggestedQuestionsResponse
  */
 export const zSuggestedQuestionsResponse = z.object({
   data: z.array(z.string()),
 })
+
+/**
+ * AppSuggestedQuestionsAfterAnswerDisabledError
+ *
+ * Function Suggested questions after answer disabled.
+ */
+export const zAppSuggestedQuestionsAfterAnswerDisabledError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_suggested_questions_after_answer_disabled'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * AgentVersionNotFoundError
+ *
+ * Agent config version not found.
+ */
+export const zAgentVersionNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_version_not_found_error'),
+    status: z.literal(404),
+  }),
+)
 
 /**
  * RemoteFileUploadPayload
@@ -125,6 +477,78 @@ export const zFileWithSignedUrl = z.object({
 })
 
 /**
+ * RemoteFileAccessDeniedError
+ *
+ * The remote file cannot be accessed without authorization.
+ */
+export const zRemoteFileAccessDeniedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('remote_file_access_denied'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * RemoteFileInvalidUrlError
+ *
+ * The remote file URL is invalid.
+ */
+export const zRemoteFileInvalidUrlError = zErrorResponse.and(
+  z.object({
+    code: z.literal('remote_file_invalid_url'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * RemoteFileUrlBlockedError
+ *
+ * The remote file URL is not allowed.
+ */
+export const zRemoteFileUrlBlockedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('remote_file_url_blocked'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * RemoteFileNotFoundError
+ *
+ * The remote file could not be found.
+ */
+export const zRemoteFileNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('remote_file_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * RemoteFileInvalidResponseError
+ *
+ * The remote file server returned an invalid response.
+ */
+export const zRemoteFileInvalidResponseError = zErrorResponse.and(
+  z.object({
+    code: z.literal('remote_file_invalid_response'),
+    status: z.literal(502),
+  }),
+)
+
+/**
+ * RemoteFileUnavailableError
+ *
+ * The remote file is temporarily unavailable.
+ */
+export const zRemoteFileUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('remote_file_unavailable'),
+    status: z.literal(502),
+  }),
+)
+
+/**
  * Site
  */
 export const zSite = z.object({
@@ -146,6 +570,18 @@ export const zSite = z.object({
 })
 
 /**
+ * AppOwnerUnavailableError
+ *
+ * The app preview owner is unavailable.
+ */
+export const zAppOwnerUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_owner_unavailable'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * TextToSpeechRequest
  */
 export const zTextToSpeechRequest = z.object({
@@ -156,19 +592,24 @@ export const zTextToSpeechRequest = z.object({
 })
 
 /**
- * AudioBinaryResponse
- */
-export const zAudioBinaryResponse = z.custom<Blob | File>(
-  (value) => value instanceof Blob || value instanceof File,
-)
-
-/**
  * WorkflowRunRequest
  */
 export const zWorkflowRunRequest = z.object({
   files: z.array(z.unknown()).nullish(),
   inputs: z.record(z.string(), z.unknown()),
 })
+
+/**
+ * NotWorkflowAppError
+ *
+ * Only support workflow app.
+ */
+export const zNotWorkflowAppError = zErrorResponse.and(
+  z.object({
+    code: z.literal('not_workflow_app'),
+    status: z.literal(400),
+  }),
+)
 
 /**
  * TrialDeletedToolResponse
@@ -431,6 +872,11 @@ export const zParameters = z.object({
   sensitive_word_avoidance: z.object({
     enabled: z.boolean().optional(),
   }),
+  show_thoughts: z
+    .object({
+      enabled: z.boolean().optional(),
+    })
+    .optional(),
   speech_to_text: z.object({
     enabled: z.boolean().optional(),
   }),
@@ -1085,6 +1531,23 @@ export const zAgentSoulHumanConfig = z.object({
 })
 
 /**
+ * AgentKnowledgeSpaceConfig
+ *
+ * One read-only Agent Knowledge Base binding, addressed by stable ID or CLI alias.
+ *
+ * The control-space ID is Dify-owned, never the execution-plane space ID.
+ * ``is_missing`` preserves unresolved DSL references for editing; it never
+ * authorizes execution. Names/descriptions are author guidance, not authority.
+ */
+export const zAgentKnowledgeSpaceConfig = z.object({
+  control_space_id: z.string().length(36),
+  description: z.string().max(2000).nullish(),
+  id: z.string().min(1).max(255),
+  is_missing: z.boolean().optional().default(false),
+  name: z.string().min(1).max(120),
+})
+
+/**
  * AgentMemoryArtifactConfig
  */
 export const zAgentMemoryArtifactConfig = z.object({
@@ -1253,7 +1716,7 @@ export const zAgentSoulModelSettings = z.object({
   frequency_penalty: z.number().nullish(),
   max_tokens: z.int().nullish(),
   presence_penalty: z.number().nullish(),
-  response_format: zAgentModelResponseFormatConfig.nullish(),
+  response_format: z.union([z.string(), zAgentModelResponseFormatConfig]).nullish(),
   stop: z.array(z.string()).nullish(),
   temperature: z.number().nullish(),
   top_p: z.number().nullish(),
@@ -1369,6 +1832,28 @@ export const zToolProviderType = z.enum([
 ])
 
 /**
+ * AgentToolModelSelection
+ */
+export const zAgentToolModelSelection = z.object({
+  completion_params: z.record(z.string(), z.unknown()).optional(),
+  language: z.string().optional(),
+  mode: z.string().optional(),
+  model: z.string(),
+  model_type: z.string(),
+  provider: z.string(),
+  voice: z.string().optional(),
+})
+
+/**
+ * AgentToolAppSelection
+ */
+export const zAgentToolAppSelection = z.object({
+  app_id: z.string(),
+  files: z.array(z.unknown()).optional(),
+  inputs: z.record(z.string(), z.unknown()).optional(),
+})
+
+/**
  * AgentSoulDifyToolConfig
  *
  * One Dify tool configured on Agent Soul.
@@ -1379,13 +1864,17 @@ export const zToolProviderType = z.enum([
  * ``dify.plugin.tools`` transport; ``builtin`` / ``api`` / ``workflow`` /
  * ``mcp`` providers are prepared for ``dify.core.tools``. ``provider_id``
  * keeps compatibility with existing Agent tool config payloads; new callers
- * should send ``plugin_id`` + ``provider`` when available.
+ * should send ``plugin_id`` + ``provider`` when available. A per-run call
+ * limit is either absent/unlimited or a strict positive integer for one
+ * concrete operation; provider-wide entries cannot define a call limit.
  */
 export const zAgentSoulDifyToolConfig = z.object({
   credential_ref: zAgentSoulDifyToolCredentialRef.nullish(),
   credential_type: z.enum(['api-key', 'oauth2', 'unauthorized']).optional().default('api-key'),
   description: z.string().nullish(),
   enabled: z.boolean().optional().default(true),
+  last_max_calls_per_run: z.int().gt(0).nullish(),
+  max_calls_per_run: z.int().gt(0).nullish(),
   name: z.string().max(255).nullish(),
   plugin_id: z.string().max(255).nullish(),
   provider: z.string().max(255).nullish(),
@@ -1404,6 +1893,8 @@ export const zAgentSoulDifyToolConfig = z.object({
           z.array(z.int()),
           z.array(z.number()),
           z.array(z.boolean()),
+          zAgentToolModelSelection,
+          zAgentToolAppSelection,
         ])
         .nullable(),
     )
@@ -1454,6 +1945,7 @@ export const zAgentSoulAppFeaturesConfig = z.object({
   opening_statement: z.string().nullish(),
   retriever_resource: zAgentFeatureToggleConfig.nullish(),
   sensitive_word_avoidance: zAgentSensitiveWordAvoidanceFeatureConfig.nullish(),
+  show_thoughts: zAgentFeatureToggleConfig.nullish(),
   speech_to_text: zAgentFeatureToggleConfig.nullish(),
   suggested_questions: z.array(z.string()).nullish(),
   suggested_questions_after_answer: zAgentSuggestedQuestionsAfterAnswerFeatureConfig.nullish(),
@@ -1615,16 +2107,15 @@ export const zAgentKnowledgeSetConfig = z.object({
 /**
  * AgentSoulKnowledgeConfig
  *
- * Top-level Agent v2 knowledge config.
+ * Agent Knowledge Base and Classic Knowledge Base bindings for an Agent.
  *
- * Agent v2 models knowledge as explicit sets instead of one flat
- * ``datasets`` / ``query_mode`` / ``query_config`` block. An empty ``sets``
- * list means no knowledge layer should be emitted at runtime, while set-name
- * uniqueness stays case-insensitive because runtime selection addresses sets
- * by name.
+ * ``spaces`` use the KnowledgeFS layer and ``sets`` use the Classic Knowledge
+ * Base layer. Both may be configured together; empty knowledge adds no runtime
+ * capability.
  */
 export const zAgentSoulKnowledgeConfig = z.object({
   sets: z.array(zAgentKnowledgeSetConfig).optional(),
+  spaces: z.array(zAgentKnowledgeSpaceConfig).max(10).optional(),
 })
 
 /**
@@ -1839,6 +2330,10 @@ export const zGetTrialAppsByAppIdAgentConfigSkillsByNameInspectQuery = z.object(
 export const zGetTrialAppsByAppIdAgentConfigSkillsByNameInspectResponse =
   zAgentConfigSkillInspectResponse
 
+export const zPostTrialAppsByAppIdAudioToTextBody = z.object({
+  file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
+})
+
 export const zPostTrialAppsByAppIdAudioToTextPath = z.object({
   app_id: z.uuid(),
 })
@@ -1914,7 +2409,7 @@ export const zGetTrialAppsByAppIdExportResponse = z.union([
 
 export const zPostTrialAppsByAppIdFilesUploadBody = z.object({
   file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
-  source: z.enum(['datasets']).optional(),
+  source: z.enum(['datasets', 'knowledge_pipeline']).optional(),
 })
 
 export const zPostTrialAppsByAppIdFilesUploadPath = z.object({
@@ -1975,7 +2470,9 @@ export const zPostTrialAppsByAppIdTextToAudioPath = z.object({
 /**
  * Success
  */
-export const zPostTrialAppsByAppIdTextToAudioResponse = zAudioBinaryResponse
+export const zPostTrialAppsByAppIdTextToAudioResponse = z
+  .custom<Blob | File>((value) => value instanceof Blob || value instanceof File)
+  .nullable()
 
 export const zGetTrialAppsByAppIdWorkflowsPath = z.object({
   app_id: z.uuid(),

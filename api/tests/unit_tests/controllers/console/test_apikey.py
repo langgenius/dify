@@ -1,7 +1,7 @@
 """API key admission, delegation, error and response contracts."""
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import cast
 from unittest.mock import Mock
@@ -98,8 +98,12 @@ class RecordingDatasetKeys:
     def list_workspace_keys(self, context: RequestContext) -> tuple[ApiKeyRecord, ...]:
         return (self.recorder._record("list", context, "dataset", "workspace"),)
 
-    def create_workspace_key(self, context: RequestContext, _dataset_ids: tuple[str, ...]) -> ApiKeyRecord:
-        return self.recorder._record("create", context, "dataset", "workspace")
+    def create_workspace_key(
+        self, context: RequestContext, _dataset_ids: tuple[str, ...], *, knowledge_space_ids: tuple[str, ...] = ()
+    ) -> ApiKeyRecord:
+        return replace(
+            self.recorder._record("create", context, "dataset", "workspace"), knowledge_space_ids=knowledge_space_ids
+        )
 
     def delete_workspace_key(self, context: RequestContext, key_id: str) -> None:
         self.recorder._record("delete", context, "dataset", "workspace", key_id)
@@ -177,15 +181,17 @@ def test_key_routes_forward_stable_context_and_serialize(keys_app: KeysApp, kind
 
 @pytest.mark.parametrize("kind", ["app", "dataset", "agent"])
 @pytest.mark.parametrize("role", list(TenantAccountRole))
-@pytest.mark.parametrize("method", ["GET", "POST", "DELETE"])
-def test_admission_preserves_role_policy(keys_app: KeysApp, kind: str, role: TenantAccountRole, method: str) -> None:
+def test_admission_preserves_role_policy(keys_app: KeysApp, kind: str, role: TenantAccountRole) -> None:
     app, keys, account = keys_app
     account.role = role
-    path = f"/{kind}/{RESOURCE_ID}" + (f"/{KEY_ID}" if method == "DELETE" else "")
-    response = app.test_client().open(path, method=method)
-    allowed = role in (apikey.API_KEY_DELETE_ROLES if method == "DELETE" else apikey.API_KEY_EDIT_ROLES)
-    assert response.status_code == ({"GET": 200, "POST": 201, "DELETE": 204}[method] if allowed else 403)
-    assert bool(keys.calls) is allowed
+    client = app.test_client()
+    for method in ("GET", "POST", "DELETE"):
+        keys.calls.clear()
+        path = f"/{kind}/{RESOURCE_ID}" + (f"/{KEY_ID}" if method == "DELETE" else "")
+        response = client.open(path, method=method)
+        allowed = role in (apikey.API_KEY_DELETE_ROLES if method == "DELETE" else apikey.API_KEY_EDIT_ROLES)
+        assert response.status_code == ({"GET": 200, "POST": 201, "DELETE": 204}[method] if allowed else 403)
+        assert bool(keys.calls) is allowed
 
 
 @pytest.mark.parametrize(
@@ -205,7 +211,7 @@ def test_errors_keep_http_contract(keys_app: KeysApp, error: Exception, status: 
     assert response.json is not None
     assert response.json["message"].startswith(message)
     if isinstance(error, ApiKeyLimitExceededError):
-        assert response.json["custom"] == "max_keys_exceeded"
+        assert response.json["code"] == "max_keys_exceeded"
 
 
 @pytest.mark.parametrize(
@@ -225,7 +231,8 @@ def test_rbac_admission_controls_service_access(
     permission: RBACPermission,
     allowed: bool,
 ) -> None:
-    from controllers.common.rbac import checks, locators
+    from controllers.common.rbac import locators
+    from services.rbac import resource_access
 
     app, keys, account = keys_app
     account.role = TenantAccountRole.NORMAL
@@ -235,7 +242,7 @@ def test_rbac_admission_controls_service_access(
     monkeypatch.setattr(locators.DatasetId, "owner_id", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(locators.AgentId, "owner_id", lambda *_args, **_kwargs: None)
     check = Mock(return_value=allowed)
-    monkeypatch.setattr(checks.RBACService.CheckAccess, "check", check)
+    monkeypatch.setattr(resource_access.RBACService.CheckAccess, "check", check)
 
     response = app.test_client().get(f"/{kind}/{RESOURCE_ID}")
 
@@ -322,5 +329,5 @@ def test_both_http_routes_enforce_the_same_key_limit(persisted_keys_app: KeysApp
         response = client.post(path)
         assert response.status_code == 400
         assert response.json is not None
-        assert response.json["custom"] == "max_keys_exceeded"
+        assert response.json["code"] == "max_keys_exceeded"
     assert len(sqlite_session.scalars(select(ApiToken)).all()) == 10

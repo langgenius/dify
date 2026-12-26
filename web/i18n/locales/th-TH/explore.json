@@ -1,7 +1,6 @@
 {
   "appCard.try": "รายละเอียด",
   "appCustomize.nameRequired": "ต้องใช้ชื่อแอป",
-  "appCustomize.subTitle": "ไอคอนและชื่อแอป",
   "appCustomize.title": "สร้างแอปจาก {{name}}",
   "apps.allCategories": "ทั้งหมด",
   "apps.description": "เทมเพลตพร้อมใช้งานจากชุมชนและทีม Dify",
@@ -33,7 +32,6 @@
   "sidebar.action.pin": "เข็มกลัด",
   "sidebar.action.rename": "ตั้งชื่อใหม่",
   "sidebar.action.unpin": "ปลดหมุด",
-  "sidebar.webApps": "แอปเว็บ",
   "tryApp.agentConfiguration": "การกำหนดค่าเอเจนต์",
   "tryApp.category": "หมวดหมู่",
   "tryApp.createFromSampleApp": "สร้างจากแอปตัวอย่างนี้",
@@ -43,5 +41,5 @@
   "tryApp.retrying": "กำลังลองอีกครั้ง…",
   "tryApp.tabHeader.detail": "รายละเอียดการออร์เคสตร้า",
   "tryApp.tabHeader.try": "ลองใช้",
-  "tryApp.tryInfo": "นี่คือแอปตัวอย่าง คุณสามารถลองใช้ได้สูงสุด 5 ข้อความ หากต้องการใช้ต่อ ให้คลิก \"สร้างจากแอปตัวอย่างนี้\" และตั้งค่า!"
+  "tryApp.tryInfo": "นี่คือแอปตัวอย่างที่มีจำนวนข้อความทดลองใช้จำกัด หากต้องการใช้ต่อ ให้คลิก \"สร้างจากแอปตัวอย่างนี้\" และตั้งค่าให้เสร็จสิ้น!"
 }

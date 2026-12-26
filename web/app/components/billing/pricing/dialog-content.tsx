@@ -1,5 +1,3 @@
-'use client'
-
 import { DialogBackdrop, DialogClose, DialogPopup } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
@@ -10,7 +8,6 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { PricingContent } from './content'
 
@@ -20,16 +17,16 @@ export function PricingDialogContent() {
   return (
     <>
       <DialogBackdrop className="transition-none" />
-      <DialogPopup className="fixed inset-0 size-full max-h-none max-w-none overflow-hidden rounded-none border-none bg-saas-background p-0 shadow-none transition-none data-ending-style:scale-100 data-ending-style:opacity-100 data-starting-style:scale-100 data-starting-style:opacity-100">
+      <DialogPopup className="fixed inset-0 size-full overflow-hidden bg-background-default">
         <DialogClose
           render={
             <IconButton
               variant="secondary"
               size="xl"
-              className="absolute inset-e-5.5 top-6 z-10 rounded-full"
+              className="absolute end-5 top-6 z-1 rounded-full xl:end-[34px] xl:top-[45px]"
               aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             >
-              <span aria-hidden="true" className="i-ri-close-line size-5" />
+              <span aria-hidden className="i-ri-close-line size-5" />
             </IconButton>
           }
         />
@@ -45,7 +42,7 @@ export function PricingDialogContent() {
           <ScrollAreaScrollbar orientation="horizontal">
             <ScrollAreaThumb />
           </ScrollAreaScrollbar>
-          <ScrollAreaCorner className="bg-saas-background" />
+          <ScrollAreaCorner />
         </ScrollArea>
       </DialogPopup>
     </>

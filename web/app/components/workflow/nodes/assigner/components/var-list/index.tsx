@@ -1,5 +1,3 @@
-'use client'
-import type { FC } from 'react'
 import type { AssignerNodeOperation } from '../../types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -7,8 +5,7 @@ import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dif
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import ListNoDataPlaceholder from '@/app/components/workflow/nodes/_base/components/list-no-data-placeholder'
@@ -19,7 +16,7 @@ import { VarType } from '@/app/components/workflow/types'
 import { AssignerNodeInputType, WriteMode } from '../../types'
 import OperationSelector from '../operation-selector'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   nodeId: string
   list: AssignerNodeOperation[]
@@ -32,9 +29,9 @@ type Props = Readonly<{
   writeModeTypes?: WriteMode[]
   writeModeTypesArr?: WriteMode[]
   writeModeTypesNum?: WriteMode[]
-}>
+}
 
-const VarList: FC<Props> = ({
+const VarList = ({
   readonly,
   nodeId,
   list,
@@ -47,7 +44,7 @@ const VarList: FC<Props> = ({
   writeModeTypes,
   writeModeTypesArr,
   writeModeTypesNum,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'workflowLogic'])
   const handleAssignedVarChange = useCallback(
     (index: number) => {
@@ -183,7 +180,9 @@ const VarList: FC<Props> = ({
                 <OperationSelector
                   value={item.operation}
                   placeholder="Operation"
-                  disabled={!item.variable_selector || item.variable_selector.length === 0}
+                  disabled={
+                    readonly || !item.variable_selector || item.variable_selector.length === 0
+                  }
                   onSelect={handleOperationChange(index, assignedVarType!)}
                   assignedVarType={assignedVarType}
                   writeModeTypes={writeModeTypes}
@@ -216,6 +215,7 @@ const VarList: FC<Props> = ({
                 <>
                   {assignedVarType === 'string' && (
                     <Textarea
+                      readOnly={readonly}
                       aria-label={
                         item.variable_selector?.join('.') ||
                         t(($) => $['nodes.assigner.setParameter'], { ns: 'workflowLogic' })
@@ -227,6 +227,7 @@ const VarList: FC<Props> = ({
                   )}
                   {assignedVarType === 'boolean' && (
                     <BoolValue
+                      disabled={readonly}
                       value={item.value as boolean}
                       onChange={(value) => handleToAssignedVarChange(index)(value)}
                     />
@@ -272,6 +273,7 @@ const VarList: FC<Props> = ({
               size="lg"
               tone="destructive"
               className="shrink-0"
+              disabled={readonly}
               onClick={handleVarRemove(index)}
             >
               <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
@@ -282,4 +284,4 @@ const VarList: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(VarList)
+export default memo(VarList)

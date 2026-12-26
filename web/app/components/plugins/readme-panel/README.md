@@ -4,12 +4,18 @@ The panel owns Readme loading, empty and error presentation. Its store owns the
 selected plugin and drawer/dialog session, while TanStack Query owns the fetched
 text and binary resources.
 
+`ReadmePanelView` owns the shared panel layout and Markdown loading, empty, and
+error states. Console's `ReadmePanelContent` supplies its query result and plugin
+metadata header. WebApp callers can supply their own query result and provider
+header without mounting the Console query or store. Only Console callers pass
+`pluginInfo`, which enables the Console plugin asset endpoint for relative images.
+
 ## API and type ownership
 
 The Console `PluginReadmeApi` and `PluginAssetApi` controllers in
 `api/controllers/console/workspace/plugin.py` own the public HTTP contracts.
-`PluginReadmeResponse` contains `readme: string`; `BinaryFileResponse` is generated
-as `Blob | File`. The backend adapts the daemon's Readme content to the Console
+`PluginReadmeResponse` contains `readme: string`; the asset response declares
+`application/octet-stream` and is generated as `Blob | File`. The backend adapts the daemon's Readme content to the Console
 response. A successful empty string and a failed request are distinct outcomes:
 the panel displays its empty state for the former and its failure state for the
 latter.

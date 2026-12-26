@@ -1,15 +1,22 @@
 import type { ReactNode } from 'react'
 import type { AgentV2NodeType } from '../types'
 import { screen } from '@testing-library/react'
-import { renderWorkflowFlowComponent as render } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowFlowComponent as renderWorkflowFlowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ErrorHandleTypeEnum } from '../../_base/components/error-handle/types'
 import BaseNode from '../../_base/node'
 import { AgentV2Node } from '../node'
 
-const { mockUseAgentRosterDetail, mockUseWorkflowInlineAgentDetail } = vi.hoisted(() => ({
+const navigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const renderWorkflowFlowComponent = createRouterTestRenderer(
+  renderWorkflowFlowComponentWithoutRouter,
+  navigation,
+)
+
+const { mockUseAgentRosterDetail } = vi.hoisted(() => ({
   mockUseAgentRosterDetail: vi.fn(),
-  mockUseWorkflowInlineAgentDetail: vi.fn(),
 }))
 
 vi.mock('../../_base/components/setting-item', () => ({
@@ -25,7 +32,7 @@ vi.mock('../../_base/components/setting-item', () => ({
     children?: ReactNode
   }) => (
     <div>
-      {`${label}:${status || 'normal'}:${tooltip || ''}`}
+      {label}:{status || 'normal'}:{tooltip || ''}
       {children}
     </div>
   ),
@@ -34,25 +41,22 @@ vi.mock('../../_base/components/setting-item', () => ({
 vi.mock('../hooks', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../hooks')>()),
   useAgentRosterDetail: (agentId?: string) => mockUseAgentRosterDetail(agentId),
-  useWorkflowInlineAgentDetail: (nodeId?: string, agentId?: string | null) =>
-    mockUseWorkflowInlineAgentDetail(nodeId, agentId),
   useCreateInlineAgentBinding: () => ({ createInlineAgentBinding: vi.fn() }),
 }))
 
 vi.mock('../../../hooks/use-tool-icon', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../hooks/use-tool-icon')>()),
-  useToolIcon: () => undefined,
+  useToolIconSources: () => ({}),
 }))
 
 vi.mock('@/app/components/workflow/collaboration/hooks/use-collaboration', () => ({
   useCollaboration: () => ({ nodePanelPresence: {} }),
 }))
 
-// BaseNode reads plugin permissions even when rendering an Agent node.
-vi.mock('@/context/permission-state', async () => {
-  const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
-  return createPermissionStateModuleMock(() => ({ workspacePermissionKeys: [] }))
-})
+const render: typeof renderWorkflowFlowComponent = (ui, options) => {
+  const { queryClient } = createConsoleQueryWrapper({ appDslVersion: '0.6.0' })
+  return renderWorkflowFlowComponent(ui, { ...options, queryClient })
+}
 
 const createData = (overrides: Partial<AgentV2NodeType> = {}): AgentV2NodeType => ({
   title: 'Agent',
@@ -83,52 +87,9 @@ describe('agent/node', () => {
           }
         : undefined,
     }))
-    mockUseWorkflowInlineAgentDetail.mockImplementation(
-      (nodeId?: string, agentId?: string | null) => ({
-        isPending: false,
-        data:
-          nodeId && agentId
-            ? {
-                agent: {
-                  id: agentId,
-                  name: 'Workflow Agent 1',
-                  description: '',
-                  scope: 'workflow_only',
-                  status: 'active',
-                },
-              }
-            : undefined,
-      }),
-    )
   })
 
-  it('renders the selected roster agent', () => {
-    const { container } = render(<AgentV2Node id="agent-node" data={createData()} />)
-
-    expect(screen.getByText('workflow.nodes.agent.roster.label')).toHaveClass(
-      'px-2.5',
-      'py-0.5',
-      'system-2xs-medium-uppercase',
-    )
-    expect(screen.getByText('Nadia')).toHaveClass('system-xs-regular', 'text-text-secondary')
-    expect(container.querySelector('.bg-workflow-block-parma-bg')).toHaveClass(
-      'gap-1',
-      'rounded-lg',
-      'p-1',
-    )
-    expect(container.querySelector('.h-1.px-3')).not.toBeInTheDocument()
-  })
-
-  it('renders a stable roster placeholder while agent detail is loading', () => {
-    mockUseAgentRosterDetail.mockReturnValue({ data: undefined })
-
-    const { container } = render(<AgentV2Node id="agent-node" data={createData()} />)
-
-    expect(container.querySelector('.bg-workflow-block-parma-bg')).toBeInTheDocument()
-    expect(container.querySelector('.h-2.w-20')).toBeInTheDocument()
-  })
-
-  it('renders the fixed inline setup name when workflow composer state is loaded', () => {
+  it('renders the fixed inline setup name without waiting for the agent', () => {
     render(
       <AgentV2Node
         id="agent-node"
@@ -143,45 +104,22 @@ describe('agent/node', () => {
     )
 
     expect(mockUseAgentRosterDetail).toHaveBeenCalledWith(undefined)
-    expect(mockUseWorkflowInlineAgentDetail).toHaveBeenCalledWith('agent-node', 'inline-agent-1')
-    expect(screen.queryByText('Workflow Agent 1')).not.toBeInTheDocument()
-    expect(screen.getByText('workflowAgent.nodes.agent.roster.inlineSetup.name')).toHaveClass(
-      'system-xs-regular',
-      'text-text-secondary',
-    )
-    expect(screen.getByText('workflowAgent.nodes.agent.roster.inlineSetup.type')).toHaveClass(
-      'system-2xs-regular',
-      'text-text-tertiary',
-    )
+    expect(
+      screen.getByText('workflowAgent.nodes.agent.roster.inlineSetup.name'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('workflowAgent.nodes.agent.roster.inlineSetup.type'),
+    ).toBeInTheDocument()
   })
 
-  it('renders a stable inline placeholder while agent detail is loading', () => {
-    mockUseWorkflowInlineAgentDetail.mockReturnValue({
-      isPending: true,
-      data: undefined,
-    })
+  it('draws a loading skeleton only while the roster agent loads', () => {
+    mockUseAgentRosterDetail.mockReturnValue({ isPending: true, data: undefined })
+    const { container, rerender } = render(<AgentV2Node id="agent-node" data={createData()} />)
+    expect(container.querySelector('[data-dify-skeleton]')).toBeInTheDocument()
 
-    const { container } = render(
-      <AgentV2Node
-        id="agent-node"
-        data={createData({
-          agent_binding: {
-            binding_type: 'inline_agent',
-            agent_id: 'inline-agent-1',
-            current_snapshot_id: 'snapshot-1',
-          },
-        })}
-      />,
-    )
-
-    expect(
-      screen.queryByText('workflowAgent.nodes.agent.roster.inlineSetup.name'),
-    ).not.toBeInTheDocument()
-    expect(container.querySelector('.bg-workflow-block-parma-bg')).toBeInTheDocument()
-    expect(
-      container.querySelector('.size-8.shrink-0.rounded-full.bg-text-quaternary\\/20'),
-    ).toBeInTheDocument()
-    expect(container.querySelector('.h-2.w-20')).toBeInTheDocument()
+    mockUseAgentRosterDetail.mockReturnValue({ isPending: false, data: undefined })
+    rerender(<AgentV2Node id="agent-node" data={createData()} />)
+    expect(container.querySelector('[data-dify-skeleton]')).not.toBeInTheDocument()
   })
 
   it('renders an error state when no roster agent is selected', () => {
@@ -213,8 +151,9 @@ describe('agent/node', () => {
     const sourceHandles = () =>
       Array.from(container.querySelectorAll('.react-flow__handle.source'), (handle) =>
         handle.getAttribute('data-handleid'),
-      ).sort()
+      ).sort((a, b) => (a ?? '').localeCompare(b ?? ''))
 
+    expect(screen.getByText('Nadia')).toBeInTheDocument()
     expect(sourceHandles()).toEqual(['accepted', 'fail-branch', 'rejected'])
     rerender(
       card({

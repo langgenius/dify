@@ -1,9 +1,10 @@
 import type { ValueSelector, Var } from '../../types'
 import type { Condition, Limit, ListFilterNodeType, OrderBy } from './types'
+import { useAtomValue } from 'jotai'
 import { useCallback, useMemo } from 'react'
-import { useStoreApi } from 'reactflow'
+import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
-import { useIsChatMode, useNodesReadOnly, useWorkflow } from '../../hooks/use-workflow'
+import { useNodesReadOnly, useWorkflowGraph } from '../../hooks/use-workflow'
 import { useWorkflowVariables } from '../../hooks/use-workflow-variables'
 import {
   canFilterVariable,
@@ -23,19 +24,15 @@ import {
 
 const useConfig = (id: string, payload: ListFilterNodeType) => {
   const { nodesReadOnly: readOnly } = useNodesReadOnly()
-  const isChatMode = useIsChatMode()
+  const isChatflow = useAtomValue(isChatflowAtom)
+  const { getNodeById, getBeforeNodesInSameBranch } = useWorkflowGraph()
 
-  const store = useStoreApi()
-  const { getBeforeNodesInSameBranch } = useWorkflow()
-
-  const { getNodes } = store.getState()
-  const currentNode = getNodes().find((n) => n.id === id)
+  const currentNode = getNodeById(id)
+  const parentNode = currentNode?.parentId ? getNodeById(currentNode.parentId) : undefined
   const isInIteration = payload.isInIteration
-  const iterationNode = isInIteration
-    ? getNodes().find((n) => n.id === currentNode!.parentId)
-    : null
+  const iterationNode = isInIteration ? parentNode : null
   const isInLoop = payload.isInLoop
-  const loopNode = isInLoop ? getNodes().find((n) => n.id === currentNode!.parentId) : null
+  const loopNode = isInLoop ? parentNode : null
   const availableNodes = useMemo(() => {
     return getBeforeNodesInSameBranch(id)
   }, [getBeforeNodesInSameBranch, id])
@@ -50,7 +47,7 @@ const useConfig = (id: string, payload: ListFilterNodeType) => {
         parentNode: isInIteration ? iterationNode : loopNode,
         valueSelector: variable || inputs.variable || [],
         availableNodes,
-        isChatMode,
+        isChatflow,
         isConstant: false,
       })
       const itemVarType = getItemVarType(varType)
@@ -60,7 +57,7 @@ const useConfig = (id: string, payload: ListFilterNodeType) => {
       availableNodes,
       getCurrentVariableType,
       inputs.variable,
-      isChatMode,
+      isChatflow,
       isInIteration,
       iterationNode,
       loopNode,
@@ -69,10 +66,7 @@ const useConfig = (id: string, payload: ListFilterNodeType) => {
 
   const { varType, itemVarType } = getType()
 
-  const itemVarTypeShowName = useMemo(
-    () => getItemVarTypeShowName(itemVarType, !!inputs.variable),
-    [inputs.variable, itemVarType],
-  )
+  const itemVarTypeShowName = getItemVarTypeShowName(itemVarType, !!inputs.variable)
 
   const hasSubVariable = supportsSubVariable(varType)
 

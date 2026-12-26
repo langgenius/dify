@@ -17,7 +17,6 @@ from clients.agent_backend.errors import (
 )
 from clients.agent_backend.event_adapter import (
     AgentBackendAgentMessageDeltaInternalEvent,
-    AgentBackendDeferredToolCallInternalEvent,
     AgentBackendInternalEvent,
     AgentBackendInternalEventType,
     AgentBackendRunCancelledInternalEvent,
@@ -44,6 +43,7 @@ from clients.agent_backend.request_builder import (
     AgentBackendRunRequestBuilder,
     AgentBackendWorkflowNodeRunInput,
     redact_for_agent_backend_log,
+    redact_run_request_for_log,
 )
 
 __all__ = [
@@ -57,7 +57,6 @@ __all__ = [
     "WORKFLOW_USER_PROMPT_LAYER_ID",
     "AgentBackendAgentAppRunInput",
     "AgentBackendAgentMessageDeltaInternalEvent",
-    "AgentBackendDeferredToolCallInternalEvent",
     "AgentBackendError",
     "AgentBackendHTTPError",
     "AgentBackendInternalEvent",
@@ -83,4 +82,5 @@ __all__ = [
     "FakeAgentBackendScenario",
     "create_agent_backend_run_client",
     "redact_for_agent_backend_log",
+    "redact_run_request_for_log",
 ]

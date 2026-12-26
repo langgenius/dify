@@ -1,22 +1,21 @@
+import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { PipelineGenerateResponse } from '@dify/contracts/api/console/rag/types.gen'
 import type { StoreApi } from 'zustand'
 import type { DataSourceShape } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
 import type { Datasource } from '@/app/components/rag-pipeline/components/panel/test-run/types'
-import type { DataSourceNotionPageMap, NotionPage } from '@/models/common'
-import type {
-  CrawlResultItem,
-  DocumentItem,
-  CustomFile as File,
-  FileIndexingEstimateResponse,
-} from '@/models/datasets'
-import type {
-  OnlineDriveFile,
-  PublishedPipelineRunPreviewResponse,
-  PublishedPipelineRunResponse,
-} from '@/models/pipeline'
+import type { NotionPage } from '@/models/common'
+import type { CrawlResultItem, DocumentItem, CustomFile as File } from '@/models/datasets'
+import type { OnlineDriveFile } from '@/models/pipeline'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useRef } from 'react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
+import {
+  isPipelineProcessingRun,
+  selectPreviewRunEstimate,
+} from '@/app/components/rag-pipeline/utils/query-select'
 import { DatasourceType } from '@/models/pipeline'
-import { useRunPublishedPipeline } from '@/service/use-pipeline'
+import { consoleQuery } from '@/service/console'
+import { onlineDocumentsQueryOptions } from '../data-source/online-documents/query'
 import {
   buildLocalFileDatasourceInfo,
   buildOnlineDocumentDatasourceInfo,
@@ -29,12 +28,10 @@ type DatasourceActionsParams = {
   datasourceType: string | undefined
   pipelineId: string | undefined
   dataSourceStore: StoreApi<DataSourceShape>
-  setEstimateData: (data: FileIndexingEstimateResponse | undefined) => void
+  setEstimateData: (data: IndexingEstimateResponse | undefined) => void
   setBatchId: (id: string) => void
-  setDocuments: (docs: PublishedPipelineRunResponse['documents']) => void
+  setDocuments: (docs: PipelineGenerateResponse['documents']) => void
   handleNextStep: () => void
-  PagesMapAndSelectedPagesId: DataSourceNotionPageMap
-  currentWorkspacePages: { page_id: string }[] | undefined
   clearOnlineDocumentData: () => void
   clearWebsiteCrawlData: () => void
   clearOnlineDriveData: () => void
@@ -54,18 +51,23 @@ export const useDatasourceActions = ({
   setBatchId,
   setDocuments,
   handleNextStep,
-  PagesMapAndSelectedPagesId,
-  currentWorkspacePages,
   clearOnlineDocumentData,
   clearWebsiteCrawlData,
   clearOnlineDriveData,
   setDatasource,
   canProcess = true,
 }: DatasourceActionsParams) => {
+  const queryClient = useQueryClient()
   const isPreview = useRef(false)
   const formRef = useRef<{ submit: () => void } | null>(null)
 
-  const { mutateAsync: runPublishedPipeline, isIdle, isPending } = useRunPublishedPipeline()
+  const {
+    mutateAsync: runPublishedPipeline,
+    isIdle,
+    isPending,
+  } = useMutation(
+    consoleQuery.rag.pipelines.byPipelineId.workflows.published.run.post.mutationOptions(),
+  )
 
   // Build datasource info for preview (single item)
   const buildPreviewDatasourceInfo = useCallback(() => {
@@ -162,16 +164,19 @@ export const useDatasourceActions = ({
       const datasourceInfoList = buildPreviewDatasourceInfo()
       await runPublishedPipeline(
         {
-          pipeline_id: pipelineId,
-          inputs: data,
-          start_node_id: datasource.nodeId,
-          datasource_type: datasourceType as DatasourceType,
-          datasource_info_list: datasourceInfoList,
-          is_preview: true,
+          params: { pipeline_id: pipelineId },
+          body: {
+            inputs: data,
+            start_node_id: datasource.nodeId,
+            datasource_type: datasourceType as DatasourceType,
+            datasource_info_list: datasourceInfoList,
+            is_preview: true,
+            response_mode: 'blocking',
+          },
         },
         {
           onSuccess: (res) => {
-            setEstimateData((res as PublishedPipelineRunPreviewResponse).data.outputs)
+            if (!isPipelineProcessingRun(res)) setEstimateData(selectPreviewRunEstimate(res))
           },
         },
       )
@@ -196,17 +201,21 @@ export const useDatasourceActions = ({
       const datasourceInfoList = buildProcessDatasourceInfo()
       await runPublishedPipeline(
         {
-          pipeline_id: pipelineId,
-          inputs: data,
-          start_node_id: datasource.nodeId,
-          datasource_type: datasourceType as DatasourceType,
-          datasource_info_list: datasourceInfoList,
-          is_preview: false,
+          params: { pipeline_id: pipelineId },
+          body: {
+            inputs: data,
+            start_node_id: datasource.nodeId,
+            datasource_type: datasourceType as DatasourceType,
+            datasource_info_list: datasourceInfoList,
+            is_preview: false,
+            response_mode: 'blocking',
+          },
         },
         {
           onSuccess: (res) => {
-            setBatchId((res as PublishedPipelineRunResponse).batch || '')
-            setDocuments((res as PublishedPipelineRunResponse).documents || [])
+            if (!isPipelineProcessingRun(res)) return
+            setBatchId(res.batch)
+            setDocuments(res.documents)
             handleNextStep()
             trackEvent('dataset_document_added', {
               data_source_type: datasourceType,
@@ -290,17 +299,28 @@ export const useDatasourceActions = ({
   // Select all handler
   const handleSelectAll = useCallback(
     (checked: boolean) => {
-      const { onlineDriveFileList, setOnlineDocuments, setSelectedFileIds, setSelectedPagesId } =
-        dataSourceStore.getState()
+      const {
+        currentCredentialId,
+        onlineDriveFileList,
+        setOnlineDocuments,
+        setSelectedFileIds,
+        setSelectedPagesId,
+      } = dataSourceStore.getState()
 
-      if (datasourceType === DatasourceType.onlineDocument) {
-        const allIds = currentWorkspacePages?.map((page) => page.page_id) || []
-        if (checked) {
-          const selectedPages = Array.from(allIds).map(
-            (pageId) => PagesMapAndSelectedPagesId[pageId]!,
-          )
-          setOnlineDocuments(selectedPages)
-          setSelectedPagesId(new Set(allIds))
+      if (datasourceType === DatasourceType.onlineDocument && datasource) {
+        const workspace = queryClient.getQueryData(
+          onlineDocumentsQueryOptions({
+            pipelineId,
+            nodeId: datasource.nodeId,
+            isInPipeline: false,
+            parameters: datasource.nodeData.datasource_parameters,
+            credentialId: currentCredentialId,
+          }).queryKey,
+        )?.[0]
+        if (checked && workspace) {
+          const { pages, workspace_id } = workspace
+          setOnlineDocuments(pages.map((page) => ({ ...page, workspace_id })))
+          setSelectedPagesId(new Set(pages.map((page) => page.page_id)))
         } else {
           setOnlineDocuments([])
           setSelectedPagesId(new Set())
@@ -315,7 +335,7 @@ export const useDatasourceActions = ({
         else setSelectedFileIds([])
       }
     },
-    [PagesMapAndSelectedPagesId, currentWorkspacePages, dataSourceStore, datasourceType],
+    [dataSourceStore, datasource, datasourceType, pipelineId, queryClient],
   )
 
   // Clear datasource data based on type

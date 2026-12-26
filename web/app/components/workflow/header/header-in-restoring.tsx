@@ -1,27 +1,27 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
-import { RiHistoryLine } from '@remixicon/react'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
+import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
+import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { deploymentEditionAtom } from '@/features/system-features/state'
-import useTheme from '@/hooks/use-theme'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import {
-  useInvalidAllLastRun,
-  useResetWorkflowVersionHistory,
-  useRestoreWorkflow,
-} from '@/service/use-workflow'
-import { FlowType } from '@/types/common'
-import { useHooksStore } from '../hooks-store'
+  lastRunQueryKey,
+  restoreWorkflowMutationOptions,
+  workflowVersionHistoryKey,
+} from '@/service/workflow-queries'
 import { useWorkflowRefreshDraft } from '../hooks/use-workflow-refresh-draft'
 import { useWorkflowRun } from '../hooks/use-workflow-run'
-import { useStore, useWorkflowStore } from '../store'
+import { useStore, useWorkflowStore } from '../store/workflow'
 import { WorkflowVersion } from '../types'
 import RestoringTitle from './restoring-title'
 
@@ -30,8 +30,7 @@ export type HeaderInRestoringProps = {
 }
 const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
   const { t } = useTranslation(['billing', 'workflow', 'workflowHistory'])
-  const { theme } = useTheme()
-  const [isRestorePlanUpgradeModalOpen, setIsRestorePlanUpgradeModalOpen] = useState(false)
+  const describeRequestError = useRequestErrorDescriber()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -44,38 +43,35 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
     ...userProfileQueryOptions(),
     select: (data) => data.profile,
   })
-  const configsMap = useHooksStore((s) => s.configsMap)
-  const invalidAllLastRun = useInvalidAllLastRun(configsMap?.flowType, configsMap?.flowId)
+  const resource = useAtomValue(editorResourceAtom)
+  const resourceId = getEditorResourceId(resource)
+  const queryClient = useQueryClient()
+  const invalidAllLastRun = useCallback(
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)]),
+    [queryClient, resource],
+  )
   const { deleteAllInspectVars } = workflowStore.getState()
   const currentVersion = useStore((s) => s.currentVersion)
   const setShowWorkflowVersionHistoryPanel = useStore((s) => s.setShowWorkflowVersionHistoryPanel)
 
   const { handleLoadBackupDraft } = useWorkflowRun()
   const { handleRefreshWorkflowDraft } = useWorkflowRefreshDraft()
-  const { mutateAsync: restoreWorkflow } = useRestoreWorkflow()
-  const resetWorkflowVersionHistory = useResetWorkflowVersionHistory()
+  const { mutateAsync: restoreWorkflow } = useMutation(restoreWorkflowMutationOptions(resource))
+  const resetWorkflowVersionHistory = useCallback(
+    () => queryClient.resetQueries({ queryKey: workflowVersionHistoryKey(resource) }),
+    [queryClient, resource],
+  )
   const canRestore =
-    !!currentVersion?.id && !!configsMap?.flowId && currentVersion.version !== WorkflowVersion.Draft
+    !!currentVersion?.id && !!resourceId && currentVersion.version !== WorkflowVersion.Draft
   const isPlanUnavailable = deploymentEdition === 'CLOUD' && plan === undefined
-  const canEmitCollaborationEvents = configsMap?.flowType === FlowType.appFlow
+  const requiresUpgrade = deploymentEdition === 'CLOUD' && plan === 'sandbox'
+  const canEmitCollaborationEvents = resource.kind === 'app'
 
   const handleCancelRestore = useCallback(() => {
     handleLoadBackupDraft()
     workflowStore.setState({ isRestoring: false })
     setShowWorkflowVersionHistoryPanel(false)
   }, [workflowStore, handleLoadBackupDraft, setShowWorkflowVersionHistoryPanel])
-
-  const restoreVersionUrl = useCallback(
-    (versionId: string) => {
-      if (!configsMap?.flowId) return ''
-      if (configsMap.flowType === FlowType.ragPipeline)
-        return `/rag/pipelines/${configsMap.flowId}/workflows/${versionId}/restore`
-      if (configsMap.flowType === FlowType.snippet)
-        return `/snippets/${configsMap.flowId}/workflows/${versionId}/restore`
-      return `/apps/${configsMap.flowId}/workflows/${versionId}/restore`
-    },
-    [configsMap?.flowId, configsMap?.flowType],
-  )
 
   const emitRestoreIntent = useCallback(async () => {
     if (!currentVersion || !canEmitCollaborationEvents) return
@@ -113,28 +109,23 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
   )
 
   const emitWorkflowUpdate = useCallback(async () => {
-    if (!configsMap?.flowId || !canEmitCollaborationEvents) return
+    if (!resourceId || !canEmitCollaborationEvents) return
     try {
       const { collaborationManager } = await import('../collaboration/core/collaboration-manager')
-      collaborationManager.emitWorkflowUpdate(configsMap.flowId)
+      collaborationManager.emitWorkflowUpdate(resourceId)
     } catch (error) {
       console.error('Failed to emit workflow update:', error)
     }
-  }, [canEmitCollaborationEvents, configsMap?.flowId])
+  }, [canEmitCollaborationEvents, resourceId])
 
   const handleRestore = useCallback(async () => {
-    if (isPlanUnavailable || !canRestore || !currentVersion) return
-
-    if (deploymentEdition === 'CLOUD' && plan === 'sandbox') {
-      setIsRestorePlanUpgradeModalOpen(true)
-      return
-    }
+    if (isPlanUnavailable || !canRestore || !currentVersion || requiresUpgrade) return
 
     setShowWorkflowVersionHistoryPanel(false)
     await emitRestoreIntent()
 
     try {
-      await restoreWorkflow(restoreVersionUrl(currentVersion.id))
+      await restoreWorkflow(currentVersion.id)
       workflowStore.setState({ isRestoring: false })
       workflowStore.setState({ backupDraft: undefined })
       handleRefreshWorkflowDraft()
@@ -143,8 +134,13 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
       invalidAllLastRun()
       await emitRestoreComplete(true)
       await emitWorkflowUpdate()
-    } catch {
-      toast.error(t(($) => $['versionHistory.action.restoreFailure'], { ns: 'workflowHistory' }))
+    } catch (error) {
+      toast.error(
+        describeRequestError(
+          error,
+          t(($) => $['versionHistory.action.restoreFailure'], { ns: 'workflowHistory' }),
+        ),
+      )
       await emitRestoreComplete(false, 'restore failed')
     } finally {
       resetWorkflowVersionHistory()
@@ -154,15 +150,14 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
     isPlanUnavailable,
     canRestore,
     currentVersion,
-    deploymentEdition,
-    plan,
+    requiresUpgrade,
     setShowWorkflowVersionHistoryPanel,
     emitRestoreIntent,
     restoreWorkflow,
-    restoreVersionUrl,
     workflowStore,
     handleRefreshWorkflowDraft,
     t,
+    describeRequestError,
     deleteAllInspectVars,
     invalidAllLastRun,
     emitRestoreComplete,
@@ -171,44 +166,44 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
     onRestoreSettled,
   ])
 
+  const restoreButton = (
+    <Button
+      onClick={requiresUpgrade ? undefined : handleRestore}
+      disabled={isPlanUnavailable || !canRestore}
+      variant="primary"
+      className="rounded-lg inset-ring-1 inset-ring-transparent dark:bg-white/10 dark:inset-ring-black/5 dark:backdrop-blur-xs"
+    >
+      {t(($) => $['common.restore'], { ns: 'workflow' })}
+    </Button>
+  )
+
   return (
     <>
       <div>
         <RestoringTitle />
       </div>
       <div className="flex items-center justify-end gap-x-2">
-        <Button
-          onClick={handleRestore}
-          disabled={isPlanUnavailable || !canRestore}
-          variant="primary"
-          className={cn(
-            'rounded-lg inset-ring-1 inset-ring-transparent',
-            theme === 'dark' && 'bg-white/10 inset-ring-black/5 backdrop-blur-xs',
-          )}
-        >
-          {t(($) => $['common.restore'], { ns: 'workflow' })}
-        </Button>
+        {requiresUpgrade ? (
+          <Dialog>
+            <DialogTrigger disabled={isPlanUnavailable || !canRestore} render={restoreButton} />
+            <PlanUpgradeDialogContent
+              title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
+              description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
+            />
+          </Dialog>
+        ) : (
+          restoreButton
+        )}
         <Button
           onClick={handleCancelRestore}
-          className={cn(
-            'rounded-lg text-components-button-secondary-accent-text inset-ring-1 inset-ring-transparent',
-            theme === 'dark' && 'bg-white/10 inset-ring-black/5 backdrop-blur-xs',
-          )}
+          className="rounded-lg text-components-button-secondary-accent-text inset-ring-1 inset-ring-transparent dark:bg-white/10 dark:inset-ring-black/5 dark:backdrop-blur-xs"
         >
           <div className="flex items-center gap-x-0.5">
-            <RiHistoryLine className="size-4" />
+            <span aria-hidden="true" className="i-ri-history-line size-4" />
             <span className="px-0.5">{t(($) => $['common.exitVersions'], { ns: 'workflow' })}</span>
           </div>
         </Button>
       </div>
-      {isRestorePlanUpgradeModalOpen && (
-        <PlanUpgradeModal
-          show
-          onClose={() => setIsRestorePlanUpgradeModalOpen(false)}
-          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })!}
-          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })!}
-        />
-      )}
     </>
   )
 }

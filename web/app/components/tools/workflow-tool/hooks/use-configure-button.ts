@@ -8,15 +8,18 @@ import type {
 } from '@/app/components/tools/types'
 import type { InputVar } from '@/app/components/workflow/types'
 import type { PublishWorkflowParams } from '@/types/workflow'
-import { useEffect, useMemo, useRef } from 'react'
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/notifications'
-import { createWorkflowToolProvider, saveWorkflowToolProvider } from '@/service/tools'
+import { selectWorkflowToolDetail } from '@/app/components/tools/utils/query-select'
 import {
-  useInvalidateAllWorkflowTools,
-  useInvalidateWorkflowToolDetailByAppID,
-  useWorkflowToolDetailByAppID,
-} from '@/service/use-tools'
+  toWorkflowToolCreateBody,
+  toWorkflowToolUpdateBody,
+} from '@/app/components/tools/utils/request-body'
+import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { getErrorMessage } from '@/utils/error-message'
 
 // region Pure helpers
 
@@ -129,98 +132,105 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
   const { t } = useTranslation(['common'])
 
   // Data fetching via React Query
-  const { data: detail, isLoading } = useWorkflowToolDetailByAppID(
-    workflowAppId,
-    enabled && published,
+  const queryClient = useQueryClient()
+  const detailQueryKey = useMemo(
+    () =>
+      consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryKey({
+        input: { query: { workflow_app_id: workflowAppId } },
+      }),
+    [workflowAppId],
+  )
+  const { data: detail, isLoading } = useQuery(
+    consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryOptions({
+      input:
+        enabled && published && workflowAppId
+          ? { query: { workflow_app_id: workflowAppId } }
+          : skipToken,
+      select: selectWorkflowToolDetail,
+    }),
   )
 
-  // Invalidation functions (store in ref for stable effect dependency)
-  const invalidateDetail = useInvalidateWorkflowToolDetailByAppID()
-  const invalidateAllWorkflowTools = useInvalidateAllWorkflowTools()
-
-  const invalidateDetailRef = useRef(invalidateDetail)
-  useEffect(() => {
-    invalidateDetailRef.current = invalidateDetail
-  }, [invalidateDetail])
+  // The mutations below toast a failed save together with a failed publish.
+  const { mutateAsync: createWorkflowToolProvider } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.workflow.create.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const { mutateAsync: saveWorkflowToolProvider } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.workflow.update.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
 
   // Refetch when detailNeedUpdate becomes true
   useEffect(() => {
-    if (enabled && detailNeedUpdate) invalidateDetailRef.current(workflowAppId)
-  }, [detailNeedUpdate, enabled, workflowAppId])
+    if (enabled && detailNeedUpdate) void invalidateQueryKeys(queryClient, [detailQueryKey])
+  }, [detailNeedUpdate, detailQueryKey, enabled, queryClient])
 
   // Computed values
   const outdated = useMemo(() => isParametersOutdated(detail, inputs), [detail, inputs])
 
-  const payload = useMemo(() => {
-    const hasPublishedDetail = published && detail?.tool
-
-    const parameters = !published
-      ? buildNewParameters(inputs)
-      : hasPublishedDetail
-        ? buildExistingParameters(inputs, detail)
-        : []
-
-    const outputParameters = !published
-      ? buildNewOutputParameters(outputs)
-      : hasPublishedDetail
-        ? buildExistingOutputParameters(outputs, detail)
-        : []
-
-    return {
-      icon: detail?.icon || icon,
-      label: detail?.label || name,
-      name: detail?.name || '',
-      description: detail?.description || description,
-      parameters,
-      outputParameters,
-      labels: detail?.tool?.labels || [],
-      privacy_policy: detail?.privacy_policy || '',
-      ...(published
-        ? { workflow_tool_id: detail?.workflow_tool_id }
-        : { workflow_app_id: workflowAppId }),
-    }
-  }, [detail, published, workflowAppId, icon, name, description, inputs, outputs])
-
-  // Mutation handlers (not memoized — only used in conditionally-rendered modal)
-  const handleCreate = async (data: WorkflowToolProviderRequest & { workflow_app_id: string }) => {
-    try {
-      await handlePublish()
-      await createWorkflowToolProvider(data)
-      invalidateAllWorkflowTools()
-      onRefreshData?.()
-      invalidateDetail(workflowAppId)
-      toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-      onConfigured?.()
-    } catch (e) {
-      toast.error((e as Error).message)
-    }
+  const createPayload = {
+    icon,
+    label: name,
+    name: '',
+    description,
+    parameters: buildNewParameters(inputs),
+    outputParameters: buildNewOutputParameters(outputs),
+    labels: [],
+    privacy_policy: '',
+    workflow_app_id: workflowAppId,
   }
+  const getUpdatePayload = (detail: WorkflowToolProviderResponse) => ({
+    icon: detail.icon,
+    label: detail.label || name,
+    name: detail.name,
+    description: detail.description || description,
+    parameters: buildExistingParameters(inputs, detail),
+    outputParameters: buildExistingOutputParameters(outputs, detail),
+    labels: detail.tool.labels,
+    privacy_policy: detail.privacy_policy,
+    workflow_tool_id: detail.workflow_tool_id,
+  })
 
-  const handleUpdate = async (
-    data: WorkflowToolProviderRequest &
-      Partial<{
-        workflow_app_id: string
-        workflow_tool_id: string
-      }>,
-  ) => {
-    try {
-      await handlePublish()
-      await saveWorkflowToolProvider(data)
-      onRefreshData?.()
-      invalidateAllWorkflowTools()
-      invalidateDetail(workflowAppId)
-      toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-      onConfigured?.()
-    } catch (e) {
-      toast.error((e as Error).message)
-    }
+  const handleConfigured = () => {
+    onRefreshData?.()
+    toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+    onConfigured?.()
   }
+  // Publishing and saving are one action for the user, pending and failing as one.
+  const creation = useMutation({
+    mutationFn: async (data: WorkflowToolProviderRequest & { workflow_app_id: string }) => {
+      await handlePublish()
+      await createWorkflowToolProvider({ body: toWorkflowToolCreateBody(data) })
+    },
+    onSuccess: handleConfigured,
+    onError: (error) => toast.error(getErrorMessage(error)),
+    meta: { errorToast: false },
+  })
+  const update = useMutation({
+    mutationFn: async (
+      data: WorkflowToolProviderRequest &
+        Partial<{
+          workflow_app_id: string
+          workflow_tool_id: string
+        }>,
+    ) => {
+      await handlePublish()
+      await saveWorkflowToolProvider({ body: toWorkflowToolUpdateBody(data) })
+    },
+    onSuccess: handleConfigured,
+    onError: (error) => toast.error(getErrorMessage(error)),
+    meta: { errorToast: false },
+  })
 
   return {
     isLoading,
     outdated,
-    payload,
-    handleCreate,
-    handleUpdate,
+    isSaving: creation.isPending || update.isPending,
+    createPayload,
+    getUpdatePayload,
+    handleCreate: creation.mutate,
+    handleUpdate: update.mutate,
   }
 }

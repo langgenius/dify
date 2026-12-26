@@ -1,151 +1,153 @@
-import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import { screen } from '@testing-library/react'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
-import { AppModeEnum } from '@/types/app'
+import type {
+  AppDetailWithSite,
+  AppMode,
+  WorkflowTriggerResponse,
+} from '@dify/contracts/api/console/apps/types.gen'
+import { screen, waitFor } from '@testing-library/react'
+import { AccessMode } from '@/models/access-control'
+import { consoleQuery } from '@/service/console'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithoutRouter,
+} from '@/test/console/query-data'
+import { installFakeApi } from '@/test/fake-api'
+import {
+  createAppDetailFixture,
+  createAppModelConfigFixture,
+  createAppSiteFixture,
+} from '@/test/fixtures/app'
+import { createRouterTestRenderer } from '@/test/navigation'
+import { AppACLPermission } from '@/utils/permission'
 import EmptyElement from '../empty-element'
 
-vi.mock('react-i18next', async () => {
-  const { withSelectorKey, withSelectorKeyProps } = await import('@/test/i18n-mock')
-  return {
-    useTranslation: () => ({
-      t: withSelectorKey((key: string) => key),
-    }),
-    Trans: withSelectorKeyProps(
-      ({
-        i18nKey,
-        components,
-      }: {
-        i18nKey: string
-        components: Record<string, React.ReactNode>
-      }) => (
-        <span>
-          {i18nKey}
-          {components.shareLink}
-          {components.testLink}
-        </span>
-      ),
-    ),
-  }
-})
-
-vi.mock('@/utils/app-redirection', () => ({
-  getRedirectionPath: (isTest: boolean, _app: AppDetailWithSite) =>
-    isTest ? '/test-path' : '/prod-path',
-}))
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('@/utils/var', () => ({
   basePath: '/base',
 }))
 
-describe('EmptyElement', () => {
-  const createMockAppDetail = (mode: AppModeEnum) =>
-    createAppDetailFixture({
-      id: 'test-app-id',
-      name: 'Test App',
-      description: 'Test description',
-      mode,
-      icon_type: 'emoji',
-      icon: 'test-icon',
-      icon_background: '#ffffff',
-      enable_site: true,
-      enable_api: true,
-      created_at: Date.now(),
-      site: createAppSiteFixture({
-        access_token: 'test-token',
-        app_base_url: 'https://app.example.com',
-      }),
-    })
-
-  describe('Rendering', () => {
-    it('should render empty element with title', () => {
-      const appDetail = createMockAppDetail(AppModeEnum.CHAT)
-      render(<EmptyElement appDetail={appDetail} />)
-
-      expect(screen.getByText('table.empty.element.title')).toBeInTheDocument()
-    })
-
-    it('should render Trans component with i18n key', () => {
-      const appDetail = createMockAppDetail(AppModeEnum.CHAT)
-      render(<EmptyElement appDetail={appDetail} />)
-
-      expect(screen.getByText('table.empty.element.content', { exact: false })).toBeInTheDocument()
-    })
+const createApp = (mode: AppMode, overrides: Partial<AppDetailWithSite> = {}) =>
+  createAppDetailFixture({
+    id: 'test-app-id',
+    permission_keys: [AppACLPermission.AccessPointView, AppACLPermission.ViewLayout],
+    mode,
+    workflow:
+      mode === 'workflow' || mode === 'advanced-chat' ? { id: 'published', type: mode } : null,
+    model_config: createAppModelConfigFixture(),
+    site: createAppSiteFixture({
+      access_token: 'test-token',
+      app_base_url: 'https://app.example.com',
+    }),
+    ...overrides,
   })
 
-  describe('App Mode Handling', () => {
-    it('should use CHAT mode for chat apps', () => {
-      const appDetail = createMockAppDetail(AppModeEnum.CHAT)
-      render(<EmptyElement appDetail={appDetail} />)
-
-      const link = screen.getAllByRole('link')[0]
-      expect(link).toHaveAttribute('href', 'https://app.example.com/base/chat/test-token')
-    })
-
-    it('should use COMPLETION mode for completion apps', () => {
-      const appDetail = createMockAppDetail(AppModeEnum.COMPLETION)
-      render(<EmptyElement appDetail={appDetail} />)
-
-      const link = screen.getAllByRole('link')[0]
-      expect(link).toHaveAttribute('href', 'https://app.example.com/base/completion/test-token')
-    })
-
-    it('should use WORKFLOW mode for workflow apps', () => {
-      const appDetail = createMockAppDetail(AppModeEnum.WORKFLOW)
-      render(<EmptyElement appDetail={appDetail} />)
-
-      const link = screen.getAllByRole('link')[0]
-      expect(link).toHaveAttribute('href', 'https://app.example.com/base/workflow/test-token')
-    })
-
-    it('should use CHAT mode for advanced-chat apps', () => {
-      const appDetail = createMockAppDetail(AppModeEnum.ADVANCED_CHAT)
-      render(<EmptyElement appDetail={appDetail} />)
-
-      const link = screen.getAllByRole('link')[0]
-      expect(link).toHaveAttribute('href', 'https://app.example.com/base/chat/test-token')
-    })
-
-    it('should use CHAT mode for agent-chat apps', () => {
-      const appDetail = createMockAppDetail(AppModeEnum.AGENT_CHAT)
-      render(<EmptyElement appDetail={appDetail} />)
-
-      const link = screen.getAllByRole('link')[0]
-      expect(link).toHaveAttribute('href', 'https://app.example.com/base/chat/test-token')
-    })
-  })
-
-  it.each([null, createAppSiteFixture({ access_token: null })])(
-    'keeps the editor link without offering an unavailable site link',
-    (site) => {
-      render(<EmptyElement appDetail={createAppDetailFixture({ site })} />)
-
-      const links = screen.getAllByRole('link')
-      expect(links).toHaveLength(1)
-      expect(links[0]).toHaveAttribute('href', '/test-path')
-    },
+function renderWorkflow(triggers: WorkflowTriggerResponse[]) {
+  const appDetail = createApp('workflow')
+  const queryClient = createConsoleQueryClient()
+  queryClient.setQueryData(
+    consoleQuery.apps.byAppId.triggers.get.queryKey({
+      input: { params: { app_id: appDetail.id } },
+    }),
+    { data: triggers },
   )
+  render(<EmptyElement appDetail={appDetail} />, { queryClient })
+}
 
-  describe('Links', () => {
-    it('should render share link with correct attributes', () => {
-      const appDetail = createMockAppDetail(AppModeEnum.CHAT)
-      render(<EmptyElement appDetail={appDetail} />)
+describe('EmptyElement', () => {
+  it.each<{ mode: AppMode; path: string }>([
+    { mode: 'chat', path: 'chat' },
+    { mode: 'advanced-chat', path: 'chat' },
+    { mode: 'agent-chat', path: 'chat' },
+    { mode: 'completion', path: 'completion' },
+    { mode: 'workflow', path: 'workflow' },
+  ])('explains how to generate $mode logs and links to the published app', ({ mode, path }) => {
+    if (mode === 'workflow') renderWorkflow([])
+    else render(<EmptyElement appDetail={createApp(mode)} />)
 
-      const links = screen.getAllByRole('link')
-      const shareLink = links[0]
+    expect(screen.getByText(`appLog.table.empty.element.${path}`)).toBeVisible()
+    expect(screen.getByText('appLog.table.empty.element.filters')).toBeVisible()
+    const open = screen.getByRole('link', { name: /openWebApp/ })
+    expect(open).toHaveAttribute('href', `https://app.example.com/base/${path}/test-token`)
+    expect(open).toHaveAttribute('target', '_blank')
+    expect(open).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(screen.getByRole('link', { name: /accessMethods/ })).toHaveAttribute(
+      'href',
+      '/app/test-app-id/access-point',
+    )
+  })
 
-      expect(shareLink).toHaveAttribute('target', '_blank')
-      expect(shareLink).toHaveAttribute('rel', 'noopener noreferrer')
+  it.each([
+    createApp('chat', { site: null }),
+    createApp('chat', { site: createAppSiteFixture({ access_token: null }) }),
+    createApp('chat', { enable_site: false }),
+    createApp('completion', { model_config: null }),
+    createApp('advanced-chat', { workflow: null }),
+    createApp('workflow', { workflow: null }),
+  ])('only offers access methods when the $mode site is unavailable', (appDetail) => {
+    render(<EmptyElement appDetail={appDetail} />)
+    expect(screen.getAllByRole('link')).toHaveLength(1)
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/app/test-app-id/access-point')
+  })
+
+  it('does not suggest manually running a trigger-based workflow', () => {
+    renderWorkflow([
+      {
+        id: 'trigger-1',
+        trigger_type: 'trigger-webhook',
+        title: 'Webhook',
+        node_id: 'trigger',
+        provider_name: 'Webhook',
+        icon: '',
+        status: 'disabled',
+        created_at: '2026-10-20T00:00:00Z',
+        updated_at: '2026-10-20T00:00:00Z',
+      },
+    ])
+    expect(screen.queryByRole('link', { name: /openWebApp/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /accessMethods/ })).toBeVisible()
+  })
+
+  it('keeps the guidance without links when the user can only view logs', () => {
+    render(
+      <EmptyElement
+        appDetail={createApp('chat', { permission_keys: [AppACLPermission.LogAndAnnotation] })}
+      />,
+    )
+    expect(screen.getByText('appLog.table.empty.element.chat')).toBeVisible()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it.each([true, false])('updates the Web App link when access changes to %s', async (result) => {
+    onTestFinished(
+      installFakeApi({
+        console: {
+          enterprise: {
+            webAppAuth: {
+              isUserAllowedToAccessWebApp: () => ({ result }),
+            },
+          },
+        },
+      }),
+    )
+    const appDetail = createApp('chat', { access_mode: AccessMode.ORGANIZATION })
+    const queryClient = createConsoleQueryClient()
+    queryClient.setQueryData(
+      consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.queryKey({
+        input: { query: { appId: appDetail.id } },
+      }),
+      { result: !result },
+    )
+    render(<EmptyElement appDetail={appDetail} />, {
+      queryClient,
+      systemFeatures: { webapp_auth: { enabled: true } },
     })
-
-    it('should render test link with redirection path', () => {
-      const appDetail = createMockAppDetail(AppModeEnum.CHAT)
-      render(<EmptyElement appDetail={appDetail} />)
-
-      const links = screen.getAllByRole('link')
-      const testLink = links[1]
-
-      expect(testLink).toHaveAttribute('href', '/test-path')
-    })
+    expect(screen.getByRole('link', { name: /accessMethods/ })).toBeVisible()
+    // The first request in this file also loads the enterprise contract.
+    await waitFor(
+      () => {
+        expect(Boolean(screen.queryByRole('link', { name: /openWebApp/ }))).toBe(result)
+      },
+      { timeout: 4000 },
+    )
   })
 })

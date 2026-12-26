@@ -1,7 +1,6 @@
 import { TOGGLE_LINK_COMMAND } from '@lexical/link'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import { escape } from 'es-toolkit/string'
 import { CLICK_COMMAND, COMMAND_PRIORITY_LOW } from 'lexical'
 import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,7 +10,7 @@ import { urlRegExp } from '../../utils'
 
 const getClickedLinkElement = (target: EventTarget | null) => {
   return target instanceof HTMLElement
-    ? (target.closest('.note-editor-theme_link') as HTMLElement | null)
+    ? target.closest<HTMLElement>('.note-editor-theme_link')
     : null
 }
 
@@ -19,9 +18,12 @@ export const useOpenLink = () => {
   const [editor] = useLexicalComposerContext()
   const noteEditorStore = useNoteEditorStore()
   useEffect(() => {
-    return mergeRegister(
+    let updateTimer: ReturnType<typeof setTimeout> | undefined
+    let clickTimer: ReturnType<typeof setTimeout> | undefined
+    const unregister = mergeRegister(
       editor.registerUpdateListener(() => {
-        setTimeout(() => {
+        clearTimeout(updateTimer)
+        updateTimer = setTimeout(() => {
           const {
             selectedLinkUrl,
             selectedIsLink,
@@ -45,7 +47,8 @@ export const useOpenLink = () => {
       editor.registerCommand(
         CLICK_COMMAND,
         (payload) => {
-          setTimeout(() => {
+          clearTimeout(clickTimer)
+          clickTimer = setTimeout(() => {
             const {
               selectedLinkUrl,
               selectedIsLink,
@@ -88,6 +91,11 @@ export const useOpenLink = () => {
         COMMAND_PRIORITY_LOW,
       ),
     )
+    return () => {
+      unregister()
+      clearTimeout(updateTimer)
+      clearTimeout(clickTimer)
+    }
   }, [editor, noteEditorStore])
 }
 export const useLink = () => {
@@ -100,7 +108,7 @@ export const useLink = () => {
         toast.error(t(($) => $['nodes.note.editor.invalidUrl'], { ns: 'workflow' }))
         return
       }
-      editor.dispatchCommand(TOGGLE_LINK_COMMAND, escape(url))
+      editor.dispatchCommand(TOGGLE_LINK_COMMAND, url)
       const { setLinkAnchorElement } = noteEditorStore.getState()
       setLinkAnchorElement()
     },

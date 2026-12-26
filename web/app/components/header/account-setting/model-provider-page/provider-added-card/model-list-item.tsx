@@ -1,22 +1,19 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ModelItem, ModelProvider } from '../declarations'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
-import { disableModel, enableModel } from '@/service/common'
 import { consoleQuery } from '@/service/console'
-import { hasPermission } from '@/utils/permission'
+import { canConfigureModelsAtom } from '../atoms'
 import { ModelStatusEnum } from '../declarations'
-import { useUpdateModelList } from '../hooks'
-import { ConfigModel } from '../model-auth'
+import ConfigModel from '../model-auth/config-model'
 import ModelIcon from '../model-icon'
 import ModelName from '../model-name'
 
@@ -24,21 +21,15 @@ type ModelListItemProps = {
   model: ModelItem
   provider: ModelProvider | ModelProviderSummaryResponse
   isConfigurable: boolean
-  isLoadingLoadBalancing?: boolean
-  isLoadBalancingDisabled?: boolean
   onChange?: (provider: string) => void
-  onModifyLoadBalancing?: (model: ModelItem) => void
 }
 
-const ModelListItem = ({
+export default function ModelListItem({
   model,
   provider,
   isConfigurable,
-  isLoadingLoadBalancing,
-  isLoadBalancingDisabled,
   onChange,
-  onModifyLoadBalancing,
-}: ModelListItemProps) => {
+}: ModelListItemProps) {
   const { t } = useTranslation(['modelProvider'])
   const modelNameId = useId()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
@@ -50,73 +41,37 @@ const ModelListItem = ({
       }),
     }),
   )
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const configurableStatuses: ModelStatusEnum[] = [ModelStatusEnum.active, ModelStatusEnum.disabled]
-  const canConfigureModels = hasPermission(workspacePermissionKeys, 'plugin.model_config')
-  const queryClient = useQueryClient()
-  const updateModelList = useUpdateModelList()
-  const modelProviderModelListQueryKey =
-    consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-      input: {
-        params: {
-          provider: provider.provider,
-        },
-      },
-    })
+  const canConfigureModels = useAtomValue(canConfigureModelsAtom)
+  const { mutateAsync: enableModel } = useMutation(
+    consoleQuery.workspaces.current.modelProviders.byProvider.models.enable.patch.mutationOptions(),
+  )
+  const { mutateAsync: disableModel } = useMutation(
+    consoleQuery.workspaces.current.modelProviders.byProvider.models.disable.patch.mutationOptions(),
+  )
 
-  const toggleModelEnablingStatus = useCallback(
-    async (enabled: boolean) => {
-      if (enabled)
-        await enableModel(
-          `/workspaces/current/model-providers/${provider.provider}/models/enable`,
-          { model: model.model, model_type: model.model_type },
-        )
-      else
-        await disableModel(
-          `/workspaces/current/model-providers/${provider.provider}/models/disable`,
-          { model: model.model, model_type: model.model_type },
-        )
-
-      queryClient.invalidateQueries({
-        queryKey: modelProviderModelListQueryKey,
-        exact: true,
-        refetchType: 'none',
+  const toggleTimeout = useTimeout()
+  const handleEnabledChange = (enabled: boolean) => {
+    toggleTimeout.start(500, async () => {
+      const toggleModel = enabled ? enableModel : disableModel
+      await toggleModel({
+        params: { provider: provider.provider },
+        body: { model: model.model, model_type: model.model_type },
       })
-      updateModelList(model.model_type)
       onChange?.(provider.provider)
-    },
-    [
-      model.model,
-      model.model_type,
-      modelProviderModelListQueryKey,
-      onChange,
-      provider.provider,
-      queryClient,
-      updateModelList,
-    ],
-  )
-
-  const { run: debouncedToggleModelEnablingStatus } = useDebounceFn(toggleModelEnablingStatus, {
-    wait: 500,
-  })
-
-  const onEnablingStateChange = useCallback(
-    async (value: boolean) => {
-      debouncedToggleModelEnablingStatus(value)
-    },
-    [debouncedToggleModelEnablingStatus],
-  )
+    })
+  }
 
   return (
     <div
       key={`${model.model}-${model.fetch_from}`}
       className={cn(
-        'group flex h-8 items-center rounded-lg pr-2.5 pl-2',
+        'group flex h-8 items-center rounded-lg ps-2 pe-2.5',
         isConfigurable && 'hover:bg-components-panel-on-panel-item-bg-hover',
         model.deprecated && 'opacity-60',
       )}
     >
-      <ModelIcon className="mr-2 shrink-0" provider={provider} modelName={model.model} />
+      <ModelIcon className="me-2 shrink-0" provider={provider} modelName={model.model} />
       <ModelName
         className="grow system-md-regular text-text-secondary"
         modelItem={model}
@@ -128,16 +83,19 @@ const ModelListItem = ({
         showFeatures
         showFeaturesLabel
       ></ModelName>
-      <div className="flex shrink-0 items-center">
+      <div className="relative flex shrink-0 items-center">
         {features?.model_load_balancing_enabled &&
           !model.deprecated &&
           model.load_balancing_enabled &&
           !model.has_invalid_load_balancing_configs && (
-            <Badge className="mr-1 h-4.5 w-4.5 items-center justify-center border-text-accent-secondary p-0">
+            <Badge tone="accent" className="me-1">
               <span
-                aria-hidden
-                className="i-custom-vender-line-financeAndECommerce-balance size-3 text-text-accent-secondary"
+                aria-hidden="true"
+                className="i-custom-vender-line-financeAndECommerce-balance size-3"
               />
+              <span className="sr-only">
+                {t(($) => $['modelProvider.loadBalancing'], { ns: 'modelProvider' })}
+              </span>
             </Badge>
           )}
         {canConfigureModels &&
@@ -145,16 +103,7 @@ const ModelListItem = ({
             features?.model_load_balancing_enabled ||
             features?.plan === 'sandbox') &&
           !model.deprecated &&
-          configurableStatuses.includes(model.status) && (
-            <ConfigModel
-              onClick={() => onModifyLoadBalancing?.(model)}
-              loading={isLoadingLoadBalancing}
-              disabled={isLoadBalancingDisabled}
-              loadBalancingEnabled={model.load_balancing_enabled}
-              loadBalancingInvalid={model.has_invalid_load_balancing_configs}
-              credentialRemoved={model.status === ModelStatusEnum.credentialRemoved}
-            />
-          )}
+          configurableStatuses.includes(model.status) && <ConfigModel model={model} />}
         {model.deprecated ? (
           <Popover>
             <PopoverTrigger
@@ -174,11 +123,11 @@ const ModelListItem = ({
           canConfigureModels && (
             <Switch
               aria-labelledby={modelNameId}
-              className="ml-2"
+              className="ms-2"
               checked={model?.status === ModelStatusEnum.active}
               disabled={!configurableStatuses.includes(model.status)}
               size="md"
-              onCheckedChange={onEnablingStateChange}
+              onCheckedChange={handleEnabledChange}
             />
           )
         )}
@@ -186,5 +135,3 @@ const ModelListItem = ({
     </div>
   )
 }
-
-export default memo(ModelListItem)

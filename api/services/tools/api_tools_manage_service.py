@@ -2,9 +2,8 @@ import json
 import logging
 from typing import Any, Literal, TypedDict, cast
 
-from pydantic import TypeAdapter
 from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.helper import ssrf_proxy
@@ -19,7 +18,7 @@ from core.tools.entities.tool_entities import (
 )
 from core.tools.errors import ApiToolProviderNotFoundError
 from core.tools.tool_label_manager import ToolLabelManager
-from core.tools.tool_manager import ToolManager
+from core.tools.tool_manager import ApiToolProviderDetail, ToolManager
 from core.tools.utils.encryption import create_tool_provider_encrypter
 from core.tools.utils.parser import ApiBasedToolSchemaParser
 from extensions.ext_database import db
@@ -50,11 +49,11 @@ class SimpleSuccessResult(TypedDict):
 
 
 def _dump_api_tool_bundles(tool_bundles: list[ApiToolBundle]) -> list[dict[str, Any]]:
-    return cast(list[dict[str, Any]], TypeAdapter(list[ApiToolBundle]).dump_python(tool_bundles, mode="json"))
+    return [bundle.model_dump(mode="json") for bundle in tool_bundles]
 
 
 def _dump_provider_configs(configs: list[ProviderConfig]) -> list[dict[str, Any]]:
-    return cast(list[dict[str, Any]], TypeAdapter(list[ProviderConfig]).dump_python(configs, mode="json"))
+    return [config.model_dump(mode="json") for config in configs]
 
 
 class ApiToolManageService:
@@ -68,7 +67,7 @@ class ApiToolManageService:
             try:
                 tool_bundles, schema_type = ApiBasedToolSchemaParser.auto_parse_to_tool_bundle(schema, warning=warnings)
             except Exception as e:
-                raise ValueError(f"invalid schema: {str(e)}")
+                raise ValueError(f"invalid schema: {str(e)}") from e
 
             credentials_schema = [
                 ProviderConfig(
@@ -109,7 +108,7 @@ class ApiToolManageService:
                 },
             )
         except Exception as e:
-            raise ValueError(f"invalid schema: {str(e)}")
+            raise ValueError(f"invalid schema: {str(e)}") from e
 
     @staticmethod
     def convert_schema_to_tool_bundles(
@@ -123,7 +122,7 @@ class ApiToolManageService:
         try:
             return ApiBasedToolSchemaParser.auto_parse_to_tool_bundle(schema, extra_info=extra_info)
         except Exception as e:
-            raise ValueError(f"invalid schema: {str(e)}")
+            raise ValueError(f"invalid schema: {str(e)}") from e
 
     @staticmethod
     def create_api_tool_provider(
@@ -137,9 +136,21 @@ class ApiToolManageService:
         privacy_policy: str,
         custom_disclaimer: str,
         labels: list[str],
+        *,
+        session_factory: sessionmaker[Session] | None = None,
     ) -> SimpleSuccessResult:
         """
         Create a new API tool provider.
+
+        Preconditions:
+            ``schema`` is a valid OpenAPI/Swagger schema, ``credentials`` includes
+            ``auth_type``, and when provided ``session_factory`` produces sessions
+            bound to the target database.
+
+        Postconditions:
+            Persists a new :class:`ApiToolProvider` row (and its tool labels) in a
+            committed transaction and returns ``{"result": "success"}``; raises
+            ``ValueError`` if a provider with the same name already exists.
 
         :param user_id: The ID of the user creating the provider.
         :param tenant_id: The ID of the workspace/tenant.
@@ -151,6 +162,7 @@ class ApiToolManageService:
         :param privacy_policy: The privacy policy URL or text.
         :param custom_disclaimer: Custom disclaimer text.
         :param labels: A list of labels for the provider.
+        :param session_factory: Optional session factory override for persistence.
         :return: A dictionary indicating the result status.
         """
 
@@ -158,7 +170,8 @@ class ApiToolManageService:
 
         # check if the provider exists
         # Create new session with automatic transaction management
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
+        active_session_factory = session_factory or sessionmaker(db.engine, expire_on_commit=False)
+        with active_session_factory.begin() as _session:
             provider: ApiToolProvider | None = _session.scalar(
                 select(ApiToolProvider)
                 .where(
@@ -295,9 +308,20 @@ class ApiToolManageService:
         privacy_policy: str | None,
         custom_disclaimer: str,
         labels: list[str],
+        *,
+        session_factory: sessionmaker[Session] | None = None,
     ) -> SimpleSuccessResult:
         """
         Update an existing API tool provider.
+
+        Preconditions:
+            ``original_provider`` exists in ``tenant_id``, ``schema`` is a valid
+            schema, ``credentials`` includes ``auth_type``, and when provided
+            ``session_factory`` produces sessions bound to the target database.
+
+        Postconditions:
+            Updates the persisted :class:`ApiToolProvider` row, refreshes labels,
+            invalidates the credentials cache, and returns ``{"result": "success"}``.
 
         :param user_id: The ID of the user updating the provider.
         :param tenant_id: The ID of the workspace/tenant.
@@ -310,6 +334,7 @@ class ApiToolManageService:
         :param privacy_policy: The privacy policy URL or text.
         :param custom_disclaimer: Custom disclaimer text.
         :param labels: A list of labels for the provider.
+        :param session_factory: Optional session factory override for persistence.
         :return: A dictionary indicating the result status.
         """
 
@@ -317,7 +342,8 @@ class ApiToolManageService:
 
         # check if the provider exists
         # create new session with automatic transaction management
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
+        active_session_factory = session_factory or sessionmaker(db.engine, expire_on_commit=False)
+        with active_session_factory.begin() as _session:
             provider: ApiToolProvider | None = _session.scalar(
                 select(ApiToolProvider)
                 .where(
@@ -414,16 +440,19 @@ class ApiToolManageService:
         return {"result": "success"}
 
     @staticmethod
-    def get_api_tool_provider(user_id: str, tenant_id: str, provider: str) -> dict[str, Any]:
+    def get_api_tool_provider(
+        user_id: str, tenant_id: str, provider: str, *, session: Session
+    ) -> ApiToolProviderDetail:
         """
         Get API tool provider details.
 
         :param user_id: The ID of the user requesting the provider.
         :param tenant_id: The ID of the workspace/tenant.
         :param provider: The name of the API tool provider.
+        :param session: An open session owned by the caller; it is only read from.
         :return: A dictionary containing the provider details.
         """
-        return ToolManager.user_get_api_provider(provider=provider, tenant_id=tenant_id)
+        return ToolManager.user_get_api_provider(provider=provider, tenant_id=tenant_id, session=session)
 
     @staticmethod
     def test_api_tool_preview(

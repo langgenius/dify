@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { ArrayType, Type } from '../../../types'
 import { findPropertyWithPath } from '../../../utils'
-import { useMittContext } from './context'
+import { useMittContext } from './mitt-context'
 import { useVisualEditorStore } from './store'
 
 type ChangeEventParams = {

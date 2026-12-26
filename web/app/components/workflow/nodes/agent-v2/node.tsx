@@ -1,72 +1,36 @@
 import type { NodeProps } from '../../types'
 import type { AgentV2NodeType } from './types'
-import type { AppIconType } from '@/types/app'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUpdateNodeInternals } from 'reactflow'
 import AppIcon from '@/app/components/base/app-icon'
 import { NodeBranches } from '../_base/components/branch-list/node-branches'
 import { SettingItem } from '../_base/components/setting-item'
-import { useAgentRosterDetail, useWorkflowInlineAgentDetail } from './hooks'
+import { useAgentRosterDetail } from './hooks'
 import { hasInlineAgentBinding, hasValidRosterAgentBinding } from './types'
 
-const getAppIconType = (iconType?: string | null): AppIconType | null => {
-  if (iconType === 'emoji' || iconType === 'image' || iconType === 'link') return iconType
-
-  return null
-}
-
-function AgentNodeAvatar({
-  agent,
-  isInlineAgent,
-}: {
-  agent?: ReturnType<typeof useAgentRosterDetail>['data']
-  isInlineAgent: boolean
-}) {
-  if (isInlineAgent) {
-    return (
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-background-default-burn text-text-tertiary">
-        <span aria-hidden className="i-custom-vender-agent-v2-configure h-3.5 w-3" />
-      </span>
-    )
-  }
-
-  if (!agent)
-    return <span aria-hidden className="size-8 shrink-0 rounded-full bg-text-quaternary/20" />
-
+function UnavailableAgentBar({ className }: { className: string }) {
   return (
-    <AppIcon
-      size="small"
-      iconType={getAppIconType(agent.icon_type)}
-      icon={agent.icon ?? undefined}
-      background={agent.icon_background}
-      imageUrl={agent.icon ?? undefined}
+    <span
+      aria-hidden
+      // oxlint-disable-next-line dify/no-handwritten-skeleton -- Stands for an agent that cannot be shown; nothing is loading.
+      className={cn('shrink-0 bg-text-quaternary/20', className)}
     />
   )
-}
-
-function AgentNodeAvatarPlaceholder() {
-  return <span aria-hidden className="size-8 shrink-0 rounded-full bg-text-quaternary/20" />
 }
 
 function AgentNodeModel({
   data,
   agent,
-  isLoading,
+  isPending,
 }: {
   data: AgentV2NodeType
   agent?: ReturnType<typeof useAgentRosterDetail>['data']
-  isLoading: boolean
+  isPending: boolean
 }) {
   const { t } = useTranslation(['workflow', 'workflowAgent'])
-  const isInlineAgent = hasInlineAgentBinding(data)
-  const name = isInlineAgent
-    ? t(($) => $['nodes.agent.roster.inlineSetup.name'], { ns: 'workflowAgent' })
-    : agent?.name
-  const role = isInlineAgent
-    ? t(($) => $['nodes.agent.roster.inlineSetup.type'], { ns: 'workflowAgent' })
-    : ''
-  const showPlaceholder = isLoading || (!isInlineAgent && !agent)
 
   return (
     <div className="flex flex-col gap-0.5 py-1">
@@ -75,24 +39,41 @@ function AgentNodeModel({
       </div>
       <div className="px-2.5">
         <div className="flex min-w-0 items-center gap-1 rounded-lg bg-workflow-block-parma-bg p-1">
-          {showPlaceholder ? (
-            <AgentNodeAvatarPlaceholder />
-          ) : (
-            <AgentNodeAvatar agent={agent} isInlineAgent={isInlineAgent} />
-          )}
-          <div className="flex min-w-0 flex-1 flex-col justify-center">
-            {showPlaceholder ? (
-              <div aria-hidden className="flex flex-col gap-1.5 py-0.5">
-                <span className="h-2 w-20 rounded-xs bg-text-quaternary/20" />
-                <span className="h-2 w-14 rounded-xs bg-text-quaternary/15" />
+          {hasInlineAgentBinding(data) ? (
+            <>
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-background-default-burn text-text-tertiary">
+                <span aria-hidden className="i-custom-vender-agent-v2-configure h-3.5 w-3" />
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col justify-center">
+                <div className="truncate system-xs-regular text-text-secondary">
+                  {t(($) => $['nodes.agent.roster.inlineSetup.name'], { ns: 'workflowAgent' })}
+                </div>
+                <div className="truncate system-2xs-regular text-text-tertiary">
+                  {t(($) => $['nodes.agent.roster.inlineSetup.type'], { ns: 'workflowAgent' })}
+                </div>
               </div>
-            ) : (
-              <>
-                <div className="truncate system-xs-regular text-text-secondary">{name}</div>
-                <div className="truncate system-2xs-regular text-text-tertiary">{role}</div>
-              </>
-            )}
-          </div>
+            </>
+          ) : agent ? (
+            <>
+              <AppIcon size="small" icon={{ ...agent, icon_url: agent.icon }} />
+              <div className="min-w-0 flex-1 truncate system-xs-regular text-text-secondary">
+                {agent.name}
+              </div>
+            </>
+          ) : isPending ? (
+            <>
+              <Skeleton className="size-8 rounded-lg" />
+              <SkeletonText className="w-20 system-xs-regular" />
+            </>
+          ) : (
+            <>
+              <UnavailableAgentBar className="size-8 rounded-full" />
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <UnavailableAgentBar className="h-2 w-20 rounded-xs" />
+                <UnavailableAgentBar className="h-2 w-14 rounded-xs" />
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -110,11 +91,7 @@ export function AgentV2Node(props: NodeProps<AgentV2NodeType>) {
   const isInlineAgent = hasInlineAgentBinding(data)
   const rosterAgentId =
     data.agent_binding?.binding_type === 'roster_agent' ? data.agent_binding.agent_id : undefined
-  const inlineAgentId =
-    data.agent_binding?.binding_type === 'inline_agent' ? data.agent_binding.agent_id : undefined
   const rosterAgentQuery = useAgentRosterDetail(rosterAgentId)
-  const inlineAgentQuery = useWorkflowInlineAgentDetail(id, inlineAgentId)
-  const isInlineAgentDetailLoading = isInlineAgent && !!inlineAgentId && inlineAgentQuery.isPending
 
   if (isInlineAgent || hasValidAgent)
     return (
@@ -122,7 +99,7 @@ export function AgentV2Node(props: NodeProps<AgentV2NodeType>) {
         <AgentNodeModel
           data={data}
           agent={rosterAgentQuery.data}
-          isLoading={isInlineAgentDetailLoading}
+          isPending={rosterAgentQuery.isPending}
         />
         {data.agent_output_routes?.enabled && (
           <div className="px-3 pb-2">

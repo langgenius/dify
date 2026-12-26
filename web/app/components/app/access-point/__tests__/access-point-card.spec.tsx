@@ -4,54 +4,38 @@ import userEvent from '@testing-library/user-event'
 import { AccessPointCard } from '@/app/components/base/access-point/card'
 import { render } from '@/test/console/render'
 
-describe('AccessPointCard', () => {
-  it('marks the card when it is the highlighted access point', () => {
-    render(
-      <AccessPointCard
-        title="Web App"
-        description="Web application access"
-        icon="i-ri-robot-2-line"
-        status="inService"
-        statusLabel="In service"
-        highlighted
-      >
-        Access URL
-      </AccessPointCard>,
-    )
+function renderStatusCard(status: AccessPointStatus, statusLabel: string) {
+  render(
+    <AccessPointCard
+      title="Web App"
+      description="Web application access"
+      icon="i-ri-robot-2-line"
+      status={status}
+      statusLabel={statusLabel}
+      onEnabledChange={vi.fn()}
+    >
+      Access URL
+    </AccessPointCard>,
+  )
+}
 
-    expect(screen.getByRole('region', { name: 'Web App' })).toHaveAttribute(
-      'data-highlighted',
-      'true',
-    )
-    expect(screen.getByRole('heading', { name: 'Web App' })).toHaveAttribute('title', 'Web App')
-    expect(screen.getByText('Web application access')).toHaveAttribute(
-      'title',
-      'Web application access',
-    )
+describe('AccessPointCard', () => {
+  it('renders the loading state as busy without a switch', () => {
+    renderStatusCard('loading', 'common.loading')
+
+    expect(screen.getByText('common.loading')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Web App' })).toHaveAttribute('aria-busy', 'true')
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
   })
 
-  it.each<[AccessPointStatus, string, boolean]>([
-    ['loading', 'common.loading', true],
-    ['unsupported', 'deployments.studio.accessPoint.notSupported', false],
-    ['unavailable', 'deployments.health.ENVIRONMENT_STATUS_FAILED', false],
-  ])('renders the %s state independently', (status, label, isLoading) => {
-    render(
-      <AccessPointCard
-        title="Web App"
-        description="Web application access"
-        icon="i-ri-robot-2-line"
-        status={status}
-        statusLabel={label}
-        onEnabledChange={vi.fn()}
-      >
-        Access URL
-      </AccessPointCard>,
-    )
+  it.each<[AccessPointStatus, string]>([
+    ['unsupported', 'deployments.studio.accessPoint.notSupported'],
+    ['unavailable', 'deployments.health.ENVIRONMENT_STATUS_FAILED'],
+  ])('renders the %s state independently without busy status', (status, label) => {
+    renderStatusCard(status, label)
 
     expect(screen.getByText(label)).toBeInTheDocument()
-    const card = screen.getByRole('region', { name: 'Web App' })
-    if (isLoading) expect(card).toHaveAttribute('aria-busy', 'true')
-    else expect(card).not.toHaveAttribute('aria-busy')
+    expect(screen.getByRole('region', { name: 'Web App' })).not.toHaveAttribute('aria-busy')
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
   })
 

@@ -1,57 +1,68 @@
 import type { Type } from '../nodes/llm/types'
 import type { Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
+import { useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStoreApi } from 'reactflow'
+import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
+import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import {
   getVarType,
   toNodeAvailableVars,
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import {
-  useAllBuiltInTools,
-  useAllCustomTools,
-  useAllMCPTools,
-  useAllWorkflowTools,
-} from '@/service/use-tools'
+import { consoleQuery } from '@/service/console'
 import useMatchSchemaType from '../nodes/_base/components/variable/use-match-schema-type'
-import { useWorkflowStore } from '../store'
-import { useIsChatMode } from './use-workflow'
+import { useStore } from '../store/workflow'
+import { useWorkflowGraphSnapshot } from './use-workflow'
 
 export const useWorkflowVariables = () => {
-  const { t } = useTranslation(['workflow'])
-  const workflowStore = useWorkflowStore()
+  const { t } = useTranslation(['workflow'] as const)
+  const conversationVariables = useStore((s) => s.conversationVariables)
+  const environmentVariables = useStore((s) => s.environmentVariables)
+  const ragPipelineVariables = useStore((s) => s.ragPipelineVariables)
+  const dataSourceList = useStore((s) => s.dataSourceList)
   const { schemaTypeDefinitions } = useMatchSchemaType()
 
-  const { data: buildInTools } = useAllBuiltInTools()
-  const { data: customTools } = useAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
-  const { data: mcpTools } = useAllMCPTools()
+  const { data: buildInTools } = useQuery(
+    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
+  const { data: customTools } = useQuery(
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
+  )
+  const { data: workflowTools } = useQuery(
+    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
+  const { data: mcpTools } = useQuery(
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
+  )
 
   const getNodeAvailableVars = useCallback(
     ({
       parentNode,
       beforeNodes,
-      isChatMode,
+      isChatflow,
       filterVar,
       hideEnv,
       hideChatVar,
     }: {
       parentNode?: Node | null
       beforeNodes: Node[]
-      isChatMode: boolean
+      isChatflow: boolean
       filterVar: (payload: Var, selector: ValueSelector) => boolean
       hideEnv?: boolean
       hideChatVar?: boolean
     }): NodeOutPutVar[] => {
-      const { conversationVariables, environmentVariables, ragPipelineVariables, dataSourceList } =
-        workflowStore.getState()
       return toNodeAvailableVars({
         parentNode,
         t,
         beforeNodes,
-        isChatMode,
+        isChatflow,
         environmentVariables: hideEnv ? [] : environmentVariables,
-        conversationVariables: isChatMode && !hideChatVar ? conversationVariables : [],
+        conversationVariables: isChatflow && !hideChatVar ? conversationVariables : [],
         ragVariables: ragPipelineVariables,
         filterVar,
         allPluginInfoList: {
@@ -64,7 +75,18 @@ export const useWorkflowVariables = () => {
         schemaTypeDefinitions,
       })
     },
-    [t, workflowStore, schemaTypeDefinitions, buildInTools, customTools, workflowTools, mcpTools],
+    [
+      t,
+      conversationVariables,
+      environmentVariables,
+      ragPipelineVariables,
+      dataSourceList,
+      schemaTypeDefinitions,
+      buildInTools,
+      customTools,
+      workflowTools,
+      mcpTools,
+    ],
   )
 
   const getCurrentVariableType = useCallback(
@@ -74,7 +96,7 @@ export const useWorkflowVariables = () => {
       isIterationItem,
       isLoopItem,
       availableNodes,
-      isChatMode,
+      isChatflow,
       isConstant,
       preferSchemaType,
     }: {
@@ -83,19 +105,17 @@ export const useWorkflowVariables = () => {
       isIterationItem?: boolean
       isLoopItem?: boolean
       availableNodes: any[]
-      isChatMode: boolean
+      isChatflow: boolean
       isConstant?: boolean
       preferSchemaType?: boolean
     }) => {
-      const { conversationVariables, environmentVariables, ragPipelineVariables, dataSourceList } =
-        workflowStore.getState()
       return getVarType({
         parentNode,
         valueSelector,
         isIterationItem,
         isLoopItem,
         availableNodes,
-        isChatMode,
+        isChatflow,
         isConstant,
         environmentVariables,
         conversationVariables,
@@ -111,7 +131,17 @@ export const useWorkflowVariables = () => {
         preferSchemaType,
       })
     },
-    [workflowStore, schemaTypeDefinitions, buildInTools, customTools, workflowTools, mcpTools],
+    [
+      conversationVariables,
+      environmentVariables,
+      ragPipelineVariables,
+      dataSourceList,
+      schemaTypeDefinitions,
+      buildInTools,
+      customTools,
+      workflowTools,
+      mcpTools,
+    ],
   )
 
   return {
@@ -121,33 +151,30 @@ export const useWorkflowVariables = () => {
 }
 
 export const useWorkflowVariableType = () => {
-  const store = useStoreApi()
-  const { getNodes } = store.getState()
+  const { nodes } = useWorkflowGraphSnapshot()
   const { getCurrentVariableType } = useWorkflowVariables()
 
-  const isChatMode = useIsChatMode()
+  const isChatflow = useAtomValue(isChatflowAtom)
 
-  const getVarType = ({
-    nodeId,
-    valueSelector,
-  }: {
-    nodeId: string
-    valueSelector: ValueSelector
-  }) => {
-    const node = getNodes().find((n) => n.id === nodeId)
-    const isInIteration = !!node?.data.isInIteration
-    const iterationNode = isInIteration ? getNodes().find((n) => n.id === node.parentId) : null
-    const availableNodes = [node]
+  const getVarType = useCallback(
+    ({ nodeId, valueSelector }: { nodeId: string; valueSelector: ValueSelector }) => {
+      const node = nodes.find((node) => node.id === nodeId)
+      const iterationNode = node?.data.isInIteration
+        ? nodes.find(({ id }) => id === node.parentId)
+        : null
+      const availableNodes = [node]
 
-    const type = getCurrentVariableType({
-      parentNode: iterationNode,
-      valueSelector,
-      availableNodes,
-      isChatMode,
-      isConstant: false,
-    })
-    return type as unknown as Type
-  }
+      const type = getCurrentVariableType({
+        parentNode: iterationNode,
+        valueSelector,
+        availableNodes,
+        isChatflow,
+        isConstant: false,
+      })
+      return type as unknown as Type
+    },
+    [nodes, getCurrentVariableType, isChatflow],
+  )
 
   return getVarType
 }

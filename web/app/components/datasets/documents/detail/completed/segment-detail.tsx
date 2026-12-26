@@ -1,16 +1,17 @@
+import type { SegmentResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { FileEntity } from '@/app/components/datasets/common/image-uploader/types'
-import type { SegmentDetailModel } from '@/models/datasets'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiCloseLine, RiCollapseDiagonalLine, RiExpandDiagonalLine } from '@remixicon/react'
+import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import ImageUploaderInChunk from '@/app/components/datasets/common/image-uploader/image-uploader-in-chunk'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
-import { ChunkingMode } from '@/models/datasets'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
 import { formatNumber } from '@/utils/format'
 import { useDocumentContext } from '../context'
 import { ActionButtons } from './common/action-buttons'
@@ -20,10 +21,10 @@ import Keywords from './common/keywords'
 import RegenerationModal from './common/regeneration-modal'
 import { SegmentIndexTag } from './common/segment-index-tag'
 import SummaryText from './common/summary-text'
-import { useSegmentListContext } from './index'
+import { useSegmentListContext } from './segment-list-context'
 
 type ISegmentDetailProps = {
-  segInfo?: Partial<SegmentDetailModel> & { id: string }
+  segInfo?: Partial<SegmentResponse> & { id: string }
   onUpdate: (
     segmentId: string,
     q: string,
@@ -36,6 +37,21 @@ type ISegmentDetailProps = {
   onCancel: () => void
   isEditMode?: boolean
   docForm: ChunkingMode
+}
+
+function SegmentLoadingUpdates({
+  eventEmitter,
+  onLoadingChange,
+}: {
+  eventEmitter: EventEmitter<EventEmitterValue>
+  onLoadingChange: (loading: boolean) => void
+}) {
+  eventEmitter.useSubscription((event) => {
+    if (event === 'update-segment') onLoadingChange(true)
+    if (event === 'update-segment-done') onLoadingChange(false)
+  })
+
+  return null
 }
 
 export function SegmentDetail({
@@ -58,7 +74,8 @@ export function SegmentDetail({
         id: uuid4(),
         name: item.name,
         size: item.size,
-        mimeType: item.mime_type,
+        // An unknown MIME type is empty, as in File.type.
+        mimeType: item.mime_type ?? '',
         extension: item.extension,
         sourceUrl: item.source_url,
         uploadedId: item.id,
@@ -77,11 +94,6 @@ export function SegmentDetail({
     (s) => s.dataset?.indexing_technique,
   )
   const runtimeMode = useDatasetDetailContextWithSelector((s) => s.dataset?.runtime_mode)
-
-  eventEmitter?.useSubscription((v) => {
-    if (v === 'update-segment') setLoading(true)
-    if (v === 'update-segment-done') setLoading(false)
-  })
 
   const handleCancel = useCallback(() => {
     onCancel()
@@ -131,15 +143,18 @@ export function SegmentDetail({
   const isECOIndexing = indexingTechnique === IndexingType.ECONOMICAL
 
   return (
-    <div ref={editorRef} className="flex h-full flex-col">
+    <div ref={editorRef} className="flex min-h-0 flex-1 flex-col">
+      {eventEmitter && (
+        <SegmentLoadingUpdates eventEmitter={eventEmitter} onLoadingChange={setLoading} />
+      )}
       <div
         className={cn(
           'flex shrink-0 items-center justify-between',
-          fullScreen ? 'border border-divider-subtle py-3 pr-4 pl-6' : 'pt-3 pr-3 pl-4',
+          fullScreen ? 'border-b border-divider-subtle py-3 ps-6 pe-4' : 'ps-4 pe-3 pt-3',
         )}
       >
         <div className="flex flex-col">
-          <div className="system-xl-semibold text-text-primary">{titleText}</div>
+          <SheetTitle>{titleText}</SheetTitle>
           <div className="flex items-center gap-x-2">
             <SegmentIndexTag
               positionId={segInfo?.position || ''}
@@ -161,36 +176,37 @@ export function SegmentDetail({
                 loading={loading}
                 showRegenerationButton={runtimeMode === 'general'}
               />
-              <Separator orientation="vertical" className="mr-2 ml-4 h-3.5" />
+              <Separator orientation="vertical" className="ms-4 me-2 h-3.5" />
             </>
           )}
-          <button
-            type="button"
+          <IconButton
             aria-label={t(($) => $[fullScreen ? 'operation.zoomOut' : 'operation.zoomIn'], {
               ns: 'common',
             })}
-            className="mr-1 flex size-8 cursor-pointer items-center justify-center border-none bg-transparent p-1.5"
+            size="lg"
+            className="me-1"
             onClick={toggleFullScreen}
           >
-            {fullScreen ? (
-              <RiCollapseDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
-            ) : (
-              <RiExpandDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
-            )}
-          </button>
-          <button
-            type="button"
-            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-8 cursor-pointer items-center justify-center border-none bg-transparent p-1.5"
-            onClick={onCancel}
-          >
-            <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
-          </button>
+            <span
+              aria-hidden="true"
+              className={cn(
+                'size-4',
+                fullScreen ? 'i-ri-collapse-diagonal-line' : 'i-ri-expand-diagonal-line',
+              )}
+            />
+          </IconButton>
+          <SheetClose
+            render={
+              <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} size="lg">
+                <span aria-hidden="true" className="i-ri-close-line size-4" />
+              </IconButton>
+            }
+          />
         </div>
       </div>
       <div
         className={cn(
-          'flex h-0 grow',
+          'flex min-h-0 flex-1',
           fullScreen
             ? 'w-full flex-row justify-center gap-x-8 px-6 pt-6'
             : 'flex-col gap-y-1 px-4 py-3',
@@ -198,8 +214,10 @@ export function SegmentDetail({
       >
         <div
           className={cn(
-            isEditMode ? 'overflow-hidden break-all whitespace-pre-line' : 'overflow-y-auto',
-            fullScreen ? 'w-1/2' : 'h-0 grow',
+            isEditMode
+              ? 'overflow-hidden break-all whitespace-pre-line'
+              : 'overflow-y-auto overscroll-contain',
+            fullScreen ? 'min-h-0 w-1/2' : 'min-h-0 flex-1',
           )}
         >
           <ChunkContent
@@ -213,10 +231,7 @@ export function SegmentDetail({
         </div>
 
         <div
-          className={cn(
-            'flex shrink-0 flex-col',
-            fullScreen ? 'w-[320px] gap-y-2' : 'w-full gap-y-1',
-          )}
+          className={cn('flex shrink-0 flex-col', fullScreen ? 'w-80 gap-y-2' : 'w-full gap-y-1')}
         >
           <ImageUploaderInChunk
             disabled={!isEditMode}
@@ -241,7 +256,7 @@ export function SegmentDetail({
         </div>
       </div>
       {isEditMode && !fullScreen && (
-        <div className="flex items-center justify-end border-t border-t-divider-subtle p-4 pt-3">
+        <div className="flex shrink-0 items-center justify-end border-t border-t-divider-subtle p-4 pt-3">
           <ActionButtons
             target={editorRef}
             handleCancel={handleCancel}

@@ -1,19 +1,19 @@
-import type { UseMutateAsyncFunction } from '@tanstack/react-query'
+import type {
+  DatasetQueryContentResponse,
+  ExternalHitTestingResponse,
+  HitTestingResponse,
+} from '@dify/contracts/api/console/datasets/types.gen'
+import type { UseMutateFunction } from '@tanstack/react-query'
 import type { ChangeEvent } from 'react'
 import type { FileEntity } from '@/app/components/datasets/common/image-uploader/types'
 import type {
   Attachment,
   ExternalKnowledgeBaseHitTestingRequest,
-  ExternalKnowledgeBaseHitTestingResponse,
   HitTestingRequest,
-  HitTestingResponse,
-  Query,
 } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiEqualizer2Line, RiPlayCircleLine } from '@remixicon/react'
-import * as React from 'react'
 import { useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
@@ -27,19 +27,19 @@ import Textarea from './textarea'
 type QueryInputProps = {
   onUpdateList: () => void
   setHitResult: (res: HitTestingResponse) => void
-  setExternalHitResult: (res: ExternalKnowledgeBaseHitTestingResponse) => void
+  setExternalHitResult: (res: ExternalHitTestingResponse) => void
   loading: boolean
-  queries: Query[]
-  setQueries: (v: Query[]) => void
+  queries: DatasetQueryContentResponse[]
+  setQueries: (v: DatasetQueryContentResponse[]) => void
   isExternal?: boolean
   onClickRetrievalMethod: () => void
   retrievalConfig: RetrievalConfig
   isEconomy: boolean
   canRunRetrievalRecall?: boolean
   onSubmit?: () => void
-  hitTestingMutation: UseMutateAsyncFunction<HitTestingResponse, Error, HitTestingRequest, unknown>
-  externalKnowledgeBaseHitTestingMutation: UseMutateAsyncFunction<
-    ExternalKnowledgeBaseHitTestingResponse,
+  hitTestingMutation: UseMutateFunction<HitTestingResponse, Error, HitTestingRequest, unknown>
+  externalKnowledgeBaseHitTestingMutation: UseMutateFunction<
+    ExternalHitTestingResponse,
     Error,
     ExternalKnowledgeBaseHitTestingRequest,
     unknown
@@ -157,10 +157,10 @@ const QueryInput = ({
     [queries, setQueries],
   )
 
-  const onSubmit = useCallback(async () => {
+  const onSubmit = useCallback(() => {
     if (isSubmitDisabled || loading) return
 
-    await hitTestingMutation(
+    hitTestingMutation(
       {
         query: text,
         attachment_ids: images.map((image) => image.uploadedId),
@@ -190,10 +190,10 @@ const QueryInput = ({
     setHitResult,
   ])
 
-  const externalRetrievalTestingOnSubmit = useCallback(async () => {
+  const externalRetrievalTestingOnSubmit = useCallback(() => {
     if (isSubmitDisabled || loading) return
 
-    await externalKnowledgeBaseHitTestingMutation(
+    externalKnowledgeBaseHitTestingMutation(
       {
         query: text,
         external_retrieval_model: {
@@ -248,7 +248,7 @@ const QueryInput = ({
         disabled={isSubmitDisabled}
         className="w-22"
       >
-        <RiPlayCircleLine className="size-4" />
+        <span aria-hidden="true" className="i-ri-play-circle-line size-4" />
         {t(($) => $['input.testing'], { ns: 'datasetHitTesting' })}
       </Button>
     )
@@ -261,7 +261,7 @@ const QueryInput = ({
       )}
     >
       <div className="flex h-full flex-col overflow-hidden rounded-[10px] bg-background-section-burn">
-        <div className="relative flex shrink-0 items-center justify-between p-1.5 pb-1 pl-3">
+        <div className="relative flex shrink-0 items-center justify-between p-1.5 ps-3 pb-1">
           <label
             htmlFor={textareaId}
             className="system-sm-semibold-uppercase text-text-secondary"
@@ -276,10 +276,13 @@ const QueryInput = ({
             <Button
               type="button"
               variant="secondary"
-              size="small"
+              size="sm"
               onClick={() => setIsSettingsOpen(!isSettingsOpen)}
             >
-              <RiEqualizer2Line className="size-3.5 text-components-button-secondary-text" />
+              <span
+                aria-hidden="true"
+                className="i-ri-equalizer-2-line size-3.5 text-components-button-secondary-text"
+              />
               <div className="flex items-center justify-center gap-1">
                 <span className="system-xs-medium text-components-button-secondary-text">
                   {t(($) => $.settingTitle, { ns: 'datasetHitTesting' })}
@@ -290,7 +293,7 @@ const QueryInput = ({
             <Button
               type="button"
               variant="secondary"
-              size="small"
+              size="sm"
               onClick={onClickRetrievalMethod}
               className="h-7 px-1.5 backdrop-blur-[5px]"
             >
@@ -298,9 +301,9 @@ const QueryInput = ({
               <span className="text-xs font-medium text-text-secondary uppercase">
                 {t(($) => $[`retrieval.${retrievalMethod}.title`], { ns: 'dataset' })}
               </span>
-              <RiEqualizer2Line
+              <span
                 aria-hidden="true"
-                className="size-4 text-components-menu-item-text"
+                className="i-ri-equalizer-2-line size-4 text-components-menu-item-text"
               />
             </Button>
           )}
@@ -318,7 +321,8 @@ const QueryInput = ({
           className="flex min-h-0 grow flex-col"
           onSubmit={(event) => {
             event.preventDefault()
-            void (isExternal ? externalRetrievalTestingOnSubmit() : onSubmit())
+            if (isExternal) externalRetrievalTestingOnSubmit()
+            else onSubmit()
           }}
         >
           <ImageUploaderInRetrievalTesting

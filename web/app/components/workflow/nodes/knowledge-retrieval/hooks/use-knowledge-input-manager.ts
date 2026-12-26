@@ -1,4 +1,3 @@
-import type { MutableRefObject } from 'react'
 import type { KnowledgeRetrievalNodeType } from '../types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { produce } from 'immer'
@@ -54,7 +53,7 @@ const useKnowledgeInputManager = ({ inputs, doSetInputs }: Params) => {
   )
 
   return {
-    inputRef: inputRef as MutableRefObject<KnowledgeRetrievalNodeType>,
+    inputRef,
     setInputs,
     handleQueryVarChange,
     handleQueryAttachmentChange,

@@ -1,7 +1,6 @@
 {
   "appCard.try": "Təfərrüatlar",
   "appCustomize.nameRequired": "Tətbiqin adı tələb olunur",
-  "appCustomize.subTitle": "Tətbiqin nişanı və adı",
   "appCustomize.title": "{{name}} əsasında tətbiqin yaradılması",
   "apps.allCategories": "Hamısı",
   "apps.description": "İcma və Dify komandası tərəfindən hazırlanmış istifadəyə hazır şablonlar.",
@@ -33,7 +32,6 @@
   "sidebar.action.pin": "Sancaqla",
   "sidebar.action.rename": "Adını dəyiş",
   "sidebar.action.unpin": "Sancaqdan çıxar",
-  "sidebar.webApps": "Veb tətbiqləri",
   "tryApp.agentConfiguration": "Agent konfiqurasiyası",
   "tryApp.category": "Kateqoriya",
   "tryApp.createFromSampleApp": "Bu nümunə tətbiqdən yarat",
@@ -43,5 +41,5 @@
   "tryApp.retrying": "Yenidən cəhd edilir…",
   "tryApp.tabHeader.detail": "İş axınının qurulması haqqında təfərrüatlar",
   "tryApp.tabHeader.try": "Sına",
-  "tryApp.tryInfo": "Bu, nümunə tətbiqdir. Ən çox 5 mesajla sınaqdan keçirə bilərsiniz. İstifadəyə davam etmək üçün \"Bu nümunə tətbiqdən yarat\" düyməsinə klikləyin və tətbiqi qurun!"
+  "tryApp.tryInfo": "Bu, sınaq mesajlarının sayı məhdud olan nümunə tətbiqdir. İstifadəyə davam etmək üçün \"Bu nümunə tətbiqdən yarat\" düyməsinə klikləyin və tətbiqi qurun!"
 }

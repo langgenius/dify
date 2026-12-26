@@ -1,18 +1,12 @@
-'use client'
-import type { FC } from 'react'
+import type { ReactNode } from 'react'
+import type { ExternalTraceRun } from '../external-trace-row'
+import type { TracingPanelProps } from '../tracing-panel'
 import type { IterationDurationMap, NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  RiArrowLeftLine,
-  RiArrowRightSLine,
-  RiErrorWarningLine,
-  RiLoader2Line,
-} from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import TracingPanel from '@/app/components/workflow/run/tracing-panel'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
+import TracingList from '../tracing-list'
 
 const i18nPrefix = 'singleRun'
 
@@ -20,9 +14,17 @@ type Props = {
   readonly list: NodeTracing[][]
   readonly onBack: () => void
   readonly iterDurationMap?: IterationDurationMap
+  readonly externalTraceRun?: ExternalTraceRun
+  readonly renderTracingPanel?: (props: TracingPanelProps) => ReactNode
 }
 
-const IterationResultPanel: FC<Props> = ({ list, onBack, iterDurationMap }) => {
+const IterationResultPanel = ({
+  list,
+  onBack,
+  iterDurationMap,
+  externalTraceRun,
+  renderTracingPanel,
+}: Props) => {
   const { t } = useTranslation(['workflow'])
   const [expandedIterations, setExpandedIterations] = useState<Record<number, boolean>>({})
 
@@ -51,9 +53,18 @@ const IterationResultPanel: FC<Props> = ({ list, onBack, iterDurationMap }) => {
     const isRunning = iteration.some((item) => item.status === NodeRunningStatus.Running)
     const hasDurationMap = iterDurationMap && Object.keys(iterDurationMap).length !== 0
 
-    if (hasFailed) return <RiErrorWarningLine className="size-4 text-text-destructive" />
+    if (hasFailed)
+      return (
+        <span aria-hidden="true" className="i-ri-error-warning-line size-4 text-text-destructive" />
+      )
 
-    if (isRunning) return <RiLoader2Line className="size-3.5 animate-spin text-primary-600" />
+    if (isRunning)
+      return (
+        <span
+          aria-hidden="true"
+          className="i-ri-loader-2-line size-3.5 animate-spin text-primary-600"
+        />
+      )
 
     return (
       <>
@@ -62,9 +73,10 @@ const IterationResultPanel: FC<Props> = ({ list, onBack, iterDurationMap }) => {
             {countIterDuration(iteration, iterDurationMap)}
           </div>
         )}
-        <RiArrowRightSLine
+        <span
+          aria-hidden="true"
           className={cn(
-            'size-4 shrink-0 text-text-tertiary transition-transform duration-200',
+            'i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary transition-transform duration-200',
             expandedIterations[index] && 'rotate-90',
           )}
         />
@@ -74,19 +86,20 @@ const IterationResultPanel: FC<Props> = ({ list, onBack, iterDurationMap }) => {
 
   return (
     <div className="bg-components-panel-bg">
-      <div
-        className="flex h-8 cursor-pointer items-center border-b-[0.5px] border-b-divider-regular px-4 text-text-accent-secondary"
+      <button
+        type="button"
+        className="flex h-8 w-full items-center border-b-[0.5px] border-b-divider-regular px-4 text-start text-text-accent-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={(e) => {
           e.stopPropagation()
           e.nativeEvent.stopImmediatePropagation()
           onBack()
         }}
       >
-        <RiArrowLeftLine className="mr-1 size-4" />
+        <span aria-hidden="true" className="me-1 i-ri-arrow-left-line size-4" />
         <div className="system-sm-medium">
           {t(($) => $[`${i18nPrefix}.back`], { ns: 'workflow' })}
         </div>
-      </div>
+      </button>
       {/* List */}
       <div className="bg-components-panel-bg p-2">
         {list.map((iteration, index) => (
@@ -94,11 +107,13 @@ const IterationResultPanel: FC<Props> = ({ list, onBack, iterDurationMap }) => {
             key={index}
             className={cn('mb-1 overflow-hidden rounded-xl border-none bg-background-section-burn')}
           >
-            <div
+            <button
+              type="button"
+              aria-expanded={!!expandedIterations[index]}
               className={cn(
-                'flex w-full cursor-pointer items-center justify-between px-3',
+                'flex w-full items-center justify-between px-3 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 expandedIterations[index] ? 'pt-3 pb-2' : 'py-3',
-                'rounded-xl text-left',
+                'rounded-xl text-start',
               )}
               onClick={() => toggleIteration(index)}
             >
@@ -114,15 +129,27 @@ const IterationResultPanel: FC<Props> = ({ list, onBack, iterDurationMap }) => {
                 </span>
                 {iterationStatusShow(index, iteration, iterDurationMap)}
               </div>
-            </div>
+            </button>
             {expandedIterations[index] && <div className="h-px grow bg-divider-subtle"></div>}
             <div
+              inert={!expandedIterations[index]}
+              aria-hidden={!expandedIterations[index]}
               className={cn(
                 'transition-all duration-200',
                 expandedIterations[index] ? 'opacity-100' : 'max-h-0 overflow-hidden opacity-0',
               )}
             >
-              <TracingPanel list={iteration} className="bg-background-section-burn" />
+              {renderTracingPanel ? (
+                renderTracingPanel({
+                  list: iteration,
+                  className: 'bg-background-section-burn',
+                  externalTraceRun,
+                })
+              ) : (
+                <div className="bg-background-section-burn py-2">
+                  <TracingList list={iteration} externalTraceRun={externalTraceRun} />
+                </div>
+              )}
             </div>
           </div>
         ))}
@@ -130,4 +157,4 @@ const IterationResultPanel: FC<Props> = ({ list, onBack, iterDurationMap }) => {
     </div>
   )
 }
-export default React.memo(IterationResultPanel)
+export default memo(IterationResultPanel)

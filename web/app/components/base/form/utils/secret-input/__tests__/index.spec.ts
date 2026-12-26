@@ -1,133 +1,67 @@
-import type { AnyFormApi } from '@tanstack/react-form'
+import { FieldApi, FormApi } from '@tanstack/react-form'
 import { FormTypeEnum } from '../../../types'
-import {
-  getTransformedValuesWhenSecretInputPristine,
-  transformFormSchemasSecretInput,
-} from '../index'
+import { getValuesKeepingSavedSecrets } from '../index'
 
-describe('secret input utilities', () => {
-  it('should mask only selected truthy values in transformFormSchemasSecretInput', () => {
-    expect(
-      transformFormSchemasSecretInput(['apiKey'], {
-        apiKey: 'secret',
-        token: 'token-value',
-        emptyValue: '',
-      }),
-    ).toEqual({
-      apiKey: '[__HIDDEN__]',
-      token: 'token-value',
-      emptyValue: '',
-    })
+const schemas = [
+  { name: 'token', type: FormTypeEnum.secretInput, label: 'Token', required: true },
+  { name: 'name', type: FormTypeEnum.textInput, label: 'Name', required: true },
+]
+const KEEP = '[__HIDDEN__]'
+type Values = { token?: string; name: string }
+
+function startSession(defaultValues: Values) {
+  const form = new FormApi({ onSubmitMeta: {}, defaultValues })
+  onTestFinished(form.mount())
+  return {
+    form,
+    showToken: () => new FieldApi({ form, name: 'token' }).mount(),
+    submit: (savedValues: Record<string, unknown>) =>
+      getValuesKeepingSavedSecrets(schemas, form, savedValues),
+  }
+}
+
+describe('getValuesKeepingSavedSecrets', () => {
+  const saved = { token: 'ab****yz', name: 'Alice' }
+
+  it('keeps an unchanged secret whether or not its field was ever shown', () => {
+    const { form, showToken, submit } = startSession(saved)
+    expect(submit(saved)).toEqual({ token: KEEP, name: 'Alice' })
+    onTestFinished(showToken())
+    expect(submit(saved)).toEqual({ token: KEEP, name: 'Alice' })
+    expect(form.state.values.token).toBe('ab****yz')
   })
 
-  it('should mask pristine secret input fields from form state', () => {
-    const formSchemas = [
-      { name: 'apiKey', type: FormTypeEnum.secretInput, label: 'API Key', required: true },
-      { name: 'name', type: FormTypeEnum.textInput, label: 'Name', required: true },
-    ]
-    const form = {
-      store: {
-        state: {
-          values: {
-            apiKey: 'secret',
-            name: 'Alice',
-          },
-        },
-      },
-      getFieldMeta: (name: string) => ({ isPristine: name === 'apiKey' }),
-    }
-
-    expect(
-      getTransformedValuesWhenSecretInputPristine(formSchemas, form as unknown as AnyFormApi),
-    ).toEqual({
-      apiKey: '[__HIDDEN__]',
-      name: 'Alice',
-    })
+  it.each([
+    { edit: 'a replacement', value: 'new-token', expected: 'new-token' },
+    { edit: 'a cleared secret', value: '', expected: '' },
+    { edit: 'an edit undone by hand', value: 'ab****yz', expected: KEEP },
+  ])('sends $edit for what it reads', ({ value, expected }) => {
+    const { form, showToken, submit } = startSession(saved)
+    onTestFinished(showToken())
+    form.setFieldValue('token', 'something-else')
+    form.setFieldValue('token', value)
+    expect(submit(saved)).toEqual({ token: expected, name: 'Alice' })
   })
 
-  it('should keep value unchanged when secret input is not pristine', () => {
-    const formSchemas = [
-      { name: 'apiKey', type: FormTypeEnum.secretInput, label: 'API Key', required: true },
-    ]
-    const form = {
-      store: { state: { values: { apiKey: 'secret' } } },
-      getFieldMeta: () => ({ isPristine: false }),
-    }
-
-    expect(
-      getTransformedValuesWhenSecretInputPristine(formSchemas, form as unknown as AnyFormApi),
-    ).toEqual({
-      apiKey: 'secret',
-    })
+  it('sends an edit after its field is hidden again', () => {
+    const { form, showToken, submit } = startSession(saved)
+    const hideToken = showToken()
+    form.setFieldValue('token', 'new-token')
+    hideToken()
+    expect(submit(saved)).toEqual({ token: 'new-token', name: 'Alice' })
   })
 
-  it('should not mask when secret name is not in the values object', () => {
-    expect(
-      transformFormSchemasSecretInput(['missing'], {
-        apiKey: 'secret',
-      }),
-    ).toEqual({
-      apiKey: 'secret',
-    })
-  })
+  it.each([{ savedValues: {} }, { savedValues: { token: '' } }, { savedValues: { token: null } }])(
+    'sends a default for a secret the server has not saved ($savedValues)',
+    ({ savedValues }) => {
+      const { showToken, submit } = startSession({ token: 'schema-default', name: 'Alice' })
+      onTestFinished(showToken())
+      expect(submit(savedValues)).toEqual({ token: 'schema-default', name: 'Alice' })
+    },
+  )
 
-  it('should not mask falsy values like 0 or null', () => {
-    expect(
-      transformFormSchemasSecretInput(['zeroVal', 'nullVal'], {
-        zeroVal: 0,
-        nullVal: null,
-      }),
-    ).toEqual({
-      zeroVal: 0,
-      nullVal: null,
-    })
-  })
-
-  it('should return empty object when form values are undefined', () => {
-    const formSchemas = [
-      { name: 'apiKey', type: FormTypeEnum.secretInput, label: 'API Key', required: true },
-    ]
-    const form = {
-      store: { state: { values: undefined } },
-      getFieldMeta: () => ({ isPristine: true }),
-    }
-
-    expect(
-      getTransformedValuesWhenSecretInputPristine(formSchemas, form as unknown as AnyFormApi),
-    ).toEqual({})
-  })
-
-  it('should handle fieldMeta being undefined', () => {
-    const formSchemas = [
-      { name: 'apiKey', type: FormTypeEnum.secretInput, label: 'API Key', required: true },
-    ]
-    const form = {
-      store: { state: { values: { apiKey: 'secret' } } },
-      getFieldMeta: () => undefined,
-    }
-
-    expect(
-      getTransformedValuesWhenSecretInputPristine(formSchemas, form as unknown as AnyFormApi),
-    ).toEqual({
-      apiKey: 'secret',
-    })
-  })
-
-  it('should skip non-secretInput schema types entirely', () => {
-    const formSchemas = [
-      { name: 'name', type: FormTypeEnum.textInput, label: 'Name', required: true },
-      { name: 'desc', type: FormTypeEnum.textInput, label: 'Desc', required: false },
-    ]
-    const form = {
-      store: { state: { values: { name: 'Alice', desc: 'Test' } } },
-      getFieldMeta: () => ({ isPristine: true }),
-    }
-
-    expect(
-      getTransformedValuesWhenSecretInputPristine(formSchemas, form as unknown as AnyFormApi),
-    ).toEqual({
-      name: 'Alice',
-      desc: 'Test',
-    })
+  it('leaves other field types alone', () => {
+    const { submit } = startSession(saved)
+    expect(submit(saved).name).toBe('Alice')
   })
 })

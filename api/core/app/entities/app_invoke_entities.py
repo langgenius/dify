@@ -1,10 +1,12 @@
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
+from dify_trace_sdk.emitter import TraceScope
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from constants import UUID_NIL
+from context.connection_execution import ConnectionExecutionContext
 from core.app.app_config.entities import EasyUIBasedAppConfig, WorkflowUIBasedAppConfig
 from core.credit_usage import (
     CreditUsageAppType,
@@ -19,10 +21,7 @@ from core.entities.provider_configuration import ProviderModelBundle
 from graphon.file import File, FileUploadConfig
 from graphon.model_runtime.entities.model_entities import AIModelEntity
 from models.model import AppMode
-
-if TYPE_CHECKING:
-    from core.ops.ops_trace_manager import TraceQueueManager
-
+from repositories.entities.workflow_execution import WorkflowExecutionTiming
 
 DIFY_RUN_CONTEXT_KEY = "_dify"
 
@@ -61,8 +60,9 @@ class InvokeFrom(StrEnum):
         """Whether a run from this entry point is attributed to a workspace
         Account rather than an end user. Console contexts (debugger/explore)
         run as the signed-in Account; webapp/service-api/trigger run as an
-        EndUser. Single source of truth for the created-by-role / user-type
-        split shared by the app runners and MCP identity forwarding."""
+        EndUser by default. Explicit caller identity takes precedence: scheduled
+        workflows can use SERVICE_API with an Account. This inference is shared
+        by app runners without caller metadata and MCP identity forwarding."""
         return self in (InvokeFrom.DEBUGGER, InvokeFrom.EXPLORE)
 
 
@@ -95,6 +95,7 @@ def get_credit_usage_created_by(app_mode: AppMode | str | None) -> CreditUsageCr
 
 
 class DifyRunContext(BaseModel):
+    connection_context: ConnectionExecutionContext | None = None
     tenant_id: str
     app_id: str
     user_id: str
@@ -103,6 +104,8 @@ class DifyRunContext(BaseModel):
     app_type: CreditUsageAppType | None = None
     created_by: CreditUsageCreatedBy | None = None
     trace_session_id: str | None = None
+    workflow_tool_invocation_id: str | None = None
+    capture_agent_evaluation_trace: bool = False
 
     @field_validator("created_by", mode="before")
     @classmethod
@@ -129,7 +132,9 @@ def build_dify_run_context(
     app_type: CreditUsageAppTypeInput = None,
     created_by: CreditUsageCreatedByInput = None,
     trace_session_id: str | None = None,
+    capture_agent_evaluation_trace: bool = False,
     extra_context: Mapping[str, Any] | None = None,
+    connection_context: ConnectionExecutionContext | None = None,
 ) -> dict[str, Any]:
     """
     Build graph run_context with the reserved Dify runtime payload.
@@ -139,6 +144,7 @@ def build_dify_run_context(
     """
     run_context = dict(extra_context) if extra_context else {}
     run_context[DIFY_RUN_CONTEXT_KEY] = DifyRunContext(
+        connection_context=connection_context,
         tenant_id=tenant_id,
         app_id=app_id,
         user_id=user_id,
@@ -147,6 +153,7 @@ def build_dify_run_context(
         app_type=normalize_credit_usage_app_type(app_type) if app_type is not None else None,
         created_by=normalize_credit_usage_created_by(created_by) if created_by is not None else None,
         trace_session_id=trace_session_id,
+        capture_agent_evaluation_trace=capture_agent_evaluation_trace,
     )
     return run_context
 
@@ -170,9 +177,7 @@ class ModelConfigWithCredentialsEntity(BaseModel):
 
 
 class AppGenerateEntity(BaseModel):
-    """
-    App Generate Entity.
-    """
+    """Admitted generation data and process-local tracing context."""
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
@@ -201,8 +206,8 @@ class AppGenerateEntity(BaseModel):
     # extra parameters, like: auto_generate_conversation_name
     extras: dict[str, Any] = Field(default_factory=dict)
 
-    # tracing instance
-    trace_manager: "TraceQueueManager | None" = Field(default=None, exclude=True, repr=False)
+    # Process-local: a resumed execution creates its scope again.
+    trace_scope: TraceScope | None = Field(default=None, exclude=True, repr=False)
 
 
 class EasyUIBasedAppGenerateEntity(AppGenerateEntity):
@@ -211,7 +216,7 @@ class EasyUIBasedAppGenerateEntity(AppGenerateEntity):
     """
 
     # app config
-    app_config: EasyUIBasedAppConfig = None  # type: ignore
+    app_config: EasyUIBasedAppConfig
     model_conf: ModelConfigWithCredentialsEntity
 
     query: str = ""
@@ -303,10 +308,15 @@ class AdvancedChatAppGenerateEntity(ConversationAppGenerateEntity):
     Advanced Chat Application Generate Entity.
     """
 
+    connection_context: ConnectionExecutionContext | None = None
+
     # app config
     app_config: WorkflowUIBasedAppConfig = None  # type: ignore
 
     workflow_run_id: str | None = None
+    workflow_execution_timing: WorkflowExecutionTiming = Field(
+        default_factory=WorkflowExecutionTiming, exclude=True, repr=False
+    )
     query: str
 
     class SingleIterationRunEntity(BaseModel):
@@ -335,9 +345,20 @@ class WorkflowAppGenerateEntity(AppGenerateEntity):
     Workflow Application Generate Entity.
     """
 
+    connection_context: ConnectionExecutionContext | None = None
+
     # app config
     app_config: WorkflowUIBasedAppConfig = None  # type: ignore
+    # Every new execution supplies its actual role. Legacy snapshots are normalized when loaded.
+    user_from: UserFrom
     workflow_execution_id: str
+    # Older pauses do not record which entry started the run.
+    root_node_id: str | None = None
+    workflow_execution_timing: WorkflowExecutionTiming = Field(
+        default_factory=WorkflowExecutionTiming, exclude=True, repr=False
+    )
+    # Legacy synchronous Tool callers cannot resume a paused execution.
+    allow_human_input: bool = True
 
     class SingleIterationRunEntity(BaseModel):
         """
@@ -361,9 +382,10 @@ class WorkflowAppGenerateEntity(AppGenerateEntity):
 
 
 class RagPipelineGenerateEntity(WorkflowAppGenerateEntity):
-    """
-    RAG Pipeline Application Generate Entity.
-    """
+    """RAG Pipeline Application Generate Entity."""
+
+    # Older queue payloads have no evidence of interactive authorization.
+    use_account_credentials: bool = False
 
     # pipeline config
     pipeline_config: WorkflowUIBasedAppConfig
@@ -374,16 +396,3 @@ class RagPipelineGenerateEntity(WorkflowAppGenerateEntity):
     document_id: str | None = None
     original_document_id: str | None = None
     start_node_id: str | None = None
-
-
-from core.ops.ops_trace_manager import TraceQueueManager
-
-AppGenerateEntity.model_rebuild()
-EasyUIBasedAppGenerateEntity.model_rebuild()
-ConversationAppGenerateEntity.model_rebuild()
-ChatAppGenerateEntity.model_rebuild()
-CompletionAppGenerateEntity.model_rebuild()
-AgentChatAppGenerateEntity.model_rebuild()
-AdvancedChatAppGenerateEntity.model_rebuild()
-WorkflowAppGenerateEntity.model_rebuild()
-RagPipelineGenerateEntity.model_rebuild()

@@ -1,0 +1,63 @@
+"""Unit tests for model entity behavior and invariants.
+
+Covers DefaultModelEntity, DefaultModelProviderEntity, ModelStatus,
+ProviderModelWithStatusEntity, and SimpleModelProviderEntity. Assumes i18n
+labels are provided via I18nObject, model metadata aligns with FetchFrom and
+ModelType expectations, and ProviderEntity/ConfigurateMethod interactions
+drive provider mapping behavior.
+"""
+
+import pytest
+
+from core.entities.model_entities import (
+    ModelStatus,
+    ProviderModelWithStatusEntity,
+    SimpleModelProviderEntity,
+)
+from graphon.model_runtime.entities.common_entities import I18nObject
+from graphon.model_runtime.entities.model_entities import FetchFrom, ModelType
+from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
+
+
+def _build_model_with_status(status: ModelStatus) -> ProviderModelWithStatusEntity:
+    return ProviderModelWithStatusEntity(
+        model="gpt-4",
+        label=I18nObject(en_US="GPT-4"),
+        model_type=ModelType.LLM,
+        fetch_from=FetchFrom.PREDEFINED_MODEL,
+        model_properties={},
+        status=status,
+    )
+
+
+def test_simple_model_provider_entity_maps_from_provider_entity() -> None:
+    # Arrange
+    provider_entity = ProviderEntity(
+        provider="openai",
+        label=I18nObject(en_US="OpenAI"),
+        supported_model_types=[ModelType.LLM],
+        configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
+    )
+
+    # Act
+    simple_provider = SimpleModelProviderEntity(provider_entity)
+
+    # Assert
+    assert simple_provider.provider == "openai"
+    assert simple_provider.label.en_us == "OpenAI"
+    assert simple_provider.supported_model_types == [ModelType.LLM]
+
+
+def test_provider_model_with_status_raises_for_known_error_statuses() -> None:
+    # Arrange
+    expectations = {
+        ModelStatus.NO_CONFIGURE: "Model is not configured",
+        ModelStatus.QUOTA_EXCEEDED: "Model quota has been exceeded",
+        ModelStatus.NO_PERMISSION: "No permission to use this model",
+        ModelStatus.DISABLED: "Model is disabled",
+    }
+
+    for status, message in expectations.items():
+        # Act / Assert
+        with pytest.raises(ValueError, match=message):
+            _build_model_with_status(status).raise_for_status()

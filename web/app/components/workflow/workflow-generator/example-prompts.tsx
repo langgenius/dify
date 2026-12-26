@@ -1,25 +1,18 @@
-'use client'
 import type { WorkflowGeneratorMode } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useSessionStorageState } from 'ahooks'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { fetchWorkflowInstructionSuggestions } from '@/service/workflow-generator'
+import { useWorkflowGeneratorSuggestions } from './storage'
 
-type Props = Readonly<{
+type Props = {
   mode: WorkflowGeneratorMode
   onSelect: (prompt: string) => void
-}>
+}
 
 const SUGGESTION_COUNT = 4
-// Placeholder pill widths (px) while suggestions stream in — varied so the
-// skeleton reads like a row of chips rather than a progress bar.
-const SKELETONS = [
-  { id: 'short', width: 88 },
-  { id: 'long', width: 132 },
-  { id: 'medium', width: 104 },
-  { id: 'wide', width: 120 },
-] as const
+const SKELETON_WIDTHS = ['w-24', 'w-50', 'w-78', 'w-51']
 
 /**
  * "Ideas for you" chips under the instruction textarea.
@@ -30,8 +23,8 @@ const SKELETONS = [
  * returns an empty list and we silently fall back to a curated static list, so
  * the row is never empty. Create-only — the parent hides it in refine mode.
  */
-const ExamplePrompts = ({ mode, onSelect }: Props) => {
-  const { t, i18n } = useTranslation(['workflow', 'workflowGenerator'])
+const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
+  const { t, i18n } = useTranslation(['common', 'workflow', 'workflowGenerator'])
 
   // Curated fallback, shown until AI suggestions arrive and whenever generation
   // is unavailable. The spread per mode covers a range of workflow shapes.
@@ -51,54 +44,59 @@ const ExamplePrompts = ({ mode, onSelect }: Props) => {
     ]
   }, [mode, t])
 
-  // Session-cached AI suggestions, keyed per mode so Workflow / Chatflow don't
-  // clobber each other and a reopen within the same session skips the refetch.
-  const [cached, setCached] = useSessionStorageState<string[]>(`workflow-gen-suggestions-${mode}`, {
-    defaultValue: [],
-  })
-  const [isLoading, setIsLoading] = useState(false)
+  // Cached AI suggestions keyed per mode so Workflow / Chatflow don't clobber each
+  // other and reopening with the same mode skips the refetch.
+  const [cached, setCached] = useWorkflowGeneratorSuggestions(mode)
+  const [isLoading, setIsLoading] = useState(() => cached.length === 0)
   const abortRef = useRef<AbortController | null>(null)
-  const didInitRef = useRef(false)
+  const requestIdRef = useRef(0)
 
-  const fetchSuggestions = useCallback(async () => {
+  const runFetch = useCallback(async () => {
+    const requestId = ++requestIdRef.current
     abortRef.current?.abort()
-    setIsLoading(true)
     try {
       const res = await fetchWorkflowInstructionSuggestions(
         { mode, language: i18n.language, count: SUGGESTION_COUNT },
         {
           getAbortController: (c) => {
-            abortRef.current = c
+            if (requestId === requestIdRef.current) abortRef.current = c
+            else c.abort()
           },
         },
       )
       const next = (res?.suggestions ?? []).map((s) => s.trim()).filter(Boolean)
       // Keep the previous set on an empty refresh so the row never flashes empty.
-      if (next.length) setCached(next)
+      if (requestId === requestIdRef.current && next.length) setCached(next)
     } catch {
       // Silent: the static fallback keeps the row populated.
     } finally {
-      setIsLoading(false)
-      abortRef.current = null
+      if (requestId === requestIdRef.current) {
+        setIsLoading(false)
+        abortRef.current = null
+      }
     }
   }, [mode, i18n.language, setCached])
 
-  // Auto-fetch once on open when nothing is cached for this mode yet. ``mode``
-  // is fixed per open (the modal remounts each time), so a mount-only effect is
-  // correct here.
+  const fetchSuggestions = useCallback(() => {
+    setIsLoading(true)
+    void runFetch()
+  }, [runFetch])
+
+  const autoFetchIfUncached = useEffectEvent(() => {
+    if (cached.length === 0) void runFetch()
+  })
+
+  // Auto-fetch once on open when nothing is cached for this mode yet.
   useEffect(() => {
-    if (didInitRef.current) return
-    didInitRef.current = true
-    if (!cached || cached.length === 0) void fetchSuggestions()
+    autoFetchIfUncached()
     return () => {
+      requestIdRef.current += 1
       abortRef.current?.abort()
       abortRef.current = null
     }
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [mode])
+  }, [])
 
-  const aiPrompts = cached ?? []
-  const prompts = aiPrompts.length ? aiPrompts : staticPrompts
+  const prompts = cached.length ? cached : staticPrompts
 
   return (
     <div className="mt-3">
@@ -112,10 +110,8 @@ const ExamplePrompts = ({ mode, onSelect }: Props) => {
             ns: 'workflowGenerator',
           })}
           title={t(($) => $['workflowGenerator.examples.refresh'], { ns: 'workflowGenerator' })}
-          className="flex size-4 cursor-pointer items-center justify-center rounded text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-50"
-          onClick={() => {
-            void fetchSuggestions()
-          }}
+          className="flex size-4 items-center justify-center rounded text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50"
+          onClick={fetchSuggestions}
           disabled={isLoading}
         >
           <span
@@ -124,28 +120,41 @@ const ExamplePrompts = ({ mode, onSelect }: Props) => {
           />
         </button>
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        {isLoading
-          ? SKELETONS.map(({ id, width }) => (
-              <div
-                key={id}
-                className="h-6.5 animate-pulse rounded-md bg-components-button-secondary-bg"
-                style={{ width }}
-              />
-            ))
-          : prompts.map((prompt) => (
-              <button
-                key={prompt}
-                type="button"
-                className="cursor-pointer rounded-md border-[0.5px] border-divider-regular bg-components-button-secondary-bg px-2 py-1 system-xs-regular text-text-secondary outline-hidden hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-                onClick={() => onSelect(prompt)}
-              >
-                {prompt}
-              </button>
-            ))}
-      </div>
+      {isLoading ? (
+        <div
+          role="status"
+          aria-label={t(($) => $.loading, { ns: 'common' })}
+          className="flex flex-wrap gap-1.5"
+        >
+          {SKELETON_WIDTHS.map((width) => (
+            <div
+              key={width}
+              className="rounded-md border-[0.5px] border-divider-regular bg-components-button-secondary-bg px-2 py-1"
+            >
+              <SkeletonText className={cn('system-xs-regular', width)} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {prompts.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              className="rounded-md border-[0.5px] border-divider-regular bg-components-button-secondary-bg px-2 py-1 system-xs-regular text-text-secondary outline-hidden hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              onClick={() => onSelect(prompt)}
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
+
+const ExamplePrompts = ({ mode, onSelect }: Props) => (
+  <ExamplePromptsContent key={mode} mode={mode} onSelect={onSelect} />
+)
 
 export default memo(ExamplePrompts)

@@ -1,18 +1,21 @@
-import type { Attachment, HitTestingRecord, Query } from '@/models/datasets'
+import type {
+  DatasetQueryContentResponse,
+  DatasetQueryDetailResponse,
+} from '@dify/contracts/api/console/datasets/types.gen'
+import type { Attachment } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiApps2Line, RiArrowDownLine, RiFocus2Line } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
 import ImageList from '../../common/image-list'
 
 type RecordsProps = {
-  records: HitTestingRecord[]
-  onClickRecord: (record: HitTestingRecord) => void
+  records: DatasetQueryDetailResponse[]
+  isPlaceholderData?: boolean
+  onClickRecord: (record: DatasetQueryDetailResponse) => void
 }
 
-const Records = ({ records, onClickRecord }: RecordsProps) => {
+const Records = ({ records, isPlaceholderData, onClickRecord }: RecordsProps) => {
   const { t } = useTranslation(['datasetHitTesting'])
   const { formatTime } = useTimestamp()
 
@@ -28,7 +31,7 @@ const Records = ({ records, onClickRecord }: RecordsProps) => {
     })
   }, [records, sortTimeOrder])
 
-  const getImageList = (queries: Query[]) => {
+  const getImageList = (queries: DatasetQueryContentResponse[]) => {
     const imageQueries = queries
       .filter((query) => query.content_type === 'image_query')
       .map((query) => query.file_info)
@@ -46,35 +49,40 @@ const Records = ({ records, onClickRecord }: RecordsProps) => {
     <div className="grow overflow-y-auto">
       <table className="w-full border-collapse border-0 text-[13px] leading-4 text-text-secondary">
         <thead className="sticky top-0 h-7 text-xs leading-7 font-medium text-text-tertiary uppercase backdrop-blur-[5px]">
-          <tr className="[&>th]:text-left [&>th]:font-[weight:inherit]">
-            <th className="rounded-l-lg bg-background-section-burn pl-3">
+          <tr>
+            <th className="rounded-s-lg bg-background-section-burn ps-3">
               {t(($) => $['table.header.queryContent'], { ns: 'datasetHitTesting' })}
             </th>
-            <th className="w-32 bg-background-section-burn pl-3">
+            <th className="w-32 bg-background-section-burn ps-3">
               {t(($) => $['table.header.source'], { ns: 'datasetHitTesting' })}
             </th>
             <th
-              className="w-48 rounded-r-lg bg-background-section-burn pl-3"
+              className="w-48 rounded-e-lg bg-background-section-burn ps-3"
               aria-sort={sortTimeOrder === 'asc' ? 'ascending' : 'descending'}
             >
               <button
                 type="button"
-                className="flex cursor-pointer items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+                className="flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
                 onClick={handleSortTime}
               >
                 {t(($) => $['table.header.time'], { ns: 'datasetHitTesting' })}
-                <RiArrowDownLine
+                <span
                   aria-hidden="true"
-                  className={cn('ml-0.5 size-3.5', sortTimeOrder === 'asc' ? 'rotate-180' : '')}
+                  className={cn(
+                    'ms-0.5 i-ri-arrow-down-line size-3.5',
+                    sortTimeOrder === 'asc' ? 'rotate-180' : '',
+                  )}
                 />
               </button>
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody
+          aria-busy={isPlaceholderData || undefined}
+          className={cn(isPlaceholderData && 'opacity-60 transition-opacity')}
+        >
           {sortedRecords.map((record) => {
             const { id, source, created_at, queries } = record
-            const SourceIcon = record.source === 'app' ? RiApps2Line : RiFocus2Line
             const content =
               queries.find((query) => query.content_type === 'text_query')?.content || ''
             const images = getImageList(queries)
@@ -87,7 +95,7 @@ const Records = ({ records, onClickRecord }: RecordsProps) => {
                   onClickRecord(record)
                 }}
               >
-                <td className="max-w-xs p-3 pr-2">
+                <td className="max-w-xs p-3 pe-2">
                   <div className="flex flex-col gap-y-1">
                     {content && <div className="line-clamp-2">{content}</div>}
                     {images.length > 0 && (
@@ -95,18 +103,24 @@ const Records = ({ records, onClickRecord }: RecordsProps) => {
                     )}
                   </div>
                 </td>
-                <td className="w-32 p-3 pr-2">
+                <td className="w-32 p-3 pe-2">
                   <div className="flex items-center">
-                    <SourceIcon aria-hidden="true" className="mr-1 size-4 text-text-tertiary" />
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'me-1 size-4 text-text-tertiary',
+                        source === 'app' ? 'i-ri-apps-2-line' : 'i-ri-focus-2-line',
+                      )}
+                    />
                     <span className="capitalize">
                       {source.replace('_', ' ').replace('hit testing', 'retrieval test')}
                     </span>
                   </div>
                 </td>
-                <td className="w-48 p-3 pr-2">
+                <td className="w-48 p-3 pe-2">
                   <button
                     type="button"
-                    className="w-full cursor-pointer rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+                    className="w-full rounded-sm text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
                     onClick={() => onClickRecord(record)}
                   >
                     {formatTime(
@@ -124,4 +138,4 @@ const Records = ({ records, onClickRecord }: RecordsProps) => {
   )
 }
 
-export default React.memo(Records)
+export default memo(Records)

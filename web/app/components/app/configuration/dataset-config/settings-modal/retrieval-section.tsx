@@ -1,15 +1,16 @@
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
-import type { DataSet } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import type { DocPathWithoutLang } from '@/types/doc-paths'
+import { Alert, AlertClose, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiCloseLine } from '@remixicon/react'
+import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/economical-retrieval-method-config'
 import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-method-config'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
 import RetrievalSettings from '@/app/components/datasets/external-knowledge-base/create/RetrievalSettings'
+import { IndexingType } from '@/models/datasets'
 
 type RetrievalTranslate = TFunction<['datasetSettings']>
 
@@ -28,10 +29,10 @@ type ExternalRetrievalSectionProps = CommonSectionProps & {
     score_threshold?: number
     score_threshold_enabled?: boolean
   }) => void
-  currentDataset: DataSet
+  currentDataset: DatasetDetailWithPartialMembersResponse
 }
 
-const ExternalRetrievalSection: FC<ExternalRetrievalSectionProps> = ({
+const ExternalRetrievalSection = ({
   rowClass,
   labelClass,
   t,
@@ -40,7 +41,7 @@ const ExternalRetrievalSection: FC<ExternalRetrievalSectionProps> = ({
   scoreThresholdEnabled,
   onExternalSettingChange,
   currentDataset,
-}) => (
+}: ExternalRetrievalSectionProps) => (
   <>
     <div className={rowClass}>
       <Separator className="my-2 h-[0.5px]" />
@@ -75,11 +76,11 @@ const ExternalRetrievalSection: FC<ExternalRetrievalSectionProps> = ({
             className="i-custom-vender-solid-development-api-connection-mod size-4 text-text-secondary"
           />
           <div className="overflow-hidden system-sm-medium text-ellipsis text-text-secondary">
-            {currentDataset?.external_knowledge_info.external_knowledge_api_name}
+            {currentDataset?.external_knowledge_info?.external_knowledge_api_name}
           </div>
           <div className="system-xs-regular text-text-tertiary">·</div>
           <div className="system-xs-regular text-text-tertiary">
-            {currentDataset?.external_knowledge_info.external_knowledge_api_endpoint}
+            {currentDataset?.external_knowledge_info?.external_knowledge_api_endpoint}
           </div>
         </div>
       </div>
@@ -93,7 +94,7 @@ const ExternalRetrievalSection: FC<ExternalRetrievalSectionProps> = ({
       <div className="w-full max-w-120">
         <div className="flex h-full items-center gap-1 rounded-lg bg-components-input-bg-normal px-3 py-2">
           <div className="system-xs-regular text-text-tertiary">
-            {currentDataset?.external_knowledge_info.external_knowledge_id}
+            {currentDataset?.external_knowledge_info?.external_knowledge_id}
           </div>
         </div>
       </div>
@@ -105,14 +106,15 @@ const ExternalRetrievalSection: FC<ExternalRetrievalSectionProps> = ({
 )
 
 type InternalRetrievalSectionProps = CommonSectionProps & {
-  indexMethod: IndexingType
+  // Unset until the knowledge base indexes its first document.
+  indexMethod?: IndexingType
   retrievalConfig: RetrievalConfig
   showMultiModalTip: boolean
   onRetrievalConfigChange: (value: RetrievalConfig) => void
   docLink: (path?: DocPathWithoutLang) => string
 }
 
-const InternalRetrievalSection: FC<InternalRetrievalSectionProps> = ({
+const InternalRetrievalSection = ({
   rowClass,
   labelClass,
   t,
@@ -121,7 +123,7 @@ const InternalRetrievalSection: FC<InternalRetrievalSectionProps> = ({
   showMultiModalTip,
   onRetrievalConfigChange,
   docLink,
-}) => (
+}: InternalRetrievalSectionProps) => (
   <div className={rowClass}>
     <div className={cn(labelClass, 'w-auto min-w-42')}>
       <div>
@@ -129,14 +131,12 @@ const InternalRetrievalSection: FC<InternalRetrievalSectionProps> = ({
           {t(($) => $['form.retrievalSetting.title'], { ns: 'datasetSettings' })}
         </div>
         <div className="text-xs leading-4.5 font-normal text-text-tertiary">
-          <a
+          <TextLink
             target="_blank"
-            rel="noopener noreferrer"
             href={docLink('/use-dify/knowledge/create-knowledge/setting-indexing-methods')}
-            className="text-text-accent"
           >
             {t(($) => $['form.retrievalSetting.learnMore'], { ns: 'datasetSettings' })}
-          </a>
+          </TextLink>
           {t(($) => $['form.retrievalSetting.description'], { ns: 'datasetSettings' })}
         </div>
       </div>
@@ -162,7 +162,7 @@ type RetrievalSectionProps =
   | (ExternalRetrievalSectionProps & { isExternal: true })
   | (InternalRetrievalSectionProps & { isExternal: false })
 
-export const RetrievalSection: FC<RetrievalSectionProps> = (props) => {
+export const RetrievalSection = (props: RetrievalSectionProps) => {
   if (props.isExternal) {
     const {
       rowClass,
@@ -220,33 +220,23 @@ type RetrievalChangeTipProps = {
   onDismiss: () => void
 }
 
-export const RetrievalChangeTip: FC<RetrievalChangeTipProps> = ({
-  visible,
-  message,
-  onDismiss,
-}) => {
+export const RetrievalChangeTip = ({ visible, message, onDismiss }: RetrievalChangeTipProps) => {
+  const { t } = useTranslation(['common'])
+
   if (!visible) return null
 
   return (
-    <div className="absolute right-7.5 bottom-19 left-7.5 z-10 flex h-10 items-center justify-between rounded-lg border border-[#FEF0C7] bg-[#FFFAEB] px-3 shadow-lg">
-      <div className="flex items-center">
-        <span
-          aria-hidden
-          className="mr-1 i-custom-vender-solid-alertsAndFeedback-alert-triangle h-3 w-3 text-[#F79009]"
+    <div className="shrink-0 px-4 pt-2">
+      <Alert type="warning">
+        <AlertTitle>{message}</AlertTitle>
+        <AlertClose
+          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+          onClick={(event) => {
+            onDismiss()
+            event.stopPropagation()
+          }}
         />
-        <div className="text-xs leading-4.5 font-medium text-gray-700">{message}</div>
-      </div>
-      <button
-        type="button"
-        className="cursor-pointer p-1"
-        onClick={(event) => {
-          onDismiss()
-          event.stopPropagation()
-        }}
-        aria-label="close-retrieval-change-tip"
-      >
-        <RiCloseLine className="size-4 text-gray-500" />
-      </button>
+      </Alert>
     </div>
   )
 }

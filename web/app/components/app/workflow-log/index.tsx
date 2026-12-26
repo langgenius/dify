@@ -1,138 +1,167 @@
-'use client'
-
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
-import { Pagination } from '@langgenius/dify-ui/pagination'
-import { useQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
-import dayjs from 'dayjs'
-import timezone from 'dayjs/plugin/timezone'
-import utc from 'dayjs/plugin/utc'
-import { omit } from 'es-toolkit/object'
-import * as React from 'react'
-import { useState } from 'react'
+import type { WorkflowLogQuery } from './log-filters'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { skipToken, useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { startTransition, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import EmptyElement from '@/app/components/app/log/empty-element'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { APP_PAGE_LIMIT } from '@/config'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { useWorkflowLogs } from '@/service/use-log'
-import PageTitle from '../log-annotation/page-title'
+import { useDocLink } from '@/context/i18n'
+import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
+import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
+import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
+import {
+  logDateRange,
+  resolveLogTimePeriod,
+  TIME_PERIOD_MAPPING,
+} from '@/features/logs/filters/log-time-range'
+import { LogPageTitle } from '@/features/logs/log-page-title'
+import { LogPagination } from '@/features/logs/log-pagination'
+import { useDisplayTimezone } from '@/hooks/use-display-timezone'
+import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { ArchivedLogsNotice } from '../log/archived-logs-notice'
 import { shouldShowArchivedLogsNotice } from '../log/archived-logs-notice-utils'
-import {
-  resolveLogTimePeriod,
-  resolveLogTimePeriodOption,
-  useCloudSandboxPlanStatus,
-} from '../log/cloud-sandbox-retention'
 import { RetentionUpgradeNotice } from '../log/retention-upgrade-notice'
-import Filter, { TIME_PERIOD_MAPPING } from './filter'
+import Filter from './filter'
 import List from './list'
-
-dayjs.extend(utc)
-dayjs.extend(timezone)
+import { buildWorkflowLogQuery, defaultWorkflowLogQueryParams } from './list-query'
+import { getWorkflowLogIdentities, useWorkflowLogFilterOptions } from './log-filters'
+import { WorkflowLogExportDialog } from './workflow-log-export-dialog'
 
 export type ILogsProps = {
   appDetail: AppDetailWithSite
 }
 
-export type QueryParam = {
-  period: string
-  status?: string
-  keyword?: string
-}
-
-const Logs: FC<ILogsProps> = ({ appDetail }) => {
+const Logs = ({ appDetail }: ILogsProps) => {
   const { t } = useTranslation(['appLog', 'common'])
-  const { data: timezone } = useQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.timezone ?? undefined,
-  })
-  const [queryParams, setQueryParams] = useState<QueryParam>({ status: 'all', period: '2' })
-  const [currPage, setCurrPage] = React.useState<number>(0)
+  useLogExportDownloadErrorNotice()
+  const docLink = useDocLink()
+  const timezone = useDisplayTimezone()
+  const [queryParams, setQueryParams] = useState<WorkflowLogQuery>(defaultWorkflowLogQueryParams)
+  const [page, setPage] = useState(1)
   const cloudSandboxPlanState = useCloudSandboxPlanStatus()
+  const filterOptions = useWorkflowLogFilterOptions(cloudSandboxPlanState)
+  const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
   const effectivePeriod = resolveLogTimePeriod(queryParams.period, cloudSandboxPlanState)
   const effectiveQueryParams = { ...queryParams, period: effectivePeriod }
-  const debouncedQueryParams = useDebounce(queryParams, { wait: 500 })
-  const requestQueryParams = { ...debouncedQueryParams, period: effectivePeriod }
-  const requestTimePeriod = resolveLogTimePeriodOption(
-    requestQueryParams.period,
-    TIME_PERIOD_MAPPING[requestQueryParams.period]!,
-    cloudSandboxPlanState,
-  )
-  const [limit, setLimit] = React.useState<number>(APP_PAGE_LIMIT)
+  const applyQueryParamsTimeout = useTimeout()
+  const [appliedQueryParams, setAppliedQueryParams] = useState(queryParams)
+  const requestQueryParams = {
+    ...appliedQueryParams,
+    period: resolveLogTimePeriod(appliedQueryParams.period, cloudSandboxPlanState),
+  }
+  const [limit, setLimit] = useState(APP_PAGE_LIMIT)
 
-  const query = {
-    page: currPage + 1,
-    detail: true,
-    limit,
-    ...(requestQueryParams.status !== 'all' ? { status: requestQueryParams.status } : {}),
-    ...(requestQueryParams.keyword ? { keyword: requestQueryParams.keyword } : {}),
-    ...(requestQueryParams.period !== '9'
-      ? {
-          created_at__after: dayjs()
-            .subtract(requestTimePeriod.value, 'day')
-            .startOf('day')
-            .tz(timezone)
-            .format('YYYY-MM-DDTHH:mm:ssZ'),
-          created_at__before: dayjs().endOf('day').tz(timezone).format('YYYY-MM-DDTHH:mm:ssZ'),
-        }
-      : {}),
-    ...omit(requestQueryParams, ['period', 'status']),
+  const query = timezone
+    ? buildWorkflowLogQuery({
+        requestQueryParams,
+        page,
+        limit,
+        timezone,
+        planState: cloudSandboxPlanState,
+      })
+    : undefined
+
+  const {
+    data: workflowLogs,
+    isPlaceholderData,
+    isError,
+    isFetching,
+    refetch,
+  } = useQuery(
+    consoleQuery.apps.byAppId.workflowAppLogs.get.queryOptions({
+      input: query ? { params: { app_id: appDetail.id }, query } : skipToken,
+      meta: { errorToast: false },
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.apps.byAppId.workflowAppLogs.get.key({
+          input: { params: { app_id: appDetail.id } },
+          type: 'query',
+        }),
+      ),
+    }),
+  )
+  const { options: identityOptions, captureSnapshotIfUnfiltered } = useLogIdentityOptions({
+    listedIdentities: getWorkflowLogIdentities(workflowLogs?.data ?? []),
+    hasSelectedIdentities: Boolean(
+      queryParams.identities?.length || requestQueryParams.identities?.length,
+    ),
+    isPlaceholderData,
+  })
+  const customStart =
+    effectivePeriod === 'custom' && timezone
+      ? logDateRange('custom', cloudSandboxPlanState, timezone, queryParams.customRange)?.start
+      : undefined
+  const archiveCutoff = timezone && logDateRange('4', 'unrestricted', timezone)?.start
+  const showArchivedLogsNotice =
+    customStart && archiveCutoff
+      ? customStart.isBefore(archiveCutoff, 'day')
+      : shouldShowArchivedLogsNotice(effectivePeriod, TIME_PERIOD_MAPPING)
+
+  function handleQueryParamsChange(next: WorkflowLogQuery) {
+    captureSnapshotIfUnfiltered(Boolean(next.identities?.length))
+    setQueryParams(next)
+    applyQueryParamsTimeout.start(500, () => {
+      startTransition(() => {
+        setPage(1)
+        setAppliedQueryParams(next)
+      })
+    })
   }
 
-  const { data: workflowLogs, refetch: mutate } = useWorkflowLogs({
-    appId: appDetail.id,
-    params: query,
-  })
-  const total = workflowLogs?.total
-  const totalPages = total ? Math.max(Math.ceil(total / limit), 1) : 1
-  const showArchivedLogsNotice = shouldShowArchivedLogsNotice(
-    effectiveQueryParams.period,
-    TIME_PERIOD_MAPPING,
-  )
-
   return (
-    <div className="flex h-full flex-col">
-      <PageTitle
-        title={t(($) => $.workflowTitle, { ns: 'appLog' })}
+    <div className="flex h-full flex-col overflow-y-auto px-3 pt-3 lg:px-6">
+      <LogPageTitle
+        title={t(($) => $.title, { ns: 'appLog' })}
         description={t(($) => $.workflowSubtitle, { ns: 'appLog' })}
+        learnMoreHref={docLink('/use-dify/monitor/logs')}
+        learnMoreLabel={t(($) => $['operation.learnMore'], { ns: 'common' })}
       />
-      <div className="flex max-h-[calc(100%-16px)] flex-1 flex-col py-4">
-        <Filter queryParams={effectiveQueryParams} setQueryParams={setQueryParams} />
+      <div className="flex shrink-0 flex-col pt-4">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          {timezone && (
+            <Filter
+              appId={appDetail.id}
+              queryParams={effectiveQueryParams}
+              setQueryParams={handleQueryParamsChange}
+              filterOptions={filterOptions}
+              identityOptions={identityOptions}
+              timezone={timezone}
+            />
+          )}
+          {canExportLogs && timezone && (
+            <div className="ms-auto shrink-0">
+              <WorkflowLogExportDialog
+                appId={appDetail.id}
+                appName={appDetail.name}
+                filterOptions={filterOptions}
+                currentQueryParams={effectiveQueryParams}
+                identityOptions={identityOptions}
+                planState={cloudSandboxPlanState}
+                timezone={timezone}
+              />
+            </div>
+          )}
+        </div>
         <RetentionUpgradeNotice />
         {showArchivedLogsNotice && <ArchivedLogsNotice />}
-        {/* workflow log */}
-        {total === undefined ? (
-          <LoadingPlaceholder className="h-full" />
-        ) : total > 0 ? (
-          <List logs={workflowLogs} appDetail={appDetail} onRefresh={mutate} />
-        ) : (
-          <EmptyElement appDetail={appDetail} />
-        )}
-        {/* Show Pagination only if the total is more than the limit */}
-        {total && total > APP_PAGE_LIMIT ? (
-          <Pagination
-            page={currPage + 1}
-            totalPages={totalPages}
-            onPageChange={(page) => setCurrPage(page - 1)}
-            labels={{
-              previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-              next: t(($) => $['pagination.next'], { ns: 'common' }),
-              editPageNumber: (page, totalPages) =>
-                t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-              pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-            }}
-            pageSize={{
-              value: limit,
-              options: [10, 25, 50],
-              onValueChange: setLimit,
-              label: t(($) => $['pagination.perPage'], { ns: 'common' }),
-              ariaLabel: t(($) => $['pagination.perPage'], { ns: 'common' }),
-            }}
-          />
-        ) : null}
       </div>
+      <List
+        logs={workflowLogs}
+        appDetail={appDetail}
+        isPlaceholderData={isPlaceholderData}
+        isError={isError && !isFetching}
+        onRefresh={() => void refetch()}
+      />
+      <LogPagination
+        page={page}
+        limit={limit}
+        total={workflowLogs?.total}
+        isPlaceholderData={isPlaceholderData}
+        onPageChange={setPage}
+        onLimitChange={setLimit}
+      />
     </div>
   )
 }

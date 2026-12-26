@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { SchemaRoot } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useSchemaNodeOperations } from './hooks'
@@ -12,14 +11,14 @@ export type VisualEditorProps = {
   onChange?: (schema: SchemaRoot) => void
 }
 
-const VisualEditor: FC<VisualEditorProps> = (props) => {
+const VisualEditor = (props: VisualEditorProps) => {
   const { className, schema, readOnly } = props
   useSchemaNodeOperations(props)
 
   return (
     <div
       className={cn(
-        'h-full overflow-auto rounded-xl bg-background-section-burn p-1 pl-2',
+        'h-full overflow-auto rounded-xl bg-background-section-burn p-1 ps-2',
         className,
       )}
     >

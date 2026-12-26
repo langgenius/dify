@@ -7,25 +7,25 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 
 from enums import WebAppAccessMode
-from services.entities.auth_audit_entities import LoginFailureReason
 from services.entities.authentication_entities import WebAppSessionRecord
 from services.web_authentication_adapters import (
     AccountWebAuthenticationSecurityGateway,
-    LoggingWebAuthenticationAuditGateway,
     PassportWebAppSessionGateway,
     TokenManagerWebAuthenticationGateway,
 )
 from services.web_authentication_service import WebEmailDeliveryRateLimitError
+from tests.unit_tests.web_identity_fakes import ACCOUNT_ID, web_identities, webapp_login_claims
 
 
 def token_gateway(*, limited: bool = False) -> tuple[TokenManagerWebAuthenticationGateway, MagicMock]:
     limiter = MagicMock()
-    limiter.is_rate_limited.return_value = limited
+    limiter.reserve.return_value.__enter__.return_value = not limited
     limiter.time_window = 600
     return (
         TokenManagerWebAuthenticationGateway(
             reset_password_rate_limiter=limiter,
             access_token_expire_minutes=10,
+            identities=web_identities(),
         ),
         limiter,
     )
@@ -70,6 +70,11 @@ def test_verify_access_token_accepts_valid_passport() -> None:
     gateway, _ = token_gateway()
 
     with patch("services.web_authentication_adapters.PassportService") as passport_service:
+        passport_service.return_value.verify.return_value = {
+            "sub": "Console API Passport",
+            "user_id": ACCOUNT_ID,
+            "exp": 2_000_000_000,
+        }
         assert gateway.verify_access_token("signed-token") is True
 
     passport_service.return_value.verify.assert_called_once_with(token="signed-token")
@@ -84,6 +89,21 @@ def test_verify_access_token_rejects_invalid_passport() -> None:
         assert gateway.verify_access_token("signed-token") is False
 
 
+@pytest.mark.parametrize(
+    ("claims", "expected"),
+    [
+        (webapp_login_claims(), ACCOUNT_ID),
+        ({"sub": "Console API Passport", "user_id": ACCOUNT_ID, "exp": 2_000_000_000}, None),
+        (webapp_login_claims(sub="Web API Passport", token_source="webapp_login_token"), None),
+    ],
+)
+def test_account_cookie_identity_rejects_other_token_purposes(claims: dict[str, object], expected: str | None) -> None:
+    gateway, _ = token_gateway()
+    with patch("services.web_authentication_adapters.PassportService") as signer:
+        signer.return_value.verify.return_value = claims
+        assert gateway.account_id("cookie-token") == expected
+
+
 def test_send_email_login_code_persists_challenge_and_queues_mail() -> None:
     gateway, _ = token_gateway()
 
@@ -95,7 +115,7 @@ def test_send_email_login_code_persists_challenge_and_queues_mail() -> None:
         result = gateway.send_email_login_code(
             account_id="account-1",
             email="user@example.com",
-            language="en-US",
+            language="ja-JP",
         )
 
     assert result == "challenge"
@@ -105,7 +125,7 @@ def test_send_email_login_code_persists_challenge_and_queues_mail() -> None:
         token_type="email_code_login",
         additional_data={"code": "123456"},
     )
-    send_mail.assert_called_once_with(language="en-US", to="user@example.com", code="123456")
+    send_mail.assert_called_once_with(language="ja-JP", to="user@example.com", code="123456")
 
 
 def test_send_reset_password_code_rejects_rate_limited_email() -> None:
@@ -122,10 +142,10 @@ def test_send_reset_password_code_rejects_rate_limited_email() -> None:
     assert exc_info.value.retry_after_minutes == 10
     generate.assert_not_called()
     send_mail.assert_not_called()
-    limiter.increment_rate_limit.assert_not_called()
+    limiter.reserve.assert_called_once_with("user@example.com")
 
 
-def test_send_reset_password_code_persists_challenge_queues_mail_and_increments_limit() -> None:
+def test_send_reset_password_code_persists_challenge_and_queues_mail_within_reservation() -> None:
     gateway, limiter = token_gateway()
 
     with (
@@ -147,7 +167,8 @@ def test_send_reset_password_code_persists_challenge_queues_mail_and_increments_
         additional_data={"code": "654321"},
     )
     send_mail.assert_called_once_with(language="zh-Hans", to="user@example.com", code="654321")
-    limiter.increment_rate_limit.assert_called_once_with("user@example.com")
+    limiter.reserve.assert_called_once_with("user@example.com")
+    limiter.reserve.return_value.__exit__.assert_called_once_with(None, None, None)
 
 
 def test_token_lookup_returns_none_when_token_manager_has_no_data() -> None:
@@ -246,7 +267,7 @@ def test_security_gateway_delegates_to_account_security_gateways() -> None:
 
 @dataclass
 class SessionQueryFake:
-    session: WebAppSessionRecord | None = WebAppSessionRecord(end_user_session_id="session-1")
+    session: WebAppSessionRecord | None = WebAppSessionRecord(end_user_session_id="session-1", account_id=None)
     calls: list[tuple[str, str, str]] = field(default_factory=list)
 
     def find_active_session(self, *, app_id: str, app_code: str, end_user_id: str) -> WebAppSessionRecord | None:
@@ -257,7 +278,6 @@ class SessionQueryFake:
 @dataclass
 class AppAccessFake:
     access_mode: WebAppAccessMode = WebAppAccessMode.PUBLIC
-    permission_required: bool = False
     user_allowed: bool = True
     checked_users: list[tuple[str, str]] = field(default_factory=list)
 
@@ -268,7 +288,7 @@ class AppAccessFake:
 
     def requires_permission_check(self, app_id: str) -> bool:
         assert app_id == "app-1"
-        return self.permission_required
+        raise AssertionError("The session check must use the mode it already read")
 
     def is_user_allowed(self, *, user_id: str, app_id: str) -> bool:
         self.checked_users.append((user_id, app_id))
@@ -278,23 +298,25 @@ class AppAccessFake:
         raise AssertionError(f"unused in session adapter: {app_code}")
 
 
-_DEFAULT_SESSION = WebAppSessionRecord(end_user_session_id="session-1")
+_DEFAULT_SESSION = WebAppSessionRecord(end_user_session_id="session-1", account_id=None)
 
 
 def passport_session_gateway(
     *,
     session: WebAppSessionRecord | None = _DEFAULT_SESSION,
     access_mode: WebAppAccessMode = WebAppAccessMode.PUBLIC,
-    permission_required: bool = False,
     user_allowed: bool = True,
 ) -> tuple[PassportWebAppSessionGateway, SessionQueryFake, AppAccessFake]:
     sessions = SessionQueryFake(session=session)
     access = AppAccessFake(
         access_mode=access_mode,
-        permission_required=permission_required,
         user_allowed=user_allowed,
     )
-    return PassportWebAppSessionGateway(sessions=sessions, app_access=access), sessions, access
+    return (
+        PassportWebAppSessionGateway(sessions=sessions, app_access=access, identities=web_identities()),
+        sessions,
+        access,
+    )
 
 
 def valid_session_claims(**overrides: object) -> dict[str, object]:
@@ -302,7 +324,7 @@ def valid_session_claims(**overrides: object) -> dict[str, object]:
         "app_code": "site-code",
         "app_id": "app-1",
         "end_user_id": "end-user-1",
-        "token_source": "api",
+        "sub": "Web API Passport",
     }
     claims.update(overrides)
     return claims
@@ -363,7 +385,9 @@ def test_session_verification_rejects_malformed_identity_claims(claims: dict[str
     ("session", "user_id"),
     [
         pytest.param(None, None, id="no-active-session"),
-        pytest.param(WebAppSessionRecord(end_user_session_id="session-1"), "other-session", id="user-mismatch"),
+        pytest.param(
+            WebAppSessionRecord(end_user_session_id="session-1", account_id=None), "other-session", id="user-mismatch"
+        ),
     ],
 )
 def test_session_verification_rejects_missing_or_mismatched_session(
@@ -388,31 +412,27 @@ def test_session_verification_treats_decoder_errors_as_invalid() -> None:
 
 
 @pytest.mark.parametrize(
-    ("claims", "permission_required", "user_allowed"),
+    ("claims", "user_allowed"),
     [
-        pytest.param({"token_source": "api"}, False, True, id="wrong-source"),
-        pytest.param({"token_source": "webapp", "user_id": 1}, False, True, id="invalid-user-id"),
+        pytest.param({"token_source": "api"}, True, id="wrong-source"),
+        pytest.param({"token_source": "webapp", "user_id": 1}, True, id="invalid-user-id"),
         pytest.param(
             {"token_source": "webapp", "user_id": "user-1"},
-            True,
             False,
             id="permission-denied",
         ),
         pytest.param(
             {"token_source": "webapp", "user_id": "user-1", "granted_at": "yesterday", "auth_type": "internal"},
-            False,
             True,
             id="invalid-granted-at",
         ),
         pytest.param(
             {"token_source": "webapp", "user_id": "user-1", "granted_at": 100},
-            False,
             True,
             id="missing-auth-type",
         ),
         pytest.param(
             {"token_source": "webapp", "user_id": "user-1", "granted_at": 100, "auth_type": "unknown"},
-            False,
             True,
             id="unknown-auth-type",
         ),
@@ -420,17 +440,15 @@ def test_session_verification_treats_decoder_errors_as_invalid() -> None:
 )
 def test_private_app_claims_reject_invalid_authorization(
     claims: dict[str, object],
-    permission_required: bool,
     user_allowed: bool,
 ) -> None:
     gateway, _, access = passport_session_gateway(
         access_mode=WebAppAccessMode.PRIVATE,
-        permission_required=permission_required,
         user_allowed=user_allowed,
     )
 
     assert gateway._verify_webapp_auth_claims(claims, "app-1") is False
-    if permission_required and isinstance(claims.get("user_id"), str):
+    if not user_allowed:
         assert access.checked_users == [("user-1", "app-1")]
 
 
@@ -491,7 +509,6 @@ def test_session_verification_requires_auth_type_for_current_access_mode(
 ) -> None:
     gateway, _, _ = passport_session_gateway(
         access_mode=access_mode,
-        permission_required=access_mode in {WebAppAccessMode.PRIVATE, WebAppAccessMode.PRIVATE_ALL},
     )
     claims = valid_session_claims(token_source="webapp", user_id="user-1", granted_at=100, auth_type=auth_type)
     settings_updated_at = datetime.fromtimestamp(100, tz=UTC)
@@ -525,19 +542,51 @@ def test_public_app_claims_reject_private_webapp_session(source: str, expected: 
     assert gateway._verify_webapp_auth_claims({"token_source": source}, "app-1") is expected
 
 
-def test_login_failure_audit_writes_structured_warning() -> None:
-    logger = MagicMock()
-    gateway = LoggingWebAuthenticationAuditGateway(logger=logger)
+@pytest.mark.parametrize("failure_stage", ["token", "notification"])
+def test_reset_password_failure_exits_the_reservation_with_the_original_error(failure_stage: str) -> None:
+    gateway, limiter = token_gateway()
+    error = RuntimeError("temporary failure")
+    with (
+        patch("services.web_authentication_adapters.TokenManager.generate_token", return_value="token") as generate,
+        patch("services.web_authentication_adapters.send_reset_password_mail_task.delay") as send_mail,
+    ):
+        (generate if failure_stage == "token" else send_mail).side_effect = error
+        with pytest.raises(RuntimeError, match="temporary failure"):
+            gateway.send_reset_password_code(account_id="account-1", email="user@example.com", language="en-US")
 
-    gateway.login_failed(
-        email="user@example.com",
-        reason=LoginFailureReason.INVALID_CREDENTIALS,
-        ip_address="203.0.113.1",
-    )
+    exit_args = limiter.reserve.return_value.__exit__.call_args.args
+    assert exit_args[0] is RuntimeError
+    assert exit_args[1] is error
 
-    logger.warning.assert_called_once_with(
-        "Web login failed: email=%s reason=%s ip_address=%s",
-        "user@example.com",
-        LoginFailureReason.INVALID_CREDENTIALS,
-        "203.0.113.1",
+
+@pytest.mark.parametrize("mapped_account", [None, ACCOUNT_ID])
+@pytest.mark.parametrize("login_account", [None, ACCOUNT_ID, "another-account"])
+@pytest.mark.parametrize("require_account", [False, True])
+def test_account_session_requires_matching_login(
+    mapped_account: str | None, login_account: str | None, require_account: bool
+) -> None:
+    gateway, _, _ = passport_session_gateway(
+        session=WebAppSessionRecord(end_user_session_id="opaque-session", account_id=mapped_account)
     )
+    claims = valid_session_claims()
+    if mapped_account is not None:
+        claims.update(token_source="webapp_account", exp=2_000_000_000)
+    with patch("services.web_authentication_adapters.PassportService") as signer:
+        signer.return_value.verify.return_value = claims
+        assert gateway.verify(
+            token="passport",
+            app_code="site-code",
+            user_id=None,
+            account_id=login_account,
+            require_account=require_account,
+        ) is ((not require_account) if mapped_account is None else mapped_account == login_account)
+        signer.return_value.verify.assert_called_once_with("passport")
+
+
+def test_status_rejects_legacy_passport_for_account_linked_user() -> None:
+    gateway, _, _ = passport_session_gateway(
+        session=WebAppSessionRecord(end_user_session_id="opaque-session", account_id=ACCOUNT_ID)
+    )
+    with patch("services.web_authentication_adapters.PassportService") as passport_service:
+        passport_service.return_value.verify.return_value = valid_session_claims()
+        assert not gateway.verify(token="passport", app_code="site-code", user_id=None)

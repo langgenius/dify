@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioItem } from '@langgenius/dify-ui/radio-group'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EffectColor } from './chunk-structure/types'
 
@@ -25,7 +26,7 @@ type OptionCardProps<T> = {
   disabled?: boolean
   children?: ReactNode
   showChildren?: boolean
-  ref?: React.Ref<HTMLDivElement>
+  ref?: Ref<HTMLDivElement>
 }
 const OptionCard = <T,>({
   id,
@@ -44,8 +45,8 @@ const OptionCard = <T,>({
   ref,
 }: OptionCardProps<T>) => {
   const { t } = useTranslation(['datasetCreation'])
-  const titleId = React.useId()
-  const descriptionId = React.useId()
+  const titleId = useId()
+  const descriptionId = useId()
 
   return (
     <div
@@ -65,14 +66,14 @@ const OptionCard = <T,>({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={cn(
-          'relative flex w-full cursor-pointer rounded-t-xl border-0 bg-transparent p-2 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:ring-inset',
+          'relative flex w-full rounded-t-xl border-0 bg-transparent p-2 text-start outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           className,
         )}
       >
         {effectColor && showEffectColor && (
           <span
             className={cn(
-              'absolute -top-0.5 -left-0.5 h-14 w-14 rounded-full blur-[80px]',
+              'absolute -inset-s-0.5 -top-0.5 h-14 w-14 rounded-full blur-[80px]',
               `${HEADER_EFFECT_MAP[effectColor]}`,
             )}
           />
@@ -93,9 +94,9 @@ const OptionCard = <T,>({
               {title}
             </span>
             {isRecommended && (
-              <span className="badge h-4.5 badge-m border-text-accent-secondary px-1.25 py-0.5 system-2xs-medium text-text-accent-secondary">
+              <Badge tone="accent">
                 {t(($) => $['stepTwo.recommend'], { ns: 'datasetCreation' })}
-              </span>
+              </Badge>
             )}
           </span>
           {description && (
@@ -116,7 +117,7 @@ const OptionCard = <T,>({
         >
           <span
             aria-hidden
-            className="absolute -top-2.75 left-3.5 i-custom-vender-knowledge-arrow-shape size-4 text-components-panel-bg"
+            className="absolute inset-s-3.5 -top-2.75 i-custom-vender-knowledge-arrow-shape size-4 text-components-panel-bg"
           />
           {children}
         </div>
@@ -125,4 +126,4 @@ const OptionCard = <T,>({
   )
 }
 
-export default React.memo(OptionCard) as typeof OptionCard
+export default memo(OptionCard) as typeof OptionCard

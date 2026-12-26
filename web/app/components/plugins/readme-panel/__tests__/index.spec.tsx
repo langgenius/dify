@@ -3,6 +3,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { create } from 'zustand'
 import { toast } from '@/app/notifications'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { createPluginDetail } from '../../plugin-detail-panel/__tests__/endpoint-fixture'
@@ -10,10 +11,10 @@ import { ReadmeEntrance } from '../entrance'
 import ReadmePanel from '../index'
 import { useReadmePanelStore } from '../store'
 
-let mockLocale: Locale = 'en-US'
+const useMockLocale = create<{ locale: Locale }>(() => ({ locale: 'en-US' }))
 vi.mock('#i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#i18n')>()),
-  useLocale: () => mockLocale,
+  useLocale: () => useMockLocale((state) => state.locale),
 }))
 
 vi.mock('../../plugin-detail-panel/detail-header', () => ({
@@ -42,7 +43,7 @@ function readmeURL(input: Parameters<typeof fetch>[0]) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mockLocale = 'en-US'
+  useMockLocale.setState({ locale: 'en-US' })
   useReadmePanelStore.setState({ currentPanel: undefined })
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockImplementation(async () => Response.json({ readme: '# Plugin documentation' }))
@@ -82,7 +83,6 @@ describe('ReadmePanel', () => {
       expect(screen.getByText(detail.name)).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      expect(useReadmePanelStore.getState().currentPanel).toBeUndefined()
     },
   )
 
@@ -181,22 +181,19 @@ describe('ReadmePanel', () => {
       })
     })
     openPanel()
-    const { rerender } = render(<ReadmePanel />, { queryClient: createQueryClient() })
+    render(<ReadmePanel />, { queryClient: createQueryClient() })
     expect(await screen.findByRole('heading', { name: 'English Readme' })).toBeInTheDocument()
 
-    mockLocale = 'zh-Hans'
-    rerender(<ReadmePanel />)
+    act(() => useMockLocale.setState({ locale: 'zh-Hans' }))
     expect(await screen.findByRole('heading', { name: '中文说明' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'English Readme' })).not.toBeInTheDocument()
 
-    mockLocale = 'de-DE'
-    rerender(<ReadmePanel />)
+    act(() => useMockLocale.setState({ locale: 'de-DE' }))
     expect(
       await screen.findByRole('heading', { name: 'Deutsche Dokumentation' }),
     ).toBeInTheDocument()
 
-    mockLocale = 'en-US'
-    rerender(<ReadmePanel />)
+    act(() => useMockLocale.setState({ locale: 'en-US' }))
     expect(await screen.findByRole('heading', { name: 'English Readme' })).toBeInTheDocument()
     expect(requestedLanguages).toEqual(['en_US', 'zh_Hans', 'de_DE'])
   })

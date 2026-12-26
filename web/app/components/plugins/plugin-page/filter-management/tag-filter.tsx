@@ -1,14 +1,25 @@
-'use client'
-
-import { Button } from '@langgenius/dify-ui/button'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useEffect, useRef, useState } from 'react'
+import {
+  Select,
+  SelectClear,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectIcon,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
+import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SearchInput } from '@/app/components/base/search-input'
 import { useTags } from '../../hooks'
 
 type TagsFilterProps = {
@@ -17,103 +28,97 @@ type TagsFilterProps = {
 }
 const TagsFilter = ({ value, onChange }: TagsFilterProps) => {
   const { t } = useTranslation(['common', 'pluginTags'])
-  const [searchText, setSearchText] = useState('')
-  const { tags: options, getTagLabel } = useTags()
-  const filteredOptions = options.filter((option) =>
-    option.name.toLowerCase().includes(searchText.toLowerCase()),
-  )
-  const selectedTagsLength = value.length
-  const selectedTagLabels = value.map((tag) => getTagLabel(tag))
+  const { tags, getTagLabel } = useTags()
+  const items = useMemo(() => tags.map((tag) => ({ value: tag.name, label: tag.label })), [tags])
+  const tagsLabel = t(($) => $['tag.tags'], { ns: 'common' })
+  const searchLabel = t(($) => $.searchTags, { ns: 'pluginTags' })
+  const selectedLabels = value.map((tag) => getTagLabel(tag))
+  const selectedCount = value.length
+  const summary = selectedLabels.slice(0, 2).join(', ')
+  const overflow = selectedCount > 2 ? `+${selectedCount - 2}` : ''
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const shouldRestoreFocusRef = useRef(false)
-
-  useEffect(() => {
-    if (selectedTagsLength || !shouldRestoreFocusRef.current) return
-
-    shouldRestoreFocusRef.current = false
-    triggerRef.current?.focus()
-  }, [selectedTagsLength])
 
   return (
-    <Popover>
-      <div className="relative inline-flex h-8 items-center">
-        <PopoverTrigger
-          render={
-            <Button
-              ref={triggerRef}
+    <SelectFilterProvider>
+      <Select<string, true> multiple items={items} value={value} onValueChange={onChange}>
+        <div className="relative inline-flex h-8 items-center">
+          <SelectTrigger
+            ref={triggerRef}
+            aria-label={
+              selectedCount ? [summary, overflow, tagsLabel].filter(Boolean).join(' ') : tagsLabel
+            }
+            className={cn(
+              'w-auto gap-0 px-2 py-1 text-text-tertiary select-none focus-visible:-outline-offset-2 data-placeholder:text-text-tertiary data-popup-open:bg-state-base-hover',
+              !!selectedCount && 'pe-8 text-text-secondary',
+            )}
+          >
+            <SelectValue<string, true> className="flex items-center p-1 system-sm-medium">
+              {() =>
+                selectedCount ? (
+                  <>
+                    <span>{summary}</span>
+                    {overflow && (
+                      <span className="ms-1 system-xs-medium text-text-tertiary">{overflow}</span>
+                    )}
+                  </>
+                ) : (
+                  tagsLabel
+                )
+              }
+            </SelectValue>
+            {!selectedCount && <SelectIcon />}
+          </SelectTrigger>
+          {!!selectedCount && (
+            <IconButton
               variant="ghost"
-              size="medium"
-              className={cn(
-                'h-8 rounded-lg bg-components-input-bg-normal px-2 py-1 text-text-tertiary select-none hover:bg-state-base-hover-alt focus-visible:ring-inset',
-                selectedTagsLength && 'pr-8 text-text-secondary',
-                'data-popup-open:bg-state-base-hover',
-              )}
+              size="md"
+              aria-label={t(($) => $.clearSelectedTags, {
+                ns: 'pluginTags',
+                tags: selectedLabels.join(', '),
+              })}
+              className="absolute inset-e-1 focus-visible:-outline-offset-2"
+              onClick={() => {
+                onChange([])
+                triggerRef.current?.focus()
+              }}
             >
-              <span className="flex items-center p-1 system-sm-medium">
-                {!selectedTagsLength && t(($) => $['tag.tags'], { ns: 'common' })}
-                {!!selectedTagsLength && selectedTagLabels.slice(0, 2).join(',')}
-                {selectedTagsLength > 2 && (
-                  <span className="ml-1 system-xs-medium text-text-tertiary">
-                    +{selectedTagsLength - 2}
-                  </span>
-                )}
-              </span>
-              {!selectedTagsLength && (
-                <span aria-hidden className="i-ri-arrow-down-s-line size-4" />
-              )}
-            </Button>
-          }
-        />
-        {!!selectedTagsLength && (
-          <IconButton
-            variant="ghost"
-            size="md"
-            aria-label={t(($) => $.clearSelectedTags, {
-              ns: 'pluginTags',
-              tags: selectedTagLabels.join(', '),
-            })}
-            className="absolute right-1 focus-visible:ring-inset"
-            onClick={() => {
-              shouldRestoreFocusRef.current = true
-              onChange([])
-            }}
-          >
-            <span aria-hidden className="i-ri-close-circle-fill size-4 text-text-quaternary" />
-          </IconButton>
-        )}
-      </div>
-      <PopoverContent
-        placement="bottom-start"
-        sideOffset={4}
-        className="border-none bg-transparent shadow-none"
-      >
-        <div className="w-60 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs">
-          <div className="p-2 pb-1">
-            <SearchInput
-              value={searchText}
-              onValueChange={setSearchText}
-              placeholder={t(($) => $.searchTags, { ns: 'pluginTags' })}
-            />
-          </div>
-          <CheckboxGroup
-            aria-label={t(($) => $.allTags, { ns: 'pluginTags' })}
-            value={value}
-            onValueChange={(nextValue) => onChange(nextValue)}
-            className="max-h-112 overflow-y-auto p-1"
-          >
-            {filteredOptions.map((option) => (
-              <label
-                key={option.name}
-                className="flex h-7 cursor-pointer items-center rounded-lg px-2 py-1.5 select-none hover:bg-state-base-hover"
-              >
-                <Checkbox className="mr-1" value={option.name} />
-                <div className="px-1 system-sm-medium text-text-secondary">{option.label}</div>
-              </label>
-            ))}
-          </CheckboxGroup>
+              <span
+                aria-hidden="true"
+                className="i-ri-close-circle-fill size-4 text-text-quaternary"
+              />
+            </IconButton>
+          )}
         </div>
-      </PopoverContent>
-    </Popover>
+        <SelectPortal>
+          <SelectPositioner align="start" sideOffset={4}>
+            <SelectPopup className="min-w-[min(max(var(--anchor-width),15rem),var(--available-width))]">
+              <SelectInputGroup>
+                <span
+                  aria-hidden="true"
+                  className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+                />
+                <SelectInput
+                  aria-label={searchLabel}
+                  placeholder={searchLabel}
+                  spellCheck={false}
+                  enterKeyHint="search"
+                />
+                <SelectClear />
+              </SelectInputGroup>
+              <SelectEmpty>{t(($) => $['tag.noTag'], { ns: 'common' })}</SelectEmpty>
+              <SelectList>
+                {tags.map((option) => (
+                  <SelectItem<string> key={option.name} value={option.name}>
+                    <SelectItemText>{option.label}</SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                ))}
+              </SelectList>
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
+    </SelectFilterProvider>
   )
 }
 

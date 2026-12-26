@@ -1,38 +1,27 @@
-'use client'
-
 import type {
   AgentStrategyEntity,
   AgentStrategyParameterType,
   AgentStrategyProviderIdentity,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
-import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowLeftLine, RiCloseLine } from '@remixicon/react'
-import * as React from 'react'
+import {
+  SheetBody,
+  SheetClose,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import Description from '@/app/components/plugins/card/base/description'
-import { API_PREFIX } from '@/config'
+import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 
-type Props = Readonly<{
+type Props = {
   provider: AgentStrategyProviderIdentity
   tenantId: string
   detail: AgentStrategyEntity
-  onHide: () => void
-}>
+}
 
 const isSchemaObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -44,9 +33,10 @@ const getOutputType = (schema: unknown): string => {
   return schema.type.slice(0, 1).toLocaleUpperCase() + schema.type.slice(1)
 }
 
-const StrategyDetail: FC<Props> = ({ provider, tenantId, detail, onHide }) => {
+const StrategyDetailContent = ({ provider, tenantId, detail }: Props) => {
   const getValueFromI18nObject = useRenderI18nObject()
   const { t } = useTranslation(['common', 'tools', 'plugin', 'workflow'])
+  const title = getValueFromI18nObject(detail.identity.label)
 
   const outputSchema = useMemo(() => {
     const properties = detail.output_schema?.properties
@@ -70,130 +60,88 @@ const StrategyDetail: FC<Props> = ({ provider, tenantId, detail, onHide }) => {
   }
 
   return (
-    <Drawer
-      open
-      modal
-      swipeDirection="right"
-      onOpenChange={(open) => {
-        if (!open) onHide()
-      }}
-    >
-      <DrawerPortal>
-        <DrawerBackdrop className="bg-transparent" />
-        <DrawerViewport>
-          <DrawerPopup
-            className={cn(
-              'justify-start bg-components-panel-bg! p-0! shadow-xl data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-100 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-2xl data-[swipe-direction=right]:border-[0.5px] data-[swipe-direction=right]:border-components-panel-border',
-            )}
-          >
-            <DrawerContent className="flex min-h-0 flex-1 flex-col p-0 pb-0">
-              {/* header */}
-              <div className="relative border-b border-divider-subtle p-4 pb-3">
-                <div className="absolute top-3 right-3">
-                  <IconButton
-                    aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                    onClick={onHide}
-                  >
-                    <RiCloseLine aria-hidden="true" className="size-4" />
-                  </IconButton>
-                </div>
-                <button
-                  type="button"
-                  className="mb-2 flex min-h-6 cursor-pointer items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-                  onClick={onHide}
-                >
-                  <RiArrowLeftLine aria-hidden="true" className="size-4" />
-                  {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
-                </button>
-                <div className="flex items-center gap-1">
-                  <Icon
-                    size="tiny"
-                    className="size-6"
-                    src={`${API_PREFIX}/workspaces/current/plugin/icon?tenant_id=${tenantId}&filename=${provider.icon}`}
-                  />
-                  <div className="">{getValueFromI18nObject(provider.label)}</div>
-                </div>
-                <DrawerTitle className="mt-1 system-md-semibold text-text-primary">
-                  {getValueFromI18nObject(detail.identity.label)}
-                </DrawerTitle>
-                <Description
-                  className="mt-3"
-                  text={getValueFromI18nObject(detail.description)}
-                  descriptionLineRows={2}
-                ></Description>
-              </div>
-              {/* form */}
-              <div className="h-full">
-                <div className="flex h-full flex-col overflow-y-auto">
-                  <div className="p-4 pb-1 system-sm-semibold-uppercase text-text-primary">
-                    {t(($) => $['setBuiltInTools.parameters'], { ns: 'tools' })}
+    <>
+      <div className="relative shrink-0 border-b border-divider-subtle p-4 pb-3">
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+        <SheetClose className="mb-2 flex min-h-6 items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid">
+          <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
+          {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
+        </SheetClose>
+        <div className="flex items-center gap-1">
+          <Icon
+            size="tiny"
+            className="size-6"
+            src={getWorkspacePluginIconUrl(provider.icon, tenantId)}
+            darkSrc={getWorkspacePluginIconUrl(provider.icon_dark, tenantId)}
+            category="agent-strategy"
+          />
+          <div>{getValueFromI18nObject(provider.label)}</div>
+        </div>
+        <SheetTitle className="sr-only">{title}</SheetTitle>
+        <div aria-hidden="true" className="mt-1 system-md-semibold text-text-primary">
+          {title}
+        </div>
+        <Description
+          className="mt-3"
+          text={getValueFromI18nObject(detail.description)}
+          descriptionLineRows={2}
+        />
+      </div>
+      <SheetBody className="flex flex-col">
+        <div className="pt-2 pb-1 system-sm-semibold-uppercase text-text-primary">
+          {t(($) => $['setBuiltInTools.parameters'], { ns: 'tools' })}
+        </div>
+        {detail.parameters && detail.parameters.length > 0 && (
+          <div className="space-y-1 py-2">
+            {detail.parameters.map((item) => (
+              <div key={item.name} className="py-1">
+                <div className="flex items-center gap-2">
+                  <div className="code-sm-semibold text-text-secondary">
+                    {getValueFromI18nObject(item.label)}
                   </div>
-                  <div className="px-4">
-                    {detail.parameters && detail.parameters.length > 0 && (
-                      <div className="space-y-1 py-2">
-                        {detail.parameters.map((item) => (
-                          <div key={item.name} className="py-1">
-                            <div className="flex items-center gap-2">
-                              <div className="code-sm-semibold text-text-secondary">
-                                {getValueFromI18nObject(item.label)}
-                              </div>
-                              <div className="system-xs-regular text-text-tertiary">
-                                {getType(item.type)}
-                              </div>
-                              {item.required && (
-                                <div className="system-xs-medium text-text-warning-secondary">
-                                  {t(($) => $['setBuiltInTools.required'], { ns: 'tools' })}
-                                </div>
-                              )}
-                            </div>
-                            {item.help && (
-                              <div className="mt-0.5 system-xs-regular text-text-tertiary">
-                                {getValueFromI18nObject(item.help)}
-                              </div>
-                            )}
-                          </div>
-                        ))}
+                  <div className="system-xs-regular text-text-tertiary">{getType(item.type)}</div>
+                  {item.required && (
+                    <div className="system-xs-medium text-text-warning-secondary">
+                      {t(($) => $['setBuiltInTools.required'], { ns: 'tools' })}
+                    </div>
+                  )}
+                </div>
+                {item.help && (
+                  <div className="mt-0.5 system-xs-regular text-text-tertiary">
+                    {getValueFromI18nObject(item.help)}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {detail.output_schema && (
+          <>
+            <Separator className="my-2 h-[0.5px]" />
+            <div className="pt-2 pb-1 system-sm-semibold-uppercase text-text-primary">
+              {t(($) => $['common.output'], { ns: 'workflow' })}
+            </div>
+            {outputSchema.length > 0 && (
+              <div className="space-y-1 py-2">
+                {outputSchema.map((outputItem) => (
+                  <div key={outputItem.name} className="py-1">
+                    <div className="flex items-center gap-2">
+                      <div className="code-sm-semibold text-text-secondary">{outputItem.name}</div>
+                      <div className="system-xs-regular text-text-tertiary">{outputItem.type}</div>
+                    </div>
+                    {outputItem.description && (
+                      <div className="mt-0.5 system-xs-regular text-text-tertiary">
+                        {outputItem.description}
                       </div>
                     )}
                   </div>
-                  {detail.output_schema && (
-                    <>
-                      <div className="px-4">
-                        <Separator className="my-2 h-[0.5px]" />
-                      </div>
-                      <div className="p-4 pb-1 system-sm-semibold-uppercase text-text-primary">
-                        {t(($) => $['common.output'], { ns: 'workflow' })}
-                      </div>
-                      {outputSchema.length > 0 && (
-                        <div className="space-y-1 px-4 py-2">
-                          {outputSchema.map((outputItem) => (
-                            <div key={outputItem.name} className="py-1">
-                              <div className="flex items-center gap-2">
-                                <div className="code-sm-semibold text-text-secondary">
-                                  {outputItem.name}
-                                </div>
-                                <div className="system-xs-regular text-text-tertiary">
-                                  {outputItem.type}
-                                </div>
-                              </div>
-                              {outputItem.description && (
-                                <div className="mt-0.5 system-xs-regular text-text-tertiary">
-                                  {outputItem.description}
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
+                ))}
               </div>
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
+            )}
+          </>
+        )}
+      </SheetBody>
+    </>
   )
 }
-export default StrategyDetail
+export default StrategyDetailContent

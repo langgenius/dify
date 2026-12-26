@@ -1,15 +1,16 @@
-// oxlint-disable-next-line no-restricted-imports
-import type { NextRequest } from 'next/server'
 import { Buffer } from 'node:buffer'
-// oxlint-disable-next-line no-restricted-imports
-import { NextResponse } from 'next/server'
 import { env } from '@/env'
+import { getWebAppDocumentRejection } from '@/features/app-access-error/document-response'
+import { CONSENT_PAGE_PATHS } from '@/features/auth-consent/consent-page-paths'
+import {
+  canUseLogExportDownloadFrame,
+  LOG_EXPORT_AUTO_DOWNLOAD_PARAM,
+} from '@/features/log-export/utils'
+import { getRouterPathname, stripBasePath } from '@/utils/url-path'
 
 const NECESSARY_DOMAIN =
   '*.sentry.io http://localhost:* http://127.0.0.1:* https://analytics.google.com googletagmanager.com *.googletagmanager.com https://www.google-analytics.com https://cdn-cookieyes.com https://ungh.cc https://api2.amplitude.com *.amplitude.com'
 const COOKIEYES_LOGGING_ORIGIN = 'https://log.cookieyes.com'
-const CURRENT_PATHNAME_HEADER = 'x-dify-pathname'
-const CURRENT_SEARCH_HEADER = 'x-dify-search'
 const EMBEDDABLE_PATH_SEGMENTS = [
   '/agent',
   '/chat',
@@ -18,9 +19,7 @@ const EMBEDDABLE_PATH_SEGMENTS = [
   '/webapp-signin',
   '/workflow',
 ]
-const NON_EMBEDDABLE_PATH_SEGMENTS = ['/device']
 const FRAME_ANCESTORS_NONE = "'none'"
-const LEGACY_EDUCATION_ACTION = 'getEducationVerify'
 
 const getHttpOrigin = (value: string | undefined) => {
   if (!value) return ''
@@ -39,57 +38,57 @@ const matchesPathSegment = (pathname: string, segments: string[]) =>
 export const canEmbedPath = (pathname: string) =>
   matchesPathSegment(pathname, EMBEDDABLE_PATH_SEGMENTS)
 
-const appendFrameAncestors = (response: NextResponse, frameOrigin: string) => {
-  const existingCsp = response.headers.get('Content-Security-Policy')
-  if (existingCsp?.includes('frame-ancestors')) return
-  response.headers.set(
+type DocumentGate = {
+  status: 200 | 404 | 503
+  /** Security and cache headers for the response. */
+  headers: Headers
+  nonce?: string
+  clientIp?: string
+}
+
+const isConsentPagePath = (requestPathname: string) =>
+  matchesPathSegment(
+    getRouterPathname(requestPathname, env.NEXT_PUBLIC_BASE_PATH).toLowerCase(),
+    CONSENT_PAGE_PATHS,
+  )
+
+const applyFrameProtection = (headers: Headers, pathname: string, isConsentPage: boolean) => {
+  // Published app routes are intentionally embeddable; all other routes default to clickjacking protection.
+  const preventEmbedding =
+    isConsentPage || (env.NEXT_PUBLIC_ALLOW_EMBED !== true && !canEmbedPath(pathname))
+  if (!preventEmbedding) return
+
+  const csp = headers.get('Content-Security-Policy')
+  headers.set('X-Frame-Options', 'DENY')
+  headers.set(
     'Content-Security-Policy',
-    `${existingCsp ? `${existingCsp} ` : ''}frame-ancestors ${frameOrigin};`,
+    `${csp ? `${csp} ` : ''}frame-ancestors ${FRAME_ANCESTORS_NONE};`,
   )
 }
 
-const wrapResponseWithFrameProtection = (response: NextResponse, pathname: string) => {
-  // Published app routes are intentionally embeddable; all other routes default to clickjacking protection.
-  const preventEmbedding =
-    matchesPathSegment(pathname, NON_EMBEDDABLE_PATH_SEGMENTS) ||
-    (env.NEXT_PUBLIC_ALLOW_EMBED !== true && !canEmbedPath(pathname))
+export async function proxy(request: Request): Promise<DocumentGate> {
+  const url = new URL(request.url)
+  const pathname = stripBasePath(url.pathname, env.NEXT_PUBLIC_BASE_PATH)
 
-  if (preventEmbedding) {
-    response.headers.set('X-Frame-Options', 'DENY')
-    appendFrameAncestors(response, FRAME_ANCESTORS_NONE)
-  }
+  // The download route sets its own same-origin frame policy and signed storage origin.
+  if (
+    /^\/log-exports\/[^/]+\/(?:conversation|workflow|agent)\/[^/]+\/[^/]+\/?$/.test(pathname) &&
+    url.searchParams.get(LOG_EXPORT_AUTO_DOWNLOAD_PARAM) === '1' &&
+    canUseLogExportDownloadFrame(request.headers)
+  )
+    return { status: 200, headers: new Headers() }
 
-  return response
+  const rejection = await getWebAppDocumentRejection(request)
+  const headers = new Headers(rejection ? { 'Cache-Control': 'no-store' } : undefined)
+  const csp = createContentSecurityPolicy()
+  if (csp) headers.set('Content-Security-Policy', csp.value)
+  applyFrameProtection(headers, pathname, isConsentPagePath(url.pathname))
+
+  return { status: 200, ...rejection, headers, nonce: csp?.nonce }
 }
-export function proxy(request: NextRequest) {
-  const { pathname, search } = request.nextUrl
 
-  // TODO(2026-11-11): Remove after external education CTAs and active campaign links use the canonical route.
-  if (pathname === '/' && request.nextUrl.searchParams.get('action') === LEGACY_EDUCATION_ACTION) {
-    const destination = request.nextUrl.clone()
-    destination.pathname = '/education/verify'
-    destination.searchParams.delete('action')
-
-    return wrapResponseWithFrameProtection(
-      NextResponse.redirect(destination, { status: 308 }),
-      pathname,
-    )
-  }
-
-  const requestHeaders = new Headers(request.headers)
-  requestHeaders.set(CURRENT_PATHNAME_HEADER, pathname)
-  requestHeaders.set(CURRENT_SEARCH_HEADER, search)
-
-  const isWhiteListEnabled =
-    !!env.NEXT_PUBLIC_CSP_WHITELIST && process.env.NODE_ENV === 'production'
-  if (!isWhiteListEnabled) {
-    const response = NextResponse.next({
-      request: {
-        headers: requestHeaders,
-      },
-    })
-    return wrapResponseWithFrameProtection(response, pathname)
-  }
+function createContentSecurityPolicy() {
+  if (!env.NEXT_PUBLIC_CSP_WHITELIST || process.env.NODE_ENV !== 'production') return undefined
 
   const turnstileOrigin = env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
     ? ' https://challenges.cloudflare.com'
@@ -97,6 +96,7 @@ export function proxy(request: NextRequest) {
   const whiteList = `${env.NEXT_PUBLIC_CSP_WHITELIST} ${NECESSARY_DOMAIN}${turnstileOrigin}`
   const marketplaceFrameOrigin = getHttpOrigin(env.NEXT_PUBLIC_MARKETPLACE_URL_PREFIX)
   const marketplaceFrameSrc = marketplaceFrameOrigin ? ` ${marketplaceFrameOrigin}` : ''
+  // oxlint-disable-next-line no-restricted-properties -- Runs on the server, where crypto.randomUUID is always available.
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64')
   const csp = `'nonce-${nonce}'`
 
@@ -117,39 +117,5 @@ export function proxy(request: NextRequest) {
     form-action 'self';
     upgrade-insecure-requests;
 `
-  // Replace newline characters and spaces
-  const contentSecurityPolicyHeaderValue = cspHeader.replace(/\s{2,}/g, ' ').trim()
-
-  requestHeaders.set('x-nonce', nonce)
-
-  requestHeaders.set('Content-Security-Policy', contentSecurityPolicyHeaderValue)
-
-  const response = NextResponse.next({
-    request: {
-      headers: requestHeaders,
-    },
-  })
-
-  response.headers.set('Content-Security-Policy', contentSecurityPolicyHeaderValue)
-
-  return wrapResponseWithFrameProtection(response, pathname)
-}
-
-export const config = {
-  matcher: [
-    /*
-     * Match all request paths except for the ones starting with:
-     * - api (API routes)
-     * - _next/static (static files)
-     * - favicon.ico (favicon file)
-     */
-    {
-      source: '/((?!_next/static|favicon.ico).*)',
-      // source: '/(.*)',
-      // missing: [
-      //   { type: 'header', key: 'next-router-prefetch' },
-      //   { type: 'header', key: 'purpose', value: 'prefetch' },
-      // ],
-    },
-  ],
+  return { value: cspHeader.replace(/\s{2,}/g, ' ').trim(), nonce }
 }

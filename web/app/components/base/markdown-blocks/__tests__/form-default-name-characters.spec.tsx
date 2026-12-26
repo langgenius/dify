@@ -2,10 +2,6 @@ import type { ComponentProps } from 'react'
 import { render, screen } from '@testing-library/react'
 import MarkdownForm from '../form'
 
-vi.mock('@/app/components/base/chat/chat/context', () => ({
-  useChatContext: () => ({}),
-}))
-
 vi.mock('@/config', async () => {
   const actual = await vi.importActual<typeof import('@/config')>('@/config')
   return {
@@ -21,6 +17,12 @@ describe('MarkdownForm default field name characters', () => {
       tagName: 'form',
       properties: {},
       children: [
+        {
+          type: 'element',
+          tagName: 'input',
+          properties: { type: 'text', name: 'valid_name', placeholder: 'valid-name' },
+          children: [],
+        },
         {
           type: 'element',
           tagName: 'input',
@@ -56,6 +58,7 @@ describe('MarkdownForm default field name characters', () => {
 
     render(<MarkdownForm node={node} />)
 
+    expect(screen.getByPlaceholderText('valid-name')).toBeInTheDocument()
     expect(screen.queryByPlaceholderText('mixed-width-punctuation')).not.toBeInTheDocument()
     expect(screen.queryByPlaceholderText('full-width-punctuation')).not.toBeInTheDocument()
     expect(screen.queryByPlaceholderText('half-width-punctuation')).not.toBeInTheDocument()

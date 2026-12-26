@@ -1,8 +1,13 @@
-import type { ComponentType } from 'react'
-import { act, render, screen } from '@testing-library/react'
+import type { ComponentType, ReactElement, ReactNode } from 'react'
+import { act, render as renderElement, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { lazyPanel } from '../lazy-panel'
+
+function PanelBoundary({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<p>Loading panel</p>}>{children}</Suspense>
+}
+const render = (ui: ReactElement) => renderElement(ui, { wrapper: PanelBoundary })
 
 type EditorProps = { title: string }
 function Editor({ title }: EditorProps) {
@@ -33,7 +38,7 @@ describe('lazy node panels', () => {
     expect(load).not.toHaveBeenCalled()
 
     rerender(<Panel title="Prompt" />)
-    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    expect(screen.getByText('Loading panel')).toBeInTheDocument()
     await act(async () => pending.resolve({ default: Editor }))
     await user.type(screen.getByRole('textbox', { name: 'Prompt' }), 'Unsaved prompt')
 
@@ -57,65 +62,53 @@ describe('lazy node panels', () => {
     expect(screen.getByRole('textbox', { name: 'Second node' })).toBeInTheDocument()
   })
 
-  it('keeps the surrounding editor available and retries a failed panel import', async () => {
+  async function renderRecoveredLazyPanel() {
     const user = userEvent.setup()
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const load = vi
       .fn<() => Promise<{ default: ComponentType<EditorProps> }>>()
       .mockRejectedValueOnce(new Error('Chunk unavailable'))
-      .mockResolvedValueOnce({ default: Editor })
+      .mockResolvedValue({ default: Editor })
     const Panel = lazyPanel(load)
+    const rendered = render(<Panel key="first-node" title="First node" />)
+    await user.click(await screen.findByRole('button', { name: 'common.errorBoundary.tryAgain' }))
+    expect(await screen.findByRole('textbox', { name: 'First node' })).toBeInTheDocument()
+    return { user, consoleError, load, Panel, ...rendered }
+  }
+
+  async function expectEditableAfterTransition(
+    user: ReturnType<typeof userEvent.setup>,
+    load: ReturnType<typeof vi.fn>,
+    title: string,
+  ) {
+    const input = await screen.findByRole('textbox', { name: title })
+    await user.type(input, 'Recovered edit')
+    expect(input).toHaveValue('Recovered edit')
+    expect(
+      screen.queryByRole('button', { name: 'common.errorBoundary.tryAgain' }),
+    ).not.toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(2)
+  }
+
+  it('retains a successful import retry across a panel reopen', async () => {
+    const { user, consoleError, load, Panel, rerender } = await renderRecoveredLazyPanel()
     try {
-      render(
-        <>
-          <button type="button">Close panel</button>
-          <Panel title="Recovered panel" />
-        </>,
-      )
-      await user.click(await screen.findByRole('button', { name: 'common.errorBoundary.tryAgain' }))
-      expect(await screen.findByRole('textbox', { name: 'Recovered panel' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Close panel' })).toBeEnabled()
-      expect(load).toHaveBeenCalledTimes(2)
+      rerender(<div />)
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+      rerender(<Panel key="first-node" title="First node" />)
+      await expectEditableAfterTransition(user, load, 'First node')
     } finally {
       consoleError.mockRestore()
     }
   })
 
-  it.each(['reopen', 'switch'] as const)(
-    'retains a successful import retry across a panel %s',
-    async (transition) => {
-      const user = userEvent.setup()
-      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-      const load = vi
-        .fn<() => Promise<{ default: ComponentType<EditorProps> }>>()
-        .mockRejectedValueOnce(new Error('Chunk unavailable'))
-        .mockResolvedValue({ default: Editor })
-      const Panel = lazyPanel(load)
-      try {
-        const { rerender } = render(<Panel key="first-node" title="First node" />)
-        await user.click(
-          await screen.findByRole('button', { name: 'common.errorBoundary.tryAgain' }),
-        )
-        expect(await screen.findByRole('textbox', { name: 'First node' })).toBeInTheDocument()
-
-        if (transition === 'reopen') {
-          rerender(<div />)
-          expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-        }
-        const nextTitle = transition === 'reopen' ? 'First node' : 'Second node'
-        const nextKey = transition === 'reopen' ? 'first-node' : 'second-node'
-        rerender(<Panel key={nextKey} title={nextTitle} />)
-
-        const input = await screen.findByRole('textbox', { name: nextTitle })
-        await user.type(input, 'Recovered edit')
-        expect(input).toHaveValue('Recovered edit')
-        expect(
-          screen.queryByRole('button', { name: 'common.errorBoundary.tryAgain' }),
-        ).not.toBeInTheDocument()
-        expect(load).toHaveBeenCalledTimes(2)
-      } finally {
-        consoleError.mockRestore()
-      }
-    },
-  )
+  it('retains a successful import retry across a panel switch', async () => {
+    const { user, consoleError, load, Panel, rerender } = await renderRecoveredLazyPanel()
+    try {
+      rerender(<Panel key="second-node" title="Second node" />)
+      await expectEditableAfterTransition(user, load, 'Second node')
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
 })

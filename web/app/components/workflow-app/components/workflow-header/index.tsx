@@ -1,18 +1,28 @@
 import type { HeaderProps } from '@/app/components/workflow/header'
+import { Separator } from '@langgenius/dify-ui/separator'
+import { useQueryClient } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { memo, useCallback, useMemo } from 'react'
-import { useStore as useAppStore } from '@/app/components/app/store'
+import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-app/store/workflow'
+import { editorResourceAtom, isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import Header from '@/app/components/workflow/header'
-import { useStore } from '@/app/components/workflow/store'
-import { useResetWorkflowVersionHistory } from '@/service/use-workflow'
-import { useIsChatMode } from '../../hooks/use-is-chat-mode'
+import { DifyBuilderChecklist } from '@/features/dify-builder/editor/checklist'
+import DifyBuilderPanelToggle from '@/features/dify-builder/editor/panel-toggle'
+import { useWorkflowDifyBuilderEnabled } from '@/features/dify-builder/editor/use-enabled'
+import { workflowVersionHistoryKey } from '@/service/workflow-queries'
 import ChatVariableTrigger from './chat-variable-trigger'
 import FeaturesTrigger from './features-trigger'
 
 const WorkflowHeader = () => {
-  const appDetail = useAppStore((state) => state.appDetail)
   const setMessageLogItem = useStore((state) => state.setMessageLogItem)
-  const resetWorkflowVersionHistory = useResetWorkflowVersionHistory()
-  const isChatMode = useIsChatMode()
+  const queryClient = useQueryClient()
+  const resource = useAtomValue(editorResourceAtom)
+  const resetWorkflowVersionHistory = useCallback(
+    () => queryClient.resetQueries({ queryKey: workflowVersionHistoryKey(resource) }),
+    [queryClient, resource],
+  )
+  const isChatflow = useAtomValue(isChatflowAtom)
+  const difyBuilderEnabled = useWorkflowDifyBuilderEnabled()
 
   const handleClearLogAndMessageModal = useCallback(() => {
     setMessageLogItem(undefined)
@@ -21,11 +31,8 @@ const WorkflowHeader = () => {
   const viewHistoryProps = useMemo(() => {
     return {
       onClearLogAndMessageModal: handleClearLogAndMessageModal,
-      historyUrl: isChatMode
-        ? `/apps/${appDetail!.id}/advanced-chat/workflow-runs`
-        : `/apps/${appDetail!.id}/workflow-runs`,
     }
-  }, [appDetail, isChatMode, handleClearLogAndMessageModal])
+  }, [handleClearLogAndMessageModal])
 
   const headerProps: HeaderProps = useMemo(() => {
     return {
@@ -33,11 +40,18 @@ const WorkflowHeader = () => {
         components: {
           middle: <FeaturesTrigger />,
           chatVariableTrigger: <ChatVariableTrigger />,
+          actions: difyBuilderEnabled && (
+            <>
+              <Separator decorative orientation="vertical" className="mx-0 h-4" />
+              <DifyBuilderPanelToggle />
+            </>
+          ),
         },
         runAndHistoryProps: {
-          showRunButton: !isChatMode,
-          showPreviewButton: isChatMode,
+          showRunButton: !isChatflow,
+          showPreviewButton: isChatflow,
           viewHistoryProps,
+          components: { Checklist: DifyBuilderChecklist },
         },
       },
       viewHistory: {
@@ -47,7 +61,7 @@ const WorkflowHeader = () => {
         onRestoreSettled: resetWorkflowVersionHistory,
       },
     }
-  }, [resetWorkflowVersionHistory, isChatMode, viewHistoryProps])
+  }, [difyBuilderEnabled, resetWorkflowVersionHistory, isChatflow, viewHistoryProps])
   return <Header {...headerProps} />
 }
 

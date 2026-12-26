@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import override
 from unittest.mock import patch
 
@@ -9,12 +11,16 @@ from flask import Flask
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden, Unauthorized
+from werkzeug.exceptions import Forbidden, HTTPException, Unauthorized
 
+from constants.oauth_bearer import TokenType
+from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
-from controllers.openapi._errors import CatalogStale
+from controllers.openapi._errors import CatalogStale, ServiceApiDisabled
 from controllers.openapi.auth import loaders
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext, get_auth_ctx
+from controllers.openapi.auth.personal_access import CheckPersonalAccess
 from controllers.openapi.auth.pipelines import (
     _PIPELINES,
     AccountPipeline,
@@ -30,34 +36,44 @@ from controllers.openapi.auth.requirements import (
     Rank,
     Requirement,
 )
-from controllers.openapi.auth.spec import CatalogMeta, EndpointSpec, Kind
+from controllers.openapi.auth.spec import AdmissionContext, CatalogMeta, EndpointSpec, Kind
 from controllers.openapi.auth.subjects import _SUBJECT_CLASSES, AccountSubject, Subject
 from enums import DeploymentEdition
-from libs.oauth_bearer import AuthContext, try_get_auth_ctx
-from machinery.context import RequestContext
+from extensions.application_services.app import AppServices
+from machinery.context import AppRequestContext, RequestContext
+from machinery.scope import UNRESTRICTED
+from models.account import AccountStatus
+from services.app.run_access import AppLogin, AppTarget, OutsideAppAccessRefusedError
 from services.app_service import AppService
-from services.enterprise.enterprise_service import WebAppAccessMode
-
-from ._world import (
+from services.webapp_access_query_service import WebAppAccessUnavailableError
+from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     APP_ID,
+    SIGNED_IN_AT,
     TENANT_ID,
     account_subject,
     make_account,
     make_app,
+    make_auth,
     make_ctx,
     make_membership,
     make_tenant,
     never_reached,
+    outside_sso_last_changed,
     persist,
     sso_subject,
-    system_features,
-    webapp_settings,
 )
 
 MOUNT = "controllers.openapi.auth.pipelines._mount_flask_login"
 FEATURES = "controllers.openapi.auth.requirements.SystemFeatureService.get_public_system_features"
-ACCESS_MODE = "controllers.openapi.auth.requirements.EnterpriseService.WebAppAuth.get_app_access_mode_by_id"
+
+
+def _published_auth() -> AuthContext | None:
+    """The auth context the pipeline published for this request; None when nothing is published."""
+    try:
+        return get_auth_ctx()
+    except LookupError:
+        return None
 
 
 class _Recorded(Requirement):
@@ -111,6 +127,11 @@ def _run(
     )
 
 
+@dataclass(frozen=True)
+class _RunServices:
+    apps: AppServices
+
+
 def test_requirements_run_in_rank_order(sqlite_session: Session) -> None:
     log: list[str] = []
     subject = sso_subject()
@@ -148,7 +169,7 @@ def test_auth_ctx_is_published_for_the_view_and_reset_after_it(
     seen: list[AuthContext | None] = []
 
     def call(**_kwargs: object) -> None:
-        seen.append(try_get_auth_ctx())
+        seen.append(_published_auth())
         if view_raises:
             raise RuntimeError("boom")
 
@@ -160,7 +181,7 @@ def test_auth_ctx_is_published_for_the_view_and_reset_after_it(
         _run(_NoFixed(), subject, ctx, sqlite_session, call=call)
 
     assert seen == [subject.auth]
-    assert try_get_auth_ctx() is None
+    assert _published_auth() is None
 
 
 def test_a_caller_that_cannot_be_resolved_leaves_the_auth_ctx_unset(
@@ -180,7 +201,7 @@ def test_a_caller_that_cannot_be_resolved_leaves_the_auth_ctx_unset(
         with pytest.raises(Unauthorized, match="account not found"):
             _run(AccountPipeline(), subject, make_ctx(sqlite_session, subject), sqlite_session)
 
-    assert try_get_auth_ctx() is None
+    assert _published_auth() is None
 
 
 def test_the_requirements_that_share_a_datum_fetch_it_once(
@@ -222,11 +243,11 @@ def test_the_requirements_that_share_a_datum_fetch_it_once(
 
 
 @pytest.mark.parametrize(
-    ("requirements", "enable_api", "webapp_auth", "message"),
+    ("requirements", "enable_api", "message"),
     [
-        ((CheckSubject(allowed=[AccountSubject]),), True, False, "unsupported_token_type"),
-        ((CheckAppApiEnabled(),), False, False, "service_api_disabled"),
-        ((CheckAppAccess(),), True, True, "subject_not_allowed_for_access_mode"),
+        ((CheckSubject(allowed=[AccountSubject]),), True, "unsupported_token_type"),
+        ((CheckAppApiEnabled(),), False, ServiceApiDisabled.description),
+        ((CheckAppAccess(),), True, "subject_not_allowed_for_access_mode"),
     ],
     ids=["wrong subject (FIRST)", "api disabled (EARLY)", "webapp acl (NORMAL)"],
 )
@@ -234,10 +255,10 @@ def test_a_refused_sso_request_never_creates_an_end_user(
     app: Flask,
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
+    app_services: AppServices,
     config_overrides: Callable[..., None],
     requirements: tuple[Requirement, ...],
     enable_api: bool,
-    webapp_auth: bool,
     message: str,
 ) -> None:
     """`ResolveCaller` mints an `EndUser` row, so it has to run after every
@@ -245,19 +266,72 @@ def test_a_refused_sso_request_never_creates_an_end_user(
     moved it earlier would side-effect before the gate that exists to stop it.
     """
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    outside_sso_last_changed(monkeypatch, SIGNED_IN_AT)
     persist(sqlite_session, make_app(enable_api=enable_api), make_tenant())
     monkeypatch.setattr(MOUNT, never_reached)
     monkeypatch.setattr("controllers.openapi.auth.subjects.application_services", never_reached)
+
+    def refuse(_login: AppLogin, _app: AppTarget) -> None:
+        raise OutsideAppAccessRefusedError
+
+    monkeypatch.setattr(app_services.run_access, "require_run", refuse)
+    monkeypatch.setattr(
+        "controllers.openapi.auth.requirements.application_services", lambda: _RunServices(app_services)
+    )
     subject = sso_subject()
     ctx = make_ctx(sqlite_session, subject, app_id=APP_ID)
 
     with app.test_request_context(f"/openapi/v1/apps/{APP_ID}:run", headers=_current_catalog(app)):
-        with patch(FEATURES, return_value=system_features(webapp_auth=webapp_auth)):
-            with patch(ACCESS_MODE, return_value=webapp_settings(WebAppAccessMode.PRIVATE_ALL.value)):
-                with pytest.raises(Forbidden, match=message):
-                    _run(ExternalSsoPipeline(), subject, ctx, sqlite_session, requirements=requirements)
+        with pytest.raises(HTTPException, match=message):
+            _run(ExternalSsoPipeline(), subject, ctx, sqlite_session, requirements=requirements)
 
     assert ctx._caller is None
+
+
+@pytest.mark.parametrize(
+    ("signed_in_at", "last_change", "refusal"),
+    [
+        (SIGNED_IN_AT, SIGNED_IN_AT, None),
+        (SIGNED_IN_AT, SIGNED_IN_AT + timedelta(seconds=1), (401, "sign in again")),
+        (None, SIGNED_IN_AT, (401, "sign in again")),
+        (SIGNED_IN_AT, WebAppAccessUnavailableError(), (503, "try again later")),
+    ],
+    ids=["unchanged since login", "changed since login", "unknown login time", "enterprise unavailable"],
+)
+def test_an_outside_login_ends_when_the_sso_settings_change(
+    app: Flask,
+    sqlite_session: Session,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    signed_in_at: datetime | None,
+    last_change: datetime | Exception,
+    refusal: tuple[int, str] | None,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    outside_sso_last_changed(monkeypatch, last_change)
+    subject = sso_subject(signed_in_at=signed_in_at)
+    ctx = make_ctx(sqlite_session, subject)
+
+    with app.test_request_context("/openapi/v1/apps", headers=_current_catalog(app)):
+        if refusal is None:
+            _run(ExternalSsoPipeline(), subject, ctx, sqlite_session)
+            return
+        status, message = refusal
+        with pytest.raises(HTTPException, match=message) as refused:
+            _run(ExternalSsoPipeline(), subject, ctx, sqlite_session)
+    assert refused.value.code == status
+
+
+@pytest.mark.parametrize("status", [status for status in AccountStatus if status is not AccountStatus.ACTIVE])
+def test_an_account_that_is_not_active_is_refused_even_without_a_workspace(
+    app: Flask, sqlite_session: Session, status: AccountStatus
+) -> None:
+    persist(sqlite_session, make_account(status=status))
+    subject = account_subject()
+
+    with app.test_request_context("/openapi/v1/apps", headers=_current_catalog(app)):
+        with pytest.raises(Unauthorized, match="account is not active"):
+            _run(AccountPipeline(), subject, make_ctx(sqlite_session, subject), sqlite_session)
 
 
 def test_every_registrable_subject_has_a_pipeline() -> None:
@@ -265,12 +339,14 @@ def test_every_registrable_subject_has_a_pipeline() -> None:
 
 
 @pytest.mark.parametrize("handler_raises", [False, True])
-def test_account_context_releases_admission_connection_before_handler(
+@pytest.mark.parametrize("context_kind", ["orm", "workspace", "app", None])
+def test_context_injection_and_admission_session_lifetime(
     app: Flask,
     sqlite_session: Session,
     sqlite_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
     handler_raises: bool,
+    context_kind: AdmissionContext | None,
 ) -> None:
     persist(sqlite_session, make_app(), make_tenant(), make_account(), make_membership())
     monkeypatch.setattr(MOUNT, lambda _user: None)
@@ -285,13 +361,24 @@ def test_account_context_releases_admission_connection_before_handler(
     def checkin(connection: object, *_args: object) -> None:
         connections.discard(connection)
 
-    def call(*, ctx: RequestContext) -> str:
-        assert isinstance(ctx, RequestContext)
-        assert (ctx.account_id, ctx.active_workspace_id) == (ACCOUNT_ID, TENANT_ID)
+    def call(**kwargs: object) -> str:
+        ctx = kwargs.get("ctx")
+        if context_kind == "orm":
+            assert isinstance(ctx, Context)
+            assert ctx.app.id == APP_ID
+        elif context_kind == "workspace":
+            assert isinstance(ctx, RequestContext)
+            assert (ctx.account_id, ctx.active_workspace_id) == (ACCOUNT_ID, TENANT_ID)
+            assert (ctx.request_id, ctx.trace_id) == ("admission-request", "admission-trace")
+        elif context_kind == "app":
+            assert isinstance(ctx, AppRequestContext)
+            assert (ctx.app_id, ctx.tenant_id) == (APP_ID, TENANT_ID)
+        else:
+            assert kwargs == {}
         assert checkouts
-        assert not connections
-        assert not sqlite_session.in_transaction()
-        assert try_get_auth_ctx() == subject.auth
+        assert bool(connections) is (context_kind == "orm")
+        assert sqlite_session.in_transaction() is (context_kind == "orm")
+        assert _published_auth() == subject.auth
         if handler_raises:
             raise RuntimeError("import failed")
         return "imported"
@@ -300,15 +387,18 @@ def test_account_context_releases_admission_connection_before_handler(
     event.listen(sqlite_engine, "checkin", checkin)
 
     def run() -> str:
+        ctx = make_ctx(sqlite_session, subject, app_id=APP_ID)
+        ctx.request_id = "admission-request"
+        ctx.trace_id = "admission-trace"
         return AccountPipeline().run(
             subject=subject,
             auth=subject.auth,
             spec=EndpointSpec(
-                account_context=True,
+                context=context_kind,
                 requirements=(CheckAppApiEnabled(), CheckWorkspaceMember()),
-                catalog=CatalogMeta(op="test.account_context", kind=Kind.OBJECT, summary="test"),
+                catalog=CatalogMeta(op="test.context_injection", kind=Kind.OBJECT, summary="test"),
             ),
-            ctx=make_ctx(sqlite_session, subject, app_id=APP_ID),
+            ctx=ctx,
             session=sqlite_session,
             call=call,
         )
@@ -320,8 +410,9 @@ def test_account_context_releases_admission_connection_before_handler(
                     run()
             else:
                 assert run() == "imported"
+        sqlite_session.close()
         assert not connections
-        assert try_get_auth_ctx() is None
+        assert _published_auth() is None
     finally:
         event.remove(sqlite_engine, "checkout", checkout)
         event.remove(sqlite_engine, "checkin", checkin)
@@ -335,22 +426,40 @@ def test_every_pipeline_checks_the_catalog_before_anything_else() -> None:
     assert _RequiresCurrentCatalog.rank is Rank.FIRST
 
 
-@pytest.mark.parametrize("sent", [None, "not-the-current-catalog"], ids=["missing", "stale"])
+@pytest.mark.parametrize("sent", ["not-the-current-catalog", ""], ids=["stale", "empty"])
 def test_a_request_built_from_another_catalog_is_refused(
     app: Flask,
     sqlite_session: Session,
-    sent: str | None,
+    sent: str,
 ) -> None:
     subject = account_subject()
-    headers: dict[str, str] = {} if sent is None else {CATALOG_HEADER: sent}
 
-    with app.test_request_context("/openapi/v1/account", headers=headers):
+    with app.test_request_context("/openapi/v1/account", headers={CATALOG_HEADER: sent}):
         with pytest.raises(CatalogStale):
             _RequiresCurrentCatalog().run(subject, make_ctx(sqlite_session, subject), sqlite_session)
 
 
-def test_a_request_built_from_the_current_catalog_passes(app: Flask, sqlite_session: Session) -> None:
+@pytest.mark.parametrize("policy", [None, *PersonalAccessTokenPolicy])
+def test_personal_access_check_skips_oauth_without_loading_resources(
+    sqlite_session: Session, policy: PersonalAccessTokenPolicy | None
+) -> None:
     subject = account_subject()
+    ctx = Context(subject, sqlite_session, {}, pat_policy=policy, grant_scopes=frozenset())
 
+    # No Flask request, account, or resource is needed for a non-PAT credential.
+    CheckPersonalAccess().run(subject, ctx, sqlite_session)
+
+    assert ctx.personal_workspace_ids is UNRESTRICTED
+    assert ctx.personal_app_ids is UNRESTRICTED
+
+
+def test_account_pipeline_denies_pat_without_policy_before_loading_resources(
+    app: Flask, sqlite_session: Session
+) -> None:
+    subject = AccountSubject(make_auth(TokenType.PERSONAL_ACCESS))
+    ctx = make_ctx(sqlite_session, subject)
     with app.test_request_context("/openapi/v1/account", headers=_current_catalog(app)):
-        _RequiresCurrentCatalog().run(subject, make_ctx(sqlite_session, subject), sqlite_session)
+        with pytest.raises(Forbidden, match="personal_access_token_not_supported"):
+            _run(AccountPipeline(), subject, ctx, sqlite_session, call=never_reached)
+
+    assert _published_auth() is None

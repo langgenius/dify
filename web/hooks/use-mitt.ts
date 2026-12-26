@@ -2,7 +2,7 @@ import type { Emitter, EventType, Handler, WildcardHandler } from 'mitt'
 import create from 'mitt'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-const merge = <T extends Record<string, any>>(...args: Array<T | undefined>): T => {
+const merge = <T extends object>(...args: Array<T | undefined>): T => {
   return Object.assign({}, ...args)
 }
 
@@ -45,9 +45,12 @@ function useMitt<Events extends _Events>(mitt?: Emitter<Events>): UseMittReturn<
     emitterRef.current = mitt
   }, [mitt])
 
-  const emit = useCallback(<Key extends keyof Events>(type: Key, event?: Events[Key]) => {
-    emitterRef.current.emit(type, event as Events[Key])
-  }, []) as Emitter<Events>['emit']
+  const emit = useCallback<Emitter<Events>['emit']>(
+    <Key extends keyof Events>(type: Key, event?: Events[Key]) => {
+      emitterRef.current.emit(type, event as Events[Key])
+    },
+    [],
+  )
 
   const useSubscribe: ExtendedOn<Events> = (
     type: string,

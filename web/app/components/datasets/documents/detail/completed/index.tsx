@@ -1,32 +1,34 @@
-'use client'
-import type { FC } from 'react'
 import type { SegmentListContextValue } from './segment-list-context'
 import type { SegmentImportStatus } from '@/types/dataset'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  useChunkListAllKey,
-  useChunkListDisabledKey,
-  useChunkListEnabledKey,
-} from '@/service/knowledge/use-segment'
-import { useInvalid } from '@/service/use-base'
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPageSize,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { useDocumentContext } from '../context'
 import BatchAction from './common/batch-action'
 import { DrawerGroup } from './components/drawer-group'
 import MenuBar from './components/menu-bar'
 import { FullDocModeContent, GeneralModeContent } from './components/segment-list-content'
+import { useChildSegmentData } from './hooks/use-child-segment-data'
+import { useModalState } from './hooks/use-modal-state'
+import { useSearchFilter } from './hooks/use-search-filter'
+import { useSegmentListData } from './hooks/use-segment-list-data'
 import {
   mergeCurrentPageSelectedSegmentIds,
-  useChildSegmentData,
-  useModalState,
-  useSearchFilter,
-  useSegmentListData,
   useSegmentSelection,
-} from './hooks'
-import { SegmentListContext, useSegmentListContext } from './segment-list-context'
+} from './hooks/use-segment-selection'
+import { SegmentListContext } from './segment-list-context'
 
 const DEFAULT_LIMIT = 10
 
@@ -42,13 +44,13 @@ type ICompletedProps = {
  * Embedding done, show list of all segments
  * Support search and filter
  */
-const Completed: FC<ICompletedProps> = ({
+const Completed = ({
   embeddingAvailable,
   showNewSegmentModal,
   onNewSegmentModalChange,
   importStatus,
   archived,
-}) => {
+}: ICompletedProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const docForm = useDocumentContext((s) => s.docForm)
   const canEdit = useDocumentContext((s) => s.canEdit)
@@ -64,39 +66,12 @@ const Completed: FC<ICompletedProps> = ({
 
   // Modal state
   const modalState = useModalState({
+    showNewSegmentModal,
     onNewSegmentModalChange,
   })
 
   // Selection state
   const selectionState = useSegmentSelection()
-
-  // Invalidation hooks for child segment data
-  const invalidChunkListAll = useInvalid(useChunkListAllKey)
-  const invalidChunkListEnabled = useInvalid(useChunkListEnabledKey)
-  const invalidChunkListDisabled = useInvalid(useChunkListDisabledKey)
-
-  const refreshChunkListDataWithDetailChanged = useCallback(() => {
-    const refreshMap: Record<string, () => void> = {
-      all: () => {
-        invalidChunkListDisabled()
-        invalidChunkListEnabled()
-      },
-      true: () => {
-        invalidChunkListAll()
-        invalidChunkListDisabled()
-      },
-      false: () => {
-        invalidChunkListAll()
-        invalidChunkListEnabled()
-      },
-    }
-    refreshMap[String(searchFilter.selectedStatus)]?.()
-  }, [
-    searchFilter.selectedStatus,
-    invalidChunkListDisabled,
-    invalidChunkListEnabled,
-    invalidChunkListAll,
-  ])
 
   // Segment list data
   const segmentListDataHook = useSegmentListData({
@@ -115,22 +90,21 @@ const Completed: FC<ICompletedProps> = ({
     [segmentListDataHook.segments],
   )
   const currentPageSegmentIdSet = useMemo(() => new Set(segmentIds), [segmentIds])
+  const { selectedSegmentIds, onSelectedSegmentIdsChange } = selectionState
   const currentPageSelectedSegmentIds = useMemo(() => {
-    return selectionState.selectedSegmentIds.filter((segmentId) =>
-      currentPageSegmentIdSet.has(segmentId),
-    )
-  }, [currentPageSegmentIdSet, selectionState.selectedSegmentIds])
+    return selectedSegmentIds.filter((segmentId) => currentPageSegmentIdSet.has(segmentId))
+  }, [currentPageSegmentIdSet, selectedSegmentIds])
   const handleCurrentPageSelectedSegmentIdsChange = useCallback(
     (nextCurrentPageSelectedSegmentIds: string[]) => {
-      selectionState.onSelectedSegmentIdsChange(
+      onSelectedSegmentIdsChange(
         mergeCurrentPageSelectedSegmentIds({
-          selectedSegmentIds: selectionState.selectedSegmentIds,
+          selectedSegmentIds,
           currentPageSegmentIds: segmentIds,
           nextCurrentPageSelectedSegmentIds,
         }),
       )
     },
-    [segmentIds, selectionState.selectedSegmentIds, selectionState.onSelectedSegmentIdsChange],
+    [segmentIds, selectedSegmentIds, onSelectedSegmentIdsChange],
   )
 
   // Child segment data
@@ -142,7 +116,6 @@ const Completed: FC<ICompletedProps> = ({
     currChunkId: modalState.currChunkId,
     isFullDocMode: segmentListDataHook.isFullDocMode,
     onCloseChildSegmentDetail: modalState.onCloseChildSegmentDetail,
-    refreshChunkListDataWithDetailChanged,
     updateSegmentInCache: segmentListDataHook.updateSegmentInCache,
   })
 
@@ -182,7 +155,7 @@ const Completed: FC<ICompletedProps> = ({
   )
 
   return (
-    <SegmentListContext.Provider value={contextValue}>
+    <ContextSelectorProvider context={SegmentListContext} value={contextValue}>
       {/* Segment list */}
       {segmentListDataHook.isFullDocMode ? (
         <FullDocModeContent
@@ -190,7 +163,10 @@ const Completed: FC<ICompletedProps> = ({
           childSegments={childSegmentDataHook.childSegments}
           isLoadingSegmentList={segmentListDataHook.isLoadingSegmentList}
           isLoadingChildSegmentList={childSegmentDataHook.isLoadingChildSegmentList}
-          currSegmentId={modalState.currSegment?.segInfo?.id}
+          isPlaceholderChildSegmentList={childSegmentDataHook.isPlaceholderChildSegmentList}
+          currSegmentId={
+            modalState.currSegment.showModal ? modalState.currSegment.segInfo?.id : undefined
+          }
           onClickCard={modalState.onClickCard}
           onDeleteChildChunk={childSegmentDataHook.onDeleteChildChunk}
           handleInputChange={searchFilter.handleInputChange}
@@ -227,6 +203,7 @@ const Completed: FC<ICompletedProps> = ({
             segmentListRef={segmentListDataHook.segmentListRef}
             embeddingAvailable={embeddingAvailable}
             isLoadingSegmentList={segmentListDataHook.isLoadingSegmentList}
+            isPlaceholderSegmentList={segmentListDataHook.isPlaceholderSegmentList}
             segments={segmentListDataHook.segments}
             onChangeSwitch={segmentListDataHook.onChangeSwitch}
             onDelete={segmentListDataHook.onDelete}
@@ -246,31 +223,24 @@ const Completed: FC<ICompletedProps> = ({
         orientation="horizontal"
         className="mx-6 my-0 w-auto bg-divider-subtle"
       />
-      <Pagination
-        page={currentPage}
-        totalPages={totalPages}
-        onPageChange={handlePageChange}
-        labels={{
-          previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-          next: t(($) => $['pagination.next'], { ns: 'common' }),
-          editPageNumber: (page, totalPages) =>
-            t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-          pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-        }}
-        pageSize={{
-          value: limit,
-          options: [10, 25, 50],
-          onValueChange: setLimit,
-          label: t(($) => $['pagination.perPage'], { ns: 'common' }),
-          ariaLabel: t(($) => $['pagination.perPage'], { ns: 'common' }),
-        }}
-      />
+      <Pagination page={currentPage} totalPages={totalPages} onPageChange={handlePageChange}>
+        <PaginationContent>
+          <PaginationNavigation>
+            <PaginationPrevious />
+            <PaginationPageJump />
+            <PaginationNext />
+          </PaginationNavigation>
+          <PaginationPageList />
+          <PaginationPageSize value={limit} options={[10, 25, 50]} onValueChange={setLimit} />
+        </PaginationContent>
+      </Pagination>
 
       {/* Drawer Group - only render when docForm is available */}
       {docForm && (
         <DrawerGroup
           currSegment={modalState.currSegment}
           onCloseSegmentDetail={modalState.onCloseSegmentDetail}
+          onSegmentDetailOpenChangeComplete={modalState.onSegmentDetailOpenChangeComplete}
           onUpdateSegment={segmentListDataHook.handleUpdateSegment}
           showNewSegmentModal={showNewSegmentModal}
           onCloseNewSegmentModal={modalState.onCloseNewSegmentModal}
@@ -279,6 +249,8 @@ const Completed: FC<ICompletedProps> = ({
           currChildChunk={modalState.currChildChunk}
           currChunkId={modalState.currChunkId}
           onCloseChildSegmentDetail={modalState.onCloseChildSegmentDetail}
+          onChildSegmentDetailOpenChangeComplete={modalState.onChildSegmentDetailOpenChangeComplete}
+          onNewChunkOpenChangeComplete={modalState.onNewChunkOpenChangeComplete}
           onUpdateChildChunk={childSegmentDataHook.handleUpdateChildChunk}
           showNewChildSegmentModal={modalState.showNewChildSegmentModal}
           onCloseNewChildChunkModal={modalState.onCloseNewChildChunkModal}
@@ -292,7 +264,7 @@ const Completed: FC<ICompletedProps> = ({
       {/* Batch Action Buttons */}
       {selectionState.selectedSegmentIds.length > 0 && (
         <BatchAction
-          className="absolute bottom-16 left-0 z-20"
+          className="absolute inset-s-0 bottom-16 z-20"
           selectedIds={selectionState.selectedSegmentIds}
           disabled={!canEdit}
           onBatchEnable={() => segmentListDataHook.onChangeSwitch(true, '')}
@@ -301,11 +273,8 @@ const Completed: FC<ICompletedProps> = ({
           onCancel={selectionState.onCancelBatchOperation}
         />
       )}
-    </SegmentListContext.Provider>
+    </ContextSelectorProvider>
   )
 }
-
-export { useSegmentListContext }
-export type { SegmentListContextValue }
 
 export default Completed

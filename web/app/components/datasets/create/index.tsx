@@ -1,39 +1,28 @@
-'use client'
-
+import type { DatasetAndDocumentResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { NotionPage } from '@/models/common'
-import type {
-  CrawlOptions,
-  CrawlResultItem,
-  createDocumentResponse,
-  FileItem,
-} from '@/models/datasets'
+import type { CrawlOptions, CrawlResultItem, FileItem } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
+import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import {
-  workspacePermissionKeysAtom,
-  workspacePermissionKeysLoadingAtom,
-} from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { DataSourceProvider } from '@/models/common'
 import { DataSourceType } from '@/models/datasets'
-import { useRouter } from '@/next/navigation'
-import { useGetDefaultDataSourceListAuth } from '@/service/use-datasource'
+import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
-import AppUnavailable from '../../base/app-unavailable'
-import { ModelTypeEnum } from '../../header/account-setting/model-provider-page/declarations'
 import StepOne from './step-one'
 import StepThree from './step-three'
 import StepTwo from './step-two'
@@ -55,32 +44,23 @@ const DEFAULT_CRAWL_OPTIONS: CrawlOptions = {
 
 const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
   const { t } = useTranslation(['datasetCreation'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const datasetDetail = useDatasetDetailContextWithSelector((state) => state.dataset)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const { data: embeddingsDefaultModel } = useDefaultModel(ModelTypeEnum.textEmbedding)
   const canAddDocumentsToDataset =
-    !datasetId ||
-    getDatasetACLCapabilities(datasetDetail?.permission_keys, {
-      currentUserId,
-      resourceMaintainer: datasetDetail?.maintainer,
-      workspacePermissionKeys,
-    }).canUse
+    !datasetId || getDatasetACLCapabilities(datasetDetail, permissionContext).canUse
   const shouldRedirectToDocuments =
-    !!datasetId && !!datasetDetail && !isLoadingWorkspacePermissionKeys && !canAddDocumentsToDataset
+    !!datasetId && !!datasetDetail && !isLoadingPermissionContext && !canAddDocumentsToDataset
 
   const [dataSourceType, setDataSourceType] = useState<DataSourceType>(DataSourceType.FILE)
   const [step, setStep] = useState(1)
   const [indexingTypeCache, setIndexTypeCache] = useState('')
   const [retrievalMethodCache, setRetrievalMethodCache] = useState<RETRIEVE_METHOD | ''>('')
   const [fileList, setFiles] = useState<FileItem[]>([])
-  const [result, setResult] = useState<createDocumentResponse | undefined>()
+  const [result, setResult] = useState<DatasetAndDocumentResponse | undefined>()
   const [notionPages, setNotionPages] = useState<NotionPage[]>([])
   const [notionCredentialId, setNotionCredentialId] = useState<string>('')
   const [websitePages, setWebsitePages] = useState<CrawlResultItem[]>([])
@@ -94,7 +74,7 @@ const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
     data: dataSourceList,
     isLoading: isLoadingAuthedDataSourceList,
     isError: fetchingAuthedDataSourceListError,
-  } = useGetDefaultDataSourceListAuth()
+  } = useQuery(consoleQuery.auth.plugin.datasource.defaultList.get.queryOptions())
 
   const updateNotionPages = useCallback((value: NotionPage[]) => {
     setNotionPages(value)
@@ -123,7 +103,7 @@ const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
     setIndexTypeCache(type)
   }, [])
 
-  const updateResultCache = useCallback((res?: createDocumentResponse) => {
+  const updateResultCache = useCallback((res?: DatasetAndDocumentResponse) => {
     setResult(res)
   }, [])
 
@@ -143,10 +123,11 @@ const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
   )
 
   useEffect(() => {
-    if (shouldRedirectToDocuments && datasetId) router.replace(`/datasets/${datasetId}/documents`)
-  }, [datasetId, router, shouldRedirectToDocuments])
+    if (shouldRedirectToDocuments && datasetId)
+      void navigate(`/datasets/${datasetId}/documents`, { replace: true })
+  }, [datasetId, navigate, shouldRedirectToDocuments])
 
-  if ((!!datasetId && isLoadingWorkspacePermissionKeys) || shouldRedirectToDocuments)
+  if ((!!datasetId && isLoadingPermissionContext) || shouldRedirectToDocuments)
     return <LoadingPlaceholder className="h-full" />
 
   if (fetchingAuthedDataSourceListError)
@@ -192,7 +173,7 @@ const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
               <StepTwo
                 isAPIKeySet={!!embeddingsDefaultModel}
                 onSetting={() => setSettingsDestination('provider')}
-                indexingType={datasetDetail?.indexing_technique}
+                indexingType={datasetDetail?.indexing_technique ?? undefined}
                 datasetId={datasetId}
                 dataSourceType={dataSourceType}
                 files={fileList.map((file) => file.file)}

@@ -1,272 +1,222 @@
-import { render, waitFor } from '@testing-library/react'
+import type { RouteObject } from 'react-router'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import Cookies from 'js-cookie'
-import { StrictMode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { useSearchParams } from '@/next/navigation'
-import { OAuthRegistrationAnalytics } from '../oauth-registration-analytics'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
+import {
+  discardRegistrationSessionState,
+  REGISTRATION_SUCCESS_STORAGE_KEY,
+} from '@/app/components/base/amplitude/registration-session-state'
+import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
+import { OAuthRegistrationAnalytics } from '@/app/components/oauth-registration-analytics'
+import { reportOAuthRegistration } from '@/app/components/oauth-registration-attribution'
+import { captureOAuthRegistrationSignal } from '@/app/oauth-registration-signal'
 
-const {
-  mockConsent,
-  mockNormalizeRegistrationAttribution,
-  mockRememberRegistrationSuccess,
-  mockSendGAEvent,
-} = vi.hoisted(() => ({
-  mockConsent: { value: 'granted' as 'unknown' | 'denied' | 'granted' | 'disabled' },
-  mockNormalizeRegistrationAttribution: vi.fn((value: Record<string, unknown> | null) => {
-    if (!value) return null
-    const allowed = Object.fromEntries(
-      Object.entries(value).filter(
-        ([key, item]) =>
-          ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'slug'].includes(
-            key,
-          ) && typeof item === 'string',
-      ),
-    )
-    return Object.keys(allowed).length ? allowed : null
-  }),
-  mockRememberRegistrationSuccess: vi.fn(),
-  mockSendGAEvent: vi.fn(),
-}))
+const sendGAEvent = vi.hoisted(() => vi.fn())
+vi.mock('@/utils/gtag', () => ({ sendGAEvent }))
 
-vi.mock('@/utils/gtag', () => ({
-  sendGAEvent: (...args: unknown[]) => mockSendGAEvent(...args),
-}))
+const page = (content = 'Page') => (
+  <>
+    <OAuthRegistrationAnalytics />
+    <main>{content}</main>
+  </>
+)
 
-vi.mock('@/next/navigation', () => ({
-  useSearchParams: vi.fn(),
-}))
-
-vi.mock('../base/analytics-consent/consent-store', () => ({
-  useAnalyticsConsent: () => mockConsent.value,
-}))
-
-vi.mock('../base/amplitude/registration-tracking', () => ({
-  normalizeRegistrationAttribution: (
-    ...args: Parameters<typeof mockNormalizeRegistrationAttribution>
-  ) => mockNormalizeRegistrationAttribution(...args),
-  rememberRegistrationSuccess: (...args: unknown[]) => mockRememberRegistrationSuccess(...args),
-}))
-
-const mockUseSearchParams = vi.mocked(useSearchParams)
-
-const setSearchParams = (searchParams = '') => {
-  mockUseSearchParams.mockReturnValue(
-    new URLSearchParams(searchParams) as unknown as ReturnType<typeof useSearchParams>,
-  )
-  window.history.replaceState(null, '', `/signin${searchParams ? `?${searchParams}` : ''}`)
+/** Opens `url` the way the app starts after the OAuth callback. */
+async function land(
+  url: string,
+  {
+    basename,
+    routes = [{ path: '*', element: page() }],
+    loader,
+  }: { basename?: string; routes?: RouteObject[]; loader?: () => null } = {},
+) {
+  window.history.replaceState(null, '', url)
+  captureOAuthRegistrationSignal()
+  const router = createBrowserRouter([{ loader, HydrateFallback: () => null, children: routes }], {
+    basename,
+  })
+  onTestFinished(() => router.dispose())
+  render(<RouterProvider router={router} />, { reactStrictMode: true })
+  await screen.findByRole('main')
+  return router
 }
 
-describe('OAuthRegistrationAnalytics', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    window.sessionStorage.clear()
-    mockConsent.value = 'granted'
-    mockRememberRegistrationSuccess.mockReturnValue(true)
-    Cookies.remove('utm_info')
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    setSearchParams()
+const currentUrl = () => window.location.pathname + window.location.search + window.location.hash
+const storedRegistration = () =>
+  JSON.parse(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY) ?? 'null')
+
+beforeEach(() => {
+  sendGAEvent.mockReset()
+  setAnalyticsConsent('unknown')
+})
+afterEach(() => {
+  Cookies.remove('utm_info')
+  discardRegistrationSessionState()
+  setAnalyticsConsent('unknown')
+  window.history.replaceState(null, '', '/')
+})
+
+it('reports a new account once and keeps the rest of the URL', async () => {
+  Cookies.set('utm_info', JSON.stringify({ utm_source: 'linkedin', slug: 'agent-launch', x: 'y' }))
+  const entries = window.history.length
+
+  const router = await land('/apps?oauth_new_user=true&source=signin#section')
+
+  expect(currentUrl()).toBe('/apps?source=signin#section')
+  expect(router.state.location.search).toBe('?source=signin')
+  expect(window.history.length).toBe(entries)
+  expect(sendGAEvent).toHaveBeenCalledExactlyOnceWith('user_registration_success_with_utm', {
+    method: 'oauth',
+    entry_mode: 'console',
+    utm_source: 'linkedin',
+    slug: 'agent-launch',
+  })
+  expect(storedRegistration()).toMatchObject({
+    method: 'oauth',
+    attribution: { utm_source: 'linkedin', slug: 'agent-launch' },
+  })
+  expect(Cookies.get('utm_info')).toBeUndefined()
+})
+
+it('never shows the marker to the page and runs the loaders once', async () => {
+  const loader = vi.fn(() => null)
+  const queries: string[] = []
+  function Page() {
+    queries.push(window.location.search)
+    return page()
+  }
+
+  await land('/apps?oauth_new_user=true&payment=cancelled', {
+    loader,
+    routes: [{ path: '*', Component: Page }],
   })
 
-  it('queues the Amplitude marker while consent is unknown and cleans the URL after persist', async () => {
-    mockConsent.value = 'unknown'
-    Cookies.set('utm_info', JSON.stringify({ utm_source: 'linkedin', slug: 'agent-launch' }))
-    setSearchParams('oauth_new_user=true&source=signin')
+  expect(new Set(queries)).toEqual(new Set(['?payment=cancelled']))
+  expect(loader).toHaveBeenCalledOnce()
+})
 
-    render(<OAuthRegistrationAnalytics />)
+it('prefers the attribution of the landing URL over the cookie', async () => {
+  Cookies.set('utm_info', JSON.stringify({ utm_source: 'linkedin', slug: 'old-campaign' }))
 
-    await waitFor(() => {
-      expect(mockRememberRegistrationSuccess).toHaveBeenCalledWith({
-        method: 'oauth',
-        utmInfo: { utm_source: 'linkedin', slug: 'agent-launch' },
-      })
-    })
-    expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
-    expect(Cookies.get('utm_info')).toBeUndefined()
-    expect(window.location.search).toBe('?source=signin')
+  await land('/apps?oauth_new_user=true&utm_source=dify_marketplace')
+
+  expect(storedRegistration().attribution).toEqual({
+    utm_source: 'dify_marketplace',
+    slug: 'old-campaign',
+  })
+  expect(currentUrl()).toBe('/apps?utm_source=dify_marketplace')
+})
+
+it('reports without attribution when the cookie is malformed', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  onTestFinished(() => {
+    vi.restoreAllMocks()
+  })
+  Cookies.set('utm_info', '{invalid-json')
+
+  await land('/apps?oauth_new_user=true')
+
+  expect(sendGAEvent).toHaveBeenCalledExactlyOnceWith('user_registration_success', {
+    method: 'oauth',
+    entry_mode: 'console',
+  })
+  expect(Cookies.get('utm_info')).toBeUndefined()
+})
+
+it('drops the marker of a returning user without reporting', async () => {
+  Cookies.set('utm_info', JSON.stringify({ utm_source: 'blog' }))
+
+  await land('/apps?oauth_new_user=false')
+
+  expect(currentUrl()).toBe('/apps')
+  expect(sendGAEvent).not.toHaveBeenCalled()
+  expect(storedRegistration()).toBeNull()
+  expect(Cookies.get('utm_info')).toBe(JSON.stringify({ utm_source: 'blog' }))
+})
+
+it.each(['denied', 'disabled'] as const)(
+  'stores nothing for Amplitude when consent is %s',
+  async (consent) => {
+    setAnalyticsConsent(consent)
+
+    await land('/apps?oauth_new_user=true')
+
+    expect(currentUrl()).toBe('/apps')
+    // Google applies its own consent mode to the event.
+    expect(sendGAEvent).toHaveBeenCalledOnce()
+    expect(storedRegistration()).toBeNull()
+  },
+)
+
+it('reports on the page that a landing page redirects to', async () => {
+  await land('/old?oauth_new_user=true', {
+    routes: [
+      { path: '/old', element: <Navigate to="/new" replace /> },
+      { path: '/new', element: page('New') },
+    ],
   })
 
-  it('keeps the recoverable OAuth signal when marker persistence fails', () => {
-    Cookies.set('utm_info', JSON.stringify({ utm_source: 'linkedin' }))
-    setSearchParams('oauth_new_user=true&source=signin')
-    mockRememberRegistrationSuccess.mockReturnValue(false)
+  expect(screen.getByRole('main')).toHaveTextContent('New')
+  expect(currentUrl()).toBe('/new')
+  expect(sendGAEvent).toHaveBeenCalledOnce()
+})
 
-    render(<OAuthRegistrationAnalytics />)
+it('stays below the base path', async () => {
+  await land('/console/apps?oauth_new_user=true&tab=all', { basename: '/console' })
 
-    expect(mockRememberRegistrationSuccess).toHaveBeenCalledTimes(1)
-    expect(window.location.search).toBe('?oauth_new_user=true&source=signin')
-    expect(Cookies.get('utm_info')).toBeTruthy()
+  expect(currentUrl()).toBe('/console/apps?tab=all')
+  expect(sendGAEvent).toHaveBeenCalledOnce()
+})
+
+it('does not report again when the reader moves on', async () => {
+  const router = await land('/apps?oauth_new_user=true', {
+    routes: [
+      { path: '/apps', element: page('Apps') },
+      { path: '/agents', element: page('Agents') },
+    ],
   })
 
-  it('keeps the OAuth marker while consent is unknown, then cleans without a second Amplitude queue on denial', async () => {
-    mockConsent.value = 'unknown'
-    Cookies.set('utm_info', JSON.stringify({ utm_source: 'blog' }))
-    setSearchParams('oauth_new_user=true')
+  await act(() => router.navigate('/agents'))
 
-    const { rerender } = render(<OAuthRegistrationAnalytics />)
+  await waitFor(() => expect(screen.getByRole('main')).toHaveTextContent('Agents'))
+  expect(sendGAEvent).toHaveBeenCalledOnce()
+})
 
-    await waitFor(() => expect(mockRememberRegistrationSuccess).toHaveBeenCalledTimes(1))
-    expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
+it('still reports when the document reloads before the page is on screen', async () => {
+  window.history.replaceState(null, '', '/apps?oauth_new_user=true&utm_source=blog')
+  // A module instance of its own, like the document that goes away.
+  vi.resetModules()
+  const previousDocument = await import('@/app/oauth-registration-signal')
+  previousDocument.captureOAuthRegistrationSignal()
 
-    mockConsent.value = 'denied'
-    rerender(<OAuthRegistrationAnalytics />)
+  await land(currentUrl())
 
-    await waitFor(() => expect(window.location.search).toBe(''))
-    expect(mockRememberRegistrationSuccess).toHaveBeenCalledTimes(1)
-    expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
-    expect(Cookies.get('utm_info')).toBeUndefined()
+  expect(sendGAEvent).toHaveBeenCalledExactlyOnceWith('user_registration_success_with_utm', {
+    method: 'oauth',
+    entry_mode: 'console',
+    utm_source: 'blog',
   })
+})
 
-  it('queues immediately with pre-granted consent and keeps only allowlisted UTM fields', async () => {
-    Cookies.set(
-      'utm_info',
-      JSON.stringify({
-        utm_source: 'linkedin',
-        slug: 'agent-launch',
-        arbitrary: 'discard-me',
-        utm_term: { nested: true },
-      }),
-    )
-    setSearchParams('oauth_new_user=true&source=signin')
+it('forgets an unreported account when a returning user signs in', async () => {
+  window.history.replaceState(null, '', '/device?oauth_new_user=true')
+  captureOAuthRegistrationSignal()
 
-    render(<OAuthRegistrationAnalytics />)
+  await land('/apps?oauth_new_user=false')
 
-    await waitFor(() => {
-      expect(mockRememberRegistrationSuccess).toHaveBeenCalledWith({
-        method: 'oauth',
-        utmInfo: { utm_source: 'linkedin', slug: 'agent-launch' },
-      })
-    })
-    expect(mockSendGAEvent).toHaveBeenCalledWith('user_registration_success_with_utm', {
-      method: 'oauth',
-      utm_source: 'linkedin',
-      slug: 'agent-launch',
-    })
-    expect(Cookies.get('utm_info')).toBeUndefined()
-    expect(window.location.search).toBe('?source=signin')
-  })
+  expect(sendGAEvent).not.toHaveBeenCalled()
+})
 
-  it('reads marketplace utm_source from the landing URL when the utm cookie is missing', async () => {
-    setSearchParams('oauth_new_user=true&utm_source=dify_marketplace&client_id=marketplace')
+it('leaves an account created by an end-user sign-in to that sign-in', async () => {
+  window.history.replaceState(null, '', '/signin?is_end_user=1&oauth_new_user=true')
+  captureOAuthRegistrationSignal()
 
-    render(<OAuthRegistrationAnalytics />)
+  await land('/apps')
+  expect(sendGAEvent).not.toHaveBeenCalled()
 
-    await waitFor(() => {
-      expect(mockRememberRegistrationSuccess).toHaveBeenCalledWith({
-        method: 'oauth',
-        utmInfo: { utm_source: 'dify_marketplace' },
-      })
-    })
-    expect(mockSendGAEvent).toHaveBeenCalledWith('user_registration_success_with_utm', {
-      method: 'oauth',
-      utm_source: 'dify_marketplace',
-    })
-    expect(window.location.search).toBe('?utm_source=dify_marketplace&client_id=marketplace')
-  })
-
-  it('lets the current URL overwrite a stale utm cookie so marketplace last-touch wins', async () => {
-    Cookies.set('utm_info', JSON.stringify({ utm_source: 'linkedin', slug: 'old-campaign' }))
-    setSearchParams('oauth_new_user=true&utm_source=dify_marketplace')
-
-    render(<OAuthRegistrationAnalytics />)
-
-    await waitFor(() => {
-      expect(mockRememberRegistrationSuccess).toHaveBeenCalledWith({
-        method: 'oauth',
-        utmInfo: { utm_source: 'dify_marketplace', slug: 'old-campaign' },
-      })
-    })
-  })
-
-  it('uses the base event and cleans up when the UTM cookie is malformed', async () => {
-    Cookies.set('utm_info', '{invalid-json')
-    setSearchParams('oauth_new_user=true')
-
-    render(<OAuthRegistrationAnalytics />)
-
-    await waitFor(() => {
-      expect(mockRememberRegistrationSuccess).toHaveBeenCalledWith({
-        method: 'oauth',
-        utmInfo: null,
-      })
-    })
-    expect(mockSendGAEvent).toHaveBeenCalledWith('user_registration_success', {
-      method: 'oauth',
-    })
-    expect(console.error).toHaveBeenCalled()
-    expect(Cookies.get('utm_info')).toBeUndefined()
-  })
-
-  it('cleans a false OAuth marker immediately without tracking or clearing utm_info', async () => {
-    mockConsent.value = 'unknown'
-    Cookies.set('utm_info', JSON.stringify({ utm_source: 'blog' }))
-    setSearchParams('oauth_new_user=false')
-
-    render(<OAuthRegistrationAnalytics />)
-
-    await waitFor(() => expect(window.location.search).toBe(''))
-    expect(mockRememberRegistrationSuccess).not.toHaveBeenCalled()
-    expect(mockSendGAEvent).not.toHaveBeenCalled()
-    expect(Cookies.get('utm_info')).toBe(JSON.stringify({ utm_source: 'blog' }))
-  })
-
-  it('tracks GA and Amplitude once across StrictMode effects and rerenders', async () => {
-    setSearchParams('oauth_new_user=true')
-
-    const { rerender } = render(
-      <StrictMode>
-        <OAuthRegistrationAnalytics />
-      </StrictMode>,
-    )
-
-    rerender(
-      <StrictMode>
-        <OAuthRegistrationAnalytics />
-      </StrictMode>,
-    )
-
-    await waitFor(() => expect(mockRememberRegistrationSuccess).toHaveBeenCalledTimes(1))
-    expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
-  })
-
-  it('tracks GA once across an unknown-consent remount that simulates reload', async () => {
-    mockConsent.value = 'unknown'
-    setSearchParams('oauth_new_user=true')
-
-    const firstRender = render(<OAuthRegistrationAnalytics />)
-    await waitFor(() => expect(mockRememberRegistrationSuccess).toHaveBeenCalledTimes(1))
-    firstRender.unmount()
-    render(<OAuthRegistrationAnalytics />)
-
-    expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
-  })
-
-  it('treats analytics-disabled consent as terminal and cleans without Amplitude', async () => {
-    mockConsent.value = 'disabled'
-    Cookies.set('utm_info', JSON.stringify({ utm_source: 'blog' }))
-    setSearchParams('oauth_new_user=true')
-
-    render(<OAuthRegistrationAnalytics />)
-
-    await waitFor(() => expect(window.location.search).toBe(''))
-    expect(mockRememberRegistrationSuccess).not.toHaveBeenCalled()
-    expect(Cookies.get('utm_info')).toBeUndefined()
-  })
-
-  it('does nothing without the OAuth registration query marker', () => {
-    render(<OAuthRegistrationAnalytics />)
-
-    expect(mockRememberRegistrationSuccess).not.toHaveBeenCalled()
-    expect(mockSendGAEvent).not.toHaveBeenCalled()
-  })
-
-  it('clears an abandoned flow guard so a later OAuth registration can emit GA', () => {
-    window.sessionStorage.setItem('oauth_registration_ga_sent', 'true')
-    const abandonedFlow = render(<OAuthRegistrationAnalytics />)
-    abandonedFlow.unmount()
-
-    setSearchParams('oauth_new_user=true')
-    render(<OAuthRegistrationAnalytics />)
-
-    expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
+  reportOAuthRegistration('end_user')
+  expect(sendGAEvent).toHaveBeenCalledExactlyOnceWith('user_registration_success', {
+    method: 'oauth',
+    entry_mode: 'end_user',
   })
 })

@@ -1,42 +1,51 @@
-'use client'
-
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
-import { zIconType } from '@dify/contracts/api/console/apps/zod.gen'
+import type { AppListDialogHandles } from './app-list-dialogs'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useId, useMemo } from 'react'
+import { memo, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
+import {
+  ResourceCard,
+  ResourceCardButton,
+  ResourceCardHeader,
+  ResourceCardHeading,
+  ResourceCardLink,
+  ResourceCardTitle,
+} from '@/app/components/base/resource-card'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
+import { permissionContextAtom } from '@/context/permission-state'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
+import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
 import { hasOnlyAppPreviewPermission } from '@/utils/permission'
 import { formatTime } from '@/utils/time'
 import { AppCardInteractions } from './app-card/interactions'
+import { AppPublishStatus } from './app-publish-status'
+import { showsAppPublishStatus } from './app-type'
+import { StudioListLink } from './list-navigation'
 
 type StarredAppCardProps = {
   app: AppPartial
+  dialogs: AppListDialogHandles
+  onDelete: (item: HTMLLIElement | null) => void
   stepByStepTourCardTarget?: string
   stepByStepTourCardHighlightPart?: string
 }
 
 export const StarredAppCard = memo(
-  ({ app, stepByStepTourCardTarget, stepByStepTourCardHighlightPart }: StarredAppCardProps) => {
+  ({
+    app,
+    dialogs,
+    onDelete,
+    stepByStepTourCardTarget,
+    stepByStepTourCardHighlightPart,
+  }: StarredAppCardProps) => {
+    const itemRef = useRef<HTMLLIElement>(null)
     const { t } = useTranslation(['app', 'common', 'time'])
-    const { data: currentUserId } = useSuspenseQuery({
-      ...userProfileQueryOptions(),
-      select: (data) => data.profile.id,
-    })
-    const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-    const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-    const isRbacEnabled = systemFeatures.rbac_enabled
+    const permissionContext = useAtomValue(permissionContextAtom)
     const isPreviewOnly = hasOnlyAppPreviewPermission(app.permission_keys)
-    const appIconType = zIconType.safeParse(app.icon_type).data ?? null
 
     const editTimeText = useMemo(() => {
       const timestamp = app.updated_at || app.created_at
@@ -48,83 +57,85 @@ export const StarredAppCard = memo(
       })
       return `${t(($) => $.editedAt, { ns: 'common' })} ${timeText}`
     }, [app.created_at, app.updated_at, t])
-    const href = getRedirectionPath(app, {
-      currentUserId,
-      resourceMaintainer: app.maintainer,
-      workspacePermissionKeys,
-      isRbacEnabled,
-    })
-    const cardClassName = cn(
-      'flex h-18 min-w-0 items-center gap-3 rounded-xl px-4 py-3 outline-hidden',
-      isPreviewOnly ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
-    )
+    const href = getRedirectionPath(app, permissionContext)
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
     }, [t])
-    const appNameId = useId()
-    const cardContent = (
-      <>
+    const intentHandlers = usePrefetchOnIntent({
+      href,
+      enabled: !isPreviewOnly && Boolean(app.id),
+      getQueries: () => [
+        consoleQuery.apps.byAppId.get.queryOptions({
+          input: { params: { app_id: app.id } },
+        }),
+      ],
+    })
+    const entryContent = (
+      <ResourceCardHeader
+        className={cn(
+          'py-4',
+          showsAppPublishStatus(app) && !isPreviewOnly && '[@media(hover:none)]:pe-22',
+        )}
+      >
         <div className="relative shrink-0">
-          <AppIcon
-            size="large"
-            iconType={appIconType}
-            icon={app.icon ?? undefined}
-            background={app.icon_background}
-            imageUrl={app.icon_url}
-            decorative
-          />
+          <AppIcon size="large" icon={app} />
           <AppTypeIcon
             type={app.mode}
-            wrapperClassName="absolute -right-0.5 -bottom-0.5 h-4 w-4 shadow-sm"
+            wrapperClassName="absolute -inset-e-0.5 -bottom-0.5 h-4 w-4 shadow-sm"
             className="size-3"
           />
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
-          <div id={appNameId} className="truncate system-md-semibold text-text-secondary">
-            {app.name}
-          </div>
+        <ResourceCardHeading>
+          <ResourceCardTitle render={<h3>{app.name}</h3>} />
           <div className="flex min-w-0 items-center gap-1 system-xs-regular text-text-tertiary">
-            {app.author_name && <span className="shrink-0 truncate">{app.author_name}</span>}
+            {app.author_name && (
+              <span
+                className={cn(
+                  'max-w-full shrink-0 truncate',
+                  editTimeText && '[@media(hover:none)]:max-w-1/2',
+                )}
+              >
+                {app.author_name}
+              </span>
+            )}
             {app.author_name && editTimeText && <span className="shrink-0">·</span>}
             {editTimeText && <span className="min-w-0 truncate">{editTimeText}</span>}
           </div>
-        </div>
-      </>
+        </ResourceCardHeading>
+      </ResourceCardHeader>
     )
 
     return (
-      <li
-        className={cn(
-          "group relative isolate overflow-hidden rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:inset-ring-2 has-[>a:focus-visible]:after:inset-ring-state-accent-solid has-[>button:focus-visible]:after:inset-ring-2 has-[>button:focus-visible]:after:inset-ring-state-accent-solid motion-reduce:transition-none",
-          !isPreviewOnly &&
-            'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
-        )}
-      >
+      <ResourceCard ref={itemRef} interactive={!isPreviewOnly} className="h-18">
         {isPreviewOnly ? (
-          <button
-            type="button"
-            aria-labelledby={appNameId}
-            data-step-by-step-tour-target={stepByStepTourCardTarget}
-            data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-            className={cn(cardClassName, 'text-left')}
-            onClick={showPreviewOnlyAccessWarning}
-          >
-            {cardContent}
-          </button>
-        ) : (
-          <AppCardInteractions app={app}>
-            <Link
-              href={href}
-              aria-labelledby={appNameId}
+          <>
+            <ResourceCardButton
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-              className={cardClassName}
+              className="cursor-not-allowed bg-background-section-burn"
+              onClick={showPreviewOnlyAccessWarning}
             >
-              {cardContent}
-            </Link>
+              {entryContent}
+            </ResourceCardButton>
+            <AppPublishStatus app={app} />
+          </>
+        ) : (
+          <AppCardInteractions
+            app={app}
+            dialogs={dialogs}
+            onDelete={() => onDelete(itemRef.current)}
+          >
+            <ResourceCardLink
+              render={<StudioListLink href={href} />}
+              data-step-by-step-tour-target={stepByStepTourCardTarget}
+              data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
+              {...intentHandlers}
+            >
+              {entryContent}
+            </ResourceCardLink>
           </AppCardInteractions>
         )}
-      </li>
+      </ResourceCard>
     )
   },
 )

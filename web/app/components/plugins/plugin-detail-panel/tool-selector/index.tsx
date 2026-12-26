@@ -1,4 +1,3 @@
-'use client'
 import type { ReactElement, Ref } from 'react'
 import type { Node } from 'reactflow'
 import type { ToolValue } from '@/app/components/workflow/block-selector/types'
@@ -7,8 +6,10 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { TextLink } from '@/app/components/base/text-link'
+import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
 import { CollectionType } from '@/app/components/tools/types'
-import Link from '@/next/link'
 import { ToolAuthorizationSection } from './components/tool-authorization-section'
 import { ToolBaseForm } from './components/tool-base-form'
 import { ToolItem } from './components/tool-item'
@@ -30,7 +31,7 @@ type TriggerProps =
       onControlledStateChange?: never
     }
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   scope?: string
   value?: ToolValue
@@ -45,8 +46,7 @@ type Props = Readonly<{
   nodeOutputVars: NodeOutPutVar[]
   availableNodes: Node[]
   nodeId?: string
-}> &
-  TriggerProps
+} & TriggerProps
 
 function ToolSelector({
   value,
@@ -97,6 +97,10 @@ function ToolSelector({
     settingsValue,
   } = useToolSelector({ value, onSelect, onSelectMultiple })
 
+  const manifestDarkAsset =
+    manifest && 'icon_dark' in manifest && typeof manifest.icon_dark === 'string'
+      ? manifest.icon_dark
+      : undefined
   const portalOpen = trigger ? controlledState : isShow
   const onPortalOpenChange = trigger ? onControlledStateChange : setIsShow
   const handlePortalOpenChange = (nextOpen: boolean) => {
@@ -118,9 +122,9 @@ function ToolSelector({
           : t(($) => $['detailPanel.toolSelector.unsupportedContent'], { ns: 'plugin' })}
       </p>
       <p>
-        <Link href="/plugins" className="tracking-tight text-text-accent">
+        <TextLink className="tracking-tight" render={<Link to="/plugins" />}>
           {t(($) => $['detailPanel.toolSelector.uninstalledLink'], { ns: 'plugin' })}
-        </Link>
+        </TextLink>
       </p>
     </div>
   )
@@ -149,6 +153,12 @@ function ToolSelector({
           triggerLabel={value.tool_label || value.tool_name}
           open={isShow}
           icon={currentProvider?.icon || manifestIcon}
+          darkIcon={
+            currentProvider?.icon_dark ||
+            (!currentProvider?.icon && manifestIcon
+              ? getDarkIconUrl(manifestIcon, manifestDarkAsset)
+              : undefined)
+          }
           isMCPTool={currentProvider?.type === CollectionType.mcp}
           providerName={value.provider_name}
           providerShowName={value.provider_show_name}
@@ -167,11 +177,7 @@ function ToolSelector({
         />
       ) : null}
 
-      <PopoverContent
-        placement="left"
-        sideOffset={4}
-        className="border-none bg-transparent shadow-none"
-      >
+      <PopoverContent side="left" sideOffset={4} className="border-none bg-transparent shadow-none">
         <div
           className={cn(
             'relative max-h-160.5 min-h-20 w-90.25 rounded-xl',

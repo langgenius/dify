@@ -1,25 +1,314 @@
-from unittest.mock import ANY, MagicMock, patch
+import json
+from collections.abc import Callable
+from copy import deepcopy
+from datetime import UTC, datetime
+from unittest.mock import Mock, patch
 
-from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
+import pytest
+from pydantic import JsonValue
+from pytest_mock import MockerFixture
+from sqlalchemy.orm import Session
+
+from core.mcp.types import Tool as MCPTool
+from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
-    ApiProviderAuthType,
+    ApiProviderSchemaType,
     ToolParameter,
     ToolProviderEntity,
     ToolProviderIdentity,
     ToolProviderType,
 )
+from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
+from models.account import Account
+from models.tools import ApiToolProvider, MCPToolProvider
 from services.tools.tools_transform_service import ToolTransformService
 from tests.tool_fixtures import make_runtime_tool
 
 MODULE = "services.tools.tools_transform_service"
+FORM = ToolParameter.ToolParameterForm.FORM
+LLM = ToolParameter.ToolParameterForm.LLM
 
 
-def _parameter(
-    name: str,
-    label: str,
-    form: ToolParameter.ToolParameterForm = ToolParameter.ToolParameterForm.FORM,
-) -> ToolParameter:
+@pytest.fixture
+def mcp_provider(sqlite_session: Session) -> MCPToolProvider:
+    """Persist a fully configured MCP provider together with its owning account."""
+    user = Account(name="Test User", email="user@example.com")
+    sqlite_session.add(user)
+    sqlite_session.flush()
+    provider = MCPToolProvider(
+        name="Test MCP Provider",
+        server_identifier="server-identifier-456",
+        server_url="https://example.com",
+        server_url_hash="hash",
+        icon="icon",
+        tenant_id="tenant-id",
+        user_id=user.id,
+        authed=True,
+        timeout=30,
+        sse_read_timeout=300,
+    )
+    provider.id = "provider-id-123"
+    provider.updated_at = datetime.fromtimestamp(1234567890, UTC)
+    sqlite_session.add(provider)
+    sqlite_session.commit()
+    return provider
+
+
+class TestMcpToolToUserTool:
+    def test_uses_account_name_title_and_description(
+        self, mcp_provider: MCPToolProvider, sqlite_session: Session
+    ) -> None:
+        """A null title (Exa's MCP server, langgenius/dify#42453) or an absent one falls back to the tool name."""
+        no_parameters: dict[str, JsonValue] = {"type": "object", "properties": {}}
+        tools = [
+            MCPTool(name="tool1", description=None, inputSchema=no_parameters),
+            MCPTool(name="search_web", title=None, description="Search the web", inputSchema=no_parameters),
+            MCPTool(name="get_content", description="Fetch page content", inputSchema=no_parameters),
+            MCPTool(name="find", title="Find Pages", description="Find a page", inputSchema=no_parameters),
+        ]
+        # name, author, English and Chinese label, English and Chinese description
+        expected = [
+            ("tool1", "Test User", "tool1", "tool1", "", ""),
+            ("search_web", "Test User", "search_web", "search_web", "Search the web", "Search the web"),
+            ("get_content", "Test User", "get_content", "get_content", "Fetch page content", "Fetch page content"),
+            ("find", "Test User", "Find Pages", "Find Pages", "Find a page", "Find a page"),
+        ]
+
+        def convert(selected: list[MCPTool]) -> list[tuple[str, str, str, str | None, str, str | None]]:
+            return [
+                (
+                    tool.name,
+                    tool.author,
+                    tool.label.en_US,
+                    tool.label.zh_Hans,
+                    tool.description.en_US,
+                    tool.description.zh_Hans,
+                )
+                for tool in ToolTransformService.mcp_tool_to_user_tool(mcp_provider, selected, session=sqlite_session)
+            ]
+
+        assert convert(tools) == expected
+        assert [convert([tool]) for tool in tools] == [[row] for row in expected]
+
+    def test_missing_account_is_anonymous(self, mcp_provider: MCPToolProvider, sqlite_session: Session) -> None:
+        mcp_provider.user_id = "00000000-0000-4000-8000-000000000099"
+        sqlite_session.commit()
+        tools = [MCPTool(name="tool1", description="Test tool", inputSchema={"type": "object", "properties": {}})]
+
+        result = ToolTransformService.mcp_tool_to_user_tool(mcp_provider, tools, session=sqlite_session)
+
+        assert [tool.author for tool in result] == ["Anonymous"]
+
+    def test_converts_each_input_schema(self, mcp_provider: MCPToolProvider, sqlite_session: Session) -> None:
+        options: dict[str, JsonValue] = {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "List of options",
+        }
+        complex_tool = MCPTool(
+            name="complex_tool",
+            description="A tool with complex parameters",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "Input text"},
+                    "count": {"type": "integer", "description": "Number of items", "minimum": 1, "maximum": 100},
+                    "options": deepcopy(options),
+                },
+                "required": ["text"],
+            },
+        )
+        simple_tool = MCPTool(
+            name="tool2",
+            description=None,
+            inputSchema={"type": "object", "properties": {"param1": {"type": "string", "description": "A parameter"}}},
+        )
+
+        result = ToolTransformService.mcp_tool_to_user_tool(
+            mcp_provider, [complex_tool, simple_tool], session=sqlite_session
+        )
+
+        parameters = [
+            [(p.name, p.type.value, p.required, p.llm_description, p.input_schema) for p in tool.parameters or []]
+            for tool in result
+        ]
+        assert parameters == [
+            [
+                ("text", "string", True, "Input text", None),
+                ("count", "number", False, "Number of items", None),
+                ("options", "array", False, "List of options", options),
+            ],
+            [("param1", "string", False, "A parameter", None)],
+        ]
+
+
+@pytest.mark.parametrize(
+    ("optional_fields", "description", "configuration", "original_headers"),
+    [
+        pytest.param({}, None, None, None, id="minimal"),
+        pytest.param(
+            {
+                "configuration": {"timeout": "12.5", "sse_read_timeout": "345"},
+                "original_headers": {"Authorization": "Bearer secret-token"},
+            },
+            "Tool description",
+            {"timeout": 12.5, "sse_read_timeout": 345},
+            {"Authorization": "Bearer secret-token"},
+            id="full",
+        ),
+    ],
+)
+def test_mcp_provider_to_user_provider(
+    mcp_provider: MCPToolProvider,
+    mocker: MockerFixture,
+    sqlite_session: Session,
+    optional_fields: dict[str, JsonValue],
+    description: str | None,
+    configuration: dict[str, float] | None,
+    original_headers: dict[str, str] | None,
+) -> None:
+    mcp_provider.tools = json.dumps([{"name": "tool1", "description": description, "inputSchema": {}}])
+    sqlite_session.commit()
+
+    def to_api_response(*, user_name: str | None, include_sensitive: bool) -> dict[str, object]:
+        response: dict[str, object] = {
+            "name": "Test MCP Provider",
+            "type": ToolProviderType.MCP,
+            "is_team_authorization": True,
+            "server_url": "https://*****.com/mcp",
+            "provider_icon": "icon.png",
+            "masked_headers": {"Authorization": "Bearer *****"},
+            "updated_at": 1234567890,
+            "labels": list[str](),
+            "author": user_name or "Anonymous",
+            "description": I18nObject(en_US="Test MCP Provider Description", zh_Hans="Test MCP Provider Description"),
+            "icon": "icon.png",
+            "label": I18nObject(en_US="Test MCP Provider", zh_Hans="Test MCP Provider"),
+            "masked_credentials": dict[str, str](),
+            **optional_fields,
+        }
+        if not include_sensitive:
+            response.pop("original_headers", None)
+        return response
+
+    # Mock to_entity to isolate the API response shape without tenant key setup.
+    mock_entity = Mock()
+    mock_entity.to_api_response.side_effect = to_api_response
+    mocker.patch.object(mcp_provider, "to_entity", return_value=mock_entity)
+
+    result = ToolTransformService.mcp_provider_to_user_provider(mcp_provider, session=sqlite_session)
+
+    assert result.id == "provider-id-123"
+    assert result.name == "Test MCP Provider"
+    assert result.author == "Test User"
+    assert result.type == ToolProviderType.MCP
+    assert result.is_team_authorization is True
+    assert result.server_url == "https://*****.com/mcp"
+    assert result.server_identifier == "server-identifier-456"
+    assert (result.configuration.model_dump() if result.configuration else None) == configuration
+    assert result.masked_headers == {"Authorization": "Bearer *****"}
+    assert result.original_headers == original_headers
+    tools = [(tool.name, tool.author, tool.description.en_US, tool.description.zh_Hans) for tool in result.tools]
+    assert tools == [("tool1", "Test User", description or "", description or "")]
+
+    without_secrets = ToolTransformService.mcp_provider_to_user_provider(
+        mcp_provider, include_sensitive=False, session=sqlite_session
+    )
+    assert without_secrets.original_headers is None
+
+
+class TestConvertMcpSchemaToParameter:
+    def test_simple_object_schema(self) -> None:
+        params = ToolTransformService.convert_mcp_schema_to_parameter(
+            {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search query"},
+                    "count": {"type": "integer", "description": "Result count"},
+                    "undescribed": {"type": "string"},
+                },
+                "required": ["query"],
+            }
+        )
+
+        assert [(p.name, p.type.value, p.required, p.llm_description) for p in params] == [
+            ("query", "string", True, "Search query"),
+            ("count", "number", False, "Result count"),
+            ("undescribed", "string", False, ""),
+        ]
+
+    @pytest.mark.parametrize("schema", [{"type": "string"}, {"type": "object"}])
+    def test_schema_without_object_properties_returns_empty(self, schema: dict[str, JsonValue]) -> None:
+        assert ToolTransformService.convert_mcp_schema_to_parameter(schema) == []
+
+    @pytest.mark.parametrize(
+        ("prop", "expected_type", "keeps_schema"),
+        [
+            ({"type": "float"}, "number", False),
+            ({"type": "null"}, "string", False),
+            ({"type": ["null"]}, "string", False),
+            ({"type": "array", "description": "Items", "items": {"type": "string"}}, "array", True),
+            # Nullable and composed object schemas keep the object type and the raw schema.
+            ({"anyOf": [{"type": "object"}, {"type": "null"}], "description": "检索模型配置"}, "object", True),
+            ({"oneOf": [{"type": "object"}, {"type": "null"}], "description": "检索模型配置"}, "object", True),
+            ({"allOf": [{"type": "object"}, {"properties": {"top_k": {"type": "integer"}}}]}, "object", True),
+            (
+                {
+                    "allOf": [
+                        {"type": "object", "properties": {"enabled": {"type": "boolean"}}, "required": ["enabled"]},
+                        {
+                            "type": "object",
+                            "properties": {"priority": {"type": "integer", "minimum": 1, "maximum": 10}},
+                            "required": ["priority"],
+                        },
+                    ],
+                    "description": "Config must match all schemas (allOf)",
+                },
+                "object",
+                True,
+            ),
+            # Unions of several types keep the raw schema; the first type wins.
+            ({"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}, "string", True),
+            ({"anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "string"}]}, "array", True),
+            ({"oneOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}, "string", True),
+            ({"oneOf": [{"type": "array", "items": {"type": "string"}}, {"type": "string"}]}, "array", True),
+            ({"type": ["string", "array"], "items": {"type": "string"}}, "string", True),
+            ({"type": ["array", "string"], "items": {"type": "string"}}, "array", True),
+            ({"type": ["string", "array", "null"]}, "string", True),
+            # Unions that accept a single type do not.
+            ({"type": ["string", "null"]}, "string", False),
+            ({"anyOf": [{"type": "string"}, {"type": "null"}]}, "string", False),
+            ({"oneOf": [{"type": "null"}, {"type": "string"}]}, "string", False),
+            ({"oneOf": [{"type": "integer"}, {"type": "number"}]}, "number", False),
+        ],
+    )
+    def test_property_type_and_input_schema(
+        self, prop: dict[str, JsonValue], expected_type: str, keeps_schema: bool
+    ) -> None:
+        expected = [("value", expected_type, deepcopy(prop) if keeps_schema else None)]
+        schemas: list[dict[str, JsonValue]] = [
+            {"type": "object", "properties": {"value": prop}},
+            {"type": "object", "properties": {"value": prop}, "required": []},
+        ]
+
+        for schema in schemas:
+            params = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+            assert [(p.name, p.type.value, p.input_schema) for p in params] == expected
+
+    def test_limits_recursive_schema_depth(self) -> None:
+        """Self-referential composed schemas should stop resolving after the configured max depth."""
+        recursive_property: dict[str, object] = {"description": "Recursive schema"}
+        recursive_property["anyOf"] = [recursive_property]
+
+        params = ToolTransformService.convert_mcp_schema_to_parameter(
+            {"type": "object", "properties": {"recursive_config": recursive_property}}
+        )
+
+        assert [(p.name, p.type.value, p.input_schema) for p in params] == [("recursive_config", "string", None)]
+
+
+def _parameter(name: str, label: str, form: ToolParameter.ToolParameterForm) -> ToolParameter:
     return ToolParameter(
         name=name,
         label=I18nObject(en_US=label),
@@ -29,300 +318,94 @@ def _parameter(
     )
 
 
-class TestToolTransformService:
-    """Test cases for ToolTransformService.convert_tool_entity_to_api_entity method"""
+@pytest.mark.parametrize(
+    ("base_names", "runtime_forms", "expected"),
+    [
+        pytest.param(
+            ["param1", "param2"],
+            {"param1": FORM},
+            [("param1", "Runtime param1"), ("param2", "Base param2")],
+            id="override",
+        ),
+        pytest.param(
+            ["param1"],
+            {"param1": FORM, "runtime_only": FORM},
+            [("param1", "Runtime param1"), ("runtime_only", "Runtime runtime_only")],
+            id="additional_form",
+        ),
+        pytest.param(
+            ["param1"], {"param1": FORM, "llm_param": LLM}, [("param1", "Runtime param1")], id="additional_llm"
+        ),
+        pytest.param(["param1"], {"param1": LLM}, [("param1", "Base param1")], id="same_name_other_form"),
+        pytest.param([], {}, [], id="empty"),
+        pytest.param(None, {}, [], id="none"),
+        pytest.param(
+            ["param3", "param1", "param4"],
+            {"param1": FORM, "param2": FORM},
+            [
+                ("param3", "Base param3"),
+                ("param1", "Runtime param1"),
+                ("param4", "Base param4"),
+                ("param2", "Runtime param2"),
+            ],
+            id="order",
+        ),
+    ],
+)
+def test_convert_tool_merges_runtime_parameters(
+    base_names: list[str] | None,
+    runtime_forms: dict[str, ToolParameter.ToolParameterForm],
+    expected: list[tuple[str, str]],
+) -> None:
+    tool = make_runtime_tool(
+        base_params=None if base_names is None else [_parameter(name, f"Base {name}", FORM) for name in base_names],
+        runtime_params=[_parameter(name, f"Runtime {name}", form) for name, form in runtime_forms.items()],
+    )
 
-    def test_convert_tool_with_parameter_override(self):
-        """Test that runtime parameters correctly override base parameters"""
-        base_param1 = _parameter("param1", "Base Param 1")
-        base_param2 = _parameter("param2", "Base Param 2")
+    result = ToolTransformService.convert_tool_entity_to_api_entity(tool, "test_tenant", None)
 
-        runtime_param1 = _parameter("param1", "Runtime Param 1")
-
-        tool = make_runtime_tool(base_params=[base_param1, base_param2], runtime_params=[runtime_param1])
-
-        # Call the method
-        result = ToolTransformService.convert_tool_entity_to_api_entity(tool, "test_tenant", None)
-
-        # Verify the result
-        assert isinstance(result, ToolApiEntity)
-        assert result.author == "test_author"
-        assert result.name == "test_tool"
-        assert result.parameters is not None
-        assert len(result.parameters) == 2
-
-        # Find the overridden parameter
-        overridden_param = next((p for p in result.parameters if p.name == "param1"), None)
-        assert overridden_param is not None
-        assert overridden_param.label.en_US == "Runtime Param 1"  # Should be runtime version
-
-        # Find the non-overridden parameter
-        original_param = next((p for p in result.parameters if p.name == "param2"), None)
-        assert original_param is not None
-        assert original_param.label.en_US == "Base Param 2"  # Should be base version
-
-    def test_convert_tool_with_additional_runtime_parameters(self):
-        """Test that additional runtime parameters are added to the final list"""
-        base_param1 = _parameter("param1", "Base Param 1")
-
-        runtime_param1 = _parameter("param1", "Runtime Param 1")
-        runtime_param2 = _parameter("runtime_only", "Runtime Only Param")
-
-        tool = make_runtime_tool(base_params=[base_param1], runtime_params=[runtime_param1, runtime_param2])
-
-        # Call the method
-        result = ToolTransformService.convert_tool_entity_to_api_entity(tool, "test_tenant", None)
-
-        # Verify the result
-        assert isinstance(result, ToolApiEntity)
-        assert result.parameters is not None
-        assert len(result.parameters) == 2
-
-        # Check that both parameters are present
-        param_names = [p.name for p in result.parameters]
-        assert "param1" in param_names
-        assert "runtime_only" in param_names
-
-        # Verify the overridden parameter has runtime version
-        overridden_param = next((p for p in result.parameters if p.name == "param1"), None)
-        assert overridden_param is not None
-        assert overridden_param.label.en_US == "Runtime Param 1"
-
-        # Verify the new runtime parameter is included
-        new_param = next((p for p in result.parameters if p.name == "runtime_only"), None)
-        assert new_param is not None
-        assert new_param.label.en_US == "Runtime Only Param"
-
-    def test_convert_tool_with_non_form_runtime_parameters(self):
-        """Test that non-FORM runtime parameters are not added as new parameters"""
-        base_param1 = _parameter("param1", "Base Param 1")
-
-        runtime_param1 = _parameter("param1", "Runtime Param 1")
-        runtime_param2 = _parameter("llm_param", "LLM Param", ToolParameter.ToolParameterForm.LLM)
-
-        tool = make_runtime_tool(base_params=[base_param1], runtime_params=[runtime_param1, runtime_param2])
-
-        # Call the method
-        result = ToolTransformService.convert_tool_entity_to_api_entity(tool, "test_tenant", None)
-
-        # Verify the result
-        assert isinstance(result, ToolApiEntity)
-        assert result.parameters is not None
-        assert len(result.parameters) == 1  # Only the FORM parameter should be present
-
-        # Check that only the FORM parameter is present
-        param_names = [p.name for p in result.parameters]
-        assert "param1" in param_names
-        assert "llm_param" not in param_names
-
-    def test_convert_tool_with_empty_parameters(self):
-        """Test conversion with empty base and runtime parameters"""
-        tool = make_runtime_tool(base_params=[], runtime_params=[])
-
-        # Call the method
-        result = ToolTransformService.convert_tool_entity_to_api_entity(tool, "test_tenant", None)
-
-        # Verify the result
-        assert isinstance(result, ToolApiEntity)
-        assert result.parameters is not None
-        assert len(result.parameters) == 0
-
-    def test_convert_tool_with_none_parameters(self):
-        """Test conversion when base parameters is None"""
-        tool = make_runtime_tool(base_params=None, runtime_params=[])
-
-        # Call the method
-        result = ToolTransformService.convert_tool_entity_to_api_entity(tool, "test_tenant", None)
-
-        # Verify the result
-        assert isinstance(result, ToolApiEntity)
-        assert result.parameters is not None
-        assert len(result.parameters) == 0
-
-    def test_convert_tool_parameter_order_preserved(self):
-        """Test that parameter order is preserved correctly"""
-        base_param1 = _parameter("param1", "Base Param 1")
-        base_param2 = _parameter("param2", "Base Param 2")
-        base_param3 = _parameter("param3", "Base Param 3")
-
-        # Create runtime parameter that overrides middle parameter
-        runtime_param2 = _parameter("param2", "Runtime Param 2")
-
-        # Create new runtime parameter
-        runtime_param4 = _parameter("param4", "Runtime Param 4")
-
-        tool = make_runtime_tool(
-            base_params=[base_param1, base_param2, base_param3], runtime_params=[runtime_param2, runtime_param4]
-        )
-
-        # Call the method
-        result = ToolTransformService.convert_tool_entity_to_api_entity(tool, "test_tenant", None)
-
-        # Verify the result
-        assert isinstance(result, ToolApiEntity)
-        assert result.parameters is not None
-        assert len(result.parameters) == 4
-
-        # Check that order is maintained: base parameters first, then new runtime parameters
-        param_names = [p.name for p in result.parameters]
-        assert param_names == ["param1", "param2", "param3", "param4"]
-
-        # Verify that param2 was overridden with runtime version
-        param2 = result.parameters[1]
-        assert param2.name == "param2"
-        assert param2.label.en_US == "Runtime Param 2"
+    assert result.author == "test_author"
+    assert result.name == "test_tool"
+    assert result.parameters is not None
+    assert [(p.name, p.label.en_US) for p in result.parameters] == expected
 
 
 class TestWorkflowProviderToUserProvider:
-    """Test cases for ToolTransformService.workflow_provider_to_user_provider method"""
-
-    def test_workflow_provider_to_user_provider_with_workflow_app_id(self):
-        """Test that workflow_provider_to_user_provider correctly sets workflow_app_id."""
-        from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
-
-        workflow_app_id = "app_123"
-        provider_id = "provider_123"
-        controller = WorkflowToolProviderController(
+    @staticmethod
+    def _controller(provider_id: str, prefix: str, icon_dark: dict[str, str] | None) -> WorkflowToolProviderController:
+        return WorkflowToolProviderController(
             provider_id=provider_id,
             entity=ToolProviderEntity(
                 # Retain legacy emoji mappings accepted by the API transformation.
                 identity=ToolProviderIdentity.model_construct(
-                    author="test_author",
-                    name="test_workflow_tool",
-                    description=I18nObject(en_US="Test description"),
-                    icon={"type": "emoji", "content": "🔧"},
-                    icon_dark=None,
-                    label=I18nObject(en_US="Test Workflow Tool"),
+                    author=f"{prefix}_author",
+                    name=f"{prefix}_workflow_tool",
+                    description=I18nObject(en_US=f"{prefix} description"),
+                    icon={"type": "emoji", "content": "⚙️"},  # pyrefly: ignore[bad-argument-type]
+                    icon_dark=icon_dark,  # pyrefly: ignore[bad-argument-type]
+                    label=I18nObject(en_US=f"{prefix} Workflow Tool"),
                 ),
             ),
         )
 
-        # Call the method
+    def test_preserves_all_fields(self) -> None:
         result = ToolTransformService.workflow_provider_to_user_provider(
-            provider_controller=controller,
-            labels=["label1", "label2"],
-            workflow_app_id=workflow_app_id,
-        )
-
-        # Verify the result
-        assert isinstance(result, ToolProviderApiEntity)
-        assert result.id == provider_id
-        assert result.author == "test_author"
-        assert result.name == "test_workflow_tool"
-        assert result.type == ToolProviderType.WORKFLOW
-        assert result.workflow_app_id == workflow_app_id
-        assert result.labels == ["label1", "label2"]
-        assert result.is_team_authorization is True
-        assert result.plugin_id is None
-        assert result.plugin_unique_identifier is None
-        assert result.tools == []
-
-    def test_workflow_provider_to_user_provider_without_workflow_app_id(self):
-        """Test that workflow_provider_to_user_provider works when workflow_app_id is not provided."""
-        from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
-
-        provider_id = "provider_123"
-        controller = WorkflowToolProviderController(
-            provider_id=provider_id,
-            entity=ToolProviderEntity(
-                # Retain legacy emoji mappings accepted by the API transformation.
-                identity=ToolProviderIdentity.model_construct(
-                    author="test_author",
-                    name="test_workflow_tool",
-                    description=I18nObject(en_US="Test description"),
-                    icon={"type": "emoji", "content": "🔧"},
-                    icon_dark=None,
-                    label=I18nObject(en_US="Test Workflow Tool"),
-                ),
-            ),
-        )
-
-        # Call the method without workflow_app_id
-        result = ToolTransformService.workflow_provider_to_user_provider(
-            provider_controller=controller,
-            labels=["label1"],
-        )
-
-        # Verify the result
-        assert isinstance(result, ToolProviderApiEntity)
-        assert result.id == provider_id
-        assert result.workflow_app_id is None
-        assert result.labels == ["label1"]
-
-    def test_workflow_provider_to_user_provider_workflow_app_id_none(self):
-        """Test that workflow_provider_to_user_provider handles None workflow_app_id explicitly."""
-        from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
-
-        provider_id = "provider_123"
-        controller = WorkflowToolProviderController(
-            provider_id=provider_id,
-            entity=ToolProviderEntity(
-                # Retain legacy emoji mappings accepted by the API transformation.
-                identity=ToolProviderIdentity.model_construct(
-                    author="test_author",
-                    name="test_workflow_tool",
-                    description=I18nObject(en_US="Test description"),
-                    icon={"type": "emoji", "content": "🔧"},
-                    icon_dark=None,
-                    label=I18nObject(en_US="Test Workflow Tool"),
-                ),
-            ),
-        )
-
-        # Call the method with explicit None values
-        result = ToolTransformService.workflow_provider_to_user_provider(
-            provider_controller=controller,
-            labels=None,
-            workflow_app_id=None,
-        )
-
-        # Verify the result
-        assert isinstance(result, ToolProviderApiEntity)
-        assert result.id == provider_id
-        assert result.workflow_app_id is None
-        assert result.labels == []
-
-    def test_workflow_provider_to_user_provider_preserves_other_fields(self):
-        """Test that workflow_provider_to_user_provider preserves all other entity fields."""
-        from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
-
-        workflow_app_id = "app_456"
-        provider_id = "provider_456"
-        controller = WorkflowToolProviderController(
-            provider_id=provider_id,
-            entity=ToolProviderEntity(
-                # Retain legacy emoji mappings accepted by the API transformation.
-                identity=ToolProviderIdentity.model_construct(
-                    author="another_author",
-                    name="another_workflow_tool",
-                    description=I18nObject(en_US="Another description", zh_Hans="Another description"),
-                    icon={"type": "emoji", "content": "⚙️"},
-                    icon_dark={"type": "emoji", "content": "🔧"},
-                    label=I18nObject(en_US="Another Workflow Tool", zh_Hans="Another Workflow Tool"),
-                ),
-            ),
-        )
-
-        # Call the method
-        result = ToolTransformService.workflow_provider_to_user_provider(
-            provider_controller=controller,
+            provider_controller=self._controller("provider_456", "another", {"type": "emoji", "content": "🔧"}),
             labels=["automation", "workflow"],
-            workflow_app_id=workflow_app_id,
+            workflow_app_id="app_456",
         )
 
-        # Verify all fields are preserved correctly
-        assert isinstance(result, ToolProviderApiEntity)
-        assert result.id == provider_id
+        assert result.id == "provider_456"
         assert result.author == "another_author"
         assert result.name == "another_workflow_tool"
-        assert result.description.en_US == "Another description"
-        assert result.description.zh_Hans == "Another description"
+        assert result.description.en_US == "another description"
+        assert result.description.zh_Hans == "another description"
         assert result.icon == {"type": "emoji", "content": "⚙️"}
         assert result.icon_dark == {"type": "emoji", "content": "🔧"}
-        assert result.label.en_US == "Another Workflow Tool"
-        assert result.label.zh_Hans == "Another Workflow Tool"
+        assert result.label.en_US == "another Workflow Tool"
+        assert result.label.zh_Hans == "another Workflow Tool"
         assert result.type == ToolProviderType.WORKFLOW
-        assert result.workflow_app_id == workflow_app_id
+        assert result.workflow_app_id == "app_456"
         assert result.labels == ["automation", "workflow"]
         assert result.masked_credentials == {}
         assert result.is_team_authorization is True
@@ -331,157 +414,167 @@ class TestWorkflowProviderToUserProvider:
         assert result.plugin_unique_identifier is None
         assert result.tools == []
 
+    def test_optional_arguments(self) -> None:
+        controller = self._controller("provider_123", "test", None)
+        convert = ToolTransformService.workflow_provider_to_user_provider
+
+        results = [
+            convert(provider_controller=controller, labels=["label1", "label2"], workflow_app_id="app_123"),
+            convert(provider_controller=controller, labels=["label1"]),
+            convert(provider_controller=controller, labels=None, workflow_app_id=None),
+        ]
+
+        assert [(result.workflow_app_id, result.labels) for result in results] == [
+            ("app_123", ["label1", "label2"]),
+            (None, ["label1"]),
+            (None, []),
+        ]
+        for result in results:
+            assert (result.id, result.author, result.name) == ("provider_123", "test_author", "test_workflow_tool")
+            assert result.icon_dark == ""
+
 
 class TestGetToolProviderIconUrl:
-    def test_builtin_provider_returns_console_url(self, config_overrides):
-        config_overrides(CONSOLE_API_URL="https://app.dify.ai")
-        url = ToolTransformService.get_tool_provider_icon_url("builtin", "google", "icon.png")
+    @pytest.mark.parametrize(
+        ("console_api_url", "provider_name", "expected"),
+        [
+            (
+                "https://app.dify.ai",
+                "google",
+                "https://app.dify.ai/console/api/workspaces/current/tool-provider/builtin/google/icon",
+            ),
+            (None, "slack", "/console/api/workspaces/current/tool-provider/builtin/slack/icon"),
+        ],
+    )
+    def test_builtin_provider_returns_console_url(
+        self,
+        config_overrides: Callable[..., None],
+        console_api_url: str | None,
+        provider_name: str,
+        expected: str,
+    ) -> None:
+        config_overrides(CONSOLE_API_URL=console_api_url)
 
-        assert "/builtin/google/icon" in url
-        assert url.startswith("https://app.dify.ai/console/api/workspaces/current/tool-provider")
+        assert ToolTransformService.get_tool_provider_icon_url("builtin", provider_name, "icon.png") == expected
 
-    def test_builtin_provider_with_no_console_url(self, config_overrides):
-        config_overrides(CONSOLE_API_URL=None)
-        url = ToolTransformService.get_tool_provider_icon_url("builtin", "slack", "icon.png")
-
-        assert "/builtin/slack/icon" in url
-
-    def test_api_provider_parses_json_icon(self):
-        icon_json = '{"background": "#fff", "content": "A"}'
-        result = ToolTransformService.get_tool_provider_icon_url("api", "my-api", icon_json)
-        assert result == {"background": "#fff", "content": "A"}
-
-    def test_api_provider_returns_dict_icon_directly(self):
-        icon = {"background": "#000", "content": "B"}
-        result = ToolTransformService.get_tool_provider_icon_url("api", "my-api", icon)
-        assert result == icon
-
-    def test_api_provider_returns_fallback_on_invalid_json(self):
-        result = ToolTransformService.get_tool_provider_icon_url("api", "my-api", "not-json")
-        assert result == {"background": "#252525", "content": "\ud83d\ude01"}
-
-    def test_workflow_provider_behaves_like_api(self):
-        icon = {"background": "#123", "content": "W"}
-        assert ToolTransformService.get_tool_provider_icon_url("workflow", "wf", icon) == icon
-
-    def test_mcp_returns_icon_as_is(self):
-        assert ToolTransformService.get_tool_provider_icon_url("mcp", "srv", "icon-value") == "icon-value"
-
-    def test_unknown_type_returns_empty(self):
-        assert ToolTransformService.get_tool_provider_icon_url("unknown", "x", "i") == ""
+    @pytest.mark.parametrize(
+        ("provider_type", "icon", "expected"),
+        [
+            ("api", '{"background": "#fff", "content": "A"}', {"background": "#fff", "content": "A"}),
+            ("api", {"background": "#000", "content": "B"}, {"background": "#000", "content": "B"}),
+            ("api", "not-json", {"background": "#252525", "content": "\ud83d\ude01"}),
+            ("workflow", {"background": "#123", "content": "W"}, {"background": "#123", "content": "W"}),
+            ("mcp", "icon-value", "icon-value"),
+            ("unknown", "i", ""),
+        ],
+        ids=["api_json", "api_mapping", "api_invalid", "workflow", "mcp", "unknown"],
+    )
+    def test_other_provider_icons(
+        self, provider_type: str, icon: str | dict[str, str], expected: str | dict[str, str]
+    ) -> None:
+        assert ToolTransformService.get_tool_provider_icon_url(provider_type, "provider", icon) == expected
 
 
 class TestRepackProvider:
-    def test_repacks_dict_provider_icon(self):
-        provider = {"type": "builtin", "name": "google", "icon": "old"}
-        with patch.object(ToolTransformService, "get_tool_provider_icon_url", return_value="/new-url") as mock_fn:
-            ToolTransformService.repack_provider("t1", provider)
+    def test_repacks_dict_provider_icon(self, config_overrides: Callable[..., None]) -> None:
+        config_overrides(CONSOLE_API_URL="https://app.dify.ai")
+        builtin: dict[str, JsonValue] = {"type": "builtin", "name": "google", "icon": "old"}
+        api: dict[str, JsonValue] = {
+            "type": "api",
+            "name": "weather",
+            "icon": '{"background": "#fff", "content": "A"}',
+        }
 
-        assert provider["icon"] == "/new-url"
-        mock_fn.assert_called_once_with(provider_type="builtin", provider_name="google", icon="old")
+        ToolTransformService.repack_provider("t1", builtin)
+        ToolTransformService.repack_provider("t1", api)
 
-    def test_repacks_tool_provider_api_entity_without_plugin(self):
+        assert builtin == {
+            "type": "builtin",
+            "name": "google",
+            "icon": "https://app.dify.ai/console/api/workspaces/current/tool-provider/builtin/google/icon",
+        }
+        assert api == {"type": "api", "name": "weather", "icon": {"background": "#fff", "content": "A"}}
+
+    @pytest.mark.parametrize(
+        ("provider_type", "icon", "icon_dark", "expected", "expected_dark"),
+        [
+            (
+                ToolProviderType.BUILT_IN,
+                "icon.svg",
+                "dark.svg",
+                "/console/api/workspaces/current/tool-provider/builtin/slack/icon",
+                "/console/api/workspaces/current/tool-provider/builtin/slack/icon",
+            ),
+            (
+                ToolProviderType.API,
+                '{"background": "#fff", "content": "A"}',
+                '{"background": "#000", "content": "B"}',
+                {"background": "#fff", "content": "A"},
+                {"background": "#000", "content": "B"},
+            ),
+        ],
+        ids=["builtin", "api"],
+    )
+    def test_repacks_tool_provider_api_entity_without_plugin(
+        self,
+        config_overrides: Callable[..., None],
+        provider_type: ToolProviderType,
+        icon: str,
+        icon_dark: str,
+        expected: str | dict[str, str],
+        expected_dark: str | dict[str, str],
+    ) -> None:
+        config_overrides(CONSOLE_API_URL=None)
         entity = ToolProviderApiEntity(
-            id="slack",
+            id="slack-id",
             author="test_author",
             name="slack",
             description=I18nObject(en_US="Slack"),
             label=I18nObject(en_US="Slack"),
-            type=ToolProviderType.BUILT_IN,
+            type=provider_type,
             plugin_id=None,
-            icon="icon.svg",
-            icon_dark="dark.svg",
+            icon=icon,
+            icon_dark=icon_dark,
         )
 
-        with patch.object(ToolTransformService, "get_tool_provider_icon_url", return_value="/url"):
-            ToolTransformService.repack_provider("t1", entity)
+        ToolTransformService.repack_provider("t1", entity)
 
-        assert entity.icon == "/url"
-        assert entity.icon_dark == "/url"
-
-
-class TestConvertMcpSchemaToParameter:
-    def test_simple_object_schema(self):
-        schema = {
-            "type": "object",
-            "properties": {
-                "query": {"type": "string", "description": "Search query"},
-                "count": {"type": "integer", "description": "Result count"},
-            },
-            "required": ["query"],
-        }
-
-        params = ToolTransformService.convert_mcp_schema_to_parameter(schema)
-
-        assert len(params) == 2
-        query_param = next(p for p in params if p.name == "query")
-        count_param = next(p for p in params if p.name == "count")
-        assert query_param.required is True
-        assert count_param.required is False
-        assert count_param.type.value == "number"
-
-    def test_float_maps_to_number(self):
-        schema = {"type": "object", "properties": {"rate": {"type": "float"}}, "required": []}
-        assert ToolTransformService.convert_mcp_schema_to_parameter(schema)[0].type.value == "number"
-
-    def test_array_type_attaches_input_schema(self):
-        prop = {"type": "array", "description": "Items", "items": {"type": "string"}}
-        schema = {"type": "object", "properties": {"items": prop}, "required": []}
-        param = ToolTransformService.convert_mcp_schema_to_parameter(schema)[0]
-        assert param.input_schema is not None
-
-    def test_non_object_schema_returns_empty(self):
-        assert ToolTransformService.convert_mcp_schema_to_parameter({"type": "string"}) == []
-
-    def test_missing_properties_returns_empty(self):
-        assert ToolTransformService.convert_mcp_schema_to_parameter({"type": "object"}) == []
-
-    def test_list_type_uses_first_element(self):
-        schema = {"type": "object", "properties": {"f": {"type": ["string", "null"]}}, "required": []}
-        assert ToolTransformService.convert_mcp_schema_to_parameter(schema)[0].type.value == "string"
-
-    def test_missing_description_defaults_empty(self):
-        schema = {"type": "object", "properties": {"f": {"type": "string"}}, "required": []}
-        assert ToolTransformService.convert_mcp_schema_to_parameter(schema)[0].llm_description == ""
+        assert entity.icon == expected
+        assert entity.icon_dark == expected_dark
 
 
-class TestApiProviderToController:
-    def test_api_key_header_auth(self):
-        db_provider = MagicMock()
-        db_provider.credentials = {"auth_type": "api_key_header"}
-        with patch(f"{MODULE}.db.session"), patch(f"{MODULE}.ApiToolProviderController") as ctrl_cls:
-            ctrl_cls.from_db.return_value = MagicMock()
-            ToolTransformService.api_provider_to_controller(db_provider)
-        ctrl_cls.from_db.assert_called_once_with(
-            db_provider=db_provider, auth_type=ApiProviderAuthType.API_KEY_HEADER, session=ANY
-        )
+@pytest.mark.parametrize(
+    ("auth_type", "credential_names"),
+    [
+        ("api_key_header", ["auth_type", "api_key_header", "api_key_value", "api_key_header_prefix"]),
+        ("api_key_query", ["auth_type", "api_key_query_param", "api_key_value"]),
+        # Stored by older versions; still means the header.
+        ("api_key", ["auth_type", "api_key_header", "api_key_value", "api_key_header_prefix"]),
+        ("something_else", ["auth_type"]),
+    ],
+)
+def test_api_provider_to_controller_maps_auth_type(
+    sqlite_session: Session, auth_type: str, credential_names: list[str]
+) -> None:
+    user = Account(name="Test User", email="user@example.com")
+    sqlite_session.add(user)
+    sqlite_session.flush()
+    db_provider = ApiToolProvider(
+        name="Test API Provider",
+        icon='{"background": "#000", "content": "A"}',
+        schema="{}",
+        schema_type_str=ApiProviderSchemaType.OPENAPI,
+        user_id=user.id,
+        tenant_id="00000000-0000-0000-0000-000000000002",
+        description="Test API tool provider",
+        tools_str="[]",
+        credentials_str=json.dumps({"auth_type": auth_type}),
+    )
+    sqlite_session.add(db_provider)
+    sqlite_session.commit()
 
-    def test_api_key_query_auth(self):
-        db_provider = MagicMock()
-        db_provider.credentials = {"auth_type": "api_key_query"}
-        with patch(f"{MODULE}.db.session"), patch(f"{MODULE}.ApiToolProviderController") as ctrl_cls:
-            ctrl_cls.from_db.return_value = MagicMock()
-            ToolTransformService.api_provider_to_controller(db_provider)
-        ctrl_cls.from_db.assert_called_once_with(
-            db_provider=db_provider, auth_type=ApiProviderAuthType.API_KEY_QUERY, session=ANY
-        )
+    with patch(f"{MODULE}.db.session", return_value=sqlite_session):
+        controller = ToolTransformService.api_provider_to_controller(db_provider)
 
-    def test_legacy_api_key_maps_to_header(self):
-        db_provider = MagicMock()
-        db_provider.credentials = {"auth_type": "api_key"}
-        with patch(f"{MODULE}.db.session"), patch(f"{MODULE}.ApiToolProviderController") as ctrl_cls:
-            ctrl_cls.from_db.return_value = MagicMock()
-            ToolTransformService.api_provider_to_controller(db_provider)
-        ctrl_cls.from_db.assert_called_once_with(
-            db_provider=db_provider, auth_type=ApiProviderAuthType.API_KEY_HEADER, session=ANY
-        )
-
-    def test_unknown_auth_defaults_to_none(self):
-        db_provider = MagicMock()
-        db_provider.credentials = {"auth_type": "something_else"}
-        with patch(f"{MODULE}.db.session"), patch(f"{MODULE}.ApiToolProviderController") as ctrl_cls:
-            ctrl_cls.from_db.return_value = MagicMock()
-            ToolTransformService.api_provider_to_controller(db_provider)
-        ctrl_cls.from_db.assert_called_once_with(
-            db_provider=db_provider, auth_type=ApiProviderAuthType.NONE, session=ANY
-        )
+    assert controller.entity.identity.author == "Test User"
+    assert [c.name for c in controller.entity.credentials_schema] == credential_names

@@ -1,43 +1,21 @@
-'use client'
-
-import type { FC } from 'react'
-import type { DataSet } from '@/models/datasets'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import Item from './dataset-item'
 
-type Props = Readonly<{
-  list: DataSet[]
-  onChange: (list: DataSet[]) => void
+type Props = {
+  list: DatasetDetailWithPartialMembersResponse[]
+  onChange: (list: DatasetDetailWithPartialMembersResponse[]) => void
   readonly?: boolean
-  settingsDrawerBackdropClassName?: string
-  settingsDrawerBackdropForceRender?: boolean
-  settingsDrawerPopupClassName?: string
-  settingsModalHeight?: string
-}>
+}
 
-const DatasetList: FC<Props> = ({
-  list,
-  onChange,
-  readonly,
-  settingsDrawerBackdropClassName,
-  settingsDrawerBackdropForceRender,
-  settingsDrawerPopupClassName,
-  settingsModalHeight,
-}) => {
+const DatasetList = ({ list, onChange, readonly }: Props) => {
   const { t } = useTranslation(['appDebug'])
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
 
   const handleRemove = useCallback(
     (index: number) => {
@@ -53,7 +31,7 @@ const DatasetList: FC<Props> = ({
 
   const handleChange = useCallback(
     (index: number) => {
-      return (value: DataSet) => {
+      return (value: DatasetDetailWithPartialMembersResponse) => {
         const newList = produce(list, (draft) => {
           draft[index] = value
         })
@@ -65,17 +43,13 @@ const DatasetList: FC<Props> = ({
 
   const formattedList = useMemo(() => {
     return list.map((item) => {
-      const datasetACLCapabilities = getDatasetACLCapabilities(item.permission_keys, {
-        currentUserId,
-        resourceMaintainer: item.maintainer,
-        workspacePermissionKeys,
-      })
+      const datasetACLCapabilities = getDatasetACLCapabilities(item, permissionContext)
       return {
         ...item,
         editable: datasetACLCapabilities.canEdit,
       }
     })
-  }, [currentUserId, list, workspacePermissionKeys])
+  }, [list, permissionContext])
 
   return (
     <div className="space-y-1">
@@ -89,10 +63,6 @@ const DatasetList: FC<Props> = ({
               onChange={handleChange(index)}
               readonly={readonly}
               editable={item.editable}
-              settingsDrawerBackdropClassName={settingsDrawerBackdropClassName}
-              settingsDrawerBackdropForceRender={settingsDrawerBackdropForceRender}
-              settingsDrawerPopupClassName={settingsDrawerPopupClassName}
-              settingsModalHeight={settingsModalHeight}
             />
           )
         })
@@ -104,4 +74,4 @@ const DatasetList: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(DatasetList)
+export default memo(DatasetList)

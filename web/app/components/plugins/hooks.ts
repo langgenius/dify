@@ -1,6 +1,6 @@
 import type { CategoryKey, TagKey } from './constants'
 import type { PluginDetail } from './types'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
@@ -53,62 +53,28 @@ type Category = {
   label: string
 }
 
-export const useCategories = (isSingle?: boolean) => {
+export const useCategories = () => {
   const { t } = useTranslation(['plugin'])
 
-  const categories = useMemo(() => {
-    return categoryKeys.map((category) => {
-      if (category === PluginCategoryEnum.agent) {
-        return {
-          name: PluginCategoryEnum.agent,
-          label: isSingle
-            ? t(($) => $['categorySingle.agent'], { ns: 'plugin' })
-            : t(($) => $['category.agents'], { ns: 'plugin' }),
-        }
-      }
-      return {
-        name: category,
-        label: isSingle
-          ? t(($) => $[`categorySingle.${category}`], { ns: 'plugin' })
-          : t(($) => $[`category.${category}s`], { ns: 'plugin' }),
-      }
-    })
-  }, [t, isSingle])
+  const categoriesMap = useMemo(
+    () =>
+      categoryKeys.reduce(
+        (acc, category) => {
+          acc[category] = {
+            name: category,
+            label:
+              category === PluginCategoryEnum.agent
+                ? t(($) => $['categorySingle.agent'], { ns: 'plugin' })
+                : t(($) => $[`categorySingle.${category}`], { ns: 'plugin' }),
+          }
+          return acc
+        },
+        {} as Record<string, Category>,
+      ),
+    [t],
+  )
 
-  const categoriesMap = useMemo(() => {
-    return categories.reduce(
-      (acc, category) => {
-        acc[category.name] = category
-        return acc
-      },
-      {} as Record<string, Category>,
-    )
-  }, [categories])
-
-  return {
-    categories,
-    categoriesMap,
-  }
-}
-
-export const PLUGIN_PAGE_TABS_MAP = {
-  plugins: 'plugins',
-  marketplace: 'discover',
-}
-
-export const usePluginPageTabs = () => {
-  const { t } = useTranslation(['navigation'])
-  const tabs = [
-    {
-      value: PLUGIN_PAGE_TABS_MAP.plugins,
-      text: t(($) => $['menus.plugins'], { ns: 'navigation' }),
-    },
-    {
-      value: PLUGIN_PAGE_TABS_MAP.marketplace,
-      text: t(($) => $['menus.exploreMarketplace'], { ns: 'navigation' }),
-    },
-  ]
-  return tabs
+  return { categoriesMap }
 }
 
 const EMPTY_PLUGINS: PluginDetail[] = []
@@ -125,6 +91,8 @@ export function usePluginsWithLatestVersion(
     consoleQuery.workspaces.current.plugin.list.latestVersions.post.queryOptions({
       input: { body: { plugin_ids: marketplacePluginIds } },
       enabled: !!marketplacePluginIds.length,
+      // The key holds every loaded plugin, so it changes with each page of the list.
+      placeholderData: keepPreviousData,
     }),
   )
 

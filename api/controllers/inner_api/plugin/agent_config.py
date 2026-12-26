@@ -10,20 +10,25 @@ directly from the Dify API data plane.
 
 from __future__ import annotations
 
+from http import HTTPStatus
 from typing import Literal
 
 from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
+from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console.wraps import setup_required
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import plugin_inner_api_only
+from extensions.ext_application_services import application_services
+from fields.base import ResponseModel
+from libs.exception import RelayedHTTPError
+from libs.helper import dump_response
 from models.agent_config_entities import validate_config_name, validate_config_skill_name
-from services.agent_config_service import (
-    AgentConfigService,
+from services.agent.agent_config_contracts import AgentConfigVersionKind
+from services.agent.config_service import (
     AgentConfigServiceError,
-    AgentConfigVersionKind,
     ConfigPushPayload,
 )
 
@@ -85,6 +90,32 @@ class _ConfigNoteUpdateRequest(_ConfigMutationRequest):
     note: str
 
 
+class AgentConfigPromptUpdatePayload(_ConfigMutationRequest):
+    """Replace the raw system prompt; missing/null text is never a clear request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str
+
+
+class AgentConfigPromptResponse(ResponseModel):
+    prompt: str
+
+
+class AgentConfigLegacyErrorResponse(ResponseModel):
+    """Keep the two-field error body used by the original Agent config routes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str
+    message: str
+
+
+register_schema_models(inner_api_ns, AgentConfigPromptUpdatePayload)
+register_response_schema_models(inner_api_ns, AgentConfigPromptResponse, AgentConfigLegacyErrorResponse)
+_LEGACY_ERROR_MODEL = inner_api_ns.models[AgentConfigLegacyErrorResponse.__name__]
+
+
 def _target_query_from_request() -> _ConfigTargetQuery:
     return _ConfigTargetQuery.model_validate(
         {
@@ -105,10 +136,12 @@ class AgentConfigManifestApi(Resource):
     @setup_required
     @plugin_inner_api_only
     @inner_api_ns.doc("agent_config_manifest")
+    @inner_api_ns.response(HTTPStatus.BAD_REQUEST, "Invalid config version query", _LEGACY_ERROR_MODEL)
+    @inner_api_ns.response(HTTPStatus.NOT_FOUND, "Agent or config version not found", _LEGACY_ERROR_MODEL)
     def get(self, agent_id: str):
         try:
             query = _target_query_from_request()
-            return AgentConfigService().manifest(
+            return application_services().agent_apps.config_assets.manifest(
                 tenant_id=query.tenant_id,
                 agent_id=agent_id,
                 user_id=query.user_id,
@@ -126,10 +159,11 @@ class AgentConfigDownloadRequestApi(Resource):
     @setup_required
     @plugin_inner_api_only
     @inner_api_ns.doc("agent_config_download_request")
+    @inner_api_ns.response(HTTPStatus.BAD_REQUEST, "Invalid config download request", _LEGACY_ERROR_MODEL)
     def post(self, agent_id: str):
         try:
             body = _ConfigDownloadRequest.model_validate(request.get_json(silent=True) or {})
-            result = AgentConfigService().request_download(
+            result = application_services().agent_apps.config_assets.request_download(
                 tenant_id=body.tenant_id,
                 agent_id=agent_id,
                 user_id=body.user_id,
@@ -158,7 +192,7 @@ class AgentConfigSkillInspectApi(Resource):
     def get(self, agent_id: str, name: str):
         try:
             query = _target_query_from_request()
-            return AgentConfigService().inspect_skill(
+            return application_services().agent_apps.config_assets.inspect_skill(
                 tenant_id=query.tenant_id,
                 agent_id=agent_id,
                 user_id=query.user_id,
@@ -177,10 +211,12 @@ class AgentConfigPushApi(Resource):
     @setup_required
     @plugin_inner_api_only
     @inner_api_ns.doc("agent_config_push")
+    @inner_api_ns.response(HTTPStatus.BAD_REQUEST, "Invalid config push request", _LEGACY_ERROR_MODEL)
+    @inner_api_ns.response(HTTPStatus.FORBIDDEN, "Config version is read-only", _LEGACY_ERROR_MODEL)
     def post(self, agent_id: str):
         try:
             body = _ConfigPushRequest.model_validate(request.get_json(silent=True) or {})
-            return AgentConfigService().push(
+            return application_services().agent_apps.config_assets.push(
                 tenant_id=body.tenant_id,
                 agent_id=agent_id,
                 user_id=body.user_id,
@@ -202,7 +238,7 @@ class AgentConfigEnvApi(Resource):
     def patch(self, agent_id: str):
         try:
             body = _ConfigEnvUpdateRequest.model_validate(request.get_json(silent=True) or {})
-            return AgentConfigService().update_env(
+            return application_services().agent_apps.config_assets.update_env(
                 tenant_id=body.tenant_id,
                 agent_id=agent_id,
                 user_id=body.user_id,
@@ -224,7 +260,7 @@ class AgentConfigNoteApi(Resource):
     def put(self, agent_id: str):
         try:
             body = _ConfigNoteUpdateRequest.model_validate(request.get_json(silent=True) or {})
-            return AgentConfigService().update_note(
+            return application_services().agent_apps.config_assets.update_note(
                 tenant_id=body.tenant_id,
                 agent_id=agent_id,
                 user_id=body.user_id,
@@ -236,3 +272,48 @@ class AgentConfigNoteApi(Resource):
             return {"code": "invalid_request", "message": str(exc)}, 400
         except AgentConfigServiceError as exc:
             return _error_response(exc)
+
+
+@inner_api_ns.route("/agent-config/<string:agent_id>/prompt")
+class AgentConfigPromptApi(Resource):
+    @setup_required
+    @plugin_inner_api_only
+    @inner_api_ns.doc("agent_config_prompt_get", params=query_params_from_model(_ConfigTargetQuery))
+    @inner_api_ns.response(200, "Raw system prompt", inner_api_ns.models[AgentConfigPromptResponse.__name__])
+    def get(self, agent_id: str):
+        try:
+            query = _target_query_from_request()
+            result = application_services().agent_apps.config_assets.get_prompt(
+                tenant_id=query.tenant_id,
+                agent_id=agent_id,
+                user_id=query.user_id,
+                config_version_id=query.config_version_id,
+                config_version_kind=query.config_version_kind,
+            )
+            return dump_response(AgentConfigPromptResponse, result)
+        except ValidationError as exc:
+            raise RelayedHTTPError(status=400, error_code="invalid_request", message=str(exc)) from exc
+        except AgentConfigServiceError as exc:
+            raise RelayedHTTPError(status=exc.status_code, error_code=exc.code, message=exc.message) from exc
+
+    @setup_required
+    @plugin_inner_api_only
+    @inner_api_ns.doc("agent_config_prompt_put")
+    @inner_api_ns.expect(inner_api_ns.models[AgentConfigPromptUpdatePayload.__name__])
+    @inner_api_ns.response(200, "Saved system prompt", inner_api_ns.models[AgentConfigPromptResponse.__name__])
+    def put(self, agent_id: str):
+        try:
+            body = AgentConfigPromptUpdatePayload.model_validate(request.get_json(silent=True) or {})
+            result = application_services().agent_apps.config_assets.update_prompt(
+                tenant_id=body.tenant_id,
+                agent_id=agent_id,
+                user_id=body.user_id,
+                config_version_id=body.config_version_id,
+                config_version_kind=body.config_version_kind,
+                prompt=body.prompt,
+            )
+            return dump_response(AgentConfigPromptResponse, result)
+        except ValidationError as exc:
+            raise RelayedHTTPError(status=400, error_code="invalid_request", message=str(exc)) from exc
+        except AgentConfigServiceError as exc:
+            raise RelayedHTTPError(status=exc.status_code, error_code=exc.code, message=exc.message) from exc

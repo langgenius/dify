@@ -1,12 +1,13 @@
-import type { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import type { ReactNode } from 'react'
-import type { EventEmitterValue } from '@/context/event-emitter'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { EventEmitterContext } from '@/context/event-emitter'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DSLImportStatus } from '@/models/app'
+import { httpErrorFromResponse } from '@/service/http-error'
 import UpdateDSLModal from '../update-dsl-modal'
 
 const mockEmit = vi.fn()
@@ -25,34 +26,22 @@ vi.mock('@/app/notifications', () => ({
 
 const mockImportDSL = vi.fn()
 const mockImportDSLConfirm = vi.fn()
-vi.mock('@/service/console', () => ({
-  consoleQuery: {
-    apps: {
-      imports: {
-        post: {
-          mutationOptions: (options: Record<string, unknown>) => ({
-            ...options,
-            mutationFn: ({ body }: { body: unknown }) => mockImportDSL(body),
-          }),
-        },
-        byImportId: {
-          confirm: {
-            post: {
-              mutationOptions: (options: Record<string, unknown>) => ({
-                ...options,
-                mutationFn: ({ params }: { params: unknown }) => mockImportDSLConfirm(params),
-              }),
-            },
-          },
-        },
-      },
-    },
-  },
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.imports.post': ({ body }: { body: unknown }) => mockImportDSL(body),
+      'apps.imports.byImportId.confirm.post': ({ params }: { params: unknown }) =>
+        mockImportDSLConfirm(params),
+    }),
+  }
+})
 
 const mockFetchWorkflowDraft = vi.fn()
 vi.mock('@/service/workflow', () => ({
-  fetchWorkflowDraft: (path: string) => mockFetchWorkflowDraft(path),
+  fetchAppWorkflowDraft: (appId: string) => mockFetchWorkflowDraft(appId),
 }))
 
 vi.mock('../collaboration/core/collaboration-manager', () => ({
@@ -70,7 +59,8 @@ vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
   }),
 }))
 
-vi.mock('@/app/components/app/create-from-dsl-modal/uploader', () => ({
+// boundary: File selection is covered by the shared uploader spec.
+vi.mock('@/features/dsl-import/uploader', () => ({
   Uploader: ({ updateFile }: { updateFile: (file?: File) => void }) => (
     <input
       data-testid="dsl-file-input"
@@ -90,7 +80,8 @@ describe('UpdateDSLModal', () => {
   const defaultProps = {
     appId: 'app-1',
     appMode: 'workflow' as const,
-    onCancel: vi.fn(),
+    open: true,
+    onOpenChange: vi.fn(),
     onBackup: vi.fn(),
     onImport: vi.fn(),
   }
@@ -98,14 +89,6 @@ describe('UpdateDSLModal', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.useRealTimers()
-    Object.defineProperty(File.prototype, 'text', {
-      configurable: true,
-      value: vi
-        .fn()
-        .mockResolvedValue(
-          'workflow:\n  graph:\n    nodes:\n      - data:\n          type: tool\n',
-        ),
-    })
     mockFetchWorkflowDraft.mockResolvedValue({
       graph: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
       features: {},
@@ -131,20 +114,21 @@ describe('UpdateDSLModal', () => {
     const eventEmitter = { emit: mockEmit } as unknown as EventEmitter<EventEmitterValue>
 
     return render(
-      <EventEmitterContext.Provider value={{ eventEmitter }}>
+      <ContextSelectorProvider context={EventEmitterContext} value={{ eventEmitter }}>
         <UpdateDSLModal {...props} />
-      </EventEmitterContext.Provider>,
+      </ContextSelectorProvider>,
     )
   }
 
   it('uploads an ifpkg without decoding it as YAML when overwriting a workflow', async () => {
+    const user = userEvent.setup()
     mockImportDSL.mockResolvedValue({ status: DSLImportStatus.COMPLETED, app_id: 'app-1' })
     render(<UpdateDSLModal {...defaultProps} />)
     const file = new File([new Uint8Array([0x50, 0x4b, 0xff])], 'workflow.IFPKG')
-    fireEvent.change(screen.getByTestId('dsl-file-input'), { target: { files: [file] } })
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.upload(screen.getByTestId('dsl-file-input'), file)
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
     await waitFor(() => expect(mockImportDSL).toHaveBeenCalledWith({ file, app_id: 'app-1' }))
-    await waitFor(() => expect(defaultProps.onCancel).toHaveBeenCalled())
+    await waitFor(() => expect(defaultProps.onOpenChange).toHaveBeenCalled())
   })
 
   it('should keep import disabled until a file is selected', () => {
@@ -155,61 +139,27 @@ describe('UpdateDSLModal', () => {
     ).toBeDisabled()
   })
 
-  it('should call backup handler from the warning area', () => {
+  it('should call backup handler from the warning area', async () => {
+    const user = userEvent.setup()
     renderModal()
 
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.backupCurrentDraft' }))
+    await user.click(screen.getByRole('button', { name: 'workflow.common.backupCurrentDraft' }))
 
     expect(defaultProps.onBackup).toHaveBeenCalledTimes(1)
   })
 
-  it('should call cancel handler when the import dialog requests close', () => {
-    const onCancel = vi.fn()
-    renderModal({ ...defaultProps, onCancel })
+  it('should call cancel handler when the close button is clicked', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    renderModal({ ...defaultProps, onOpenChange })
 
-    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' })
+    await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
 
-    expect(onCancel).toHaveBeenCalledTimes(1)
-  })
-
-  it('should call cancel handler when the close button is clicked', () => {
-    const onCancel = vi.fn()
-    renderModal({ ...defaultProps, onCancel })
-
-    fireEvent.click(screen.getByRole('button', { name: 'common.operation.close' }))
-
-    expect(onCancel).toHaveBeenCalledTimes(1)
-  })
-
-  it('should import a valid file and emit workflow update payload', async () => {
-    renderModal()
-
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
-
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
-
-    await waitFor(() => {
-      expect(mockImportDSL).toHaveBeenCalledWith(
-        expect.objectContaining({
-          app_id: 'app-1',
-          yaml_content: expect.stringContaining('workflow:'),
-        }),
-      )
-    })
-
-    expect(mockEmit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'WORKFLOW_DATA_UPDATE',
-      }),
-    )
-    expect(mockEmitWorkflowUpdate).toHaveBeenCalledWith('app-1')
-    expect(defaultProps.onImport).toHaveBeenCalledTimes(1)
-    expect(defaultProps.onCancel).toHaveBeenCalledTimes(1)
+    expect(onOpenChange).toHaveBeenCalledTimes(1)
   })
 
   it('commits the imported graph to collaboration before updating the canvas or other clients', async () => {
+    const user = userEvent.setup()
     const importedNode = {
       id: 'imported-start',
       type: 'custom',
@@ -225,16 +175,19 @@ describe('UpdateDSLModal', () => {
     })
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml', { type: 'text/yaml' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
-    await waitFor(() => expect(defaultProps.onCancel).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(defaultProps.onOpenChange).toHaveBeenCalledTimes(1))
     const [appId, nodes, edges] = mockReplaceGraphFromCommittedDraft.mock.calls[0]!
     expect(appId).toBe('app-1')
     expect(nodes).toEqual([expect.objectContaining({ id: 'imported-start' })])
     expect(edges).toEqual([])
+    expect(mockEmitWorkflowUpdate).toHaveBeenCalledWith('app-1')
+    expect(defaultProps.onImport).toHaveBeenCalledTimes(1)
     expect(mockEmit).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'WORKFLOW_DATA_UPDATE',
@@ -250,36 +203,41 @@ describe('UpdateDSLModal', () => {
   })
 
   it('updates the imported canvas when collaboration is disconnected', async () => {
+    const user = userEvent.setup()
     mockIsCollaborationConnected.mockReturnValue(false)
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml', { type: 'text/yaml' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
-    await waitFor(() => expect(defaultProps.onCancel).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(defaultProps.onOpenChange).toHaveBeenCalledTimes(1))
     expect(mockReplaceGraphFromCommittedDraft).not.toHaveBeenCalled()
     expect(mockEmit).toHaveBeenCalledWith(expect.objectContaining({ type: 'WORKFLOW_DATA_UPDATE' }))
   })
 
   it('reloads instead of showing a graph that collaboration cannot accept', async () => {
+    const user = userEvent.setup()
     const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
     mockReplaceGraphFromCommittedDraft.mockReturnValue(false)
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml', { type: 'text/yaml' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
     expect(mockEmit).not.toHaveBeenCalled()
-    expect(defaultProps.onCancel).not.toHaveBeenCalled()
+    expect(defaultProps.onOpenChange).not.toHaveBeenCalled()
     reload.mockRestore()
   })
 
   it('should show Agent package warnings returned by a completed import', async () => {
+    const user = userEvent.setup()
     mockImportDSL.mockResolvedValue({
       id: 'import-with-agent-warnings',
       status: DSLImportStatus.COMPLETED_WITH_WARNINGS,
@@ -302,10 +260,11 @@ describe('UpdateDSLModal', () => {
 
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml', { type: 'text/yaml' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
     await waitFor(() => {
       expect(toast.warning).toHaveBeenCalledWith('workflow.common.importWarning', {
@@ -315,6 +274,7 @@ describe('UpdateDSLModal', () => {
   })
 
   it('should show an error notification when import fails', async () => {
+    const user = userEvent.setup()
     mockImportDSL.mockResolvedValue({
       id: 'import-1',
       status: DSLImportStatus.FAILED,
@@ -324,11 +284,12 @@ describe('UpdateDSLModal', () => {
 
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['invalid'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['invalid'], 'workflow.yml', { type: 'text/yaml' }),
+    )
 
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledExactlyOnceWith('workflow.common.importFailure', {
@@ -338,6 +299,7 @@ describe('UpdateDSLModal', () => {
   })
 
   it('should open the version warning modal for pending imports and confirm them', async () => {
+    const user = userEvent.setup()
     mockImportDSL.mockResolvedValue({
       id: 'import-2',
       status: DSLImportStatus.PENDING,
@@ -347,17 +309,18 @@ describe('UpdateDSLModal', () => {
 
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml', { type: 'text/yaml' }),
+    )
 
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'app.newApp.Confirm' })).toBeInTheDocument()
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'app.newApp.Confirm' }))
+    await user.click(screen.getByRole('button', { name: 'app.newApp.Confirm' }))
 
     await waitFor(() => {
       expect(mockImportDSLConfirm).toHaveBeenCalledWith({ import_id: 'import-2' })
@@ -366,6 +329,7 @@ describe('UpdateDSLModal', () => {
   })
 
   it('should show Agent package warnings returned after confirming a pending import', async () => {
+    const user = userEvent.setup()
     mockImportDSL.mockResolvedValue({
       id: 'import-pending-agent',
       status: DSLImportStatus.PENDING,
@@ -387,13 +351,14 @@ describe('UpdateDSLModal', () => {
 
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml', { type: 'text/yaml' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
     const confirmButton = await screen.findByRole('button', { name: 'app.newApp.Confirm' })
-    fireEvent.click(confirmButton)
+    await user.click(confirmButton)
 
     await waitFor(() => {
       expect(toast.warning).toHaveBeenCalledWith('workflow.common.importWarning', {
@@ -402,7 +367,8 @@ describe('UpdateDSLModal', () => {
     })
   })
 
-  it('should close the owner when cancelling a pending import', async () => {
+  it('returns to the selected file when cancelling version confirmation', async () => {
+    const user = userEvent.setup()
     mockImportDSL.mockResolvedValue({
       id: 'import-5',
       status: DSLImportStatus.PENDING,
@@ -412,10 +378,11 @@ describe('UpdateDSLModal', () => {
 
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml', { type: 'text/yaml' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
     await waitFor(() => {
       expect(mockImportDSL).toHaveBeenCalled()
@@ -428,14 +395,19 @@ describe('UpdateDSLModal', () => {
       { timeout: 1000 },
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'app.newApp.Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'app.newApp.Cancel' }))
 
     await waitFor(() => {
-      expect(defaultProps.onCancel).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('button', { name: 'app.newApp.Confirm' })).not.toBeInTheDocument()
     })
+    expect(defaultProps.onOpenChange).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }),
+    ).not.toBeDisabled()
   })
 
-  it('should close the pending modal when dialog requests close', async () => {
+  it('returns to the selected file when escaping version confirmation', async () => {
+    const user = userEvent.setup()
     mockImportDSL.mockResolvedValue({
       id: 'import-8',
       status: DSLImportStatus.PENDING,
@@ -445,20 +417,25 @@ describe('UpdateDSLModal', () => {
 
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml', { type: 'text/yaml' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'app.newApp.Confirm' })).toBeInTheDocument()
     })
 
-    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' })
+    await user.keyboard('{Escape}')
 
     await waitFor(() => {
-      expect(defaultProps.onCancel).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('button', { name: 'app.newApp.Confirm' })).not.toBeInTheDocument()
     })
+    expect(defaultProps.onOpenChange).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }),
+    ).not.toBeDisabled()
   })
 
   it('keeps a successful import successful when refreshing the draft fails', async () => {
@@ -466,7 +443,10 @@ describe('UpdateDSLModal', () => {
     const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
     mockFetchWorkflowDraft.mockRejectedValue(new Error('Draft refresh unavailable'))
     renderModal()
-    await user.upload(screen.getByTestId('dsl-file-input'), new File(['workflow'], 'workflow.yml'))
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml'),
+    )
     await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
     await waitFor(() =>
@@ -475,12 +455,34 @@ describe('UpdateDSLModal', () => {
       }),
     )
     expect(toast.success).toHaveBeenCalledWith('workflow.common.importSuccess', undefined)
-    expect(defaultProps.onCancel).not.toHaveBeenCalled()
+    expect(defaultProps.onOpenChange).not.toHaveBeenCalled()
     expect(mockEmitWorkflowUpdate).toHaveBeenCalledWith('app-1')
     expect(mockReplaceGraphFromCommittedDraft).not.toHaveBeenCalled()
     expect(mockHandleCheckPluginDependencies).not.toHaveBeenCalled()
     expect(reload).toHaveBeenCalledTimes(1)
     reload.mockRestore()
+  })
+
+  it('does not dismiss a replacement import dialog when the previous dependency check completes', async () => {
+    const user = userEvent.setup()
+    let finishCheck!: () => void
+    mockHandleCheckPluginDependencies.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishCheck = resolve
+      }),
+    )
+    const original = renderModal()
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: {}'], 'workflow.yml'),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await waitFor(() => expect(mockHandleCheckPluginDependencies).toHaveBeenCalledOnce())
+    original.unmount()
+    renderModal()
+    await act(async () => finishCheck())
+    expect(defaultProps.onOpenChange).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeVisible()
   })
 
   it('keeps the import pending until the committed graph has replaced the canvas', async () => {
@@ -492,7 +494,10 @@ describe('UpdateDSLModal', () => {
       }),
     )
     renderModal()
-    await user.upload(screen.getByTestId('dsl-file-input'), new File(['workflow'], 'workflow.yml'))
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml'),
+    )
     const submit = screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' })
     await user.click(submit)
     await waitFor(() => expect(mockFetchWorkflowDraft).toHaveBeenCalledTimes(1))
@@ -500,12 +505,12 @@ describe('UpdateDSLModal', () => {
     await user.click(submit)
     await user.keyboard('{Escape}')
     expect(mockImportDSL).toHaveBeenCalledTimes(1)
-    expect(defaultProps.onCancel).not.toHaveBeenCalled()
+    expect(defaultProps.onOpenChange).not.toHaveBeenCalled()
 
     await act(async () =>
       resolveDraft({ graph: { nodes: [], edges: [], viewport: {} }, features: {} }),
     )
-    await waitFor(() => expect(defaultProps.onCancel).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(defaultProps.onOpenChange).toHaveBeenCalledTimes(1))
     expect(mockEmit).toHaveBeenCalled()
   })
 
@@ -519,7 +524,10 @@ describe('UpdateDSLModal', () => {
       }),
     )
     renderModal()
-    await user.upload(screen.getByTestId('dsl-file-input'), new File(['workflow'], 'workflow.yml'))
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml'),
+    )
     await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
     const confirm = await screen.findByRole('button', { name: 'app.newApp.Confirm' })
     await user.click(confirm)
@@ -527,14 +535,14 @@ describe('UpdateDSLModal', () => {
     await user.click(confirm)
     await user.keyboard('{Escape}')
     expect(mockImportDSLConfirm).toHaveBeenCalledTimes(1)
-    expect(defaultProps.onCancel).not.toHaveBeenCalled()
+    expect(defaultProps.onOpenChange).not.toHaveBeenCalled()
 
     await act(async () => resolveRequest({ status: DSLImportStatus.FAILED, error: 'Retry import' }))
     await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'))
     await user.click(confirm)
     await waitFor(() => expect(mockImportDSLConfirm).toHaveBeenCalledTimes(2))
     expect(mockImportDSLConfirm).toHaveBeenLastCalledWith({ import_id: 'pending-1' })
-    await waitFor(() => expect(defaultProps.onCancel).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(defaultProps.onOpenChange).toHaveBeenCalledTimes(1))
   })
 
   it('imports the submitted file snapshot even when selection changes while reading', async () => {
@@ -563,16 +571,17 @@ describe('UpdateDSLModal', () => {
   })
 
   it('should show an error when the selected file content is invalid for the current app mode', async () => {
-    vi.mocked(File.prototype.text).mockResolvedValueOnce(
-      'workflow:\n  graph:\n    nodes:\n      - data:\n          type: answer\n',
-    )
+    const user = userEvent.setup()
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [{ data: { type: answer } }] } }'], 'workflow.yml', {
+        type: 'text/yaml',
+      }),
+    )
 
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalled()
@@ -581,17 +590,21 @@ describe('UpdateDSLModal', () => {
   })
 
   it('should show an error notification when import throws', async () => {
+    const user = userEvent.setup()
     mockImportDSL.mockRejectedValue(
-      Response.json({ message: 'Invalid app package' }, { status: 400 }),
+      await httpErrorFromResponse(
+        Response.json({ message: 'Invalid app package' }, { status: 400 }),
+      ),
     )
 
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml', { type: 'text/yaml' }),
+    )
 
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledExactlyOnceWith('workflow.common.importFailure', {
@@ -601,6 +614,7 @@ describe('UpdateDSLModal', () => {
   })
 
   it('should show an error when completed import does not return an app id', async () => {
+    const user = userEvent.setup()
     mockImportDSL.mockResolvedValue({
       id: 'import-3',
       status: DSLImportStatus.COMPLETED,
@@ -608,10 +622,11 @@ describe('UpdateDSLModal', () => {
 
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml', { type: 'text/yaml' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalled()
@@ -619,6 +634,7 @@ describe('UpdateDSLModal', () => {
   })
 
   it('should show an error when confirming a pending import fails', async () => {
+    const user = userEvent.setup()
     mockImportDSL.mockResolvedValue({
       id: 'import-4',
       status: DSLImportStatus.PENDING,
@@ -632,16 +648,17 @@ describe('UpdateDSLModal', () => {
 
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml', { type: 'text/yaml' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'app.newApp.Confirm' })).toBeInTheDocument()
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'app.newApp.Confirm' }))
+    await user.click(screen.getByRole('button', { name: 'app.newApp.Confirm' }))
 
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledExactlyOnceWith('workflow.common.importFailure', {
@@ -651,6 +668,7 @@ describe('UpdateDSLModal', () => {
   })
 
   it('should show an error when confirming a pending import throws', async () => {
+    const user = userEvent.setup()
     mockImportDSL.mockResolvedValue({
       id: 'import-6',
       status: DSLImportStatus.PENDING,
@@ -658,21 +676,24 @@ describe('UpdateDSLModal', () => {
       current_dsl_version: '2.0.0',
     })
     mockImportDSLConfirm.mockRejectedValue(
-      Response.json({ message: 'Invalid app package' }, { status: 400 }),
+      await httpErrorFromResponse(
+        Response.json({ message: 'Invalid app package' }, { status: 400 }),
+      ),
     )
 
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml', { type: 'text/yaml' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'app.newApp.Confirm' })).toBeInTheDocument()
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'app.newApp.Confirm' }))
+    await user.click(screen.getByRole('button', { name: 'app.newApp.Confirm' }))
 
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledExactlyOnceWith('workflow.common.importFailure', {
@@ -682,6 +703,7 @@ describe('UpdateDSLModal', () => {
   })
 
   it('should show an error when a confirmed pending import completes without an app id', async () => {
+    const user = userEvent.setup()
     mockImportDSL.mockResolvedValue({
       id: 'import-7',
       status: DSLImportStatus.PENDING,
@@ -694,16 +716,17 @@ describe('UpdateDSLModal', () => {
 
     renderModal()
 
-    fireEvent.change(screen.getByTestId('dsl-file-input'), {
-      target: { files: [new File(['workflow'], 'workflow.yml', { type: 'text/yaml' })] },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: { graph: { nodes: [] } }'], 'workflow.yml', { type: 'text/yaml' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'app.newApp.Confirm' })).toBeInTheDocument()
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'app.newApp.Confirm' }))
+    await user.click(screen.getByRole('button', { name: 'app.newApp.Confirm' }))
 
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalled()

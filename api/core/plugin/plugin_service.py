@@ -16,7 +16,6 @@ metadata.
 
 import logging
 import time
-from collections import OrderedDict
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from hashlib import sha256
@@ -25,7 +24,8 @@ from threading import Lock
 from typing import Literal, Protocol
 
 import zstandard
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from cachetools import LRUCache, cached
+from pydantic import BaseModel, TypeAdapter
 from redis import RedisError
 from redis.exceptions import LockError
 from sqlalchemy import delete, select, update
@@ -47,6 +47,7 @@ from core.plugin.entities.plugin import (
 )
 from core.plugin.entities.plugin_daemon import (
     PluginDecodeResponse,
+    PluginInstallationSourceRecord,
     PluginInstallTask,
     PluginInstallTaskStatus,
     PluginListResponse,
@@ -59,7 +60,8 @@ from core.plugin.entities.plugin_daemon import (
 from core.plugin.impl.asset import PluginAssetManager
 from core.plugin.impl.debugging import PluginDebuggingClient
 from core.plugin.impl.endpoint import PluginEndpointClient
-from core.plugin.impl.model import PluginModelClient
+from core.plugin.impl.exc import PluginDaemonClientSideError
+from core.plugin.impl.model import PluginModelClient, PluginModelProviderListing
 from core.plugin.impl.plugin import PluginInstaller
 from enums import DeploymentEdition
 from extensions.ext_database import db
@@ -117,10 +119,17 @@ class PluginService:
     # declarations are shared and consumers must treat them as read-only. A changed payload always has a different key,
     # while the small LRU bounds per-process memory usage.
     PLUGIN_MODEL_PROVIDERS_PARSED_CACHE_MAX_ENTRIES = 8
-    _parsed_plugin_model_providers_cache: OrderedDict[tuple[int, bytes], tuple[PluginModelProviderDeclaration, ...]] = (
-        OrderedDict()
+    _parsed_plugin_model_providers_cache: LRUCache[tuple[int, bytes], tuple[PluginModelProviderDeclaration, ...]] = (
+        LRUCache(maxsize=PLUGIN_MODEL_PROVIDERS_PARSED_CACHE_MAX_ENTRIES)
     )
     _parsed_plugin_model_providers_cache_lock = Lock()
+    # Declarations built from a daemon listing are a function of that listing and of the
+    # installation sources resolved for it. With the Redis cache disabled the daemon is still
+    # asked on every call; this only avoids rebuilding declarations from unchanged inputs.
+    _daemon_listing_declarations_cache: LRUCache[
+        tuple[tuple[int, bytes], tuple[tuple[str, str], ...]], tuple[PluginModelProviderDeclaration, ...]
+    ] = LRUCache(maxsize=PLUGIN_MODEL_PROVIDERS_PARSED_CACHE_MAX_ENTRIES)
+    _daemon_listing_declarations_cache_lock = Lock()
     PLUGIN_INSTALL_TASK_TERMINAL_STATUSES = (PluginInstallTaskStatus.Success, PluginInstallTaskStatus.Failed)
     # Mirror the detail-panel endpoint query size so list reconciliation and
     # the visible endpoint drawer exercise the same daemon pagination path.
@@ -197,7 +206,7 @@ class PluginService:
             return {}
 
         try:
-            installations = cls.list_installations_from_ids(tenant_id, unresolved_plugin_ids)
+            installations = cls.list_installation_sources_from_ids(tenant_id, unresolved_plugin_ids)
         except Exception:
             logger.warning(
                 "Failed to resolve model provider installation sources for tenant %s.",
@@ -235,17 +244,6 @@ class PluginService:
         return len(payload_bytes), sha256(payload_bytes).digest()
 
     @classmethod
-    def _get_parsed_plugin_model_providers_from_local_cache(
-        cls, payload: bytes | bytearray | str
-    ) -> tuple[PluginModelProviderDeclaration, ...] | None:
-        cache_key = cls._plugin_model_providers_payload_cache_key(payload)
-        with cls._parsed_plugin_model_providers_cache_lock:
-            providers = cls._parsed_plugin_model_providers_cache.pop(cache_key, None)
-            if providers is not None:
-                cls._parsed_plugin_model_providers_cache[cache_key] = providers
-        return providers
-
-    @classmethod
     def _store_parsed_plugin_model_providers_in_local_cache(
         cls,
         payload: bytes | bytearray | str,
@@ -253,10 +251,7 @@ class PluginService:
     ) -> None:
         cache_key = cls._plugin_model_providers_payload_cache_key(payload)
         with cls._parsed_plugin_model_providers_cache_lock:
-            cls._parsed_plugin_model_providers_cache.pop(cache_key, None)
             cls._parsed_plugin_model_providers_cache[cache_key] = providers
-            while len(cls._parsed_plugin_model_providers_cache) > cls.PLUGIN_MODEL_PROVIDERS_PARSED_CACHE_MAX_ENTRIES:
-                cls._parsed_plugin_model_providers_cache.popitem(last=False)
 
     @classmethod
     def _parse_plugin_model_providers_cache_payload(
@@ -266,16 +261,15 @@ class PluginService:
         return tuple(_provider_entities_adapter.validate_json(decoded_payload))
 
     @classmethod
+    @cached(
+        _parsed_plugin_model_providers_cache,
+        key=lambda cls, payload: cls._plugin_model_providers_payload_cache_key(payload),
+        lock=_parsed_plugin_model_providers_cache_lock,
+    )
     def _get_or_parse_plugin_model_providers_cache_payload(
         cls, payload: bytes | bytearray | str
     ) -> tuple[PluginModelProviderDeclaration, ...]:
-        providers = cls._get_parsed_plugin_model_providers_from_local_cache(payload)
-        if providers is not None:
-            return providers
-
-        providers = cls._parse_plugin_model_providers_cache_payload(payload)
-        cls._store_parsed_plugin_model_providers_in_local_cache(payload, providers)
-        return providers
+        return cls._parse_plugin_model_providers_cache_payload(payload)
 
     @classmethod
     def _load_plugin_model_providers_generation(cls, tenant_id: str) -> int | None:
@@ -329,14 +323,14 @@ class PluginService:
             )
             return None, False
 
-        for cache_key, cached_providers in zip(cache_keys, cached_provider_entries):
+        for cache_key, cached_providers in zip(cache_keys, cached_provider_entries, strict=False):
             if not cached_providers:
                 continue
 
             try:
                 providers = cls._get_or_parse_plugin_model_providers_cache_payload(cached_providers)
                 return providers, True
-            except (TypeError, ValueError, ValidationError):
+            except (TypeError, ValueError):
                 logger.warning(
                     "Invalid cached plugin model providers for tenant %s; deleting cache key %s.",
                     tenant_id,
@@ -542,9 +536,25 @@ class PluginService:
     def _fetch_plugin_model_providers_uncached(
         cls, tenant_id: str, client: PluginModelClient | None
     ) -> tuple[PluginModelProviderDeclaration, ...]:
+        """Read the tenant's providers through to the daemon and build their declarations.
+
+        The daemon request and the installation-source lookup happen on every call. Declarations
+        are rebuilt only when the listing or the resolved sources differ from recent calls.
+        Postcondition: the result equals the declarations built from this call's daemon answers.
+        """
         model_client = client or PluginModelClient()
         providers = model_client.fetch_model_providers(tenant_id)
         installation_sources = cls._resolve_model_provider_installation_sources(tenant_id, providers)
+        if isinstance(providers, PluginModelProviderListing):
+            return cls._build_daemon_listing_declarations(providers, installation_sources)
+        return cls._build_provider_declarations(providers, installation_sources)
+
+    @classmethod
+    def _build_provider_declarations(
+        cls,
+        providers: Sequence[PluginModelProviderEntity],
+        installation_sources: Mapping[str, PluginInstallationSource],
+    ) -> tuple[PluginModelProviderDeclaration, ...]:
         return tuple(
             cls._to_provider_entity(
                 provider,
@@ -552,6 +562,22 @@ class PluginService:
             )
             for provider in providers
         )
+
+    @classmethod
+    @cached(
+        _daemon_listing_declarations_cache,
+        key=lambda cls, listing, installation_sources: (
+            listing.payload_key,
+            tuple(sorted((identifier, source.value) for identifier, source in installation_sources.items())),
+        ),
+        lock=_daemon_listing_declarations_cache_lock,
+    )
+    def _build_daemon_listing_declarations(
+        cls,
+        listing: PluginModelProviderListing,
+        installation_sources: Mapping[str, PluginInstallationSource],
+    ) -> tuple[PluginModelProviderDeclaration, ...]:
+        return cls._build_provider_declarations(listing, installation_sources)
 
     @classmethod
     def _fetch_and_cache_plugin_model_providers(
@@ -953,6 +979,14 @@ class PluginService:
         manager = PluginInstaller()
         return manager.fetch_plugin_installation_by_ids(tenant_id, ids)
 
+    @staticmethod
+    def list_installation_sources_from_ids(
+        tenant_id: str, ids: Sequence[str]
+    ) -> Sequence[PluginInstallationSourceRecord]:
+        """List where the installations of ``ids`` were installed from, without their declarations."""
+        manager = PluginInstaller()
+        return manager.fetch_plugin_installation_sources_by_ids(tenant_id, ids)
+
     @classmethod
     def get_plugin_icon_url(cls, tenant_id: str, filename: str) -> str:
         url_prefix = (
@@ -1048,6 +1082,26 @@ class PluginService:
         return manager.delete_plugin_installation_task_item(tenant_id, task_id, identifier)
 
     @staticmethod
+    def _retain_plugin_version_for_enterprise(tenant_id: str, plugin_unique_identifier: str) -> None:
+        """Tell the enterprise plugin manager before a tenant drops a plugin version.
+
+        Uninstalling and upgrading both remove a version from the tenant. When no tenant uses
+        the version any more, the plugin daemon deletes its records, but nothing deletes the
+        version's runtime (on Kubernetes: its DifyPlugin, Deployment and pods). The enterprise
+        plugin manager therefore keeps the version referenced, so it stays listed in the
+        enterprise console and its runtime is removed when an admin uninstalls it there.
+        The call is synchronous and never raises: a failure is logged and the caller goes on.
+        """
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
+            return
+        PluginManagerService.try_pre_uninstall_plugin(
+            PreUninstallPluginRequest(
+                tenant_id=tenant_id,
+                plugin_unique_identifier=plugin_unique_identifier,
+            )
+        )
+
+    @staticmethod
     def upgrade_plugin_with_marketplace(
         tenant_id: str, original_plugin_unique_identifier: str, new_plugin_unique_identifier: str
     ):
@@ -1069,7 +1123,7 @@ class PluginService:
             manager.fetch_plugin_manifest(tenant_id, new_plugin_unique_identifier)
         except Exception:
             # plugin not downloaded yet, download and upload pkg
-            pkg = download_plugin_pkg(new_plugin_unique_identifier)
+            pkg = PluginService._download_plugin_pkg(new_plugin_unique_identifier)
             response = manager.upload_pkg(
                 tenant_id,
                 pkg,
@@ -1084,6 +1138,7 @@ class PluginService:
             PluginService._check_plugin_installation_scope(decode_response.verification)
             marketplace.record_install_plugin_event(new_plugin_unique_identifier)
 
+        PluginService._retain_plugin_version_for_enterprise(tenant_id, original_plugin_unique_identifier)
         result = manager.upgrade_plugin(
             tenant_id,
             original_plugin_unique_identifier,
@@ -1110,6 +1165,7 @@ class PluginService:
         """
         PluginService._check_marketplace_only_permission()
         manager = PluginInstaller()
+        PluginService._retain_plugin_version_for_enterprise(tenant_id, original_plugin_unique_identifier)
         result = manager.upgrade_plugin(
             tenant_id,
             original_plugin_unique_identifier,
@@ -1144,6 +1200,16 @@ class PluginService:
         return response
 
     @staticmethod
+    def _download_plugin_pkg(plugin_unique_identifier: str) -> bytes:
+        """Download a marketplace package, surfacing HTTP failures as client errors."""
+        try:
+            return download_plugin_pkg(plugin_unique_identifier)
+        except ValueError as e:
+            # download_with_size_limit() rejects 4xx/5xx responses. Let the controller translate
+            # the status to the console instead of reporting a generic plugin operation failure.
+            raise PluginDaemonClientSideError(str(e)) from e
+
+    @staticmethod
     def upload_pkg_from_github(
         tenant_id: str, repo: str, version: str, package: str, verify_signature: bool = False
     ) -> PluginDecodeResponse:
@@ -1152,9 +1218,13 @@ class PluginService:
         returns plugin_unique_identifier
         """
         PluginService._check_marketplace_only_permission()
-        pkg = download_with_size_limit(
-            f"https://github.com/{repo}/releases/download/{version}/{package}", dify_config.PLUGIN_MAX_PACKAGE_SIZE
-        )
+        try:
+            pkg = download_with_size_limit(
+                f"https://github.com/{repo}/releases/download/{version}/{package}",
+                dify_config.PLUGIN_MAX_PACKAGE_SIZE,
+            )
+        except ValueError as e:
+            raise PluginDaemonClientSideError(str(e)) from e
         permission = PluginService._get_plugin_installation_permission()
 
         manager = PluginInstaller()
@@ -1241,7 +1311,7 @@ class PluginService:
         try:
             declaration = manager.fetch_plugin_manifest(tenant_id, plugin_unique_identifier)
         except Exception:
-            pkg = download_plugin_pkg(plugin_unique_identifier)
+            pkg = PluginService._download_plugin_pkg(plugin_unique_identifier)
             response = manager.upload_pkg(
                 tenant_id,
                 pkg,
@@ -1275,7 +1345,7 @@ class PluginService:
                 manager.fetch_plugin_manifest(tenant_id, plugin_unique_identifier)
             except Exception:
                 # plugin not downloaded yet, download and upload pkg
-                pkg = download_plugin_pkg(plugin_unique_identifier)
+                pkg = PluginService._download_plugin_pkg(plugin_unique_identifier)
                 response = manager.upload_pkg(
                     tenant_id,
                     pkg,
@@ -1317,13 +1387,7 @@ class PluginService:
                 PluginService.invalidate_plugin_model_providers_cache(tenant_id)
             return result
 
-        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE:
-            PluginManagerService.try_pre_uninstall_plugin(
-                PreUninstallPluginRequest(
-                    tenant_id=tenant_id,
-                    plugin_unique_identifier=plugin.plugin_unique_identifier,
-                )
-            )
+        PluginService._retain_plugin_version_for_enterprise(tenant_id, plugin.plugin_unique_identifier)
 
         result = manager.uninstall(tenant_id, plugin_installation_id)
         if not result:

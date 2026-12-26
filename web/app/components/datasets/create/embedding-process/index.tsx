@@ -1,21 +1,18 @@
-import type { FC } from 'react'
-import type { FullDocumentDetail } from '@/models/datasets'
+import type { DocumentResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowRightLine, RiLoader2Fill, RiTerminalBoxLine } from '@remixicon/react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import VectorSpaceAdmissionAlert from '@/app/components/datasets/common/vector-space-admission-alert'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
-import { useProcessRule } from '@/service/knowledge/use-dataset'
-import { useInvalidDocumentList } from '@/service/knowledge/use-document'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import IndexingProgressItem from './indexing-progress-item'
 import RuleDetail from './rule-detail'
 import UpgradeBanner from './upgrade-banner'
@@ -25,15 +22,18 @@ import { createDocumentLookup } from './utils'
 type EmbeddingProcessProps = {
   datasetId: string
   batchId: string
-  documents?: FullDocumentDetail[]
+  documents?: DocumentResponse[]
   indexingType?: string
   retrievalMethod?: RETRIEVE_METHOD
 }
 
 // Status header component
-const StatusHeader: FC<{ isEmbedding: boolean; isCompleted: boolean }> = ({
+const StatusHeader = ({
   isEmbedding,
   isCompleted,
+}: {
+  isEmbedding: boolean
+  isCompleted: boolean
 }) => {
   const { t } = useTranslation(['datasetDocuments'])
 
@@ -45,7 +45,7 @@ const StatusHeader: FC<{ isEmbedding: boolean; isCompleted: boolean }> = ({
     >
       {isEmbedding && (
         <>
-          <RiLoader2Fill aria-hidden="true" className="size-4 animate-spin" />
+          <span aria-hidden="true" className="i-ri-loader-2-fill size-4 animate-spin" />
           <span>{t(($) => $['embedding.processing'], { ns: 'datasetDocuments' })}</span>
         </>
       )}
@@ -55,43 +55,47 @@ const StatusHeader: FC<{ isEmbedding: boolean; isCompleted: boolean }> = ({
 }
 
 // Action buttons component
-const ActionButtons: FC<{
+const ActionButtons = ({
+  apiReferenceUrl,
+  documentsHref,
+  onNavigateToDocuments,
+}: {
   apiReferenceUrl: string
   documentsHref: string
   onNavigateToDocuments: () => void
-}> = ({ apiReferenceUrl, documentsHref, onNavigateToDocuments }) => {
+}) => {
   const { t } = useTranslation(['datasetCreation'])
 
   return (
     <div className="mt-6 flex flex-wrap items-center gap-2 py-2">
       <Link
-        href={apiReferenceUrl}
+        to={apiReferenceUrl}
         target="_blank"
         rel="noopener noreferrer"
         className={cn(buttonVariants(), 'w-fit')}
       >
-        <RiTerminalBoxLine className="size-4" />
+        <span aria-hidden="true" className="i-ri-terminal-box-line size-4" />
         <span>Access the API</span>
       </Link>
       <Link
-        href={documentsHref}
+        to={documentsHref}
         className={cn(buttonVariants({ variant: 'primary' }), 'w-fit')}
         onClick={onNavigateToDocuments}
       >
         <span>{t(($) => $['stepThree.navTo'], { ns: 'datasetCreation' })}</span>
-        <RiArrowRightLine className="size-4 stroke-current stroke-1" />
+        <span aria-hidden="true" className="i-ri-arrow-right-line size-4 stroke-current stroke-1" />
       </Link>
     </div>
   )
 }
 
-const EmbeddingProcess: FC<EmbeddingProcessProps> = ({
+const EmbeddingProcess = ({
   datasetId,
   batchId,
   documents = [],
   indexingType,
   retrievalMethod,
-}) => {
+}: EmbeddingProcessProps) => {
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -99,7 +103,9 @@ const EmbeddingProcess: FC<EmbeddingProcessProps> = ({
       select: (data) => data.billing.subscription.plan,
     }),
   )
-  const invalidDocumentList = useInvalidDocumentList()
+  const queryClient = useQueryClient()
+  const invalidDocumentList = () =>
+    invalidateQueryKeys(queryClient, [consoleQuery.datasets.byDatasetId.documents.get.key()])
   const apiReferenceUrl = useDatasetApiAccessUrl()
 
   // Polling hook for indexing status
@@ -110,7 +116,12 @@ const EmbeddingProcess: FC<EmbeddingProcessProps> = ({
 
   // Get process rule for the first document
   const firstDocumentId = documents[0]?.id
-  const { data: ruleDetail } = useProcessRule(firstDocumentId)
+  const { data: ruleDetail } = useQuery(
+    consoleQuery.datasets.processRule.get.queryOptions({
+      input: { query: { document_id: firstDocumentId } },
+      enabled: !!firstDocumentId,
+    }),
+  )
 
   // Document lookup utilities - memoized for performance
   const documentLookup = useMemo(() => createDocumentLookup(documents), [documents])

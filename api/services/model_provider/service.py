@@ -4,8 +4,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import and_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
 
 from services.credentials.query import CredentialQuery
 
@@ -15,6 +16,7 @@ if TYPE_CHECKING:
 from configs import dify_config
 from core.db.session_factory import session_factory
 from core.entities.model_entities import DefaultModelSetting, ModelWithProviderEntity, ProviderModelWithStatusEntity
+from core.entities.provider_configuration import configuration_for_model
 from core.entities.provider_entities import CredentialConfiguration
 from core.helper.position_helper import is_filtered
 from core.plugin.entities.plugin import PluginInstallationSource
@@ -23,6 +25,7 @@ from core.plugin.impl.model_runtime_factory import create_plugin_model_provider_
 from core.plugin.plugin_service import PluginService
 from core.provider_manager import ProviderManager
 from enums import DeploymentEdition
+from enums.provider import ProviderQuotaType
 from extensions import ext_hosting_provider
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import ModelType, ParameterRule
@@ -51,12 +54,14 @@ from services.entities.model_provider_entities import (
     SystemConfigurationResponse,
 )
 from services.errors.app_model_config import ProviderNotFoundError
+from services.feature_service import ProviderCatalogBilling
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass(slots=True)
 class _ProviderSummaryState:
+    has_free_quota: bool = False
     has_custom_provider: bool = False
     available_credentials: list[CredentialConfiguration] = field(default_factory=list)
     has_custom_models: bool = False
@@ -71,23 +76,45 @@ class ModelProviderService:
     Model Provider Service
     """
 
-    @staticmethod
-    def _get_provider_manager(tenant_id: str) -> ProviderManager:
+    def __init__(self, provider_manager: ProviderManager | None = None) -> None:
+        self._provider_manager = provider_manager
+
+    def _get_provider_manager(self, tenant_id: str) -> ProviderManager:
+        if self._provider_manager is not None:
+            return self._provider_manager
         return create_plugin_provider_manager(tenant_id=tenant_id)
 
     def get_default_model_selection(
         self, tenant_id: str, model_type: ModelType, *, session: Session
     ) -> tuple[str, str] | None:
         """Resolve a workspace default without creating or committing a default-model record."""
+        return self._get_saved_default_model_selection(tenant_id, model_type, session=session) or (
+            self._discover_default_model_selection(tenant_id, model_type)
+        )
+
+    def resolve_default_model_selection(
+        self, tenant_id: str, model_type: ModelType, *, session_factory: sessionmaker[Session]
+    ) -> tuple[str, str] | None:
+        """Read the saved choice in a short session, then discover a model if no choice is saved."""
+        with session_factory() as session:
+            saved_model = self._get_saved_default_model_selection(tenant_id, model_type, session=session)
+        return saved_model or self._discover_default_model_selection(tenant_id, model_type)
+
+    @staticmethod
+    def _get_saved_default_model_selection(
+        tenant_id: str, model_type: ModelType, *, session: Session
+    ) -> tuple[str, str] | None:
+        """Return the saved provider and model names, or None when there is no selection."""
         saved_model = session.execute(
             select(TenantDefaultModel.provider_name, TenantDefaultModel.model_name).where(
                 TenantDefaultModel.tenant_id == tenant_id,
                 TenantDefaultModel.model_type == model_type,
             )
         ).one_or_none()
-        if saved_model is not None:
-            return saved_model.provider_name, saved_model.model_name
+        return (saved_model.provider_name, saved_model.model_name) if saved_model is not None else None
 
+    def _discover_default_model_selection(self, tenant_id: str, model_type: ModelType) -> tuple[str, str] | None:
+        """Return the first active provider model, or None if discovery fails or finds none."""
         try:
             configurations = self._get_provider_manager(tenant_id).get_configurations(tenant_id)
             available_models = configurations.get_models(model_type=model_type, only_active=True)
@@ -199,13 +226,19 @@ class ModelProviderService:
 
         return provider_responses
 
+    def get_provider(self, tenant_id: str, provider: str) -> ProviderResponse:
+        """One provider as `get_provider_list` lists it; raises ProviderNotFoundError."""
+        name = self._get_provider_configuration(tenant_id, provider).provider.provider
+        return next(response for response in self.get_provider_list(tenant_id) if response.provider == name)
+
     @staticmethod
     def _load_provider_summary_states(tenant_id: str) -> dict[str, _ProviderSummaryState]:
-        """Load only the workspace columns required by the collapsed provider list."""
+        """Load workspace configuration metadata, including free quota row presence, without reading secrets."""
         with session_factory.create_session() as session:
-            custom_provider_rows = session.execute(
+            provider_rows = session.execute(
                 select(
                     Provider.provider_name,
+                    Provider.provider_type,
                     Provider.credential_id,
                     ProviderCredential.provider_name.label("credential_provider_name"),
                     ProviderCredential.credential_name,
@@ -219,8 +252,13 @@ class ModelProviderService:
                 )
                 .where(
                     Provider.tenant_id == tenant_id,
-                    Provider.provider_type == ProviderType.CUSTOM,
                     Provider.is_valid.is_(True),
+                    or_(
+                        Provider.provider_type == ProviderType.CUSTOM,
+                        and_(
+                            Provider.provider_type == ProviderType.SYSTEM, Provider.quota_type == ProviderQuotaType.FREE
+                        ),
+                    ),
                 )
             ).all()
             credential_rows = session.execute(
@@ -264,26 +302,23 @@ class ModelProviderService:
                 )
             )
 
-        selected_provider_priorities: dict[str, bool] = {}
-        for provider in custom_provider_rows:
+        for provider in provider_rows:
             provider_name = str(ModelProviderID(provider.provider_name))
             state = states[provider_name]
-            state.has_custom_provider = True
-
-            is_canonical_row = provider.provider_name == provider_name
-            if provider_name in selected_provider_priorities and not is_canonical_row:
-                continue
-            selected_provider_priorities[provider_name] = is_canonical_row
-            state.current_credential_id = provider.credential_id
-            if (
-                provider.credential_provider_name is not None
-                and str(ModelProviderID(provider.credential_provider_name)) == provider_name
-            ):
-                state.current_credential_name = provider.credential_name
-                state.current_credential_usable = True
-            else:
-                state.current_credential_name = None
-                state.current_credential_usable = False
+            if provider.provider_type == ProviderType.SYSTEM:
+                state.has_free_quota = True
+            elif not state.has_custom_provider or provider.provider_name == provider_name:
+                state.has_custom_provider = True
+                state.current_credential_id = provider.credential_id
+                if (
+                    provider.credential_provider_name is not None
+                    and str(ModelProviderID(provider.credential_provider_name)) == provider_name
+                ):
+                    state.current_credential_name = provider.credential_name
+                    state.current_credential_usable = True
+                else:
+                    state.current_credential_name = None
+                    state.current_credential_usable = False
 
         for model in custom_model_rows:
             states[str(ModelProviderID(model.provider_name))].has_custom_models = True
@@ -298,11 +333,6 @@ class ModelProviderService:
             states[provider_name].preferred_provider_type = preferred_provider.preferred_provider_type
 
         return dict(states)
-
-    @staticmethod
-    def _has_system_provider_hosting_configuration(provider: str) -> bool:
-        configuration = ext_hosting_provider.hosting_configuration.provider_map.get(provider)
-        return bool(configuration and configuration.enabled and configuration.quotas)
 
     @staticmethod
     def _select_binding(
@@ -339,7 +369,11 @@ class ModelProviderService:
     def get_provider_summary_list(
         self, tenant_id: str
     ) -> tuple[list[ModelProviderSummaryResponse], dict[str, ModelProviderPluginSummaryResponse]]:
-        """Build the complete first-screen provider projection without assembling provider configurations."""
+        """List workspace providers without reading credit balances or decrypting credentials.
+
+        A provider is configured if the workspace has custom configuration or is eligible for
+        hosting. If Billing is unavailable, report only workspace-owned configuration.
+        """
         # Read bindings first: remote-debug identity changes invalidate provider metadata
         # before the provider cache is consulted.
         bindings = PluginService.list_model_provider_bindings(tenant_id)
@@ -358,6 +392,7 @@ class ModelProviderService:
                 binding,
             )
 
+        billing = ProviderCatalogBilling(tenant_id)
         provider_summaries: list[ModelProviderSummaryResponse] = []
         emitted_provider_names: set[str] = set()
         for provider_entity in provider_entities:
@@ -381,11 +416,15 @@ class ModelProviderService:
             ) or state.has_custom_models
             custom_present = state.has_custom_provider or state.has_custom_models
             provider_binding = bindings_by_provider.get(provider_name)
+            hosting = ext_hosting_provider.hosting_configuration.provider_map.get(provider_name)
             system_enabled = bool(
                 provider_binding
-                and self._has_system_provider_hosting_configuration(provider_name)
-                and provider_binding.source != PluginInstallationSource.Package
+                and provider_binding.source == PluginInstallationSource.Marketplace
                 and provider_binding.verified
+                and hosting
+                and hosting.enabled
+                and hosting.quotas
+                and hosting.select_quota_type(billing.pool_type, has_free_quota=state.has_free_quota) is not None
             )
             preferred_provider_type = self._get_preferred_provider_type(
                 state,
@@ -441,6 +480,13 @@ class ModelProviderService:
             for plugin_id, binding in plugin_bindings.items()
         }
         return provider_summaries, plugin_summaries
+
+    def list_models(
+        self, tenant_id: str, *, provider: str | None = None, model_type: ModelType | None = None
+    ) -> list[ModelWithProviderEntity]:
+        """Models of every provider in the workspace, optionally narrowed to one provider or model type."""
+        provider_configurations = self._get_provider_manager(tenant_id).get_configurations(tenant_id)
+        return provider_configurations.get_models(provider=provider, model_type=model_type)
 
     def get_models_by_provider(self, tenant_id: str, provider: str) -> list[ModelWithProviderEntityResponse]:
         """
@@ -512,7 +558,7 @@ class ModelProviderService:
 
     def create_provider_credential(
         self, tenant_id: str, provider: str, credentials: dict[str, Any], credential_name: str | None
-    ) -> None:
+    ) -> str:
         """
         Create and save new provider credentials.
 
@@ -523,7 +569,7 @@ class ModelProviderService:
         :return:
         """
         provider_configuration = self._get_provider_configuration(tenant_id, provider)
-        provider_configuration.create_provider_credential(credentials, credential_name)
+        return provider_configuration.create_provider_credential(credentials, credential_name)
 
     def update_provider_credential(
         self,
@@ -561,15 +607,26 @@ class ModelProviderService:
         provider_configuration = self._get_provider_configuration(tenant_id, provider)
         provider_configuration.delete_provider_credential(credential_id=credential_id)
 
-    def switch_active_provider_credential(self, tenant_id: str, provider: str, credential_id: str):
-        """
-        :param tenant_id: workspace id
-        :param provider: provider name
-        :param credential_id: credential id
-        :return:
+    def switch_active_provider_credential(
+        self,
+        tenant_id: str,
+        provider: str,
+        credential_id: str,
+        *,
+        initialize_if_missing: bool = False,
+    ):
+        """Select a saved credential for the workspace provider.
+
+        The Enterprise activation endpoint can initialize a custom provider
+        for a credential that assignment has already saved.
         """
         provider_configuration = self._get_provider_configuration(tenant_id, provider)
-        provider_configuration.switch_active_provider_credential(credential_id=credential_id)
+        if initialize_if_missing:
+            provider_configuration.switch_active_provider_credential(
+                credential_id=credential_id, initialize_if_missing=True
+            )
+        else:
+            provider_configuration.switch_active_provider_credential(credential_id=credential_id)
 
     def get_model_credential(
         self, tenant_id: str, provider: str, model_type: str, model: str, credential_id: str | None
@@ -615,7 +672,7 @@ class ModelProviderService:
         model: str,
         credentials: dict[str, Any],
         credential_name: str | None,
-    ) -> None:
+    ) -> str:
         """
         create and save model credentials.
 
@@ -628,7 +685,7 @@ class ModelProviderService:
         :return:
         """
         provider_configuration = self._get_provider_configuration(tenant_id, provider)
-        provider_configuration.create_custom_model_credential(
+        return provider_configuration.create_custom_model_credential(
             model_type=ModelType(model_type),
             model=model,
             credentials=credentials,
@@ -683,7 +740,14 @@ class ModelProviderService:
         )
 
     def switch_active_custom_model_credential(
-        self, tenant_id: str, provider: str, model_type: str, model: str, credential_id: str
+        self,
+        tenant_id: str,
+        provider: str,
+        model_type: str,
+        model: str,
+        credential_id: str,
+        *,
+        initialize_if_missing: bool = False,
     ):
         """
         switch model credentials.
@@ -696,6 +760,11 @@ class ModelProviderService:
         :return:
         """
         provider_configuration = self._get_provider_configuration(tenant_id, provider)
+        if initialize_if_missing:
+            provider_configuration.switch_custom_model_credential(
+                model_type=ModelType(model_type), model=model, credential_id=credential_id, initialize_if_missing=True
+            )
+            return
         provider_configuration.switch_custom_model_credential(
             model_type=ModelType(model_type), model=model, credential_id=credential_id
         )
@@ -720,7 +789,7 @@ class ModelProviderService:
 
     def remove_model(self, tenant_id: str, provider: str, model_type: str, model: str):
         """
-        remove model credentials.
+        Remove a custom model from the provider's model list, keeping its saved credentials.
 
         :param tenant_id: workspace id
         :param provider: provider name
@@ -792,15 +861,16 @@ class ModelProviderService:
 
     def get_model_parameter_rules(self, tenant_id: str, provider: str, model: str) -> list[ParameterRule]:
         """
-        get model parameter rules.
-        Only supports LLM.
+        Get LLM parameter rules using credentials from the same route as inference.
 
         :param tenant_id: workspace id
         :param provider: provider name
         :param model: model name
         :return:
         """
-        provider_configuration = self._get_provider_configuration(tenant_id, provider)
+        provider_configuration = configuration_for_model(
+            self._get_provider_configuration(tenant_id, provider), ModelType.LLM, model
+        )
 
         # fetch credentials
         credentials = provider_configuration.get_current_credentials(model_type=ModelType.LLM, model=model)
@@ -867,6 +937,49 @@ class ModelProviderService:
                 label=I18nObject(en_US=saved_model.provider_name, zh_Hans=saved_model.provider_name),
                 supported_model_types=[],
             ),
+        )
+
+    def initialize_default_llm(self, tenant_id: str) -> None:
+        """Save the first active LLM during onboarding without replacing a configured default."""
+        saved_default = select(TenantDefaultModel.id).where(
+            TenantDefaultModel.tenant_id == tenant_id,
+            TenantDefaultModel.model_type == ModelType.LLM,
+        )
+        with session_factory.create_session() as session:
+            if session.scalar(saved_default) is not None:
+                return
+
+        configurations = self._get_provider_manager(tenant_id).get_configurations(tenant_id)
+        available_models = configurations.get_models(model_type=ModelType.LLM, only_active=True)
+        if not available_models:
+            logger.info("No active LLM available for default model initialization, tenant_id: %s", tenant_id)
+            return
+
+        model = available_models[0]
+        try:
+            with session_factory.create_session() as session, session.begin():
+                if session.scalar(saved_default) is not None:
+                    return
+                session.add(
+                    TenantDefaultModel(
+                        tenant_id=tenant_id,
+                        model_type=ModelType.LLM,
+                        provider_name=model.provider.provider,
+                        model_name=model.model,
+                    )
+                )
+        except IntegrityError:
+            # A concurrent initializer or user selection may have saved the default first.
+            with session_factory.create_session() as session:
+                if session.scalar(saved_default) is None:
+                    raise
+            return
+
+        logger.info(
+            "Initialized default LLM for tenant %s: provider=%s model=%s",
+            tenant_id,
+            model.provider.provider,
+            model.model,
         )
 
     def update_default_model_of_model_type(self, tenant_id: str, model_type: str, provider: str, model: str):

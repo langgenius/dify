@@ -1,20 +1,18 @@
-import { memo } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { IS_PROD, ZENDESK_WIDGET_KEY } from '@/config'
-import { getOptionalSystemFeatures } from '@/features/system-features/server'
-import { headers } from '@/next/headers'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { getRuntimeCspNonce } from '@/utils/csp-nonce'
 import { ZendeskScript } from './script'
 
-const Zendesk = async () => {
-  if (!ZENDESK_WIDGET_KEY) return null
+export function Zendesk() {
+  const { data: systemFeatures } = useQuery({
+    ...systemFeaturesQueryOptions(),
+    enabled: Boolean(ZENDESK_WIDGET_KEY),
+  })
 
-  const systemFeatures = await getOptionalSystemFeatures()
+  if (!ZENDESK_WIDGET_KEY) return null
   if (!systemFeatures || systemFeatures.deployment_edition !== 'CLOUD') return null
 
-  const nonce = IS_PROD ? ((await headers()).get('x-nonce') ?? '') : ''
-  /* v8 ignore next -- `nonce` is always a string (`''` or header value), so nullish fallback is unreachable in runtime. @preserve */
-  const scriptNonce = nonce ?? undefined
-
-  return <ZendeskScript nonce={scriptNonce} widgetKey={ZENDESK_WIDGET_KEY} />
+  const nonce = IS_PROD ? (getRuntimeCspNonce() ?? '') : ''
+  return <ZendeskScript nonce={nonce} widgetKey={ZENDESK_WIDGET_KEY} />
 }
-
-export default memo(Zendesk)

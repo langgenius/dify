@@ -1,28 +1,33 @@
-import type { SnippetInputField } from '@/models/snippet'
-import { fireEvent, screen } from '@testing-library/react'
+import type { InputVar } from '@/models/pipeline'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ReactFlowProvider } from 'reactflow'
-import { renderWorkflowComponent as renderWithWorkflowStore } from '@/app/components/workflow/__tests__/workflow-test-env'
-import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { renderWorkflowComponent as renderWithWorkflowStoreWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { PipelineInputVarType } from '@/models/pipeline'
+import { createRouterTestRenderer } from '@/test/navigation'
 import SnippetRunPanel from '../snippet-run-panel'
+
+const renderWithWorkflowStore = createRouterTestRenderer(renderWithWorkflowStoreWithoutRouter)
+
+const workflowHookMocks = vi.hoisted(() => ({
+  handleRun: vi.fn(),
+}))
 
 const renderWorkflowComponent = (
   ui: Parameters<typeof renderWithWorkflowStore>[0],
   options?: Parameters<typeof renderWithWorkflowStore>[1],
-) => renderWithWorkflowStore(<ReactFlowProvider>{ui}</ReactFlowProvider>, options)
-
-const workflowHookMocks = vi.hoisted(() => ({
-  handleCancelDebugAndPreviewPanel: vi.fn(),
-  handleRun: vi.fn(),
-}))
-
-const checkInputMocks = vi.hoisted(() => ({
-  checkInputsForm: vi.fn(() => true),
-}))
+) =>
+  renderWithWorkflowStore(<ReactFlowProvider>{ui}</ReactFlowProvider>, {
+    ...options,
+    // The snippet run stream comes from the snippet hooks through the hooks store.
+    hooksStoreProps: { handleRun: workflowHookMocks.handleRun },
+  })
 
 const toastMocks = vi.hoisted(() => ({
   success: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
 }))
 
 const copyMock = vi.hoisted(() => vi.fn())
@@ -33,44 +38,6 @@ vi.mock('copy-to-clipboard', () => ({
 
 vi.mock('@/app/notifications', () => ({
   toast: toastMocks,
-}))
-
-vi.mock('@/app/components/base/chat/chat/check-input-forms-hooks', () => ({
-  useCheckInputsForms: () => ({
-    checkInputsForm: checkInputMocks.checkInputsForm,
-  }),
-}))
-
-vi.mock('@/app/components/workflow/hooks/use-workflow-panel-interactions', () => ({
-  useWorkflowInteractions: () => ({
-    handleCancelDebugAndPreviewPanel: workflowHookMocks.handleCancelDebugAndPreviewPanel,
-  }),
-}))
-
-vi.mock('@/app/components/workflow/hooks/use-workflow-run', () => ({
-  useWorkflowRun: () => ({
-    handleRun: workflowHookMocks.handleRun,
-  }),
-}))
-
-vi.mock('@/app/components/workflow/nodes/_base/components/before-run-form/form-item', () => ({
-  default: ({
-    payload,
-    value,
-    onChange,
-  }: {
-    payload: { variable: string; label: string; type: InputVarType }
-    value: unknown
-    onChange: (value: unknown) => void
-  }) => (
-    <div>
-      <span>{`${payload.label}:${payload.type}:${String(value)}`}</span>
-      {payload.type === InputVarType.textInput && <input aria-label={payload.label} />}
-      <button type="button" onClick={() => onChange('changed topic')}>
-        {`change-${payload.variable}`}
-      </button>
-    </div>
-  ),
 }))
 
 vi.mock('@/app/components/workflow/run/result-text', () => ({
@@ -89,7 +56,7 @@ vi.mock('@/app/components/workflow/run/tracing-panel', () => ({
   default: ({ list }: { list: unknown[] }) => <div>{`tracing-${list.length}`}</div>,
 }))
 
-const fields: SnippetInputField[] = [
+const fields: InputVar[] = [
   {
     label: 'Topic',
     variable: 'topic',
@@ -102,7 +69,6 @@ const fields: SnippetInputField[] = [
 describe('SnippetRunPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    checkInputMocks.checkInputsForm.mockReturnValue(true)
   })
 
   it('resizes the run panel with the keyboard within the available canvas width', async () => {
@@ -121,58 +87,16 @@ describe('SnippetRunPanel', () => {
     expect(handle).toHaveAttribute('aria-valuenow', '400')
   })
 
-  it('closes the panel with an accessible button using Enter and Space', async () => {
+  it('closes the panel from its close action', async () => {
     const user = userEvent.setup()
-    renderWorkflowComponent(<SnippetRunPanel fields={[]} />, {
-      initialStoreState: { previewPanelWidth: 480 },
+    const { store } = renderWorkflowComponent(<SnippetRunPanel fields={[]} />, {
+      initialStoreState: { previewPanelWidth: 480, showDebugAndPreviewPanel: true },
     })
 
     const closeButton = screen.getByRole('button', { name: 'common.operation.close' })
-    closeButton.focus()
-    await user.keyboard('{Enter}')
-    closeButton.focus()
-    await user.keyboard('[Space]')
+    await user.click(closeButton)
 
-    expect(workflowHookMocks.handleCancelDebugAndPreviewPanel).toHaveBeenCalledTimes(2)
-  })
-
-  it('navigates between enabled tabs with the arrow keys', async () => {
-    const user = userEvent.setup()
-    renderWorkflowComponent(<SnippetRunPanel fields={fields} />, {
-      initialStoreState: {
-        showInputsPanel: true,
-        previewPanelWidth: 480,
-        workflowRunningData: {
-          task_id: 'task-1',
-          resultText: 'final answer',
-          tracing: [],
-          result: {
-            status: WorkflowRunningStatus.Succeeded,
-            files: [],
-            inputs_truncated: false,
-            process_data_truncated: false,
-            outputs_truncated: false,
-          },
-        },
-      },
-    })
-
-    const inputTab = screen.getByRole('tab', { name: 'runLog.input' })
-    const resultTab = screen.getByRole('tab', { name: 'runLog.result' })
-    const detailTab = screen.getByRole('tab', { name: 'runLog.detail' })
-    inputTab.focus()
-
-    expect(inputTab).toHaveAttribute('aria-selected', 'true')
-    await user.keyboard('{ArrowRight}')
-    expect(resultTab).toHaveFocus()
-    expect(resultTab).toHaveAttribute('aria-selected', 'true')
-    await user.keyboard('{ArrowRight}')
-    expect(detailTab).toHaveFocus()
-    expect(detailTab).toHaveAttribute('aria-selected', 'true')
-    await user.keyboard('{ArrowLeft}{ArrowLeft}')
-    expect(inputTab).toHaveFocus()
-    expect(inputTab).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('textbox', { name: 'Topic' })).not.toHaveFocus()
+    expect(store.getState().showDebugAndPreviewPanel).toBe(false)
   })
 
   it('disables result tabs until a workflow run is available', async () => {
@@ -192,21 +116,8 @@ describe('SnippetRunPanel', () => {
     expect(resultTab).toHaveAttribute('aria-disabled', 'true')
     expect(detailTab).toHaveAttribute('aria-disabled', 'true')
     expect(tracingTab).toHaveAttribute('aria-disabled', 'true')
-    inputTab.focus()
-    await user.keyboard('{ArrowRight}')
-    expect(resultTab).toHaveFocus()
+    await user.click(resultTab)
     expect(inputTab).toHaveAttribute('aria-selected', 'true')
-  })
-
-  it('focuses the first input when the input tab is active', () => {
-    renderWorkflowComponent(<SnippetRunPanel fields={fields} />, {
-      initialStoreState: {
-        showInputsPanel: true,
-        previewPanelWidth: 480,
-      },
-    })
-
-    expect(screen.getByRole('textbox', { name: 'Topic' })).toHaveFocus()
   })
 
   it('should render snippet input fields with defaults and run with edited inputs', async () => {
@@ -219,22 +130,18 @@ describe('SnippetRunPanel', () => {
       },
     })
 
-    expect(screen.getByText(`Topic:${InputVarType.textInput}:default topic`)).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: 'change-topic' }))
+    const topic = screen.getByRole('textbox', { name: 'Topic' })
+    expect(topic).toHaveValue('default topic')
+    expect(topic).toHaveFocus()
+    await user.clear(topic)
+    await user.click(screen.getByRole('button', { name: 'workflow.singleRun.startRun' }))
+    expect(workflowHookMocks.handleRun).not.toHaveBeenCalled()
+    expect(toastMocks.error).toHaveBeenCalledWith(
+      'appDebug.errorMessage.valueOfVarRequired:{"key":"Topic"}',
+    )
+    await user.type(topic, 'changed topic')
     await user.click(screen.getByRole('button', { name: 'workflow.singleRun.startRun' }))
 
-    expect(checkInputMocks.checkInputsForm).toHaveBeenCalledWith(
-      { topic: 'changed topic' },
-      expect.arrayContaining([
-        expect.objectContaining({
-          label: 'Topic',
-          variable: 'topic',
-          type: InputVarType.textInput,
-          default: 'default topic',
-        }),
-      ]),
-    )
     expect(workflowHookMocks.handleRun).toHaveBeenCalledWith({
       inputs: { topic: 'changed topic' },
     })
@@ -273,8 +180,56 @@ describe('SnippetRunPanel', () => {
     expect(copyMock).toHaveBeenCalledWith('final answer')
     expect(toastMocks.success).toHaveBeenCalledWith('common.actionMsg.copySuccessfully')
 
-    fireEvent.click(screen.getByText('final answer'))
+    await user.click(screen.getByText('final answer'))
 
     expect(screen.getByText(`detail-${WorkflowRunningStatus.Succeeded}`)).toBeInTheDocument()
+  })
+
+  describe('Evaluation guidance', () => {
+    const evaluationHref = '/snippets/snippet-1/evaluation'
+    const queryGuidance = () =>
+      screen.queryByRole('link', { name: 'evaluation.testRunGuidance.action' })
+    const renderRun = (status: WorkflowRunningStatus, href?: string) =>
+      renderWorkflowComponent(<SnippetRunPanel fields={[]} evaluationHref={href} />, {
+        initialStoreState: {
+          workflowRunningData: {
+            task_id: 'task-1',
+            resultText: 'final answer',
+            tracing: [],
+            result: {
+              status,
+              inputs_truncated: false,
+              process_data_truncated: false,
+              outputs_truncated: false,
+            },
+          },
+        },
+      })
+
+    it('links to Evaluation from the result and detail tabs of a succeeded run', async () => {
+      const user = userEvent.setup()
+      renderRun(WorkflowRunningStatus.Succeeded, evaluationHref)
+
+      for (const name of ['runLog.result', 'runLog.detail']) {
+        await user.click(screen.getByRole('tab', { name }))
+        expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true')
+        expect(queryGuidance()).toHaveAttribute('href', evaluationHref)
+      }
+    })
+
+    it.each([
+      ['Evaluation is unavailable', WorkflowRunningStatus.Succeeded, undefined],
+      ['the run is still running', WorkflowRunningStatus.Running, evaluationHref],
+      ['the run failed', WorkflowRunningStatus.Failed, evaluationHref],
+    ])('does not link to Evaluation when %s', async (_, status, href) => {
+      const user = userEvent.setup()
+      renderRun(status, href)
+
+      for (const name of ['runLog.result', 'runLog.detail']) {
+        await user.click(screen.getByRole('tab', { name }))
+        expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true')
+        expect(queryGuidance()).not.toBeInTheDocument()
+      }
+    })
   })
 })

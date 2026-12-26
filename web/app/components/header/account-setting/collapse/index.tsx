@@ -27,13 +27,16 @@ const Collapse = <T extends IItem>({
     <div className={cn('overflow-hidden rounded-xl bg-background-section-burn', wrapperClassName)}>
       <button
         type="button"
-        className="flex w-full cursor-pointer items-center justify-between border-none bg-transparent px-3 py-2 text-left text-xs leading-4.5 font-medium text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+        className="flex w-full items-center justify-between border-none bg-transparent px-3 py-2 text-start text-xs leading-4.5 font-medium text-text-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
         onClick={toggle}
       >
         {title}
         <span
-          aria-hidden
-          className={`${open ? 'i-heroicons-chevron-down' : 'i-heroicons-chevron-right'} size-3 text-components-button-tertiary-text`}
+          aria-hidden="true"
+          className={cn(
+            'size-3 text-components-button-tertiary-text',
+            open ? 'i-ri-arrow-down-s-line' : 'i-ri-arrow-right-s-line',
+          )}
         />
       </button>
       {open && (
@@ -42,7 +45,7 @@ const Collapse = <T extends IItem>({
             <button
               key={item.key}
               type="button"
-              className="block w-full border-none bg-transparent p-0 text-left"
+              className="block w-full border-none bg-transparent p-0 text-start"
               onClick={() => onSelect?.(item)}
             >
               {renderItem(item)}

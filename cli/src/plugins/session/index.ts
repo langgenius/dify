@@ -4,26 +4,29 @@ import { z } from 'zod'
 import { BaseError, notLoggedIn } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 import { definePlugin } from '@/kernel/plugin'
-import { env } from '@/plugins/env'
-import { STORAGE_MODES, YamlStore } from '@/store/store'
+import { ENV, env } from '@/plugins/env'
+import { io } from '@/plugins/io'
+import { localFile, REMOVE } from '@/store/local-file'
+import { STORAGE_MODES } from '@/store/store'
 
 export const LOGIN_FILE_NAME = 'login.yml'
-export const LOGIN_SCHEMA_VERSION = 1
 export const ENV_LOGIN_EMAIL = 'env'
 
-const ACCOUNT_SCHEMA = z.object({ id: z.string(), email: z.string(), name: z.string() })
+const LOGIN_SCHEMA = z.object({
+  server: z.string(),
+  email: z.string(),
+  token_storage: z.enum(STORAGE_MODES),
+  account: z
+    .object({ id: z.string(), email: z.string(), name: z.string() })
+    .nullable()
+    .default(null),
+  workspace_id: z.string().nullable().default(null),
+  insecure: z.boolean().default(false),
+  // The config dir's installation id at login; null for a login saved before device ids.
+  device_id: z.string().nullable().default(null),
+})
 
-const LOGIN_SCHEMA = z
-  .object({
-    schema_version: z.literal(LOGIN_SCHEMA_VERSION),
-    server: z.string(),
-    email: z.string(),
-    account: ACCOUNT_SCHEMA.nullable(),
-    workspace_id: z.string().nullable(),
-    token_storage: z.enum(STORAGE_MODES),
-    insecure: z.boolean(),
-  })
-  .strict()
+type LoginDoc = z.infer<typeof LOGIN_SCHEMA>
 
 export type Login = Readonly<{
   server: string
@@ -32,6 +35,7 @@ export type Login = Readonly<{
   workspaceId: string | null
   tokenStorage: StorageMode
   insecure: boolean
+  deviceId: string | null
 }>
 
 export type SessionService = {
@@ -43,19 +47,19 @@ export type SessionService = {
   readonly fromEnv: boolean
 }
 
-function loginToDoc(login: Login): z.infer<typeof LOGIN_SCHEMA> {
+function loginToDoc(login: Login): LoginDoc {
   return {
-    schema_version: LOGIN_SCHEMA_VERSION,
     server: login.server,
     email: login.email,
     account: login.account,
     workspace_id: login.workspaceId,
     token_storage: login.tokenStorage,
     insecure: login.insecure,
+    device_id: login.deviceId,
   }
 }
 
-function docToLogin(doc: z.infer<typeof LOGIN_SCHEMA>): Login {
+function docToLogin(doc: LoginDoc): Login {
   return {
     server: doc.server,
     email: doc.email,
@@ -63,18 +67,22 @@ function docToLogin(doc: z.infer<typeof LOGIN_SCHEMA>): Login {
     workspaceId: doc.workspace_id,
     tokenStorage: doc.token_storage,
     insecure: doc.insecure,
+    deviceId: doc.device_id,
   }
 }
 
 export const session = definePlugin({
   name: 'session',
-  needs: [env],
+  needs: [env, io],
   build: async (ctx): Promise<SessionService> => {
     const { server, token: envToken, workspaceId: envWorkspaceId, configDir } = await ctx.get(env)
     // An env login is the pair: a server on its own only says where to log in.
     const fromEnv = server !== undefined && envToken !== undefined
-    const path = join(configDir, LOGIN_FILE_NAME)
-    const store = new YamlStore(path)
+    const file = localFile(
+      join(configDir, LOGIN_FILE_NAME),
+      LOGIN_SCHEMA,
+      (await ctx.get(io)).notice,
+    )
 
     const envLogin: Login | null = fromEnv
       ? {
@@ -84,20 +92,13 @@ export const session = definePlugin({
           workspaceId: envWorkspaceId ?? null,
           tokenStorage: 'file',
           insecure: false,
+          deviceId: null,
         }
       : null
 
     async function readLogin(): Promise<Login | null> {
-      const raw = await store.getTyped<unknown>()
-      if (raw === null) return null
-      const result = LOGIN_SCHEMA.safeParse(raw)
-      if (!result.success) {
-        throw new BaseError({
-          code: ErrorCode.Unknown,
-          message: `${path} failed validation: ${result.error.issues.map((issue) => issue.message).join('; ')}`,
-        })
-      }
-      return docToLogin(result.data)
+      const doc = await file.read()
+      return doc === null ? null : docToLogin(doc)
     }
 
     const current = async (): Promise<Login | null> => envLogin ?? readLogin()
@@ -106,7 +107,8 @@ export const session = definePlugin({
       current,
       require: async () => {
         const login = await current()
-        if (login === null) throw notLoggedIn()
+        if (login === null)
+          throw notLoggedIn(`no login saved in ${configDir}; ${ENV.ConfigDir} picks this folder`)
         return login
       },
       save: async (login: Login) => {
@@ -116,11 +118,11 @@ export const session = definePlugin({
             message: 'cannot save a login while DIFY_SERVER/DIFY_TOKEN are set',
           })
         }
-        await store.setTyped(loginToDoc(login))
+        await file.update(() => loginToDoc(login))
       },
       clear: async () => {
         if (fromEnv) return
-        await store.rm()
+        await file.update(() => REMOVE)
       },
       workspaceId: async () => {
         if (envWorkspaceId !== undefined) return envWorkspaceId

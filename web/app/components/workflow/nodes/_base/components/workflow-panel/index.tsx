@@ -1,62 +1,82 @@
-import type { CSSProperties, FC, KeyboardEvent, ReactNode } from 'react'
-import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list'
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list/types'
+import type { TracingPanelProps } from '@/app/components/workflow/run/tracing-panel'
 import type { Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
+import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiCloseLine, RiPlayLargeLine } from '@remixicon/react'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { debounce } from 'es-toolkit/compat'
+import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
-import { cloneElement, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  cloneElement,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStore as useAppStore } from '@/app/components/app/store'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ResizeHandle from '@/app/components/base/resize-handle'
-import { UserAvatarList } from '@/app/components/base/user-avatar-list'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
-import {
-  AuthCategory,
-  AuthorizedInDataSourceNode,
-  AuthorizedInNode,
-  PluginAuth,
-  PluginAuthInDataSourceNode,
-} from '@/app/components/plugins/plugin-auth'
-import { usePluginStore } from '@/app/components/plugins/plugin-detail-panel/store'
+import AuthorizedInDataSourceNode from '@/app/components/plugins/plugin-auth/authorized-in-data-source-node'
+import PluginAuthInDataSourceNode from '@/app/components/plugins/plugin-auth/plugin-auth-in-datasource-node'
+import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { ReadmeEntrance } from '@/app/components/plugins/readme-panel/entrance'
+import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import BlockIcon from '@/app/components/workflow/block-icon'
+import {
+  NodeEditorAvatars,
+  NodePanelEditingFrame,
+} from '@/app/components/workflow/collaboration/components/node-editors'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { useCollaboration } from '@/app/components/workflow/collaboration/hooks/use-collaboration'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
-import { NodeActionsDropdown } from '@/app/components/workflow/node-actions-menu'
+import { getNodeEditors } from '@/app/components/workflow/collaboration/utils/node-editors'
+import {
+  editorAppIdAtom,
+  editorResourceAtom,
+} from '@/app/components/workflow/editor-resource/state'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { NodeActionsMenu } from '@/app/components/workflow/node-actions-menu'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
+import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
+import { OldVersionLabel } from '@/app/components/workflow/nodes/human-input/old-version-label'
 import { useSetWorkflowNodePanelWidth } from '@/app/components/workflow/persistence/local-storage-options'
+import { AgentInputTruncationCanvasScope } from '@/app/components/workflow/run/agent-input-truncation-canvas-scope'
 import { useLogs } from '@/app/components/workflow/run/hooks'
 import SpecialResultPanel from '@/app/components/workflow/run/special-result-panel'
-import { useStore } from '@/app/components/workflow/store'
+import TracingPanel from '@/app/components/workflow/run/tracing-panel'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
+import { getNodeCatalogType, hasRetryNode } from '@/app/components/workflow/utils/node'
 import {
   canRunBySingle,
-  getNodeCatalogType,
   hasErrorHandleNode,
-  hasRetryNode,
   isSupportCustomRunForm,
-} from '@/app/components/workflow/utils'
+} from '@/app/components/workflow/utils/workflow'
+import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { useAllBuiltInTools } from '@/service/use-tools'
-import { useAllTriggerPlugins } from '@/service/use-triggers'
-import { FlowType } from '@/types/common'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { useExternalAgentSingleRunCompletion } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run-completion'
+import { useResolvedTheme } from '@/features/theme/hooks'
+import { consoleQuery } from '@/service/console'
+import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { useAvailableBlocks } from '../../../../hooks/use-available-blocks'
 import useInspectVarsCrud from '../../../../hooks/use-inspect-vars-crud'
 import { useNodeDataUpdate } from '../../../../hooks/use-node-data-update'
 import { useNodesInteractions } from '../../../../hooks/use-nodes-interactions'
 import { useNodesMetaData } from '../../../../hooks/use-nodes-meta-data'
-import { useToolIcon } from '../../../../hooks/use-tool-icon'
+import { useToolIconSources } from '../../../../hooks/use-tool-icon'
 import { useNodesReadOnly } from '../../../../hooks/use-workflow'
 import { useWorkflowHistory, WorkflowHistoryEvent } from '../../../../hooks/use-workflow-history'
 import { useResizePanel } from '../../hooks/use-resize-panel'
@@ -66,6 +86,7 @@ import ErrorHandleOnPanel from '../error-handle/error-handle-on-panel'
 import HelpLink from '../help-link'
 import NextStep from '../next-step'
 import RetryOnPanel from '../retry/retry-on-panel'
+import SingleRunButton from '../single-run-button'
 import { DescriptionInput, TitleInput } from '../title-description-input'
 import {
   clampNodePanelWidth,
@@ -83,8 +104,11 @@ import {
   StartPlaceholderPanelDescription,
   StartPlaceholderPanelTitle,
 } from './start-placeholder-panel'
+import ToolAuthorization from './tool-authorization'
 import { TriggerSubscription } from './trigger-subscription'
 import { TabType } from './types'
+
+const renderTracingPanel = (props: TracingPanelProps) => <TracingPanel {...props} />
 
 type BasePanelProps = {
   children: ReactNode
@@ -92,19 +116,22 @@ type BasePanelProps = {
   data: Node['data']
 }
 
-const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
-  const { t } = useTranslation(['common', 'workflow', 'workflowDebug'])
+const BasePanel = ({ id, data, children }: BasePanelProps) => {
+  const { t } = useTranslation(['common', 'workflow', 'workflowDebug', 'agentRoster'])
   const panelId = useId()
   const language = useLanguage()
-  const appId = useStore((s) => s.appId)
+  const appId = useAtomValue(editorAppIdAtom)
   const { data: userProfile } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile,
   })
   const canEdit = useHooksStore((s) => s.accessControl.canEdit)
-  const { isConnected, nodePanelPresence } = useCollaboration(appId as string, canEdit)
+  const { isConnected, nodePanelPresence } = useCollaboration(appId, canEdit)
   const messageLogItem = useStore((state) => state.messageLogItem)
   const isSingleRunning = data._singleRunningStatus === NodeRunningStatus.Running
+  const isExternalSingleWaiting =
+    isExternalAgentWorkflowPreviewData(data) &&
+    (isSingleRunning || data._singleRunningStatus === NodeRunningStatus.Paused)
 
   const currentUserPresence = useMemo(() => {
     const userId = userProfile?.id || ''
@@ -134,18 +161,10 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     }
   }, [id, isConnected, currentUserPresence])
 
-  const viewingUsers = useMemo(() => {
-    const presence = nodePanelPresence?.[id]
-    if (!presence) return []
-
-    return Object.values(presence)
-      .filter((viewer) => viewer.userId && viewer.userId !== currentUserPresence.userId)
-      .map((viewer) => ({
-        id: viewer.userId,
-        name: viewer.username,
-        avatar_url: viewer.avatar || null,
-      }))
-  }, [currentUserPresence.userId, id, nodePanelPresence])
+  const [latestEditor, ...otherEditors] = useMemo(
+    () => getNodeEditors(nodePanelPresence, id, currentUserPresence.userId),
+    [currentUserPresence.userId, id, nodePanelPresence],
+  )
 
   const showSingleRunPanel = useStore((s) => s.showSingleRunPanel)
   const workflowCanvasWidth = useStore((s) => s.workflowCanvasWidth)
@@ -236,7 +255,9 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     getNodeCatalogType(data),
     data.isInIteration || data.isInLoop,
   )
-  const toolIcon = useToolIcon(data)
+  const toolIcons = useToolIconSources(data)
+  const theme = useResolvedTheme()
+  const toolIcon = (theme === 'dark' && toolIcons.toolIconDark) || toolIcons.toolIcon || ''
 
   const { saveStateToHistory } = useWorkflowHistory()
 
@@ -260,20 +281,40 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
   const isChildNode = !!(data.isInIteration || data.isInLoop)
   const nodeMetaType = getNodeCatalogType(data)
   const isSupportSingleRun = canRunBySingle(data.type, isChildNode)
-  const appDetail = useAppStore((state) => state.appDetail)
 
-  const hasClickRunning = useRef(false)
+  const [hasClickRunning, setHasClickRunning] = useState(
+    () => data._singleRunningStatus === NodeRunningStatus.Running,
+  )
   const [isPaused, setIsPaused] = useState(false)
+  const [prevId, setPrevId] = useState(id)
+  const [prevData, setPrevData] = useState(data)
 
-  useEffect(() => {
+  let nextHasClickRunning = hasClickRunning
+  let nextIsPaused = isPaused
+
+  if (prevId !== id) {
+    setPrevId(id)
+    nextHasClickRunning = false
+    nextIsPaused = false
+  }
+
+  if (prevId !== id || prevData !== data) {
+    setPrevData(data)
     if (data._singleRunningStatus === NodeRunningStatus.Running) {
-      hasClickRunning.current = true
-      setIsPaused(false)
-    } else if (data._isSingleRun && data._singleRunningStatus === undefined && hasClickRunning) {
-      setIsPaused(true)
-      hasClickRunning.current = false
+      nextHasClickRunning = true
+      nextIsPaused = false
+    } else if (
+      data._isSingleRun &&
+      data._singleRunningStatus === undefined &&
+      nextHasClickRunning
+    ) {
+      nextIsPaused = true
+      nextHasClickRunning = false
     }
-  }, [data])
+  }
+
+  if (nextHasClickRunning !== hasClickRunning) setHasClickRunning(nextHasClickRunning)
+  if (nextIsPaused !== isPaused) setIsPaused(nextIsPaused)
 
   const updateNodeRunningStatus = useCallback(
     (status: NodeRunningStatus) => {
@@ -288,13 +329,9 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     [handleNodeDataUpdate, id, data],
   )
 
-  useEffect(() => {
-    hasClickRunning.current = false
-  }, [id])
-
   const { nodesMap } = useNodesMetaData()
 
-  const configsMap = useHooksStore((s) => s.configsMap)
+  const resource = useAtomValue(editorResourceAtom)
   const canRun = useHooksStore((s) => s.accessControl.canRun)
   const {
     isShowSingleRun,
@@ -304,6 +341,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     runInputDataRef,
     runResult,
     setRunResult,
+    completeExternalRun,
     getInputVars,
     toVarInputs,
     tabType,
@@ -316,21 +354,36 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     setRunInputData,
     handleStop,
     handleSingleRun,
+    singleRunDisabledReason,
     handleRunWithParams,
     getExistVarValuesInForms,
     getFilteredExistVarForms,
   } = useLastRun<typeof data>({
     id,
-    flowId: configsMap?.flowId || '',
-    flowType: configsMap?.flowType || FlowType.appFlow,
+    resource,
     data,
     defaultRunInputData: nodesMap?.[nodeMetaType]?.defaultRunInputData || {},
     isPaused,
   })
+  const externalRun = isExternalAgentWorkflowPreviewData(data) ? data : undefined
+  const docLink = useDocLink()
+  const externalBindingEpoch = externalRun
+    ? (externalRun.agent_binding?.binding_epoch ?? null)
+    : undefined
+  useExternalAgentSingleRunCompletion({
+    resource,
+    nodeId: id,
+    bindingEpoch: externalBindingEpoch,
+    executionId: externalRun?._externalSingleRunExecutionId,
+    createdAt: externalRun?._externalSingleRunCreatedAt,
+    onCompleted: completeExternalRun,
+  })
 
-  useEffect(() => {
+  const [prevTabType, setPrevTabType] = useState(tabType)
+  if (prevTabType !== tabType) {
+    setPrevTabType(tabType)
     setIsPaused(false)
-  }, [tabType])
+  }
 
   useEffect(() => {
     if (pendingNodePanelFocusId !== id || !containerRef.current) return
@@ -361,7 +414,11 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
   }, [data.type, logParams])
 
   const storeBuildInTools = useStore((s) => s.buildInTools)
-  const { data: buildInTools } = useAllBuiltInTools()
+  const { data: buildInTools } = useQuery(
+    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
   const currToolCollection = useMemo(
     () => getCurrentToolCollection(buildInTools, storeBuildInTools, data.provider_id),
     [buildInTools, storeBuildInTools, data.provider_id],
@@ -371,30 +428,13 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
   }, [data.type, currToolCollection?.allow_delete])
 
   // only fetch trigger plugins when the node is a trigger plugin
-  const { data: triggerPlugins = [] } = useAllTriggerPlugins(data.type === BlockEnum.TriggerPlugin)
+  const { data: triggerPlugins = [] } = useQuery(
+    allTriggerPluginsQueryOptions(data.type === BlockEnum.TriggerPlugin),
+  )
   const currentTriggerPlugin = useMemo(
     () => getCurrentTriggerPlugin(data, triggerPlugins),
     [data, triggerPlugins],
   )
-  const { setDetail } = usePluginStore()
-
-  useEffect(() => {
-    if (currentTriggerPlugin) {
-      setDetail({
-        name: currentTriggerPlugin.label[language]!,
-        plugin_id: currentTriggerPlugin.plugin_id || '',
-        plugin_unique_identifier: currentTriggerPlugin.plugin_unique_identifier || '',
-        id: currentTriggerPlugin.id,
-        provider: currentTriggerPlugin.name,
-        declaration: {
-          trigger: {
-            subscription_schema: currentTriggerPlugin.subscription_schema || [],
-            subscription_constructor: currentTriggerPlugin.subscription_constructor,
-          },
-        },
-      })
-    }
-  }, [currentTriggerPlugin, language, setDetail])
 
   const dataSourceList = useStore((s) => s.dataSourceList)
 
@@ -424,14 +464,8 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
   const { appendNodeInspectVars } = useInspectVarsCrud()
 
   const handleSubscriptionChange = useCallback(
-    (v: SimpleSubscription, callback?: () => void) => {
-      handleNodeDataUpdateWithSyncDraft(
-        { id, data: { subscription_id: v.id } },
-        {
-          sync: true,
-          callback: { onSettled: callback },
-        },
-      )
+    (v: SimpleSubscription) => {
+      handleNodeDataUpdateWithSyncDraft({ id, data: { subscription_id: v.id } }, { sync: true })
     },
     [handleNodeDataUpdateWithSyncDraft, id],
   )
@@ -474,7 +508,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
 
   if (logParams.showSpecialResultPanel) {
     return (
-      <div className={cn('relative mr-1 h-full')}>
+      <div className={cn('relative me-1 h-full')}>
         {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The panel handles bubbling Escape after its child controls have handled it. */}
         <div
           ref={containerRef}
@@ -483,7 +517,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
           aria-label={`${data.title} ${t(($) => $['panel.nodePanel'], { ns: 'workflow' })}`}
           tabIndex={-1}
           className={cn(
-            'flex h-full flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset',
+            'flex h-full flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             isSingleRunPanelVisible ? 'overflow-hidden' : 'overflow-y-auto',
           )}
           style={{
@@ -492,7 +526,9 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         >
           <PanelWrap nodeName={data.title} onHide={hideSingleRun}>
             <div className="h-0 grow overflow-y-auto pb-4">
-              <SpecialResultPanel {...passedLogParams} />
+              <AgentInputTruncationCanvasScope enabled={resource.kind === 'app'}>
+                <SpecialResultPanel {...passedLogParams} renderTracingPanel={renderTracingPanel} />
+              </AgentInputTruncationCanvasScope>
             </div>
           </PanelWrap>
         </div>
@@ -504,8 +540,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     const customRunForm = isCustomRunFormNode
       ? getCustomRunForm({
           nodeId: id,
-          flowId: configsMap?.flowId || '',
-          flowType: configsMap?.flowType || FlowType.appFlow,
+          resource,
           payload: data,
           setRunResult,
           setIsRunAfterSingleRun,
@@ -533,7 +568,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     ) : null
 
     return (
-      <div className={cn('relative mr-1 h-full')}>
+      <div className={cn('relative me-1 h-full')}>
         {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The panel handles bubbling Escape after its child controls have handled it. */}
         <div
           ref={containerRef}
@@ -542,7 +577,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
           aria-label={`${data.title} ${t(($) => $['panel.nodePanel'], { ns: 'workflow' })}`}
           tabIndex={-1}
           className={cn(
-            'flex h-full flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset',
+            'flex h-full flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             isSingleRunPanelVisible ? 'overflow-hidden' : 'overflow-y-auto',
           )}
           style={{
@@ -555,10 +590,6 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     )
   }
 
-  const runThisStepLabel = t(($) => $['panel.runThisStep'], { ns: 'workflow' })
-  const singleRunActionLabel = isSingleRunning
-    ? t(($) => $['debug.variableInspect.trigger.stop'], { ns: 'workflowDebug' })
-    : runThisStepLabel
   const nodePanelRightOffset = !messageLogItem ? '4px' : `${otherPanelWidth + 8}px`
   const isStartPlaceholderPanel = data.type === BlockEnum.StartPlaceholder
   const panelChildren = cloneElement(children as any, {
@@ -582,15 +613,16 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
       <TabsTab value={TabType.lastRun}>
         {t(($) => $['debug.lastRunTab'], { ns: 'workflowDebug' }).toLocaleUpperCase()}
       </TabsTab>
+      <TabsIndicator />
     </TabsList>
   )
 
   return (
     <div
       className={cn(
-        'relative mr-1 h-full',
+        'relative me-1 h-full',
         messageLogItem &&
-          'absolute z-0 mr-2 w-100 overflow-hidden rounded-2xl border-[0.5px] border-components-panel-border shadow-lg transition-all',
+          'absolute z-0 me-2 w-100 overflow-hidden rounded-2xl border-[0.5px] border-components-panel-border shadow-lg transition-all',
       )}
       style={
         {
@@ -608,7 +640,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         label={t(($) => $['panel.nodePanel'], { ns: 'workflow' })}
         controls={panelId}
         onResize={handleResize}
-        className="absolute top-0 -left-1 flex h-full w-1 cursor-col-resize items-center justify-center"
+        className="absolute -inset-s-1 top-0 flex h-full w-1 cursor-col-resize items-center justify-center"
       >
         <div className="h-10 w-0.5 rounded-xs bg-state-base-handle group-focus-visible/resize:h-full group-focus-visible/resize:bg-state-accent-solid hover:h-full hover:bg-state-accent-solid active:h-full active:bg-state-accent-solid"></div>
       </ResizeHandle>
@@ -621,7 +653,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         tabIndex={-1}
         value={tabType}
         onValueChange={(selectedValue) => setTabType(selectedValue)}
-        className="flex h-full flex-col overflow-hidden rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg transition-[width] ease-linear focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset"
+        className="relative flex h-full flex-col overflow-hidden rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg transition-[width] ease-linear focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         style={
           {
             width: `${nodePanelWidth}px`,
@@ -629,56 +661,81 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
           } as CSSProperties
         }
       >
+        <NodePanelEditingFrame editor={latestEditor} />
+        <OldVersionLabel data={data} compact />
         <div className="shrink-0 border-b-[0.5px] border-divider-regular bg-components-panel-bg">
           <div className="flex items-center px-4 pt-4 pb-1">
             {!isStartPlaceholderPanel && (
-              <BlockIcon className="mr-1 shrink-0" type={data.type} toolIcon={toolIcon} size="md" />
+              <BlockIcon className="me-1 shrink-0" type={data.type} {...toolIcons} size="md" />
             )}
             {isStartPlaceholderPanel ? (
               <StartPlaceholderPanelTitle />
             ) : (
               <TitleInput value={data.title || ''} onBlur={handleTitleBlur} />
             )}
-            {viewingUsers.length > 0 && (
-              <div className="ml-3 shrink-0">
-                <UserAvatarList users={viewingUsers} maxVisible={3} size="sm" />
+            {otherEditors.length > 0 && (
+              <div className="ms-3 flex shrink-0">
+                <NodeEditorAvatars editors={otherEditors} />
               </div>
             )}
             <div className="flex shrink-0 items-center text-text-tertiary">
-              {isSupportSingleRun && canRun && !nodesReadOnly && (
-                <Tooltip disabled={isSingleRunning}>
-                  <TooltipTrigger
-                    render={
-                      <IconButton
-                        aria-label={singleRunActionLabel}
-                        className="mr-1"
-                        onClick={() => {
-                          if (isSingleRunning) handleStop()
-                          else handleSingleRun()
-                        }}
-                      >
-                        {isSingleRunning ? (
+              {isSupportSingleRun &&
+                canRun &&
+                !nodesReadOnly &&
+                (isExternalSingleWaiting ? (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <IconButton
+                          aria-label={
+                            isSingleRunning
+                              ? t(($) => $['debug.variableInspect.trigger.stop'], {
+                                  ns: 'workflowDebug',
+                                })
+                              : t(($) => $['panel.runThisStep'], { ns: 'workflow' })
+                          }
+                          disabled
+                          focusableWhenDisabled
+                          className="me-1"
+                        >
                           <span
                             aria-hidden
-                            className="i-custom-vender-line-mediaAndDevices-stop size-4"
+                            className={cn(
+                              'size-4',
+                              isSingleRunning
+                                ? 'i-custom-vender-line-mediaAndDevices-stop'
+                                : 'i-ri-play-large-line',
+                            )}
                           />
-                        ) : (
-                          <RiPlayLargeLine aria-hidden className="size-4" />
-                        )}
-                      </IconButton>
-                    }
+                        </IconButton>
+                      }
+                    />
+                    <TooltipContent>
+                      {t(($) => $['external.workflow.waiting'], { ns: 'agentRoster' })}
+                    </TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <SingleRunButton
+                    running={isSingleRunning}
+                    disabledReason={singleRunDisabledReason}
+                    className="me-1"
+                    onClick={() => {
+                      if (isSingleRunning) handleStop()
+                      else handleSingleRun()
+                    }}
                   />
-                  <TooltipContent>{runThisStepLabel}</TooltipContent>
-                </Tooltip>
-              )}
-              <HelpLink nodeType={nodeMetaType} />
-              <NodeActionsDropdown id={id} data={data} showHelpLink={false} />
+                ))}
+              <HelpLink
+                nodeType={nodeMetaType}
+                href={externalRun ? docLink('/use-dify/nodes/agent#external-agents') : undefined}
+              />
+              <NodeActionsMenu id={id} data={data} showHelpLink={false} />
               <div className="mx-3 h-3.5 w-px bg-divider-regular" />
               <IconButton
                 aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                 onClick={() => handleNodeSelect(id, true)}
               >
-                <RiCloseLine aria-hidden className="size-4" />
+                <span aria-hidden="true" className="i-ri-close-line size-4" />
               </IconButton>
             </div>
           </div>
@@ -695,37 +752,12 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
           )}
           {!isStartPlaceholderPanel && (
             <>
-              {needsToolAuth && (
-                <PluginAuth
-                  className="px-4 pb-2"
-                  pluginPayload={{
-                    provider: currToolCollection?.name || '',
-                    providerType: currToolCollection?.type,
-                    category: AuthCategory.tool,
-                    detail: currToolCollection as any,
-                  }}
-                >
-                  <div className="flex items-center justify-between pr-3 pl-4">
-                    {panelTabs}
-                    <AuthorizedInNode
-                      pluginPayload={{
-                        provider: currToolCollection?.name || '',
-                        providerType: currToolCollection?.type,
-                        category: AuthCategory.tool,
-                        detail: currToolCollection as any,
-                      }}
-                      onAuthorizationItemClick={handleAuthorizationItemClick}
-                      credentialId={data.credential_id}
-                    />
-                  </div>
-                </PluginAuth>
-              )}
               {!!currentDataSource && (
                 <PluginAuthInDataSourceNode
                   onJumpToDataSourcePage={handleJumpToDataSourcePage}
                   isAuthorized={currentDataSource.is_authorized}
                 >
-                  <div className="flex items-center justify-between pr-3 pl-4">
+                  <div className="flex items-center justify-between ps-4 pe-3">
                     {panelTabs}
                     <AuthorizedInDataSourceNode
                       onJumpToDataSourcePage={handleJumpToDataSourcePage}
@@ -736,14 +768,15 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
               )}
               {currentTriggerPlugin && (
                 <TriggerSubscription
+                  triggerPlugin={currentTriggerPlugin}
                   subscriptionIdSelected={data.subscription_id}
                   onSubscriptionChange={handleSubscriptionChange}
                 >
                   {panelTabs}
                 </TriggerSubscription>
               )}
-              {!needsToolAuth && !currentDataSource && !currentTriggerPlugin && (
-                <div className="flex items-center justify-between pr-3 pl-4">{panelTabs}</div>
+              {!currentDataSource && !currentTriggerPlugin && (
+                <div className="flex items-center justify-between ps-4 pe-3">{panelTabs}</div>
               )}
               <Split />
             </>
@@ -751,45 +784,81 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         </div>
 
         {isStartPlaceholderPanel && (
-          <StartPlaceholderPanelBody>{panelChildren}</StartPlaceholderPanelBody>
+          <StartPlaceholderPanelBody>
+            <Suspense fallback={<LoadingPlaceholder />}>{panelChildren}</Suspense>
+          </StartPlaceholderPanelBody>
         )}
 
         {!isStartPlaceholderPanel && (
-          <TabsPanel value={TabType.settings} className="flex flex-1 flex-col overflow-y-auto">
-            <div>{panelChildren}</div>
-            <Split />
-            {hasRetryNode(data.type) && <RetryOnPanel id={id} data={data} />}
-            {hasErrorHandleNode(data.type) && <ErrorHandleOnPanel id={id} data={data} />}
-            {!!availableNextBlocks.length && (
-              <div className="border-t-[0.5px] border-divider-regular p-4">
-                <div className="mb-1 flex items-center system-sm-semibold-uppercase text-text-secondary">
-                  {t(($) => $['panel.nextStep'], { ns: 'workflow' }).toLocaleUpperCase()}
-                </div>
-                <div className="mb-2 system-xs-regular text-text-tertiary">
-                  {t(($) => $['panel.addNextStep'], { ns: 'workflow' })}
-                </div>
-                <NextStep selectedNode={selectedNode} />
-              </div>
+          <TabsPanel
+            value={TabType.settings}
+            data-workflow-node-editor-area
+            className="flex flex-1 flex-col overflow-y-auto"
+          >
+            {needsToolAuth && (
+              <ToolAuthorization
+                nodeId={id}
+                providerId={data.provider_id as string}
+                toolIcon={toolIcon}
+                showAuthorizationTabs
+                className="px-4 pb-2"
+                nodeAuth={{
+                  providerName:
+                    currToolCollection?.label[language] || currToolCollection?.label.en_US,
+                  credentialId: data.credential_id,
+                  onAuthorizationItemClick: handleAuthorizationItemClick,
+                }}
+                pluginPayload={{
+                  provider: currToolCollection?.name || '',
+                  providerType: currToolCollection?.type,
+                  category: AuthCategory.tool,
+                  detail: currToolCollection as any,
+                }}
+              />
             )}
-            {readmeEntranceComponent}
+            <Suspense fallback={<LoadingPlaceholder className="min-h-0 flex-1" />}>
+              <div>{panelChildren}</div>
+              <Split />
+              {hasRetryNode(data.type) && <RetryOnPanel id={id} data={data} />}
+              {hasErrorHandleNode(data.type) && <ErrorHandleOnPanel id={id} data={data} />}
+              {!!availableNextBlocks.length && (
+                <div className="border-t-[0.5px] border-divider-regular p-4">
+                  <div className="mb-1 flex items-center system-sm-semibold-uppercase text-text-secondary">
+                    {t(($) => $['panel.nextStep'], { ns: 'workflow' }).toLocaleUpperCase()}
+                  </div>
+                  <div className="mb-2 system-xs-regular text-text-tertiary">
+                    {t(($) => $['panel.addNextStep'], { ns: 'workflow' })}
+                  </div>
+                  <NextStep selectedNode={selectedNode} />
+                </div>
+              )}
+              {readmeEntranceComponent}
+            </Suspense>
           </TabsPanel>
         )}
 
         {!isStartPlaceholderPanel && (
           <TabsPanel value={TabType.lastRun} className="flex flex-1 flex-col overflow-y-auto">
-            <LastRun
-              appId={appDetail?.id || ''}
-              nodeId={id}
-              canSingleRun={isSupportSingleRun}
-              runningStatus={runningStatus}
-              isRunAfterSingleRun={isRunAfterSingleRun}
-              updateNodeRunningStatus={updateNodeRunningStatus}
-              onSingleRunClicked={handleSingleRun}
-              nodeInfo={nodeInfo!}
-              singleRunResult={runResult!}
-              isPaused={isPaused}
-              {...passedLogParams}
-            />
+            <AgentInputTruncationCanvasScope enabled={resource.kind === 'app'}>
+              <LastRun
+                key={externalBindingEpoch ?? undefined}
+                nodeId={id}
+                externalAgentId={externalRun?.agent_binding?.agent_id}
+                externalBindingEpoch={externalBindingEpoch}
+                pendingExternalExecutionId={externalRun?._externalSingleRunExecutionId}
+                canSingleRun={isSupportSingleRun}
+                isNativeAgent={isAgentV2NodeData(data)}
+                runningStatus={runningStatus}
+                isRunAfterSingleRun={isRunAfterSingleRun}
+                updateNodeRunningStatus={updateNodeRunningStatus}
+                onSingleRunClicked={handleSingleRun}
+                singleRunDisabledReason={singleRunDisabledReason}
+                nodeInfo={nodeInfo!}
+                singleRunResult={runResult!}
+                isPaused={isPaused}
+                {...passedLogParams}
+              />
+            </AgentInputTruncationCanvasScope>
           </TabsPanel>
         )}
       </Tabs>

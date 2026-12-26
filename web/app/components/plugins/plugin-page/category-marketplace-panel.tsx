@@ -1,44 +1,46 @@
-'use client'
-
 import type { PluginsSearchParams } from '@dify/contracts/marketplace'
 import type { Plugin } from '../types'
 import type { EmbeddedMarketplaceCategory } from './category-marketplace'
+import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery } from '@tanstack/react-query'
-import { useTheme } from 'next-themes'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { LoadError } from '@/app/components/base/load-error'
+import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
+import { PluginListDialogs } from '@/app/components/plugins/marketplace/list/plugin-list-dialogs'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
-import { getMarketplaceCategoryUrl } from '@/app/components/plugins/marketplace/utils'
-import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
-import ProviderCard from '@/app/components/plugins/provider-card'
-import Link from '@/next/link'
+import ProviderCard, { ProviderCardListSkeleton } from '@/app/components/plugins/provider-card'
+import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
+import { usePluginAccess } from '../plugin-access'
 import { getCategoryMarketplaceId } from './category-marketplace'
 
 const MARKETPLACE_PAGE_SIZE = 30
+const CARD_CLASS_NAME = 'h-36.5'
+const CARD_CONTAINER_CLASS_NAME = 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
 
 const CategoryMarketplacePanel = ({
+  marketplace,
   category,
   searchText,
   tags = [],
 }: {
+  marketplace: MarketplaceLinks
   category: EmbeddedMarketplaceCategory
   searchText: string
   tags?: string[]
 }) => {
-  const { t } = useTranslation(['common', 'plugin', 'workflow', 'modelProvider'])
-  const { theme } = useTheme()
-  const { canInstallPlugin } = usePluginSettingsAccess()
+  const { t } = useTranslation(['plugin', 'workflow', 'modelProvider'])
+  const theme = useResolvedTheme()
+  const { canInstall } = usePluginAccess()
   const [collapsed, setCollapsed] = useState(false)
   const {
     data: installedPluginIds,
-    isError: hasInstalledPluginIdsError,
-    isFetching: isFetchingInstalledPluginIds,
+    isLoadingError: hasInstalledPluginIdsError,
     isPending: isLoadingInstalledPluginIds,
     refetch: refetchInstalledPluginIds,
   } = useQuery({
@@ -62,8 +64,16 @@ const CategoryMarketplacePanel = ({
       type: 'plugin',
     }
   }, [category, collapsed, hasLoadedInstalledPluginIds, installedPluginIds, searchText, tags])
-  const { data, isPending, isFetchingNextPage, fetchNextPage, hasNextPage } =
-    useMarketplacePlugins(marketplaceSearchParams)
+  const {
+    data,
+    isLoadingError: hasPluginsError,
+    isPending,
+    isPlaceholderData: isRefreshing,
+    isFetchingNextPage,
+    fetchNextPage,
+    hasNextPage,
+    refetch: refetchPlugins,
+  } = useMarketplacePlugins(marketplaceSearchParams)
   const plugins = useMemo(
     () =>
       data?.pages
@@ -72,86 +82,104 @@ const CategoryMarketplacePanel = ({
     [data, installedPluginIds],
   )
 
-  const marketplaceLink = getMarketplaceCategoryUrl(category, { theme })
-  const showInstalledPluginIdsError = hasInstalledPluginIdsError && !hasLoadedInstalledPluginIds
-  const showLoading = isLoadingInstalledPluginIds || !!(marketplaceSearchParams && isPending)
-  const cardRender = useCallback((plugin: Plugin) => {
-    if (plugin.type === 'bundle') return null
+  const marketplaceLink = marketplace.category(category, { theme })
+  const hasError = hasInstalledPluginIdsError || hasPluginsError
+  const showLoading =
+    isLoadingInstalledPluginIds ||
+    !!(marketplaceSearchParams && isPending) ||
+    // An empty previous search says nothing about the next one.
+    (isRefreshing && !!data?.pages.every((page) => page.plugins.length === 0))
+  const cardRender = useCallback(
+    (plugin: Plugin) => {
+      if (plugin.type === 'bundle') return null
 
-    return <ProviderCard key={plugin.plugin_id} className="h-36.5" payload={plugin} />
-  }, [])
+      return (
+        <ProviderCard
+          key={plugin.plugin_id}
+          className={CARD_CLASS_NAME}
+          marketplace={marketplace}
+          payload={plugin}
+        />
+      )
+    },
+    [marketplace],
+  )
 
   return (
-    <section
-      className="flex scroll-mt-4 flex-col gap-2 pb-2"
-      id={getCategoryMarketplaceId(category)}
-    >
-      <Separator className="my-2" />
-      <div className="flex items-center justify-between gap-3">
-        <button
-          type="button"
-          aria-expanded={!collapsed}
-          className="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left system-md-semibold text-text-primary"
-          onClick={() => setCollapsed((value) => !value)}
-        >
-          <span
-            aria-hidden
-            className={cn('i-ri-arrow-down-s-line size-4', collapsed && '-rotate-90')}
-          />
-          {t(($) => $['list.source.marketplace'], { ns: 'plugin' })}
-        </button>
-        <div className="flex items-center gap-1">
-          <span className="system-sm-regular text-text-tertiary">
-            {t(($) => $['modelProvider.discoverMore'], { ns: 'modelProvider' })}
-          </span>
-          <Link
-            className="inline-flex items-center system-sm-medium text-text-accent"
-            href={marketplaceLink}
-            rel="noopener noreferrer"
-            target="_blank"
+    <PluginListDialogs canInstall={canInstall}>
+      <section
+        className="flex scroll-mt-4 flex-col gap-2 pb-2"
+        id={getCategoryMarketplaceId(category)}
+      >
+        <Separator className="my-2" />
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            aria-expanded={!collapsed}
+            className="flex items-center gap-1 border-0 bg-transparent p-0 text-start system-md-semibold text-text-primary"
+            onClick={() => setCollapsed((value) => !value)}
           >
-            {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-            <span aria-hidden className="i-ri-arrow-right-up-line size-4" />
-          </Link>
-        </div>
-      </div>
-      {!collapsed && (
-        <div>
-          {showLoading && <LoadingPlaceholder />}
-          {showInstalledPluginIdsError && (
-            <div className="flex flex-col items-center gap-2 py-4">
-              <span className="system-sm-regular text-text-tertiary" role="alert">
-                {t(($) => $['errorBoundary.title'], { ns: 'common' })}
-              </span>
-              <Button
-                loading={isFetchingInstalledPluginIds}
-                onClick={() => refetchInstalledPluginIds()}
-              >
-                {t(($) => $['operation.retry'], { ns: 'common' })}
-              </Button>
-            </div>
-          )}
-          {!showLoading && !showInstalledPluginIdsError && (
-            <List
-              cardContainerClassName="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-              emptyClassName="h-auto"
-              marketplaceCollections={[]}
-              marketplaceCollectionPluginsMap={{}}
-              plugins={plugins ?? []}
-              showInstallButton={canInstallPlugin}
-              cardRender={cardRender}
+            <span
+              aria-hidden
+              className={cn(
+                'i-ri-arrow-down-s-line size-4',
+                collapsed && '-rotate-90 rtl:rotate-90',
+              )}
             />
-          )}
-          {!showLoading && hasNextPage && (
-            <div className="flex justify-center py-4">
-              <Button loading={isFetchingNextPage} onClick={() => fetchNextPage()}>
-                {t(($) => $['common.loadMore'], { ns: 'workflow' })}
-              </Button>
-            </div>
-          )}
+            {t(($) => $['list.source.marketplace'], { ns: 'plugin' })}
+          </button>
+          <div className="flex items-center gap-1">
+            <span className="system-sm-regular text-text-tertiary">
+              {t(($) => $['modelProvider.discoverMore'], { ns: 'modelProvider' })}
+            </span>
+            <TextLink className="system-sm-medium" href={marketplaceLink} target="_blank">
+              {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
+            </TextLink>
+          </div>
         </div>
-      )}
-    </section>
+        {!collapsed && (
+          <div>
+            {showLoading && (
+              <ProviderCardListSkeleton
+                cardClassName={CARD_CLASS_NAME}
+                cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
+              />
+            )}
+            {hasError && (
+              <LoadError
+                onRetry={() => {
+                  if (hasInstalledPluginIdsError) void refetchInstalledPluginIds()
+                  if (hasPluginsError) void refetchPlugins()
+                }}
+              />
+            )}
+            {!showLoading && !hasError && (
+              <div
+                aria-busy={isRefreshing || undefined}
+                className={cn(isRefreshing && 'opacity-60 transition-opacity')}
+              >
+                <List
+                  cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
+                  emptyClassName="h-auto"
+                  marketplaceCollections={[]}
+                  marketplaceCollectionPluginsMap={{}}
+                  plugins={plugins ?? []}
+                  showInstallButton={canInstall}
+                  cardRender={cardRender}
+                />
+              </div>
+            )}
+            {!showLoading && hasNextPage && (
+              <div className="flex justify-center py-4">
+                <Button loading={isFetchingNextPage} onClick={() => fetchNextPage()}>
+                  {t(($) => $['common.loadMore'], { ns: 'workflow' })}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    </PluginListDialogs>
   )
 }
 

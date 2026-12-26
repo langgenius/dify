@@ -96,14 +96,10 @@ import {
   zWebAppAuthGetGroupSubjectsResponse,
   zWebAppAuthGetWebAppAccessModeQuery,
   zWebAppAuthGetWebAppAccessModeResponse,
-  zWebAppAuthGetWebAppWhitelistSubjectsQuery,
-  zWebAppAuthGetWebAppWhitelistSubjectsResponse,
   zWebAppAuthIsUserAllowedToAccessWebAppQuery,
   zWebAppAuthIsUserAllowedToAccessWebAppResponse,
   zWebAppAuthSearchForWhilteListCandidatesQuery,
   zWebAppAuthSearchForWhilteListCandidatesResponse,
-  zWebAppAuthUpdateWebAppWhitelistSubjectsBody,
-  zWebAppAuthUpdateWebAppWhitelistSubjectsResponse,
 } from './zod.gen.ts'
 
 export const listAppInstanceSummaries = oc
@@ -114,7 +110,9 @@ export const listAppInstanceSummaries = oc
     path: '/enterprise/app-deploy/appInstanceSummaries',
     tags: ['AppInstanceService'],
   })
-  .input(z.object({ query: zAppInstanceServiceListAppInstanceSummariesQuery.optional() }))
+  .input(
+    z.object({ query: zAppInstanceServiceListAppInstanceSummariesQuery.optional() }).optional(),
+  )
   .output(zAppInstanceServiceListAppInstanceSummariesResponse)
 
 export const listAppInstances = oc
@@ -125,7 +123,7 @@ export const listAppInstances = oc
     path: '/enterprise/app-deploy/appInstances',
     tags: ['AppInstanceService'],
   })
-  .input(z.object({ query: zAppInstanceServiceListAppInstancesQuery.optional() }))
+  .input(z.object({ query: zAppInstanceServiceListAppInstancesQuery.optional() }).optional())
   .output(zAppInstanceServiceListAppInstancesResponse)
 
 export const createAppInstance = oc
@@ -593,7 +591,7 @@ export const listEnvironments = oc
     path: '/enterprise/app-deploy/environments',
     tags: ['EnvironmentService'],
   })
-  .input(z.object({ query: zEnvironmentServiceListEnvironmentsQuery.optional() }))
+  .input(z.object({ query: zEnvironmentServiceListEnvironmentsQuery.optional() }).optional())
   .output(zEnvironmentServiceListEnvironmentsResponse)
 
 export const environmentService = {
@@ -644,19 +642,8 @@ export const getWebAppAccessMode = oc
     path: '/enterprise/webapp/app/access-mode',
     tags: ['WebAppAuth'],
   })
-  .input(z.object({ query: zWebAppAuthGetWebAppAccessModeQuery.optional() }))
+  .input(z.object({ query: zWebAppAuthGetWebAppAccessModeQuery.optional() }).optional())
   .output(zWebAppAuthGetWebAppAccessModeResponse)
-
-export const updateWebAppWhitelistSubjects = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'WebAppAuth_UpdateWebAppWhitelistSubjects',
-    path: '/enterprise/webapp/app/access-mode',
-    tags: ['WebAppAuth'],
-  })
-  .input(z.object({ body: zWebAppAuthUpdateWebAppWhitelistSubjectsBody }))
-  .output(zWebAppAuthUpdateWebAppWhitelistSubjectsResponse)
 
 export const searchForWhilteListCandidates = oc
   .route({
@@ -666,19 +653,8 @@ export const searchForWhilteListCandidates = oc
     path: '/enterprise/webapp/app/subject/search',
     tags: ['WebAppAuth'],
   })
-  .input(z.object({ query: zWebAppAuthSearchForWhilteListCandidatesQuery.optional() }))
+  .input(z.object({ query: zWebAppAuthSearchForWhilteListCandidatesQuery.optional() }).optional())
   .output(zWebAppAuthSearchForWhilteListCandidatesResponse)
-
-export const getWebAppWhitelistSubjects = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'WebAppAuth_GetWebAppWhitelistSubjects',
-    path: '/enterprise/webapp/app/subjects',
-    tags: ['WebAppAuth'],
-  })
-  .input(z.object({ query: zWebAppAuthGetWebAppWhitelistSubjectsQuery.optional() }))
-  .output(zWebAppAuthGetWebAppWhitelistSubjectsResponse)
 
 export const getGroupSubjects = oc
   .route({
@@ -688,7 +664,7 @@ export const getGroupSubjects = oc
     path: '/enterprise/webapp/group/subjects',
     tags: ['WebAppAuth'],
   })
-  .input(z.object({ query: zWebAppAuthGetGroupSubjectsQuery.optional() }))
+  .input(z.object({ query: zWebAppAuthGetGroupSubjectsQuery.optional() }).optional())
   .output(zWebAppAuthGetGroupSubjectsResponse)
 
 export const isUserAllowedToAccessWebApp = oc
@@ -699,14 +675,12 @@ export const isUserAllowedToAccessWebApp = oc
     path: '/enterprise/webapp/permission',
     tags: ['WebAppAuth'],
   })
-  .input(z.object({ query: zWebAppAuthIsUserAllowedToAccessWebAppQuery.optional() }))
+  .input(z.object({ query: zWebAppAuthIsUserAllowedToAccessWebAppQuery.optional() }).optional())
   .output(zWebAppAuthIsUserAllowedToAccessWebAppResponse)
 
 export const webAppAuth = {
   getWebAppAccessMode,
-  updateWebAppWhitelistSubjects,
   searchForWhilteListCandidates,
-  getWebAppWhitelistSubjects,
   getGroupSubjects,
   isUserAllowedToAccessWebApp,
 }

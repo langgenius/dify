@@ -1,5 +1,6 @@
 export const REGISTRATION_SUCCESS_STORAGE_KEY = 'pending_registration_success_event'
-export const OAUTH_REGISTRATION_GA_SENT_KEY = 'oauth_registration_ga_sent'
+/** The query of the landing URL of an account that OAuth created, until it is reported. */
+export const OAUTH_REGISTRATION_SIGNAL_KEY = 'oauth_registration_signal'
 const FLUSH_RETRY_DELAYS_MS = [1000, 4000, 16000] as const
 
 export const REGISTRATION_METHODS = ['email', 'oauth'] as const
@@ -14,12 +15,14 @@ export const ATTRIBUTION_KEYS = [
 ] as const
 
 export type RegistrationMethod = (typeof REGISTRATION_METHODS)[number]
+export type RegistrationEntryMode = 'console' | 'end_user'
 export type RegistrationAttribution = Partial<Record<(typeof ATTRIBUTION_KEYS)[number], string>>
 
 export type RegistrationIntent = {
   registrationId: string
   occurredAt: number
   method: RegistrationMethod
+  entryMode?: RegistrationEntryMode
   attribution: RegistrationAttribution
 }
 
@@ -42,24 +45,24 @@ export const removeStoredRegistrationMarker = (storage = getRegistrationSessionS
   } catch {}
 }
 
-export const hasSentOAuthRegistrationGA = () => {
+export const storeOAuthRegistrationSignal = (landingQuery: string) => {
   try {
-    return getRegistrationSessionStorage()?.getItem(OAUTH_REGISTRATION_GA_SENT_KEY) === 'true'
+    getRegistrationSessionStorage()?.setItem(OAUTH_REGISTRATION_SIGNAL_KEY, landingQuery)
+  } catch {}
+}
+
+export const clearOAuthRegistrationSignal = () => {
+  try {
+    getRegistrationSessionStorage()?.removeItem(OAUTH_REGISTRATION_SIGNAL_KEY)
+  } catch {}
+}
+
+export const readOAuthRegistrationSignal = () => {
+  try {
+    return getRegistrationSessionStorage()?.getItem(OAUTH_REGISTRATION_SIGNAL_KEY) ?? null
   } catch {
-    return false
+    return null
   }
-}
-
-export const markOAuthRegistrationGASent = () => {
-  try {
-    getRegistrationSessionStorage()?.setItem(OAUTH_REGISTRATION_GA_SENT_KEY, 'true')
-  } catch {}
-}
-
-export const clearOAuthRegistrationGAGuard = () => {
-  try {
-    getRegistrationSessionStorage()?.removeItem(OAUTH_REGISTRATION_GA_SENT_KEY)
-  } catch {}
 }
 
 export const getRegistrationDeliveryGeneration = () => registrationDeliveryGeneration
@@ -95,5 +98,5 @@ export const invalidateRegistrationDeliveryState = () => {
 
 export const discardRegistrationSessionState = () => {
   invalidateRegistrationDeliveryState()
-  clearOAuthRegistrationGAGuard()
+  clearOAuthRegistrationSignal()
 }

@@ -1,5 +1,5 @@
-import type { UpdateWorkflowNodesMapPayload } from './index'
-import type { WorkflowNodesMap } from './node'
+import type { WorkflowNodesMap } from '../../types'
+import type { UpdateWorkflowNodesMapPayload } from './commands'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import {
   PreviewCard,
@@ -11,21 +11,26 @@ import {
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
 import { COMMAND_PRIORITY_EDITOR } from 'lexical'
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, use, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow, useStoreApi } from 'reactflow'
+import VarFullPathPanel from '@/app/components/workflow/nodes/_base/components/variable/var-full-path-panel'
 import {
   isRagVariableVar,
   isSpecialVar,
   isSystemVar,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import VarFullPathPanel from '@/app/components/workflow/nodes/_base/components/variable/var-full-path-panel'
-import { VariableLabelInEditor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+} from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
+import VariableLabelInEditor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-editor'
 import { Type } from '@/app/components/workflow/nodes/llm/types'
-import { isExceptionVariable } from '@/app/components/workflow/utils'
+import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
 import { useSelectOrDelete } from '../../hooks'
-import { DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND, UPDATE_WORKFLOW_NODES_MAP } from './index'
-import { WorkflowVariableBlockNode } from './node'
+import { hasRegisteredNodeType } from '../../utils'
+import {
+  DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND,
+  UPDATE_WORKFLOW_NODES_MAP,
+  WORKFLOW_VARIABLE_BLOCK_NODE_TYPE,
+} from './commands'
+import { WorkflowVariableWarningContext } from './context'
 import { useLlmModelPluginInstalled } from './use-llm-model-plugin-installed'
 
 type WorkflowVariableBlockComponentProps = {
@@ -47,6 +52,7 @@ const WorkflowVariableBlockComponent = ({
   getVarType,
 }: WorkflowVariableBlockComponentProps) => {
   const { t } = useTranslation(['workflow'])
+  const getWarning = use(WorkflowVariableWarningContext)
   const [editor] = useLexicalComposerContext()
   const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND)
   const variablesLength = variables.length
@@ -62,7 +68,9 @@ const WorkflowVariableBlockComponent = ({
   const [localAvailableVariables, setLocalAvailableVariables] = useState<NodeOutPutVar[]>(
     availableVariables || [],
   )
-  const node = localWorkflowNodesMap![variables[isRagVar ? 1 : 0]!]
+  // Lexical keeps the resolver the block was created with, which reads the graph of that moment.
+  const [localGetVarType, setLocalGetVarType] = useState(() => getVarType)
+  const node = localWorkflowNodesMap[variables[isRagVar ? 1 : 0]!]
 
   const isException = isExceptionVariable(varName, node?.type)
   const sourceNodeId = variables[isRagVar ? 1 : 0]
@@ -82,7 +90,7 @@ const WorkflowVariableBlockComponent = ({
   const store = useStoreApi()
 
   useEffect(() => {
-    if (!editor.hasNodes([WorkflowVariableBlockNode]))
+    if (!hasRegisteredNodeType(editor, WORKFLOW_VARIABLE_BLOCK_NODE_TYPE))
       throw new Error('WorkflowVariableBlockPlugin: WorkflowVariableBlock not registered on editor')
 
     return mergeRegister(
@@ -91,7 +99,10 @@ const WorkflowVariableBlockComponent = ({
         (payload: UpdateWorkflowNodesMapPayload) => {
           setLocalWorkflowNodesMap(payload.workflowNodesMap)
           setLocalAvailableVariables(payload.availableVariables)
-          return true
+          const { getVarType } = payload
+          if (getVarType) setLocalGetVarType(() => getVarType)
+          // Every rendered variable block must receive this broadcast update.
+          return false
         },
         COMMAND_PRIORITY_EDITOR,
       ),
@@ -100,18 +111,19 @@ const WorkflowVariableBlockComponent = ({
 
   const handleVariableJump = useCallback(() => {
     const workflowContainer = document.getElementById('workflow-container')
-    const { clientWidth, clientHeight } = workflowContainer!
+    if (!workflowContainer || !node?.position) return
+    const { clientWidth, clientHeight } = workflowContainer
 
     const { setViewport } = reactflow
-    const { transform } = store.getState()
+    const { transform, nodeInternals } = store.getState()
     const zoom = transform[2]
-    const position = node!.position
+    const position = nodeInternals.get(sourceNodeId!)?.position ?? node.position
     setViewport({
-      x: (clientWidth - 400 - node!.width! * zoom) / 2 - position!.x * zoom,
-      y: (clientHeight - node!.height! * zoom) / 2 - position!.y * zoom,
+      x: (clientWidth - 400 - (node.width ?? 0) * zoom) / 2 - position.x * zoom,
+      y: (clientHeight - (node.height ?? 0) * zoom) / 2 - position.y * zoom,
       zoom: transform[2],
     })
-  }, [node, reactflow, store])
+  }, [node, reactflow, sourceNodeId, store])
 
   const Item = (
     <VariableLabelInEditor
@@ -123,6 +135,7 @@ const WorkflowVariableBlockComponent = ({
         handleVariableJump()
       }}
       isExceptionVariable={isException}
+      warningMsg={getWarning?.(variables)}
       errorMsg={
         !variableValid
           ? t(($) => $['errorMsg.invalidVariable'], { ns: 'workflow' })
@@ -140,7 +153,7 @@ const WorkflowVariableBlockComponent = ({
 
   return (
     <PreviewCard>
-      <PreviewCardTrigger delay={300} closeDelay={200} render={<div>{Item}</div>} />
+      <PreviewCardTrigger render={<div>{Item}</div>} />
       <PreviewCardPortal>
         <PreviewCardPositioner>
           <PreviewCardPopup>
@@ -148,8 +161,8 @@ const WorkflowVariableBlockComponent = ({
               nodeName={node.title}
               path={variables.slice(1)}
               varType={
-                getVarType
-                  ? getVarType({
+                localGetVarType
+                  ? localGetVarType({
                       nodeId: variables[0]!,
                       valueSelector: variables,
                     })

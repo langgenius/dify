@@ -1,17 +1,22 @@
-'use client'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { LangGeniusVersionInfo } from '@/context/app-context-types'
 import { buttonVariants } from '@langgenius/dify-ui/button'
-import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogHeaderCloseButton,
+  DialogTitle,
+} from '@langgenius/dify-ui/dialog'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
-import Link from '@/next/link'
 
-type AccountAboutDialogProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type AccountAboutDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   langGeniusVersionInfo: LangGeniusVersionInfo
   deploymentEdition: DeploymentEdition
 }
@@ -28,22 +33,14 @@ export default function AccountAboutDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="overflow-hidden p-0 text-left">
-        <DialogTitle className="sr-only">
-          {t(($) => $['userProfile.about'], { ns: 'common' })}
-        </DialogTitle>
-        <DialogClose
-          render={
-            <IconButton
-              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              size="lg"
-              className="absolute inset-e-6 top-6"
-            >
-              <span aria-hidden className="i-ri-close-line size-4" />
-            </IconButton>
-          }
-        />
-        <div className="flex flex-col items-center gap-4 px-6 py-12">
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="sr-only">
+            {t(($) => $['userProfile.about'], { ns: 'common' })}
+          </DialogTitle>
+          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+        </DialogHeader>
+        <DialogBody className="flex flex-col items-center gap-4">
           <DifyLogo alt="Dify" size="large" className="mx-auto" />
 
           <div className="text-center system-xs-regular text-text-tertiary">
@@ -54,10 +51,10 @@ export default function AccountAboutDialog({
             <div className="text-text-accent">
               {isNonCloudEdition && (
                 <Link
-                  href="https://github.com/langgenius/dify/blob/main/LICENSE"
+                  to="https://github.com/langgenius/dify/blob/main/LICENSE"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 >
                   Open Source License
                 </Link>
@@ -65,19 +62,19 @@ export default function AccountAboutDialog({
               {deploymentEdition === 'CLOUD' && (
                 <>
                   <Link
-                    href="https://dify.ai/privacy"
+                    to="https://dify.ai/privacy"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                    className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   >
                     Privacy Policy
                   </Link>
                   ,&nbsp;
                   <Link
-                    href="https://dify.ai/terms"
+                    to="https://dify.ai/terms"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                    className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   >
                     Terms of Service
                   </Link>
@@ -85,9 +82,9 @@ export default function AccountAboutDialog({
               )}
             </div>
           </div>
-        </div>
-        <div className="flex flex-col gap-3 border-t border-divider-subtle px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 system-xs-medium text-text-tertiary">
+        </DialogBody>
+        <DialogFooter>
+          <div className="me-auto min-w-0 system-xs-medium text-text-tertiary">
             {isLatest
               ? t(($) => $['about.latestAvailable'], {
                   ns: 'common',
@@ -98,27 +95,25 @@ export default function AccountAboutDialog({
                   version: langGeniusVersionInfo.latest_version,
                 })}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <Link
+            to="https://github.com/langgenius/dify/releases"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonVariants({ size: 'sm' })}
+          >
+            {t(($) => $['about.changeLog'], { ns: 'common' })}
+          </Link>
+          {!isLatest && deploymentEdition === 'CLOUD' && (
             <Link
-              href="https://github.com/langgenius/dify/releases"
+              to={langGeniusVersionInfo.release_notes}
               target="_blank"
               rel="noopener noreferrer"
-              className={buttonVariants({ size: 'small' })}
+              className={buttonVariants({ variant: 'primary', size: 'sm' })}
             >
-              {t(($) => $['about.changeLog'], { ns: 'common' })}
+              {t(($) => $['about.updateNow'], { ns: 'common' })}
             </Link>
-            {!isLatest && deploymentEdition === 'CLOUD' && (
-              <Link
-                href={langGeniusVersionInfo.release_notes}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={buttonVariants({ variant: 'primary', size: 'small' })}
-              >
-                {t(($) => $['about.updateNow'], { ns: 'common' })}
-              </Link>
-            )}
-          </div>
-        </div>
+          )}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

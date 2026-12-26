@@ -2,7 +2,9 @@ import type {
   EducationStatusResponse,
   GetAccountProfileResponse,
 } from '@dify/contracts/api/console/account/types.gen'
+import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
+import type { KnowledgeFsFeaturesResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type {
   GetSystemFeaturesLicenseResponse,
   GetSystemFeaturesResponse,
@@ -16,28 +18,28 @@ import type {
   RenderResult,
 } from '@testing-library/react'
 import type { ReactElement, ReactNode } from 'react'
+import type { DeepPartial } from './system-features'
+import type { Permissions } from '@/app/components/plugins/types'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
-import type { DeepPartial } from '@/test/console/system-features'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { noop } from '@tanstack/react-query'
 import { render, renderHook } from '@testing-library/react'
+import { createElement, Fragment } from 'react'
 import { consoleQuery } from '@/service/console'
-import { ensureAccountProfileQuery, seedAccountProfileQuery } from '@/test/console/account-profile'
+import { createTestQueryClient } from '@/test/query-client'
+import { ensureAccountProfileQuery, seedAccountProfileQuery } from './account-profile'
 import {
   currentWorkspaceQueryKey,
   ensureCurrentWorkspaceQuery,
   seedCurrentWorkspaceQuery,
-} from '@/test/console/current-workspace'
-import { createQueryClientWrapper } from '@/test/console/query-client'
-import {
-  createSystemFeaturesFixture,
-  createSystemFeaturesLicenseFixture,
-} from '@/test/console/system-features'
+} from './current-workspace'
+import { createFeaturesFixture } from './features-fixture'
+import { consoleQueryKey } from './operation-hooks'
+import { createQueryClientWrapper } from './query-client'
+import { createSystemFeaturesFixture, createSystemFeaturesLicenseFixture } from './system-features'
 import {
   ensureWorkspacePermissionsQuery,
   seedWorkspacePermissionsQuery,
-} from '@/test/console/workspace-permissions'
-import { createTestQueryClient } from '@/test/query-client'
+} from './workspace-permissions'
 
 type QueryKeyProvider = {
   queryKey: () => readonly unknown[]
@@ -57,8 +59,9 @@ type CurrentWorkspaceQueryProvider = {
   }
 }
 
-const fallbackTrialModelsQueryKey = ['console', 'trialModels', 'get'] as const
-const fallbackAppDslVersionQueryKey = ['console', 'appDslVersion', 'get'] as const
+const fallbackTrialModelsQueryKey = consoleQueryKey('trialModels.get')
+const pluginPolicyQueryKey = consoleQueryKey('workspaces.current.plugin.permission.fetch.get')
+const fallbackAppDslVersionQueryKey = consoleQueryKey('appDslVersion.get')
 
 const getTrialModelsQueryKey = () => {
   const trialModelsQuery = (consoleQuery as { trialModels?: TrialModelsQueryProvider }).trialModels
@@ -71,6 +74,20 @@ const getAppDslVersionQueryKey = () => {
     .appDslVersion
 
   return appDslVersionQuery?.get?.queryKey() ?? fallbackAppDslVersionQueryKey
+}
+
+const fallbackKnowledgeFsFeaturesQueryKey = [
+  ['console', 'knowledgeFs', 'features', 'get'],
+  { type: 'query' },
+] as const
+
+// Suites that rebuild `consoleQuery.knowledgeFs` with object spreads drop the generated proxy paths.
+const getKnowledgeFsFeaturesQueryKey = () => {
+  const knowledgeFsQuery = (
+    consoleQuery as { knowledgeFs?: { features?: { get?: QueryKeyProvider } } }
+  ).knowledgeFs
+
+  return knowledgeFsQuery?.features?.get?.queryKey() ?? fallbackKnowledgeFsFeaturesQueryKey
 }
 
 const getCurrentWorkspaceQueryKey = () => {
@@ -89,16 +106,17 @@ const getCurrentWorkspaceQueryKey = () => {
  * mirrors the behaviour of an in-flight network request without touching the
  * real fetch layer.
  */
-export const createConsoleQueryClient = (): QueryClient =>
-  createTestQueryClient(() => new Promise(() => {}))
+export const createConsoleQueryClient = (
+  options?: Parameters<typeof createTestQueryClient>[1],
+): QueryClient => createTestQueryClient(() => new Promise(() => {}), options)
 
 export const seedSystemFeatures = (
   queryClient: QueryClient,
   overrides: DeepPartial<GetSystemFeaturesResponse> = {},
 ): GetSystemFeaturesResponse => {
   const data = createSystemFeaturesFixture(overrides)
-  const queryKey = consoleQuery.systemFeatures.get.queryKey() as readonly unknown[]
-  queryClient.setQueryData<GetSystemFeaturesResponse>(queryKey, data)
+  const queryKey = consoleQuery.systemFeatures.get.queryKey()
+  queryClient.setQueryData(queryKey, data)
   return data
 }
 
@@ -108,7 +126,7 @@ export const seedSystemFeaturesLicense = (
 ): GetSystemFeaturesLicenseResponse => {
   const data = createSystemFeaturesLicenseFixture(overrides)
   const queryKey = consoleQuery.systemFeatures.license.get.queryOptions().queryKey
-  queryClient.setQueryData<GetSystemFeaturesLicenseResponse>(queryKey, data)
+  queryClient.setQueryData(queryKey, data)
   return data
 }
 
@@ -118,26 +136,52 @@ export const seedEducationStatus = (
 ): EducationStatusResponse => {
   const data: EducationStatusResponse = {
     allow_refresh: false,
+    can_redeem_discount: false,
     expire_at: null,
     is_student: false,
+    result: false,
     ...overrides,
   }
   queryClient.setQueryData(consoleQuery.account.education.get.queryOptions().queryKey, data)
   return data
 }
 
+// Matches the default Community system features: plan quotas are unlimited outside Cloud.
+const communityFeatures = {
+  members: { size: 0, limit: 0 },
+  apps: { size: 0, limit: 0 },
+  annotation_quota_limit: { size: 0, limit: 0 },
+  documents_upload_quota: { size: 0, limit: 0 },
+  trigger_event: { usage: 0, limit: -1, reset_date: -1 },
+  api_rate_limit: { usage: 0, limit: -1, reset_date: -1 },
+  app_runs: { usage: 0, limit: -1, reset_date: -1 },
+} satisfies DeepPartial<GetFeaturesResponse>
+
 export const seedFeatures = (
   queryClient: QueryClient,
   overrides: DeepPartial<GetFeaturesResponse> = {},
 ): GetFeaturesResponse => {
-  const data = zGetFeaturesResponse.parse(overrides)
+  const data = createFeaturesFixture(overrides)
   queryClient.setQueryData(consoleQuery.features.get.queryKey(), data)
+  return data
+}
+
+export const seedKnowledgeFsFeatures = (
+  queryClient: QueryClient,
+  overrides: Partial<KnowledgeFsFeaturesResponse> = {},
+): KnowledgeFsFeaturesResponse => {
+  const data: KnowledgeFsFeaturesResponse = {
+    upload_enabled: false,
+    agent_enabled: false,
+    ...overrides,
+  }
+  queryClient.setQueryData(getKnowledgeFsFeaturesQueryKey(), data)
   return data
 }
 
 const ensureSystemFeatures = (queryClient: QueryClient) => {
   const queryKey = consoleQuery.systemFeatures.get.queryKey()
-  const existingSystemFeatures = queryClient.getQueryData<GetSystemFeaturesResponse>(queryKey)
+  const existingSystemFeatures = queryClient.getQueryData(queryKey)
   if (existingSystemFeatures === undefined) return seedSystemFeatures(queryClient)
 
   return existingSystemFeatures
@@ -165,6 +209,14 @@ export const seedAppDslVersion = (queryClient: QueryClient, appDslVersion = '0.6
   queryClient.setQueryData(getAppDslVersionQueryKey(), { app_dsl_version: appDslVersion })
 }
 
+export const seedAppDetail = (queryClient: QueryClient, appDetail: AppDetailWithSite) => {
+  queryClient.setQueryData(
+    consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: appDetail.id } } }),
+    appDetail,
+  )
+  return appDetail
+}
+
 export type ConsoleQueryTestOptions = {
   /**
    * Partial overrides for the systemFeatures payload. When omitted, the cache
@@ -173,9 +225,21 @@ export type ConsoleQueryTestOptions = {
    * keep the systemFeatures query in the pending state.
    */
   systemFeatures?: DeepPartial<GetSystemFeaturesResponse> | null
+  /**
+   * Partial overrides for the signed-in KnowledgeFS capability query. When
+   * omitted, every KnowledgeFS capability is seeded as unavailable. Pass `null`
+   * to leave the query unseeded. Product availability is
+   * `features.enable_knowledge_fs`.
+   */
+  knowledgeFsFeatures?: Partial<KnowledgeFsFeaturesResponse> | null
   accountProfile?: Partial<GetAccountProfileResponse> | null
   accountProfileMeta?: Partial<UserProfileWithMeta['meta']>
-  features?: DeepPartial<GetFeaturesResponse>
+  /**
+   * Partial overrides for the workspace features payload. When omitted, the
+   * cache is seeded with a Community response, matching the Console layout
+   * that hydrates this query. Pass `null` to leave it unseeded.
+   */
+  features?: DeepPartial<GetFeaturesResponse> | null
   educationStatus?: Partial<EducationStatusResponse>
   currentWorkspace?: Partial<GetWorkspacesCurrentSummaryResponse> | null
   trialModels?: readonly string[] | null
@@ -185,6 +249,11 @@ export type ConsoleQueryTestOptions = {
    * Omit or pass `null` to leave it unseeded.
    */
   appDslVersion?: string | null
+  /**
+   * Who the workspace lets install and debug plugins. Everyone when omitted. Pass `null` to leave
+   * the query unseeded.
+   */
+  pluginPolicy?: Permissions | null
   queryClient?: QueryClient
 }
 
@@ -203,7 +272,43 @@ export const createConsoleQueryWrapper = (
       seedAccountProfileQuery(queryClient, options.accountProfile, options.accountProfileMeta)
     else ensureAccountProfileQuery(queryClient, { timezone: 'UTC' }, options.accountProfileMeta)
   }
-  if (options.features) seedFeatures(queryClient, options.features)
+  const systemFeatures =
+    options.systemFeatures === null
+      ? null
+      : options.systemFeatures
+        ? seedSystemFeatures(queryClient, options.systemFeatures)
+        : ensureSystemFeatures(queryClient)
+  if (options.systemFeatures === null) seedPendingSystemFeatures(queryClient)
+  const cloudWorkflowMaxTreeDepth =
+    systemFeatures?.deployment_edition === 'CLOUD'
+      ? (options.features?.billing?.subscription?.plan ?? 'sandbox') === 'sandbox'
+        ? 30
+        : 100
+      : undefined
+  if (options.features) {
+    seedFeatures(
+      queryClient,
+      cloudWorkflowMaxTreeDepth !== undefined
+        ? { workflow_max_tree_depth: cloudWorkflowMaxTreeDepth, ...options.features }
+        : options.features,
+    )
+  } else if (
+    options.features === undefined &&
+    queryClient.getQueryState(consoleQuery.features.get.queryKey()) === undefined
+  ) {
+    seedFeatures(
+      queryClient,
+      cloudWorkflowMaxTreeDepth !== undefined
+        ? { ...communityFeatures, workflow_max_tree_depth: cloudWorkflowMaxTreeDepth }
+        : communityFeatures,
+    )
+  }
+  if (options.knowledgeFsFeatures !== null) {
+    const queryKey = getKnowledgeFsFeaturesQueryKey()
+    if (options.knowledgeFsFeatures)
+      seedKnowledgeFsFeatures(queryClient, options.knowledgeFsFeatures)
+    else if (queryClient.getQueryData(queryKey) === undefined) seedKnowledgeFsFeatures(queryClient)
+  }
   if (options.educationStatus) seedEducationStatus(queryClient, options.educationStatus)
   if (options.currentWorkspace !== null) {
     const queryKey = getCurrentWorkspaceQueryKey()
@@ -216,13 +321,13 @@ export const createConsoleQueryWrapper = (
       seedWorkspacePermissionsQuery(queryClient, options.workspacePermissionKeys)
     else ensureWorkspacePermissionsQuery(queryClient)
   }
-  const systemFeatures =
-    options.systemFeatures === null
-      ? null
-      : options.systemFeatures
-        ? seedSystemFeatures(queryClient, options.systemFeatures)
-        : ensureSystemFeatures(queryClient)
-  if (options.systemFeatures === null) seedPendingSystemFeatures(queryClient)
+  if (options.pluginPolicy !== null) {
+    if (options.pluginPolicy || queryClient.getQueryData(pluginPolicyQueryKey) === undefined)
+      queryClient.setQueryData(
+        pluginPolicyQueryKey,
+        options.pluginPolicy ?? { install_permission: 'everyone', debug_permission: 'everyone' },
+      )
+  }
   if (options.trialModels !== null) {
     if (options.trialModels) seedTrialModels(queryClient, options.trialModels)
     else ensureTrialModels(queryClient)
@@ -242,6 +347,7 @@ export const renderWithConsoleQuery = (
 } => {
   const {
     systemFeatures: sf,
+    knowledgeFsFeatures,
     accountProfile,
     accountProfileMeta,
     features,
@@ -249,12 +355,14 @@ export const renderWithConsoleQuery = (
     currentWorkspace,
     trialModels,
     workspacePermissionKeys,
+    pluginPolicy,
     appDslVersion,
     queryClient: qc,
     ...renderOptions
   } = options
   const { wrapper, queryClient, systemFeatures } = createConsoleQueryWrapper({
     systemFeatures: sf,
+    knowledgeFsFeatures,
     accountProfile,
     accountProfileMeta,
     features,
@@ -262,6 +370,7 @@ export const renderWithConsoleQuery = (
     currentWorkspace,
     trialModels,
     workspacePermissionKeys,
+    pluginPolicy,
     appDslVersion,
     queryClient: qc,
   })
@@ -271,13 +380,15 @@ export const renderWithConsoleQuery = (
 
 export const renderHookWithConsoleQuery = <Result, Props = void>(
   callback: (props: Props) => Result,
-  options: ConsoleQueryTestOptions & Omit<RenderHookOptions<Props>, 'wrapper'> = {},
+  /** `wrapper` renders inside the console providers, such as a `NavigationProvider`. */
+  options: ConsoleQueryTestOptions & RenderHookOptions<Props> = {},
 ): RenderHookResult<Result, Props> & {
   queryClient: QueryClient
   systemFeatures: GetSystemFeaturesResponse | null
 } => {
   const {
     systemFeatures: sf,
+    knowledgeFsFeatures,
     accountProfile,
     accountProfileMeta,
     features,
@@ -285,12 +396,19 @@ export const renderHookWithConsoleQuery = <Result, Props = void>(
     currentWorkspace,
     trialModels,
     workspacePermissionKeys,
+    pluginPolicy,
     appDslVersion,
     queryClient: qc,
+    wrapper: InnerWrapper = Fragment,
     ...hookOptions
   } = options
-  const { wrapper, queryClient, systemFeatures } = createConsoleQueryWrapper({
+  const {
+    wrapper: ConsoleWrapper,
+    queryClient,
+    systemFeatures,
+  } = createConsoleQueryWrapper({
     systemFeatures: sf,
+    knowledgeFsFeatures,
     accountProfile,
     accountProfileMeta,
     features,
@@ -298,9 +416,12 @@ export const renderHookWithConsoleQuery = <Result, Props = void>(
     currentWorkspace,
     trialModels,
     workspacePermissionKeys,
+    pluginPolicy,
     appDslVersion,
     queryClient: qc,
   })
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(ConsoleWrapper, null, createElement(InnerWrapper, null, children))
   const rendered = renderHook(callback, { wrapper, ...hookOptions })
   return { ...rendered, queryClient, systemFeatures }
 }

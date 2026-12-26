@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AccessControlSubjects,
   AccessControlSubjectsStatus,
@@ -54,11 +52,9 @@ export function AccessControlForm({
   return (
     <AccessControlDialog show onClose={onClose}>
       <div className="flex flex-col gap-y-3">
-        <div className="pt-6 pr-14 pb-3 pl-6">
-          <DialogTitle className="title-2xl-semi-bold text-text-primary">
-            {t(($) => $['accessControlDialog.title'], { ns: 'app' })}
-          </DialogTitle>
-          <DialogDescription className="mt-1 system-xs-regular text-text-tertiary">
+        <div className="flex flex-col gap-1 ps-6 pe-14 pt-6 pb-3">
+          <DialogTitle>{t(($) => $['accessControlDialog.title'], { ns: 'app' })}</DialogTitle>
+          <DialogDescription>
             {t(($) => $['accessControlDialog.description'], { ns: 'app' })}
           </DialogDescription>
         </div>
@@ -108,7 +104,7 @@ export function AccessControlForm({
                   <InfotipTrigger
                     aria-labelledby={externalAccessLabelId}
                     className="text-text-warning-secondary hover:text-text-warning-secondary"
-                    iconSize="large"
+                    size="lg"
                   />
                   <InfotipContent aria-labelledby={externalAccessLabelId}>
                     {t(($) => $['accessControlDialog.webAppSSONotEnabledTip'], { ns: 'app' })}
@@ -127,7 +123,7 @@ export function AccessControlForm({
                 <Infotip>
                   <InfotipTrigger
                     aria-labelledby={publicAccessLabelId}
-                    className="h-4 w-4 shrink-0 text-text-warning-secondary hover:text-text-warning-secondary"
+                    className="text-text-warning-secondary hover:text-text-warning-secondary"
                   />
                   <InfotipContent aria-labelledby={publicAccessLabelId}>
                     {t(($) => $['accessControlDialog.webAppPublicAccessDisabledTip'], {

@@ -4,7 +4,7 @@ import type { ToolNodeType } from './types'
 import { CollectionType } from '@/app/components/tools/types'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { TOOL_OUTPUT_STRUCT } from '../../constants'
 import { Type } from '../llm/types'
@@ -109,7 +109,7 @@ const nodeDefault: NodeDefault<ToolNodeType> = {
   getOutputVars(
     payload: ToolNodeType,
     allPluginInfoList: WorkflowPluginCatalogs,
-    _ragVars: any,
+    _ragVars: unknown,
     { schemaTypeDefinitions } = { schemaTypeDefinitions: [] },
   ) {
     const { provider_id, provider_type } = payload

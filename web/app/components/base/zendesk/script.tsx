@@ -1,8 +1,8 @@
-'use client'
-
 import type { ZendeskRuntime } from './runtime'
 import { useEffect, useSyncExternalStore } from 'react'
+import { getAppliedLocale } from './locale'
 import { zendeskRuntime } from './runtime'
+import { getAppliedTheme } from './theme'
 
 const ZENDESK_SCRIPT_LOAD_TIMEOUT = 15_000
 const activeLoaders = new WeakMap<ZendeskRuntime, number>()
@@ -24,11 +24,20 @@ type ZendeskScriptProps = {
 }
 
 export function ZendeskScript({ nonce, runtime = zendeskRuntime, widgetKey }: ZendeskScriptProps) {
-  const { attempt, status } = useSyncExternalStore(
-    runtime.subscribe,
-    runtime.getSnapshot,
-    runtime.getServerSnapshot,
-  )
+  const { attempt, status } = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot)
+
+  useEffect(() => {
+    if (status !== 'ready') return
+
+    const syncPresentation = () => {
+      runtime.syncTheme(getAppliedTheme())
+      runtime.syncLocale(getAppliedLocale())
+    }
+    const observer = new MutationObserver(syncPresentation)
+    observer.observe(document.documentElement, { attributeFilter: ['data-theme', 'lang'] })
+    syncPresentation()
+    return () => observer.disconnect()
+  }, [runtime, status])
 
   useEffect(() => {
     if (status !== 'loading') return
@@ -46,7 +55,10 @@ export function ZendeskScript({ nonce, runtime = zendeskRuntime, widgetKey }: Ze
     let timeoutId: number
     const handleLoad = () => {
       window.clearTimeout(timeoutId)
-      runtime.markReady()
+      runtime.markReady({
+        locale: getAppliedLocale(),
+        theme: getAppliedTheme(),
+      })
     }
     const handleError = () => {
       window.clearTimeout(timeoutId)

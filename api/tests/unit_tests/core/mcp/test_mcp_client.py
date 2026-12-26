@@ -1,7 +1,10 @@
-"""Unit tests for MCP client."""
-
-from contextlib import ExitStack
+from collections.abc import Generator, Mapping
+from contextlib import AbstractContextManager, ExitStack, contextmanager
+from datetime import timedelta
+from queue import Queue
+from threading import Thread
 from types import SimpleNamespace, TracebackType
+from typing import Self
 from unittest.mock import MagicMock, Mock, patch
 
 import httpx
@@ -13,15 +16,172 @@ from sqlalchemy.orm import Session
 from core.entities.mcp_provider import MCPProviderEntity
 from core.mcp.auth_client import MCPClientWithAuthRetry
 from core.mcp.error import MCPAuthError, MCPConnectionError
-from core.mcp.mcp_client import MCPClient
-from core.mcp.types import CallToolResult, ListToolsResult, TextContent, Tool, ToolAnnotations
-from tests.unit_tests.core.mcp.fixtures import make_provider
+from core.mcp.mcp_client import MCPClient, MCPToolArguments, MCPTransportCall
+from core.mcp.session.client_session import ClientSession
+from core.mcp.types import (
+    CallToolResult,
+    ErrorData,
+    Implementation,
+    InitializeResult,
+    JSONRPCError,
+    JSONRPCMessage,
+    JSONRPCRequest,
+    JSONRPCResponse,
+    ListToolsRequest,
+    ListToolsResult,
+    ServerCapabilities,
+    SessionMessage,
+    TextContent,
+    Tool,
+    ToolAnnotations,
+)
+from tests.helpers.unit.core.mcp.fixtures import make_provider
+
+"""Unit tests for MCP client."""
+
+
+class _FakeStreamsContext:
+    """A transport context manager that records its entry and exit."""
+
+    def __init__(
+        self,
+        streams: tuple[object, ...],
+        events: list[str] | None = None,
+        enter_event: str | None = None,
+        exit_event: str | None = None,
+    ) -> None:
+        self._streams = streams
+        self._events = events
+        self._enter_event = enter_event
+        self._exit_event = exit_event
+        self.exited = False
+
+    def __enter__(self) -> tuple[object, ...]:
+        if self._events is not None and self._enter_event is not None:
+            self._events.append(self._enter_event)
+        return self._streams
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        self.exited = True
+        if self._events is not None and self._exit_event is not None:
+            self._events.append(self._exit_event)
+
+
+class _FakeTransportFactory:
+    """A scripted transport factory implementing the MCP transport boundary."""
+
+    def __init__(
+        self,
+        streams: tuple[object, ...] = (),
+        *,
+        error: Exception | None = None,
+        events: list[str] | None = None,
+        enter_event: str | None = None,
+        exit_event: str | None = None,
+    ) -> None:
+        self.calls: list[MCPTransportCall] = []
+        self.contexts: list[_FakeStreamsContext] = []
+        self._streams = streams
+        self._error = error
+        self._events = events
+        self._enter_event = enter_event
+        self._exit_event = exit_event
+
+    def __call__(
+        self,
+        url: str,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+        sse_read_timeout: float | None = None,
+    ) -> AbstractContextManager[object]:
+        self.calls.append({"url": url, "headers": headers, "timeout": timeout, "sse_read_timeout": sse_read_timeout})
+        if self._error is not None:
+            raise self._error
+        context = _FakeStreamsContext(self._streams, self._events, self._enter_event, self._exit_event)
+        self.contexts.append(context)
+        return context
+
+
+class _FakeSession:
+    """A connected MCP session fake implementing the MCPClient session boundary."""
+
+    def __init__(
+        self,
+        read_stream: Queue[object],
+        write_stream: Queue[object],
+        *,
+        events: list[str] | None = None,
+        init_error: Exception | None = None,
+    ) -> None:
+        self.read_stream = read_stream
+        self.write_stream = write_stream
+        self._events = events
+        self._init_error = init_error
+        self.initialize_calls = 0
+        self.exit_count = 0
+        self.tools: list[Tool] = []
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        self.exit_count += 1
+        if self._events is not None:
+            self._events.append("session_closed")
+
+    def initialize(self) -> InitializeResult:
+        self.initialize_calls += 1
+        if self._init_error is not None:
+            raise self._init_error
+        return InitializeResult(
+            protocolVersion="2024-11-05",
+            capabilities=ServerCapabilities(),
+            serverInfo=Implementation(name="fake", version="1.0"),
+        )
+
+    def list_tools(self, cursor: str | None = None) -> ListToolsResult:
+        return ListToolsResult(tools=self.tools)
+
+    def call_tool(self, name: str, arguments: MCPToolArguments | None = None) -> CallToolResult:
+        return CallToolResult(content=[])
+
+
+class _FakeSessionFactory:
+    """Creates scripted fake sessions and records the streams it receives."""
+
+    def __init__(
+        self,
+        *,
+        init_errors: list[Exception | None] | None = None,
+        events: list[str] | None = None,
+    ) -> None:
+        self.calls: list[tuple[Queue[object], Queue[object]]] = []
+        self.sessions: list[_FakeSession] = []
+        self._init_errors = list(init_errors) if init_errors else []
+        self._events = events
+
+    def __call__(self, read_stream: Queue[object], write_stream: Queue[object]) -> _FakeSession:
+        self.calls.append((read_stream, write_stream))
+        init_error = self._init_errors.pop(0) if self._init_errors else None
+        session = _FakeSession(read_stream, write_stream, events=self._events, init_error=init_error)
+        self.sessions.append(session)
+        return session
 
 
 class TestMCPClient:
     """Test suite for MCPClient."""
 
-    def test_init(self):
+    def test_init(self) -> None:
         """Test client initialization."""
         client = MCPClient(
             server_url="http://test.example.com/mcp",
@@ -36,9 +196,9 @@ class TestMCPClient:
         assert client.sse_read_timeout == 60.0
         assert client._session is None
         assert isinstance(client._exit_stack, ExitStack)
-        assert client._initialized is False
+        assert not client._initialized
 
-    def test_init_defaults(self):
+    def test_init_defaults(self) -> None:
         """Test client initialization with defaults."""
         client = MCPClient(server_url="http://test.example.com")
 
@@ -47,7 +207,7 @@ class TestMCPClient:
         assert client.timeout is None
         assert client.sse_read_timeout is None
 
-    def test_init_with_dynamic_request_headers(self):
+    def test_init_with_dynamic_request_headers(self) -> None:
         """Test client initialization with dynamic request headers."""
         from flask import Flask
 
@@ -68,7 +228,7 @@ class TestMCPClient:
                 "X-Static-Header": "static-val",
             }
 
-    def test_init_with_dynamic_request_headers_missing(self):
+    def test_init_with_dynamic_request_headers_missing(self) -> None:
         """Test client initialization with dynamic request headers that are missing."""
         from flask import Flask
 
@@ -85,7 +245,7 @@ class TestMCPClient:
                 "Authorization": "Bearer ",
             }
 
-    def test_init_with_dynamic_request_headers_no_context(self):
+    def test_init_with_dynamic_request_headers_no_context(self) -> None:
         """Test client initialization with dynamic request headers but no request context."""
         client = MCPClient(
             server_url="http://test.example.com",
@@ -98,167 +258,111 @@ class TestMCPClient:
             "Authorization": "Bearer {{request.headers.X-Custom-Auth}}",
         }
 
-    @patch("core.mcp.mcp_client.streamablehttp_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_initialize_with_mcp_url(self, mock_client_session, mock_streamable_client):
+    def test_initialize_with_mcp_url(self) -> None:
         """Test initialization with MCP URL."""
-        # Setup mocks
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_client_context = Mock()
-        mock_streamable_client.return_value.__enter__.return_value = (
-            mock_read_stream,
-            mock_write_stream,
-            mock_client_context,
+        read_stream = Mock()
+        write_stream = Mock()
+        transport = _FakeTransportFactory((read_stream, write_stream, Mock()))
+        sessions = _FakeSessionFactory()
+
+        client = MCPClient(
+            server_url="http://test.example.com/mcp",
+            streamable_transport=transport,
+            session_factory=sessions,
         )
-
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
-
-        client = MCPClient(server_url="http://test.example.com/mcp")
         client._initialize()
 
-        # Verify streamable client was called
-        mock_streamable_client.assert_called_once_with(
-            url="http://test.example.com/mcp",
-            headers={},
-            timeout=None,
-            sse_read_timeout=None,
-        )
+        assert transport.calls == [
+            {"url": "http://test.example.com/mcp", "headers": {}, "timeout": None, "sse_read_timeout": None}
+        ]
+        assert sessions.calls == [(read_stream, write_stream)]
+        assert sessions.sessions[0].initialize_calls == 1
+        assert client._session is sessions.sessions[0]
 
-        # Verify session was created
-        mock_client_session.assert_called_once_with(mock_read_stream, mock_write_stream)
-        mock_session.initialize.assert_called_once()
-        assert client._session == mock_session
-
-    @patch("core.mcp.mcp_client.sse_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_initialize_with_sse_url(self, mock_client_session, mock_sse_client):
+    def test_initialize_with_sse_url(self) -> None:
         """Test initialization with SSE URL."""
-        # Setup mocks
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_sse_client.return_value.__enter__.return_value = (mock_read_stream, mock_write_stream)
+        read_stream = Mock()
+        write_stream = Mock()
+        transport = _FakeTransportFactory((read_stream, write_stream))
+        sessions = _FakeSessionFactory()
 
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
-
-        client = MCPClient(server_url="http://test.example.com/sse")
+        client = MCPClient(server_url="http://test.example.com/sse", sse_transport=transport, session_factory=sessions)
         client._initialize()
 
-        # Verify SSE client was called
-        mock_sse_client.assert_called_once_with(
-            url="http://test.example.com/sse",
-            headers={},
-            timeout=None,
-            sse_read_timeout=None,
-        )
+        assert transport.calls == [
+            {"url": "http://test.example.com/sse", "headers": {}, "timeout": None, "sse_read_timeout": None}
+        ]
+        assert sessions.calls == [(read_stream, write_stream)]
+        assert sessions.sessions[0].initialize_calls == 1
+        assert client._session is sessions.sessions[0]
 
-        # Verify session was created
-        mock_client_session.assert_called_once_with(mock_read_stream, mock_write_stream)
-        mock_session.initialize.assert_called_once()
-        assert client._session == mock_session
-
-    @patch("core.mcp.mcp_client.sse_client")
-    @patch("core.mcp.mcp_client.streamablehttp_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_initialize_with_unknown_method_fallback_to_sse(
-        self, mock_client_session, mock_streamable_client, mock_sse_client
-    ):
+    def test_initialize_with_unknown_method_fallback_to_sse(self) -> None:
         """Test initialization with unknown method falls back to SSE."""
-        # Setup mocks
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_sse_client.return_value.__enter__.return_value = (mock_read_stream, mock_write_stream)
+        read_stream = Mock()
+        write_stream = Mock()
+        sse_transport = _FakeTransportFactory((read_stream, write_stream))
+        streamable_transport = _FakeTransportFactory()
+        sessions = _FakeSessionFactory()
 
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
-
-        client = MCPClient(server_url="http://test.example.com/unknown")
-        client._initialize()
-
-        # Verify SSE client was tried
-        mock_sse_client.assert_called_once()
-        mock_streamable_client.assert_not_called()
-
-        # Verify session was created
-        assert client._session == mock_session
-
-    @patch("core.mcp.mcp_client.sse_client")
-    @patch("core.mcp.mcp_client.streamablehttp_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_initialize_fallback_from_sse_to_mcp(self, mock_client_session, mock_streamable_client, mock_sse_client):
-        """Test initialization falls back from SSE to MCP on connection error."""
-        # Setup SSE to fail
-        mock_sse_client.side_effect = MCPConnectionError("SSE connection failed")
-
-        # Setup MCP to succeed
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_client_context = Mock()
-        mock_streamable_client.return_value.__enter__.return_value = (
-            mock_read_stream,
-            mock_write_stream,
-            mock_client_context,
+        client = MCPClient(
+            server_url="http://test.example.com/unknown",
+            sse_transport=sse_transport,
+            streamable_transport=streamable_transport,
+            session_factory=sessions,
         )
-
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
-
-        client = MCPClient(server_url="http://test.example.com/unknown")
         client._initialize()
 
-        # Verify both were tried
-        mock_sse_client.assert_called_once()
-        mock_streamable_client.assert_called_once()
+        assert len(sse_transport.calls) == 1
+        assert streamable_transport.calls == []
+        assert client._session is sessions.sessions[0]
 
-        # Verify session was created with MCP
-        assert client._session == mock_session
+    def test_initialize_fallback_from_sse_to_mcp(self) -> None:
+        """Test initialization falls back from SSE to MCP on connection error."""
+        read_stream = Mock()
+        write_stream = Mock()
+        sse_transport = _FakeTransportFactory(error=MCPConnectionError("SSE connection failed"))
+        streamable_transport = _FakeTransportFactory((read_stream, write_stream, Mock()))
+        sessions = _FakeSessionFactory()
 
-    @patch("core.mcp.mcp_client.sse_client")
-    @patch("core.mcp.mcp_client.streamablehttp_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_initialize_fallback_closes_partial_sse_connection(
-        self, mock_client_session, mock_streamable_client, mock_sse_client
-    ):
+        client = MCPClient(
+            server_url="http://test.example.com/unknown",
+            sse_transport=sse_transport,
+            streamable_transport=streamable_transport,
+            session_factory=sessions,
+        )
+        client._initialize()
+
+        assert len(sse_transport.calls) == 1
+        assert len(streamable_transport.calls) == 1
+        assert client._session is sessions.sessions[0]
+
+    def test_initialize_fallback_closes_partial_sse_connection(self) -> None:
         """A failed SSE handshake is closed before streamable HTTP fallback starts."""
         events: list[str] = []
+        sse_transport = _FakeTransportFactory((Mock(), Mock()), events=events, exit_event="sse_closed")
+        streamable_transport = _FakeTransportFactory((Mock(), Mock(), Mock()), events=events, enter_event="mcp_opened")
+        sessions = _FakeSessionFactory(init_errors=[MCPConnectionError("SSE handshake failed")], events=events)
 
-        sse_context = MagicMock()
-        sse_context.__enter__.return_value = (Mock(), Mock())
-        sse_context.__exit__.side_effect = lambda *_args: events.append("sse_closed")
-        mock_sse_client.return_value = sse_context
-
-        mcp_context = MagicMock()
-        mcp_context.__enter__.side_effect = lambda *_args: events.append("mcp_opened") or (Mock(), Mock(), Mock())
-        mock_streamable_client.return_value = mcp_context
-
-        failed_session_context = MagicMock()
-        failed_session = Mock()
-        failed_session.initialize.side_effect = MCPConnectionError("SSE handshake failed")
-        failed_session_context.__enter__.return_value = failed_session
-        failed_session_context.__exit__.side_effect = lambda *_args: events.append("session_closed")
-
-        live_session_context = MagicMock()
-        live_session = Mock()
-        live_session_context.__enter__.return_value = live_session
-        mock_client_session.side_effect = [failed_session_context, live_session_context]
-
-        client = MCPClient(server_url="http://test.example.com/unknown")
+        client = MCPClient(
+            server_url="http://test.example.com/unknown",
+            sse_transport=sse_transport,
+            streamable_transport=streamable_transport,
+            session_factory=sessions,
+        )
         client._initialize()
 
         assert events[:3] == ["session_closed", "sse_closed", "mcp_opened"]
-        failed_session_context.__exit__.assert_called_once()
-        sse_context.__exit__.assert_called_once()
-        assert client._session is live_session
+        assert sessions.sessions[0].exit_count == 1
+        assert sse_transport.contexts[0].exited
+        assert client._session is sessions.sessions[-1]
 
     @patch("core.mcp.client.sse_client.ssrf_proxy_sse_connect")
     @patch("core.mcp.client.sse_client.create_ssrf_proxy_mcp_http_client")
-    @patch("core.mcp.mcp_client.streamablehttp_client")
-    @patch("core.mcp.mcp_client.ClientSession")
     def test_initialize_fallback_from_sse_transport_error_to_mcp(
-        self, mock_client_session, mock_streamable_client, mock_http_client, mock_sse_connect
-    ):
+        self,
+        mock_http_client: MagicMock,
+        mock_sse_connect: MagicMock,
+    ) -> None:
         """A transport failure on the SSE probe must still fall back to streamable HTTP.
 
         Uses the real sse_client so the exception translation between the two
@@ -267,27 +371,26 @@ class TestMCPClient:
         """
         mock_sse_connect.side_effect = httpx.ConnectError("[Errno 111] Connection refused")
 
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_client_context = Mock()
-        mock_streamable_client.return_value.__enter__.return_value = (
-            mock_read_stream,
-            mock_write_stream,
-            mock_client_context,
+        read_stream = Mock()
+        write_stream = Mock()
+        streamable_transport = _FakeTransportFactory((read_stream, write_stream, Mock()))
+        sessions = _FakeSessionFactory()
+
+        client = MCPClient(
+            server_url="http://test.example.com/unknown",
+            streamable_transport=streamable_transport,
+            session_factory=sessions,
         )
-
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
-
-        client = MCPClient(server_url="http://test.example.com/unknown")
         client._initialize()
 
-        mock_streamable_client.assert_called_once()
-        assert client._session == mock_session
+        assert len(streamable_transport.calls) == 1
+        assert client._session is sessions.sessions[-1]
 
     @patch("core.mcp.client.sse_client.ssrf_proxy_sse_connect")
     @patch("core.mcp.client.sse_client.create_ssrf_proxy_mcp_http_client")
-    def test_initialize_sse_transport_error_raises_mcp_error(self, mock_http_client, mock_sse_connect):
+    def test_initialize_sse_transport_error_raises_mcp_error(
+        self, mock_http_client: MagicMock, mock_sse_connect: MagicMock
+    ) -> None:
         """When both transports fail the caller gets an MCPError, never a raw httpx error.
 
         The console MCP endpoints only translate MCPError/ValueError into a 4xx;
@@ -302,50 +405,31 @@ class TestMCPClient:
 
         assert "Connection refused" in str(exc_info.value)
 
-    @patch("core.mcp.mcp_client.streamablehttp_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_connect_server_mcp(self, mock_client_session, mock_streamable_client):
+    def test_connect_server_mcp(self) -> None:
         """Test connect_server with MCP method."""
-        # Setup mocks
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_client_context = Mock()
-        mock_streamable_client.return_value.__enter__.return_value = (
-            mock_read_stream,
-            mock_write_stream,
-            mock_client_context,
-        )
+        read_stream = Mock()
+        write_stream = Mock()
+        transport = _FakeTransportFactory((read_stream, write_stream, Mock()))
+        sessions = _FakeSessionFactory()
+        client = MCPClient(server_url="http://test.example.com", session_factory=sessions)
+        client.connect_server(transport, "mcp")
 
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
+        assert sessions.calls == [(read_stream, write_stream)]
+        assert sessions.sessions[0].initialize_calls == 1
 
-        client = MCPClient(server_url="http://test.example.com")
-        client.connect_server(mock_streamable_client, "mcp")
-
-        # Verify correct streams were passed
-        mock_client_session.assert_called_once_with(mock_read_stream, mock_write_stream)
-        mock_session.initialize.assert_called_once()
-
-    @patch("core.mcp.mcp_client.sse_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_connect_server_sse(self, mock_client_session, mock_sse_client):
+    def test_connect_server_sse(self) -> None:
         """Test connect_server with SSE method."""
-        # Setup mocks
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_sse_client.return_value.__enter__.return_value = (mock_read_stream, mock_write_stream)
+        read_stream = Mock()
+        write_stream = Mock()
+        transport = _FakeTransportFactory((read_stream, write_stream))
+        sessions = _FakeSessionFactory()
+        client = MCPClient(server_url="http://test.example.com", session_factory=sessions)
+        client.connect_server(transport, "sse")
 
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
+        assert sessions.calls == [(read_stream, write_stream)]
+        assert sessions.sessions[0].initialize_calls == 1
 
-        client = MCPClient(server_url="http://test.example.com")
-        client.connect_server(mock_sse_client, "sse")
-
-        # Verify correct streams were passed
-        mock_client_session.assert_called_once_with(mock_read_stream, mock_write_stream)
-        mock_session.initialize.assert_called_once()
-
-    def test_context_manager_enter(self):
+    def test_context_manager_enter(self) -> None:
         """Test context manager enter."""
         client = MCPClient(server_url="http://test.example.com")
 
@@ -356,28 +440,16 @@ class TestMCPClient:
             assert client._initialized is True
             mock_initialize.assert_called_once()
 
-    def test_context_manager_exit(self):
-        """Test context manager exit."""
-        client = MCPClient(server_url="http://test.example.com")
-
-        with patch.object(client, "cleanup") as mock_cleanup:
-            exc_type: type[BaseException] | None = None
-            exc_val: BaseException | None = None
-            exc_tb: TracebackType | None = None
-            client.__exit__(exc_type, exc_val, exc_tb)
-
-            mock_cleanup.assert_called_once()
-
-    def test_list_tools_not_initialized(self):
+    def test_list_tools_not_initialized(self) -> None:
         """Test list_tools when session not initialized."""
         client = MCPClient(server_url="http://test.example.com")
 
-        with pytest.raises(ValueError) as exc_info:
+        with pytest.raises(ValueError, match="Session not initialized\\.") as exc_info:
             client.list_tools()
 
         assert "Session not initialized" in str(exc_info.value)
 
-    def test_list_tools_success(self):
+    def test_list_tools_success(self) -> None:
         """Test successful list_tools call."""
         client = MCPClient(server_url="http://test.example.com")
 
@@ -399,16 +471,16 @@ class TestMCPClient:
         assert result == expected_tools
         mock_session.list_tools.assert_called_once()
 
-    def test_invoke_tool_not_initialized(self):
+    def test_invoke_tool_not_initialized(self) -> None:
         """Test invoke_tool when session not initialized."""
         client = MCPClient(server_url="http://test.example.com")
 
-        with pytest.raises(ValueError) as exc_info:
+        with pytest.raises(ValueError, match="Session not initialized\\.") as exc_info:
             client.invoke_tool("test-tool", {"arg": "value"})
 
         assert "Session not initialized" in str(exc_info.value)
 
-    def test_invoke_tool_success(self):
+    def test_invoke_tool_success(self) -> None:
         """Test successful invoke_tool call."""
         client = MCPClient(server_url="http://test.example.com")
 
@@ -426,7 +498,7 @@ class TestMCPClient:
         assert result == expected_result
         mock_session.call_tool.assert_called_once_with("test-tool", {"arg": "value"})
 
-    def test_cleanup(self):
+    def test_cleanup(self) -> None:
         """Test cleanup method."""
         client = MCPClient(server_url="http://test.example.com")
         cleaned = []
@@ -438,102 +510,86 @@ class TestMCPClient:
 
         assert cleaned == ["closed"]
         assert client._session is None
-        assert client._initialized is False
+        assert not client._initialized
 
-    def test_cleanup_with_error(self):
+    def test_cleanup_with_error(self) -> None:
         """Test cleanup method with error."""
         client = MCPClient(server_url="http://test.example.com")
 
-        def fail_cleanup():
+        def fail_cleanup() -> None:
             raise RuntimeError("Cleanup error")
 
         client._exit_stack.callback(fail_cleanup)
         client._session = Mock()
         client._initialized = True
 
-        with pytest.raises(ValueError) as exc_info:
+        with pytest.raises(ValueError, match="Error during cleanup: Cleanup error") as exc_info:
             client.cleanup()
 
         assert "Error during cleanup: Cleanup error" in str(exc_info.value)
         assert client._session is None
-        assert client._initialized is False
+        assert not client._initialized
 
-    @patch("core.mcp.mcp_client.streamablehttp_client")
-    @patch("core.mcp.mcp_client.ClientSession")
-    def test_full_context_manager_flow(self, mock_client_session, mock_streamable_client):
+    def test_full_context_manager_flow(self) -> None:
         """Test full context manager flow."""
-        # Setup mocks
-        mock_read_stream = Mock()
-        mock_write_stream = Mock()
-        mock_client_context = Mock()
-        mock_streamable_client.return_value.__enter__.return_value = (
-            mock_read_stream,
-            mock_write_stream,
-            mock_client_context,
-        )
-
-        mock_session = Mock()
-        mock_client_session.return_value.__enter__.return_value = mock_session
-
+        read_stream = Mock()
+        write_stream = Mock()
+        transport = _FakeTransportFactory((read_stream, write_stream, Mock()))
+        sessions = _FakeSessionFactory()
         expected_tools = [Tool(name="test-tool", description="Test", inputSchema={})]
-        mock_session.list_tools.return_value = ListToolsResult(tools=expected_tools)
 
-        with MCPClient(server_url="http://test.example.com/mcp") as client:
+        with MCPClient(
+            server_url="http://test.example.com/mcp",
+            streamable_transport=transport,
+            session_factory=sessions,
+        ) as client:
             assert client._initialized is True
-            assert client._session == mock_session
+            assert client._session is sessions.sessions[0]
 
-            # Test tool operations
+            client._session.tools = expected_tools
             tools = client.list_tools()
             assert tools == expected_tools
 
         # After exit, should be cleaned up
-        assert client._initialized is False
+        assert not client._initialized
         assert client._session is None
+        assert transport.contexts[0].exited
+        assert sessions.sessions[0].exit_count == 1
 
-    def test_headers_passed_to_clients(self):
+    def test_headers_passed_to_clients(self) -> None:
         """Test that headers are properly passed to underlying clients."""
         custom_headers = {
             "Authorization": "Bearer test-token",
             "X-Custom-Header": "test-value",
         }
+        transport = _FakeTransportFactory((Mock(), Mock(), Mock()))
+        sessions = _FakeSessionFactory()
 
-        with patch("core.mcp.mcp_client.streamablehttp_client") as mock_streamable_client:
-            with patch("core.mcp.mcp_client.ClientSession") as mock_client_session:
-                # Setup mocks
-                mock_read_stream = Mock()
-                mock_write_stream = Mock()
-                mock_client_context = Mock()
-                mock_streamable_client.return_value.__enter__.return_value = (
-                    mock_read_stream,
-                    mock_write_stream,
-                    mock_client_context,
-                )
+        client = MCPClient(
+            server_url="http://test.example.com/mcp",
+            headers=custom_headers,
+            timeout=30.0,
+            sse_read_timeout=60.0,
+            streamable_transport=transport,
+            session_factory=sessions,
+        )
+        client._initialize()
 
-                mock_session = Mock()
-                mock_client_session.return_value.__enter__.return_value = mock_session
-
-                client = MCPClient(
-                    server_url="http://test.example.com/mcp",
-                    headers=custom_headers,
-                    timeout=30.0,
-                    sse_read_timeout=60.0,
-                )
-                client._initialize()
-
-                # Verify headers were passed
-                mock_streamable_client.assert_called_once_with(
-                    url="http://test.example.com/mcp",
-                    headers=custom_headers,
-                    timeout=30.0,
-                    sse_read_timeout=60.0,
-                )
+        assert transport.calls == [
+            {
+                "url": "http://test.example.com/mcp",
+                "headers": custom_headers,
+                "timeout": 30.0,
+                "sse_read_timeout": 60.0,
+            }
+        ]
 
 
 class TestMCPClientWithAuthRetry:
     """Test suite for MCPClientWithAuthRetry."""
 
     @pytest.fixture
-    def provider(self, monkeypatch: pytest.MonkeyPatch):
+    def provider(self, monkeypatch: pytest.MonkeyPatch) -> MCPProviderEntity:
         monkeypatch.setattr(MCPProviderEntity, "_decrypt_dict", lambda _self, data: data.copy())
         return make_provider(
             credentials={
@@ -545,7 +601,7 @@ class TestMCPClientWithAuthRetry:
         )
 
     @pytest.fixture
-    def auth_client(self, provider):
+    def auth_client(self, provider: MCPProviderEntity) -> MCPClientWithAuthRetry:
         client = MCPClientWithAuthRetry(
             server_url="http://test.example.com",
             headers={"Authorization": "Bearer old-token"},
@@ -554,7 +610,7 @@ class TestMCPClientWithAuthRetry:
         )
         return client
 
-    def test_init(self, provider):
+    def test_init(self, provider: MCPProviderEntity) -> None:
         """Test initialization."""
         client = MCPClientWithAuthRetry(
             server_url="http://test.example.com",
@@ -574,12 +630,12 @@ class TestMCPClientWithAuthRetry:
     @patch("services.tools.mcp_tools_manage_service.MCPToolManageService")
     def test_handle_auth_error_success(
         self,
-        mock_service_class,
-        auth_client,
-        provider,
+        mock_service_class: MagicMock,
+        auth_client: MCPClientWithAuthRetry,
+        provider: MCPProviderEntity,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
-    ):
+    ) -> None:
         monkeypatch.setattr("core.mcp.auth_client.db", SimpleNamespace(engine=sqlite_engine))
 
         mock_service = mock_service_class.return_value
@@ -620,7 +676,7 @@ class TestMCPClientWithAuthRetry:
         assert auth_client._has_retried is True
         assert auth_client.provider_entity == new_provider
 
-    def test_handle_auth_error_no_provider(self, auth_client):
+    def test_handle_auth_error_no_provider(self, auth_client: MCPClientWithAuthRetry) -> None:
         """Test auth error handling when no provider entity is set."""
         auth_client.provider_entity = None
         error = MCPAuthError("Auth failed")
@@ -630,7 +686,7 @@ class TestMCPClientWithAuthRetry:
 
         assert exc_info.value == error
 
-    def test_handle_auth_error_already_retried(self, auth_client):
+    def test_handle_auth_error_already_retried(self, auth_client: MCPClientWithAuthRetry) -> None:
         """Test auth error handling when already retried."""
         auth_client._has_retried = True
         error = MCPAuthError("Auth failed")
@@ -643,12 +699,12 @@ class TestMCPClientWithAuthRetry:
     @patch("services.tools.mcp_tools_manage_service.MCPToolManageService")
     def test_handle_auth_error_no_token(
         self,
-        mock_service_class,
-        auth_client,
-        provider,
+        mock_service_class: MagicMock,
+        auth_client: MCPClientWithAuthRetry,
+        provider: MCPProviderEntity,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
-    ):
+    ) -> None:
         """Test auth error handling when no token is received."""
         monkeypatch.setattr("core.mcp.auth_client.db", SimpleNamespace(engine=sqlite_engine))
         mock_service = mock_service_class.return_value
@@ -666,19 +722,19 @@ class TestMCPClientWithAuthRetry:
     @patch("services.tools.mcp_tools_manage_service.MCPToolManageService")
     def test_handle_auth_error_generic_exception(
         self,
-        mock_service_class,
-        auth_client,
+        mock_service_class: MagicMock,
+        auth_client: MCPClientWithAuthRetry,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
-    ):
+    ) -> None:
         """Test auth error handling when a generic exception occurs."""
         monkeypatch.setattr("core.mcp.auth_client.db", SimpleNamespace(engine=sqlite_engine))
         service = mock_service_class.return_value
 
-        def fail_statement(*_args, **_kwargs):
+        def fail_statement(*_args, **_kwargs) -> None:
             raise RuntimeError("DB error")
 
-        def execute_statement(*_args, **_kwargs):
+        def execute_statement(*_args, **_kwargs) -> None:
             service_session = mock_service_class.call_args.kwargs["session"]
             service_session.execute(text("SELECT 1"))
 
@@ -698,11 +754,11 @@ class TestMCPClientWithAuthRetry:
     @patch("services.tools.mcp_tools_manage_service.MCPToolManageService")
     def test_handle_auth_error_mcp_auth_error_propagation(
         self,
-        mock_service_class,
-        auth_client,
+        mock_service_class: MagicMock,
+        auth_client: MCPClientWithAuthRetry,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
-    ):
+    ) -> None:
         """Test that MCPAuthError during refresh is propagated as is."""
         monkeypatch.setattr("core.mcp.auth_client.db", SimpleNamespace(engine=sqlite_engine))
         mock_service = mock_service_class.return_value
@@ -715,7 +771,7 @@ class TestMCPClientWithAuthRetry:
 
         assert "Refresh failed" in str(exc_info.value)
 
-    def test_execute_with_retry_success_first_try(self, auth_client):
+    def test_execute_with_retry_success_first_try(self, auth_client: MCPClientWithAuthRetry) -> None:
         """Test execution success on first try."""
         mock_func = MagicMock(return_value="success")
 
@@ -727,7 +783,9 @@ class TestMCPClientWithAuthRetry:
 
     @patch.object(MCPClientWithAuthRetry, "_handle_auth_error")
     @patch.object(MCPClientWithAuthRetry, "_initialize")
-    def test_execute_with_retry_success_on_retry_initialized(self, mock_initialize, mock_handle_auth, auth_client):
+    def test_execute_with_retry_success_on_retry_initialized(
+        self, mock_initialize: MagicMock, mock_handle_auth: MagicMock, auth_client: MCPClientWithAuthRetry
+    ) -> None:
         """Test execution success on retry after auth error when client was already initialized."""
         mock_func = MagicMock()
         mock_func.side_effect = [MCPAuthError("Auth failed"), "success"]
@@ -746,7 +804,9 @@ class TestMCPClientWithAuthRetry:
 
     @patch.object(MCPClientWithAuthRetry, "_handle_auth_error")
     @patch.object(MCPClientWithAuthRetry, "_initialize")
-    def test_execute_with_retry_success_on_retry_not_initialized(self, mock_initialize, mock_handle_auth, auth_client):
+    def test_execute_with_retry_success_on_retry_not_initialized(
+        self, mock_initialize: MagicMock, mock_handle_auth: MagicMock, auth_client: MCPClientWithAuthRetry
+    ) -> None:
         """Test retry when client was NOT initialized (skips cleanup/re-init)."""
         mock_func = MagicMock()
         mock_func.side_effect = [MCPAuthError("Auth failed"), "result"]
@@ -762,7 +822,9 @@ class TestMCPClientWithAuthRetry:
         assert auth_client._has_retried is False
 
     @patch.object(MCPClientWithAuthRetry, "_handle_auth_error")
-    def test_execute_with_retry_failure_on_retry(self, mock_handle_auth, auth_client):
+    def test_execute_with_retry_failure_on_retry(
+        self, mock_handle_auth: MagicMock, auth_client: MCPClientWithAuthRetry
+    ) -> None:
         """Test execution failure even after retry."""
         mock_func = MagicMock()
         mock_func.side_effect = [MCPAuthError("First fail"), MCPAuthError("Second fail")]
@@ -776,7 +838,9 @@ class TestMCPClientWithAuthRetry:
         assert auth_client._has_retried is False
 
     @patch.object(MCPClientWithAuthRetry, "_execute_with_retry")
-    def test_auth_client_context_manager_enter(self, mock_execute_retry, auth_client):
+    def test_auth_client_context_manager_enter(
+        self, mock_execute_retry: MagicMock, auth_client: MCPClientWithAuthRetry
+    ) -> None:
         """Test context manager __enter__."""
         auth_client.__enter__()
 
@@ -789,7 +853,7 @@ class TestMCPClientWithAuthRetry:
             mock_base_enter.assert_called_once()
 
     @patch.object(MCPClientWithAuthRetry, "_execute_with_retry")
-    def test_auth_client_list_tools(self, mock_execute_retry, auth_client):
+    def test_auth_client_list_tools(self, mock_execute_retry: MagicMock, auth_client: MCPClientWithAuthRetry) -> None:
         """Test list_tools with retry."""
         auth_client.list_tools()
 
@@ -797,7 +861,7 @@ class TestMCPClientWithAuthRetry:
         assert mock_execute_retry.call_args[0][0].__name__ == "list_tools"
 
     @patch.object(MCPClientWithAuthRetry, "_execute_with_retry")
-    def test_auth_client_invoke_tool(self, mock_execute_retry, auth_client):
+    def test_auth_client_invoke_tool(self, mock_execute_retry: MagicMock, auth_client: MCPClientWithAuthRetry) -> None:
         """Test invoke_tool with retry."""
         auth_client.invoke_tool("test-tool", {"arg": "val"})
 
@@ -805,3 +869,261 @@ class TestMCPClientWithAuthRetry:
         assert mock_execute_retry.call_args[0][0].__name__ == "invoke_tool"
         assert mock_execute_retry.call_args[0][1] == "test-tool"
         assert mock_execute_retry.call_args[0][2] == {"arg": "val"}
+
+
+"""Offline pagination regressions using the real client and in-memory JSON-RPC."""
+
+
+def tool(name: str) -> Tool:
+    return Tool(name=name, description=name, inputSchema={"type": "object", "properties": {}})
+
+
+@contextmanager
+def client_for_pages(
+    pages: Mapping[str | None, ListToolsResult | ErrorData], client: MCPClient | None = None
+) -> Generator[tuple[MCPClient, list[ListToolsRequest]]]:
+    incoming: Queue[SessionMessage | Exception | None] = Queue()
+    outgoing: Queue[SessionMessage | None] = Queue()
+    requests: list[ListToolsRequest] = []
+    errors: list[Exception] = []
+
+    def serve_pages() -> None:
+        while (message := outgoing.get()) is not None:
+            request = message.message.root
+            assert isinstance(request, JSONRPCRequest)
+            try:
+                payload = ListToolsRequest.model_validate({"method": request.method, "params": request.params})
+                requests.append(payload)
+                cursor = payload.params.cursor if payload.params is not None else None
+                page = pages[cursor]
+                response: JSONRPCResponse | JSONRPCError
+                if isinstance(page, ErrorData):
+                    response = JSONRPCError(jsonrpc="2.0", id=request.id, error=page)
+                else:
+                    response = JSONRPCResponse(
+                        jsonrpc="2.0",
+                        id=request.id,
+                        result=page.model_dump(mode="json", by_alias=True, exclude_none=True),
+                    )
+            except Exception as error:
+                errors.append(error)
+                response = JSONRPCError(
+                    jsonrpc="2.0", id=request.id, error=ErrorData(code=500, message="Unexpected pagination request")
+                )
+            incoming.put(SessionMessage(message=JSONRPCMessage(response)))
+
+    thread = Thread(target=serve_pages, daemon=True)
+    thread.start()
+    client = client if client is not None else MCPClient("http://127.0.0.1:1/mcp")
+    try:
+        with client._exit_stack:
+            client._session = client._exit_stack.enter_context(
+                ClientSession(incoming, outgoing, read_timeout_seconds=timedelta(seconds=2))
+            )
+            yield client, requests
+    finally:
+        outgoing.put(None)
+        thread.join(timeout=2)
+        assert not thread.is_alive()
+        assert not errors, errors
+
+
+def test_single_page_control() -> None:
+    with client_for_pages({None: ListToolsResult(tools=[tool("alpha")])}) as (client, requests):
+        assert [x.name for x in client.list_tools()] == ["alpha"]
+        assert len(requests) == 1
+
+
+@pytest.mark.parametrize("first_page", [[tool("alpha")], []], ids=["populated-first-page", "empty-first-page"])
+def test_all_pages_are_available(first_page: list[Tool]) -> None:
+    cursor = "opaque:+/=?page2"
+    with client_for_pages(
+        {
+            None: ListToolsResult(tools=first_page, nextCursor=cursor),
+            cursor: ListToolsResult(tools=[tool("beta")]),
+        }
+    ) as (client, requests):
+        expected = [t.name for t in first_page] + ["beta"]
+        assert [x.name for x in client.list_tools()] == expected
+        assert requests[1].params is not None
+        assert requests[1].params.cursor == cursor
+
+
+def test_no_session_control() -> None:
+    with pytest.raises(ValueError, match="Session not initialized"):
+        MCPClient("http://127.0.0.1:1/mcp").list_tools()
+
+
+@pytest.mark.parametrize("cursors", [("opaque-A", "opaque-A"), ("opaque-A", "opaque-B", "opaque-A")])
+def test_repeated_cursor_is_a_bounded_error(cursors: tuple[str, ...]) -> None:
+    pages = {
+        None if index == 0 else cursors[index - 1]: ListToolsResult(tools=[tool(f"page-{index}")], nextCursor=cursor)
+        for index, cursor in enumerate(cursors)
+    }
+    with client_for_pages(pages) as (client, requests):
+        with pytest.raises(MCPConnectionError, match="repeated pagination cursor"):
+            client.list_tools()
+        assert len(requests) == len(cursors)
+
+
+def test_later_page_auth_error_restarts_clean_inventory(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = MCPClientWithAuthRetry("http://127.0.0.1:1/mcp")
+    old_pages = {
+        None: ListToolsResult(tools=[tool("stale-alpha")], nextCursor="opaque-old"),
+        "opaque-old": ErrorData(code=401, message="controlled later-page authentication failure"),
+    }
+    new_pages = {
+        None: ListToolsResult(tools=[tool("fresh-alpha")], nextCursor="opaque-new"),
+        "opaque-new": ListToolsResult(tools=[tool("beta")]),
+    }
+    auth_errors: list[MCPAuthError] = []
+    cleanup: list[str] = []
+    reconnects: list[str] = []
+    with (
+        client_for_pages(old_pages, client) as (_, old_requests),
+        client_for_pages(new_pages) as (
+            reconnected_client,
+            new_requests,
+        ),
+    ):
+        old_session = client._session
+        assert isinstance(old_session, ClientSession)
+        client._initialized = True
+        client._exit_stack.callback(lambda: cleanup.append("closed"))
+
+        def reconnect() -> None:
+            reconnects.append("reconnected")
+            client._session = reconnected_client._session
+
+        # Patch only the OAuth exchange and transport reconnect, not session requests.
+        monkeypatch.setattr(client, "_handle_auth_error", auth_errors.append)
+        monkeypatch.setattr(client, "_initialize", reconnect)
+        assert [t.name for t in client.list_tools()] == ["fresh-alpha", "beta"]
+        assert [p.params.cursor if p.params is not None else None for p in old_requests] == [None, "opaque-old"]
+        assert [p.params.cursor if p.params is not None else None for p in new_requests] == [None, "opaque-new"]
+        assert len(auth_errors) == 1
+        assert str(auth_errors[0]) == "controlled later-page authentication failure"
+        assert cleanup == ["closed"]
+        assert reconnects == ["reconnected"]
+        assert old_session._receiver_future is not None
+        assert old_session._receiver_future.done()
+        assert client._has_retried is False
+
+
+@pytest.mark.parametrize("page_sizes", [(10_000,), (9_999, 1)], ids=["single-page", "two-pages"])
+def test_exact_tool_limit_on_terminal_page(page_sizes: tuple[int, ...]) -> None:
+    pages: dict[str | None, ListToolsResult] = {}
+    expected: list[str] = []
+    for index, size in enumerate(page_sizes):
+        names = [f"page-{index}-tool-{number}" for number in range(size)]
+        expected.extend(names)
+        cursor = None if index == 0 else f"page-{index}"
+        next_cursor = f"page-{index + 1}" if index + 1 < len(page_sizes) else None
+        pages[cursor] = ListToolsResult(tools=[tool(name) for name in names], nextCursor=next_cursor)
+    with client_for_pages(pages) as (client, requests):
+        assert [result.name for result in client.list_tools()] == expected
+        assert len(requests) == len(page_sizes)
+
+
+@pytest.mark.parametrize("next_cursor", [None, "more"])
+@pytest.mark.parametrize("page_sizes", [(10_001,), (9_999, 2)], ids=["oversized-page", "accumulated-overflow"])
+def test_tool_limit_overflow_never_returns_partial_inventory(
+    page_sizes: tuple[int, ...], next_cursor: str | None
+) -> None:
+    pages: dict[str | None, ListToolsResult] = {}
+    for index, size in enumerate(page_sizes):
+        cursor = None if index == 0 else f"page-{index}"
+        continuation = f"page-{index + 1}" if index + 1 < len(page_sizes) else next_cursor
+        pages[cursor] = ListToolsResult(
+            tools=[tool(f"page-{index}-tool-{number}") for number in range(size)], nextCursor=continuation
+        )
+    with client_for_pages(pages) as (client, requests):
+        with pytest.raises(MCPConnectionError, match="10,000-tool discovery limit"):
+            client.list_tools()
+        assert len(requests) == len(page_sizes)
+
+
+@pytest.mark.parametrize("next_cursor", ["more", ""])
+@pytest.mark.parametrize("first_page_size", [10_000, 9_999], ids=["single-page", "two-pages"])
+def test_exact_tool_limit_with_continuation_fails_without_fetching_again(
+    first_page_size: int, next_cursor: str
+) -> None:
+    pages: dict[str | None, ListToolsResult] = {
+        None: ListToolsResult(
+            tools=[tool(f"tool-{number}") for number in range(first_page_size)],
+            nextCursor=next_cursor if first_page_size == 10_000 else "last-tool",
+        )
+    }
+    if first_page_size < 10_000:
+        pages["last-tool"] = ListToolsResult(tools=[tool("tool-9999")], nextCursor=next_cursor)
+    with client_for_pages(pages) as (client, requests):
+        with pytest.raises(MCPConnectionError, match="10,000-tool discovery limit"):
+            client.list_tools()
+        assert len(requests) == (1 if first_page_size == 10_000 else 2)
+
+
+@pytest.mark.parametrize("auth_retry", [False, True], ids=["base-client", "auth-retry-client"])
+def test_empty_pages_exhaust_request_budget_without_extra_request_or_auth_retry(auth_retry: bool) -> None:
+    client = MCPClientWithAuthRetry("http://127.0.0.1:1/mcp") if auth_retry else MCPClient("http://127.0.0.1:1/mcp")
+    pages = {
+        None if index == 0 else f"fresh-cursor-{index - 1}": ListToolsResult(
+            tools=[], nextCursor=f"fresh-cursor-{index}"
+        )
+        for index in range(100)
+    }
+    with client_for_pages(pages, client) as (_, requests):
+        with pytest.raises(MCPConnectionError, match="100-request discovery limit") as exc_info:
+            client.list_tools()
+        assert not isinstance(exc_info.value, MCPAuthError)
+        assert len(requests) == 100
+
+
+@pytest.mark.parametrize(
+    "last_page_tools", [[], [tool("last-page-tool")]], ids=["empty-terminal", "populated-terminal"]
+)
+def test_terminal_page_on_last_allowed_request_succeeds(last_page_tools: list[Tool]) -> None:
+    pages = {
+        None if index == 0 else f"fresh-cursor-{index - 1}": ListToolsResult(
+            tools=[], nextCursor=f"fresh-cursor-{index}"
+        )
+        for index in range(99)
+    }
+    pages["fresh-cursor-98"] = ListToolsResult(tools=last_page_tools)
+    with client_for_pages(pages) as (client, requests):
+        assert client.list_tools() == last_page_tools
+        assert len(requests) == 100
+
+
+@pytest.mark.parametrize("error_on_first_page", [True, False], ids=["first-page", "later-page"])
+def test_session_error_propagates_unchanged(error_on_first_page: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    error = RuntimeError("controlled session error")
+    calls: list[str | None] = []
+    with client_for_pages({None: ListToolsResult(tools=[tool("alpha")], nextCursor="more")}) as (client, _):
+        session = client._session
+        assert session is not None
+        list_tools = session.list_tools
+
+        def fail_on_page(cursor: str | None = None) -> ListToolsResult:
+            calls.append(cursor)
+            if error_on_first_page or cursor is not None:
+                raise error
+            return list_tools(cursor=cursor)
+
+        monkeypatch.setattr(session, "list_tools", fail_on_page)
+        with pytest.raises(RuntimeError) as exc_info:
+            client.list_tools()
+        assert exc_info.value is error
+        assert calls == ([None] if error_on_first_page else [None, "more"])
+
+
+def test_empty_string_is_an_opaque_continuation_cursor() -> None:
+    with client_for_pages(
+        {
+            None: ListToolsResult(tools=[tool("alpha")], nextCursor=""),
+            "": ListToolsResult(tools=[tool("beta")]),
+        }
+    ) as (client, requests):
+        assert [result.name for result in client.list_tools()] == ["alpha", "beta"]
+        assert len(requests) == 2
+        assert requests[1].params is not None
+        assert requests[1].params.cursor == ""

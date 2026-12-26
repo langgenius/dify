@@ -4,18 +4,20 @@ Console/Studio Human Input Form APIs.
 
 import json
 import logging
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from typing import Any
 
-from flask import Response, jsonify, request
+from flask import Response, jsonify, request, stream_with_context
 from flask_restx import Resource
 from pydantic import RootModel
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
+from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.common.errors import InvalidArgumentError, NotFoundError
 from controllers.common.fields import EventStreamResponse
 from controllers.common.human_input import HumanInputFormSubmitPayload
+from controllers.common.rbac import PlainApp, RBACCheck, RBACPermission, enforce_rbac_checks
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.wraps import (
@@ -30,15 +32,23 @@ from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.apps.message_generator import MessageGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
+from core.db.session_factory import session_factory
 from core.workflow.human_input_policy import HumanInputSurface, is_recipient_type_allowed_for_surface
-from extensions.ext_database import db
+from core.workflow.nodes.human_input.entities import FormInputConfig
+from enums.creator import CreatorUserRole
+from libs.external_api import error_responses
 from libs.login import login_required
 from models import Account, App
-from models.enums import CreatorUserRole
 from models.model import AppMode
 from models.workflow import WorkflowRun
-from repositories.factory import DifyAPIRepositoryFactory
-from services.human_input_service import Form, HumanInputService
+from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.human_input_service import (
+    Form,
+    FormExpiredError,
+    FormSubmittedError,
+    HumanInputService,
+    InvalidFormDataError,
+)
 from services.workflow_event_snapshot_service import build_workflow_event_stream
 
 logger = logging.getLogger(__name__)
@@ -61,8 +71,10 @@ register_response_schema_models(
 )
 
 
-def _jsonify_form_definition(form: Form) -> Response:
+def _jsonify_form_definition(form: Form, *, inputs: Sequence[FormInputConfig] | None = None) -> Response:
     payload = form.get_definition().model_dump()
+    if inputs is not None:
+        payload["inputs"] = [form_input.model_dump(mode="json") for form_input in inputs]
     payload["expiration_time"] = int(form.expiration_time.timestamp())
     return Response(json.dumps(payload, ensure_ascii=False), mimetype="application/json")
 
@@ -82,6 +94,7 @@ class ConsoleHumanInputFormApi(Resource):
         if not is_recipient_type_allowed_for_surface(form.recipient_type, HumanInputSurface.CONSOLE):
             raise NotFoundError("form not found")
 
+    @error_responses(FormSubmittedError)
     @setup_required
     @login_required
     @account_initialization_required
@@ -93,15 +106,16 @@ class ConsoleHumanInputFormApi(Resource):
 
         GET /console/api/form/human_input/<form_token>
         """
-        service = HumanInputService(db.engine)
+        service = HumanInputService(session_factory.get_session_maker())
         form = service.get_form_definition_by_token_for_console(form_token)
         if form is None:
             raise NotFoundError(f"form not found, token={form_token}")
 
         self._ensure_console_access(form, current_tenant_id)
 
-        return _jsonify_form_definition(form)
+        return _jsonify_form_definition(form, inputs=service.resolve_form_inputs(form))
 
+    @error_responses(FormExpiredError, FormSubmittedError, InvalidFormDataError)
     @account_initialization_required
     @login_required
     @with_current_user
@@ -129,7 +143,7 @@ class ConsoleHumanInputFormApi(Resource):
             "action": "Approve"
         }
         """
-        service = HumanInputService(db.engine)
+        service = HumanInputService(session_factory.get_session_maker())
         form = service.get_form_by_token(form_token)
         if form is None:
             raise NotFoundError(f"form not found, token={form_token}")
@@ -169,8 +183,8 @@ class ConsoleWorkflowEventsApi(Resource):
 
         Returns Server-Sent Events stream.
         """
-        session_maker = sessionmaker(db.engine)
-        repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
+        session_maker = session_factory.get_session_maker()
+        repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
         workflow_run = repo.get_workflow_run_by_id_and_tenant_id(
             tenant_id=tenant_id,
             run_id=workflow_run_id,
@@ -184,7 +198,7 @@ class ConsoleWorkflowEventsApi(Resource):
         if workflow_run.created_by != user.id:
             raise NotFoundError(f"WorkflowRun not created by the current account, id={workflow_run_id}")
 
-        with Session(expire_on_commit=False, bind=db.engine) as session:
+        with session_factory.create_session() as session:
             app = _retrieve_app_for_workflow_run(session, workflow_run)
 
         if workflow_run.finished_at is not None:
@@ -198,24 +212,38 @@ class ConsoleWorkflowEventsApi(Resource):
             payload = response.model_dump(mode="json")
             payload["event"] = response.event.value
 
-            def _generate_finished_events() -> Generator[str, None, None]:
+            def _generate_finished_events() -> Generator[str]:
                 yield f"data: {json.dumps(payload)}\n\n"
 
             event_generator = _generate_finished_events
 
         else:
             msg_generator = MessageGenerator()
-            generator: BaseAppGenerator
+            generator: type[BaseAppGenerator]
             match app.mode:
                 case AppMode.ADVANCED_CHAT:
-                    generator = AdvancedChatAppGenerator()
+                    generator = AdvancedChatAppGenerator
                 case AppMode.WORKFLOW:
-                    generator = WorkflowAppGenerator()
+                    generator = WorkflowAppGenerator
                 case _:
                     raise InvalidArgumentError(f"cannot subscribe to workflow run, workflow_run_id={workflow_run.id}")
 
             include_state_snapshot = request.args.get("include_state_snapshot", "false").lower() == "true"
             continue_on_pause = request.args.get("continue_on_pause", "false").lower() == "true"
+            include_node_details = False
+            if include_state_snapshot:
+                # Owning a run permits replay; internal details require the same admission as run history.
+                try:
+                    enforce_rbac_checks(
+                        tenant_id=tenant_id,
+                        account_id=user.id,
+                        checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
+                        path_args={"app_id": app.id},
+                    )
+                except (Forbidden, NotFound):
+                    pass
+                else:
+                    include_node_details = True
 
             def _generate_stream_events():
                 if include_state_snapshot:
@@ -227,6 +255,7 @@ class ConsoleWorkflowEventsApi(Resource):
                             app_id=workflow_run.app_id,
                             session_maker=session_maker,
                             human_input_surface=HumanInputSurface.CONSOLE,
+                            include_node_details=include_node_details,
                             close_on_pause=not continue_on_pause,
                         )
                     )
@@ -237,7 +266,7 @@ class ConsoleWorkflowEventsApi(Resource):
             event_generator = _generate_stream_events
 
         return Response(
-            event_generator(),
+            stream_with_context(event_generator()),  # pyrefly: ignore[no-matching-overload]
             mimetype="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",

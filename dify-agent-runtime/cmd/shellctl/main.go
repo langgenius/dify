@@ -7,9 +7,12 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,42 +26,69 @@ func main() {
 	}
 }
 
-func run() error {
-	// Parse CLI flags
-	serveCmd := flag.NewFlagSet("serve", flag.ExitOnError)
+func parseServeConfig(args []string) (*server.Config, error) {
+	serveCmd := flag.NewFlagSet("serve", flag.ContinueOnError)
 	listen := serveCmd.String("listen", "", "address to listen on (host:port)")
 	stateDir := serveCmd.String("state-dir", "", "state directory path")
 	token := serveCmd.String("token", "", "bearer auth token")
+	requireAuthToken := serveCmd.Bool("require-auth-token", false, "require a nonblank bearer auth token")
 
-	if len(os.Args) < 2 || os.Args[1] != "serve" {
-		fmt.Fprintf(os.Stderr, "Usage: shellctl serve [flags]\n")
-		return nil
-	}
-	if err := serveCmd.Parse(os.Args[2:]); err != nil {
-		return err
+	if err := serveCmd.Parse(args); err != nil {
+		return nil, err
 	}
 
-	// Build config
 	config, err := server.DefaultConfig()
 	if err != nil {
-		return fmt.Errorf("config: %w", err)
+		return nil, fmt.Errorf("config: %w", err)
 	}
 	if *listen != "" {
 		config.Listen = *listen
 	}
 	if *stateDir != "" {
 		config.StateDir = *stateDir
+		config.RuntimeDir = filepath.Join(*stateDir, "runtime")
 	}
 	if *token != "" {
 		config.AuthToken = *token
 	}
+	if *requireAuthToken && strings.TrimSpace(config.AuthToken) == "" {
+		return nil, fmt.Errorf("auth token is required: set SHELLCTL_AUTH_TOKEN or --token")
+	}
+	return config, nil
+}
 
-	// Initialize service
+func run() error {
+	if len(os.Args) < 2 || os.Args[1] != "serve" {
+		fmt.Fprintf(os.Stderr, "Usage: shellctl serve [flags]\n")
+		return nil
+	}
+
+	config, err := parseServeConfig(os.Args[2:])
+	if err != nil {
+		return err
+	}
+
+	// Initialize service (binds and listens on <RuntimeDir>/proxy.sock).
 	svc := server.NewService(config)
 	if err := svc.Initialize(); err != nil {
 		return fmt.Errorf("initialize: %w", err)
 	}
 	defer svc.Shutdown()
+
+	// Bind and listen on the HTTP API socket before setting PR_SET_DUMPABLE=0
+	// so seccomp user-notification supervisors (e.g. OpenShell) can inspect task
+	// memory and /proc/<tid>/fd during startup bind/listen for both proxy.sock
+	// and the TCP listener. Hardening still runs before background loops and
+	// srv.Serve(ln), so no HTTP endpoint or job is admitted while dumpable.
+	ln, err := net.Listen("tcp", config.Listen)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = ln.Close() }()
+
+	if err := server.HardenProcess(); err != nil {
+		log.Printf("warning: failed to harden shellctl process: %v", err)
+	}
 
 	svc.StartBackgroundGC()
 	svc.StartBackgroundPipeMonitor()
@@ -66,7 +96,6 @@ func run() error {
 	// Create HTTP server
 	handler := server.Handler(svc, config)
 	srv := &http.Server{
-		Addr:         config.Listen,
 		Handler:      handler,
 		ReadTimeout:  0, // Long-poll requires no read timeout
 		WriteTimeout: 0,
@@ -84,8 +113,8 @@ func run() error {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	log.Printf("shellctl serving on %s", config.Listen)
-	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
+	log.Printf("shellctl serving on %s", ln.Addr())
+	if err := srv.Serve(ln); err != http.ErrServerClosed {
 		return err
 	}
 	return nil

@@ -1,23 +1,24 @@
-import type { FC } from 'react'
-import type { ChildChunkDetail, SegmentDetailModel } from '@/models/datasets'
+import type {
+  ChildChunkResponse,
+  SegmentResponse,
+} from '@dify/contracts/api/console/datasets/types.gen'
 import {
   AlertDialog,
   AlertDialogCancelButton,
   AlertDialogConfirmButton,
   AlertDialogContent,
   AlertDialogFooter,
+  AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiDeleteBinLine, RiEditLine } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import ImageList from '@/app/components/datasets/common/image-list'
 import { ChunkingMode } from '@/models/datasets'
 import { formatNumber } from '@/utils/format'
@@ -29,18 +30,18 @@ import Dot from '../common/dot'
 import { SegmentIndexTag } from '../common/segment-index-tag'
 import SummaryLabel from '../common/summary-label'
 import Tag from '../common/tag'
-import ParentChunkCardSkeleton from '../skeleton/parent-chunk-card-skeleton'
 import ChunkContent from './chunk-content'
+import { ParentChunkCardSkeleton } from './skeleton'
 
 type ISegmentCardProps = {
   loading: boolean
-  detail?: SegmentDetailModel & { document?: { name: string }; status?: string }
+  detail?: SegmentResponse & { document?: { name: string }; status?: string }
   onClick?: () => void
   onChangeSwitch?: (enabled: boolean, segId?: string) => Promise<void>
   onDelete?: (segId: string) => Promise<void>
   onDeleteChildChunk?: (segId: string, childChunkId: string) => Promise<void>
   handleAddNewChildChunk?: (parentChunkId: string) => void
-  onClickSlice?: (childChunk: ChildChunkDetail) => void
+  onClickSlice?: (childChunk: ChildChunkResponse) => void
   onClickEdit?: () => void
   className?: string
   archived?: boolean
@@ -51,8 +52,8 @@ type ISegmentCardProps = {
   }
 }
 
-const SegmentCard: FC<ISegmentCardProps> = ({
-  detail = { status: '' },
+const SegmentCard = ({
+  detail,
   onClick,
   onChangeSwitch,
   onDelete,
@@ -65,7 +66,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   archived,
   embeddingAvailable,
   focused,
-}) => {
+}: ISegmentCardProps) => {
   const { t } = useTranslation(['common', 'dataset', 'datasetDocuments'])
   const {
     id,
@@ -82,7 +83,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
     created_at,
     updated_at,
     attachments = [],
-  } = detail as Required<ISegmentCardProps>['detail']
+  } = (detail ?? {}) as Required<ISegmentCardProps>['detail']
   const [showModal, setShowModal] = useState(false)
   const docForm = useDocumentContext((s) => s.docForm)
   const parentMode = useDocumentContext((s) => s.parentMode)
@@ -131,7 +132,8 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   const images = useMemo(() => {
     return attachments.map((attachment) => ({
       name: attachment.name,
-      mimeType: attachment.mime_type,
+      // An unknown MIME type is empty, as in File.type.
+      mimeType: attachment.mime_type ?? '',
       sourceUrl: attachment.source_url,
       size: attachment.size,
       extension: attachment.extension,
@@ -152,6 +154,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   )
 
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Dedicated chunk-detail and view-more buttons expose keyboard activation while non-interactive card surface clicks also open details.
     <div
       data-testid="segment-card"
       className={cn(
@@ -160,7 +163,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
         focused.segmentContent ? 'bg-dataset-chunk-detail-card-hover-bg' : '',
         className,
       )}
-      onClick={handleClickCard}
+      onClick={isFullDocMode ? undefined : handleClickCard}
     >
       <div className="relative flex h-5 items-center justify-between">
         <>
@@ -171,7 +174,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
               <button
                 type="button"
                 aria-label={`${labelPrefix}-${String(position).padStart(2, '0')} ${t(($) => $['segment.chunkDetail'], { ns: 'datasetDocuments' })}`}
-                className="rounded-sm border-0 bg-transparent p-0 text-left focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="rounded-sm border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={(event) => {
                   event.stopPropagation()
                   handleClickCard()
@@ -191,11 +194,9 @@ const SegmentCard: FC<ISegmentCardProps> = ({
             {chunkEdited && (
               <>
                 <Dot />
-                <Badge
-                  text={t(($) => $['segment.edited'], { ns: 'datasetDocuments' }) as string}
-                  uppercase
-                  className={contentOpacity}
-                />
+                <Badge className={contentOpacity}>
+                  {t(($) => $['segment.edited'], { ns: 'datasetDocuments' })}
+                </Badge>
               </>
             )}
           </div>
@@ -207,7 +208,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                 textCls="text-text-tertiary system-xs-regular"
               />
               {embeddingAvailable && (
-                <div className="absolute -top-2 -right-2.5 z-20 hidden items-center gap-x-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-1 shadow-md backdrop-blur-[5px] group-focus-within/card:flex group-hover/card:flex">
+                <div className="absolute -inset-e-2.5 -top-2 z-20 hidden items-center gap-x-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-1 shadow-md backdrop-blur-[5px] group-focus-within/card:flex group-hover/card:flex">
                   {!archived && (
                     <>
                       <Tooltip>
@@ -221,7 +222,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                                 onClickEdit?.()
                               }}
                             >
-                              <RiEditLine className="size-4" aria-hidden="true" />
+                              <span aria-hidden="true" className="i-ri-edit-line size-4" />
                             </IconButton>
                           }
                         />
@@ -241,7 +242,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                                 setShowModal(true)
                               }}
                             >
-                              <RiDeleteBinLine className="size-4" aria-hidden="true" />
+                              <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                             </IconButton>
                           }
                         />
@@ -253,10 +254,9 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                     </>
                   )}
                   <div
-                    onClick={(e: React.MouseEvent<HTMLDivElement, MouseEvent>) =>
-                      e.stopPropagation()
-                    }
+                    role="presentation"
                     className="flex items-center"
+                    onClick={(e) => e.stopPropagation()}
                   >
                     <Switch
                       size="md"
@@ -276,7 +276,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
       </div>
       <ChunkContent
         detail={{
-          answer,
+          answer: answer ?? undefined,
           content,
           sign_content,
         }}
@@ -295,7 +295,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
       {isFullDocMode ? (
         <button
           type="button"
-          className="mt-0.5 mb-2 border-none bg-transparent p-0 text-left system-xs-semibold-uppercase text-text-accent"
+          className="mt-0.5 mb-2 border-none bg-transparent p-0 text-start system-xs-semibold-uppercase text-text-accent"
           onClick={() => onClick?.()}
         >
           {t(($) => $['operation.viewMore'], { ns: 'common' })}
@@ -306,7 +306,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
           parentChunkId={id}
           childChunks={child_chunks}
           enabled={enabled}
-          onDelete={onDeleteChildChunk!}
+          onDelete={onDeleteChildChunk}
           handleAddNewChildChunk={handleAddNewChildChunk}
           onClickSlice={onClickSlice}
           focused={focused.segmentContent}
@@ -314,11 +314,11 @@ const SegmentCard: FC<ISegmentCardProps> = ({
       )}
       <AlertDialog open={showModal} onOpenChange={(open) => !open && setShowModal(false)}>
         <AlertDialogContent>
-          <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
-            <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
               {t(($) => $['segment.delete'], { ns: 'datasetDocuments' })}
             </AlertDialogTitle>
-          </div>
+          </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancelButton>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
@@ -338,4 +338,4 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   )
 }
 
-export default React.memo(SegmentCard)
+export default memo(SegmentCard)

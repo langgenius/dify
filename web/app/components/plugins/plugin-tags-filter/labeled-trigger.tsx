@@ -1,0 +1,95 @@
+import type { Tag } from '../hooks'
+import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { SelectTrigger } from '@langgenius/dify-ui/select'
+import { memo, useEffect, useRef } from 'react'
+import { useTranslation } from '#i18n'
+
+type LabeledTriggerProps = {
+  tags: string[]
+  tagsMap: Record<string, Tag>
+  onTagsChange: (tags: string[]) => void
+}
+
+function LabeledTrigger({ tags, tagsMap, onTagsChange }: LabeledTriggerProps) {
+  const { t } = useTranslation(['pluginTags'])
+  const selectedTagsLength = tags.length
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const shouldRestoreFocusRef = useRef(false)
+  const selectedTagLabels = tags.map((tag) => tagsMap[tag]?.label).filter(Boolean)
+  const triggerLabel = selectedTagLabels.length
+    ? selectedTagLabels.join(', ')
+    : t(($) => $.allTags, { ns: 'pluginTags' })
+
+  useEffect(() => {
+    if (selectedTagsLength || !shouldRestoreFocusRef.current) return
+
+    shouldRestoreFocusRef.current = false
+    triggerRef.current?.focus()
+  }, [selectedTagsLength])
+
+  return (
+    <div className="relative inline-flex h-8 shrink-0 items-center">
+      <SelectTrigger
+        ref={triggerRef}
+        aria-label={triggerLabel}
+        className={cn(
+          'h-8 w-auto justify-start gap-1 rounded-lg bg-transparent px-2 py-1 text-text-tertiary select-none hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:-outline-offset-2 data-placeholder:text-text-tertiary',
+          !!selectedTagsLength &&
+            'border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg pe-8 text-text-secondary shadow-xs shadow-shadow-shadow-3 hover:bg-components-button-secondary-bg-hover focus-visible:bg-components-button-secondary-bg-hover data-popup-open:bg-components-button-secondary-bg-hover',
+          !selectedTagsLength && 'data-popup-open:bg-state-base-hover',
+        )}
+      >
+        <span className="py-0.5">
+          <span
+            aria-hidden
+            className={cn(
+              'i-ri-filter-3-line block size-4',
+              !!selectedTagsLength && 'text-text-secondary',
+            )}
+          />
+        </span>
+        <span className="flex items-center gap-x-1 py-1 system-sm-medium">
+          {selectedTagsLength === 0 ? (
+            <span>{t(($) => $.allTags, { ns: 'pluginTags' })}</span>
+          ) : (
+            <span className="text-text-secondary">
+              {tags
+                .map((tag) => tagsMap[tag]?.label)
+                .filter(Boolean)
+                .slice(0, 2)
+                .join(',')}
+            </span>
+          )}
+          {selectedTagsLength > 2 ? (
+            <span className="system-xs-medium text-text-tertiary">+{selectedTagsLength - 2}</span>
+          ) : null}
+        </span>
+        {selectedTagsLength === 0 ? (
+          <span className="py-0.5">
+            <span aria-hidden className="i-ri-arrow-down-s-line block size-4 text-text-tertiary" />
+          </span>
+        ) : null}
+      </SelectTrigger>
+      {selectedTagsLength > 0 ? (
+        <IconButton
+          variant="ghost"
+          size="md"
+          aria-label={t(($) => $.clearSelectedTags, {
+            ns: 'pluginTags',
+            tags: triggerLabel,
+          })}
+          className="absolute inset-e-1 focus-visible:-outline-offset-2"
+          onClick={() => {
+            shouldRestoreFocusRef.current = true
+            onTagsChange([])
+          }}
+        >
+          <span aria-hidden className="i-ri-close-circle-fill size-4 text-text-quaternary" />
+        </IconButton>
+      ) : null}
+    </div>
+  )
+}
+
+export default memo(LabeledTrigger)

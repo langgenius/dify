@@ -1,24 +1,28 @@
-"""
-Unit tests for DatasetDocumentStore.
+"""Tests for DatasetDocumentStore against real SQLite rows.
 
-Tests cover all public methods and error paths of the DatasetDocumentStore class
-which provides document storage and retrieval functionality for datasets in the RAG system.
+``expire_all`` before a read discards changes that the store did not flush.
 """
 
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from core.rag.docstore.dataset_docstore import DatasetDocumentStore, DocumentSegment
+from core.rag.docstore.dataset_docstore import DatasetDocumentStore
 from core.rag.models.document import AttachmentDocument, ChildDocument, Document
-from models.dataset import ChildChunk, Dataset, SegmentAttachmentBinding
-from tests.unit_tests.model_factories import make_dataset
+from models.dataset import ChildChunk, Dataset, DocumentSegment, SegmentAttachmentBinding
+from models.enums import SegmentType
+from services.errors.file import UploadFileReferenceNotFoundError
+from tests.helpers.unit.model_factories import make_dataset, make_upload_file
 
 TENANT_ID = "00000000-0000-0000-0000-000000000001"
 DATASET_ID = "00000000-0000-0000-0000-000000000002"
 DOCUMENT_ID = "00000000-0000-0000-0000-000000000003"
 USER_ID = "00000000-0000-0000-0000-000000000004"
 ATTACHMENT_ID = "00000000-0000-0000-0000-000000000005"
+OTHER_TENANT_ID = "00000000-0000-0000-0000-000000000011"
+OTHER_DATASET_ID = "00000000-0000-0000-0000-000000000012"
+OTHER_DOCUMENT_ID = "00000000-0000-0000-0000-000000000013"
+OTHER_USER_ID = "00000000-0000-0000-0000-000000000014"
 
 
 def _dataset() -> Dataset:
@@ -28,612 +32,402 @@ def _dataset() -> Dataset:
 def _persist_segment(
     session: Session,
     *,
+    tenant_id: str = TENANT_ID,
+    dataset_id: str = DATASET_ID,
+    document_id: str = DOCUMENT_ID,
     index_node_id: str = "doc-1",
     index_node_hash: str = "hash-1",
     content: str = "Test content",
-    tokens: int = 5,
+    position: int = 1,
 ) -> DocumentSegment:
-    segment = _segment(
+    segment = DocumentSegment(
+        tenant_id=tenant_id,
+        dataset_id=dataset_id,
+        document_id=document_id,
+        position=position,
+        content=content,
+        word_count=len(content),
+        tokens=5,
+        created_by=USER_ID,
         index_node_id=index_node_id,
         index_node_hash=index_node_hash,
-        content=content,
-        tokens=tokens,
     )
     session.add(segment)
     session.flush()
     return segment
 
 
-def _segment(
-    *,
-    index_node_id: str = "doc-1",
-    index_node_hash: str = "hash-1",
-    content: str = "Test content",
-    tokens: int = 5,
-) -> DocumentSegment:
-    return DocumentSegment(
-        tenant_id=TENANT_ID,
-        dataset_id=DATASET_ID,
-        document_id=DOCUMENT_ID,
-        position=1,
-        content=content,
-        word_count=len(content),
-        tokens=tokens,
-        created_by=USER_ID,
-        index_node_id=index_node_id,
-        index_node_hash=index_node_hash,
+def _document(doc_id: str = "doc-1", doc_hash: str = "hash-1", content: str = "Test content") -> Document:
+    return Document(page_content=content, metadata={"doc_id": doc_id, "doc_hash": doc_hash})
+
+
+def _child(doc_id: str, doc_hash: str, content: str) -> ChildDocument:
+    return ChildDocument(page_content=content, metadata={"doc_id": doc_id, "doc_hash": doc_hash})
+
+
+def _saved_children(session: Session, segment_id: str) -> list[tuple[int, str | None, str | None, str, int]]:
+    """Read the children of one segment that carry the store's tenant, dataset, document and user."""
+    session.expire_all()
+    children = session.scalars(
+        select(ChildChunk)
+        .where(
+            ChildChunk.tenant_id == TENANT_ID,
+            ChildChunk.dataset_id == DATASET_ID,
+            ChildChunk.document_id == DOCUMENT_ID,
+            ChildChunk.segment_id == segment_id,
+            ChildChunk.type == SegmentType.AUTOMATIC,
+            ChildChunk.created_by == USER_ID,
+        )
+        .order_by(ChildChunk.position)
+    ).all()
+    return [
+        (child.position, child.index_node_id, child.index_node_hash, child.content, child.word_count)
+        for child in children
+    ]
+
+
+def test_exposes_dataset_and_user_ids() -> None:
+    store = DatasetDocumentStore(dataset=make_dataset(dataset_id="test-dataset-id"), user_id="test-user-id")
+
+    assert store.dataset_id == "test-dataset-id"
+    assert store.user_id == "test-user-id"
+    assert store.to_dict() == {"dataset_id": "test-dataset-id"}
+
+
+def test_from_dict_configures_the_owner_of_new_segments(sqlite_session: Session) -> None:
+    store = DatasetDocumentStore.from_dict(
+        {
+            "dataset": make_dataset(dataset_id=OTHER_DATASET_ID, tenant_id=OTHER_TENANT_ID),
+            "user_id": OTHER_USER_ID,
+            "document_id": OTHER_DOCUMENT_ID,
+        }
     )
 
+    store.add_documents(session=sqlite_session, docs=[_document()], token_counts=[1])
+
+    segment = sqlite_session.scalars(select(DocumentSegment)).one()
+    assert segment.tenant_id == OTHER_TENANT_ID
+    assert segment.dataset_id == OTHER_DATASET_ID
+    assert segment.document_id == OTHER_DOCUMENT_ID
+    assert segment.created_by == OTHER_USER_ID
+
+
+def test_get_docs_returns_every_segment_of_the_dataset(sqlite_session: Session) -> None:
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
+    assert store.get_docs(sqlite_session) == {}
+
+    _persist_segment(sqlite_session, dataset_id=OTHER_DATASET_ID, index_node_id="foreign")
+    _persist_segment(sqlite_session, index_node_id="node-1")
+    first = Document(
+        page_content="Test content",
+        metadata={"doc_id": "node-1", "doc_hash": "hash-1", "document_id": DOCUMENT_ID, "dataset_id": DATASET_ID},
+    )
+    assert store.get_docs(sqlite_session) == {"node-1": first}
+
+    _persist_segment(
+        sqlite_session,
+        document_id=OTHER_DOCUMENT_ID,
+        index_node_id="node-2",
+        index_node_hash="hash-2",
+        content="Second content",
+    )
+    second = Document(
+        page_content="Second content",
+        metadata={"doc_id": "node-2", "doc_hash": "hash-2", "document_id": OTHER_DOCUMENT_ID, "dataset_id": DATASET_ID},
+    )
+    assert store.get_docs(sqlite_session) == {"node-1": first, "node-2": second}
+
+
+@pytest.mark.parametrize(("answer", "tokens"), [(None, 10), ("Test answer", 0)], ids=["no-answer", "answer"])
+def test_add_documents_creates_segment(sqlite_session: Session, answer: str | None, tokens: int) -> None:
+    document = _document()
+    if answer is not None:
+        document.metadata["answer"] = answer
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
+
+    store.add_documents(session=sqlite_session, docs=[document], token_counts=[tokens])
+    sqlite_session.expire_all()
+
+    segment = sqlite_session.scalars(select(DocumentSegment)).one()
+    assert segment.tenant_id == TENANT_ID
+    assert segment.dataset_id == DATASET_ID
+    assert segment.document_id == DOCUMENT_ID
+    assert segment.created_by == USER_ID
+    assert segment.index_node_id == "doc-1"
+    assert segment.index_node_hash == "hash-1"
+    assert segment.content == "Test content"
+    assert segment.word_count == 12
+    assert segment.tokens == tokens
+    assert segment.position == 1
+    assert segment.enabled is False
+    assert segment.answer == answer
+
+
+@pytest.mark.parametrize("answer", [None, "Updated answer"], ids=["no-answer", "answer"])
+def test_add_documents_updates_existing_segment(sqlite_session: Session, answer: str | None) -> None:
+    existing_segment = _persist_segment(sqlite_session)
+    document = _document(doc_hash="new-hash", content="Updated content")
+    if answer is not None:
+        document.metadata["answer"] = answer
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
+
+    store.add_documents(session=sqlite_session, docs=[document], token_counts=[0])
+    sqlite_session.expire_all()
+
+    segment = sqlite_session.scalars(select(DocumentSegment)).one()
+    assert segment.id == existing_segment.id
+    assert segment.content == "Updated content"
+    assert segment.index_node_hash == "new-hash"
+    assert segment.word_count == 15
+    assert segment.tokens == 0
+    assert segment.position == 1
+    assert segment.answer == answer
+
+
+def test_add_documents_updates_in_place_and_appends_after_last_position(sqlite_session: Session) -> None:
+    _persist_segment(sqlite_session, position=4)
+    _persist_segment(sqlite_session, document_id=OTHER_DOCUMENT_ID, index_node_id="foreign", position=9)
+    with_children = _document("doc-3")
+    with_children.children = [_child("child-1", "child-hash", "Child content")]
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
+
+    store.add_documents(
+        session=sqlite_session,
+        docs=[_document("doc-1"), _document("doc-2"), with_children],
+        token_counts=[1, 2, 3],
+    )
+    sqlite_session.expire_all()
+
+    segments = sqlite_session.scalars(select(DocumentSegment).order_by(DocumentSegment.position)).all()
+    assert [(segment.index_node_id, segment.position, segment.tokens) for segment in segments] == [
+        ("doc-1", 4, 1),
+        ("doc-2", 5, 2),
+        ("doc-3", 6, 3),
+        ("foreign", 9, 5),
+    ]
+    # Children are saved only on request.
+    assert sqlite_session.scalar(select(func.count()).select_from(ChildChunk)) == 0
 
-class _UsesSQLiteSession:
-    session: Session
 
-    @pytest.fixture(autouse=True)
-    def _inject_sqlite_session(self, sqlite_session: Session) -> None:
-        self.session = sqlite_session
+def test_add_documents_raises_when_update_is_not_allowed(sqlite_session: Session) -> None:
+    _persist_segment(sqlite_session)
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
 
-
-class TestDatasetDocumentStoreInit(_UsesSQLiteSession):
-    """Tests for DatasetDocumentStore initialization."""
-
-    def test_init_with_all_parameters(self) -> None:
-        """Test initialization with dataset, user_id, and document_id."""
-
-        mock_dataset = Dataset(
-            id="test-dataset-id",
-        )
-
-        store = DatasetDocumentStore(
-            dataset=mock_dataset,
-            user_id="test-user-id",
-            document_id="test-doc-id",
-        )
-
-        assert store._dataset == mock_dataset
-        assert store._user_id == "test-user-id"
-        assert store._document_id == "test-doc-id"
-        assert store.dataset_id == "test-dataset-id"
-        assert store.user_id == "test-user-id"
-
-    def test_init_without_document_id(self) -> None:
-        """Test initialization without document_id."""
-
-        mock_dataset = Dataset(
-            id="test-dataset-id",
-        )
-
-        store = DatasetDocumentStore(
-            dataset=mock_dataset,
-            user_id="test-user-id",
-        )
-
-        assert store._document_id is None
-        assert store.dataset_id == "test-dataset-id"
-
-
-class TestDatasetDocumentStoreSerialization(_UsesSQLiteSession):
-    """Tests for to_dict and from_dict methods."""
-
-    def test_to_dict(self) -> None:
-        """Test serialization to dictionary."""
-
-        mock_dataset = Dataset(
-            id="test-dataset-id",
-        )
-
-        store = DatasetDocumentStore(
-            dataset=mock_dataset,
-            user_id="test-user-id",
-        )
-
-        result = store.to_dict()
-
-        assert result == {"dataset_id": "test-dataset-id"}
-
-    def test_from_dict(self) -> None:
-        """Test deserialization from dictionary."""
-
-        config_dict = {
-            "dataset": _dataset(),
-            "user_id": "test-user",
-            "document_id": "test-doc",
-        }
-
-        store = DatasetDocumentStore.from_dict(config_dict)
-
-        assert store._user_id == "test-user"
-        assert store._document_id == "test-doc"
-
-
-class TestDatasetDocumentStoreDocs(_UsesSQLiteSession):
-    """Tests for the docs property."""
-
-    def test_docs_returns_document_dict(self) -> None:
-        """Test that docs property returns a dictionary of documents."""
-
-        mock_segment = _segment(index_node_id="node-1")
-
-        mock_session = self.session
-        mock_session.add(mock_segment)
-        mock_session.flush()
-
-        store = DatasetDocumentStore(
-            dataset=_dataset(),
-            user_id="test-user-id",
-        )
-
-        result = store.get_docs(mock_session)
-
-        assert "node-1" in result
-        assert isinstance(result["node-1"], Document)
-
-    def test_docs_empty_dataset(self) -> None:
-        """Test docs property with no segments."""
-
-        mock_dataset = Dataset(
-            id="test-dataset-id",
-        )
-
-        mock_session = self.session
-
-        store = DatasetDocumentStore(
-            dataset=mock_dataset,
-            user_id="test-user-id",
-        )
-
-        result = store.get_docs(mock_session)
-
-        assert result == {}
-
-
-class TestDatasetDocumentStoreAddDocuments(_UsesSQLiteSession):
-    """Tests for add_documents method."""
-
-    def test_add_documents_new_document_with_token_count(self, sqlite_session: Session) -> None:
-        """Test adding a new document with a precomputed token count."""
-
-        document = Document(
-            page_content="Test content",
-            metadata={"doc_id": "doc-1", "doc_hash": "hash-1"},
-        )
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
-
-        store.add_documents(session=sqlite_session, docs=[document], token_counts=[10])
-        sqlite_session.expire_all()
-
-        segment = sqlite_session.scalar(
-            select(DocumentSegment).where(
-                DocumentSegment.dataset_id == DATASET_ID,
-                DocumentSegment.index_node_id == "doc-1",
-            )
-        )
-        assert segment is not None
-        assert segment.content == "Test content"
-        assert segment.tokens == 10
-        assert segment.position == 1
-
-    def test_add_documents_update_existing_document(self, sqlite_session: Session) -> None:
-        """Test updating existing document with allow_update=True."""
-
-        existing_segment = _persist_segment(sqlite_session)
-        document = Document(
-            page_content="Updated content",
-            metadata={"doc_id": "doc-1", "doc_hash": "new-hash"},
-        )
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
-
-        store.add_documents(session=sqlite_session, docs=[document], token_counts=[0])
-        sqlite_session.expire_all()
-
-        updated_segment = sqlite_session.get(DocumentSegment, existing_segment.id)
-        assert updated_segment is not None
-        assert updated_segment.content == "Updated content"
-        assert updated_segment.index_node_hash == "new-hash"
-        assert updated_segment.tokens == 0
-
-    def test_add_documents_raises_when_not_allowed(self, sqlite_session: Session) -> None:
-        """Test that adding existing doc without allow_update raises ValueError."""
-
-        _persist_segment(sqlite_session)
-        document = Document(
-            page_content="Test content",
-            metadata={"doc_id": "doc-1", "doc_hash": "hash-1"},
-        )
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
-
-        with pytest.raises(ValueError, match="already exists"):
-            store.add_documents(
-                session=sqlite_session,
-                docs=[document],
-                token_counts=[0],
-                allow_update=False,
-            )
-
-        assert sqlite_session.scalar(select(func.count()).select_from(DocumentSegment)) == 1
-
-    def test_add_documents_with_answer_metadata(self, sqlite_session: Session) -> None:
-        """Test adding document with answer in metadata."""
-
-        document = Document(
-            page_content="Test content",
-            metadata={
-                "doc_id": "doc-1",
-                "doc_hash": "hash-1",
-                "answer": "Test answer",
-            },
-        )
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
-
-        store.add_documents(session=sqlite_session, docs=[document], token_counts=[0])
-        sqlite_session.expire_all()
-
-        segment = sqlite_session.scalar(select(DocumentSegment))
-        assert segment is not None
-        assert segment.answer == "Test answer"
-
-    def test_add_documents_with_invalid_document_type(self, sqlite_session: Session) -> None:
-        """Test that non-Document raises ValueError."""
-
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
-
-        with pytest.raises(ValueError, match="must be a Document"):
-            store.add_documents(session=sqlite_session, docs=["not a document"], token_counts=[0])  # type: ignore[list-item]
-
-    def test_add_documents_with_none_metadata(self, sqlite_session: Session) -> None:
-        """Test that document with None metadata raises ValueError."""
-
-        # Bypass model validation to exercise the store's legacy malformed-metadata guard.
-        document = Document.model_construct(page_content="Test content", metadata=None)
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
-
-        with pytest.raises(ValueError, match="metadata must be a dict"):
-            store.add_documents(session=sqlite_session, docs=[document], token_counts=[0])
-
-    def test_add_documents_with_save_child(self, sqlite_session: Session) -> None:
-        """Test adding documents with save_child=True."""
-
-        document = Document(
-            page_content="Test content",
-            metadata={"doc_id": "doc-1", "doc_hash": "hash-1"},
-            children=[
-                ChildDocument(
-                    page_content="Child content",
-                    metadata={"doc_id": "child-1", "doc_hash": "child-hash"},
-                )
-            ],
-        )
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
-
+    with pytest.raises(ValueError, match="^doc_id doc-1 already exists"):
         store.add_documents(
             session=sqlite_session,
-            docs=[document],
+            docs=[_document(content="Updated content")],
             token_counts=[0],
-            save_child=True,
-        )
-        sqlite_session.expire_all()
-
-        child = sqlite_session.scalar(select(ChildChunk))
-        assert child is not None
-        assert child.content == "Child content"
-        assert child.index_node_id == "child-1"
-
-    def test_add_documents_rejects_mismatched_token_counts(self, sqlite_session: Session) -> None:
-        document = Document(
-            page_content="Test content",
-            metadata={"doc_id": "doc-1", "doc_hash": "hash-1"},
-        )
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
-
-        with pytest.raises(ValueError):
-            store.add_documents(session=sqlite_session, docs=[document], token_counts=[])
-
-        assert sqlite_session.scalar(select(func.count()).select_from(DocumentSegment)) == 0
-
-
-class TestDatasetDocumentStoreExists(_UsesSQLiteSession):
-    """Tests for document_exists method."""
-
-    def test_document_exists_returns_true(self) -> None:
-        """Test document_exists returns True when segment exists."""
-
-        _persist_segment(self.session)
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
-
-        assert store.document_exists("doc-1", session=self.session) is True
-
-    def test_document_exists_returns_false(self) -> None:
-        """Test document_exists returns False when segment doesn't exist."""
-
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
-
-        assert store.document_exists("doc-1", session=self.session) is False
-
-
-class TestDatasetDocumentStoreGetDocument(_UsesSQLiteSession):
-    """Tests for get_document method."""
-
-    def test_get_document_success(self) -> None:
-        """Test getting a document successfully."""
-
-        _persist_segment(self.session, index_node_id="node-1")
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
-
-        result = store.get_document("node-1", session=self.session, raise_error=False)
-
-        assert isinstance(result, Document)
-        assert result.page_content == "Test content"
-
-    def test_get_document_returns_none_when_not_found(self) -> None:
-        """Test get_document returns None when not found and raise_error=False."""
-
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
-
-        result = store.get_document("nonexistent", session=self.session, raise_error=False)
-
-        assert result is None
-
-    def test_get_document_raises_when_not_found(self) -> None:
-        """Test get_document raises ValueError when not found and raise_error=True."""
-
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
-
-        with pytest.raises(ValueError, match="not found"):
-            store.get_document("nonexistent", session=self.session, raise_error=True)
-
-
-class TestDatasetDocumentStoreDeleteDocument(_UsesSQLiteSession):
-    """Tests for delete_document method."""
-
-    def test_delete_document_success(self) -> None:
-        """Test deleting a document successfully."""
-
-        segment = _persist_segment(self.session)
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
-
-        store.delete_document("doc-1", session=self.session)
-
-        assert self.session.get(DocumentSegment, segment.id) is None
-
-    def test_delete_document_returns_none_when_not_found(self) -> None:
-        """Test delete_document returns None when not found and raise_error=False."""
-
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
-
-        result = store.delete_document("nonexistent", session=self.session, raise_error=False)
-
-        assert result is None
-
-    def test_delete_document_raises_when_not_found(self) -> None:
-        """Test delete_document raises ValueError when not found and raise_error=True."""
-
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
-
-        with pytest.raises(ValueError, match="not found"):
-            store.delete_document("nonexistent", session=self.session, raise_error=True)
-
-
-class TestDatasetDocumentStoreHashOperations(_UsesSQLiteSession):
-    """Tests for set_document_hash and get_document_hash methods."""
-
-    def test_set_document_hash_success(self) -> None:
-        """Test setting document hash successfully."""
-
-        segment = _persist_segment(self.session, index_node_hash="old-hash")
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
-
-        store.set_document_hash("doc-1", "new-hash", session=self.session)
-        self.session.expire_all()
-
-        updated_segment = self.session.get(DocumentSegment, segment.id)
-        assert updated_segment is not None
-        assert updated_segment.index_node_hash == "new-hash"
-
-    def test_set_document_hash_returns_none_when_not_found(self) -> None:
-        """Test set_document_hash returns None when segment not found."""
-
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
-
-        result = store.set_document_hash("nonexistent", "new-hash", session=self.session)
-
-        assert result is None
-
-    def test_get_document_hash_success(self) -> None:
-        """Test getting document hash successfully."""
-
-        _persist_segment(self.session, index_node_hash="test-hash")
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
-
-        result = store.get_document_hash("doc-1", session=self.session)
-
-        assert result == "test-hash"
-
-    def test_get_document_hash_returns_none_when_not_found(self) -> None:
-        """Test get_document_hash returns None when segment not found."""
-
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
-
-        result = store.get_document_hash("nonexistent", session=self.session)
-
-        assert result is None
-
-
-class TestDatasetDocumentStoreSegment(_UsesSQLiteSession):
-    """Tests for get_document_segment method."""
-
-    def test_get_document_segment_returns_segment(self) -> None:
-        """Test getting a document segment."""
-
-        mock_segment = _segment()
-
-        mock_session = self.session
-        mock_session.add(mock_segment)
-        mock_session.flush()
-
-        store = DatasetDocumentStore(
-            dataset=_dataset(),
-            user_id="test-user-id",
+            allow_update=False,
         )
 
-        result = store.get_document_segment("doc-1", session=mock_session)
-
-        assert result == mock_segment
-
-    def test_get_document_segment_returns_none(self) -> None:
-        """Test getting a non-existent document segment."""
-
-        mock_session = self.session
-
-        store = DatasetDocumentStore(
-            dataset=_dataset(),
-            user_id="test-user-id",
-        )
-
-        result = store.get_document_segment("nonexistent", session=mock_session)
-
-        assert result is None
+    assert sqlite_session.scalars(select(DocumentSegment.content)).all() == ["Test content"]
 
 
-class TestDatasetDocumentStoreMultimodelBinding(_UsesSQLiteSession):
-    """Tests for add_multimodel_documents_binding method."""
+def test_add_documents_rejects_non_document(sqlite_session: Session) -> None:
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
 
-    def test_add_multimodel_documents_binding_with_attachments(self) -> None:
-        """Test adding multimodel document bindings."""
-
-        attachment = AttachmentDocument(page_content="attachment", metadata={"doc_id": ATTACHMENT_ID})
-
-        mock_session = self.session
-
-        store = DatasetDocumentStore(
-            dataset=_dataset(),
-            user_id=USER_ID,
-            document_id=DOCUMENT_ID,
-        )
-
-        store.add_multimodel_documents_binding("seg-1", [attachment], session=mock_session)
-        mock_session.flush()
-
-        binding = mock_session.scalar(select(SegmentAttachmentBinding))
-        assert binding is not None
-        assert binding.segment_id == "seg-1"
-        assert binding.attachment_id == ATTACHMENT_ID
-
-    def test_add_multimodel_documents_binding_without_attachments(self) -> None:
-        """Test adding bindings with None attachments."""
-
-        mock_session = self.session
-
-        store = DatasetDocumentStore(
-            dataset=_dataset(),
-            user_id=USER_ID,
-            document_id=DOCUMENT_ID,
-        )
-
-        store.add_multimodel_documents_binding("seg-1", None, session=mock_session)
-
-        assert mock_session.scalar(select(func.count()).select_from(SegmentAttachmentBinding)) == 0
-
-    def test_add_multimodel_documents_binding_with_empty_list(self) -> None:
-        """Test adding bindings with empty list."""
-
-        mock_session = self.session
-
-        store = DatasetDocumentStore(
-            dataset=_dataset(),
-            user_id=USER_ID,
-            document_id=DOCUMENT_ID,
-        )
-
-        store.add_multimodel_documents_binding("seg-1", [], session=mock_session)
-
-        assert mock_session.scalar(select(func.count()).select_from(SegmentAttachmentBinding)) == 0
-
-    def test_add_multimodel_documents_binding_with_none_document_id(self) -> None:
-        """Test that no bindings are added when document_id is None."""
-
-        attachment = AttachmentDocument(page_content="attachment", metadata={"doc_id": ATTACHMENT_ID})
-
-        mock_session = self.session
-
-        store = DatasetDocumentStore(
-            dataset=_dataset(),
-            user_id=USER_ID,
-            document_id=None,
-        )
-
-        store.add_multimodel_documents_binding("seg-1", [attachment], session=mock_session)
-
-        assert mock_session.scalar(select(func.count()).select_from(SegmentAttachmentBinding)) == 0
+    with pytest.raises(ValueError, match="must be a Document"):
+        store.add_documents(session=sqlite_session, docs=["not a document"], token_counts=[0])  # type: ignore[list-item]
 
 
-class TestDatasetDocumentStoreAddDocumentsUpdateChild(_UsesSQLiteSession):
-    """Tests for add_documents when updating existing documents with children."""
+def test_add_documents_rejects_mismatched_token_counts(sqlite_session: Session) -> None:
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
 
-    def test_add_documents_update_existing_with_children(self, sqlite_session: Session) -> None:
-        """Test updating existing document with save_child=True and children."""
+    with pytest.raises(ValueError, match="zip\\(\\) argument 2 is shorter than argument 1"):
+        store.add_documents(session=sqlite_session, docs=[_document()], token_counts=[])
 
-        segment = _persist_segment(sqlite_session)
+    assert sqlite_session.scalar(select(func.count()).select_from(DocumentSegment)) == 0
+
+
+def test_add_documents_saves_children_of_new_segment(sqlite_session: Session) -> None:
+    document = _document()
+    document.children = [_child("child-1", "child-hash", "Child content")]
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
+
+    store.add_documents(session=sqlite_session, docs=[document], token_counts=[0], save_child=True)
+
+    segment = sqlite_session.scalars(select(DocumentSegment)).one()
+    assert _saved_children(sqlite_session, segment.id) == [(1, "child-1", "child-hash", "Child content", 13)]
+    assert sqlite_session.scalar(select(func.count()).select_from(ChildChunk)) == 1
+
+
+def test_add_documents_replaces_children_of_existing_segment(sqlite_session: Session) -> None:
+    segment_id = _persist_segment(sqlite_session).id
+    for owner_id in (segment_id, "other-segment"):
         sqlite_session.add(
             ChildChunk(
                 tenant_id=TENANT_ID,
                 dataset_id=DATASET_ID,
                 document_id=DOCUMENT_ID,
-                segment_id=segment.id,
+                segment_id=owner_id,
                 position=1,
                 index_node_id="old-child",
                 index_node_hash="old-child-hash",
-                content="Old child content",
-                word_count=len("Old child content"),
+                content="Old child",
+                word_count=9,
                 created_by=USER_ID,
             )
         )
-        sqlite_session.flush()
-        document = Document(
-            page_content="Updated content",
-            metadata={"doc_id": "doc-1", "doc_hash": "new-hash"},
-            children=[
-                ChildDocument(
-                    page_content="Updated child content",
-                    metadata={"doc_id": "child-1", "doc_hash": "new-child-hash"},
-                )
-            ],
+    sqlite_session.flush()
+    document = _document(doc_hash="new-hash", content="Updated content")
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
+
+    document.children = [_child("child-1", "new-child-hash", "Updated child content")]
+    store.add_documents(session=sqlite_session, docs=[document], token_counts=[0], save_child=True)
+    assert _saved_children(sqlite_session, segment_id) == [
+        (1, "child-1", "new-child-hash", "Updated child content", 21),
+    ]
+    assert sqlite_session.scalar(select(func.count()).select_from(ChildChunk)) == 2
+
+    document.children = [_child("child-2", "hash-2", "First child"), _child("child-3", "hash-3", "Second child")]
+    store.add_documents(session=sqlite_session, docs=[document], token_counts=[0], save_child=True)
+    assert _saved_children(sqlite_session, segment_id) == [
+        (1, "child-2", "hash-2", "First child", 11),
+        (2, "child-3", "hash-3", "Second child", 12),
+    ]
+    assert _saved_children(sqlite_session, "other-segment") == [(1, "old-child", "old-child-hash", "Old child", 9)]
+    assert sqlite_session.scalar(select(func.count()).select_from(ChildChunk)) == 3
+
+
+def test_lookups_return_the_requested_segment(sqlite_session: Session) -> None:
+    # Without a document id, the store finds segments of every document in the dataset.
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
+    first = _persist_segment(sqlite_session)
+    second = _persist_segment(
+        sqlite_session,
+        document_id=OTHER_DOCUMENT_ID,
+        index_node_id="doc-2",
+        index_node_hash="hash-2",
+        content="Second content",
+    )
+
+    for segment, doc_id, doc_hash, content, document_id in (
+        (first, "doc-1", "hash-1", "Test content", DOCUMENT_ID),
+        (second, "doc-2", "hash-2", "Second content", OTHER_DOCUMENT_ID),
+    ):
+        assert store.document_exists(doc_id, session=sqlite_session) is True
+        assert store.get_document_segment(doc_id, session=sqlite_session) is segment
+        assert store.get_document_hash(doc_id, session=sqlite_session) == doc_hash
+        assert store.get_document(doc_id, session=sqlite_session, raise_error=False) == Document(
+            page_content=content,
+            metadata={"doc_id": doc_id, "doc_hash": doc_hash, "document_id": document_id, "dataset_id": DATASET_ID},
         )
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
-
-        store.add_documents(
-            session=sqlite_session,
-            docs=[document],
-            token_counts=[0],
-            save_child=True,
-        )
-        sqlite_session.expire_all()
-
-        children = sqlite_session.scalars(select(ChildChunk).order_by(ChildChunk.position)).all()
-        assert len(children) == 1
-        assert children[0].content == "Updated child content"
-        assert children[0].index_node_id == "child-1"
 
 
-class TestDatasetDocumentStoreAddDocumentsUpdateAnswer(_UsesSQLiteSession):
-    """Tests for add_documents when updating existing documents with answer metadata."""
+@pytest.mark.parametrize(
+    ("segment_owner", "store_document_id"),
+    [
+        (None, None),
+        ((OTHER_TENANT_ID, DATASET_ID, DOCUMENT_ID), None),
+        ((TENANT_ID, OTHER_DATASET_ID, DOCUMENT_ID), None),
+        ((TENANT_ID, DATASET_ID, OTHER_DOCUMENT_ID), DOCUMENT_ID),
+    ],
+    ids=["no-segment", "other-tenant", "other-dataset", "other-document"],
+)
+def test_segment_outside_the_store_scope_is_not_found(
+    sqlite_session: Session, segment_owner: tuple[str, str, str] | None, store_document_id: str | None
+) -> None:
+    if segment_owner is not None:
+        tenant_id, dataset_id, document_id = segment_owner
+        _persist_segment(sqlite_session, tenant_id=tenant_id, dataset_id=dataset_id, document_id=document_id)
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=store_document_id)
 
-    def test_add_documents_update_existing_with_answer(self, sqlite_session: Session) -> None:
-        """Test updating existing document with answer in metadata."""
+    assert store.document_exists("doc-1", session=sqlite_session) is False
+    assert store.get_document_segment("doc-1", session=sqlite_session) is None
+    assert store.get_document_hash("doc-1", session=sqlite_session) is None
+    assert store.set_document_hash("doc-1", "new-hash", session=sqlite_session) is None
+    assert store.get_document("doc-1", session=sqlite_session, raise_error=False) is None
+    assert store.delete_document("doc-1", session=sqlite_session, raise_error=False) is None
+    with pytest.raises(ValueError, match="^doc_id doc-1 not found"):
+        store.get_document("doc-1", session=sqlite_session)
+    with pytest.raises(ValueError, match="^doc_id doc-1 not found"):
+        store.delete_document("doc-1", session=sqlite_session)
 
-        existing_segment = _persist_segment(sqlite_session)
-        document = Document(
-            page_content="Updated content",
-            metadata={
-                "doc_id": "doc-1",
-                "doc_hash": "new-hash",
-                "answer": "Updated answer",
-            },
-        )
-        store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
+    remaining_hashes = sqlite_session.scalars(select(DocumentSegment.index_node_hash)).all()
+    assert remaining_hashes == ([] if segment_owner is None else ["hash-1"])
 
-        store.add_documents(session=sqlite_session, docs=[document], token_counts=[0])
-        sqlite_session.expire_all()
 
-        updated_segment = sqlite_session.get(DocumentSegment, existing_segment.id)
-        assert updated_segment is not None
-        assert updated_segment.answer == "Updated answer"
-        assert updated_segment.tokens == 0
+def test_delete_document_removes_only_the_requested_segment(sqlite_session: Session) -> None:
+    segment = _persist_segment(sqlite_session)
+    _persist_segment(sqlite_session, index_node_id="doc-2")
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
+
+    store.delete_document("doc-1", session=sqlite_session)
+
+    # Read by identity first: a query would flush a delete that the store left pending.
+    assert sqlite_session.get(DocumentSegment, segment.id) is None
+    assert sqlite_session.scalars(select(DocumentSegment.index_node_id)).all() == ["doc-2"]
+
+
+def test_set_document_hash_updates_segment(sqlite_session: Session) -> None:
+    segment = _persist_segment(sqlite_session, index_node_hash="old-hash")
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
+
+    store.set_document_hash("doc-1", "new-hash", session=sqlite_session)
+    sqlite_session.expire_all()
+
+    assert segment.index_node_hash == "new-hash"
+
+
+def test_writes_stay_in_the_callers_transaction(sqlite_session: Session) -> None:
+    _persist_segment(sqlite_session)
+    _persist_segment(sqlite_session, index_node_id="doc-2", index_node_hash="hash-2")
+    sqlite_session.commit()
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
+
+    store.add_documents(session=sqlite_session, docs=[_document("doc-3")], token_counts=[1])
+    store.set_document_hash("doc-1", "new-hash", session=sqlite_session)
+    store.delete_document("doc-2", session=sqlite_session)
+    sqlite_session.rollback()
+
+    segments = sqlite_session.scalars(select(DocumentSegment).order_by(DocumentSegment.index_node_id)).all()
+    assert [(segment.index_node_id, segment.index_node_hash) for segment in segments] == [
+        ("doc-1", "hash-1"),
+        ("doc-2", "hash-2"),
+    ]
+
+
+def test_attachment_binding_records_its_owner(sqlite_session: Session) -> None:
+    sqlite_session.add(make_upload_file(file_id=ATTACHMENT_ID, tenant_id=TENANT_ID))
+    sqlite_session.flush()
+    attachment = AttachmentDocument(page_content="attachment", metadata={"doc_id": ATTACHMENT_ID})
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
+
+    store.add_multimodel_documents_binding("seg-1", [attachment], session=sqlite_session)
+
+    binding = sqlite_session.scalars(select(SegmentAttachmentBinding)).one()
+    assert binding.tenant_id == TENANT_ID
+    assert binding.dataset_id == DATASET_ID
+    assert binding.document_id == DOCUMENT_ID
+    assert binding.segment_id == "seg-1"
+    assert binding.attachment_id == ATTACHMENT_ID
+
+
+@pytest.mark.parametrize(
+    ("attachments", "document_id"),
+    [
+        (None, DOCUMENT_ID),
+        ([], DOCUMENT_ID),
+        ([AttachmentDocument(page_content="attachment", metadata={"doc_id": ATTACHMENT_ID})], None),
+    ],
+    ids=["no-attachments", "empty-attachments", "no-document-id"],
+)
+def test_attachment_binding_is_skipped(
+    sqlite_session: Session, attachments: list[AttachmentDocument] | None, document_id: str | None
+) -> None:
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=document_id)
+
+    store.add_multimodel_documents_binding("seg-1", attachments, session=sqlite_session)
+
+    assert sqlite_session.scalar(select(func.count()).select_from(SegmentAttachmentBinding)) == 0
+
+
+def test_attachment_binding_rejects_missing_upload(sqlite_session: Session) -> None:
+    attachment = AttachmentDocument(page_content="attachment", metadata={"doc_id": ATTACHMENT_ID})
+    store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID, document_id=DOCUMENT_ID)
+
+    with pytest.raises(UploadFileReferenceNotFoundError):
+        store.add_multimodel_documents_binding("seg-1", [attachment], session=sqlite_session)
+
+    assert sqlite_session.scalar(select(func.count()).select_from(SegmentAttachmentBinding)) == 0

@@ -30,14 +30,17 @@ from controllers.web.error import WebAppAccessServiceUnavailableError, WebAppNot
 from controllers.web.flask_admission import web_anonymous_admission
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
+from libs.external_api import error_responses
 from libs.helper import EmailStr
 from libs.password import valid_password
 from libs.token import (
     clear_webapp_access_token_from_cookie,
     extract_webapp_access_token,
+    extract_webapp_cookie_token,
     extract_webapp_passport,
 )
 from machinery.context import RequestContext
+from services.entities.account_login_entities import LoginMode
 from services.entities.auth_entities import LoginPayloadBase
 from services.web_authentication_service import (
     WebAccountBannedError,
@@ -70,6 +73,10 @@ class EmailCodeLoginVerifyPayload(BaseModel):
 
 
 class LoginStatusQuery(BaseModel):
+    mode: LoginMode = Field(
+        default=LoginMode.CONSOLE,
+        description="end_user reports actual Account authentication instead of Public App access",
+    )
     app_code: str | None = Field(default=None, description="Web app code")
     user_id: str | None = Field(default=None, description="End user session ID")
 
@@ -88,8 +95,9 @@ register_response_schema_models(
 class LoginApi(Resource):
     """Resource for web app email/password login."""
 
+    @error_responses(AccountBannedError, AuthenticationFailedError)
     @web_ns.expect(web_ns.models[LoginPayload.__name__])
-    @web_anonymous_admission(editions=_ENTERPRISE_ONLY)
+    @web_anonymous_admission(editions=_ENTERPRISE_ONLY, require_email_password_login=True)
     @web_ns.doc("web_app_login")
     @web_ns.doc(description="Authenticate user for web application access")
     @web_ns.doc(
@@ -97,7 +105,6 @@ class LoginApi(Resource):
             200: "Authentication successful",
             400: "Bad request - invalid email or password format",
             401: "Authentication failed - email or password mismatch",
-            403: "Account banned or login disabled",
             404: "Account not found",
         }
     )
@@ -133,6 +140,10 @@ class LoginStatusApi(Resource):
     @web_ns.doc(params=query_params_from_model(LoginStatusQuery))
     @web_ns.doc(
         responses={
+            200: "Login status",
+            401: "Login status",
+            404: "App not found",
+            503: "Web app access service unavailable",
             HTTPStatus.OK: "Login status",
             HTTPStatus.UNAUTHORIZED: "Login status",
         }
@@ -142,9 +153,11 @@ class LoginStatusApi(Resource):
     def get(self, query: LoginStatusQuery, _request_context: RequestContext):
         try:
             status = application_services().web_authentication.get_login_status(
+                mode=query.mode,
                 app_code=query.app_code,
                 user_id=query.user_id,
                 access_token=extract_webapp_access_token(request),
+                account_login_token=extract_webapp_cookie_token(request),
                 app_session_token=extract_webapp_passport(query.app_code, request) if query.app_code else None,
             )
         except WebAppAccessAppNotFoundError as error:
@@ -173,13 +186,14 @@ class LogoutApi(Resource):
         response = make_response(SimpleResultResponse(result="success").model_dump(mode="json"))
         # enterprise SSO sets same site to None in https deployment
         # so we need to logout by calling api
-        clear_webapp_access_token_from_cookie(response, samesite="None")
+        clear_webapp_access_token_from_cookie(request, response, samesite="None")
         return response
 
 
 @web_ns.route("/email-code-login")
 class EmailCodeLoginSendEmailApi(Resource):
-    @web_anonymous_admission(editions=_ENTERPRISE_ONLY)
+    @error_responses(AuthenticationFailedError)
+    @web_anonymous_admission(editions=_ENTERPRISE_ONLY, require_email_code_login=True)
     @web_ns.doc("send_email_code_login")
     @web_ns.doc(description="Send email verification code for login")
     @web_ns.expect(web_ns.models[EmailCodeLoginSendPayload.__name__])
@@ -207,7 +221,8 @@ class EmailCodeLoginSendEmailApi(Resource):
 
 @web_ns.route("/email-code-login/validity")
 class EmailCodeLoginApi(Resource):
-    @web_anonymous_admission(editions=_ENTERPRISE_ONLY)
+    @error_responses(AccountBannedError, AuthenticationFailedError, EmailCodeError, InvalidEmailError)
+    @web_anonymous_admission(editions=_ENTERPRISE_ONLY, require_email_code_login=True)
     @web_ns.doc("verify_email_code_login")
     @web_ns.doc(description="Verify email code and complete login")
     @web_ns.expect(web_ns.models[EmailCodeLoginVerifyPayload.__name__])

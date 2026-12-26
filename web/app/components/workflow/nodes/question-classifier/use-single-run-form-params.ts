@@ -42,7 +42,7 @@ const useSingleRunFormParams = ({
 
   const visionFiles = runInputData['#files#']
   const setVisionFiles = useCallback(
-    (newFiles: any[]) => {
+    (newFiles: unknown[]) => {
       setRunInputData?.({
         ...runInputDataRef.current,
         '#files#': newFiles,
@@ -64,7 +64,7 @@ const useSingleRunFormParams = ({
   })()
 
   const setInputVarValues = useCallback(
-    (newPayload: Record<string, any>) => {
+    (newPayload: Record<string, unknown>) => {
       const newVars = {
         ...newPayload,
         '#files#': runInputDataRef.current['#files#'],
@@ -88,10 +88,10 @@ const useSingleRunFormParams = ({
     const forms: FormProps[] = []
 
     forms.push({
-      label: t(($) => $['nodes.llm.singleRun.variable'], { ns: 'workflowModels' })!,
+      label: t(($) => $['nodes.llm.singleRun.variable'], { ns: 'workflowModels' }),
       inputs: [
         {
-          label: t(($) => $[`${i18nPrefix}.inputVars`], { ns: 'workflow' })!,
+          label: t(($) => $[`${i18nPrefix}.inputVars`], { ns: 'workflow' }),
           variable: 'query',
           type: InputVarType.paragraph,
           required: true,
@@ -109,7 +109,7 @@ const useSingleRunFormParams = ({
       )
 
       forms.push({
-        label: t(($) => $['nodes.llm.vision'], { ns: 'workflowModels' })!,
+        label: t(($) => $['nodes.llm.vision'], { ns: 'workflowModels' }),
         inputs: [
           {
             label: currentVariable?.variable as any,

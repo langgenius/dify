@@ -2,6 +2,7 @@ import json
 from collections.abc import Generator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
+from unittest.mock import create_autospec
 
 import pytest
 from flask import Flask, got_request_exception
@@ -9,9 +10,15 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.console.explore.workflow as workflow_module
+import services.app_task_service as app_task_module
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from enums.creator import CreatorUserRole
+from graphon.enums import WorkflowExecutionStatus, WorkflowType
 from graphon.model_runtime.errors.invoke import InvokeError
 from models import App, AppMode, InstalledApp, Tenant
+from models.enums import WorkflowRunTriggeredFrom
+from models.workflow import WorkflowRun
+from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from services.account_errors import AccountNotFoundError
 from services.app_definition_query_service import AppDefinitionUnavailableError
@@ -20,18 +27,20 @@ from services.app_task_service import AppTaskControlService
 from services.errors.llm import InvokeRateLimitError
 from services.installed_app_generation_adapters import AppGenerateServiceRuntime
 from services.installed_app_generation_service import GenerationResponse, InstalledAppGenerationService
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from tests.unit_tests.controllers.console.explore.test_installed_app_admission import (
     _assert_json_response,
     _Harness,
     _set_app_mode,
+    _stop_global_redis,
     harness,
 )
-from tests.unit_tests.services.test_app_task_service import _StopRedis
+from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
 
-__all__ = ["harness"]
+__all__ = ["_stop_global_redis", "harness"]
 
 _LAST_USED_AT = datetime(2026, 9, 1, 12, 0, 0)
-_TASK_ID = "workflow-task-with-non-uuid-id"
+_TASK_ID = "a1111111-1111-1111-1111-111111111111"
 _STOP_KEY = f"generate_task_stopped:{_TASK_ID}"
 _COMMAND_KEY = f"workflow:{_TASK_ID}:commands"
 
@@ -94,12 +103,29 @@ def runtime(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
     stop_redis: _StopRedis,
+    _stop_global_redis: _StopRedis,
 ) -> _Runtime:
     _set_app_mode(harness, sqlite_session_factory, AppMode.WORKFLOW)
     with sqlite_session_factory.begin() as session:
         installation = session.get(InstalledApp, harness.installed_app.id)
         assert installation is not None
         installation.last_used_at = _LAST_USED_AT
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            WorkflowRun(
+                id="run-1",
+                tenant_id=harness.target_app.tenant_id,
+                app_id=harness.target_app.id,
+                workflow_id="workflow-1",
+                task_id=_TASK_ID,
+                type=ModelWorkflowType(WorkflowType.WORKFLOW),
+                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                version="1",
+                status=WorkflowExecutionStatus.RUNNING,
+                created_by_role=CreatorUserRole.ACCOUNT,
+                created_by=harness.account.id,
+            )
+        )
     runtime = _Runtime(sqlite_session_factory, harness.installed_app.id)
     services = _Services(
         installed_apps=_InstalledAppServices(
@@ -111,6 +137,7 @@ def runtime(
         app_tasks=AppTaskControlService(redis_client=stop_redis),
     )
     monkeypatch.setattr(workflow_module, "application_services", lambda: services)
+    monkeypatch.setattr(type(app_task_module.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
     harness.api.add_resource(
         workflow_module.InstalledAppWorkflowRunApi,
         "/installed-apps/<uuid:installed_app_id>/workflows/run",
@@ -202,19 +229,21 @@ def test_workflow_run_preserves_stream_bytes_headers_and_closes_on_completion_or
     runtime.response = chunks()
     response = harness.app.test_client().post(_url(harness), json={"inputs": {}}, buffered=False)
 
-    assert response.status_code == 200
-    assert dict(response.headers) == {"Content-Type": "text/event-stream; charset=utf-8"}
-    if consume_all:
-        assert (
-            response.data
-            == (
-                'data: {"event":"workflow_started"}\n\ndata: {"event":"workflow_finished","answer":"你好"}\n\n'
-            ).encode()
-        )
-    else:
-        assert next(iter(response.response)) == b'data: {"event":"workflow_started"}\n\n'
-        assert closed == []
-    response.close()
+    with response:
+        assert response.status_code == 200
+        assert response.headers["Content-Type"] == "text/event-stream; charset=utf-8"
+        assert response.headers["Cache-Control"] == "no-cache"
+        assert response.headers["X-Accel-Buffering"] == "no"
+        if consume_all:
+            assert (
+                response.data
+                == (
+                    'data: {"event":"workflow_started"}\n\ndata: {"event":"workflow_finished","answer":"你好"}\n\n'
+                ).encode()
+            )
+        else:
+            assert next(iter(response.response)) == b'data: {"event":"workflow_started"}\n\n'
+            assert closed == []
     assert closed == [True]
     assert runtime.calls == [_RuntimeCall(harness.target_app.id, harness.account.id, {"inputs": {}}, True)]
     runtime.assert_usage_unchanged()
@@ -400,7 +429,16 @@ def test_workflow_run_revalidates_app_while_stop_uses_admission_snapshot(
         installed_apps=_InstalledAppServices(
             generation=InstalledAppGenerationService(
                 usage=SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory),
-                runtime=AppGenerateServiceRuntime(session_factory=sqlite_session_factory),
+                runtime=AppGenerateServiceRuntime(
+                    session_factory=sqlite_session_factory,
+                    app_generation=AppGenerateService(
+                        knowledge_retrieval=create_autospec(
+                            KnowledgeRetriever,
+                            instance=True,
+                            spec_set=True,
+                        )
+                    ),
+                ),
             )
         ),
         app_tasks=AppTaskControlService(redis_client=stop_redis),
@@ -439,7 +477,7 @@ def test_workflow_stop_sets_both_signals_in_order_without_reading_task_ownership
     assert stop_redis.expirations[_STOP_KEY] == 600
     assert set(stop_redis.commands) == {_COMMAND_KEY}
     assert [json.loads(command) for command in stop_redis.commands[_COMMAND_KEY]] == [
-        {"command_type": "abort", "payload": None, "reason": "User requested stop"}
+        {"command_type": "abort", "reason": "User requested stop"}
     ]
     assert stop_redis.expirations[_COMMAND_KEY] == 3600
     assert runtime.calls == []
@@ -473,6 +511,7 @@ def test_workflow_stop_preserves_legacy_redis_failure_without_attempting_graph_c
 def test_workflow_stop_keeps_legacy_flag_and_success_when_graph_command_fails(
     harness: _Harness, runtime: _Runtime, stop_redis: _StopRedis, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Given a failed graph command, keep the stop flag, return success, and log the cause."""
     failure = RedisConnectionError("Graph channel unavailable")
     stop_redis.command_error = failure
 
@@ -482,5 +521,5 @@ def test_workflow_stop_keeps_legacy_flag_and_success_when_graph_command_fails(
     assert stop_redis.operations == ["legacy_flag", "graph_command"]
     assert stop_redis.reads == []
     assert stop_redis.values[_STOP_KEY] == b"1"
-    assert any(record.exc_info is not None and record.exc_info[1] is failure for record in caplog.records)
+    assert any(isinstance(record.exc_info, tuple) and record.exc_info[1] is failure for record in caplog.records)
     runtime.assert_usage_unchanged()

@@ -1,59 +1,92 @@
 'use client'
 
-import type { CalendarPanelLabels, CalendarPanelProps } from '../date-picker/calendar-panel'
+import type { CalendarPanelLabels, CalendarPanelProps } from '../internal/calendar-panel'
 import type {
   PickerClearProps,
   PickerContentProps,
   PickerFieldProps,
+  PickerGroupProps,
+  PickerIconProps,
   PickerLabelProps,
   PickerTriggerProps,
   PickerValueProps,
 } from '../internal/picker-parts'
-import type { TimePanelHandle, TimePanelLabels, TimePanelProps } from '../time-picker/time-panel'
+import type { TimePanelLabels, TimePanelProps } from '../internal/time-panel'
+import type {
+  PickerChangeEventDetails,
+  PickerChangeEventReason,
+} from '../internal/use-picker-value'
 import type { ZonedWallTime } from './zoned-value'
-import { useControlled } from '@base-ui/utils/useControlled'
+import { createChangeEventDetails } from '@base-ui/react/internals/createBaseUIEventDetails'
 import { enUS } from '@daypicker/react/locale/en-US'
 import * as React from 'react'
 import { Button } from '../../button'
-import { CalendarPanel } from '../date-picker/calendar-panel'
-import { getInitialMonth, requireDateValue } from '../date-picker/date-value'
+import { CalendarPanel } from '../internal/calendar-panel'
+import { getInitialMonth, requireDateValue } from '../internal/date-value'
 import { PickerPanel, PickerPanelHeader } from '../internal/picker-panel'
 import {
   PickerClear,
   PickerContent,
+  PickerGroup,
+  PickerIcon,
   PickerLabel,
   PickerRoot,
   PickerTrigger,
   PickerValue,
   usePickerContext,
 } from '../internal/picker-parts'
-import { TimePanel } from '../time-picker/time-panel'
+import { TimePanel } from '../internal/time-panel'
+import { usePickerValue } from '../internal/use-picker-value'
 import { getZonedWallTime, resolveZonedWallTime } from './zoned-value'
 
 type DateTimePickerLabels = CalendarPanelLabels &
-  TimePanelLabels & { pickTime: string; backToDate: string; now: string }
+  TimePanelLabels & { close: string; pickTime: string; backToDate: string; now: string }
+type DateTimePickerChangeEventReason = PickerChangeEventReason
+type DateTimePickerChangeEventDetails = PickerChangeEventDetails
+
 type DateTimePickerProps = PickerFieldProps &
   Pick<CalendarPanelProps, 'locale' | 'minDate' | 'maxDate' | 'isDateUnavailable'> &
   Pick<TimePanelProps, 'hourCycle'> & {
-    /** An instant displayed in timeZone; null represents an empty field. */
+    /**
+     * The controlled value, an instant displayed in `timeZone`; `null` represents an empty field.
+     *
+     * To render an uncontrolled date-time picker, use the `defaultValue` prop instead.
+     */
     value?: Date | null
+    /**
+     * The uncontrolled value when the picker is initially rendered.
+     *
+     * To render a controlled date-time picker, use the `value` prop instead.
+     * @default null
+     */
     defaultValue?: Date | null
     /** Called on OK, clearing or form reset; popup draft edits do not emit changes. */
-    onValueChange?: (value: Date | null) => void
+    onValueChange?: (value: Date | null, details: DateTimePickerChangeEventDetails) => void
+    /**
+     * The IANA time zone used to display and edit the value, such as `'Asia/Shanghai'`.
+     */
     timeZone: string
+    /**
+     * Returns `true` for a wall-clock time in `timeZone` that cannot be selected.
+     */
     isTimeUnavailable?: (wall: Readonly<ZonedWallTime>) => boolean
+    /**
+     * Text for the built-in controls and messages, usually translated strings.
+     * Missing entries fall back to English.
+     */
     labels?: Partial<DateTimePickerLabels>
   }
 type ContextValue = Omit<
   DateTimePickerProps,
-  'value' | 'defaultValue' | 'onValueChange' | 'children'
+  'value' | 'defaultValue' | 'onValueChange' | 'children' | 'labels'
 > & {
+  labels: DateTimePickerLabels
   value: Exclude<DateTimePickerProps['value'], undefined>
-  commit: NonNullable<DateTimePickerProps['onValueChange']>
+  commit: (value: Date | null, details: DateTimePickerChangeEventDetails) => boolean
 }
 const Context = React.createContext<ContextValue | null>(null)
-function useContext() {
-  const context = React.useContext(Context)
+function useDateTimePickerContext() {
+  const context = React.use(Context)
   if (!context) throw new Error('DateTimePicker parts require DateTimePicker.')
   return context
 }
@@ -64,6 +97,7 @@ const defaultLabels: DateTimePickerLabels = {
   month: 'Month',
   year: 'Year',
   cancel: 'Cancel',
+  close: 'Close',
   apply: 'OK',
   hour: 'Hour',
   minute: 'Minute',
@@ -76,6 +110,13 @@ const defaultLabels: DateTimePickerLabels = {
   unavailable: 'This date or time is unavailable.',
 }
 
+/**
+ * Groups all parts of a date-and-time picker storing a `Date` instant formatted in `timeZone`.
+ * Doesn't render its own HTML element.
+ *
+ * Popup edits stay in a draft until confirmed with the apply button; also commits on clearing or
+ * form reset.
+ */
 function DateTimePicker({
   value: valueProp,
   defaultValue = null,
@@ -83,9 +124,12 @@ function DateTimePicker({
   children,
   ...props
 }: DateTimePickerProps) {
-  const [value, setValue] = useControlled({
-    controlled: valueProp,
-    default: defaultValue,
+  const { value, commit } = usePickerValue<Date>({
+    value: valueProp,
+    defaultValue,
+    onValueChange,
+    disabled: props.disabled,
+    readOnly: props.readOnly,
     name: 'DateTimePicker',
   })
   if (value && Number.isNaN(value.getTime())) throw new RangeError('Invalid DateTimePicker value')
@@ -101,23 +145,15 @@ function DateTimePicker({
       props.isDateUnavailable?.(wall.date) ||
       props.isTimeUnavailable?.(wall)),
   )
-  function commit(next: Date | null) {
-    if (props.disabled || props.readOnly) return
-    if (next?.getTime() !== value?.getTime()) {
-      setValue(next)
-      onValueChange?.(next)
-    }
-  }
+
+  const labels = { ...defaultLabels, ...props.labels }
+
   return (
-    <Context.Provider value={{ ...props, value, commit }}>
+    <Context value={{ ...props, value, commit, labels }}>
       <PickerRoot
         {...props}
         invalid={props.invalid || unavailable}
-        validationMessage={
-          unavailable
-            ? (props.labels?.unavailable ?? defaultLabels.unavailable)
-            : props.validationMessage
-        }
+        validationMessage={unavailable ? labels.unavailable : props.validationMessage}
         placeholder={props.placeholder ?? 'Select date and time'}
         displayValue={
           value
@@ -133,16 +169,14 @@ function DateTimePicker({
               }).format(value)
             : ''
         }
+        value={value}
         serializedValue={value?.toISOString() ?? ''}
-        onClear={() => commit(null)}
-        onReset={() => {
-          setValue(defaultValue)
-          if (defaultValue?.getTime() !== value?.getTime()) onValueChange?.(defaultValue)
-        }}
+        onClear={(details) => commit(null, details)}
+        onReset={(details) => commit(defaultValue, details)}
       >
         {children}
       </PickerRoot>
-    </Context.Provider>
+    </Context>
   )
 }
 type DateTimePickerTriggerProps = PickerTriggerProps
@@ -152,12 +186,22 @@ type DateTimePickerLabelProps = PickerLabelProps
 type DateTimePickerValueProps = PickerValueProps
 const DateTimePickerTrigger = PickerTrigger
 const DateTimePickerClear = PickerClear
+type DateTimePickerGroupProps = PickerGroupProps
+type DateTimePickerIconProps = PickerIconProps
+const DateTimePickerGroup = PickerGroup
+/**
+ * The decorative trailing icon of a custom Trigger, hidden while Clear takes its place.
+ * Renders a `<span>` element.
+ */
+function DateTimePickerIcon(props: DateTimePickerIconProps) {
+  return <PickerIcon {...props} glyph="i-dify-ui-ri-calendar-line" />
+}
 const DateTimePickerLabel = PickerLabel
 const DateTimePickerValue = PickerValue
 function DateTimePickerContent(props: DateTimePickerContentProps) {
-  const { value, timeZone } = useContext()
+  const { value, timeZone, labels } = useDateTimePickerContext()
   return (
-    <PickerContent {...props}>
+    <PickerContent {...props} closeLabel={labels.close}>
       <Session key={`${value?.getTime() ?? ''}-${timeZone}`} />
     </PickerContent>
   )
@@ -174,16 +218,14 @@ function Session() {
     isTimeUnavailable,
     labels,
     hourCycle,
-  } = useContext()
-  const { close } = usePickerContext()
-  const panelRef = React.useRef<TimePanelHandle>(null)
+  } = useDateTimePickerContext()
+  const { close, canEdit, readOnly } = usePickerContext()
   const [draft, setDraft] = React.useState(() => getZonedWallTime(value ?? new Date(), timeZone))
   const [displayMonth, setDisplayMonth] = React.useState(() =>
     getInitialMonth(draft.date, minDate, maxDate),
   )
   const [view, setView] = React.useState<'date' | 'time'>('date')
   const ref = React.useRef<HTMLDivElement>(null)
-  const text = { ...defaultLabels, ...labels }
   function availableInstant(candidate: typeof draft) {
     const instant = resolveZonedWallTime(candidate, timeZone, value)
     if (
@@ -211,22 +253,19 @@ function Session() {
     setDisplayMonth(getInitialMonth(next.date, minDate, maxDate))
   }
   const errorId = React.useId()
-  React.useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      const target =
-        ref.current?.querySelector<HTMLElement>(
-          '[role="grid"] button[tabindex="0"], [role="option"][aria-selected="true"]',
-        ) ?? ref.current?.querySelector<HTMLElement>('button:not(:disabled)')
-      target?.focus({ preventScroll: true })
-      target?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
-    })
-    return () => cancelAnimationFrame(frame)
+  const previousViewRef = React.useRef(view)
+  React.useLayoutEffect(() => {
+    // PickerContent owns initial focus; this effect handles only internal view changes.
+    if (previousViewRef.current === view) return
+    previousViewRef.current = view
+    const target =
+      ref.current?.querySelector<HTMLElement>(
+        '[role="grid"] button[tabindex="0"], [role="option"][aria-selected="true"]',
+      ) ?? ref.current?.querySelector<HTMLElement>('button:not(:disabled)')
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
   }, [view])
   function changeView(next: 'date' | 'time') {
-    if (view === 'time') {
-      const time = panelRef.current?.settle() ?? draft.time
-      setDraft((previous) => ({ ...previous, time }))
-    }
     ref.current?.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true })
     setView(next)
   }
@@ -234,20 +273,23 @@ function Session() {
     <Button
       variant="primary"
       className="min-w-16"
-      size="small"
+      size="sm"
       disabled={unavailable}
       aria-describedby={unavailable ? errorId : undefined}
-      onClick={() => {
-        const next = { ...draft, time: panelRef.current?.settle() ?? draft.time }
-        setDraft(next)
-        const instant = availableInstant(next)
-        if (instant) {
-          commit(instant)
+      onClick={(event) => {
+        const instant = availableInstant(draft)
+        if (
+          instant &&
+          canEdit() &&
+          commit(
+            instant,
+            createChangeEventDetails('item-press', event.nativeEvent, event.currentTarget),
+          )
+        )
           close()
-        }
       }}
     >
-      {text.apply}
+      {labels.apply}
     </Button>
   )
   return (
@@ -255,7 +297,9 @@ function Session() {
       {view === 'date' ? (
         <CalendarPanel
           value={draft.date}
-          onSelect={(date) => setDraft({ ...draft, date })}
+          onSelect={(date) => {
+            if (!readOnly) setDraft({ ...draft, date })
+          }}
           displayMonth={displayMonth}
           onDisplayMonthChange={setDisplayMonth}
           locale={locale}
@@ -263,67 +307,72 @@ function Session() {
           minDate={minDate}
           maxDate={maxDate}
           isDateUnavailable={isDateUnavailable}
-          labels={text}
+          labels={labels}
+          readOnly={readOnly}
           footer={
             <React.Fragment>
               <Button
-                size="small"
+                size="sm"
                 variant="secondary-accent"
                 className="gap-1 px-1.5"
-                aria-label={`${text.pickTime}: ${timeText}`}
+                aria-label={`${labels.pickTime}: ${timeText}`}
                 onClick={() => changeView('time')}
               >
                 <span
-                  className="i-ri-time-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+                  className="i-dify-ui-ri-time-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
                   aria-hidden="true"
                 />
                 {timeText}
               </Button>
-              <div className="flex gap-1">
-                <Button size="small" variant="ghost-accent" onClick={setNow}>
-                  {text.now}
-                </Button>
-                {apply}
-              </div>
+              {!readOnly && (
+                <div className="flex gap-1">
+                  <Button size="sm" variant="ghost-accent" onClick={setNow}>
+                    {labels.now}
+                  </Button>
+                  {apply}
+                </div>
+              )}
             </React.Fragment>
           }
         />
       ) : (
         <PickerPanel
-          header={<PickerPanelHeader>{text.pickTime}</PickerPanelHeader>}
+          header={<PickerPanelHeader>{labels.pickTime}</PickerPanelHeader>}
           footer={
             <React.Fragment>
               <Button
-                size="small"
+                size="sm"
                 variant="secondary-accent"
                 className="gap-1 px-1.5"
                 onClick={() => changeView('date')}
               >
                 <span
                   aria-hidden="true"
-                  className="i-ri-calendar-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+                  className="i-dify-ui-ri-calendar-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
                 />
-                {text.backToDate}
+                {labels.backToDate}
               </Button>
-              <div className="flex gap-1">
-                <Button size="small" variant="ghost-accent" onClick={setNow}>
-                  {text.now}
-                </Button>
-                {apply}
-              </div>
+              {!readOnly && (
+                <div className="flex gap-1">
+                  <Button size="sm" variant="ghost-accent" onClick={setNow}>
+                    {labels.now}
+                  </Button>
+                  {apply}
+                </div>
+              )}
             </React.Fragment>
           }
         >
           <TimePanel
-            ref={panelRef}
             scrollRequest={scrollRequest}
             value={draft.time}
             onValueChange={(update) =>
               setDraft((previous) => ({ ...previous, time: update(previous.time) }))
             }
-            labels={text}
+            labels={labels}
             locale={locale.code}
             hourCycle={hourCycle}
+            readOnly={readOnly}
           />
         </PickerPanel>
       )}
@@ -333,7 +382,7 @@ function Session() {
           role="status"
           className="shrink-0 px-2 system-xs-regular text-text-destructive"
         >
-          {text.unavailable}
+          {labels.unavailable}
         </p>
       )}
     </div>
@@ -344,13 +393,19 @@ export {
   DateTimePicker,
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
+  DateTimePickerIcon,
   DateTimePickerLabel,
   DateTimePickerTrigger,
   DateTimePickerValue,
 }
 export type {
+  DateTimePickerChangeEventDetails,
+  DateTimePickerChangeEventReason,
   DateTimePickerClearProps,
   DateTimePickerContentProps,
+  DateTimePickerGroupProps,
+  DateTimePickerIconProps,
   DateTimePickerLabelProps,
   DateTimePickerProps,
   DateTimePickerTriggerProps,

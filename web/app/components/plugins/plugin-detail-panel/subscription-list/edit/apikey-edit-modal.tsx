@@ -1,28 +1,37 @@
-'use client'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import type { ParametersSchema, PluginDetail } from '@/app/components/plugins/types'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogHeaderCloseButton,
+  DialogTitle,
+} from '@langgenius/dify-ui/dialog'
+import { useMutation } from '@tanstack/react-query'
 import { isEqual } from 'es-toolkit/predicate'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
-import { BaseForm } from '@/app/components/base/form/components/base'
+import BaseForm from '@/app/components/base/form/components/base/base-form'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { ReadmeEntrance } from '@/app/components/plugins/readme-panel/entrance'
 import { toast } from '@/app/notifications'
-import { useUpdateTriggerSubscription, useVerifyTriggerSubscription } from '@/service/use-triggers'
+import {
+  updateTriggerSubscriptionMutationOptions,
+  verifyTriggerSubscriptionMutationOptions,
+} from '@/service/trigger-queries'
 import { parsePluginErrorMessage } from '@/utils/error-parser'
-import { usePluginStore } from '../../store'
-import { useSubscriptionList } from '../use-subscription-list'
 
-type Props = Readonly<{
+type Props = {
+  open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
-  pluginDetail?: PluginDetail
-}>
+  pluginDetail: PluginDetail
+}
 
 const EditStep = {
   EditCredentials: 'edit_credentials',
@@ -71,7 +80,7 @@ const StatusStep = ({
 }) => {
   const className = `flex items-center gap-1 system-2xs-semibold-uppercase ${
     isActive ? 'text-state-accent-solid' : 'text-text-tertiary'
-  } ${clickable ? 'cursor-pointer rounded bg-transparent p-0 text-left hover:text-text-secondary focus-visible:text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-hover focus-visible:outline-hidden' : ''}`
+  } ${clickable ? 'rounded bg-transparent p-0 text-start hover:text-text-secondary focus-visible:text-text-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-components-input-border-hover' : ''}`
 
   const content = (
     <>
@@ -116,41 +125,64 @@ const MultiSteps = ({
   )
 }
 
-export const ApiKeyEditModal = ({ onClose, subscription, pluginDetail }: Props) => {
+export const ApiKeyEditModal = ({ open = true, onClose, subscription, pluginDetail }: Props) => {
+  return (
+    <Dialog
+      open={open}
+      disablePointerDismissal
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
+      }}
+    >
+      <DialogContent>
+        <ApiKeyEditModalContent
+          onClose={onClose}
+          subscription={subscription}
+          pluginDetail={pluginDetail}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Props, 'open'>) {
   const { t } = useTranslation(['common', 'pluginTrigger'])
-  const detail = usePluginStore((state) => state.detail)
-  const { refetch } = useSubscriptionList()
+  const { trigger } = pluginDetail.declaration
 
   const [currentStep, setCurrentStep] = useState<EditStep>(EditStep.EditCredentials)
   const [verifiedCredentials, setVerifiedCredentials] = useState<Record<string, unknown> | null>(
     null,
   )
 
-  const { mutate: updateSubscription, isPending: isUpdating } = useUpdateTriggerSubscription()
-  const { mutate: verifyCredentials, isPending: isVerifying } = useVerifyTriggerSubscription()
+  const { mutate: updateSubscription, isPending: isUpdating } = useMutation(
+    updateTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
+  )
+  const { mutate: verifyCredentials, isPending: isVerifying } = useMutation(
+    verifyTriggerSubscriptionMutationOptions(),
+  )
 
   const parametersSchema = useMemo<ParametersSchema[]>(
-    () => detail?.declaration?.trigger?.subscription_constructor?.parameters || [],
-    [detail?.declaration?.trigger?.subscription_constructor?.parameters],
+    () => trigger?.subscription_constructor?.parameters || [],
+    [trigger?.subscription_constructor?.parameters],
   )
 
   const apiKeyCredentialsSchema = useMemo(() => {
-    const rawSchema =
-      detail?.declaration?.trigger?.subscription_constructor?.credentials_schema || []
+    const rawSchema = trigger?.subscription_constructor?.credentials_schema || []
     return rawSchema.map((schema) => ({
       ...schema,
       tooltip: schema.help,
     }))
-  }, [detail?.declaration?.trigger?.subscription_constructor?.credentials_schema])
+  }, [trigger?.subscription_constructor?.credentials_schema])
 
   const basicFormRef = useRef<FormRefObject>(null)
   const parametersFormRef = useRef<FormRefObject>(null)
   const credentialsFormRef = useRef<FormRefObject>(null)
 
   const handleVerifyCredentials = () => {
-    const credentialsFormValues = credentialsFormRef.current?.getFormValues({
-      needTransformWhenSecretFieldIsPristine: true,
-    }) || { values: {}, isCheckValidated: false }
+    const credentialsFormValues = credentialsFormRef.current?.getFormValues({}) || {
+      values: {},
+      isCheckValidated: false,
+    }
 
     if (!credentialsFormValues.isCheckValidated) return
 
@@ -169,9 +201,9 @@ export const ApiKeyEditModal = ({ onClose, subscription, pluginDetail }: Props) 
           setVerifiedCredentials(areAllCredentialsHidden(credentials) ? null : credentials)
           setCurrentStep(EditStep.EditConfiguration)
         },
-        onError: async (error: unknown) => {
+        onError: (error: unknown) => {
           const errorMessage =
-            (await parsePluginErrorMessage(error)) ||
+            parsePluginErrorMessage(error) ||
             t(($) => $['modal.apiKey.verify.error'], { ns: 'pluginTrigger' })
           toast.error(errorMessage)
         },
@@ -188,9 +220,7 @@ export const ApiKeyEditModal = ({ onClose, subscription, pluginDetail }: Props) 
     let parameters: Record<string, unknown> | undefined
 
     if (parametersSchema.length > 0) {
-      const paramsFormValues = parametersFormRef.current?.getFormValues({
-        needTransformWhenSecretFieldIsPristine: true,
-      })
+      const paramsFormValues = parametersFormRef.current?.getFormValues({})
       if (!paramsFormValues?.isCheckValidated) return
 
       // Only send parameters if changed
@@ -207,15 +237,11 @@ export const ApiKeyEditModal = ({ onClose, subscription, pluginDetail }: Props) 
       },
       {
         onSuccess: () => {
-          toast.success(
-            t(($) => $['subscription.list.item.actions.edit.success'], { ns: 'pluginTrigger' }),
-          )
-          refetch?.()
           onClose()
         },
-        onError: async (error: unknown) => {
+        onError: (error: unknown) => {
           const errorMessage =
-            (await parsePluginErrorMessage(error)) ||
+            parsePluginErrorMessage(error) ||
             t(($) => $['subscription.list.item.actions.edit.error'], { ns: 'pluginTrigger' })
           toast.error(errorMessage)
         },
@@ -258,7 +284,7 @@ export const ApiKeyEditModal = ({ onClose, subscription, pluginDetail }: Props) 
   const credentialsFormSchemas: FormSchema[] = useMemo(() => {
     return apiKeyCredentialsSchema.map((schema) => ({
       ...schema,
-      type: normalizeFormType(schema.type as string),
+      type: normalizeFormType(schema.type),
       tooltip: schema.help,
       default: subscription.credentials?.[schema.name] || schema.default,
     }))
@@ -266,7 +292,7 @@ export const ApiKeyEditModal = ({ onClose, subscription, pluginDetail }: Props) 
 
   const parametersFormSchemas: FormSchema[] = useMemo(() => {
     return parametersSchema.map((schema: ParametersSchema) => {
-      const normalizedType = normalizeFormType(schema.type as string)
+      const normalizedType = normalizeFormType(schema.type)
       return {
         ...schema,
         type: normalizedType,
@@ -275,8 +301,8 @@ export const ApiKeyEditModal = ({ onClose, subscription, pluginDetail }: Props) 
         dynamicSelectParams:
           normalizedType === FormTypeEnum.dynamicSelect
             ? {
-                plugin_id: detail?.plugin_id || '',
-                provider: detail?.provider || '',
+                plugin_id: pluginDetail.plugin_id,
+                provider: subscription.provider,
                 action: 'provider',
                 parameter: schema.name,
                 credential_id: subscription.id,
@@ -292,8 +318,8 @@ export const ApiKeyEditModal = ({ onClose, subscription, pluginDetail }: Props) 
     parametersSchema,
     subscription.parameters,
     subscription.id,
-    detail?.plugin_id,
-    detail?.provider,
+    pluginDetail.plugin_id,
+    subscription.provider,
     verifiedCredentials,
   ])
 
@@ -317,102 +343,68 @@ export const ApiKeyEditModal = ({ onClose, subscription, pluginDetail }: Props) 
   const title = t(($) => $['subscription.list.item.actions.edit.title'], { ns: 'pluginTrigger' })
 
   return (
-    <Dialog
-      open
-      disablePointerDismissal
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
-    >
-      <DialogContent backdropProps={{ forceRender: true }} className="p-0">
-        <div
-          data-testid="modal"
-          data-title={title}
-          data-disabled={isDisabled}
-          className="flex max-h-[80dvh] flex-col"
-        >
-          <div className="relative shrink-0 p-6 pr-14 pb-3">
-            <DialogTitle className="title-2xl-semi-bold text-text-primary">{title}</DialogTitle>
-            <DialogClose
-              render={
-                <IconButton
-                  aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                  size="lg"
-                  className="absolute top-5 right-5"
-                >
-                  <span aria-hidden className="i-ri-close-line size-4" />
-                </IconButton>
-              }
-            />
-          </div>
-          <div data-testid="modal-content" className="min-h-0 flex-1 overflow-y-auto px-6 py-3">
-            {pluginDetail && <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />}
+    <>
+      <DialogHeader>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <DialogBody>
+        <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />
 
-            <MultiSteps currentStep={currentStep} onStepClick={handleBack} />
+        <MultiSteps currentStep={currentStep} onStepClick={handleBack} />
 
-            {currentStep === EditStep.EditCredentials ? (
-              <div className="mb-4">
-                {credentialsFormSchemas.length > 0 && (
-                  <BaseForm
-                    formSchemas={credentialsFormSchemas}
-                    ref={credentialsFormRef}
-                    labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
-                    formClassName="space-y-4"
-                    preventDefaultSubmit={true}
-                  />
-                )}
-              </div>
-            ) : (
-              <div className="max-h-[70vh]">
-                <BaseForm
-                  formSchemas={basicFormSchemas}
-                  ref={basicFormRef}
-                  labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
-                  formClassName="space-y-4 mb-4"
-                />
-
-                {parametersFormSchemas.length > 0 && (
-                  <BaseForm
-                    formSchemas={parametersFormSchemas}
-                    ref={parametersFormRef}
-                    labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
-                    formClassName="space-y-4"
-                  />
-                )}
-              </div>
+        {currentStep === EditStep.EditCredentials ? (
+          <div className="mb-4">
+            {credentialsFormSchemas.length > 0 && (
+              <BaseForm
+                key="credentials"
+                formSchemas={credentialsFormSchemas}
+                ref={credentialsFormRef}
+                savedValues={subscription.credentials}
+                labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
+                formClassName="space-y-4"
+                preventDefaultSubmit={true}
+              />
             )}
           </div>
-          <div className="flex shrink-0 justify-between p-6 pt-5">
-            <div />
-            <div className="flex items-center">
-              {currentStep === EditStep.EditConfiguration && (
-                <>
-                  <Button variant="secondary" onClick={handleBack} disabled={isDisabled}>
-                    {t(($) => $['modal.common.back'], { ns: 'pluginTrigger' })}
-                  </Button>
-                  <div className="mx-3 h-4 w-px bg-divider-regular"></div>
-                </>
-              )}
-              <Button onClick={onClose} disabled={isDisabled}>
-                {t(($) => $['operation.cancel'], { ns: 'common' })}
-              </Button>
-              <Button
-                className="ml-2"
-                variant="primary"
-                onClick={handleConfirm}
-                disabled={isDisabled}
-              >
-                {confirmButtonText}
-              </Button>
-            </div>
+        ) : (
+          <div className="max-h-[70vh]">
+            <BaseForm
+              key="configuration"
+              formSchemas={basicFormSchemas}
+              ref={basicFormRef}
+              labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
+              formClassName="space-y-4 mb-4"
+            />
+
+            {parametersFormSchemas.length > 0 && (
+              <BaseForm
+                formSchemas={parametersFormSchemas}
+                ref={parametersFormRef}
+                labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
+                formClassName="space-y-4"
+              />
+            )}
           </div>
-          {currentStep === EditStep.EditCredentials && (
-            <div data-testid="modal-bottom-slot" className="shrink-0">
-              <EncryptedBottom />
-            </div>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+        )}
+      </DialogBody>
+      <DialogFooter>
+        {currentStep === EditStep.EditConfiguration && (
+          <>
+            <Button variant="secondary" onClick={handleBack} disabled={isDisabled}>
+              {t(($) => $['modal.common.back'], { ns: 'pluginTrigger' })}
+            </Button>
+            <div className="mx-1 h-4 w-px bg-divider-regular"></div>
+          </>
+        )}
+        <Button onClick={onClose} disabled={isDisabled}>
+          {t(($) => $['operation.cancel'], { ns: 'common' })}
+        </Button>
+        <Button variant="primary" onClick={handleConfirm} disabled={isDisabled}>
+          {confirmButtonText}
+        </Button>
+      </DialogFooter>
+      {currentStep === EditStep.EditCredentials && <EncryptedBottom />}
+    </>
   )
 }

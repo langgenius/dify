@@ -1,119 +1,66 @@
-import logging
-from unittest.mock import MagicMock, patch
-
+import httpx
 import pytest
 
-import controllers.console.system as system_module
-from tests.unit_tests.config_override import config_overrides_context
+from configs import dify_config
+from core.helper import ssrf_proxy
+from dify_app import DifyApp
+from extensions import ext_fastopenapi
+from extensions.ext_application_services import ApplicationServices
+from tests.helpers.unit.config_override import config_overrides_context
 
 
-class TestHasNewVersion:
-    def test_has_new_version_true(self) -> None:
-        result = system_module._has_new_version(
-            latest_version="1.2.0",
-            current_version="1.1.0",
+@pytest.fixture
+def app() -> DifyApp:
+    """Register the FastOpenAPI routes with no account or workspace."""
+    app = DifyApp(__name__)
+    app.config["TESTING"] = True
+    ext_fastopenapi.init_app(app)
+    return app
+
+
+def test_console_ping_fastopenapi_returns_pong(app: DifyApp) -> None:
+    """Ping must remain independent of application services."""
+    response = app.test_client().get("/console/api/ping")
+
+    assert response.status_code == 200
+    assert response.get_json() == {"result": "pong"}
+
+
+def test_console_version_disabled(app: DifyApp, account_application_services: ApplicationServices) -> None:
+    """Anonymous callers receive the installed version when checking is disabled."""
+    with config_overrides_context(CHECK_UPDATE_URL=""):
+        app.extensions["application_services"] = account_application_services
+        response = app.test_client().get("/console/api/version", query_string={"current_version": "0.0.0"})
+
+    assert response.status_code == 200
+    assert response.get_json() == {"version": dify_config.project.version, "release_notes": ""}
+
+
+def test_console_version_update(
+    app: DifyApp, account_application_services: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A configured URL must receive one protected request with the original timeout and query."""
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    def get(url: str, **kwargs: object) -> httpx.Response:
+        calls.append((url, kwargs))
+        return httpx.Response(200, json={"version": "3.0", "releaseNotes": "News"})
+
+    monkeypatch.setattr(ssrf_proxy, "get", get)
+    with config_overrides_context(CHECK_UPDATE_URL="https://example.org"):
+        app.extensions["application_services"] = account_application_services
+        response = app.test_client().get("/console/api/version?current_version=1.0")
+
+    assert response.status_code == 200
+    assert response.get_json() == {"version": "3.0", "release_notes": "News"}
+    assert calls == [
+        (
+            "https://example.org",
+            {
+                "params": {"current_version": "1.0"},
+                "timeout": httpx.Timeout(10, connect=3),
+                "max_retries": 0,
+                "ssl_verify": True,
+            },
         )
-        assert result is True
-
-    def test_has_new_version_false(self) -> None:
-        result = system_module._has_new_version(
-            latest_version="1.0.0",
-            current_version="1.1.0",
-        )
-        assert result is False
-
-    def test_has_new_version_invalid_version(self, caplog: pytest.LogCaptureFixture) -> None:
-        with caplog.at_level(logging.WARNING, logger="controllers.console.system"):
-            result = system_module._has_new_version(
-                latest_version="invalid",
-                current_version="1.0.0",
-            )
-
-        assert result is False
-        assert "Invalid version format" in caplog.text
-
-
-class TestCheckVersionUpdate:
-    def test_no_check_update_url(self) -> None:
-        query = system_module.VersionQuery(current_version="1.0.0")
-
-        with (
-            config_overrides_context(CHECK_UPDATE_URL=""),
-            patch.object(
-                system_module.dify_config.project,
-                "version",
-                "1.0.0",
-            ),
-        ):
-            result = system_module.check_version_update(query)
-
-        assert result == system_module.VersionResponse(version="1.0.0", release_notes="")
-
-    def test_http_error_fallback(self, caplog: pytest.LogCaptureFixture) -> None:
-        query = system_module.VersionQuery(current_version="1.0.0")
-
-        with (
-            config_overrides_context(CHECK_UPDATE_URL="http://example.com"),
-            patch.object(
-                system_module.httpx,
-                "get",
-                side_effect=Exception("boom"),
-            ),
-            caplog.at_level(logging.WARNING, logger="controllers.console.system"),
-        ):
-            result = system_module.check_version_update(query)
-
-        assert result.version == "1.0.0"
-        assert "Check update version error" in caplog.text
-
-    def test_new_version_available(self) -> None:
-        query = system_module.VersionQuery(current_version="1.0.0")
-
-        response = MagicMock()
-        response.json.return_value = {
-            "version": "1.2.0",
-            "releaseNotes": "New features",
-        }
-
-        with (
-            config_overrides_context(CHECK_UPDATE_URL="http://example.com"),
-            patch.object(
-                system_module.httpx,
-                "get",
-                return_value=response,
-            ),
-            patch.object(
-                system_module.dify_config.project,
-                "version",
-                "1.0.0",
-            ),
-        ):
-            result = system_module.check_version_update(query)
-
-        assert result.version == "1.2.0"
-        assert result.release_notes == "New features"
-
-    def test_no_new_version(self) -> None:
-        query = system_module.VersionQuery(current_version="1.2.0")
-
-        response = MagicMock()
-        response.json.return_value = {
-            "version": "1.1.0",
-        }
-
-        with (
-            config_overrides_context(CHECK_UPDATE_URL="http://example.com"),
-            patch.object(
-                system_module.httpx,
-                "get",
-                return_value=response,
-            ),
-            patch.object(
-                system_module.dify_config.project,
-                "version",
-                "1.2.0",
-            ),
-        ):
-            result = system_module.check_version_update(query)
-
-        assert result == system_module.VersionResponse(version="1.2.0", release_notes="")
+    ]

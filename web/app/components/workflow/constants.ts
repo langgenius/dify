@@ -32,10 +32,10 @@ export const isInWorkflowPage = () => {
   const pathname = globalThis.location.pathname
   return /^\/app\/[^/]+\/workflow$/.test(pathname) || /^\/workflow\/[^/]+$/.test(pathname)
 }
-export const getGlobalVars = (isChatMode: boolean): Var[] => {
+export const getGlobalVars = (isChatflow: boolean): Var[] => {
   const isInWorkflow = isInWorkflowPage()
   const vars: Var[] = [
-    ...(isChatMode
+    ...(isChatflow
       ? [
           {
             variable: 'sys.dialogue_count',
@@ -63,7 +63,7 @@ export const getGlobalVars = (isChatMode: boolean): Var[] => {
       variable: 'sys.workflow_run_id',
       type: VarType.string,
     },
-    ...(isInWorkflow && !isChatMode
+    ...(isInWorkflow && !isChatflow
       ? [
           {
             variable: 'sys.timestamp',
@@ -106,6 +106,7 @@ export const SUPPORT_OUTPUT_VARS_NODE: BlockEnum[] = [
   BlockEnum.TriggerPlugin,
   BlockEnum.LLM,
   BlockEnum.KnowledgeRetrieval,
+  BlockEnum.KnowledgeRetrievalV2,
   BlockEnum.Code,
   BlockEnum.TemplateTransform,
   BlockEnum.HttpRequest,
@@ -122,6 +123,7 @@ export const SUPPORT_OUTPUT_VARS_NODE: BlockEnum[] = [
   BlockEnum.AgentV2,
   BlockEnum.DataSource,
   BlockEnum.HumanInput,
+  BlockEnum.HumanInputV2,
 ]
 
 export const AGENT_OUTPUT_STRUCT: Var[] = [
@@ -292,6 +294,5 @@ export const DEFAULT_FILE_UPLOAD_SETTING = {
 export const WORKFLOW_DATA_UPDATE = 'WORKFLOW_DATA_UPDATE'
 export const CUSTOM_NODE = 'custom'
 export const CUSTOM_EDGE = 'custom'
-export const DSL_EXPORT_CHECK = 'DSL_EXPORT_CHECK'
 export const DEFAULT_RETRY_MAX = 3
 export const DEFAULT_RETRY_INTERVAL = 100

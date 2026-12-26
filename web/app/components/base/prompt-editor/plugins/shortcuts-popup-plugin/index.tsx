@@ -1,12 +1,13 @@
-import type { Hotkey } from '@tanstack/react-hotkeys'
+import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { LexicalCommand } from 'lexical'
 import type { CSSProperties } from 'react'
+// oxlint-disable-next-line no-restricted-imports -- Lexical selection-range virtual anchor requires Floating UI size() middleware and nested Base UI portal dismissal interop.
 import { autoUpdate, flip, offset, shift, size, useFloating } from '@floating-ui/react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
 import { $getSelection, $isRangeSelection } from 'lexical'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 
 export const SHORTCUTS_EMPTY_CONTENT = 'shortcuts_empty_content'
@@ -17,7 +18,7 @@ export type ShortcutPopupInsertHandler = <Payload>(
 export type ShortcutPopupDisplayMode = 'selection' | 'workflow-panel-adjacent-center'
 
 type ShortcutPopupPluginProps = {
-  hotkey?: Hotkey
+  hotkey?: HotkeyChord
   children?:
     | React.ReactNode
     | ((close: () => void, onInsert: ShortcutPopupInsertHandler) => React.ReactNode)
@@ -40,7 +41,7 @@ type FixedPlacementState = {
 }
 
 function getWorkflowPanelAdjacentPlacement(): FixedPlacementState {
-  const rightPanel = document.querySelector('[data-workflow-right-panel]') as HTMLElement | null
+  const rightPanel = document.querySelector<HTMLElement>('[data-workflow-right-panel]')
   const rightPanelRect = rightPanel?.getBoundingClientRect()
   const rightBoundary =
     rightPanelRect && rightPanelRect.left > 0 ? rightPanelRect.left : window.innerWidth
@@ -58,9 +59,6 @@ function getWorkflowPanelAdjacentPlacement(): FixedPlacementState {
 }
 
 function getWorkflowPanelAdjacentPlacementSnapshot() {
-  /* v8 ignore next 2 -- server/non-browser fallback for a client-only positioning branch. @preserve */
-  if (typeof window === 'undefined' || typeof document === 'undefined') return '0|0|0|0'
-
   const placement = getWorkflowPanelAdjacentPlacement()
   return [placement.right, placement.top, placement.availableWidth, placement.availableHeight].join(
     '|',
@@ -78,9 +76,6 @@ function parseWorkflowPanelAdjacentPlacement(snapshot: string): FixedPlacementSt
 }
 
 function subscribeWorkflowPanelAdjacentPlacement(callback: () => void) {
-  /* v8 ignore next 2 -- server/non-browser fallback for a client-only positioning branch. @preserve */
-  if (typeof window === 'undefined' || typeof document === 'undefined') return () => {}
-
   window.addEventListener('resize', callback)
 
   const rightPanel = document.querySelector('[data-workflow-right-panel]')
@@ -108,17 +103,12 @@ export default function ShortcutsPopupPlugin({
   const workflowPanelAdjacentPlacementSnapshot = useSyncExternalStore(
     subscribeWorkflowPanelAdjacentPlacement,
     getWorkflowPanelAdjacentPlacementSnapshot,
-    () => '0|0|0|0',
   )
   const portalRef = useRef<HTMLDivElement | null>(null)
   const lastSelectionRef = useRef<Range | null>(null)
 
-  /* v8 ignore next -- defensive non-browser fallback; this client-only plugin runs where document exists (browser/test DOM runtime). @preserve */
-  const containerEl = useMemo(
-    () => container ?? (typeof document !== 'undefined' ? document.body : null),
-    [container],
-  )
-  const useContainer = !!containerEl && containerEl !== document.body
+  const containerEl = container ?? document.body
+  const useContainer = containerEl !== document.body
 
   const { refs, floatingStyles, isPositioned } = useFloating({
     placement: 'bottom-start',
@@ -201,10 +191,10 @@ export default function ShortcutsPopupPlugin({
       if (rect && !(rect.top === 0 && rect.left === 0 && rect.width === 0 && rect.height === 0)) {
         const virtualEl = {
           getBoundingClientRect() {
-            return rect!
+            return rect
           },
         }
-        refs.setReference(virtualEl as Element)
+        refs.setReference(virtualEl)
       }
     }
 
@@ -236,10 +226,16 @@ export default function ShortcutsPopupPlugin({
       }
     }
 
-    return editor.registerRootListener((root, previousRoot) => {
+    let currentRoot: HTMLElement | null = null
+    const unregister = editor.registerRootListener((root, previousRoot) => {
       previousRoot?.removeEventListener('keydown', handleKeyDown, true)
-      root?.addEventListener('keydown', handleKeyDown, true)
+      currentRoot = root
+      currentRoot?.addEventListener('keydown', handleKeyDown, true)
     })
+    return () => {
+      unregister()
+      currentRoot?.removeEventListener('keydown', handleKeyDown, true)
+    }
   }, [editor, hotkey, open, isEditorFocused, openPortal, closePortal])
 
   useEffect(() => {
@@ -264,7 +260,7 @@ export default function ShortcutsPopupPlugin({
     [editor, closePortal],
   )
 
-  if (!open || !containerEl) return null
+  if (!open) return null
 
   const isFixedPanelAdjacent = displayMode === 'workflow-panel-adjacent-center'
   const fixedPlacementState = parseWorkflowPanelAdjacentPlacement(
@@ -276,7 +272,8 @@ export default function ShortcutsPopupPlugin({
         right: fixedPlacementState.right,
         top: fixedPlacementState.top,
         transform: 'translateY(-50%)',
-        zIndex: 50,
+        // Inside an app container it must clear sibling content; at body level DOM order stacks it.
+        zIndex: useContainer ? 50 : undefined,
         overflow: 'visible',
         visibility: 'visible',
         '--shortcut-popup-max-width': `${Math.min(POPUP_MAX_WIDTH, fixedPlacementState.availableWidth)}px`,
@@ -306,7 +303,6 @@ export default function ShortcutsPopupPlugin({
           ? fixedPanelAdjacentStyles
           : {
               ...floatingStyles,
-              zIndex: useContainer ? undefined : 50,
               overflow: 'visible',
               visibility: isPositioned ? 'visible' : 'hidden',
             }

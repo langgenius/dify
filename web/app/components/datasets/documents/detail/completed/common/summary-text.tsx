@@ -1,4 +1,3 @@
-import { Textarea } from '@langgenius/dify-ui/textarea'
 import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -16,13 +15,13 @@ const SummaryText = ({ value, onChange, disabled }: SummaryTextProps) => {
       <div id={labelId} className="system-xs-medium-uppercase text-text-tertiary">
         {t(($) => $['segment.summary'], { ns: 'datasetDocuments' })}
       </div>
-      <Textarea
+      <textarea
         aria-labelledby={labelId}
-        className="field-sizing-content min-h-6 w-full resize-none rounded-none border-none bg-transparent p-0 body-sm-regular leading-6 text-text-secondary hover:border-none hover:bg-transparent focus:border-none focus:bg-transparent focus:shadow-none focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:ring-inset disabled:bg-transparent disabled:text-text-secondary disabled:hover:bg-transparent"
+        className="field-sizing-content max-h-36 min-h-6 w-full resize-none appearance-none overflow-y-auto border-0 bg-transparent p-0 system-sm-regular leading-6 text-text-secondary caret-primary-600 outline-hidden -outline-offset-2 outline-state-accent-solid placeholder:text-components-input-text-placeholder focus:outline-2 focus:outline-solid disabled:cursor-not-allowed"
         placeholder={t(($) => $['segment.summaryPlaceholder'], { ns: 'datasetDocuments' })}
         rows={1}
         value={value ?? ''}
-        onValueChange={(value) => onChange?.(value)}
+        onChange={(event) => onChange?.(event.target.value)}
         disabled={disabled}
       />
     </div>

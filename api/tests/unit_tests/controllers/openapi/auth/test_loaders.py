@@ -20,8 +20,7 @@ from controllers.openapi.auth.subjects import Subject
 from models import App
 from models.account import TenantAccountRole, TenantStatus
 from services.app_service import AppService
-
-from ._world import (
+from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     APP_ID,
     OTHER_TENANT_ID,
@@ -79,7 +78,7 @@ class TestLoadApp:
         fetched: Callable[[], App | None],
     ) -> None:
         monkeypatch.setattr(AppService, "get_app_by_id", lambda *_a, **_k: fetched())
-        ctx = Context(_subject(), sqlite_session, {"app_id": app_id})
+        ctx = Context(_subject(), sqlite_session, {"app_id": app_id}, grant_scopes=frozenset())
 
         with pytest.raises(NotFound, match="app not found"):
             load_app(ctx)
@@ -90,7 +89,7 @@ class TestLoadApp:
         reach the app another spelling stored.
         """
         persist(sqlite_session, make_app())
-        ctx = Context(_subject(), sqlite_session, {"app_id": APP_ID.replace("-", "")})
+        ctx = Context(_subject(), sqlite_session, {"app_id": APP_ID.replace("-", "")}, grant_scopes=frozenset())
 
         assert load_app(ctx).id == APP_ID
 
@@ -102,7 +101,7 @@ class TestLoadApp:
         if persist_archived:
             models.append(make_tenant(status=TenantStatus.ARCHIVE))
         persist(sqlite_session, *models)
-        ctx = Context(_subject(), sqlite_session, {"app_id": APP_ID})
+        ctx = Context(_subject(), sqlite_session, {"app_id": APP_ID}, grant_scopes=frozenset())
 
         with pytest.raises(Forbidden, match="workspace unavailable"):
             load_workspace(ctx)
@@ -128,7 +127,7 @@ class TestWorkspaceFromRequest:
     ) -> None:
         if persisted_status is not None:
             persist(sqlite_session, make_tenant(status=persisted_status))
-        ctx = Context(_subject(), sqlite_session, view_args)
+        ctx = Context(_subject(), sqlite_session, view_args, grant_scopes=frozenset())
 
         with app.test_request_context("/test"), pytest.raises(NotFound, match="workspace not found"):
             load_workspace(ctx)
@@ -144,7 +143,9 @@ class TestWorkspaceRuleSelection:
         rule.
         """
         persist(sqlite_session, make_app(), make_tenant(tenant_id=OTHER_TENANT_ID))
-        ctx = Context(_subject(), sqlite_session, {"app_id": APP_ID, "workspace_id": OTHER_TENANT_ID})
+        ctx = Context(
+            _subject(), sqlite_session, {"app_id": APP_ID, "workspace_id": OTHER_TENANT_ID}, grant_scopes=frozenset()
+        )
 
         with app.test_request_context("/test"), pytest.raises(Forbidden, match="workspace unavailable"):
             load_workspace(ctx)
@@ -163,7 +164,7 @@ class TestLoadWorkspaceRole:
             return TenantAccountRole.ADMIN
 
         monkeypatch.setattr(loaders.application_services().workspaces.members, "get_role", _counted)
-        ctx = Context(_subject(make_account()), sqlite_session, {"app_id": APP_ID})
+        ctx = Context(_subject(make_account()), sqlite_session, {"app_id": APP_ID}, grant_scopes=frozenset())
 
         assert load_workspace_role(ctx) is TenantAccountRole.ADMIN
         assert load_workspace_role(ctx) is TenantAccountRole.ADMIN
@@ -174,7 +175,7 @@ class TestLoadWorkspaceRole:
     ) -> None:
         persist(sqlite_session, make_app(), make_tenant(), make_membership(TenantAccountRole.ADMIN))
         monkeypatch.setattr(loaders.application_services().workspaces.members, "get_role", never_reached)
-        ctx = Context(_subject(), sqlite_session, {"app_id": APP_ID})
+        ctx = Context(_subject(), sqlite_session, {"app_id": APP_ID}, grant_scopes=frozenset())
 
         with pytest.raises(NotFound, match="workspace not found"):
             load_workspace_role(ctx)
@@ -193,7 +194,9 @@ class TestLoadWorkspaceRole:
                 loaded_when_called.append(cast(Context, ctx).workspace is not None)
                 return super().resolve_caller(ctx, session)
 
-        ctx = Context(cast(Subject, _Recording(make_account())), sqlite_session, {"app_id": APP_ID})
+        ctx = Context(
+            cast(Subject, _Recording(make_account())), sqlite_session, {"app_id": APP_ID}, grant_scopes=frozenset()
+        )
 
         load_workspace_role(ctx)
 
@@ -202,7 +205,7 @@ class TestLoadWorkspaceRole:
 
 class TestNarrowingLoaders:
     def test_load_end_user_refuses_an_account(self, sqlite_session: Session) -> None:
-        ctx = Context(cast(Subject, _StubSubject(caller=make_account())), sqlite_session, {})
+        ctx = Context(cast(Subject, _StubSubject(caller=make_account())), sqlite_session, {}, grant_scopes=frozenset())
 
         with pytest.raises(Forbidden, match="unsupported_token_type"):
             load_end_user(ctx)

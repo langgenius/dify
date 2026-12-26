@@ -9,3 +9,12 @@
 1. **Start Debugging**: Select the desired configuration from the dropdown menu and click the green play button.
 
 Start the frontend separately using the [frontend guide](../web/README.md).
+
+## TypeScript
+
+Install the TypeScript 7 extension (`TypeScriptTeam.native-preview`), then copy
+`settings.example.json` to `settings.json`, or merge its two `js/ts.*` settings into
+your existing configuration. Accept the editor prompt to use the workspace compiler,
+which is the tsrs version Vite+ ships. Its `tsdk` directory supports macOS and Linux;
+on Windows, remove `js/ts.tsdk.path` to use the extension's bundled compiler.
+Local `settings.json` remains ignored.

@@ -1,0 +1,100 @@
+import type { KnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type { KnowledgeModelCapability } from './routes'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
+import { useQuery } from '@tanstack/react-query'
+import { useCallback, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router'
+import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
+import { newKnowledgeSettingsReturnPath } from './routes'
+
+export type KnowledgeModelReadinessGuardResult =
+  | { status: 'ready'; readiness: KnowledgeFsSettingsResponse }
+  | { status: 'blocked'; readiness: KnowledgeFsSettingsResponse }
+  | { status: 'unavailable' }
+
+type KnowledgeModelIntent = 'reindex' | 'retrieval-test' | 'source-sync' | 'upload'
+
+export function useKnowledgeModelSetupGuard(knowledgeSpaceId: string) {
+  const { t: tCommon } = useTranslation(['common'])
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const [dialogHandle] = useState(() =>
+    createDialogHandle<KnowledgeFsSettingsResponse | undefined>(),
+  )
+  const blockedCapabilityRef = useRef<KnowledgeModelCapability | undefined>(undefined)
+  const checkPromiseRef = useRef<Promise<KnowledgeFsSettingsResponse> | undefined>(undefined)
+  const settingsQuery = useQuery(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.settings.get.queryOptions({
+      // ensureModelReady refetches on demand and reports a failed check itself.
+      meta: { errorToast: false },
+      input: { params: { control_space_id: knowledgeSpaceId } },
+    }),
+  )
+  const refetchSettings = settingsQuery.refetch
+
+  const ensureModelReady = useCallback(
+    ({
+      capability,
+      intent,
+    }: {
+      capability: KnowledgeModelCapability
+      intent?: KnowledgeModelIntent
+    }) => {
+      if (!checkPromiseRef.current) {
+        checkPromiseRef.current = refetchSettings({ cancelRefetch: false })
+          .then((result) => {
+            if (result.isError || !result.data)
+              throw result.error ?? new Error('Readiness unavailable')
+            return result.data
+          })
+          .finally(() => {
+            checkPromiseRef.current = undefined
+          })
+      }
+
+      return checkPromiseRef.current
+        .then<KnowledgeModelReadinessGuardResult>((readiness) => {
+          // An explicit re-index can activate a complete saved model selection on its first document.
+          const canActivateOnReindex =
+            capability === 'index' &&
+            intent === 'reindex' &&
+            readiness.configuration_state === 'active' &&
+            readiness.capabilities.ingest
+          if (readiness.capabilities[capability] || canActivateOnReindex)
+            return { readiness, status: 'ready' }
+          blockedCapabilityRef.current = capability
+          dialogHandle.openWithPayload(readiness)
+          return { readiness, status: 'blocked' }
+        })
+        .catch((error) => {
+          toast.error(getErrorMessage(error) ?? tCommon(($) => $['api.actionFailed']))
+          return { status: 'unavailable' } as const
+        })
+    },
+    [dialogHandle, refetchSettings, tCommon],
+  )
+
+  const configureModelSetup = useCallback(() => {
+    dialogHandle.close()
+    const returnTo = `${pathname}${window.location.search}`
+    void navigate(
+      newKnowledgeSettingsReturnPath(knowledgeSpaceId, {
+        capability: blockedCapabilityRef.current,
+        returnTo,
+      }),
+    )
+  }, [dialogHandle, knowledgeSpaceId, pathname, navigate])
+
+  return {
+    configureModelSetup,
+    dialogHandle,
+    ensureModelReady,
+  }
+}
+
+export type EnsureKnowledgeModelReady = ReturnType<
+  typeof useKnowledgeModelSetupGuard
+>['ensureModelReady']

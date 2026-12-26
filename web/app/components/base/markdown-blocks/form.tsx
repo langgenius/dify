@@ -1,10 +1,13 @@
+import type { SubmitEvent } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -12,14 +15,14 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
 import { useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useChatContext } from '@/app/components/base/chat/chat/context'
+import { useChatContextSelector } from '@/app/components/base/chat/chat/context'
 import {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
   DatePickerLabel,
   DatePickerTrigger,
 } from '@/app/components/base/date-time-picker/date-picker'
@@ -27,18 +30,22 @@ import {
   DateTimePicker,
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
   DateTimePickerLabel,
   DateTimePickerTrigger,
 } from '@/app/components/base/date-time-picker/date-time-picker'
+import { parseDateValue } from '@/app/components/base/date-time-picker/date-value'
 import {
   TimePicker,
   TimePickerClear,
   TimePickerContent,
+  TimePickerGroup,
   TimePickerLabel,
   TimePickerTrigger,
 } from '@/app/components/base/date-time-picker/time-picker'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { MARKDOWN_FORM_FIELD_NAME_EXTRA_CHARS, MARKDOWN_FORM_FIELD_NAME_MAX_LENGTH } from '@/config'
-import { parseDateValue } from '../date-time-picker/date-value'
+import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { getMarkdownButtonAppearance } from './button-appearance'
 import { parseFormInstant, parseFormTime } from './date-values'
 
@@ -124,13 +131,28 @@ function getTextContent(node: HastElement): string {
   return textChild?.value ?? ''
 }
 
+function isPrimitive(val: unknown): val is string | number | boolean {
+  return typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean'
+}
+
 function getLabelTarget(node: HastElement): string {
-  return str(node.properties.htmlFor || node.properties.for || node.properties.name)
+  return str(node.properties.htmlFor) || str(node.properties.for) || str(node.properties.name)
 }
 
 function str(val: unknown): string {
-  if (val == null) return ''
-  return String(val)
+  if (isPrimitive(val)) return String(val)
+  if (Array.isArray(val)) {
+    // HAST parses space-separated attributes like `htmlFor` as token arrays.
+    const tokens: string[] = []
+    for (const item of val) {
+      if (isPrimitive(item)) {
+        const token = String(item)
+        if (token) tokens.push(token)
+      }
+    }
+    return tokens.join(' ')
+  }
+  return ''
 }
 
 function computeInitialFormValues(children: HastElement[]): FormValues {
@@ -171,10 +193,9 @@ function computeInitialFormValues(children: HastElement[]): FormValues {
 function getElementKey(child: HastElement, index: number): string {
   const tag = child.tagName
   const name = str(child.properties.name)
-  const htmlFor = str(child.properties.htmlFor)
   const type = str(child.properties.type)
 
-  if (tag === SUPPORTED_TAGS.LABEL) return `label-${index}-${htmlFor || name}`
+  if (tag === SUPPORTED_TAGS.LABEL) return `label-${index}-${getLabelTarget(child)}`
   if (tag === SUPPORTED_TAGS.INPUT) return `input-${index}-${type}-${name}`
   if (tag === SUPPORTED_TAGS.TEXTAREA) return `textarea-${index}-${name}`
   if (tag === SUPPORTED_TAGS.BUTTON) return `button-${index}-${getTextContent(child)}`
@@ -184,9 +205,9 @@ function getElementKey(child: HastElement, index: number): string {
 const MarkdownForm = ({ node }: { node: HastElement }) => {
   const formId = useId()
   const { t } = useTranslation(['common'])
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const timeZone = getBrowserTimezone() ?? 'UTC'
   const typedNode = node
-  const { onSend } = useChatContext()
+  const onSend = useChatContextSelector((value) => value.onSend)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const elementChildren = useMemo(
@@ -226,7 +247,7 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
       if (child.tagName !== SUPPORTED_TAGS.INPUT && child.tagName !== SUPPORTED_TAGS.TEXTAREA)
         continue
       const name = child.properties.name
-      if (!isSafeName(name)) continue
+      if (!isSafeName(name) || child.properties.disabled) continue
       let value: FormValue = formValues[name]
       if (value instanceof Date) value = value.toISOString()
       if (value === undefined) continue
@@ -237,7 +258,7 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
   }, [elementChildren, formValues])
 
   const onSubmit = useCallback(
-    (e: React.FormEvent<HTMLFormElement>) => {
+    async (e: SubmitEvent<HTMLFormElement>) => {
       e.preventDefault()
       e.stopPropagation()
       if (isSubmitting) return
@@ -246,12 +267,12 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
         const format = str(typedNode.properties.dataFormat) || DATA_FORMAT.TEXT
         const result = getFormOutput()
         if (format === DATA_FORMAT.JSON) {
-          onSend?.(JSON.stringify(result))
+          await onSend?.(JSON.stringify(result))
         } else {
           const textResult = Object.entries(result)
             .map(([key, value]) => `${key}: ${value}`)
             .join('\n')
-          onSend?.(textResult)
+          await onSend?.(textResult)
         }
       } catch {
         setIsSubmitting(false)
@@ -276,7 +297,12 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
             <label
               key={key}
               htmlFor={`${formId}-${getLabelTarget(child)}`}
-              className="my-2 system-md-semibold text-text-secondary"
+              className={cn(
+                'my-2 system-md-semibold text-text-secondary',
+                target &&
+                  str(target.properties.type) === SUPPORTED_TYPES.CHECKBOX &&
+                  'cursor-pointer',
+              )}
             >
               {getTextContent(child)}
             </label>
@@ -320,10 +346,10 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
                 >
                   {pickerLabel}
                 </DatePickerLabel>
-                <div className="flex">
+                <DatePickerGroup>
                   <DatePickerTrigger id={controlId} />
                   <DatePickerClear aria-label={clearLabel} />
-                </div>
+                </DatePickerGroup>
                 <DatePickerContent />
               </DatePicker>
             )
@@ -342,10 +368,10 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
                 >
                   {pickerLabel}
                 </DateTimePickerLabel>
-                <div className="flex">
+                <DateTimePickerGroup>
                   <DateTimePickerTrigger id={controlId} />
                   <DateTimePickerClear aria-label={clearLabel} />
-                </div>
+                </DateTimePickerGroup>
                 <DateTimePickerContent />
               </DateTimePicker>
             )
@@ -363,10 +389,10 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
                 >
                   {pickerLabel}
                 </TimePickerLabel>
-                <div className="flex">
+                <TimePickerGroup>
                   <TimePickerTrigger id={controlId} />
                   <TimePickerClear aria-label={clearLabel} />
-                </div>
+                </TimePickerGroup>
                 <TimePickerContent />
               </TimePicker>
             )
@@ -378,6 +404,7 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
               <div className="mt-2 flex h-6 items-center space-x-2" key={key}>
                 <Checkbox
                   id={controlId}
+                  disabled={Boolean(child.properties.disabled)}
                   checked={!!formValues[name]}
                   aria-label={checkboxAriaLabel}
                   onCheckedChange={(checked) => updateValue(name, checked)}
@@ -405,13 +432,15 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
             return (
               <Select
                 key={key}
-                defaultValue={formValues[name] as string | undefined}
+                disabled={Boolean(child.properties.disabled)}
+                value={(formValues[name] as string | undefined) ?? null}
                 onValueChange={(val) => {
                   if (val != null) updateValue(name, val)
                 }}
               >
                 <SelectTrigger id={controlId} aria-label={hasExternalLabel ? undefined : name}>
                   <SelectValue />
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {options.map((option) => (
@@ -430,6 +459,7 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
               <input
                 key={key}
                 type="hidden"
+                disabled={Boolean(child.properties.disabled)}
                 name={name}
                 value={str(formValues[name] ?? child.properties.value)}
               />
@@ -441,6 +471,7 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
             return (
               <NumberField
                 key={key}
+                disabled={Boolean(child.properties.disabled)}
                 name={name}
                 step="any"
                 value={value == null || value === '' ? null : Number(value)}
@@ -457,18 +488,18 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
             )
           }
 
-          return (
-            <Input
-              key={key}
-              id={controlId}
-              aria-label={hasExternalLabel ? undefined : name}
-              type={type}
-              name={name}
-              placeholder={str(child.properties.placeholder)}
-              value={str(formValues[name])}
-              onValueChange={(value) => updateValue(name, value)}
-            />
-          )
+          const inputProps = {
+            disabled: Boolean(child.properties.disabled),
+            id: controlId,
+            'aria-label': hasExternalLabel ? undefined : name,
+            name,
+            placeholder: str(child.properties.placeholder),
+            value: str(formValues[name]),
+            onValueChange: (value: string) => updateValue(name, value),
+          }
+          if (type === SUPPORTED_TYPES.PASSWORD) return <SecretInput key={key} {...inputProps} />
+
+          return <Input key={key} {...inputProps} type={type} />
         }
 
         if (child.tagName === SUPPORTED_TAGS.TEXTAREA) {
@@ -482,6 +513,7 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
           )
           return (
             <Textarea
+              disabled={Boolean(child.properties.disabled)}
               id={controlId}
               aria-label={hasExternalLabel ? undefined : name}
               key={key}

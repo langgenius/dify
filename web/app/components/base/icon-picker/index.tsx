@@ -1,17 +1,23 @@
-'use client'
-
-import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
-import type { RefCallback } from 'react'
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
+import type { ComponentProps, ReactNode, RefCallback } from 'react'
 import type { ImageIconInputValue } from './image-input'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from '@langgenius/dify-ui/dialog'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import AppIcon from '@/app/components/base/app-icon'
 import { DISABLE_UPLOAD_IMAGE_AS_ICON } from '@/config'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { resolveEmoji } from '@/utils/emoji'
 import { EmojiIconEditor } from './emoji-icon-editor'
 import { defaultEmojiBackground, getRandomEmoji, getRandomEmojiBackground } from './emoji-styles'
@@ -25,7 +31,7 @@ export type EmojiIcon = {
   background: string
 }
 
-export type ImageIcon = {
+type ImageIcon = {
   type: 'image'
   fileId: string
   url: string
@@ -33,62 +39,105 @@ export type ImageIcon = {
 
 export type IconPickerValue = EmojiIcon | ImageIcon
 
-export type IconPickerDefaultValue =
+/** The committed icon. A link is display-only: the picker shows it and never returns one. */
+export type IconPickerInputValue =
   | (Omit<EmojiIcon, 'background'> & { background?: EmojiIcon['background'] | null })
   | ImageIcon
+  | { type: 'link'; url: string }
 
-export type IconPickerDialogProps = Pick<DialogContentProps, 'initialFocus' | 'finalFocus'> & {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  /** Initial draft for each mounted dialog session; changes while open do not replace edits. */
-  defaultValue?: IconPickerDefaultValue
+type IconPickerProps = {
+  /** Committed icon; changes while open do not replace the popup draft. */
+  value?: IconPickerInputValue
   /** Receives the confirmed value after any image upload; does not await consumer persistence. */
-  onConfirm: (value: IconPickerValue) => void
-  enableImageUpload?: boolean
-  className?: string
+  onValueChange: (value: IconPickerValue) => void
+  children: ReactNode
 }
 
-export function IconPickerDialog({
-  open,
-  onOpenChange,
-  className,
-  initialFocus,
-  finalFocus,
-  ...props
-}: IconPickerDialogProps) {
+type IconPickerContextValue = Omit<IconPickerProps, 'children'> & {
+  open: boolean
+  close: () => void
+}
+
+const IconPickerContext = createContext<IconPickerContextValue | null>(null)
+
+function useIconPicker(part: string) {
+  const context = use(IconPickerContext)
+  if (!context) throw new Error(`${part} must be used within IconPicker`)
+  return context
+}
+
+/** Owns the committed icon and the open state for `IconPickerTrigger`, `IconPickerIcon` and `IconPickerContent`. */
+export function IconPicker({ value, onValueChange, children }: IconPickerProps) {
+  const [open, setOpen] = useState(false)
+  const actionsRef = useRef<DialogActions>(null)
+  const close = useCallback(() => {
+    actionsRef.current?.close()
+  }, [])
+  const contextValue = useMemo(
+    () => ({ value, onValueChange, open, close }),
+    [value, onValueChange, open, close],
+  )
+  return (
+    <IconPickerContext value={contextValue}>
+      <Dialog open={open} onOpenChange={setOpen} actionsRef={actionsRef}>
+        {children}
+      </Dialog>
+    </IconPickerContext>
+  )
+}
+
+/** Opens the picker. The caller owns its appearance. */
+export const IconPickerTrigger = DialogTrigger
+
+type IconPickerIconProps = Pick<ComponentProps<typeof AppIcon>, 'size' | 'shape' | 'className'>
+
+/** Shows the committed icon, usually inside `IconPickerTrigger`. */
+export function IconPickerIcon(props: IconPickerIconProps) {
+  const { value } = useIconPicker('IconPickerIcon')
+  return (
+    <AppIcon
+      {...props}
+      icon={
+        value?.type === 'emoji'
+          ? { icon_type: 'emoji', icon: value.icon, icon_background: value.background }
+          : { icon_type: 'image', icon_url: value?.url }
+      }
+    />
+  )
+}
+
+type IconPickerContentProps = {
+  enableImageUpload?: boolean
+}
+
+export function IconPickerContent({ enableImageUpload }: IconPickerContentProps) {
   const { t } = useTranslation(['app'])
+  const { value, onValueChange, open, close } = useIconPicker('IconPickerContent')
   const popupRef = useRef<HTMLDivElement>(null)
   const focusTargetRef = useRef<HTMLElement | null>(null)
   const setFocusTarget = useCallback((element: HTMLElement | null) => {
     focusTargetRef.current = element
   }, [])
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        ref={popupRef}
-        backdropProps={{ forceRender: true }}
-        initialFocus={
-          initialFocus ??
-          ((interaction) =>
-            interaction === 'touch' ? popupRef.current : (focusTargetRef.current ?? true))
-        }
-        finalFocus={finalFocus}
-        className={cn(
-          'flex max-h-[calc(100dvh-2rem)] w-80.5 flex-col overflow-hidden p-0 text-left',
-          className,
-        )}
-      >
-        <DialogTitle className="sr-only">
-          {t(($) => $['iconPicker.title'], { ns: 'app' })}
-        </DialogTitle>
-        <IconPickerSession
-          {...props}
-          open={open}
-          onOpenChange={onOpenChange}
-          initialFocusRef={setFocusTarget}
-        />
-      </DialogContent>
-    </Dialog>
+    <DialogContent
+      ref={popupRef}
+      initialFocus={(interaction) =>
+        interaction === 'touch' ? popupRef.current : (focusTargetRef.current ?? true)
+      }
+      className="w-80.5 overflow-hidden"
+    >
+      <DialogTitle className="sr-only">
+        {t(($) => $['iconPicker.title'], { ns: 'app' })}
+      </DialogTitle>
+      <IconPickerSession
+        defaultValue={value?.type === 'link' ? undefined : value}
+        onConfirm={onValueChange}
+        enableImageUpload={enableImageUpload}
+        open={open}
+        onClose={close}
+        initialFocusRef={setFocusTarget}
+      />
+    </DialogContent>
   )
 }
 
@@ -96,14 +145,19 @@ function IconPickerSession({
   open,
   defaultValue,
   onConfirm,
-  onOpenChange,
+  onClose,
   enableImageUpload = true,
   initialFocusRef,
-}: Pick<
-  IconPickerDialogProps,
-  'open' | 'defaultValue' | 'onConfirm' | 'onOpenChange' | 'enableImageUpload'
-> & { initialFocusRef: RefCallback<HTMLElement> }) {
+}: IconPickerContentProps & {
+  /** Initial draft for each mounted dialog session; changes while open do not replace edits. */
+  defaultValue?: Exclude<IconPickerInputValue, { type: 'link' }>
+  onConfirm: (value: IconPickerValue) => void
+  open: boolean
+  onClose: () => void
+  initialFocusRef: RefCallback<HTMLElement>
+}) {
   const { t } = useTranslation(['app', 'common'])
+  const describeRequestError = useRequestErrorDescriber()
   const imageEnabled = enableImageUpload && !DISABLE_UPLOAD_IMAGE_AS_ICON
   const [activeTab, setActiveTab] = useState<IconPickerValue['type']>(
     defaultValue?.type === 'image' && imageEnabled ? 'image' : 'emoji',
@@ -148,13 +202,18 @@ function IconPickerSession({
   }, [open])
 
   const upload = useMutation(
-    consoleQuery.files.upload.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.files.upload.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const uploading = preparing || upload.isPending
   const uploadError =
     preparationError ||
     (upload.isError
-      ? t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' })
+      ? describeRequestError(
+          upload.error,
+          t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' }),
+        )
       : '')
   const handleImageChange = (value: ImageIconInputValue | null) => {
     if (uploading) return
@@ -167,12 +226,12 @@ function IconPickerSession({
       if (!emoji) return
       setRecentEmojis((recent) => addRecentEmoji(recent, emoji.icon))
       onConfirm(emoji)
-      onOpenChange(false)
+      onClose()
     } else if (imageDraft) {
       if (!imageEnabled || uploading) return
       if (imageDraft.type === 'image') {
         onConfirm(imageDraft)
-        onOpenChange(false)
+        onClose()
         return
       }
       setPreparationError('')
@@ -200,7 +259,7 @@ function IconPickerSession({
             onSuccess: (uploaded) => {
               if (!isOpenRef.current) return
               onConfirm({ type: 'image', fileId: uploaded.id, url })
-              onOpenChange(false)
+              onClose()
             },
           },
         )
@@ -321,9 +380,9 @@ function IconPickerSession({
               {t(($) => $['iconPicker.tryYourLuck'], { ns: 'app' })}
             </Button>
           ) : (
-            <Button className="min-w-0 flex-1" onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button className="min-w-0 flex-1" />}>
               {t(($) => $['iconPicker.cancel'], { ns: 'app' })}
-            </Button>
+            </DialogClose>
           )}
           <Button
             variant="primary"
@@ -347,7 +406,7 @@ function readImageDataURL(file: File): Promise<string> {
       if (typeof reader.result === 'string') resolve(reader.result)
       else reject(new Error('Invalid image preview'))
     }
-    reader.onerror = () => reject(reader.error)
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read image'))
     reader.onabort = () => reject(new DOMException('Image read aborted', 'AbortError'))
     reader.readAsDataURL(file)
   })

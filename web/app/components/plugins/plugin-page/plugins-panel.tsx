@@ -1,40 +1,40 @@
-'use client'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
-import type { PluginDetail } from '../types'
-import type { PluginPageContentInset } from './content-inset'
+import type { PluginCategoryEnum, PluginDetail, UpdatePluginPayload } from '../types'
+import type { PluginPageCategory } from './category-marketplace'
 import type { FilterState } from './filter-management'
-import { cn } from '@langgenius/dify-ui/cn'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
-import { useMemo, useRef } from 'react'
-import { useTranslation } from 'react-i18next'
+import type { UninstallPluginDialogPayload } from './uninstall-plugin-dialog'
+import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import { useQueryClient } from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
+import { useMemo, useRef, useState } from 'react'
 import { isSearchResultEmpty } from '@/app/components/base/search-input/search-state'
+import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
 import PluginDetailPanel from '@/app/components/plugins/plugin-detail-panel'
-import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import ProviderDetail from '@/app/components/tools/provider/detail'
 import { useGetLanguage } from '@/context/i18n'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { useMarketplace } from '@/features/marketplace/client'
 import { renderI18nObject } from '@/i18n/metadata'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import {
   normalizePluginCategoryListLanguage,
   useInstalledPluginList,
-  useInvalidateInstalledPluginList,
   useRemoveFilteredInstalledPluginPageOnUnmount,
 } from '@/service/use-plugins'
+import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { usePluginsWithLatestVersion } from '../hooks'
-import { PluginCategoryEnum } from '../types'
-import { isEmbeddedMarketplaceCategory } from './category-marketplace'
-import { pluginPageContentFrameClassNames, pluginPageContentInsetClassNames } from './content-inset'
-import { usePluginPageContext } from './context'
 import Empty from './empty'
 import FilterManagement from './filter-management'
-import PluginListSkeleton from './plugin-list-skeleton'
 import PluginsPanelResults from './plugins-panel-results'
 import { EMPTY_BUILTIN_TOOLS, filterBuiltinTools } from './plugins-panel-utils'
+import { UninstallPluginDialog } from './uninstall-plugin-dialog'
 
-const INTEGRATION_PLUGIN_PAGE_SIZE = 30
-const INTEGRATION_PLUGIN_STALE_TIME = 5 * 60 * 1000
-const INTEGRATION_PLUGIN_GC_TIME = 10 * 60 * 1000
+const PAGE_SIZE = 30
+const LIST_STALE_TIME = 5 * 60 * 1000
+const LIST_GC_TIME = 10 * 60 * 1000
+const FILTER_DEBOUNCE_MS = 500
+
+type Selection = { type: 'builtinTool' | 'plugin'; id: string }
 
 const matchesSearchQuery = (
   plugin: PluginDetail & { latest_version: string },
@@ -60,282 +60,179 @@ const matchesSearchQuery = (
 }
 
 type PluginsPanelProps = {
-  canInstall?: boolean
-  canDeletePlugin?: boolean
-  canUpdatePlugin?: boolean
-  contentInset?: PluginPageContentInset
-  fixedCategory?: PluginCategoryEnum
-  layout?: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
-  onSwitchToMarketplace?: () => void
+  category: PluginPageCategory
+  githubDialog: DialogHandle<UpdatePluginPayload>
+  layout: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
+  localPackageDialog: DialogHandle<File>
   toolbarAction?: ReactNode
 }
 
 const PluginsPanel = ({
-  canInstall = true,
-  canDeletePlugin = true,
-  canUpdatePlugin = true,
-  contentInset = 'default',
-  fixedCategory,
+  category,
+  githubDialog,
   layout,
-  onSwitchToMarketplace,
+  localPackageDialog,
   toolbarAction,
 }: PluginsPanelProps) => {
-  const { t } = useTranslation(['plugin'])
   const locale = useGetLanguage()
-  const filters = usePluginPageContext((v) => v.filters) as FilterState
-  const setFilters = usePluginPageContext((v) => v.setFilters)
-  const isToolIntegrationPage = fixedCategory === PluginCategoryEnum.tool
-  const isTriggerIntegrationPage = fixedCategory === PluginCategoryEnum.trigger
-  const isAgentStrategyIntegrationPage = fixedCategory === PluginCategoryEnum.agent
-  const isExtensionIntegrationPage = fixedCategory === PluginCategoryEnum.extension
-  const hasEmbeddedMarketplace = isEmbeddedMarketplaceCategory(fixedCategory)
-  const isIntegrationCategoryPage =
-    isToolIntegrationPage ||
-    isTriggerIntegrationPage ||
-    isAgentStrategyIntegrationPage ||
-    isExtensionIntegrationPage
-  const supportsTagFilter = !fixedCategory || isToolIntegrationPage || isTriggerIntegrationPage
-  const installedPluginFilters = useMemo(
-    () =>
-      isIntegrationCategoryPage
-        ? {
-            language: normalizePluginCategoryListLanguage(locale),
-            query: filters.searchQuery,
-            tags: supportsTagFilter ? filters.tags : [],
-          }
-        : undefined,
-    [filters.searchQuery, filters.tags, isIntegrationCategoryPage, locale, supportsTagFilter],
-  )
-  const { data: enableMarketplace } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (s) => s.enable_marketplace,
-  })
-  const {
-    data: pluginList,
-    isLoading: isPluginListLoading,
-    isFetching,
-    isLastPage,
-    loadNextPage,
-  } = useInstalledPluginList({
-    category: fixedCategory,
-    filters: installedPluginFilters,
-    gcTime: isIntegrationCategoryPage ? INTEGRATION_PLUGIN_GC_TIME : undefined,
-    pageSize: isIntegrationCategoryPage ? INTEGRATION_PLUGIN_PAGE_SIZE : 100,
-    staleTime: isIntegrationCategoryPage ? INTEGRATION_PLUGIN_STALE_TIME : undefined,
-  })
-  const pluginListWithLatestVersion = usePluginsWithLatestVersion(pluginList?.plugins)
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
-  useRemoveFilteredInstalledPluginPageOnUnmount(
-    isIntegrationCategoryPage ? fixedCategory : undefined,
-    INTEGRATION_PLUGIN_PAGE_SIZE,
-    installedPluginFilters,
-  )
-  const selectedItem = usePluginPageContext((v) => v.selectedItem)
-  const setSelectedItem = usePluginPageContext((v) => v.setSelectedItem)
+  const marketplace = useMarketplace()
+  const queryClient = useQueryClient()
+  const { refreshPluginList } = useRefreshPluginList()
   const containerRef = useRef<HTMLDivElement>(null)
-
-  const { run: handleFilterChange } = useDebounceFn(
-    (filters: FilterState) => {
-      setFilters(filters)
-    },
-    { wait: 500 },
+  const toolbarRef = useRef<HTMLDivElement>(null)
+  const [uninstallDialog] = useState(() => createAlertDialogHandle<UninstallPluginDialogPayload>())
+  const [selection, setSelection] = useState<Selection>()
+  const [filters, setFilters] = useState<FilterState>({ tags: [], searchQuery: '' })
+  const debouncedFilters = useDebouncedValue(filters, FILTER_DEBOUNCE_MS)
+  const appliedFilters = useMemo(
+    () => ({ ...debouncedFilters, searchQuery: debouncedFilters.searchQuery.trim() }),
+    [debouncedFilters],
   )
+  const { searchQuery, tags } = appliedFilters
+  const requestFilters = useMemo(
+    () => ({ language: normalizePluginCategoryListLanguage(locale), query: searchQuery, tags }),
+    [locale, searchQuery, tags],
+  )
+  const list = useInstalledPluginList({
+    category,
+    filters: requestFilters,
+    gcTime: LIST_GC_TIME,
+    pageSize: PAGE_SIZE,
+    staleTime: LIST_STALE_TIME,
+  })
+  useRemoveFilteredInstalledPluginPageOnUnmount(category, PAGE_SIZE, requestFilters)
+  const installedPlugins = usePluginsWithLatestVersion(list.data?.plugins)
 
-  const categoryList = useMemo(() => {
-    if (!fixedCategory) return pluginListWithLatestVersion
+  // The previous result stays on screen as it was until the one for the new filters arrives.
+  const [listFilters, setListFilters] = useState(appliedFilters)
+  if (!list.isPlaceholderData && listFilters !== appliedFilters) setListFilters(appliedFilters)
 
-    return pluginListWithLatestVersion.filter(
-      (plugin) => plugin.declaration.category === fixedCategory,
-    )
-  }, [fixedCategory, pluginListWithLatestVersion])
+  const categoryPlugins = installedPlugins.filter(
+    (plugin) => plugin.declaration.category === category,
+  )
+  const plugins = categoryPlugins.filter(
+    (plugin) =>
+      (listFilters.tags.length === 0 ||
+        listFilters.tags.some((tag) => plugin.declaration.tags.includes(tag))) &&
+      matchesSearchQuery(plugin, listFilters.searchQuery, locale),
+  )
+  const categoryBuiltinTools =
+    category === 'tool' ? (list.data?.builtin_tools ?? EMPTY_BUILTIN_TOOLS) : EMPTY_BUILTIN_TOOLS
+  const builtinTools = filterBuiltinTools(
+    categoryBuiltinTools,
+    listFilters.searchQuery,
+    locale,
+    listFilters.tags,
+  )
+  const resultCount = plugins.length + builtinTools.length
+  const isListPending = list.isPending || (list.isPlaceholderData && resultCount === 0)
+  const isFiltering = !!searchQuery || tags.length > 0
+  const isSearchEmpty = isSearchResultEmpty({
+    hasActiveFilter: isFiltering,
+    isLoading: isListPending,
+    resultCount,
+    sourceCount: categoryPlugins.length + categoryBuiltinTools.length,
+  })
+  const hasMarketplaceSection = category !== 'tool' || marketplace !== null
 
-  const filteredList = useMemo(() => {
-    const { categories, searchQuery, tags } = filters
-    const filteredList = categoryList.filter((plugin) => {
-      return (
-        (fixedCategory ||
-          categories.length === 0 ||
-          categories.includes(plugin.declaration.category)) &&
-        (!supportsTagFilter ||
-          tags.length === 0 ||
-          tags.some((tag) => plugin.declaration.tags.includes(tag))) &&
-        matchesSearchQuery(plugin, searchQuery, locale)
-      )
+  const selectedPluginId = selection?.type === 'plugin' ? selection.id : undefined
+  const selectedBuiltinToolId = selection?.type === 'builtinTool' ? selection.id : undefined
+  const selectedPlugin = installedPlugins.find((plugin) => plugin.plugin_id === selectedPluginId)
+  const selectedBuiltinTool = builtinTools.find((tool) => tool.id === selectedBuiltinToolId)
+
+  const openUninstallDialog = (plugin: PluginDetail, item: HTMLDivElement | null) => {
+    uninstallDialog.openWithPayload({
+      installationId: plugin.installation_id,
+      pluginName: plugin.declaration.name,
+      category: plugin.declaration.category,
+      adjacentFocusTargets: getAdjacentFocusTargets(item, (sibling) =>
+        sibling instanceof HTMLButtonElement
+          ? sibling
+          : sibling.querySelector<HTMLButtonElement>('button'),
+      ),
+      deleted: false,
     })
-    return filteredList
-  }, [categoryList, fixedCategory, supportsTagFilter, filters, locale])
-  const builtinTools = isToolIntegrationPage
-    ? (pluginList?.builtin_tools ?? EMPTY_BUILTIN_TOOLS)
-    : EMPTY_BUILTIN_TOOLS
-  const filteredBuiltinTools = useMemo(() => {
-    if (!isToolIntegrationPage) return []
-
-    return filterBuiltinTools(builtinTools, filters.searchQuery, locale, filters.tags)
-  }, [builtinTools, filters.searchQuery, filters.tags, isToolIntegrationPage, locale])
-  const hasVisiblePlugins = (filteredList?.length ?? 0) > 0
-  const hasVisibleBuiltinTools = filteredBuiltinTools.length > 0
-  const isFilteringCategory =
-    !!filters.searchQuery.trim() || (supportsTagFilter && filters.tags.length > 0)
-  const isIntegrationCategorySearchEmpty =
-    isIntegrationCategoryPage &&
-    isSearchResultEmpty({
-      hasActiveFilter: isFilteringCategory,
-      isLoading: isPluginListLoading,
-      resultCount: filteredList.length + filteredBuiltinTools.length,
-      sourceCount: categoryList.length + builtinTools.length,
-    })
-
-  const currentPluginID = selectedItem?.type === 'plugin' ? selectedItem.id : undefined
-  const currentBuiltinToolID = selectedItem?.type === 'builtinTool' ? selectedItem.id : undefined
-  const currentPluginDetail = useMemo(
-    () => pluginListWithLatestVersion.find((plugin) => plugin.plugin_id === currentPluginID),
-    [currentPluginID, pluginListWithLatestVersion],
-  )
-  const currentBuiltinTool = useMemo(() => {
-    return filteredBuiltinTools.find((collection) => collection.id === currentBuiltinToolID)
-  }, [currentBuiltinToolID, filteredBuiltinTools])
-
-  const handleDetailHide = () => setSelectedItem(undefined)
-  const hasToolMarketplacePanel = enableMarketplace && isToolIntegrationPage
-  const categoryMarketplace =
-    enableMarketplace && hasEmbeddedMarketplace ? fixedCategory : undefined
-  const contentPaddingClassName = pluginPageContentInsetClassNames[contentInset]
-  const contentFrameClassName = cn(
-    pluginPageContentFrameClassNames[contentInset],
-    contentPaddingClassName,
-  )
-  const scrollAreaLabel = isTriggerIntegrationPage
-    ? t(($) => $['categorySingle.trigger'], { ns: 'plugin' })
-    : isAgentStrategyIntegrationPage
-      ? t(($) => $['categorySingle.agent'], { ns: 'plugin' })
-      : isExtensionIntegrationPage
-        ? t(($) => $['categorySingle.extension'], { ns: 'plugin' })
-        : isToolIntegrationPage
-          ? t(($) => $['categorySingle.tool'], { ns: 'plugin' })
-          : undefined
-  const resultTarget = isTriggerIntegrationPage
-    ? STEP_BY_STEP_TOUR_TARGETS.integrationTriggerGrid
-    : isAgentStrategyIntegrationPage
-      ? STEP_BY_STEP_TOUR_TARGETS.integrationAgentStrategyEmpty
-      : isExtensionIntegrationPage
-        ? STEP_BY_STEP_TOUR_TARGETS.integrationExtensionGrid
-        : undefined
-
-  const toolbar = (
-    <div
-      className={cn(
-        layout
-          ? 'flex w-full items-center bg-components-panel-bg'
-          : [
-              isIntegrationCategoryPage
-                ? 'flex h-12 shrink-0 items-center bg-components-panel-bg py-2'
-                : 'sticky top-0 z-10 flex flex-col items-start justify-center gap-3 self-stretch bg-components-panel-bg pt-1 pb-3',
-              contentFrameClassName,
-            ],
-      )}
-    >
-      {!layout && !isIntegrationCategoryPage && (
-        <div className="h-px self-stretch bg-divider-subtle"></div>
-      )}
-      <FilterManagement
-        hideCategoryFilter={!!fixedCategory}
-        hideTagFilter={!supportsTagFilter}
-        onFilterChange={handleFilterChange}
-        rightSlot={toolbarAction}
-      />
-    </div>
-  )
-
-  const body = (
-    <>
-      {isPluginListLoading && <PluginListSkeleton contentFrameClassName={contentFrameClassName} />}
-      {!isPluginListLoading && (
-        <>
-          {hasVisiblePlugins ||
-          hasVisibleBuiltinTools ||
-          hasToolMarketplacePanel ||
-          hasEmbeddedMarketplace ? (
-            <PluginsPanelResults
-              autoLoadNextPage={isIntegrationCategoryPage}
-              containerRef={containerRef}
-              contentFrameClassName={contentFrameClassName}
-              contentInset={contentInset}
-              currentBuiltinToolID={currentBuiltinToolID}
-              firstBuiltinToolTarget={
-                isToolIntegrationPage
-                  ? STEP_BY_STEP_TOUR_TARGETS.integrationToolPluginFirstCard
-                  : undefined
-              }
-              firstPluginTarget={
-                isToolIntegrationPage
-                  ? STEP_BY_STEP_TOUR_TARGETS.integrationToolPluginFirstCard
-                  : resultTarget
-              }
-              filteredBuiltinTools={filteredBuiltinTools}
-              filteredList={filteredList}
-              hasToolMarketplacePanel={hasToolMarketplacePanel}
-              hasVisibleBuiltinTools={hasVisibleBuiltinTools}
-              hasVisiblePlugins={hasVisiblePlugins}
-              hasEmbeddedMarketplace={hasEmbeddedMarketplace}
-              isFetching={isFetching}
-              isLastPage={isLastPage}
-              keywords={filters.searchQuery}
-              loadNextPage={loadNextPage}
-              scrollAreaLabel={scrollAreaLabel}
-              onSelectBuiltinTool={(id) => setSelectedItem({ type: 'builtinTool', id })}
-              tagFilterValue={filters.tags}
-              canDeletePlugin={canDeletePlugin}
-              canUpdatePlugin={canUpdatePlugin}
-              categoryEmptyState={hasEmbeddedMarketplace ? fixedCategory : undefined}
-              categoryMarketplace={categoryMarketplace}
-              showCategoryEmptyState={
-                hasEmbeddedMarketplace &&
-                !isFilteringCategory &&
-                !hasVisiblePlugins &&
-                !hasVisibleBuiltinTools
-              }
-            />
-          ) : isIntegrationCategorySearchEmpty ? (
-            <div className={cn('min-h-0 grow bg-components-panel-bg', contentFrameClassName)} />
-          ) : (
-            <Empty
-              canInstall={canInstall}
-              contentInset={contentInset}
-              onSwitchToMarketplace={onSwitchToMarketplace}
-              installContextCategory={fixedCategory}
-            />
-          )}
-        </>
-      )}
-    </>
-  )
+  }
 
   return (
     <>
-      {layout ? (
-        layout({ body, toolbar })
-      ) : (
-        <>
-          {toolbar}
-          {body}
-        </>
-      )}
+      {layout({
+        toolbar: (
+          <div
+            ref={toolbarRef}
+            tabIndex={-1}
+            className="flex w-full items-center bg-components-panel-bg outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+          >
+            <FilterManagement
+              filters={filters}
+              hideTagFilter={category !== 'tool' && category !== 'trigger'}
+              onFiltersChange={setFilters}
+              rightSlot={toolbarAction}
+            />
+          </div>
+        ),
+        body:
+          isListPending || list.isLoadingError || resultCount > 0 || hasMarketplaceSection ? (
+            <PluginsPanelResults
+              builtinTools={builtinTools}
+              category={category}
+              containerRef={containerRef}
+              hasLoadError={list.isLoadingError}
+              hasNextPage={!list.isLastPage}
+              hasNextPageError={list.isFetchNextPageError}
+              isFetching={list.isFetching}
+              isFetchingNextPage={list.isFetchingNextPage}
+              isFiltering={isFiltering}
+              isListPending={isListPending}
+              isPlaceholderData={list.isPlaceholderData}
+              keywords={searchQuery}
+              loadNextPage={list.loadNextPage}
+              marketplace={marketplace}
+              onDeletePlugin={openUninstallDialog}
+              onRetry={list.refetch}
+              onSelectBuiltinTool={(id) => setSelection({ type: 'builtinTool', id })}
+              onSelectPlugin={(id) => setSelection({ type: 'plugin', id })}
+              plugins={plugins}
+              selectedBuiltinToolId={selectedBuiltinToolId}
+              selectedPluginId={selectedPluginId}
+              tags={tags}
+            />
+          ) : isSearchEmpty ? (
+            <div className="mx-auto box-border min-h-0 w-full max-w-[1600px] grow bg-components-panel-bg px-6" />
+          ) : (
+            <Empty
+              githubDialog={githubDialog}
+              isFiltering={isFiltering}
+              localPackageDialog={localPackageDialog}
+            />
+          ),
+      })}
       <PluginDetailPanel
-        detail={currentPluginDetail}
+        detail={selectedPlugin}
         onUpdate={() => {
-          invalidateInstalledPluginList(fixedCategory)
+          void invalidateInstalledPluginList(queryClient, category)
         }}
-        onHide={handleDetailHide}
-        canDeletePlugin={canDeletePlugin}
-        canUpdatePlugin={canUpdatePlugin}
+        onHide={() => setSelection(undefined)}
       />
-      {currentBuiltinTool && !currentBuiltinTool.plugin_id && (
-        <ProviderDetail
-          collection={currentBuiltinTool}
-          onHide={handleDetailHide}
-          onRefreshData={invalidateInstalledPluginList}
-        />
-      )}
+      <ProviderDetail
+        collection={
+          selectedBuiltinTool && !selectedBuiltinTool.plugin_id ? selectedBuiltinTool : undefined
+        }
+        onHide={() => setSelection(undefined)}
+        onRefreshData={() => {
+          void invalidateInstalledPluginList(queryClient)
+        }}
+      />
+      <UninstallPluginDialog
+        handle={uninstallDialog}
+        getFallbackFocus={() =>
+          hasMarketplaceSection ? (containerRef.current ?? toolbarRef.current) : toolbarRef.current
+        }
+        onUninstalled={(uninstalledCategory: PluginCategoryEnum) => {
+          void invalidateInstalledPluginList(queryClient, category)
+          refreshPluginList({ category: uninstalledCategory })
+        }}
+      />
     </>
   )
 }

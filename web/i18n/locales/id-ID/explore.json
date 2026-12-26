@@ -1,7 +1,6 @@
 {
   "appCard.try": "Detail",
   "appCustomize.nameRequired": "Nama aplikasi diperlukan",
-  "appCustomize.subTitle": "Ikon & nama aplikasi",
   "appCustomize.title": "Buat aplikasi dari {{name}}",
   "apps.allCategories": "Semua",
   "apps.description": "Templat siap pakai dari komunitas dan tim Dify.",
@@ -33,7 +32,6 @@
   "sidebar.action.pin": "Sematkan",
   "sidebar.action.rename": "Ganti nama",
   "sidebar.action.unpin": "Lepaskan sematan",
-  "sidebar.webApps": "Aplikasi web",
   "tryApp.agentConfiguration": "Konfigurasi Agen",
   "tryApp.category": "Kategori",
   "tryApp.createFromSampleApp": "Buat dari aplikasi contoh ini",
@@ -43,5 +41,5 @@
   "tryApp.retrying": "Mencoba lagi…",
   "tryApp.tabHeader.detail": "Detail Orkestrasi",
   "tryApp.tabHeader.try": "Coba",
-  "tryApp.tryInfo": "Ini adalah aplikasi contoh. Anda dapat mencoba hingga 5 pesan. Untuk terus menggunakannya, klik \"Buat dari aplikasi contoh ini\" dan atur!"
+  "tryApp.tryInfo": "Ini adalah aplikasi contoh dengan jumlah pesan uji coba terbatas. Untuk terus menggunakannya, klik \"Buat dari aplikasi contoh ini\" dan selesaikan pengaturannya!"
 }

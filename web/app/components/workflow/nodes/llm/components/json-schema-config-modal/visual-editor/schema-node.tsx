@@ -1,11 +1,8 @@
-import type { FC } from 'react'
 import type { Field } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowDropDownLine, RiArrowDropRightLine } from '@remixicon/react'
-import { useDebounceFn } from 'ahooks'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { memo, useMemo, useState } from 'react'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
 import { Type } from '../../../types'
 import { getFieldType, getHasChildren } from '../../../utils'
@@ -26,34 +23,34 @@ type SchemaNodeProps = {
 
 // Support 10 levels of indentation
 const indentPadding: Record<number, string> = {
-  0: 'pl-0',
-  1: 'pl-[20px]',
-  2: 'pl-[40px]',
-  3: 'pl-[60px]',
-  4: 'pl-[80px]',
-  5: 'pl-[100px]',
-  6: 'pl-[120px]',
-  7: 'pl-[140px]',
-  8: 'pl-[160px]',
-  9: 'pl-[180px]',
-  10: 'pl-[200px]',
+  0: 'ps-0',
+  1: 'ps-[20px]',
+  2: 'ps-[40px]',
+  3: 'ps-[60px]',
+  4: 'ps-[80px]',
+  5: 'ps-[100px]',
+  6: 'ps-[120px]',
+  7: 'ps-[140px]',
+  8: 'ps-[160px]',
+  9: 'ps-[180px]',
+  10: 'ps-[200px]',
 }
 
 const indentLeft: Record<number, string> = {
-  0: 'left-0',
-  1: 'left-[20px]',
-  2: 'left-[40px]',
-  3: 'left-[60px]',
-  4: 'left-[80px]',
-  5: 'left-[100px]',
-  6: 'left-[120px]',
-  7: 'left-[140px]',
-  8: 'left-[160px]',
-  9: 'left-[180px]',
-  10: 'left-[200px]',
+  0: 'inset-s-0',
+  1: 'inset-s-[20px]',
+  2: 'inset-s-[40px]',
+  3: 'inset-s-[60px]',
+  4: 'inset-s-[80px]',
+  5: 'inset-s-[100px]',
+  6: 'inset-s-[120px]',
+  7: 'inset-s-[140px]',
+  8: 'inset-s-[160px]',
+  9: 'inset-s-[180px]',
+  10: 'inset-s-[200px]',
 }
 
-const SchemaNode: FC<SchemaNodeProps> = ({
+const SchemaNode = ({
   name,
   required,
   schema,
@@ -61,23 +58,18 @@ const SchemaNode: FC<SchemaNodeProps> = ({
   parentPath,
   depth,
   readOnly,
-}) => {
+}: SchemaNodeProps) => {
   const [isExpanded, setIsExpanded] = useState(true)
   const hoveringProperty = useVisualEditorStore((state) => state.hoveringProperty)
   const setHoveringProperty = useVisualEditorStore((state) => state.setHoveringProperty)
   const isAddingNewField = useVisualEditorStore((state) => state.isAddingNewField)
   const advancedEditing = useVisualEditorStore((state) => state.advancedEditing)
 
-  const { run: setHoveringPropertyDebounced } = useDebounceFn(
-    (path: string | null) => {
-      setHoveringProperty(path)
-    },
-    { wait: 50 },
-  )
+  const hoverTimeout = useTimeout()
 
   const hasChildren = useMemo(() => getHasChildren(schema), [schema])
   const type = useMemo(() => getFieldType(schema), [schema])
-  const isHovering = hoveringProperty === path.join('.')
+  const isHovering = !readOnly && hoveringProperty === path.join('.')
 
   const handleExpand = () => {
     setIsExpanded(!isExpanded)
@@ -86,13 +78,18 @@ const SchemaNode: FC<SchemaNodeProps> = ({
   const handleMouseEnter = () => {
     if (readOnly) return
     if (advancedEditing || isAddingNewField) return
-    setHoveringPropertyDebounced(path.join('.'))
+    const nextPath = path.join('.')
+    hoverTimeout.start(50, () => {
+      setHoveringProperty(nextPath)
+    })
   }
 
   const handleMouseLeave = () => {
     if (readOnly) return
     if (advancedEditing || isAddingNewField) return
-    setHoveringPropertyDebounced(null)
+    hoverTimeout.start(50, () => {
+      setHoveringProperty(null)
+    })
   }
 
   return (
@@ -108,12 +105,14 @@ const SchemaNode: FC<SchemaNodeProps> = ({
             <button
               type="button"
               onClick={handleExpand}
-              className="py-0.5 text-text-tertiary hover:text-text-accent"
+              aria-label={name}
+              aria-expanded={isExpanded}
+              className="rounded-sm py-0.5 text-text-tertiary hover:text-text-accent focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             >
               {isExpanded ? (
-                <RiArrowDropDownLine className="size-4" />
+                <span aria-hidden className="i-ri-arrow-drop-down-line size-4" />
               ) : (
-                <RiArrowDropRightLine className="size-4" />
+                <span aria-hidden className="i-ri-arrow-drop-right-line size-4" />
               )}
             </button>
           </div>
@@ -134,62 +133,66 @@ const SchemaNode: FC<SchemaNodeProps> = ({
               depth={depth}
             />
           ) : (
-            <Card name={name} type={type} required={required} description={schema.description} />
+            <Card
+              name={name}
+              type={type}
+              required={required}
+              description={schema.description}
+              readOnly={readOnly}
+            />
           )}
         </div>
       </div>
 
-      <div
-        className={cn(
-          'absolute z-0 flex w-5 justify-center',
-          schema.description ? 'top-12 h-[calc(100%-3rem)]' : 'top-7 h-[calc(100%-1.75rem)]',
-          indentLeft[depth],
+      <div className="relative">
+        <div className={cn('absolute inset-y-0 z-0 flex w-5 justify-center', indentLeft[depth])}>
+          <Separator
+            decorative
+            orientation="vertical"
+            className={cn('mx-0', isHovering ? 'bg-divider-deep' : 'bg-divider-subtle')}
+          />
+        </div>
+
+        {isExpanded && hasChildren && depth < JSON_SCHEMA_MAX_DEPTH && (
+          <>
+            {schema.type === Type.object &&
+              schema.properties &&
+              Object.entries(schema.properties).map(([key, childSchema]) => (
+                <SchemaNode
+                  key={key}
+                  name={key}
+                  required={!!schema.required?.includes(key)}
+                  schema={childSchema}
+                  path={[...path, 'properties', key]}
+                  parentPath={path}
+                  depth={depth + 1}
+                  readOnly={readOnly}
+                />
+              ))}
+
+            {schema.type === Type.array &&
+              schema.items &&
+              schema.items.type === Type.object &&
+              schema.items.properties &&
+              Object.entries(schema.items.properties).map(([key, childSchema]) => (
+                <SchemaNode
+                  key={key}
+                  name={key}
+                  required={!!schema.items?.required?.includes(key)}
+                  schema={childSchema}
+                  path={[...path, 'items', 'properties', key]}
+                  parentPath={path}
+                  depth={depth + 1}
+                  readOnly={readOnly}
+                />
+              ))}
+          </>
         )}
-      >
-        <Separator
-          decorative
-          orientation="vertical"
-          className={cn('mx-0', isHovering ? 'bg-divider-deep' : 'bg-divider-subtle')}
-        />
+
+        {!readOnly && depth === 0 && !isAddingNewField && <AddField />}
       </div>
-
-      {isExpanded && hasChildren && depth < JSON_SCHEMA_MAX_DEPTH && (
-        <>
-          {schema.type === Type.object &&
-            schema.properties &&
-            Object.entries(schema.properties).map(([key, childSchema]) => (
-              <SchemaNode
-                key={key}
-                name={key}
-                required={!!schema.required?.includes(key)}
-                schema={childSchema}
-                path={[...path, 'properties', key]}
-                parentPath={path}
-                depth={depth + 1}
-              />
-            ))}
-
-          {schema.type === Type.array &&
-            schema.items &&
-            schema.items.type === Type.object &&
-            schema.items.properties &&
-            Object.entries(schema.items.properties).map(([key, childSchema]) => (
-              <SchemaNode
-                key={key}
-                name={key}
-                required={!!schema.items?.required?.includes(key)}
-                schema={childSchema}
-                path={[...path, 'items', 'properties', key]}
-                parentPath={path}
-                depth={depth + 1}
-              />
-            ))}
-        </>
-      )}
-
-      {!readOnly && depth === 0 && !isAddingNewField && <AddField />}
     </div>
   )
 }
 
-export default React.memo(SchemaNode)
+export default memo(SchemaNode)

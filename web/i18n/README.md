@@ -1,8 +1,10 @@
 # Internationalization
 
+Intentionally empty translations remain empty through the explicit `returnEmptyString: true` option; optional labels and sentence fragments must not display their translation keys.
+
 English JSON files under `web/i18n/locales/en-US/` are the source locale. Other locale directories must keep the source flat keys and placeholders. They may also add the plural variants required by their language. i18next uses `keySeparator: false`, so dots are part of a key rather than nested-object separators.
 
-The module keeps runtime code and bundled translation assets together. `#i18n` remains the conditional client/server entrypoint; `locales/` contains translation JSON only. Per-locale loaders preserve the existing dynamic-import boundaries. This layout is a project ownership convention, not an i18next requirement.
+The module keeps runtime code and bundled translation assets together. `locales/` contains translation JSON only. Per-locale loaders preserve the existing dynamic-import boundaries. This layout is a project ownership convention, not an i18next requirement.
 
 ## Owners
 
@@ -12,9 +14,14 @@ The module keeps runtime code and bundled translation assets together. `#i18n` r
 - `metadata.ts` owns plugin/model language mappings and localized metadata selection.
 - `index.ts` exports only shared configuration and the canonical UI locale type.
 - `client.ts` owns client language changes and cookie persistence.
-- `#i18n` selects the client or server translation hooks; use it for `useLocale`.
+- `#i18n` exports the typed translation hooks; use it for `useLocale`.
+- `instance.ts` owns the application's i18next instance. Outside React, read the current locale from `getRootI18n().language`.
+- `translation.ts` owns translation outside React, such as route titles.
+- `server.ts` exists only for the Marketplace server component, which its own host renders.
 - `resources.ts` owns the typed namespace registry. File names use kebab case while namespaces use camel case, for example `app-debug.json` and `appDebug`.
-- `locale-resources/<locale>.ts` owns lazy loading for one locale.
+- `locale-resources/<locale>.ts` owns lazy loading of single namespaces for one locale.
+- `locale-bundle.ts` owns loading every namespace of a locale at once.
+- `partial-namespaces.ts` lists the namespaces that only some locales translate.
 - `settings.ts` owns shared i18next options.
 - `web/scripts/check-i18n.js` owns locale key validation and removal of extra keys.
 
@@ -60,10 +67,10 @@ every supported locale. Missing categories can fall back to English even when
 `_one` and `_other` exist. The key checker permits language-specific variants
 of source plural families and preserves them during `--auto-remove`; their
 placeholders and tags are checked against the English `_other` variant.
-The official i18next 26.4 selector types check interpolation parameters when
-options are supplied, but still allow the entire options argument to be omitted
-in this mode. Generated types do not close that upstream gap, and plural strings
-without a `{{count}}` placeholder do not infer a required count. Always supply
+i18next 27 checks interpolation parameters even when the entire options argument
+is omitted. Labels translated without options use `I18nKeysWithoutVariables` to
+exclude messages requiring interpolation. Plural strings without a `{{count}}`
+placeholder do not infer a required count. Always supply
 the runtime `count` for plural calls. Broad `SelectorParam` annotations also
 widen the selected value to `string`; prefer inline selectors when parameter
 inference matters. See the [official TypeScript guidance] and [plural rules].
@@ -83,12 +90,11 @@ Arguments after `--file` and `--lang` are space-separated. Use `--auto-remove` o
 
 ## Unused translations
 
-Vite application builds (`vp run build:vinext`) fail when static analysis identifies
+Vite application builds (`pnpm -C web build`) fail when static analysis identifies
 potentially unused English keys in the application module graph. CI runs the same build in Web Style. The plugin
-collects original module sources before transforms and analyzes each final client,
-SSR, and RSC graph with its own source map after all environments finish. A key is
-reported only when it is unused in every environment. Files that
-are not imported by the application, including standalone tests and stories, do
+collects original module sources before transforms and analyzes the final module
+graph. Files that
+are not imported by the application, including standalone tests, do
 not count as usage. Type-only dependencies inform analysis but do not count as
 usage themselves.
 
@@ -99,8 +105,7 @@ or restore their application usage. The
 plugin never modifies locale files. The previous whole-project prune CLI has been
 removed so there is only one definition of unused translations.
 
-Development, Storybook, and test startup do not run this check. Next.js builds do
-not load Vite plugins.
+Development and test startup do not run this check.
 
 ## Automated translation
 
@@ -108,53 +113,37 @@ Changes to `web/i18n/locales/en-US/*.json` on `main` trigger the scoped translat
 
 Use the `Translate i18n Files with Claude Code` workflow dispatch for a manual scoped sync. Full mode requires an explicit file list.
 
+## Locale bundles
+
+Console, account and published app routes load every namespace of the current locale in their route `loader`, in
+parallel with the page code, through `loadLocaleBundle`. A component that suspends for a late
+namespace hides everything inside the nearest Suspense boundary, including content that is already
+visible, so these routes must not load namespaces one by one. After the bundle has loaded,
+`changeLanguage` loads the bundle of the new locale before switching. For console and account routes,
+the web server also preloads the bundle of the requested locale, so it does not wait for the entry.
+
+`plugins/vite/i18n-locale-bundles.ts` generates one module per locale and fills messages the locale
+has not translated yet with English, including its plural forms. A user therefore downloads a single
+file and never needs the English bundle as well. If a bundle fails to load, components fall back to
+on-demand namespaces.
+
+Other public pages, such as sign-in and human input forms, keep loading namespaces on demand to stay
+small. The `(auth)` routes request the namespaces of their first render in a route `loader`.
+
 ## On-demand resources
 
-The App Router client Provider owns one i18next instance per mounted Provider,
-using `react-i18next` with Suspense and the same resource backend during SSR and
-browser rendering. The root server Provider starts with an empty resource store
-and no initial namespaces, including no `common` preload. Components keep declaring their namespaces
-through `react-i18next`; a missing namespace loads through `loadI18nResource` during
-both streaming SSR and browser rendering. Optional features load their translations
-when rendered, without a separate route namespace map or root readiness gate.
+The application owns one i18next instance, created by `instance.ts` and kept for the whole session.
+It starts with an empty resource store. Components declare their namespaces through
+`useTranslation`, and a missing namespace loads through `loadI18nResource` when the component
+renders. The component suspends until then, so give a feature its own Suspense boundary when it can
+load after its surroundings are visible.
 
-Keep the Provider mounted for the application session. Its initial server locale
-and resources bootstrap that session; client language preferences and share-app
-overrides own subsequent language changes. Passing the original server props again
-must not reset those overrides. The namespace options are created per Provider
-because i18next mutates its requested namespace list.
+Client language preferences and share-app overrides own language changes after startup. A language
+change reloads the namespaces requested earlier in the session; already loaded ones stay cached.
+Locale-only consumers subscribe to language changes without requesting a dictionary.
 
-Feature-owned Suspense boundaries can isolate translation loading along with the
-feature's other loading work. Shell consumers load `common` on demand during SSR;
-the initial shell may wait for that dictionary. During SSR, a Provider-local
-collector reads react-i18next's reported namespaces and streams newly loaded
-resources through `useServerInsertedHTML`, including the active fallback language.
-Inline updates use the request CSP nonce and escape script-sensitive text. Each
-Provider has a hydration-stable ID so concurrent requests and separate Providers
-do not share a resource collection.
-
-The client merges available streamed resources before creating its i18next instance
-and subscribes to later updates. This avoids fetching SSR-used dictionaries again
-while hydrating interactive controls. Namespaces for features not rendered during
-SSR continue to load on demand. Client navigation has no HTML insertion pass and
-continues to use the existing backend. The collector sends complete namespaces,
-not individual keys.
-
-Language switching follows i18next's requested namespace list, including features
-visited earlier in the session. Previously loaded bundles remain cached. There is
-no route policy that resets `i18n.options.ns` on navigation.
-
-Server metadata requests still use the request-scoped server instance and load
-exactly their requested namespace. Server translation consumers must declare their namespaces explicitly. Locale-only
-consumers subscribe to language changes without requesting a dictionary.
-
-The build analyzer continues to report route usage and check unused keys. Its
-route report is diagnostic and is not a runtime resource manifest or an allowlist.
-The application no longer opts into exhaustive route namespace validation.
-
-Tests cover on-demand feature loading, navigation state, language persistence,
-English fallback, and concurrent streaming SSR in different locales. Production
-Vinext/browser checks are also needed when changing the Provider or loading strategy.
+The build analyzer reports route usage and checks unused keys. Its route report is diagnostic and is
+not a runtime resource manifest or an allowlist.
 
 ### Namespace ownership
 
@@ -175,8 +164,8 @@ a key prefix alone does not define a loading boundary.
 Agent roster pages, selectors, and metadata use `agentRoster`; agent detail copy
 stays in `agentV2`. Shared upload configuration uses `fileUpload`, and prompt/code
 generation uses `appGeneration`, without requesting the complete `appDebug`
-dictionary. Runtime loading remains locale/namespace based; these boundaries do
-not introduce route preloading or per-key transport.
+dictionary. Pages without a locale bundle load by namespace, so these boundaries
+decide what they download.
 
 Declare resources at the component that renders them. A hidden feature should not
 request its dictionary just because its controller is mounted. The tour keeps its

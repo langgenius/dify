@@ -2,13 +2,14 @@ import { useMemo } from 'react'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
-import { initialEdges, initialNodes } from '@/app/components/workflow/utils'
+import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
+import { initialEdges, initialNodes } from '@/app/components/workflow/utils/workflow-init'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import Conversion from './components/conversion'
 import RagPipelineMain from './components/rag-pipeline-main'
 import { usePipelineInit } from './hooks/use-pipeline-init'
 import { createRagPipelineSliceSlice } from './store'
-import { processNodesWithoutDataSource } from './utils'
+import { processNodesWithoutDataSource } from './utils/nodes'
 
 const RagPipeline = () => {
   const { data, isLoading } = usePipelineInit()
@@ -48,9 +49,11 @@ const RagPipelineWrapper = () => {
   if (!pipelineId) return <Conversion />
 
   return (
-    <WorkflowContextProvider injectWorkflowStoreSliceFn={createRagPipelineSliceSlice}>
-      <RagPipeline />
-    </WorkflowContextProvider>
+    <EditorResourceScope resource={{ kind: 'knowledge-pipeline', pipelineId }}>
+      <WorkflowContextProvider injectWorkflowStoreSliceFn={createRagPipelineSliceSlice}>
+        <RagPipeline />
+      </WorkflowContextProvider>
+    </EditorResourceScope>
   )
 }
 

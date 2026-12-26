@@ -1,4 +1,3 @@
-'use client'
 import type { BuiltInMetadataItem } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
@@ -12,12 +11,12 @@ import Field from './field'
 
 const i18nPrefix = 'metadata.createMetadata'
 
-export type Props = Readonly<{
+export type Props = {
   onClose?: () => void
   onSave: (data: BuiltInMetadataItem) => void
   hasBack?: boolean
   onBack?: () => void
-}>
+}
 
 export function CreateContent({ onClose = noop, hasBack, onBack, onSave }: Props) {
   const { t } = useTranslation(['common', 'dataset'])
@@ -37,10 +36,10 @@ export function CreateContent({ onClose = noop, hasBack, onBack, onSave }: Props
       {hasBack && (
         <button
           type="button"
-          className="relative -left-1 mb-1 flex cursor-pointer items-center space-x-1 border-none bg-transparent px-0 py-1 text-left text-text-accent"
+          className="relative -inset-s-1 mb-1 flex items-center space-x-1 border-none bg-transparent px-0 py-1 text-start text-text-accent"
           onClick={onBack}
         >
-          <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
+          <span className="i-ri-arrow-left-line size-4 rtl:rotate-180" aria-hidden="true" />
           <span className="system-xs-semibold-uppercase">
             {t(($) => $[`${i18nPrefix}.back`], { ns: 'dataset' })}
           </span>
@@ -54,7 +53,7 @@ export function CreateContent({ onClose = noop, hasBack, onBack, onSave }: Props
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="cursor-pointer border-none bg-transparent p-1.5 text-text-tertiary"
+            className="border-none bg-transparent p-1.5 text-text-tertiary"
             onClick={onClose}
           >
             <span className="i-ri-close-line size-4" aria-hidden="true" />
@@ -81,7 +80,7 @@ export function CreateContent({ onClose = noop, hasBack, onBack, onSave }: Props
                   value={option.value}
                   nativeButton
                   render={<button type="button" />}
-                  className="flex h-8 cursor-pointer items-center justify-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:system-sm-medium"
+                  className="flex h-8 items-center justify-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:system-sm-medium"
                 >
                   {option.label}
                 </RadioItem>
@@ -99,7 +98,7 @@ export function CreateContent({ onClose = noop, hasBack, onBack, onSave }: Props
         </div>
       </div>
       <div className="mt-4 flex justify-end">
-        <Button className="mr-2" onClick={onClose}>
+        <Button className="me-2" onClick={onClose}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </Button>
         <Button onClick={handleSave} variant="primary">

@@ -1,21 +1,20 @@
-import type { ReactNode } from 'react'
+import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { createToast, createToastManager } from '@langgenius/dify-ui/toast'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { lazy, startTransition, Suspense, useState } from 'react'
-import { renderToString } from 'react-dom/server'
+import { startTransition, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { I18nClientProvider } from '@/app/components/provider/i18n'
-import { I18nServerProvider } from '@/app/components/provider/i18n-server'
-import { AppToastHost } from '@/app/notifications/host'
+import { I18nProvider } from '@/app/components/provider/i18n'
+import { AppToaster } from '@/app/notifications/app-toaster'
+import { I18nClientProvider } from '@/test/i18n-provider'
 import { changeLanguage } from '../client'
+import { getRootI18n } from '../instance'
 import { useLocale } from '../lib.client'
 
 vi.unmock('react-i18next')
-const mocks = vi.hoisted(() => ({ pathname: '/signin', loadResource: vi.fn() }))
-vi.mock('@/next/headers', () => ({
-  headers: async () => new Headers(),
-  cookies: async () => ({ get: () => ({ value: 'zh-Hans' }) }),
+const mocks = vi.hoisted(() => ({
+  pathname: '/signin',
+  loadResource: vi.fn<(locale: string, namespace: string) => Promise<unknown>>(),
 }))
 vi.mock('../load-resource', () => ({ loadI18nResource: mocks.loadResource }))
 
@@ -46,16 +45,14 @@ describe('on-demand translation loading', () => {
     resources = makeResources()
     mocks.pathname = '/signin'
     mocks.loadResource.mockReset()
-    mocks.loadResource.mockImplementation(
-      async (locale: keyof typeof resources, namespace: string) => ({
-        default: resources[locale]?.[namespace as 'common'] ?? {},
-      }),
-    )
+    mocks.loadResource.mockImplementation(async (locale: string, namespace: string) => ({
+      default: resources[locale as keyof typeof resources]?.[namespace as 'common'] ?? {},
+    }))
   })
 
   it('reads and updates the locale without loading any translation namespace', async () => {
     function LocaleLabel() {
-      return <span>{useLocale()}</span>
+      return <span dir={useDirection()}>{useLocale()}</span>
     }
     render(
       <I18nClientProvider locale="en-US" resource={{}}>
@@ -63,8 +60,16 @@ describe('on-demand translation loading', () => {
       </I18nClientProvider>,
     )
     expect(await screen.findByText('en-US')).toBeVisible()
+    expect(document.documentElement.lang).toBe('en-US')
+    expect(document.documentElement.dir).toBe('ltr')
+    await act(() => changeLanguage('ar-TN'))
+    expect(await screen.findByText('ar-TN')).toHaveAttribute('dir', 'rtl')
+    expect(document.documentElement.lang).toBe('ar-TN')
+    expect(document.documentElement.dir).toBe('rtl')
     await act(() => changeLanguage('zh-Hans'))
-    expect(await screen.findByText('zh-Hans')).toBeVisible()
+    expect(await screen.findByText('zh-Hans')).toHaveAttribute('dir', 'ltr')
+    expect(document.documentElement.lang).toBe('zh-Hans')
+    expect(document.documentElement.dir).toBe('ltr')
     expect(mocks.loadResource).not.toHaveBeenCalled()
   })
 
@@ -79,13 +84,15 @@ describe('on-demand translation loading', () => {
   })
 
   it('starts the root provider without preloading and loads common only when rendered', async () => {
-    const page = await I18nServerProvider({
-      children: (
+    // The web server matches the request to a locale and sets it here.
+    document.documentElement.lang = 'zh-Hans'
+    const page = (
+      <I18nProvider i18n={getRootI18n()}>
         <Suspense fallback={<span>Loading</span>}>
           <Label />
         </Suspense>
-      ),
-    })
+      </I18nProvider>
+    )
     expect(mocks.loadResource).not.toHaveBeenCalled()
     render(page)
     expect(await screen.findByText('保存 / Cancel')).toBeVisible()
@@ -177,13 +184,26 @@ describe('on-demand translation loading', () => {
     expect(mocks.loadResource).toHaveBeenCalledExactlyOnceWith('en-US', 'workflow')
   })
 
+  it('loads the failure texts up front without holding back the page', async () => {
+    mocks.loadResource.mockImplementation(() => new Promise(() => {}))
+    render(
+      <I18nClientProvider locale="en-US" resource={{ 'en-US': resources['en-US'] }}>
+        <AppToaster toastManager={createToastManager()} />
+        <Label />
+      </I18nClientProvider>,
+    )
+
+    expect(await screen.findByText('Save / Cancel')).toBeVisible()
+    expect(mocks.loadResource.mock.calls).toEqual([['en-US', 'requestErrors']])
+  })
+
   it('retains committed content and shared state until destination translations are ready', async () => {
     const user = userEvent.setup()
     const manager = createToastManager()
     const toast = createToast(manager)
     const content = () => (
       <I18nClientProvider locale="en-US" resource={{ 'en-US': resources['en-US'] }}>
-        <AppToastHost manager={manager} timeout={0} />
+        <AppToaster toastManager={manager} timeout={0} />
         <input aria-label="Shared draft" />
         {mocks.pathname === '/signin' ? <Label /> : <Destination />}
       </I18nClientProvider>
@@ -221,32 +241,5 @@ describe('on-demand translation loading', () => {
     mocks.pathname = '/signin'
     startTransition(() => view.rerender(content()))
     expect(await screen.findByText('Still relevant after navigation')).toBeVisible()
-  })
-
-  it('keeps server-rendered navigation visible while a client module hydrates', async () => {
-    let finishLoading!: () => void
-    const pending = new Promise<{ default: () => ReactNode }>((resolve) => {
-      finishLoading = () => resolve({ default: () => <main>Page content</main> })
-    })
-    const ClientPage = lazy(() => pending)
-    const content = (page: ReactNode) => (
-      <I18nClientProvider locale="en-US" resource={{ 'en-US': resources['en-US'] }}>
-        <nav aria-label="App navigation">Navigation</nav>
-        {page}
-      </I18nClientProvider>
-    )
-    const container = document.createElement('div')
-    container.innerHTML = renderToString(content(<main>Page content</main>))
-    document.body.appendChild(container)
-    const view = render(content(<ClientPage />), { container, hydrate: true })
-    view.rerender(content(<ClientPage />))
-
-    expect(screen.getByRole('navigation', { name: 'App navigation' })).toBeVisible()
-    await act(async () => {
-      finishLoading()
-      await pending
-    })
-    expect(screen.getByRole('navigation', { name: 'App navigation' })).toBeVisible()
-    expect(screen.getByRole('main')).toHaveTextContent('Page content')
   })
 })

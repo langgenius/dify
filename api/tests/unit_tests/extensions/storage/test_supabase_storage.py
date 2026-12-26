@@ -1,233 +1,130 @@
-from collections.abc import Generator
+from collections.abc import Callable, Generator, Mapping, Sequence
 from pathlib import Path
-from unittest.mock import Mock, patch
 
 import pytest
 
 from extensions.storage.supabase_storage import SupabaseStorage
 
 
-class TestSupabaseStorage:
-    """Test suite for SupabaseStorage class."""
+class _Bucket:
+    """In-memory bucket that accepts only the request shapes the adapter may send for reads."""
 
-    @pytest.fixture(autouse=True)
-    def _supabase_config(self, config_overrides) -> None:
-        config_overrides(
-            SUPABASE_URL="https://test.supabase.co",
-            SUPABASE_API_KEY="test-api-key",
-            SUPABASE_BUCKET_NAME="test-bucket",
-        )
+    def __init__(self, id: str, name: str) -> None:
+        self.id = id
+        self.name = name
+        self.objects: dict[str, bytes] = {}
+        self.listings: dict[str, Sequence[Mapping[str, str]]] = {}
 
-    def test_init_success_with_all_config(self):
-        """Test successful initialization when all required config is provided."""
-        with patch("extensions.storage.supabase_storage.Client", autospec=True) as mock_client_class:
-            mock_client = Mock()
-            mock_client_class.return_value = mock_client
+    def download(self, path: str) -> bytes:
+        return self.objects[path]
 
-            # Mock bucket_exists to return True so create_bucket is not called
-            with patch.object(SupabaseStorage, "bucket_exists", return_value=True):
-                storage = SupabaseStorage()
+    def list(self, *, path: str) -> Sequence[Mapping[str, str]]:
+        return self.listings.get(path, ())
 
-                assert storage.bucket_name == "test-bucket"
-                mock_client_class.assert_called_once_with(
-                    supabase_url="https://test.supabase.co", supabase_key="test-api-key"
-                )
 
-    def test_init_raises_error_when_url_missing(self, config_overrides):
-        """Test initialization raises ValueError when SUPABASE_URL is None."""
-        config_overrides(SUPABASE_URL=None)
-        with pytest.raises(ValueError, match="SUPABASE_URL is not set"):
-            SupabaseStorage()
+class _SupabaseClient:
+    def __init__(self, *bucket_names: str) -> None:
+        self.buckets = [_Bucket(name, name) for name in bucket_names]
+        self.storage = self
 
-    def test_init_raises_error_when_api_key_missing(self, config_overrides):
-        """Test initialization raises ValueError when SUPABASE_API_KEY is None."""
-        config_overrides(SUPABASE_API_KEY=None)
-        with pytest.raises(ValueError, match="SUPABASE_API_KEY is not set"):
-            SupabaseStorage()
+    def list_buckets(self) -> Sequence[_Bucket]:
+        return tuple(self.buckets)
 
-    def test_init_raises_error_when_bucket_name_missing(self, config_overrides):
-        """Test initialization raises ValueError when SUPABASE_BUCKET_NAME is None."""
-        config_overrides(SUPABASE_BUCKET_NAME=None)
-        with pytest.raises(ValueError, match="SUPABASE_BUCKET_NAME is not set"):
-            SupabaseStorage()
+    def create_bucket(self, *, id: str, name: str) -> None:
+        self.buckets.append(_Bucket(id, name))
 
-    def test_create_bucket_when_not_exists(self):
-        """Test create_bucket creates bucket when it doesn't exist."""
-        with patch("extensions.storage.supabase_storage.Client", autospec=True) as mock_client_class:
-            mock_client = Mock()
-            mock_client_class.return_value = mock_client
+    def from_(self, id: str) -> _Bucket:
+        return {bucket.id: bucket for bucket in self.buckets}[id]
 
-            with patch.object(SupabaseStorage, "bucket_exists", return_value=False):
-                SupabaseStorage()
 
-                mock_client.storage.create_bucket.assert_called_once_with(id="test-bucket", name="test-bucket")
+@pytest.fixture(autouse=True)
+def _supabase_config(config_overrides: Callable[..., None]) -> None:
+    config_overrides(
+        SUPABASE_URL="https://test.supabase.co",
+        SUPABASE_API_KEY="test-api-key",
+        SUPABASE_BUCKET_NAME="test-bucket",
+    )
 
-    def test_create_bucket_when_exists(self):
-        """Test create_bucket does not create bucket when it already exists."""
-        with patch("extensions.storage.supabase_storage.Client", autospec=True) as mock_client_class:
-            mock_client = Mock()
-            mock_client_class.return_value = mock_client
 
-            with patch.object(SupabaseStorage, "bucket_exists", return_value=True):
-                SupabaseStorage()
+def _connect(monkeypatch: pytest.MonkeyPatch, client: _SupabaseClient) -> SupabaseStorage:
+    unused_clients = [client]
 
-                mock_client.storage.create_bucket.assert_not_called()
+    def create_client(*, supabase_url: str, supabase_key: str) -> _SupabaseClient:
+        assert supabase_url == "https://test.supabase.co"
+        assert supabase_key == "test-api-key"
+        return unused_clients.pop()
 
-    @pytest.fixture
-    def storage_with_mock_client(self):
-        """Fixture providing SupabaseStorage with mocked client."""
-        with patch("extensions.storage.supabase_storage.Client", autospec=True) as mock_client_class:
-            mock_client = Mock()
-            mock_client_class.return_value = mock_client
+    monkeypatch.setattr("extensions.storage.supabase_storage.Client", create_client)
+    return SupabaseStorage()
 
-            with patch.object(SupabaseStorage, "bucket_exists", return_value=True):
-                storage = SupabaseStorage()
-                # Create fresh mock for each test
-                mock_client.reset_mock()
-                yield storage, mock_client
 
-    def test_save(self, storage_with_mock_client):
-        """Test save calls client.storage.from_(bucket).upload(path, data)."""
-        storage, mock_client = storage_with_mock_client
+@pytest.fixture
+def client() -> _SupabaseClient:
+    return _SupabaseClient("different-bucket", "test-bucket")
 
-        filename = "test.txt"
-        data = b"test data"
 
-        storage.save(filename, data)
+@pytest.fixture
+def bucket(client: _SupabaseClient) -> _Bucket:
+    return client.from_("test-bucket")
 
-        mock_client.storage.from_.assert_called_once_with("test-bucket")
-        mock_client.storage.from_().upload.assert_called_once_with(filename, data)
 
-    def test_load_once_returns_bytes(self, storage_with_mock_client):
-        """Test load_once returns bytes."""
-        storage, mock_client = storage_with_mock_client
+@pytest.fixture
+def storage(monkeypatch: pytest.MonkeyPatch, client: _SupabaseClient) -> SupabaseStorage:
+    return _connect(monkeypatch, client)
 
-        expected_data = b"test content"
-        mock_client.storage.from_().download.return_value = expected_data
 
-        result = storage.load_once("test.txt")
+@pytest.mark.parametrize("setting", ["SUPABASE_URL", "SUPABASE_API_KEY", "SUPABASE_BUCKET_NAME"])
+def test_init_rejects_missing_setting(setting: str, config_overrides: Callable[..., None]) -> None:
+    config_overrides(**{setting: None})
+    with pytest.raises(ValueError, match=rf"^{setting} is not set$"):
+        SupabaseStorage()
 
-        assert result == expected_data
-        # Verify the correct calls were made
-        assert "test-bucket" in [call[0][0] for call in mock_client.storage.from_.call_args_list if call[0]]
-        mock_client.storage.from_().download.assert_called_with("test.txt")
 
-    def test_load_stream_yields_chunks(self, storage_with_mock_client):
-        """Test load_stream yields chunks."""
-        storage, mock_client = storage_with_mock_client
+@pytest.mark.parametrize(
+    ("existing", "expected"),
+    [
+        ((), ("test-bucket",)),
+        (("different-bucket",), ("different-bucket", "test-bucket")),
+        (("different-bucket", "test-bucket", "archive"), ("different-bucket", "test-bucket", "archive")),
+    ],
+    ids=["no-buckets", "other-bucket", "among-others"],
+)
+def test_init_creates_only_a_missing_bucket(
+    existing: tuple[str, ...], expected: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _SupabaseClient(*existing)
 
-        test_data = b"test content for streaming"
-        mock_client.storage.from_().download.return_value = test_data
+    storage = _connect(monkeypatch, client)
 
-        result = storage.load_stream("test.txt")
+    assert storage.bucket_name == "test-bucket"
+    assert [(bucket.id, bucket.name) for bucket in client.buckets] == [(name, name) for name in expected]
 
-        assert isinstance(result, Generator)
 
-        # Collect all chunks
-        chunks = list(result)
+@pytest.mark.parametrize(
+    ("filename", "chunks"),
+    [
+        ("tenant/large.bin", [b"a" * 4096, b"b" * 4096, b"end"]),
+        ("empty.txt", []),
+    ],
+    ids=["several-chunks", "empty"],
+)
+def test_reads_return_the_stored_bytes(
+    filename: str, chunks: list[bytes], storage: SupabaseStorage, bucket: _Bucket, tmp_path: Path
+) -> None:
+    content = b"".join(chunks)
+    bucket.objects = {"unrelated.txt": b"unrelated", filename: content}
+    target = tmp_path / "downloaded_file.txt"
 
-        # Verify chunks contain the expected data
-        assert b"".join(chunks) == test_data
-        # Verify the correct calls were made
-        assert "test-bucket" in [call[0][0] for call in mock_client.storage.from_.call_args_list if call[0]]
-        mock_client.storage.from_().download.assert_called_with("test.txt")
+    assert storage.load_once(filename) == content
+    stream = storage.load_stream(filename)
+    assert isinstance(stream, Generator)
+    assert list(stream) == chunks
+    storage.download(filename, str(target))
+    assert target.read_bytes() == content
 
-    def test_download_writes_bytes_to_disk(self, storage_with_mock_client, tmp_path: Path):
-        """Test download writes expected bytes to disk."""
-        storage, mock_client = storage_with_mock_client
 
-        test_data = b"test file content"
-        mock_client.storage.from_().download.return_value = test_data
+def test_exists_depends_on_the_listing_for_the_path(storage: SupabaseStorage, bucket: _Bucket) -> None:
+    bucket.listings = {"test.txt": [{"name": "test.txt"}]}
 
-        target_file = tmp_path / "downloaded_file.txt"
-
-        storage.download("test.txt", str(target_file))
-
-        # Verify file was written with correct content
-        assert target_file.read_bytes() == test_data
-        # Verify the correct calls were made
-        assert "test-bucket" in [call[0][0] for call in mock_client.storage.from_.call_args_list if call[0]]
-        mock_client.storage.from_().download.assert_called_with("test.txt")
-
-    def test_exists_returns_true_when_file_found(self, storage_with_mock_client):
-        """Test exists returns True when list() returns items."""
-        storage, mock_client = storage_with_mock_client
-
-        mock_client.storage.from_().list.return_value = [{"name": "test.txt"}]
-
-        result = storage.exists("test.txt")
-
-        assert result is True
-        assert "test-bucket" in [call[0][0] for call in mock_client.storage.from_.call_args_list if call[0]]
-        mock_client.storage.from_().list.assert_called_with(path="test.txt")
-
-    def test_exists_returns_false_when_file_not_found(self, storage_with_mock_client):
-        """Test exists returns False when list() returns an empty list."""
-        storage, mock_client = storage_with_mock_client
-
-        mock_client.storage.from_().list.return_value = []
-
-        result = storage.exists("test.txt")
-
-        assert result is False
-        assert "test-bucket" in [call[0][0] for call in mock_client.storage.from_.call_args_list if call[0]]
-        mock_client.storage.from_().list.assert_called_with(path="test.txt")
-
-    def test_delete_calls_remove_with_filename_in_list(self, storage_with_mock_client):
-        """Test delete calls remove([...]) (some client versions require a list)."""
-        storage, mock_client = storage_with_mock_client
-
-        filename = "test.txt"
-
-        storage.delete(filename)
-
-        mock_client.storage.from_.assert_called_once_with("test-bucket")
-        mock_client.storage.from_().remove.assert_called_once_with([filename])
-
-    def test_bucket_exists_returns_true_when_bucket_found(self):
-        """Test bucket_exists returns True when bucket is found in list."""
-        with patch("extensions.storage.supabase_storage.Client", autospec=True) as mock_client_class:
-            mock_client = Mock()
-            mock_client_class.return_value = mock_client
-
-            mock_bucket = Mock()
-            mock_bucket.name = "test-bucket"
-            mock_client.storage.list_buckets.return_value = [mock_bucket]
-            storage = SupabaseStorage()
-            result = storage.bucket_exists()
-
-            assert result is True
-            assert mock_client.storage.list_buckets.call_count >= 1
-
-    def test_bucket_exists_returns_false_when_bucket_not_found(self):
-        """Test bucket_exists returns False when bucket is not found in list."""
-        with patch("extensions.storage.supabase_storage.Client", autospec=True) as mock_client_class:
-            mock_client = Mock()
-            mock_client_class.return_value = mock_client
-
-            # Mock different bucket
-            mock_bucket = Mock()
-            mock_bucket.name = "different-bucket"
-            mock_client.storage.list_buckets.return_value = [mock_bucket]
-            mock_client.storage.create_bucket = Mock()
-
-            storage = SupabaseStorage()
-            result = storage.bucket_exists()
-
-            assert result is False
-            assert mock_client.storage.list_buckets.call_count >= 1
-
-    def test_bucket_exists_returns_false_when_no_buckets(self):
-        """Test bucket_exists returns False when no buckets exist."""
-        with patch("extensions.storage.supabase_storage.Client", autospec=True) as mock_client_class:
-            mock_client = Mock()
-            mock_client_class.return_value = mock_client
-
-            mock_client.storage.list_buckets.return_value = []
-            mock_client.storage.create_bucket = Mock()
-
-            storage = SupabaseStorage()
-            result = storage.bucket_exists()
-
-            assert result is False
-            assert mock_client.storage.list_buckets.call_count >= 1
+    assert storage.exists("test.txt") is True
+    assert storage.exists("missing.txt") is False

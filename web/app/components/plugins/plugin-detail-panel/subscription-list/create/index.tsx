@@ -1,40 +1,37 @@
+import type { TriggerPlugin } from '../types'
 import type { TriggerSubscriptionBuilder } from '@/app/components/workflow/block-selector/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectItemIndicator,
-  SelectTrigger,
-} from '@langgenius/dify-ui/select'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useBoolean } from 'ahooks'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
+import { LoadError } from '@/app/components/base/load-error'
 import { toast } from '@/app/notifications'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import {
-  useInitiateTriggerOAuth,
-  useTriggerOAuthConfig,
-  useTriggerProviderInfo,
-} from '@/service/use-triggers'
+  initiateTriggerOAuthMutationOptions,
+  triggerOAuthConfigQueryOptions,
+  triggerProviderInfoQueryOptions,
+  triggerSubscriptionsQueryOptions,
+} from '@/service/trigger-queries'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { SupportedCreationMethods } from '../../../types'
-import { usePluginStore } from '../../store'
-import { useSubscriptionList } from '../use-subscription-list'
 import { CommonCreateModal } from './common-modal'
 import styles from './index.module.css'
-import { OAuthClientSettingsModal } from './oauth-client'
+import { OAuthClientSettingsDialogContent } from './oauth-client'
 import { CreateButtonType, DEFAULT_METHOD } from './types'
 
-type Props = Readonly<{
-  className?: string
+type Props = {
+  plugin: TriggerPlugin
   buttonType?: CreateButtonType
   shape?: 'square' | 'circle'
-}>
+}
 
 const MAX_COUNT = 10
 
@@ -47,11 +44,14 @@ type CreateTypeOption = {
 }
 
 export const CreateSubscriptionButton = ({
+  plugin,
   buttonType = CreateButtonType.FULL_BUTTON,
   shape = 'square',
 }: Props) => {
   const { t } = useTranslation(['plugin', 'pluginTrigger'])
-  const { subscriptions } = useSubscriptionList()
+  const describeRequestError = useRequestErrorDescriber()
+  const { provider } = plugin
+  const { data: subscriptions } = useQuery(triggerSubscriptionsQueryOptions(provider))
   const subscriptionCount = subscriptions?.length || 0
   const [selectedCreateInfo, setSelectedCreateInfo] = useState<{
     type: SupportedCreationMethods
@@ -59,26 +59,29 @@ export const CreateSubscriptionButton = ({
   } | null>(null)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
 
-  const detail = usePluginStore((state) => state.detail)
-  const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const [isPopoverOpen, setIsPopoverOpen] = useState(false)
 
-  const { data: providerInfo } = useTriggerProviderInfo(detail?.provider || '')
+  const {
+    data: providerInfo,
+    errorUpdateCount: providerInfoErrorCount,
+    isFetching: isFetchingProviderInfo,
+    refetch: refetchProviderInfo,
+  } = useQuery(triggerProviderInfoQueryOptions(provider))
   const supportedMethods = useMemo(
     () => providerInfo?.supported_creation_methods || [],
     [providerInfo?.supported_creation_methods],
   )
-  const { data: oauthConfig, refetch: refetchOAuthConfig } = useTriggerOAuthConfig(
-    detail?.provider || '',
-    supportedMethods.includes(SupportedCreationMethods.OAUTH),
+  const { data: oauthConfig } = useQuery(
+    triggerOAuthConfigQueryOptions(
+      provider,
+      supportedMethods.includes(SupportedCreationMethods.OAUTH),
+    ),
   )
-  const { mutate: initiateOAuth } = useInitiateTriggerOAuth()
+  const { mutate: initiateOAuth } = useMutation(initiateTriggerOAuthMutationOptions())
 
   const methodType = supportedMethods.length === 1 ? supportedMethods[0] : DEFAULT_METHOD
 
-  const [
-    isShowClientSettingsModal,
-    { setTrue: showClientSettingsModal, setFalse: hideClientSettingsModal },
-  ] = useBoolean(false)
+  const [clientSettingsDialog] = useState(() => createDialogHandle())
 
   const buttonTextMap = useMemo(() => {
     return {
@@ -117,29 +120,6 @@ export const CreateSubscriptionButton = ({
     [DEFAULT_METHOD]: '',
   }
 
-  const onClickClientSettings = useCallback(
-    (e: React.MouseEvent<HTMLDivElement | HTMLButtonElement>) => {
-      e.stopPropagation()
-      e.preventDefault()
-      setIsMenuOpen(false)
-      showClientSettingsModal()
-    },
-    [showClientSettingsModal],
-  )
-
-  const handleClientSettingsOpenChange = useCallback(
-    (open: boolean) => {
-      if (open) {
-        showClientSettingsModal()
-        return
-      }
-
-      hideClientSettingsModal()
-      refetchOAuthConfig()
-    },
-    [hideClientSettingsModal, refetchOAuthConfig, showClientSettingsModal],
-  )
-
   const allOptions = useMemo<CreateTypeOption[]>(() => {
     const showCustomBadge = oauthConfig?.custom_enabled && oauthConfig?.custom_configured
 
@@ -148,20 +128,28 @@ export const CreateSubscriptionButton = ({
         value: SupportedCreationMethods.OAUTH,
         label: t(($) => $['subscription.addType.options.oauth.title'], { ns: 'pluginTrigger' }),
         tag: !showCustomBadge ? null : (
-          <Badge className="mr-0.5 ml-1">{t(($) => $['auth.custom'], { ns: 'plugin' })}</Badge>
+          <Badge className="ms-1 me-0.5">{t(($) => $['auth.custom'], { ns: 'plugin' })}</Badge>
         ),
         extra: (
           <Tooltip>
             <TooltipTrigger
               render={
-                <IconButton
-                  aria-label={t(($) => $['subscription.addType.options.oauth.clientSettings'], {
-                    ns: 'pluginTrigger',
-                  })}
-                  onClick={onClickClientSettings}
-                >
-                  <span aria-hidden className="i-ri-equalizer-2-line size-4 text-text-tertiary" />
-                </IconButton>
+                <DialogTrigger
+                  handle={clientSettingsDialog}
+                  onClick={() => setIsPopoverOpen(false)}
+                  render={
+                    <IconButton
+                      aria-label={t(($) => $['subscription.addType.options.oauth.clientSettings'], {
+                        ns: 'pluginTrigger',
+                      })}
+                    >
+                      <span
+                        aria-hidden
+                        className="i-ri-equalizer-2-line size-4 text-text-tertiary"
+                      />
+                    </IconButton>
+                  }
+                />
               }
             />
             <TooltipContent>
@@ -189,7 +177,6 @@ export const CreateSubscriptionButton = ({
               aria-label={t(($) => $['subscription.addType.options.manual.description'], {
                 ns: 'pluginTrigger',
               })}
-              className="size-3.5"
             />
             <InfotipContent
               aria-label={t(($) => $['subscription.addType.options.manual.description'], {
@@ -203,7 +190,7 @@ export const CreateSubscriptionButton = ({
         show: supportedMethods.includes(SupportedCreationMethods.MANUAL),
       },
     ]
-  }, [t, oauthConfig, supportedMethods, onClickClientSettings])
+  }, [t, oauthConfig, supportedMethods, clientSettingsDialog])
   const visibleOptions = useMemo(() => {
     return allOptions.filter((option) => option.show)
   }, [allOptions])
@@ -226,7 +213,7 @@ export const CreateSubscriptionButton = ({
   const onChooseCreateType = async (type: SupportedCreationMethods) => {
     if (type === SupportedCreationMethods.OAUTH) {
       if (oauthConfig?.configured) {
-        initiateOAuth(detail?.provider || '', {
+        initiateOAuth(provider, {
           onSuccess: (response) => {
             openOAuthPopup(response.authorization_url, (callbackData) => {
               if (callbackData) {
@@ -240,14 +227,17 @@ export const CreateSubscriptionButton = ({
               }
             })
           },
-          onError: () => {
+          onError: (error) => {
             toast.error(
-              t(($) => $['modal.oauth.authorization.authFailed'], { ns: 'pluginTrigger' }),
+              describeRequestError(
+                error,
+                t(($) => $['modal.oauth.authorization.authFailed'], { ns: 'pluginTrigger' }),
+              ),
             )
           },
         })
       } else {
-        showClientSettingsModal()
+        clientSettingsDialog.open(null)
       }
     } else {
       showCreateModal({
@@ -256,12 +246,9 @@ export const CreateSubscriptionButton = ({
     }
   }
 
-  const handleCreateTypeChange = (value: string | null) => {
-    const option = visibleOptions.find((item) => item.value === value)
-    if (!option) return
-
-    setIsMenuOpen(false)
-    void onChooseCreateType(option.value)
+  const handleCreateTypeSelect = (value: SupportedCreationMethods) => {
+    setIsPopoverOpen(false)
+    void onChooseCreateType(value)
   }
 
   const onClickCreate = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -270,132 +257,174 @@ export const CreateSubscriptionButton = ({
       return
     }
 
-    if (
-      methodType === DEFAULT_METHOD ||
-      (methodType === SupportedCreationMethods.OAUTH && supportedMethods.length === 1)
-    )
-      return
+    if (!methodType || methodType === DEFAULT_METHOD) return
 
     e.stopPropagation()
     e.preventDefault()
-    onChooseCreateType(methodType!)
+    void onChooseCreateType(methodType)
+  }
+
+  if (!providerInfo && providerInfoErrorCount > 0) {
+    return (
+      <LoadError
+        variant="inline"
+        className="ms-auto min-w-0"
+        isRetrying={isFetchingProviderInfo}
+        onRetry={() => void refetchProviderInfo()}
+      />
+    )
   }
 
   if (!supportedMethods.length) return null
 
+  const fullCreateButton = (
+    <Button
+      variant="primary"
+      size="md"
+      className={cn(
+        'h-full min-w-0 flex-1 rounded-lg px-0 shadow-none inset-ring-0',
+        methodType === SupportedCreationMethods.OAUTH && 'rounded-e-none',
+      )}
+      onClick={shouldAllowSelect ? undefined : onClickCreate}
+    >
+      <span aria-hidden className="me-2 i-ri-add-line size-4" />
+      {buttonTextMap[methodType!]}
+      {methodType === SupportedCreationMethods.OAUTH &&
+        oauthConfig?.custom_enabled &&
+        oauthConfig?.custom_configured && (
+          <Badge tone="on-surface" className="ms-1 me-0.5">
+            {t(($) => $['auth.custom'], { ns: 'plugin' })}
+          </Badge>
+        )}
+    </Button>
+  )
+
+  const iconCreateButton = (
+    <IconButton
+      aria-label={buttonTextMap[methodType!]}
+      onClick={shouldAllowSelect ? undefined : onClickCreate}
+      disabled={subscriptionCount >= MAX_COUNT}
+      focusableWhenDisabled
+      className={cn(
+        subscriptionCount >= MAX_COUNT &&
+          shape === 'square' &&
+          'data-disabled:hover:bg-state-base-hover',
+        shape === 'circle' && cn('rounded-full', styles.highlightedIconButton),
+      )}
+    >
+      <span aria-hidden className="i-ri-add-line size-4" />
+    </IconButton>
+  )
+
   return (
     <>
-      <Select
-        value={methodType === DEFAULT_METHOD ? null : methodType}
-        open={shouldAllowSelect ? isMenuOpen : false}
-        onOpenChange={setIsMenuOpen}
-        onValueChange={handleCreateTypeChange}
+      <Popover
+        open={shouldAllowSelect && subscriptionCount < MAX_COUNT ? isPopoverOpen : false}
+        onOpenChange={(nextOpen) => {
+          if (nextOpen && (!shouldAllowSelect || subscriptionCount >= MAX_COUNT)) return
+          setIsPopoverOpen(nextOpen)
+        }}
       >
-        <SelectTrigger
-          render={<div />}
-          nativeButton={false}
-          className={cn(
-            'h-8 border-0 bg-transparent px-0 hover:bg-transparent focus-visible:bg-transparent [&>*:last-child]:hidden',
-            buttonType === CreateButtonType.FULL_BUTTON && 'grow',
-          )}
-        >
-          {buttonType === CreateButtonType.FULL_BUTTON ? (
-            <Button
-              variant="primary"
-              size="medium"
-              className="flex w-full items-center justify-between px-0"
-              onClick={onClickCreate}
-            >
-              <div className="flex flex-1 items-center justify-center">
-                <span aria-hidden className="mr-2 i-ri-add-line size-4" />
-                {buttonTextMap[methodType!]}
-                {methodType === SupportedCreationMethods.OAUTH &&
-                  oauthConfig?.custom_enabled &&
-                  oauthConfig?.custom_configured && (
-                    <Badge className="mr-0.5 ml-1 border-text-primary-on-surface bg-components-badge-bg-dimm text-text-primary-on-surface">
-                      {t(($) => $['auth.custom'], { ns: 'plugin' })}
-                    </Badge>
-                  )}
-              </div>
-              {methodType === SupportedCreationMethods.OAUTH && (
-                <div className="ml-auto flex items-center">
-                  <div className="h-4 w-px bg-text-primary-on-surface opacity-15" />
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <div onClick={onClickClientSettings} className="p-2">
-                          <span
-                            aria-hidden
-                            className="i-ri-equalizer-2-line size-4 text-components-button-primary-text"
-                          />
-                        </div>
-                      }
-                    />
-                    <TooltipContent>
-                      {t(($) => $['subscription.addType.options.oauth.clientSettings'], {
-                        ns: 'pluginTrigger',
-                      })}
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
-              )}
-            </Button>
-          ) : (
-            <Tooltip>
-              <TooltipTrigger
-                disabled={!(supportedMethods?.length === 1 || subscriptionCount >= MAX_COUNT)}
-                render={
-                  <IconButton
-                    aria-label={buttonTextMap[methodType!]}
-                    onClick={onClickCreate}
-                    disabled={subscriptionCount >= MAX_COUNT}
-                    focusableWhenDisabled
-                    className={cn(
-                      'float-right',
-                      subscriptionCount >= MAX_COUNT &&
-                        shape === 'square' &&
-                        'data-disabled:hover:bg-state-base-hover',
-                      shape === 'circle' && cn('rounded-full', styles.highlightedIconButton),
-                    )}
+        {buttonType === CreateButtonType.FULL_BUTTON ? (
+          <div className="flex h-8 w-full min-w-0 grow items-center rounded-lg bg-components-button-primary-bg text-components-button-primary-text shadow-primary-button inset-ring-[0.5px] inset-ring-components-button-primary-border">
+            {shouldAllowSelect ? <PopoverTrigger render={fullCreateButton} /> : fullCreateButton}
+            {methodType === SupportedCreationMethods.OAUTH && (
+              <>
+                <div className="h-4 w-px shrink-0 bg-text-primary-on-surface opacity-15" />
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <DialogTrigger
+                        handle={clientSettingsDialog}
+                        render={
+                          <Button
+                            variant="primary"
+                            size="md"
+                            aria-label={t(
+                              ($) => $['subscription.addType.options.oauth.clientSettings'],
+                              {
+                                ns: 'pluginTrigger',
+                              },
+                            )}
+                            className="h-full shrink-0 rounded-s-none rounded-e-lg px-2 shadow-none inset-ring-0"
+                          >
+                            <span
+                              aria-hidden
+                              className="i-ri-equalizer-2-line size-4 text-components-button-primary-text"
+                            />
+                          </Button>
+                        }
+                      />
+                    }
+                  />
+                  <TooltipContent>
+                    {t(($) => $['subscription.addType.options.oauth.clientSettings'], {
+                      ns: 'pluginTrigger',
+                    })}
+                  </TooltipContent>
+                </Tooltip>
+              </>
+            )}
+          </div>
+        ) : (
+          <Tooltip>
+            <TooltipTrigger
+              disabled={!(supportedMethods?.length === 1 || subscriptionCount >= MAX_COUNT)}
+              render={
+                shouldAllowSelect ? <PopoverTrigger render={iconCreateButton} /> : iconCreateButton
+              }
+            />
+            <TooltipContent>
+              {subscriptionCount >= MAX_COUNT
+                ? t(($) => $['subscription.maxCount'], { ns: 'pluginTrigger', num: MAX_COUNT })
+                : methodDescriptionMap[methodType!]}
+            </TooltipContent>
+          </Tooltip>
+        )}
+        {shouldAllowSelect && (
+          <PopoverContent
+            align={buttonType === CreateButtonType.FULL_BUTTON ? 'start' : 'end'}
+            sideOffset={4}
+            className="bg-components-panel-bg-blur p-1 backdrop-blur-[5px]"
+          >
+            <PopoverTitle className="sr-only">{buttonTextMap[methodType!]}</PopoverTitle>
+            <div className="flex flex-col">
+              {visibleOptions.map((option) => (
+                <div
+                  key={option.value}
+                  className={cn('flex items-center gap-1', option.extra && 'pe-1')}
+                >
+                  <Button
+                    variant="ghost"
+                    size="md"
+                    className="min-w-0 flex-1 justify-start px-2 font-normal text-text-secondary"
+                    onClick={() => handleCreateTypeSelect(option.value)}
                   >
-                    <span aria-hidden className="i-ri-add-line size-4" />
-                  </IconButton>
-                }
-              />
-              <TooltipContent>
-                {subscriptionCount >= MAX_COUNT
-                  ? t(($) => $['subscription.maxCount'], { ns: 'pluginTrigger', num: MAX_COUNT })
-                  : methodDescriptionMap[methodType!]}
-              </TooltipContent>
-            </Tooltip>
-          )}
-        </SelectTrigger>
-        <SelectContent placement="bottom-start" sideOffset={4}>
-          {visibleOptions.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              <div className="mr-8 flex grow items-center gap-1 truncate px-1">
-                {option.label}
-                {option.tag}
-              </div>
-              {option.extra}
-              <SelectItemIndicator />
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+                    <span className="me-8 flex grow items-center gap-1 truncate px-1">
+                      {option.label}
+                      {option.tag}
+                    </span>
+                  </Button>
+                  {option.extra}
+                </div>
+              ))}
+            </div>
+          </PopoverContent>
+        )}
+      </Popover>
       {selectedCreateInfo ? (
         <CommonCreateModal
+          plugin={plugin}
           open={isCreateModalOpen}
           createType={selectedCreateInfo.type}
           builder={selectedCreateInfo.builder}
           onClose={hideCreateModal}
         />
       ) : null}
-      {isShowClientSettingsModal ? (
-        <OAuthClientSettingsModal
-          open={isShowClientSettingsModal}
-          oauthConfig={oauthConfig}
-          onOpenChange={handleClientSettingsOpenChange}
+      <Dialog handle={clientSettingsDialog} disablePointerDismissal>
+        <OAuthClientSettingsDialogContent
+          provider={provider}
+          onClose={() => clientSettingsDialog.close()}
           showOAuthCreateModal={(builder) => {
             showCreateModal({
               type: SupportedCreationMethods.OAUTH,
@@ -403,7 +432,7 @@ export const CreateSubscriptionButton = ({
             })
           }}
         />
-      ) : null}
+      </Dialog>
     </>
   )
 }

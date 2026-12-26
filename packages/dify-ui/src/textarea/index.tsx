@@ -1,57 +1,60 @@
 'use client'
 
-import type { Field as BaseFieldNS } from '@base-ui/react/field'
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Field as BaseField } from '@base-ui/react/field'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
-import { textControlFocusClassName } from '../form-control-shared'
-import { resolveClassName } from '../internals/resolve-class-name'
+import { textControlClassName, textControlRadiusBySize } from '../internal/form-control'
+import { resolveClassName } from '../internal/resolve-class-name'
 
-const textareaVariants = cva(
-  [
-    'min-h-20 w-full appearance-none overflow-auto border border-transparent bg-components-input-bg-normal text-components-input-text-filled caret-primary-600 outline-hidden transition-[background-color,border-color]',
-    'placeholder:text-components-input-text-placeholder',
-    'hover:border-components-input-border-hover hover:bg-components-input-bg-hover',
-    textControlFocusClassName,
-    'data-invalid:border-components-input-border-destructive data-invalid:bg-components-input-bg-destructive',
-    'read-only:cursor-default read-only:shadow-none read-only:hover:border-transparent read-only:hover:bg-components-input-bg-normal read-only:focus:border-transparent read-only:focus:bg-components-input-bg-normal read-only:focus:shadow-none read-only:focus-visible:ring-2 read-only:focus-visible:ring-state-accent-solid',
-    'disabled:cursor-not-allowed disabled:border-transparent disabled:bg-components-input-bg-disabled disabled:text-components-input-text-filled-disabled',
-    'disabled:hover:border-transparent disabled:hover:bg-components-input-bg-disabled',
-    'motion-reduce:transition-none',
-  ],
-  {
-    variants: {
-      size: {
-        small: 'rounded-md px-2 py-1 system-xs-regular',
-        medium: 'rounded-lg px-3 py-2 system-sm-regular',
-        large: 'rounded-[10px] px-4 py-2 system-md-regular',
-      },
-    },
-    defaultVariants: {
-      size: 'medium',
+const textareaVariants = cva([textControlClassName, 'min-h-20 overflow-auto'], {
+  variants: {
+    /**
+     * The padding, corner radius, and type scale of the textarea.
+     * @default 'md'
+     */
+    size: {
+      sm: [textControlRadiusBySize.sm, 'px-2 py-1 system-xs-regular'],
+      md: [textControlRadiusBySize.md, 'px-3 py-2 system-sm-regular'],
+      lg: [textControlRadiusBySize.lg, 'px-4 py-2 system-md-regular'],
     },
   },
-)
+  defaultVariants: {
+    size: 'md',
+  },
+})
 
 type TextareaValue = string | number
-type TextareaChangeEventDetails = BaseFieldNS.Control.ChangeEventDetails
+type TextareaChangeEventDetails = BaseField.Control.ChangeEventDetails
 type TextareaOnValueChange = (value: string, eventDetails: TextareaChangeEventDetails) => void
 
 type ControlledTextareaProps = {
+  /**
+   * The controlled value of the textarea. Requires `onValueChange`.
+   *
+   * To render an uncontrolled textarea, use the `defaultValue` prop instead.
+   */
   value: TextareaValue
   defaultValue?: never
+  /**
+   * Callback fired when the value changes.
+   */
   onValueChange: TextareaOnValueChange
 }
 
 type UncontrolledTextareaProps = {
   value?: never
+  /**
+   * The uncontrolled value of the textarea when it is initially rendered.
+   *
+   * To render a controlled textarea, use the `value` prop instead.
+   */
   defaultValue?: TextareaValue
   onValueChange?: TextareaOnValueChange
 }
 
-type TextareaNativeProps = React.ComponentPropsWithRef<'textarea'>
+type TextareaNativeProps = React.ComponentProps<'textarea'>
 type TextareaOnlyProps = Pick<TextareaNativeProps, 'cols' | 'rows' | 'wrap'>
 type TextareaElementProps = Omit<
   TextareaNativeProps,
@@ -68,20 +71,28 @@ type TextareaElementProps = Omit<
 >
 
 type TextareaControlProps = ControlledTextareaProps | UncontrolledTextareaProps
-type TextareaVariantProps = VariantProps<typeof textareaVariants>
+type TextareaVariantProps = NonNullableVariantProps<typeof textareaVariants>
 type FieldControlTextareaProps = Omit<
-  BaseFieldNS.Control.Props,
+  BaseField.Control.Props,
   'className' | 'defaultValue' | 'onValueChange' | 'render' | 'value'
 >
 
 type TextareaProps = TextareaElementProps &
-  Pick<BaseFieldNS.Control.Props, 'className' | 'style'> &
+  Pick<BaseField.Control.Props, 'className' | 'style'> &
   TextareaOnlyProps &
   TextareaControlProps &
   TextareaVariantProps & {
     children?: never
   }
 
+/**
+ * A multiline text input that integrates with `Field` for labeling and validation.
+ * Renders a `<textarea>` element.
+ *
+ * Controlled usage requires both `value` and `onValueChange`.
+ *
+ * Upstream: [Base UI Field](https://base-ui.com/react/components/field)
+ */
 function Textarea({
   className,
   cols,
@@ -89,7 +100,7 @@ function Textarea({
   onValueChange,
   ref,
   rows,
-  size = 'medium',
+  size = 'md',
   value,
   wrap,
   ...controlProps

@@ -1,5 +1,4 @@
-'use client'
-import type { FC } from 'react'
+import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { Inputs } from '@/models/debug'
 import type { VisionFile, VisionSettings } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
@@ -8,6 +7,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -16,32 +16,35 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiArrowDownSLine, RiArrowRightSLine, RiPlayLargeFill } from '@remixicon/react'
-import * as React from 'react'
-import { useEffect, useId, useMemo, useState } from 'react'
+import { memo, useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import FeatureBar from '@/app/components/base/features/new-feature-panel/feature-bar'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
 import BoolInput from '@/app/components/workflow/nodes/_base/components/before-run-form/bool-input'
-import ConfigContext from '@/context/debug-configuration'
-import { AppModeEnum, ModelModeType } from '@/types/app'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
+import { ModelModeType } from '@/types/app'
 
 export type IPromptValuePanelProps = {
-  appType: AppModeEnum
+  appType: ConfigurationAppMode
   onSend?: () => void
   inputs: Inputs
   visionConfig: VisionSettings
   onVisionFilesChange: (files: VisionFile[]) => void
 }
 
-const PromptValuePanel: FC<IPromptValuePanelProps> = ({
+function formatPromptInputValue(value: unknown): string {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+    return String(value)
+  return ''
+}
+
+const PromptValuePanel = ({
   appType,
   onSend,
   inputs,
   visionConfig,
   onVisionFilesChange,
-}) => {
+}: IPromptValuePanelProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'workflow'])
   const baseId = useId()
   const {
@@ -55,7 +58,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
     isAdvancedMode,
     completionPromptConfig,
     chatPromptConfig,
-  } = useContext(ConfigContext)
+  } = useDebugConfigurationContext()
   const debugInputReadonly = !canTestAndRun
   const [userInputFieldCollapse, setUserInputFieldCollapse] = useState(false)
   const promptVariables = modelConfig.configs.prompt_variables.filter(({ key, name }) => {
@@ -92,8 +95,8 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
     if (hasChanges) setInputs(newInputs)
   }, [promptVariables, inputs, setInputs])
 
-  const canNotRun = useMemo(() => {
-    if (mode !== AppModeEnum.COMPLETION) return true
+  const canNotRun = (() => {
+    if (mode !== 'completion') return true
 
     if (isAdvancedMode) {
       if (modelModeType === ModelModeType.chat)
@@ -102,14 +105,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
     } else {
       return !modelConfig.configs.prompt_template
     }
-  }, [
-    chatPromptConfig?.prompt,
-    completionPromptConfig.prompt?.text,
-    isAdvancedMode,
-    mode,
-    modelConfig.configs.prompt_template,
-    modelModeType,
-  ])
+  })()
 
   const handleInputValueChange = (key: string, value: string | boolean) => {
     if (debugInputReadonly) return
@@ -137,17 +133,23 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
         <div className={cn('px-4 pt-3', userInputFieldCollapse ? 'pb-3' : 'pb-1')}>
           <button
             type="button"
-            className="flex cursor-pointer items-center gap-0.5 border-none bg-transparent px-0 py-0.5 text-left focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex items-center gap-0.5 border-none bg-transparent px-0 py-0.5 text-start focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             onClick={() => setUserInputFieldCollapse(!userInputFieldCollapse)}
           >
             <div className="system-md-semibold-uppercase text-text-secondary">
               {t(($) => $['inputs.userInputField'], { ns: 'appDebug' })}
             </div>
             {userInputFieldCollapse && (
-              <RiArrowRightSLine className="size-4 text-text-secondary" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-right-s-line size-4 text-text-secondary"
+              />
             )}
             {!userInputFieldCollapse && (
-              <RiArrowDownSLine className="size-4 text-text-secondary" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-down-s-line size-4 text-text-secondary"
+              />
             )}
           </button>
           {!userInputFieldCollapse && (
@@ -177,7 +179,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                     {type === 'string' && (
                       <Input
                         aria-labelledby={`${baseId}-${key}-label`}
-                        value={inputs[key] ? `${inputs[key]}` : ''}
+                        value={inputs[key] ? formatPromptInputValue(inputs[key]) : ''}
                         onValueChange={(value) => handleInputValueChange(key, value)}
                         placeholder={name}
                         maxLength={max_length}
@@ -189,7 +191,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                         aria-labelledby={`${baseId}-${key}-label`}
                         className="h-30 grow"
                         placeholder={name}
-                        value={inputs[key] ? `${inputs[key]}` : ''}
+                        value={inputs[key] ? formatPromptInputValue(inputs[key]) : ''}
                         onValueChange={(value) => {
                           handleInputValueChange(key, value)
                         }}
@@ -207,13 +209,11 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                           handleInputValueChange(key, nextValue)
                         }}
                       >
-                        <SelectTrigger
-                          aria-labelledby={`${baseId}-${key}-label`}
-                          className="w-full bg-gray-50"
-                        >
+                        <SelectTrigger aria-labelledby={`${baseId}-${key}-label`}>
                           <SelectValue
                             placeholder={t(($) => $['placeholder.select'], { ns: 'common' })}
                           />
+                          <SelectIcon />
                         </SelectTrigger>
                         <SelectContent>
                           {(options || []).map((option) => (
@@ -229,7 +229,11 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                       <Input
                         aria-labelledby={`${baseId}-${key}-label`}
                         type="number"
-                        value={inputs[key] ? `${inputs[key]}` : ''}
+                        value={
+                          inputs[key] || inputs[key] === 0
+                            ? formatPromptInputValue(inputs[key])
+                            : ''
+                        }
                         onValueChange={(value) => handleInputValueChange(key, value)}
                         placeholder={name}
                         maxLength={max_length}
@@ -253,7 +257,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
             ))}
             {visionConfig?.enabled && (
               <div className="mt-3 justify-between xl:flex">
-                <div className="mr-1 w-30 shrink-0 py-2 text-sm text-text-primary">
+                <div className="me-1 w-30 shrink-0 py-2 text-sm text-text-primary">
                   {t(($) => $['imageUploader.imageUpload'], { ns: 'common' })}
                 </div>
                 <div className="grow">
@@ -293,7 +297,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                       onClick={() => onSend?.()}
                       className="w-24"
                     >
-                      <RiPlayLargeFill className="size-4 shrink-0" aria-hidden="true" />
+                      <span aria-hidden="true" className="i-ri-play-large-fill size-4 shrink-0" />
                       {t(($) => $['inputs.run'], { ns: 'appDebug' })}
                     </Button>
                   }
@@ -310,7 +314,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                 onClick={() => onSend?.()}
                 className="w-24"
               >
-                <RiPlayLargeFill className="size-4 shrink-0" aria-hidden="true" />
+                <span aria-hidden="true" className="i-ri-play-large-fill size-4 shrink-0" />
                 {t(($) => $['inputs.run'], { ns: 'appDebug' })}
               </Button>
             )}
@@ -320,7 +324,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
       <div className="mx-3">
         <FeatureBar
           showFileUpload={false}
-          isChatMode={appType !== AppModeEnum.COMPLETION}
+          isChatMode={appType !== 'completion'}
           onFeatureBarClick={onOpenFeatures}
           disabled={readonly}
           hideEditEntrance={readonly}
@@ -330,4 +334,4 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
   )
 }
 
-export default React.memo(PromptValuePanel)
+export default memo(PromptValuePanel)

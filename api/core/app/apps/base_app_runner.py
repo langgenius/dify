@@ -3,10 +3,11 @@ import logging
 import time
 from collections.abc import Generator, Mapping, Sequence
 from mimetypes import guess_extension
-from typing import TYPE_CHECKING, Any, Union
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.orm import Session
 
+from configs import dify_config
 from core.app.app_config.entities import ExternalDataVariableEntity, PromptTemplateEntity
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
@@ -23,7 +24,6 @@ from core.app.entities.queue_entities import (
     QueueMessageFileEvent,
 )
 from core.app.features.annotation_reply.annotation_reply import AnnotationReplyFeature
-from core.app.features.hosting_moderation.hosting_moderation import HostingModerationFeature
 from core.db.session_factory import session_factory
 from core.external_data_tool.external_data_fetch import ExternalDataFetch
 from core.memory.token_buffer_memory import TokenBufferMemory
@@ -33,6 +33,8 @@ from core.prompt.advanced_prompt_transform import AdvancedPromptTransform
 from core.prompt.entities.advanced_prompt_entities import ChatModelMessage, CompletionModelPromptTemplate, MemoryConfig
 from core.prompt.simple_prompt_transform import ModelMode, SimplePromptTransform
 from core.tools.tool_file_manager import ToolFileManager
+from enums.creator import CreatorUserRole
+from extensions.application_services.moderation_policy import platform_owns_openai_moderation
 from graphon.file import FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import (
@@ -43,8 +45,10 @@ from graphon.model_runtime.entities.message_entities import (
 )
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey
 from graphon.model_runtime.errors.invoke import InvokeBadRequestError
-from models.enums import CreatorUserRole, MessageFileBelongsTo
+from models.enums import MessageFileBelongsTo
 from models.model import App, AppMode, Message, MessageAnnotation, MessageFile
+from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
+from repositories.entities.web_execution import EndUserBusyError
 
 if TYPE_CHECKING:
     from graphon.file import File
@@ -115,7 +119,7 @@ class AppRunner:
         """
         # get prompt without memory and context
         if prompt_template_entity.prompt_type == PromptTemplateEntity.PromptType.SIMPLE:
-            prompt_transform: Union[SimplePromptTransform, AdvancedPromptTransform]
+            prompt_transform: SimplePromptTransform | AdvancedPromptTransform
             prompt_transform = SimplePromptTransform()
             prompt_messages, stop = prompt_transform.get_prompt(
                 app_mode=AppMode.value_of(app_record.mode),
@@ -133,7 +137,7 @@ class AppRunner:
             memory_config = MemoryConfig(window=MemoryConfig.WindowConfig(enabled=False))
 
             model_mode = ModelMode(model_config.mode)
-            prompt_template: Union[CompletionModelPromptTemplate, list[ChatModelMessage]]
+            prompt_template: CompletionModelPromptTemplate | list[ChatModelMessage]
             if model_mode == ModelMode.COMPLETION:
                 advanced_completion_prompt_template = prompt_template_entity.advanced_completion_prompt_template
                 if not advanced_completion_prompt_template:
@@ -188,8 +192,7 @@ class AppRunner:
         :return:
         """
         if stream:
-            index = 0
-            for token in text:
+            for index, token in enumerate(text):
                 chunk = LLMResultChunk(
                     model=app_generate_entity.model_conf.model,
                     prompt_messages=prompt_messages,
@@ -197,7 +200,6 @@ class AppRunner:
                 )
 
                 queue_manager.publish(QueueLLMChunkEvent(chunk=chunk), PublishFrom.APPLICATION_MANAGER)
-                index += 1
                 time.sleep(0.01)
 
         queue_manager.publish(
@@ -214,13 +216,14 @@ class AppRunner:
 
     def _handle_invoke_result(
         self,
-        invoke_result: Union[LLMResult, Generator[Any, None, None]],
+        invoke_result: LLMResult | Generator[Any],
         queue_manager: AppQueueManager,
         stream: bool,
         agent: bool = False,
         message_id: str | None = None,
         user_id: str | None = None,
         tenant_id: str | None = None,
+        app_id: str | None = None,
     ):
         """
         Handle invoke result
@@ -231,6 +234,7 @@ class AppRunner:
         :param message_id: message id for multimodal output
         :param user_id: user id for multimodal output
         :param tenant_id: tenant id for multimodal output
+        :param app_id: original Chatbot app for fenced attachments; None keeps legacy callers unchanged
         :return:
         """
         match invoke_result:
@@ -247,6 +251,7 @@ class AppRunner:
                     message_id=message_id,
                     user_id=user_id,
                     tenant_id=tenant_id,
+                    app_id=app_id,
                 )
             case _:
                 raise NotImplementedError(f"unsupported invoke result type: {type(invoke_result)}")
@@ -275,12 +280,13 @@ class AppRunner:
 
     def _handle_invoke_result_stream(
         self,
-        invoke_result: Generator[LLMResultChunk, None, None],
+        invoke_result: Generator[LLMResultChunk],
         queue_manager: AppQueueManager,
         agent: bool,
         message_id: str | None = None,
         user_id: str | None = None,
         tenant_id: str | None = None,
+        app_id: str | None = None,
     ):
         """
         Handle invoke result
@@ -290,6 +296,7 @@ class AppRunner:
         :param message_id: message id for multimodal output
         :param user_id: user id for multimodal output
         :param tenant_id: tenant id for multimodal output
+        :param app_id: original Chatbot app for fenced attachments; None keeps legacy callers unchanged
         :return:
         """
         model: str = ""
@@ -323,6 +330,7 @@ class AppRunner:
                                                     user_id=user_id,
                                                     tenant_id=tenant_id,
                                                     queue_manager=queue_manager,
+                                                    app_id=app_id,
                                                 )
                                                 session.commit()
                                             if message_file_id:
@@ -334,6 +342,9 @@ class AppRunner:
                                                     "QueueMessageFileEvent published for message_file_id: %s",
                                                     message_file_id,
                                                 )
+                                        except (ConversationAccessDeniedError, EndUserBusyError):
+                                            invoke_result.close()
+                                            raise
                                         except Exception:
                                             _logger.exception("Failed to handle multimodal image output")
                                     else:
@@ -376,6 +387,8 @@ class AppRunner:
         tenant_id: str,
         queue_manager: AppQueueManager,
         session: Session,
+        *,
+        app_id: str | None = None,
     ) -> str | None:
         """
         Handle multimodal image content from LLM response.
@@ -386,6 +399,7 @@ class AppRunner:
         :param user_id: user id
         :param tenant_id: tenant id
         :param queue_manager: queue manager
+        :param app_id: original Chatbot app for fenced attachments; None keeps legacy callers unchanged
         :return:
         """
         _logger.info("Handling multimodal image content for message %s", message_id)
@@ -436,6 +450,19 @@ class AppRunner:
             _logger.exception("Failed to save image file")
             return None
 
+        if (
+            app_id is not None
+            and queue_manager.invoke_from == InvokeFrom.WEB_APP
+            and dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED
+        ):
+            require_web_message_owner(
+                session,
+                tenant_id=tenant_id,
+                app_id=app_id,
+                end_user_id=user_id,
+                message_id=message_id,
+            )
+
         # Create MessageFile record.
         # Use an independent session so this side-effect write does not
         # commit or close the caller's request-scoped session.
@@ -466,16 +493,7 @@ class AppRunner:
         query: str | None = None,
         message_id: str,
     ) -> tuple[bool, Mapping[str, Any], str]:
-        """
-        Process sensitive_word_avoidance.
-        :param app_id: app id
-        :param tenant_id: tenant id
-        :param app_generate_entity: app generate entity
-        :param inputs: inputs
-        :param query: query
-        :param message_id: message id
-        :return:
-        """
+        """Check the admitted app input; defer OpenAI checks only on the selected platform route."""
         moderation_feature = InputModeration()
         return moderation_feature.check(
             app_id=app_id,
@@ -484,37 +502,9 @@ class AppRunner:
             inputs=dict(inputs),
             query=query or "",
             message_id=message_id,
-            trace_manager=app_generate_entity.trace_manager,
+            trace_scope=app_generate_entity.trace_scope,
+            platform_owned=platform_owns_openai_moderation(app_generate_entity),
         )
-
-    def check_hosting_moderation(
-        self,
-        application_generate_entity: EasyUIBasedAppGenerateEntity,
-        queue_manager: AppQueueManager,
-        prompt_messages: list[PromptMessage],
-    ) -> bool:
-        """
-        Check hosting moderation
-        :param application_generate_entity: application generate entity
-        :param queue_manager: queue manager
-        :param prompt_messages: prompt messages
-        :return:
-        """
-        hosting_moderation_feature = HostingModerationFeature()
-        moderation_result = hosting_moderation_feature.check(
-            application_generate_entity=application_generate_entity, prompt_messages=prompt_messages
-        )
-
-        if moderation_result:
-            self.direct_output(
-                queue_manager=queue_manager,
-                app_generate_entity=application_generate_entity,
-                prompt_messages=prompt_messages,
-                text="I apologize for any confusion, but I'm an AI assistant to be helpful, harmless, and honest.",
-                stream=application_generate_entity.stream,
-            )
-
-        return moderation_result
 
     def fill_in_inputs_from_external_data_tools(
         self,

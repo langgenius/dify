@@ -1,6 +1,9 @@
+from types import ModuleType
+
 from flask import Blueprint
 from flask_restx import Namespace
 
+from controllers.common.errors import register_credential_refresh_error_handler
 from libs.external_api import ExternalApi
 
 bp = Blueprint("inner_api", __name__, url_prefix="/inner/api")
@@ -10,37 +13,119 @@ api = ExternalApi(
     version="1.0",
     title="Inner API",
     description="Internal APIs for enterprise features, billing, knowledge retrieval, and plugin communication",
+    authorizations={
+        "InnerApiKey": {
+            "type": "apiKey",
+            "in": "header",
+            "name": "X-Inner-Api-Key",
+            "description": "INNER_API_KEY for enterprise callers; INNER_API_KEY_FOR_PLUGIN for plugin/agent callers.",
+        }
+    },
+    security="InnerApiKey",
 )
+register_credential_refresh_error_handler(api)
 
 # Create namespace
 inner_api_ns = Namespace("inner_api", description="Internal API operations", path="/")
 
-from . import mail as _mail
-from . import runtime_credentials as _runtime_credentials
-from .agent import files as _agent_files
-from .agent import llm as _agent_llm
-from .agent import runtime_usage as _agent_runtime_usage
-from .agent import tools as _agent_tools
-from .app import dsl as _app_dsl
-from .app import file_grants as _app_file_grants
-from .knowledge import retrieval as _knowledge_retrieval
-from .plugin import agent_config as _agent_config
-from .plugin import plugin as _plugin
-from .plugin import skills as _skills
-from .workspace import workspace as _workspace
+
+def _register_controllers() -> tuple[ModuleType, ...]:
+    """Load route modules after their namespace exists."""
+
+    from . import account, datasource_credentials, mail, model_credentials, runtime_credentials
+    from .agent import files, knowledge, llm, runtime_usage, tools, tracing
+    from .app import app, dsl, file_grants
+    from .human_input_v2 import contact as human_input_contact
+    from .human_input_v2 import im_channel as human_input_channel
+    from .human_input_v2 import im_sync as human_input_sync
+    from .knowledge import retrieval
+    from .knowledge_fs import background, storage, texts, tidb_binding, vectors
+    from .plugin import agent_config, plugin, skills
+    from .workspace import workspace
+
+    return (
+        account,
+        datasource_credentials,
+        mail,
+        model_credentials,
+        runtime_credentials,
+        files,
+        knowledge,
+        llm,
+        runtime_usage,
+        tools,
+        tracing,
+        app,
+        dsl,
+        file_grants,
+        retrieval,
+        background,
+        storage,
+        texts,
+        tidb_binding,
+        vectors,
+        agent_config,
+        plugin,
+        skills,
+        workspace,
+        human_input_contact,
+        human_input_channel,
+        human_input_sync,
+    )
+
+
+(
+    _account,
+    _datasource_credentials,
+    _mail,
+    _model_credentials,
+    _runtime_credentials,
+    _agent_files,
+    _agent_knowledge,
+    _agent_llm,
+    _agent_runtime_usage,
+    _agent_tools,
+    _agent_tracing,
+    _app_app,
+    _app_dsl,
+    _app_file_grants,
+    _knowledge_retrieval,
+    _knowledge_fs_background,
+    _knowledge_fs_storage,
+    _knowledge_fs_texts,
+    _knowledge_fs_tidb_binding,
+    _knowledge_fs_vectors,
+    _agent_config,
+    _plugin,
+    _skills,
+    _workspace,
+    _human_input_contact,
+    _human_input_channel,
+    _human_input_sync,
+) = _register_controllers()
 
 api.add_namespace(inner_api_ns)
 
 __all__ = [
+    "_account",
     "_agent_config",
     "_agent_files",
+    "_agent_knowledge",
     "_agent_llm",
     "_agent_runtime_usage",
     "_agent_tools",
+    "_app_app",
     "_app_dsl",
     "_app_file_grants",
+    "_datasource_credentials",
+    "_knowledge_fs_background",
+    "_knowledge_fs_storage",
+    "_knowledge_fs_texts",
+    "_knowledge_fs_tidb_binding",
+    "_knowledge_fs_vectors",
     "_knowledge_retrieval",
     "_mail",
+    "_model_credentials",
     "_plugin",
     "_runtime_credentials",
     "_skills",

@@ -1,8 +1,9 @@
-'use client'
+import type { PopoverActions } from '@langgenius/dify-ui/popover'
+import type { ReactElement } from 'react'
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo } from 'react'
-import ParamConfigContent from '@/app/components/base/features/new-feature-panel/text-to-speech/param-config-content'
+import { memo, useRef } from 'react'
+import ParamConfigContent from './param-config-content'
 
 type VoiceSettingsProps = {
   open: boolean
@@ -10,6 +11,7 @@ type VoiceSettingsProps = {
   onChange?: OnFeaturesChange
   disabled?: boolean
   children?: React.ReactNode
+  trigger?: ReactElement
   placementLeft?: boolean
 }
 const VoiceSettings = ({
@@ -18,24 +20,35 @@ const VoiceSettings = ({
   onChange,
   disabled,
   children,
+  trigger,
   placementLeft = true,
 }: VoiceSettingsProps) => {
+  const actionsRef = useRef<PopoverActions>(null)
+
   return (
     <Popover
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (disabled) return
+      actionsRef={actionsRef}
+      onOpenChange={(nextOpen, details) => {
+        if (disabled && details.reason !== 'imperative-action') {
+          details.cancel()
+          return
+        }
         onOpen(nextOpen)
       }}
     >
-      <PopoverTrigger nativeButton={false} render={<div className="flex">{children}</div>} />
+      <PopoverTrigger
+        disabled={disabled}
+        nativeButton={!!trigger}
+        render={trigger ?? <div className="flex">{children}</div>}
+      />
       <PopoverContent
-        placement={placementLeft ? 'left' : 'top'}
+        side={placementLeft ? 'left' : 'top'}
         sideOffset={placementLeft ? 32 : 4}
         className="border-none bg-transparent shadow-none"
       >
         <div className="w-90 rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg p-4 shadow-2xl">
-          <ParamConfigContent onClose={() => onOpen(false)} onChange={onChange} />
+          <ParamConfigContent onClose={() => actionsRef.current?.close()} onChange={onChange} />
         </div>
       </PopoverContent>
     </Popover>

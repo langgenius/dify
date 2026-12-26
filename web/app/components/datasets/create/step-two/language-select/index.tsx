@@ -1,25 +1,24 @@
-'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
+import { memo } from 'react'
 import { languages } from '@/i18n/language'
 
-export type ILanguageSelectProps = {
+type ILanguageSelectProps = {
   currentLanguage: string
   onSelect: (language: string) => void
   disabled?: boolean
 }
 
-const LanguageSelect: FC<ILanguageSelectProps> = ({ currentLanguage, onSelect, disabled }) => {
+const LanguageSelect = ({ currentLanguage, onSelect, disabled }: ILanguageSelectProps) => {
   const supportedLanguages = languages.filter((language) => language.supported)
 
   return (
@@ -32,7 +31,7 @@ const LanguageSelect: FC<ILanguageSelectProps> = ({ currentLanguage, onSelect, d
       disabled={disabled}
     >
       <SelectTrigger
-        size="small"
+        size="sm"
         aria-label="language"
         className={cn(
           'mx-1 w-auto shrink-0 bg-components-button-tertiary-bg text-components-button-tertiary-text hover:bg-components-button-tertiary-bg',
@@ -40,8 +39,9 @@ const LanguageSelect: FC<ILanguageSelectProps> = ({ currentLanguage, onSelect, d
         )}
       >
         <SelectValue placeholder={<span>&nbsp;</span>} />
+        <SelectIcon />
       </SelectTrigger>
-      <SelectContent placement="bottom-start" sideOffset={4} className="w-max">
+      <SelectContent className="w-max">
         {supportedLanguages.map(({ prompt_name }) => (
           <SelectItem key={prompt_name} value={prompt_name}>
             <SelectItemText>{prompt_name}</SelectItemText>
@@ -52,4 +52,4 @@ const LanguageSelect: FC<ILanguageSelectProps> = ({ currentLanguage, onSelect, d
     </Select>
   )
 }
-export default React.memo(LanguageSelect)
+export default memo(LanguageSelect)

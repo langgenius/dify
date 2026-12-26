@@ -9,11 +9,11 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic, sleep
 
 DEFAULT_LOG_FORMAT = "%(asctime)s,%(msecs)d %(levelname)-2s [%(filename)s:%(lineno)d] %(req_id)s %(message)s"
 DEFAULT_MIDDLEWARE_SERVICES = ("db_postgres", "redis", "sandbox", "ssrf_proxy")
@@ -41,7 +41,7 @@ def parse_services(value: str) -> list[str]:
 
 def ensure_backend_test_environment(repo_root: Path) -> None:
     """Set deterministic defaults needed before test conftests import application config."""
-    integration_tests_dir = repo_root / "api" / "tests" / "integration_tests"
+    integration_tests_dir = repo_root / "api" / "tests" / "e2e_tests" / "middleware"
     test_env_file = integration_tests_dir / ".env"
     test_env_example_file = integration_tests_dir / ".env.example"
     vdb_env_file = integration_tests_dir / "vdb.env"
@@ -121,7 +121,7 @@ class DockerComposeStack:
         combined_output = f"{completed.stdout}\n{completed.stderr}"
         if "unknown flag: --wait" in combined_output or "unknown flag: wait-timeout" in combined_output:
             subprocess.run(self._compose_command() + ["up", "-d", *self.services], cwd=self.repo_root, check=True)
-            time.sleep(5)
+            sleep(5)
             self._warm_up()
             return
 
@@ -141,9 +141,9 @@ class DockerComposeStack:
 
     def _warm_up(self) -> None:
         for url in self.warmup_urls:
-            deadline = time.monotonic() + 30.0
+            deadline = monotonic() + 30.0
             last_error: Exception | None = None
-            while time.monotonic() < deadline:
+            while monotonic() < deadline:
                 try:
                     with urllib.request.urlopen(url, timeout=5) as response:
                         if 200 <= response.status < 300:
@@ -154,7 +154,7 @@ class DockerComposeStack:
                     last_error = error
                 except (OSError, urllib.error.URLError) as error:
                     last_error = error
-                time.sleep(1)
+                sleep(1)
             else:
                 raise RuntimeError(f"Timed out waiting for {self.name} warmup URL {url}") from last_error
 

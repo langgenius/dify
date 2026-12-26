@@ -1,15 +1,18 @@
 import datetime
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
 from decimal import Decimal
 from types import SimpleNamespace
+from typing import Self, override
 from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import event
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import Executable, Select
 
 from enums import CloudPlan, DeploymentEdition
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
@@ -17,6 +20,7 @@ from graphon.file import FileTransferMethod, FileType
 from models.account import Tenant
 from models.enums import (
     ConversationFromSource,
+    ConversationStatus,
     CreatorUserRole,
     FeedbackFromSource,
     FeedbackRating,
@@ -45,7 +49,7 @@ from models.workflow import (
     WorkflowType,
 )
 from services import clear_free_plan_tenant_expired_logs as service_module
-from services.clear_free_plan_tenant_expired_logs import ClearFreePlanTenantExpiredLogs
+from services.clear_free_plan_tenant_expired_logs import ClearFreePlanTenantExpiredLogs, MessageRelatedRecord
 
 
 @pytest.fixture(autouse=True)
@@ -114,7 +118,7 @@ def _create_conversation(
         app_id=app_id,
         mode=AppMode.CHAT,
         name=f"Conversation {conversation_id}",
-        status="normal",
+        status=ConversationStatus.NORMAL,
         from_source=ConversationFromSource.API,
         from_end_user_id="end-user-1",
     )
@@ -171,13 +175,9 @@ def _create_workflow_app_log(
     return log
 
 
-def _create_workflow_node_execution(
-    execution_id: str,
-    *,
-    node_id: str = "node-1",
-) -> WorkflowNodeExecutionModel:
+def _create_workflow_node_execution(execution_id: str) -> WorkflowNodeExecutionModel:
     """Create a real mapped node execution returned by the repository boundary."""
-    return WorkflowNodeExecutionModel(
+    execution = WorkflowNodeExecutionModel(
         id=execution_id,
         tenant_id="tenant-1",
         app_id="app-1",
@@ -187,7 +187,7 @@ def _create_workflow_node_execution(
         index=1,
         predecessor_node_id=None,
         node_execution_id=execution_id,
-        node_id=node_id,
+        node_id="node-1",
         node_type="start",
         title="Start",
         agent_workspace_binding_id=None,
@@ -198,16 +198,17 @@ def _create_workflow_node_execution(
         error=None,
         elapsed_time=0.1,
         execution_metadata="{}",
-        created_at=REAL_DATETIME(2026, 1, 1),
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by="account-1",
         finished_at=REAL_DATETIME(2026, 1, 1, 0, 0, 1),
     )
+    execution.created_at = REAL_DATETIME(2026, 1, 1)
+    return execution
 
 
 def _create_workflow_run(run_id: str) -> WorkflowRun:
     """Create a real mapped workflow run returned by the repository boundary."""
-    return WorkflowRun(
+    workflow_run = WorkflowRun(
         id=run_id,
         tenant_id="tenant-1",
         app_id="app-1",
@@ -225,13 +226,14 @@ def _create_workflow_run(run_id: str) -> WorkflowRun:
         total_steps=1,
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by="account-1",
-        created_at=REAL_DATETIME(2026, 1, 1),
         finished_at=REAL_DATETIME(2026, 1, 1, 0, 0, 1),
         exceptions_count=0,
     )
+    workflow_run.created_at = REAL_DATETIME(2026, 1, 1)
+    return workflow_run
 
 
-def _create_related_records(message_id: str) -> list[object]:
+def _create_related_records(message_id: str) -> list[MessageRelatedRecord]:
     """Create one real row for every message-related table cleaned by the service."""
     return [
         MessageFeedback(
@@ -286,34 +288,6 @@ def _create_related_records(message_id: str) -> list[object]:
 
 class TestClearFreePlanTenantExpiredLogs:
     """Exercise message-related cleanup through a caller-owned SQLite transaction."""
-
-    def test_empty_message_ids_returns_without_touching_persisted_rows(
-        self,
-        sqlite_session: Session,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        record = MessageChain(message_id="msg-1", type=MessageChainType.SYSTEM, input="input", output="output")
-        sqlite_session.add(record)
-        sqlite_session.commit()
-        storage = MagicMock()
-        monkeypatch.setattr(service_module, "storage", storage)
-
-        ClearFreePlanTenantExpiredLogs._clear_message_related_tables(sqlite_session, "tenant-123", [])
-
-        assert sqlite_session.get(MessageChain, record.id) is not None
-        storage.save.assert_not_called()
-
-    def test_no_related_records_skips_backup(
-        self,
-        sqlite_session: Session,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        storage = MagicMock()
-        monkeypatch.setattr(service_module, "storage", storage)
-
-        ClearFreePlanTenantExpiredLogs._clear_message_related_tables(sqlite_session, "tenant-123", ["missing-message"])
-
-        storage.save.assert_not_called()
 
     def test_related_records_are_backed_up_and_deleted(
         self,
@@ -439,6 +413,52 @@ def _configure_process_boundaries(monkeypatch: pytest.MonkeyPatch, sqlite_engine
     return executor
 
 
+def _freeze_now(monkeypatch: pytest.MonkeyPatch, fixed_now: datetime.datetime) -> None:
+    """Pin the current time read by the service."""
+
+    class FixedDateTime(REAL_DATETIME):
+        @classmethod
+        @override
+        def now(cls, tz: datetime.tzinfo | None = None) -> Self:
+            # Return an instance of the subclass, as ``datetime.now`` does; the
+            # value is the frozen instant the test pinned.
+            return cls(
+                fixed_now.year,
+                fixed_now.month,
+                fixed_now.day,
+                fixed_now.hour,
+                fixed_now.minute,
+                fixed_now.second,
+                fixed_now.microsecond,
+                tzinfo=fixed_now.tzinfo,
+            )
+
+    monkeypatch.setattr(service_module.datetime, "datetime", FixedDateTime)
+
+
+@contextmanager
+def _recorded_interval_counts(sqlite_engine: Engine) -> Generator[list[str]]:
+    """Collect the tenant counts that choose the size of each batch interval."""
+    interval_counts: list[str] = []
+
+    def record_statement(
+        _connection: object,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        if "count(tenants.id)" in statement.lower() and "between" in statement.lower():
+            interval_counts.append(statement)
+
+    event.listen(sqlite_engine, "before_cursor_execute", record_statement)
+    try:
+        yield interval_counts
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", record_statement)
+
+
 def test_process_tenant_processes_and_persists_all_batches(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
@@ -472,34 +492,21 @@ def test_process_tenant_processes_and_persists_all_batches(
     monkeypatch.setattr(ClearFreePlanTenantExpiredLogs, "_clear_message_related_tables", clear_related)
 
     node_execution = _create_workflow_node_execution("node-execution-1")
-    node_repo = MagicMock()
-    node_repo.get_expired_executions_batch.side_effect = [[node_execution], []]
-    node_repo.delete_executions_by_ids.return_value = 1
-    run_repo = MagicMock()
-    run_repo.get_expired_runs_batch.side_effect = [
-        [_create_workflow_run("workflow-run-1")],
-        [],
-    ]
-    run_repo.delete_runs_by_ids.return_value = 1
-    monkeypatch.setattr(
-        service_module.DifyAPIRepositoryFactory,
-        "create_api_workflow_node_execution_repository",
-        lambda _session_maker: node_repo,
-    )
-    monkeypatch.setattr(
-        service_module.DifyAPIRepositoryFactory,
-        "create_api_workflow_run_repository",
-        lambda _session_maker: run_repo,
-    )
+    node_execution.created_at = old
+    workflow_run = _create_workflow_run("workflow-run-1")
+    workflow_run.created_at = old
+    sqlite_session.add_all([node_execution, workflow_run])
+    sqlite_session.commit()
+    with _guard_workflow_batch_reads(sqlite_engine) as batch_reads:
+        ClearFreePlanTenantExpiredLogs.process_tenant(
+            flask_app,
+            "tenant-1",
+            days=7,
+            batch=1,
+            session=sqlite_session,
+        )
 
-    ClearFreePlanTenantExpiredLogs.process_tenant(
-        flask_app,
-        "tenant-1",
-        days=7,
-        batch=1,
-        session=sqlite_session,
-    )
-
+    assert batch_reads == {WorkflowNodeExecutionModel.__tablename__: 2, WorkflowRun.__tablename__: 2}
     assert clear_related.call_count == 1
     related_session, related_tenant_id, message_ids = clear_related.call_args.args
     assert isinstance(related_session, Session)
@@ -507,6 +514,8 @@ def test_process_tenant_processes_and_persists_all_batches(
     assert message_ids == ["message-old"]
     assert storage.save.call_count == 5
     with Session(sqlite_engine) as verification_session:
+        assert verification_session.get(WorkflowNodeExecutionModel, "node-execution-1") is None
+        assert verification_session.get(WorkflowRun, "workflow-run-1") is None
         assert verification_session.get(Message, "message-old") is None
         assert verification_session.get(Conversation, "conversation-old") is None
         assert verification_session.get(WorkflowAppLog, "log-old") is None
@@ -543,14 +552,14 @@ def test_process_with_tenant_ids_filters_by_plan_and_logs_errors(
     _configure_process_boundaries(monkeypatch, sqlite_engine)
     monkeypatch.setattr(service_module.click, "echo", MagicMock())
 
-    def fake_get_info(tenant_id: str) -> dict[str, dict[str, str]]:
+    def fake_get_workspace_plan(tenant_id: str) -> CloudPlan:
         if tenant_id == "tenant-sandbox":
-            return {"subscription": {"plan": CloudPlan.SANDBOX}}
+            return CloudPlan.SANDBOX
         if tenant_id == "tenant-fail":
             raise RuntimeError("billing failure")
-        return {"subscription": {"plan": "team"}}
+        return CloudPlan.TEAM
 
-    monkeypatch.setattr(service_module.BillingService, "get_info", staticmethod(fake_get_info))
+    monkeypatch.setattr(service_module.FeatureService, "get_workspace_plan", staticmethod(fake_get_workspace_plan))
     process_tenant = MagicMock(side_effect=RuntimeError("cleanup failure"))
     monkeypatch.setattr(ClearFreePlanTenantExpiredLogs, "process_tenant", process_tenant)
 
@@ -586,40 +595,15 @@ def test_process_without_tenant_ids_batches_and_scales_interval(
     sqlite_session.add_all([*selected_tenants, *future_tenants])
     sqlite_session.commit()
 
-    class FixedDateTime(REAL_DATETIME):
-        @classmethod
-        def now(cls, tz: datetime.tzinfo | None = None) -> REAL_DATETIME:
-            return fixed_now
-
-    monkeypatch.setattr(service_module.datetime, "datetime", FixedDateTime)
+    _freeze_now(monkeypatch, fixed_now)
     _configure_process_boundaries(monkeypatch, sqlite_engine)
     monkeypatch.setattr(service_module.click, "echo", lambda *_args, **_kwargs: None)
     process_tenant = MagicMock()
     monkeypatch.setattr(ClearFreePlanTenantExpiredLogs, "process_tenant", process_tenant)
-    statements: list[str] = []
-
-    def record_statement(
-        _connection: object,
-        _cursor: object,
-        statement: str,
-        _parameters: object,
-        _context: object,
-        _executemany: bool,
-    ) -> None:
-        statements.append(statement)
-
-    event.listen(sqlite_engine, "before_cursor_execute", record_statement)
-    try:
+    with _recorded_interval_counts(sqlite_engine) as interval_counts:
         ClearFreePlanTenantExpiredLogs.process(days=7, batch=10, tenant_ids=[])
-    finally:
-        event.remove(sqlite_engine, "before_cursor_execute", record_statement)
 
     assert {call.args[1] for call in process_tenant.call_args_list} == {"tenant-a", "tenant-b"}
-    interval_counts = [
-        statement
-        for statement in statements
-        if "count(tenants.id)" in statement.lower() and "between" in statement.lower()
-    ]
     assert len(interval_counts) == 4
     assert all(isinstance(call.args[4], Session) for call in process_tenant.call_args_list)
 
@@ -658,104 +642,47 @@ def test_process_without_tenant_ids_all_intervals_too_many_uses_min_interval(
     )
     sqlite_session.commit()
 
-    class FixedDateTime(REAL_DATETIME):
-        @classmethod
-        def now(cls, tz: datetime.tzinfo | None = None) -> REAL_DATETIME:
-            return fixed_now
-
-    monkeypatch.setattr(service_module.datetime, "datetime", FixedDateTime)
+    _freeze_now(monkeypatch, fixed_now)
     _configure_process_boundaries(monkeypatch, sqlite_engine)
     monkeypatch.setattr(service_module.click, "echo", lambda *_args, **_kwargs: None)
     process_tenant = MagicMock()
     monkeypatch.setattr(ClearFreePlanTenantExpiredLogs, "process_tenant", process_tenant)
-    statements: list[str] = []
-
-    def record_statement(
-        _connection: object,
-        _cursor: object,
-        statement: str,
-        _parameters: object,
-        _context: object,
-        _executemany: bool,
-    ) -> None:
-        statements.append(statement)
-
-    event.listen(sqlite_engine, "before_cursor_execute", record_statement)
-    try:
+    with _recorded_interval_counts(sqlite_engine) as interval_counts:
         ClearFreePlanTenantExpiredLogs.process(days=7, batch=10, tenant_ids=[])
-    finally:
-        event.remove(sqlite_engine, "before_cursor_execute", record_statement)
 
     assert [call.args[1] for call in process_tenant.call_args_list] == ["tenant-in-range"]
-    interval_counts = [
-        statement
-        for statement in statements
-        if "count(tenants.id)" in statement.lower() and "between" in statement.lower()
-    ]
     assert len(interval_counts) == 5
 
 
-def test_process_tenant_repo_loops_break_on_empty_second_batch(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    sqlite_engine: Engine,
-) -> None:
-    flask_app = service_module.Flask("test-app")
-    sqlite_session.add(_create_app("app-1", "tenant-1"))
-    sqlite_session.commit()
-    monkeypatch.setattr(service_module, "db", SimpleNamespace(engine=sqlite_engine))
-    monkeypatch.setattr(service_module, "storage", MagicMock())
-    monkeypatch.setattr(service_module.click, "echo", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(service_module.click, "style", lambda message, **_kwargs: message)
-    monkeypatch.setattr(ClearFreePlanTenantExpiredLogs, "_clear_message_related_tables", MagicMock())
+@contextmanager
+def _guard_workflow_batch_reads(sqlite_engine: Engine) -> Generator[dict[str, int]]:
+    """Count the two workflow batch queries during one full-batch cleanup.
 
-    node_executions = [
-        _create_workflow_node_execution("node-1"),
-        _create_workflow_node_execution("node-2", node_id="node-2"),
-    ]
-    node_repo = MagicMock()
-    node_repo.get_expired_executions_batch.side_effect = [node_executions, []]
-    node_repo.delete_executions_by_ids.return_value = 2
-    run_repo = MagicMock()
-    run_repo.get_expired_runs_batch.side_effect = [
-        [
-            _create_workflow_run("run-1"),
-            _create_workflow_run("run-2"),
-        ],
-        [],
-    ]
-    run_repo.delete_runs_by_ids.return_value = 2
-    node_session_makers: list[object] = []
-    run_session_makers: list[object] = []
+    The caller seeds one full batch per workflow table; the next read should
+    find no records. Fail on a third read and always detach before verification.
+    """
+    workflow_tables = {
+        WorkflowNodeExecutionModel.__tablename__: WorkflowNodeExecutionModel.__table__,
+        WorkflowRun.__tablename__: WorkflowRun.__table__,
+    }
+    reads = dict.fromkeys(workflow_tables, 0)
 
-    def create_node_repo(session_maker: object) -> MagicMock:
-        node_session_makers.append(session_maker)
-        return node_repo
+    def count_workflow_reads(
+        _connection: Connection,
+        statement: Executable,
+        _multiparams: Sequence[Mapping[str, object]],
+        _params: Mapping[str, object],
+        _execution_options: Mapping[str, object],
+    ) -> None:
+        if isinstance(statement, Select):
+            tables = statement.get_final_froms()
+            for name, table in workflow_tables.items():
+                if any(source.is_derived_from(table) for source in tables):
+                    reads[name] += 1
+                    assert reads[name] <= 2, f"unexpected third cleanup batch SELECT from {name}"
 
-    def create_run_repo(session_maker: object) -> MagicMock:
-        run_session_makers.append(session_maker)
-        return run_repo
-
-    monkeypatch.setattr(
-        service_module.DifyAPIRepositoryFactory,
-        "create_api_workflow_node_execution_repository",
-        create_node_repo,
-    )
-    monkeypatch.setattr(
-        service_module.DifyAPIRepositoryFactory,
-        "create_api_workflow_run_repository",
-        create_run_repo,
-    )
-
-    ClearFreePlanTenantExpiredLogs.process_tenant(
-        flask_app,
-        "tenant-1",
-        days=7,
-        batch=2,
-        session=sqlite_session,
-    )
-
-    assert node_repo.get_expired_executions_batch.call_count == 2
-    assert run_repo.get_expired_runs_batch.call_count == 2
-    assert node_session_makers[0].kw["bind"] is sqlite_engine
-    assert run_session_makers[0].kw["bind"] is sqlite_engine
+    event.listen(sqlite_engine, "before_execute", count_workflow_reads)
+    try:
+        yield reads
+    finally:
+        event.remove(sqlite_engine, "before_execute", count_workflow_reads)

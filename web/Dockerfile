@@ -1,5 +1,5 @@
 # base image
-ARG NODE_VERSION=24.20.0
+ARG NODE_VERSION=24.24.0
 FROM node:${NODE_VERSION}-alpine AS base
 LABEL maintainer="takatost@gmail.com"
 
@@ -23,16 +23,15 @@ FROM base AS packages
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml /app/
+COPY patches /app/patches
 COPY web/package.json /app/web/
 COPY e2e/package.json /app/e2e/
 COPY sdks/nodejs-client/package.json /app/sdks/nodejs-client/
 COPY packages /app/packages
 
-# Use packageManager from package.json
 RUN corepack install
-
-# Install workspace dependencies for the Docker build environment.
 RUN pnpm install --frozen-lockfile --ignore-scripts
+
 
 # build resources
 FROM base AS builder
@@ -43,7 +42,8 @@ COPY . .
 WORKDIR /app/web
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 ENV pnpm_config_verify_deps_before_run=false
-RUN pnpm build && pnpm build:vinext
+# The unused translations check runs in pull requests and the merge queue. It does not change the output.
+RUN DIFY_SKIP_I18N_ANALYSIS=true pnpm build && pnpm precompress
 
 
 # production stage
@@ -56,8 +56,7 @@ ENV APP_API_URL=http://127.0.0.1:5001
 ENV MARKETPLACE_API_URL=https://marketplace.dify.ai
 ENV MARKETPLACE_URL=https://marketplace.dify.ai
 ENV PORT=3000
-ENV EXPERIMENTAL_ENABLE_VINEXT=false
-ENV NEXT_TELEMETRY_DISABLED=1
+ENV HOSTNAME=0.0.0.0
 
 # set timezone
 ENV TZ=UTC
@@ -71,14 +70,10 @@ RUN addgroup -S -g ${dify_uid} dify && \
     mkdir /app && \
     chown -R dify:dify /app
 
-
 WORKDIR /app
 
-COPY --from=builder --chown=dify:dify /app/web/public ./targets/next/web/public
-COPY --from=builder --chown=dify:dify /app/web/.next/standalone ./targets/next/
-COPY --from=builder --chown=dify:dify /app/web/.next/static ./targets/next/web/.next/static
-COPY --from=builder --chown=dify:dify /app/web/dist/standalone ./targets/vinext
-
+COPY --from=builder --chown=dify:dify /app/web/dist/client ./dist/client
+COPY --from=builder --chown=dify:dify /app/web/dist/server ./dist/server
 COPY --chown=dify:dify --chmod=755 web/docker/entrypoint.sh ./entrypoint.sh
 
 ARG COMMIT_SHA

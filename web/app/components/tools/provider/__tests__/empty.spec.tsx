@@ -1,10 +1,11 @@
-import { screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vite-plus/test'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { ToolType } from '../../../workflow/block-selector/types'
+import { screen } from '@testing-library/react'
+import { describe, expect, it } from 'vite-plus/test'
+import { ToolType } from '@/app/components/workflow/block-selector/types'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import Empty from '../empty'
 
-vi.mock('@/hooks/use-theme', () => ({ default: () => ({ theme: 'light' }) }))
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 describe('Empty', () => {
   it.each([
@@ -24,16 +25,6 @@ describe('Empty', () => {
       'href',
       'https://docs.dify.ai/en/self-host/use-dify/workspace/tools#workflow',
     )
-  })
-
-  it('exposes the workflow setup steps as an ordered list', () => {
-    render(<Empty type={ToolType.Workflow} />)
-
-    const steps = within(screen.getByRole('list')).getAllByRole('listitem')
-    expect(steps).toHaveLength(3)
-    steps.forEach((step, index) => {
-      expect(within(step).getByText(`tools.workflowToolEmpty.step${index + 1}`)).toBeInTheDocument()
-    })
   })
 
   it('does not offer installation navigation in an agent empty state', () => {

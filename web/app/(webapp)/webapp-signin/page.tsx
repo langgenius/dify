@@ -1,0 +1,93 @@
+import { useSuspenseQuery } from '@tanstack/react-query'
+import { memo, useCallback, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
+import AppUnavailable from '@/app/components/base/app-unavailable'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { reportRequestError } from '@/app/query-error-toast'
+import { useWebAppStore } from '@/context/web-app-context'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { AccessMode } from '@/models/access-control'
+import { resolveWebAppAddress } from '@/service/webapp-address'
+import { webAppLogout } from '@/service/webapp-auth'
+import { getClientLoginFallback } from '@/utils/login-redirect'
+import { replaceLoginRedirect } from '@/utils/login-redirect.client'
+import { basePath } from '@/utils/var'
+import ExternalMemberSsoAuth from './_components/external-member-sso-auth'
+import { resolveWebAppLoginRedirect } from './login-redirect'
+import NormalForm from './normalForm'
+
+function WebSSOForm() {
+  const { t } = useTranslation(['login', 'share'])
+  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const webAppAccessMode = useWebAppStore((s) => s.webAppAccessMode)
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+
+  const redirectUrl = searchParams.get('redirect_url')
+  const loginRedirect = resolveWebAppLoginRedirect(redirectUrl, window.location.origin)
+
+  useEffect(() => {
+    if (!resolveWebAppLoginRedirect(redirectUrl, window.location.origin))
+      replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
+  }, [redirectUrl, navigate])
+
+  const getSigninUrl = useCallback(() => {
+    const params = new URLSearchParams()
+    const resolvedRedirect = resolveWebAppLoginRedirect(redirectUrl, window.location.origin)
+    if (resolvedRedirect) params.set('redirect_url', resolvedRedirect.target.href)
+    return `/webapp-signin?${params.toString()}`
+  }, [redirectUrl])
+
+  const backToHome = useCallback(async () => {
+    try {
+      await webAppLogout(resolveWebAppAddress())
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
+    const url = getSigninUrl()
+    void navigate(url, { replace: true })
+  }, [getSigninUrl, navigate])
+
+  if (!loginRedirect) return <LoadingPlaceholder />
+
+  if (!systemFeatures.webapp_auth.enabled) {
+    return (
+      <div className="flex h-full items-center justify-center">
+        <p className="system-xs-regular text-text-tertiary">
+          {t(($) => $['webapp.disabled'], { ns: 'login' })}
+        </p>
+      </div>
+    )
+  }
+  if (
+    webAppAccessMode &&
+    (webAppAccessMode === AccessMode.ORGANIZATION ||
+      webAppAccessMode === AccessMode.SPECIFIC_GROUPS_MEMBERS)
+  ) {
+    return (
+      <div className="w-full max-w-100">
+        <NormalForm />
+      </div>
+    )
+  }
+
+  if (webAppAccessMode && webAppAccessMode === AccessMode.EXTERNAL_MEMBERS)
+    return <ExternalMemberSsoAuth />
+
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-y-4">
+      <AppUnavailable className="size-auto" isUnknownReason={true} />
+      <button
+        type="button"
+        className="appearance-none system-sm-regular text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+        onClick={backToHome}
+      >
+        {t(($) => $['login.backToHome'], { ns: 'share' })}
+      </button>
+    </div>
+  )
+}
+
+export default memo(WebSSOForm)

@@ -1,4 +1,4 @@
-'use client'
+import type { ChangeEvent } from 'react'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import {
   Slider,
@@ -8,8 +8,7 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 
 export type InputNumberWithSliderProps = {
   label: string
@@ -45,7 +44,7 @@ function InputNumberWithSlider({
   }, [defaultValue, max, min, onChange, value])
 
   const handleChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
+    (e: ChangeEvent<HTMLInputElement>) => {
       onChange(Number.parseFloat(e.target.value))
     },
     [onChange],
@@ -57,8 +56,8 @@ function InputNumberWithSlider({
       <div className="flex h-8 items-center justify-between space-x-2">
         <input
           aria-label={label}
-          value={value}
-          className="block h-8 w-12 shrink-0 appearance-none rounded-lg bg-components-input-bg-normal pl-3 text-[13px] text-components-input-text-filled outline-hidden"
+          value={Number.isFinite(value) ? value : ''}
+          className="block h-8 w-12 shrink-0 appearance-none rounded-lg bg-components-input-bg-normal ps-3 text-[13px] text-components-input-text-filled outline-hidden"
           type="number"
           min={min}
           max={max}
@@ -88,4 +87,4 @@ function InputNumberWithSlider({
     </Fieldset>
   )
 }
-export default React.memo(InputNumberWithSlider)
+export default memo(InputNumberWithSlider)

@@ -8,7 +8,7 @@ type Variant = 'default' | 'destructive'
 const VariantContext = createContext<Variant>('default')
 
 const containerVariants: Record<Variant, string> = {
-  default: 'border-components-panel-border bg-white/18',
+  default: 'border-components-panel-border bg-background-default-lighter',
   destructive: 'border-state-destructive-border bg-state-destructive-hover',
 }
 
@@ -24,17 +24,17 @@ type SystemQuotaCardProps = {
 
 const SystemQuotaCard = ({ variant = 'default', children }: SystemQuotaCardProps) => {
   return (
-    <VariantContext.Provider value={variant}>
+    <VariantContext value={variant}>
       <div
         className={cn(
-          'relative isolate ml-1 flex w-32 shrink-0 flex-col justify-between rounded-lg border-[0.5px] p-1 shadow-xs',
+          'relative isolate ms-1 flex w-32 shrink-0 flex-col justify-between rounded-lg border-[0.5px] p-1 shadow-xs',
           containerVariants[variant],
         )}
       >
         <div className={cn('pointer-events-none absolute inset-0 rounded-[7px]', styles.gridBg)} />
         {children}
       </div>
-    </VariantContext.Provider>
+    </VariantContext>
   )
 }
 

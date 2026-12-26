@@ -1,38 +1,12 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { BlockEnum, VarType } from '@/app/components/workflow/types'
-import VariableLabel from '../base/variable-label'
-import VariableName from '../base/variable-name'
-import VariableNodeLabel from '../base/variable-node-label'
-import {
-  VariableLabelInEditor,
-  VariableLabelInNode,
-  VariableLabelInSelect,
-  VariableLabelInText,
-} from '../index'
+import { BlockEnum } from '@/app/components/workflow/types'
+import VariableLabelInEditor from '../variable-label-in-editor'
+import VariableLabelInSelect from '../variable-label-in-select'
+import VariableLabelInText from '../variable-label-in-text'
 
 describe('variable-label index', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
-  // The barrel exports should render the node and text variants with the expected variable metadata.
   describe('Rendering', () => {
-    it('should render the node variant with node label and variable type', () => {
-      render(
-        <VariableLabelInNode
-          nodeType={BlockEnum.Code}
-          nodeTitle="Source Node"
-          variables={['source-node', 'answer']}
-          variableType={VarType.string}
-        />,
-      )
-
-      expect(screen.getByText('Source Node')).toBeInTheDocument()
-      expect(screen.getByText('answer')).toBeInTheDocument()
-      expect(screen.getByText('String')).toBeInTheDocument()
-    })
-
     it('should render the text variant with the shortened variable path', () => {
       render(
         <VariableLabelInText
@@ -74,8 +48,6 @@ describe('variable-label index', () => {
         />,
       )
 
-      const badge = screen.getByText('payload').closest('div')
-      expect(badge).toBeInTheDocument()
       expect(screen.getByText('suffix')).toBeInTheDocument()
 
       await user.hover(screen.getByText('payload'))
@@ -83,37 +55,52 @@ describe('variable-label index', () => {
       expect(await screen.findByText('Invalid variable')).toBeVisible()
     })
 
-    it('should render the base variable name with shortened path and title', () => {
-      render(<VariableName variables={['node-id', 'payload', 'answer']} notShowFullPath />)
-
-      expect(screen.getByText('answer')).toHaveAttribute('title', 'answer')
-    })
-
-    it('should render the base node label only when node type exists', () => {
-      const { container, rerender } = render(<VariableNodeLabel />)
-
-      expect(container).toBeEmptyDOMElement()
-
-      rerender(<VariableNodeLabel nodeType={BlockEnum.Code} nodeTitle="Code Node" />)
-
-      expect(screen.getByText('Code Node')).toBeInTheDocument()
-    })
-
-    it('should render the base label with variable type and right slot', () => {
-      render(
-        <VariableLabel
-          nodeType={BlockEnum.Code}
-          nodeTitle="Source Node"
-          variables={['sys', 'query']}
-          variableType={VarType.string}
-          rightSlot={<span>slot</span>}
+    it('discloses unsupported input warnings while giving reference errors priority', async () => {
+      const user = userEvent.setup()
+      const view = render(
+        <VariableLabelInEditor
+          variables={['source', 'files']}
+          warningMsg="This agent does not support files"
         />,
       )
+      await user.hover(screen.getByText('files'))
+      expect(await screen.findByText('This agent does not support files')).toBeVisible()
 
-      expect(screen.getByText('Source Node')).toBeInTheDocument()
-      expect(screen.getByText('query')).toBeInTheDocument()
-      expect(screen.getByText('String')).toBeInTheDocument()
-      expect(screen.getByText('slot')).toBeInTheDocument()
+      await user.unhover(screen.getByText('files'))
+      view.rerender(
+        <VariableLabelInEditor
+          variables={['source', 'files']}
+          warningMsg="This agent does not support files"
+          errorMsg="Invalid variable"
+        />,
+      )
+      await user.hover(screen.getByText('files'))
+      expect(await screen.findByText('Invalid variable')).toBeVisible()
+      expect(screen.queryByText('This agent does not support files')).not.toBeInTheDocument()
+    })
+
+    it('should bubble a click to a parent trigger on keyboard Enter and Space activation', async () => {
+      const user = userEvent.setup()
+      const handleParentClick = vi.fn()
+      const handleLabelClick = vi.fn()
+      render(
+        <div role="presentation" onClick={handleParentClick}>
+          <VariableLabelInText
+            nodeType={BlockEnum.Code}
+            nodeTitle="Source Node"
+            variables={['source-node', 'answer']}
+            onClick={handleLabelClick}
+          />
+        </div>,
+      )
+
+      const badge = screen.getByRole('button')
+      badge.focus()
+      await user.keyboard('{Enter}')
+      await user.keyboard(' ')
+
+      expect(handleLabelClick).toHaveBeenCalledTimes(2)
+      expect(handleParentClick).toHaveBeenCalledTimes(2)
     })
   })
 })

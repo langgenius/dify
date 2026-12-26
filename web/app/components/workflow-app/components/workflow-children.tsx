@@ -2,40 +2,22 @@ import type {
   BlockDefaultValue,
   TriggerDefaultValue,
 } from '@/app/components/workflow/block-selector/types'
-import type { ExportSecretEnvironmentVariable } from '@/app/components/workflow/export-secret-env-event'
-import dynamic from 'next/dynamic'
-import { memo, useCallback, useState } from 'react'
-import { useStoreApi } from 'reactflow'
+import { lazy, memo, Suspense, useCallback } from 'react'
 import { START_INITIAL_POSITION } from '@/app/components/workflow/constants'
-import { isExportSecretEnvironmentEvent } from '@/app/components/workflow/export-secret-env-event'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useAutoGenerateWebhookUrl } from '@/app/components/workflow/hooks/use-auto-generate-webhook-url'
-import { useDSL } from '@/app/components/workflow/hooks/use-DSL'
+import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
-import { usePanelInteractions } from '@/app/components/workflow/hooks/use-panel-interactions'
+import { useWorkflowNodeCatalog } from '@/app/components/workflow/node-catalog'
 import PluginDependency from '@/app/components/workflow/plugin-dependency'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { generateNewNode } from '@/app/components/workflow/utils'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { generateNewNode } from '@/app/components/workflow/utils/node'
 import { useAutoOnboarding } from '../hooks/use-auto-onboarding'
-import { useAvailableNodesMetaData } from '../hooks/use-available-nodes-meta-data'
-import { useIsChatMode } from '../hooks/use-is-chat-mode'
 import WorkflowHeader from './workflow-header'
-import WorkflowPanel from './workflow-panel'
 
-const Features = dynamic(() => import('@/app/components/workflow/features'), {
-  ssr: false,
-})
-const UpdateDSLModal = dynamic(() => import('@/app/components/workflow/update-dsl-modal'), {
-  ssr: false,
-})
-const AppExportConfirmModal = dynamic(() => import('@/app/components/app/export-confirm-modal'), {
-  ssr: false,
-})
-const WorkflowOnboardingModal = dynamic(() => import('./workflow-onboarding-modal'), {
-  ssr: false,
-})
+const Features = lazy(() => import('@/app/components/workflow/features'))
+const WorkflowOnboardingModal = lazy(() => import('./workflow-onboarding-modal'))
 
 const getTriggerPluginNodeData = (
   triggerConfig: TriggerDefaultValue,
@@ -63,29 +45,16 @@ const getTriggerPluginNodeData = (
 }
 
 const WorkflowChildren = () => {
-  const appId = useStore((s) => s.appId)
-  const isChatMode = useIsChatMode()
-  const { eventEmitter } = useEventEmitterContextContext()
-  const [secretEnvList, setSecretEnvList] = useState<ExportSecretEnvironmentVariable[]>([])
   const showFeaturesPanel = useStore((s) => s.showFeaturesPanel)
-  const showImportDSLModal = useStore((s) => s.showImportDSLModal)
-  const setShowImportDSLModal = useStore((s) => s.setShowImportDSLModal)
   const showOnboarding = useStore((s) => s.showOnboarding)
-  const canImportExportDSL = useHooksStore((s) => s.accessControl.canImportExportDSL)
   const canEdit = useHooksStore((s) => s.accessControl.canEdit)
   const setShowOnboarding = useStore((s) => s.setShowOnboarding)
   const setHasSelectedStartNode = useStore((s) => s.setHasSelectedStartNode)
   const setShouldAutoOpenStartNodeSelector = useStore((s) => s.setShouldAutoOpenStartNodeSelector)
-  const reactFlowStore = useStoreApi()
-  const availableNodesMetaData = useAvailableNodesMetaData()
+  const collaborativeWorkflow = useCollaborativeWorkflow()
+  const availableNodesMetaData = useWorkflowNodeCatalog()
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const { handleOnboardingClose } = useAutoOnboarding()
-  const { handlePaneContextmenuCancel } = usePanelInteractions()
-  const { exportCheck, handleExportDSL, isExporting } = useDSL()
-
-  eventEmitter?.useSubscription((event) => {
-    if (isExportSecretEnvironmentEvent(event)) setSecretEnvList(event.payload.data)
-  })
 
   const autoGenerateWebhookUrl = useAutoGenerateWebhookUrl()
 
@@ -96,6 +65,12 @@ const WorkflowChildren = () => {
   const handleSelectStartNode = useCallback(
     (nodeType: BlockEnum, toolConfig?: BlockDefaultValue) => {
       if (!canEdit) return
+
+      const { nodes, setNodes, setEdges } = collaborativeWorkflow.getState()
+      if (nodes.some((node) => node.data.type !== BlockEnum.StartPlaceholder)) {
+        handleOnboardingClose()
+        return
+      }
 
       const nodeDefault = availableNodesMetaData.nodesMap?.[nodeType]
       if (!nodeDefault?.defaultValue) return
@@ -133,8 +108,7 @@ const WorkflowChildren = () => {
         position: START_INITIAL_POSITION,
       })
 
-      const { setNodes, setEdges } = reactFlowStore.getState()
-      setNodes([newNode])
+      if (!setNodes([newNode])) return
       setEdges([])
 
       setShowOnboarding?.(false)
@@ -154,8 +128,9 @@ const WorkflowChildren = () => {
       availableNodesMetaData,
       autoGenerateWebhookUrl,
       canEdit,
+      collaborativeWorkflow,
+      handleOnboardingClose,
       handleSyncWorkflowDraft,
-      reactFlowStore,
       setHasSelectedStartNode,
       setShouldAutoOpenStartNodeSelector,
       setShowOnboarding,
@@ -165,33 +140,21 @@ const WorkflowChildren = () => {
   return (
     <>
       <PluginDependency />
-      {showFeaturesPanel && <Features />}
+      {showFeaturesPanel && (
+        <Suspense fallback={null}>
+          <Features />
+        </Suspense>
+      )}
       {canEdit && showOnboarding && (
-        <WorkflowOnboardingModal
-          isShow={showOnboarding}
-          onClose={handleCloseOnboarding}
-          onSelectStartNode={handleSelectStartNode}
-        />
-      )}
-      {appId && canImportExportDSL && showImportDSLModal && (
-        <UpdateDSLModal
-          appId={appId}
-          appMode={isChatMode ? 'advanced-chat' : 'workflow'}
-          onCancel={() => setShowImportDSLModal(false)}
-          onBackup={exportCheck!}
-          onImport={handlePaneContextmenuCancel}
-        />
-      )}
-      {canImportExportDSL && secretEnvList.length > 0 && (
-        <AppExportConfirmModal
-          envList={secretEnvList}
-          onConfirm={handleExportDSL!}
-          isExporting={isExporting}
-          onClose={() => setSecretEnvList([])}
-        />
+        <Suspense fallback={null}>
+          <WorkflowOnboardingModal
+            isShow={showOnboarding}
+            onClose={handleCloseOnboarding}
+            onSelectStartNode={handleSelectStartNode}
+          />
+        </Suspense>
       )}
       <WorkflowHeader />
-      <WorkflowPanel />
     </>
   )
 }

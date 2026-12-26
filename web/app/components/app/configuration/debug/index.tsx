@@ -1,6 +1,4 @@
-'use client'
 import type { AppModelConfigPayload } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import type { DebugWithSingleModelRefType } from './debug-with-single-model'
 import type { ModelAndParameter } from './types'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
@@ -18,15 +16,11 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/d
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import { cloneDeep } from 'es-toolkit/object'
 import { produce, setAutoFreeze } from 'immer'
-import * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
-import ChatUserInput from '@/app/components/app/configuration/debug/chat-user-input'
 import PromptValuePanel from '@/app/components/app/configuration/prompt-value-panel'
 import { toast } from '@/app/components/app/configuration/toast'
 import TextGeneration from '@/app/components/app/text-generate/item'
@@ -39,17 +33,18 @@ import {
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { sendCompletionMessage } from '@/service/debug'
 import { AppSourceType } from '@/service/share'
-import { AppModeEnum, ModelModeType, TransferMethod } from '@/types/app'
+import { ModelModeType, TransferMethod } from '@/types/app'
 import { formatBooleanInputs, promptVariablesToUserInputsForm } from '@/utils/model-config'
 import GroupName from '../base/group-name'
 import CannotQueryDataset from '../base/warning-mask/cannot-query-dataset'
 import FormattingChanged from '../base/warning-mask/formatting-changed'
 import HasNotSetAPIKEY from '../base/warning-mask/has-not-set-api'
+import ChatUserInput from './chat-user-input'
 import DebugWithMultipleModel from './debug-with-multiple-model'
 import DebugWithSingleModel from './debug-with-single-model'
 import { APP_CHAT_WITH_MULTIPLE_MODEL, APP_CHAT_WITH_MULTIPLE_MODEL_RESTART } from './types'
@@ -64,7 +59,7 @@ type IDebug = {
   onMultipleModelConfigsChange: (multiple: boolean, modelConfigs: ModelAndParameter[]) => void
 }
 
-const Debug: FC<IDebug> = ({
+const Debug = ({
   isPreview = false,
   onSetting,
   inputs,
@@ -72,7 +67,7 @@ const Debug: FC<IDebug> = ({
   debugWithMultipleModel,
   multipleModelConfigs,
   onMultipleModelConfigsChange,
-}) => {
+}: IDebug) => {
   const { t } = useTranslation(['appDebug', 'common', 'workflow', 'modelProvider'])
   const {
     canTestAndRun = false,
@@ -97,7 +92,7 @@ const Debug: FC<IDebug> = ({
     hasSetContextVar,
     datasetConfigs,
     externalDataToolsConfig,
-  } = useContext(ConfigContext)
+  } = useDebugConfigurationContext()
   const { eventEmitter } = useEventEmitterContextContext()
   const { data: text2speechDefaultModel } = useDefaultModel(ModelTypeEnum.textEmbedding)
   useEffect(() => {
@@ -107,16 +102,10 @@ const Debug: FC<IDebug> = ({
     }
   }, [])
 
-  const [isResponding, { setTrue: setRespondingTrue, setFalse: setRespondingFalse }] =
-    useBoolean(false)
-  const [isShowFormattingChangeConfirm, setIsShowFormattingChangeConfirm] = useState(false)
+  const [isResponding, setIsResponding] = useState(false)
   const [isShowCannotQueryDataset, setShowCannotQueryDataset] = useState(false)
 
-  useEffect(() => {
-    if (formattingChanged) setIsShowFormattingChangeConfirm(true)
-  }, [formattingChanged])
-
-  const debugWithSingleModelRef = React.useRef<DebugWithSingleModelRefType>(null!)
+  const debugWithSingleModelRef = useRef<DebugWithSingleModelRefType>(null!)
   const handleClearConversation = () => {
     debugWithSingleModelRef.current?.handleRestart()
   }
@@ -124,7 +113,7 @@ const Debug: FC<IDebug> = ({
     if (debugWithMultipleModel) {
       eventEmitter?.emit({
         type: APP_CHAT_WITH_MULTIPLE_MODEL_RESTART,
-      } as any)
+      })
       return
     }
 
@@ -133,12 +122,10 @@ const Debug: FC<IDebug> = ({
 
   const handleConfirm = () => {
     clearConversation()
-    setIsShowFormattingChangeConfirm(false)
     setFormattingChanged(false)
   }
 
   const handleCancel = () => {
-    setIsShowFormattingChangeConfirm(false)
     setFormattingChanged(false)
   }
   const logError = useCallback((message: string) => {
@@ -147,7 +134,7 @@ const Debug: FC<IDebug> = ({
   const [completionFiles, setCompletionFiles] = useState<VisionFile[]>([])
 
   const checkCanSend = useCallback(() => {
-    if (isAdvancedMode && mode !== AppModeEnum.COMPLETION) {
+    if (isAdvancedMode && mode !== 'completion') {
       if (modelModeType === ModelModeType.completion) {
         if (!hasSetBlockStatus.history) {
           toast.error(t(($) => $['otherError.historyNoBeEmpty'], { ns: 'appDebug' }))
@@ -175,10 +162,10 @@ const Debug: FC<IDebug> = ({
         return res
       },
     ) // compatible with old version
-    requiredVars.forEach(({ key, name }) => {
+    requiredVars.forEach(({ key, name, type }) => {
       if (hasEmptyInput) return
 
-      if (!inputs[key]) hasEmptyInput = name
+      if (!inputs[key] && !(type === 'number' && inputs[key] === 0)) hasEmptyInput = name
     })
 
     if (hasEmptyInput) {
@@ -306,7 +293,7 @@ const Debug: FC<IDebug> = ({
     setMessageId('')
     let res: string[] = []
 
-    setRespondingTrue()
+    setIsResponding(true)
     sendCompletionMessage(appId, data, {
       onData: (data: string, _isFirstMessage: boolean, { messageId }) => {
         res.push(data)
@@ -318,10 +305,10 @@ const Debug: FC<IDebug> = ({
         setCompletionRes(res.join(''))
       },
       onCompleted() {
-        setRespondingFalse()
+        setIsResponding(false)
       },
       onError() {
-        setRespondingFalse()
+        setIsResponding(false)
       },
       onNotifyError: (message) => toast.error(message),
     })
@@ -337,14 +324,14 @@ const Debug: FC<IDebug> = ({
           message: '',
           files: completionFiles,
         },
-      } as any)
+      })
       return
     }
 
     sendTextCompletion()
   }
 
-  const varList = modelConfig.configs.prompt_variables.map((item: any) => {
+  const varList = modelConfig.configs.prompt_variables.map((item) => {
     return {
       label: item.key,
       value: inputs[item.key],
@@ -413,9 +400,7 @@ const Debug: FC<IDebug> = ({
 
   const handleOpenLog = (item: IChatItem) => {
     const container =
-      debugWithMultipleModel || mode === AppModeEnum.COMPLETION
-        ? ref.current
-        : singleChatContainerRef.current
+      debugWithMultipleModel || mode === 'completion' ? ref.current : singleChatContainerRef.current
     if (container) setLogModalWidth(document.body.clientWidth - (container.clientWidth + 16) - 8)
     setSelectedLogItem(item)
   }
@@ -423,9 +408,7 @@ const Debug: FC<IDebug> = ({
   useEffect(() => {
     if (!selectedLogItem) return
     const container =
-      debugWithMultipleModel || mode === AppModeEnum.COMPLETION
-        ? ref.current
-        : singleChatContainerRef.current
+      debugWithMultipleModel || mode === 'completion' ? ref.current : singleChatContainerRef.current
     if (!container) return
 
     const adjustModalWidth = () => {
@@ -471,7 +454,7 @@ const Debug: FC<IDebug> = ({
                 <div className="mx-2 h-3.5 w-px bg-divider-regular" />
               </>
             ) : null}
-            {mode !== AppModeEnum.COMPLETION && (
+            {mode !== 'completion' && (
               <>
                 {canTestAndRun && (
                   <Tooltip>
@@ -495,7 +478,7 @@ const Debug: FC<IDebug> = ({
                 )}
 
                 {varList.length > 0 && (
-                  <div className="relative mr-2 ml-1">
+                  <div className="relative ms-1 me-2">
                     <Tooltip>
                       <TooltipTrigger
                         render={
@@ -517,7 +500,7 @@ const Debug: FC<IDebug> = ({
                       </TooltipContent>
                     </Tooltip>
                     {expanded && (
-                      <div className="absolute right-1.25 -bottom-3.5 z-10 h-3 w-3 rotate-45 border-t-[0.5px] border-l-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg" />
+                      <div className="absolute inset-e-1.25 -bottom-3.5 z-10 h-3 w-3 rotate-45 border-s-[0.5px] border-t-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg rtl:-rotate-45" />
                     )}
                   </div>
                 )}
@@ -525,14 +508,14 @@ const Debug: FC<IDebug> = ({
             )}
           </div>
         </div>
-        {mode !== AppModeEnum.COMPLETION && (
+        {mode !== 'completion' && (
           <CollapsiblePanel render={<div className="mx-3" />}>
             <ChatUserInput inputs={inputs} />
           </CollapsiblePanel>
         )}
-        {mode === AppModeEnum.COMPLETION && (
+        {mode === 'completion' && (
           <PromptValuePanel
-            appType={mode as AppModeEnum}
+            appType={mode}
             onSend={handleSendTextCompletion}
             inputs={inputs}
             visionConfig={{
@@ -582,7 +565,7 @@ const Debug: FC<IDebug> = ({
             </div>
           )}
           {/* Chat */}
-          {mode !== AppModeEnum.COMPLETION && (
+          {mode !== 'completion' && (
             <div className="h-0 grow overflow-hidden">
               <DebugWithSingleModel
                 ref={debugWithSingleModelRef}
@@ -593,7 +576,7 @@ const Debug: FC<IDebug> = ({
             </div>
           )}
           {/* Text  Generation */}
-          {mode === AppModeEnum.COMPLETION && (
+          {mode === 'completion' && (
             <>
               {(completionRes || isResponding) && (
                 <>
@@ -635,25 +618,21 @@ const Debug: FC<IDebug> = ({
           )}
         </div>
       )}
-      {selectedLogItem &&
-        (selectedLogItem.agent_thoughts?.length ? (
-          <AgentLogModal
-            appId={appId}
-            width={logModalWidth}
-            currentLogItem={selectedLogItem}
-            onCancel={() => setSelectedLogItem(undefined)}
-          />
-        ) : (
-          <PromptLogModal
-            width={logModalWidth}
-            currentLogItem={selectedLogItem}
-            onCancel={() => setSelectedLogItem(undefined)}
-          />
-        ))}
-      {isShowFormattingChangeConfirm && (
-        <FormattingChanged onConfirm={handleConfirm} onCancel={handleCancel} />
-      )}
+      <AgentLogModal
+        open={Boolean(selectedLogItem?.agent_thoughts?.length)}
+        appId={appId}
+        width={logModalWidth}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
+      <PromptLogModal
+        open={Boolean(selectedLogItem && !selectedLogItem.agent_thoughts?.length)}
+        width={logModalWidth}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
+      {formattingChanged && <FormattingChanged onConfirm={handleConfirm} onCancel={handleCancel} />}
     </>
   )
 }
-export default React.memo(Debug)
+export default memo(Debug)

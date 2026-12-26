@@ -1,4 +1,4 @@
-import type { FC } from 'react'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import {
   AlertDialog,
   AlertDialogContent,
@@ -6,28 +6,26 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiLoader2Line } from '@remixicon/react'
-import { useCountDown } from 'ahooks'
-import * as React from 'react'
-import { useRef, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useCountdown } from '@/hooks/use-countdown'
 
 type IDefaultContentProps = {
   onCancel: () => void
   onConfirm: () => void
 }
 
-const DefaultContent: FC<IDefaultContentProps> = React.memo(({ onCancel, onConfirm }) => {
+const DefaultContent = memo(({ onCancel, onConfirm }: IDefaultContentProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
 
   return (
     <>
       <div className="pb-4">
-        <AlertDialogTitle className="title-2xl-semi-bold text-text-primary">
+        <AlertDialogTitle>
           {t(($) => $['segment.regenerationConfirmTitle'], { ns: 'datasetDocuments' })}
         </AlertDialogTitle>
-        <AlertDialogDescription className="system-md-regular text-text-secondary">
+        <AlertDialogDescription>
           {t(($) => $['segment.regenerationConfirmMessage'], { ns: 'datasetDocuments' })}
         </AlertDialogDescription>
       </div>
@@ -43,7 +41,7 @@ const DefaultContent: FC<IDefaultContentProps> = React.memo(({ onCancel, onConfi
 
 DefaultContent.displayName = 'DefaultContent'
 
-const RegeneratingContent: FC = React.memo(() => {
+const RegeneratingContent = memo(() => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
 
   return (
@@ -58,7 +56,10 @@ const RegeneratingContent: FC = React.memo(() => {
       </div>
       <div className="flex justify-end pt-6">
         <Button variant="primary" tone="destructive" disabled className="inline-flex items-center">
-          <RiLoader2Line className="size-4 animate-spin text-components-button-destructive-primary-text-disabled" />
+          <span
+            aria-hidden="true"
+            className="i-ri-loader-2-line size-4 animate-spin text-components-button-destructive-primary-text-disabled"
+          />
           <span>{t(($) => $['operation.regenerate'], { ns: 'common' })}</span>
         </Button>
       </div>
@@ -72,36 +73,28 @@ type IRegenerationCompletedContentProps = {
   onClose: () => void
 }
 
-const RegenerationCompletedContent: FC<IRegenerationCompletedContentProps> = React.memo(
-  ({ onClose }) => {
-    const { t } = useTranslation(['common', 'datasetDocuments'])
-    const targetTime = useRef(Date.now() + 5000)
-    const [countdown] = useCountDown({
-      targetDate: targetTime.current,
-      onEnd: () => {
-        onClose()
-      },
-    })
+const RegenerationCompletedContent = memo(({ onClose }: IRegenerationCompletedContentProps) => {
+  const { t } = useTranslation(['common', 'datasetDocuments'])
+  const countdown = useCountdown(5000, onClose)
 
-    return (
-      <>
-        <div className="pb-4">
-          <span className="title-2xl-semi-bold text-text-primary">
-            {t(($) => $['segment.regenerationSuccessTitle'], { ns: 'datasetDocuments' })}
-          </span>
-          <p className="system-md-regular text-text-secondary">
-            {t(($) => $['segment.regenerationSuccessMessage'], { ns: 'datasetDocuments' })}
-          </p>
-        </div>
-        <div className="flex justify-end pt-6">
-          <Button variant="primary" onClick={onClose}>
-            {`${t(($) => $['operation.close'], { ns: 'common' })}${countdown === 0 ? '' : `(${Math.round(countdown / 1000)})`}`}
-          </Button>
-        </div>
-      </>
-    )
-  },
-)
+  return (
+    <>
+      <div className="pb-4">
+        <span className="title-2xl-semi-bold text-text-primary">
+          {t(($) => $['segment.regenerationSuccessTitle'], { ns: 'datasetDocuments' })}
+        </span>
+        <p className="system-md-regular text-text-secondary">
+          {t(($) => $['segment.regenerationSuccessMessage'], { ns: 'datasetDocuments' })}
+        </p>
+      </div>
+      <div className="flex justify-end pt-6">
+        <Button variant="primary" onClick={onClose}>
+          {`${t(($) => $['operation.close'], { ns: 'common' })}${countdown === 0 ? '' : `(${Math.round(countdown / 1000)})`}`}
+        </Button>
+      </div>
+    </>
+  )
+})
 
 RegenerationCompletedContent.displayName = 'RegenerationCompletedContent'
 
@@ -112,33 +105,49 @@ type IRegenerationModalProps = {
   onClose: () => void
 }
 
-const RegenerationModal: FC<IRegenerationModalProps> = ({
-  isShow,
-  onConfirm,
-  onCancel,
-  onClose,
-}) => {
+function RegenerationUpdates({
+  eventEmitter,
+  onLoadingChange,
+  onSuccessChange,
+}: {
+  eventEmitter: EventEmitter<EventEmitterValue>
+  onLoadingChange: (loading: boolean) => void
+  onSuccessChange: (succeeded: boolean) => void
+}) {
+  eventEmitter.useSubscription((event) => {
+    if (event === 'update-segment') {
+      onLoadingChange(true)
+      onSuccessChange(false)
+    }
+    if (event === 'update-segment-success') onSuccessChange(true)
+    if (event === 'update-segment-done') onLoadingChange(false)
+  })
+
+  return null
+}
+
+const RegenerationModal = ({ isShow, onConfirm, onCancel, onClose }: IRegenerationModalProps) => {
   const [loading, setLoading] = useState(false)
   const [updateSucceeded, setUpdateSucceeded] = useState(false)
   const { eventEmitter } = useEventEmitterContextContext()
 
-  eventEmitter?.useSubscription((v) => {
-    if (v === 'update-segment') {
-      setLoading(true)
-      setUpdateSucceeded(false)
-    }
-    if (v === 'update-segment-success') setUpdateSucceeded(true)
-    if (v === 'update-segment-done') setLoading(false)
-  })
-
   return (
     <AlertDialog open={isShow}>
-      <AlertDialogContent className="w-[calc(100vw-2rem)] max-w-120! overflow-hidden! rounded-2xl! border-none p-6 text-left align-middle shadow-xl">
-        {!loading && !updateSucceeded && (
-          <DefaultContent onCancel={onCancel} onConfirm={onConfirm} />
-        )}
-        {loading && !updateSucceeded && <RegeneratingContent />}
-        {!loading && updateSucceeded && <RegenerationCompletedContent onClose={onClose} />}
+      {eventEmitter && (
+        <RegenerationUpdates
+          eventEmitter={eventEmitter}
+          onLoadingChange={setLoading}
+          onSuccessChange={setUpdateSucceeded}
+        />
+      )}
+      <AlertDialogContent className="overflow-hidden">
+        <div className="p-6">
+          {!loading && !updateSucceeded && (
+            <DefaultContent onCancel={onCancel} onConfirm={onConfirm} />
+          )}
+          {loading && !updateSucceeded && <RegeneratingContent />}
+          {!loading && updateSucceeded && <RegenerationCompletedContent onClose={onClose} />}
+        </div>
       </AlertDialogContent>
     </AlertDialog>
   )

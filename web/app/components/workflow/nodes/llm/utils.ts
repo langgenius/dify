@@ -20,6 +20,20 @@ export const LLMModelIssueCode = {
 export const isEnvironmentModelSource = (modelSelector: ValueSelector | undefined) =>
   modelSelector != null && (modelSelector.length === 0 || modelSelector[0] === 'env')
 
+export const getModelSelectionKey = (
+  source: 'direct' | 'env',
+  provider: string,
+  modelName: string,
+  completionParams: ModelConfig['completion_params'] = {},
+  environmentVariableName = '',
+) => {
+  // Collaborative snapshots can change the order of parameter keys.
+  const parameters = Object.entries(completionParams).sort(([left], [right]) =>
+    left.localeCompare(right),
+  )
+  return JSON.stringify([source, environmentVariableName, provider, modelName, parameters])
+}
+
 export const getLLMEnvironmentModel = (
   modelSelector: ValueSelector | undefined,
   environmentVariables: readonly EnvironmentVariable[],
@@ -99,7 +113,7 @@ export const getHasChildren = (schema: Field) => {
     )
 }
 
-const getTypeOf = (target: any) => {
+const getTypeOf = (target: unknown) => {
   if (target === null) return 'null'
   if (typeof target !== 'object') {
     return typeof target
@@ -108,7 +122,7 @@ const getTypeOf = (target: any) => {
   }
 }
 
-const inferType = (value: any): Type => {
+const inferType = (value: unknown): Type => {
   const type = getTypeOf(value)
   if (type === 'array') return Type.array
   // type boolean will be treated as string
@@ -141,12 +155,12 @@ export const jsonToSchema = (json: any): Field => {
 }
 
 export const checkJsonDepth = (json: any) => {
-  if (!json || getTypeOf(json) !== 'object') return 0
+  if (!json || typeof json !== 'object') return 0
 
   let maxDepth = 0
 
   if (getTypeOf(json) === 'array') {
-    if (json[0] && getTypeOf(json[0]) === 'object') maxDepth = checkJsonDepth(json[0])
+    maxDepth = checkJsonDepth(json[0]) + 1
   } else if (getTypeOf(json) === 'object') {
     const propertyDepths = Object.values(json).map((value) => checkJsonDepth(value))
     maxDepth = propertyDepths.length ? Math.max(...propertyDepths) + 1 : 1
@@ -165,8 +179,8 @@ export const checkJsonSchemaDepth = (schema: Field) => {
       checkJsonSchemaDepth(value),
     )
     maxDepth = propertyDepths.length ? Math.max(...propertyDepths) + 1 : 1
-  } else if (schema.type === Type.array && schema.items && schema.items.type === Type.object) {
-    maxDepth = checkJsonSchemaDepth(schema.items) + 1
+  } else if (schema.type === Type.array) {
+    maxDepth = (schema.items ? checkJsonSchemaDepth(schema.items) : 0) + 1
   }
 
   return maxDepth

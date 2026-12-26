@@ -11,12 +11,11 @@
   },
   "scripts": {
     "test": "vp test",
-    "type-check": "tsc"
+    "type-check": "tsrs --noEmit"
   },
   "devDependencies": {
     "@dify/tsconfig": "workspace:*",
     "@tanstack/form-core": "catalog:",
-    "@typescript/native": "catalog:",
     "jotai": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

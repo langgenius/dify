@@ -1,38 +1,38 @@
-'use client'
 import type { AgentAppCopyPayload } from '@dify/contracts/api/console/agent/types.gen'
 import type { Ref } from 'react'
-import type { AgentFormSource, AgentFormValues, AgentIconSelection } from './agent-form'
+import type { AgentFormSource, AgentFormValues } from './agent-form'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Form } from '@langgenius/dify-ui/form'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { IconPickerDialog } from '@/app/components/base/icon-picker'
-import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { createAgentIconSelection } from './agent-form'
+import {
+  createAgentIconSelection,
+  readAgentFormValues,
+  toAgentIconFields,
+  useAgentFormAutoAvatar,
+} from './agent-form'
 import { AgentFormFields } from './agent-form-fields'
 
-type DuplicateAgentDialogProps = {
+type DuplicateAgentDialogContentProps = {
   agent: AgentFormSource
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  pending: boolean
+  onPreparingChange?: (preparing: boolean) => void
+  onSubmit: (body: AgentAppCopyPayload) => void
 }
 
-type DuplicateAgentFormSessionProps = {
-  agent: AgentFormSource
+type DuplicateAgentFormSessionProps = DuplicateAgentDialogContentProps & {
   nameInputRef: Ref<HTMLInputElement>
-  pending: boolean
-  onCancel: () => void
-  onSubmit: (formValues: AgentFormValues, agentIcon: AgentIconSelection) => void
 }
 
 const getDefaultCopyName = (name: string) => {
@@ -41,30 +41,45 @@ const getDefaultCopyName = (name: string) => {
 }
 
 function DuplicateAgentFormSession({
-  agent,
+  agent: listedAgent,
   nameInputRef,
   pending,
-  onCancel,
+  onPreparingChange,
   onSubmit,
 }: DuplicateAgentFormSessionProps) {
   const { t } = useTranslation(['agentRoster'])
   const { t: tCommon } = useTranslation(['common'])
-  const [initialValues] = useState(() => ({
-    fields: {
-      description: agent.description ?? '',
-      name: getDefaultCopyName(agent.name),
-      role: agent.role ?? '',
-    } satisfies AgentFormValues,
-    icon: createAgentIconSelection(agent),
-    sourceName: agent.name,
-  }))
-  const [agentIcon, setAgentIcon] = useState(initialValues.icon)
-  const [iconPickerOpen, setIconPickerOpen] = useState(false)
+  const queryClient = useQueryClient()
+  const [initialValues] = useState(() => {
+    const agent =
+      queryClient.getQueryData(
+        consoleQuery.agent.byAgentId.get.queryKey({
+          input: { params: { agent_id: listedAgent.id } },
+        }),
+      ) ?? listedAgent
+    return {
+      fields: {
+        description: agent.description ?? '',
+        name: getDefaultCopyName(agent.name),
+        role: agent.role ?? '',
+      } satisfies AgentFormValues,
+      icon: createAgentIconSelection(agent),
+      sourceName: agent.name,
+    }
+  })
+  const [fields, setFields] = useState<AgentFormValues>(initialValues.fields)
+  const { autoAvatar, autoAvatarAction, busy, submitWithIcon } = useAgentFormAutoAvatar({
+    defaultAuto: false,
+    initialIcon: initialValues.icon,
+    fields,
+    pending,
+    onPreparingChange,
+  })
 
   return (
     <>
-      <div className="shrink-0 ps-6 pe-14 pt-6 pb-3">
-        <DialogTitle className="title-2xl-semi-bold text-text-primary">
+      <DialogHeader>
+        <DialogTitle>
           {t(($) => $['roster.duplicateDialog.title'], { ns: 'agentRoster' })}
         </DialogTitle>
         <DialogDescription className="sr-only">
@@ -73,119 +88,66 @@ function DuplicateAgentFormSession({
             name: initialValues.sourceName,
           })}
         </DialogDescription>
-      </div>
+        <DialogHeaderCloseButton
+          aria-label={tCommon(($) => $['operation.close'])}
+          disabled={busy}
+        />
+      </DialogHeader>
       <Form<AgentFormValues>
-        className="flex min-h-0 flex-1 flex-col"
-        onFormSubmit={(formValues) => onSubmit(formValues, agentIcon)}
+        className="contents"
+        onChange={(event) => setFields(readAgentFormValues(event.currentTarget))}
+        onFormSubmit={(formValues) =>
+          submitWithIcon(formValues, (resolvedIcon) =>
+            onSubmit({
+              name: formValues.name.trim(),
+              description: formValues.description.trim(),
+              role: formValues.role.trim(),
+              ...toAgentIconFields(resolvedIcon),
+            }),
+          )
+        }
       >
         <AgentFormFields
           ref={nameInputRef}
           defaultValues={initialValues.fields}
-          icon={agentIcon}
+          icon={autoAvatar.displayIcon}
           iconAriaLabel={t(($) => $['roster.duplicateForm.changeIcon'], {
             ns: 'agentRoster',
             name: initialValues.sourceName,
           })}
-          onIconClick={() => setIconPickerOpen(true)}
+          onIconChange={autoAvatar.selectManualIcon}
+          autoAvatarAction={autoAvatarAction}
         />
-        <div className="flex shrink-0 justify-end gap-2 px-6 pt-5 pb-6">
-          <Button type="button" className="min-w-18" onClick={onCancel} disabled={pending}>
+        <DialogFooter>
+          <DialogClose disabled={busy} render={<Button type="button" className="min-w-18" />}>
             {tCommon(($) => $['operation.cancel'])}
-          </Button>
-          <Button type="submit" variant="primary" className="min-w-18" loading={pending}>
+          </DialogClose>
+          <Button type="submit" variant="primary" className="min-w-18" loading={busy}>
             {tCommon(($) => $['operation.duplicate'])}
           </Button>
-        </div>
+        </DialogFooter>
       </Form>
-      <IconPickerDialog
-        open={iconPickerOpen}
-        defaultValue={agentIcon.type === 'link' ? undefined : agentIcon}
-        onOpenChange={setIconPickerOpen}
-        onConfirm={setAgentIcon}
-      />
     </>
   )
 }
 
-export function DuplicateAgentDialog({ agent, open, onOpenChange }: DuplicateAgentDialogProps) {
-  const { t } = useTranslation(['common', 'agentRoster'])
-  const queryClient = useQueryClient()
-  const latestAgent =
-    queryClient.getQueryData<AgentFormSource>(
-      consoleQuery.agent.byAgentId.get.queryKey({
-        input: {
-          params: {
-            agent_id: agent.id,
-          },
-        },
-      }),
-    ) ?? agent
+export function DuplicateAgentDialogContent({
+  agent,
+  pending,
+  onPreparingChange,
+  onSubmit,
+}: DuplicateAgentDialogContentProps) {
   const nameInputRef = useRef<HTMLInputElement>(null)
-  const duplicateAgentMutation = useMutation(
-    consoleQuery.agent.byAgentId.copy.post.mutationOptions(),
-  )
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen && duplicateAgentMutation.isPending) return
-    onOpenChange(nextOpen)
-  }
-
-  const handleSubmit = (formValues: AgentFormValues, agentIcon: AgentIconSelection) => {
-    if (duplicateAgentMutation.isPending) return
-
-    const body: AgentAppCopyPayload = {
-      name: formValues.name.trim(),
-      description: formValues.description.trim(),
-      role: formValues.role.trim(),
-      icon_type: agentIcon.type,
-      icon: agentIcon.type === 'image' ? agentIcon.fileId : agentIcon.icon,
-      icon_background: agentIcon.type === 'emoji' ? agentIcon.background : undefined,
-    }
-
-    duplicateAgentMutation.mutate(
-      {
-        params: {
-          agent_id: agent.id,
-        },
-        body,
-      },
-      {
-        onSuccess: () => {
-          toast.success(t(($) => $['roster.duplicateSuccess'], { ns: 'agentRoster' }))
-          onOpenChange(false)
-        },
-      },
-    )
-  }
 
   return (
-    <>
-      <Dialog open={open} onOpenChange={handleOpenChange} disablePointerDismissal>
-        <DialogContent
-          initialFocus={nameInputRef}
-          className="flex max-h-[calc(100dvh-2rem)] w-130 flex-col overflow-hidden! p-0!"
-        >
-          <DialogClose
-            disabled={duplicateAgentMutation.isPending}
-            render={
-              <IconButton
-                aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                size="lg"
-                className="absolute inset-e-5 top-5"
-              >
-                <span aria-hidden className="i-ri-close-line size-4" />
-              </IconButton>
-            }
-          />
-          <DuplicateAgentFormSession
-            key={latestAgent.id}
-            agent={latestAgent}
-            nameInputRef={nameInputRef}
-            pending={duplicateAgentMutation.isPending}
-            onCancel={() => onOpenChange(false)}
-            onSubmit={handleSubmit}
-          />
-        </DialogContent>
-      </Dialog>
-    </>
+    <DialogContent initialFocus={nameInputRef} className="w-130">
+      <DuplicateAgentFormSession
+        agent={agent}
+        nameInputRef={nameInputRef}
+        pending={pending}
+        onPreparingChange={onPreparingChange}
+        onSubmit={onSubmit}
+      />
+    </DialogContent>
   )
 }

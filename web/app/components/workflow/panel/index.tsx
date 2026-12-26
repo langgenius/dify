@@ -1,21 +1,13 @@
-import type { FC } from 'react'
-import type { VersionHistoryPanelProps } from '@/app/components/workflow/panel/version-history-panel'
-import { cn } from '@langgenius/dify-ui/cn'
-import dynamic from 'next/dynamic'
-import { memo, useEffect, useRef } from 'react'
+import type { VersionHistoryPanelProps } from './version-history-panel'
+import { lazy, memo, Suspense, useCallback, useEffect } from 'react'
 import { useStore as useReactflow } from 'reactflow'
 import { useShallow } from 'zustand/react/shallow'
 import NodePanel from '../nodes/panel'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import EnvPanel from './env-panel'
 import { getPreviewPanelMaxWidth } from './panel-width'
 
-const VersionHistoryPanel = dynamic(
-  () => import('@/app/components/workflow/panel/version-history-panel'),
-  {
-    ssr: false,
-  },
-)
+const VersionHistoryPanel = lazy(() => import('./version-history-panel'))
 
 export type PanelProps = {
   components?: {
@@ -36,50 +28,42 @@ const getEntryWidth = (entry: ResizeObserverEntry, element: HTMLElement): number
   return element.getBoundingClientRect().width
 }
 
-const useResizeObserver = (callback: (width: number) => void) => {
-  const elementRef = useRef<HTMLDivElement>(null)
-  const widthRef = useRef<number | undefined>(undefined)
-  const animationFrameRef = useRef<number | undefined>(undefined)
+const useResizeObserver = (callback: (width: number) => void) =>
+  useCallback(
+    (element: HTMLDivElement | null) => {
+      if (!element) return
 
-  useEffect(() => {
-    const element = elementRef.current
-    if (!element) return
+      let lastWidth: number | undefined
+      let animationFrame: number | undefined
 
-    widthRef.current = undefined
+      const updateWidth = (width: number) => {
+        if (lastWidth === width) return
 
-    const updateWidth = (width: number) => {
-      if (widthRef.current === width) return
+        lastWidth = width
+        if (animationFrame !== undefined) cancelAnimationFrame(animationFrame)
 
-      widthRef.current = width
-      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current)
-
-      animationFrameRef.current = requestAnimationFrame(() => {
-        animationFrameRef.current = undefined
-        callback(width)
-      })
-    }
-
-    const resizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) updateWidth(getEntryWidth(entry, element))
-    })
-
-    resizeObserver.observe(element)
-
-    const initialWidth = element.getBoundingClientRect().width
-    updateWidth(initialWidth)
-
-    return () => {
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current)
-        animationFrameRef.current = undefined
+        animationFrame = requestAnimationFrame(() => {
+          animationFrame = undefined
+          callback(width)
+        })
       }
-      resizeObserver.disconnect()
-    }
-  }, [callback])
-  return elementRef
-}
 
-const Panel: FC<PanelProps> = ({ components, versionHistoryPanelProps }) => {
+      const resizeObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) updateWidth(getEntryWidth(entry, element))
+      })
+
+      resizeObserver.observe(element)
+      updateWidth(element.getBoundingClientRect().width)
+
+      return () => {
+        if (animationFrame !== undefined) cancelAnimationFrame(animationFrame)
+        resizeObserver.disconnect()
+      }
+    },
+    [callback],
+  )
+
+const Panel = ({ components, versionHistoryPanelProps }: PanelProps) => {
   const selectedNode = useReactflow(
     useShallow((s) => {
       const nodes = s.getNodes()
@@ -123,7 +107,7 @@ const Panel: FC<PanelProps> = ({ components, versionHistoryPanelProps }) => {
       ref={rightPanelRef}
       data-workflow-right-panel
       tabIndex={-1}
-      className={cn('absolute top-14 right-0 bottom-1 z-10 flex outline-hidden')}
+      className="pointer-events-auto relative isolate flex outline-hidden"
       key={`${isRestoring}`}
     >
       {components?.left}
@@ -131,7 +115,9 @@ const Panel: FC<PanelProps> = ({ components, versionHistoryPanelProps }) => {
       <div className="relative" ref={otherPanelRef}>
         {components?.right}
         {showWorkflowVersionHistoryPanel && versionHistoryPanelProps && (
-          <VersionHistoryPanel {...versionHistoryPanelProps} />
+          <Suspense fallback={null}>
+            <VersionHistoryPanel {...versionHistoryPanelProps} />
+          </Suspense>
         )}
         {showEnvPanel && <EnvPanel />}
       </div>

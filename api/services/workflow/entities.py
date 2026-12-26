@@ -3,12 +3,13 @@ Pydantic models for async workflow trigger system.
 """
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from models.enums import AppTriggerType, WorkflowRunTriggeredFrom
+from models.enums import AppTriggerType, CreatorUserRole, WorkflowRunTriggeredFrom
 
 
 class AsyncTriggerStatus(StrEnum):
@@ -98,12 +99,6 @@ class WorkflowTaskData(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
 
-class WorkflowResumeTaskData(BaseModel):
-    """Payload for workflow resumption tasks."""
-
-    workflow_run_id: str
-
-
 class AsyncTriggerExecutionResult(BaseModel):
     """Result from async trigger-based workflow execution"""
 
@@ -152,20 +147,21 @@ class TriggerLogResponse(BaseModel):
     model_config = ConfigDict(use_enum_values=True)
 
 
-class WorkflowScheduleCFSPlanEntity(BaseModel):
-    """
-    CFS plan entity.
-    Ensure each workflow run inside Dify is associated with a CFS(Completely Fair Scheduler) plan.
+@dataclass(frozen=True, slots=True)
+class TriggerActor:
+    """Identity resolved by a trigger's tenant-scoped admission/provisioning path."""
 
-    """
+    id: str
+    role: CreatorUserRole
 
-    class Strategy(StrEnum):
-        """
-        CFS plan strategy.
-        """
 
-        TimeSlice = "time-slice"  # time-slice based plan
-        Nop = "nop"  # no plan, just run the workflow
+@dataclass(frozen=True, slots=True)
+class TriggerWorkflowSnapshot:
+    """Published workflow values needed after the read transaction has closed."""
 
-    schedule_strategy: Strategy
-    granularity: int = Field(default=-1)  # -1 means infinite
+    id: str
+    tenant_id: str
+    app_id: str
+    type: str
+    version: str
+    graph: str

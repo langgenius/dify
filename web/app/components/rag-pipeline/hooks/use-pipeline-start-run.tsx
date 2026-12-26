@@ -1,7 +1,7 @@
 import type { useNodesSyncDraft } from './use-nodes-sync-draft'
 import { useCallback } from 'react'
 import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-workflow-panel-interactions'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { useInputFieldPanel } from './use-input-field-panel'
 import { useNodesSyncDraftByCanEdit } from './use-nodes-sync-draft'
@@ -46,7 +46,12 @@ const usePipelineStartRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
     await doSyncWorkflowDraft()
     setIsPreparingDataSource?.(true)
     setShowDebugAndPreviewPanel(true)
-  }, [workflowStore, handleCancelDebugAndPreviewPanel, doSyncWorkflowDraft])
+  }, [
+    workflowStore,
+    handleCancelDebugAndPreviewPanel,
+    doSyncWorkflowDraft,
+    closeAllInputFieldPanels,
+  ])
 
   const handleStartWorkflowRun = useCallback(() => {
     handleWorkflowStartRunInWorkflow()

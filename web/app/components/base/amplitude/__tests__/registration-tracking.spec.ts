@@ -10,6 +10,7 @@ import {
 } from '../registration-tracking'
 
 const mockTrackEvent = vi.hoisted(() => vi.fn())
+const mockFlushEvents = vi.hoisted(() => vi.fn())
 const mockAmplitudeInitialized = vi.hoisted(() => ({ value: true }))
 const mockConsent = vi.hoisted(() => ({
   value: 'granted' as 'unknown' | 'denied' | 'granted' | 'disabled',
@@ -17,6 +18,7 @@ const mockConsent = vi.hoisted(() => ({
 
 vi.mock('../utils', () => ({
   trackEvent: (...args: unknown[]) => mockTrackEvent(...args),
+  flushEvents: mockFlushEvents,
 }))
 
 vi.mock('../init', () => ({
@@ -39,7 +41,22 @@ describe('registration tracking', () => {
     vi.clearAllMocks()
     vi.unstubAllGlobals()
     vi.useRealTimers()
-    window.sessionStorage.clear()
+    // A fresh storage boundary avoids happy-dom's bound methods leaking fault injection.
+    const entries = new Map<string, string>()
+    vi.spyOn(window, 'sessionStorage', 'get').mockReturnValue({
+      get length() {
+        return entries.size
+      },
+      clear: () => entries.clear(),
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        entries.set(key, value)
+      },
+      removeItem: (key: string) => {
+        entries.delete(key)
+      },
+      key: (index: number) => [...entries.keys()][index] ?? null,
+    })
     mockConsent.value = 'granted'
     mockAmplitudeInitialized.value = true
     mockTrackEvent.mockImplementation(successResult)
@@ -52,6 +69,8 @@ describe('registration tracking', () => {
 
   afterEach(() => {
     discardRegistrationSessionState()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     vi.useRealTimers()
   })
 
@@ -127,10 +146,10 @@ describe('registration tracking', () => {
       expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
     })
 
-    it('discards a pending marker and GA guard at an account boundary', async () => {
+    it('discards a pending marker and OAuth signal at an account boundary', async () => {
       mockConsent.value = 'unknown'
       rememberRegistrationSuccess({ method: 'email' })
-      window.sessionStorage.setItem('oauth_registration_ga_sent', 'true')
+      window.sessionStorage.setItem('oauth_registration_signal', 'true')
 
       discardRegistrationSessionState()
       mockConsent.value = 'granted'
@@ -138,7 +157,7 @@ describe('registration tracking', () => {
 
       expect(mockTrackEvent).not.toHaveBeenCalled()
       expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
-      expect(window.sessionStorage.getItem('oauth_registration_ga_sent')).toBeNull()
+      expect(window.sessionStorage.getItem('oauth_registration_signal')).toBeNull()
     })
 
     it.each(['denied', 'disabled'] as const)(
@@ -177,14 +196,8 @@ describe('registration tracking', () => {
     it('swallows sessionStorage write errors without notifying consumers', () => {
       const listener = vi.fn()
       const unsubscribe = subscribeRegistrationSuccess(listener)
-      vi.stubGlobal('window', {
-        sessionStorage: {
-          getItem: vi.fn(() => null),
-          setItem: () => {
-            throw new Error('quota exceeded')
-          },
-          removeItem: vi.fn(),
-        },
+      vi.spyOn(window.sessionStorage, 'setItem').mockImplementation(() => {
+        throw new Error('quota exceeded')
       })
 
       expect(rememberRegistrationSuccess({ method: 'email' })).toBe(false)
@@ -194,6 +207,34 @@ describe('registration tracking', () => {
   })
 
   describe('flushRegistrationSuccess', () => {
+    it.each([
+      { utmInfo: undefined, eventName: 'user_registration_success' },
+      { utmInfo: { utm_source: 'blog' }, eventName: 'user_registration_success_with_utm' },
+    ])(
+      'reports $eventName with the End User entry mode and an independent device identity',
+      async ({ utmInfo, eventName }) => {
+        mockTrackEvent.mockReturnValue(successResult())
+        rememberRegistrationSuccess({ method: 'oauth', entryMode: 'end_user', utmInfo })
+
+        const { registrationId, occurredAt } = getStoredMarker()
+        await flushRegistrationSuccess()
+
+        expect(mockTrackEvent).toHaveBeenCalledExactlyOnceWith(
+          eventName,
+          expect.objectContaining({ method: 'oauth', entry_mode: 'end_user', ...utmInfo }),
+          {
+            insert_id: registrationId,
+            time: occurredAt,
+            device_id: registrationId,
+            user_id: undefined,
+            session_id: -1,
+          },
+        )
+        expect(mockFlushEvents).toHaveBeenCalledOnce()
+        expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
+      },
+    )
+
     it('waits for a successful SDK result before acknowledging the marker', async () => {
       let resolveTrack!: (result: { code: number }) => void
       mockTrackEvent.mockReturnValue({
@@ -211,6 +252,7 @@ describe('registration tracking', () => {
         'user_registration_success_with_utm',
         {
           method: 'oauth',
+          entry_mode: 'console',
           utm_source: 'blog',
           registration_id: '11111111-1111-4111-8111-111111111111',
           event_version: 2,
@@ -336,6 +378,7 @@ describe('registration tracking', () => {
     })
 
     it('does not retry an acknowledgement-failed marker after an account boundary', async () => {
+      vi.useFakeTimers()
       rememberRegistrationSuccess({ method: 'email' })
       mockTrackEvent.mockReturnValueOnce({ promise: Promise.reject(new Error('network failed')) })
 
@@ -343,6 +386,7 @@ describe('registration tracking', () => {
       expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).not.toBeNull()
 
       discardRegistrationSessionState()
+      await vi.advanceTimersByTimeAsync(1000)
       await flushRegistrationSuccess()
 
       expect(mockTrackEvent).toHaveBeenCalledTimes(1)
@@ -498,16 +542,11 @@ describe('registration tracking', () => {
     })
 
     it('handles storage read errors without throwing', async () => {
-      vi.stubGlobal('window', {
-        sessionStorage: {
-          getItem: () => {
-            throw new Error('read failed')
-          },
-          setItem: vi.fn(),
-          removeItem: () => {
-            throw new Error('remove failed')
-          },
-        },
+      vi.spyOn(window.sessionStorage, 'getItem').mockImplementation(() => {
+        throw new Error('read failed')
+      })
+      vi.spyOn(window.sessionStorage, 'removeItem').mockImplementation(() => {
+        throw new Error('remove failed')
       })
 
       await expect(flushRegistrationSuccess()).resolves.toBeUndefined()
@@ -517,15 +556,8 @@ describe('registration tracking', () => {
     it('retains the same marker when acknowledgement removal fails', async () => {
       rememberRegistrationSuccess({ method: 'email' })
       const raw = window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)
-      const removeItem = vi.fn(() => {
+      vi.spyOn(window.sessionStorage, 'removeItem').mockImplementation(() => {
         throw new Error('remove failed')
-      })
-      vi.stubGlobal('window', {
-        sessionStorage: {
-          getItem: () => raw,
-          setItem: vi.fn(),
-          removeItem,
-        },
       })
 
       await expect(flushRegistrationSuccess()).resolves.toBeUndefined()
@@ -533,17 +565,15 @@ describe('registration tracking', () => {
 
       expect(mockTrackEvent).toHaveBeenCalledTimes(2)
       expect(mockTrackEvent.mock.calls[0]?.[2]).toEqual(mockTrackEvent.mock.calls[1]?.[2])
-      expect(removeItem).toHaveBeenCalledTimes(2)
+      expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBe(raw)
     })
 
     it('no-ops when sessionStorage access is blocked', async () => {
-      vi.stubGlobal('window', {
-        get sessionStorage() {
-          throw new Error('storage disabled')
-        },
+      vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+        throw new Error('storage disabled')
       })
 
-      expect(() => rememberRegistrationSuccess({ method: 'email' })).not.toThrow()
+      expect(rememberRegistrationSuccess({ method: 'email' })).toBe(false)
       await expect(flushRegistrationSuccess()).resolves.toBeUndefined()
       expect(mockTrackEvent).not.toHaveBeenCalled()
     })

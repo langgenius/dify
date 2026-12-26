@@ -1,30 +1,29 @@
-'use client'
-
-import type { FC } from 'react'
 import type { DeliveryMethod } from '../../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
-import Badge from '@/app/components/base/badge'
+import { TextLink } from '@/app/components/base/text-link'
 import useWorkflowNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { isTriggerWorkflow } from '@/app/components/workflow/utils/workflow-entry'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { DeliveryMethodType } from '../../types'
+import { EmailUpgradeDialogContent } from './email-upgrade-dialog-content'
 
 const i18nPrefix = 'nodes.humanInput'
 
 type MethodSelectorProps = {
   data: DeliveryMethod[]
   onAdd: (method: DeliveryMethod) => void
-  onShowUpgradeTip: () => void
 }
 
-const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip }) => {
+const MethodSelector = ({ data, onAdd }: MethodSelectorProps) => {
   const { t } = useTranslation(['workflowHumanInput'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -53,6 +52,42 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
     }
   }, [data, humanInputEmailDeliveryEnabled])
 
+  const emailOptionClassName = cn(
+    'relative flex w-full items-center gap-1 rounded-lg p-1 ps-3 text-start hover:bg-state-base-hover',
+    (emailDeliveryInfo.added || humanInputEmailDeliveryEnabled === undefined) &&
+      'cursor-not-allowed bg-transparent hover:bg-transparent',
+  )
+
+  const emailOptionContent = (
+    <>
+      <div
+        className={cn(
+          'rounded-sm border border-divider-regular bg-components-icon-bg-blue-solid p-1',
+          emailDeliveryInfo.added && 'opacity-50',
+        )}
+      >
+        <span aria-hidden className="i-ri-mail-send-fill size-4 text-text-primary-on-surface" />
+      </div>
+      <div className={cn('p-1', emailDeliveryInfo.added && 'opacity-50')}>
+        <div className="mb-0.5 truncate system-sm-medium text-text-primary">
+          {t(($) => $[`${i18nPrefix}.deliveryMethod.types.email.title`], {
+            ns: 'workflowHumanInput',
+          })}
+        </div>
+        <div className="truncate system-xs-regular text-text-tertiary">
+          {t(($) => $[`${i18nPrefix}.deliveryMethod.types.email.description`], {
+            ns: 'workflowHumanInput',
+          })}
+        </div>
+      </div>
+      {emailDeliveryInfo.added && (
+        <div className="absolute inset-e-3 top-3.25 system-xs-regular text-text-tertiary">
+          {t(($) => $[`${i18nPrefix}.deliveryMethod.added`], { ns: 'workflowHumanInput' })}
+        </div>
+      )}
+    </>
+  )
+
   return (
     <Popover>
       <PopoverTrigger
@@ -68,15 +103,16 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
         }
       />
       <PopoverContent
-        placement="bottom-end"
+        align="end"
         sideOffset={4}
         className="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
       >
         <div className="w-90 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs">
           <div className="p-1">
-            <div
+            <button
+              type="button"
               className={cn(
-                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 pl-3 hover:bg-state-base-hover',
+                'relative flex w-full items-center gap-1 rounded-lg p-1 ps-3 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 webAppDeliveryInfo.disabled &&
                   'cursor-not-allowed bg-transparent hover:bg-transparent',
               )}
@@ -113,71 +149,47 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                 </div>
               </div>
               {webAppDeliveryInfo.added && (
-                <div className="absolute top-3.25 right-3 system-xs-regular text-text-tertiary">
+                <div className="absolute inset-e-3 top-3.25 system-xs-regular text-text-tertiary">
                   {t(($) => $[`${i18nPrefix}.deliveryMethod.added`], { ns: 'workflowHumanInput' })}
                 </div>
               )}
               {webAppDeliveryInfo.isTriggerMode && !webAppDeliveryInfo.added && (
-                <div className="absolute top-3.25 right-3 system-xs-regular text-text-tertiary">
+                <div className="absolute inset-e-3 top-3.25 system-xs-regular text-text-tertiary">
                   {t(($) => $[`${i18nPrefix}.deliveryMethod.notAvailableInTriggerMode`], {
                     ns: 'workflowHumanInput',
                   })}
                 </div>
               )}
-            </div>
-            <div
-              className={cn(
-                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 pl-3 hover:bg-state-base-hover',
-                (emailDeliveryInfo.added || humanInputEmailDeliveryEnabled === undefined) &&
-                  'cursor-not-allowed bg-transparent hover:bg-transparent',
-              )}
-              onClick={() => {
-                if (humanInputEmailDeliveryEnabled === undefined) return
-                if (emailDeliveryInfo.noPermission) {
-                  onShowUpgradeTip()
-                  return
-                }
-                if (emailDeliveryInfo.added) return
-                onAdd({
-                  id: uuid4(),
-                  type: DeliveryMethodType.Email,
-                  enabled: false,
-                })
-              }}
-            >
-              <div
+            </button>
+            {emailDeliveryInfo.noPermission ? (
+              <Dialog>
+                <DialogTrigger className={emailOptionClassName}>{emailOptionContent}</DialogTrigger>
+                <EmailUpgradeDialogContent />
+              </Dialog>
+            ) : (
+              <button
+                type="button"
                 className={cn(
-                  'rounded-sm border border-divider-regular bg-components-icon-bg-blue-solid p-1',
-                  emailDeliveryInfo.added && 'opacity-50',
+                  emailOptionClassName,
+                  'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 )}
+                onClick={() => {
+                  if (humanInputEmailDeliveryEnabled === undefined || emailDeliveryInfo.added)
+                    return
+                  onAdd({
+                    id: uuid4(),
+                    type: DeliveryMethodType.Email,
+                    enabled: false,
+                  })
+                }}
               >
-                <span
-                  aria-hidden
-                  className="i-ri-mail-send-fill size-4 text-text-primary-on-surface"
-                />
-              </div>
-              <div className={cn('p-1', emailDeliveryInfo.added && 'opacity-50')}>
-                <div className="mb-0.5 truncate system-sm-medium text-text-primary">
-                  {t(($) => $[`${i18nPrefix}.deliveryMethod.types.email.title`], {
-                    ns: 'workflowHumanInput',
-                  })}
-                </div>
-                <div className="truncate system-xs-regular text-text-tertiary">
-                  {t(($) => $[`${i18nPrefix}.deliveryMethod.types.email.description`], {
-                    ns: 'workflowHumanInput',
-                  })}
-                </div>
-              </div>
-              {emailDeliveryInfo.added && (
-                <div className="absolute top-3.25 right-3 system-xs-regular text-text-tertiary">
-                  {t(($) => $[`${i18nPrefix}.deliveryMethod.added`], { ns: 'workflowHumanInput' })}
-                </div>
-              )}
-            </div>
+                {emailOptionContent}
+              </button>
+            )}
             {/* Slack */}
             <div
               className={cn(
-                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 pl-3 hover:bg-state-base-hover',
+                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 ps-3 hover:bg-state-base-hover',
                 'cursor-not-allowed bg-transparent hover:bg-transparent',
               )}
             >
@@ -204,14 +216,14 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                   })}
                 </div>
               </div>
-              <div className="absolute top-2 right-2">
-                <Badge className="h-4">COMING SOON</Badge>
+              <div className="absolute inset-e-2 top-2">
+                <Badge size="xs">COMING SOON</Badge>
               </div>
             </div>
             {/* Teams */}
             <div
               className={cn(
-                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 pl-3 hover:bg-state-base-hover',
+                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 ps-3 hover:bg-state-base-hover',
                 'cursor-not-allowed bg-transparent hover:bg-transparent',
               )}
             >
@@ -238,14 +250,14 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                   })}
                 </div>
               </div>
-              <div className="absolute top-2 right-2">
-                <Badge className="h-4">COMING SOON</Badge>
+              <div className="absolute inset-e-2 top-2">
+                <Badge size="xs">COMING SOON</Badge>
               </div>
             </div>
             {/* Discord */}
             <div
               className={cn(
-                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 pl-3 hover:bg-state-base-hover',
+                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 ps-3 hover:bg-state-base-hover',
                 'cursor-not-allowed bg-transparent hover:bg-transparent',
               )}
             >
@@ -272,8 +284,8 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                   })}
                 </div>
               </div>
-              <div className="absolute top-2 right-2">
-                <Badge className="h-4">COMING SOON</Badge>
+              <div className="absolute inset-e-2 top-2">
+                <Badge size="xs">COMING SOON</Badge>
               </div>
             </div>
           </div>
@@ -301,11 +313,7 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                   i18nKey={($) => $[`${i18nPrefix}.deliveryMethod.contactTip2`]}
                   ns="workflowHumanInput"
                   components={{
-                    email: (
-                      <a href="mailto:support@dify.ai" className="text-text-accent-light-mode-only">
-                        support@dify.ai
-                      </a>
-                    ),
+                    email: <TextLink href="mailto:support@dify.ai">support@dify.ai</TextLink>,
                   }}
                 />
               </div>

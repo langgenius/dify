@@ -1,29 +1,35 @@
-import type { FC } from 'react'
 import type { LLMNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useLayoutEffect, useRef } from 'react'
+import { useAtomValue } from 'jotai'
+import { memo, useCallback, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
-import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import FormInputTypeSwitch from '@/app/components/workflow/nodes/_base/components/form-input-type-switch'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
 import VarList from '@/app/components/workflow/nodes/_base/components/variable/var-list'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { FlowType } from '@/types/common'
-import { fetchAndMergeValidCompletionParams } from '@/utils/completion-params'
+import {
+  fetchAndMergeValidCompletionParams,
+  fetchModelParameterRulesForModel,
+  formatRemovedCompletionParams,
+} from '@/utils/completion-params'
+import { getErrorMessage } from '@/utils/error-message'
 import { extractPluginId } from '../../utils/plugin'
 import ConfigVision from '../_base/components/config-vision'
 import VarReferencePicker from '../_base/components/variable/var-reference-picker'
@@ -32,22 +38,45 @@ import PanelMemorySection from './components/panel-memory-section'
 import PanelOutputSection from './components/panel-output-section'
 import ReasoningFormatConfig from './components/reasoning-format-config'
 import useConfig from './use-config'
-import { getLLMEnvironmentModel, getLLMModelIssue, LLMModelIssueCode } from './utils'
+import {
+  getLLMEnvironmentModel,
+  getLLMModelIssue,
+  getModelSelectionKey,
+  LLMModelIssueCode,
+} from './utils'
 
 const i18nPrefix = 'nodes.llm'
 
-const getModelSelectionKey = (
-  source: 'direct' | 'env',
-  provider: string,
-  modelName: string,
-  completionParams: LLMNodeType['model']['completion_params'],
-  environmentVariableName = '',
-) =>
-  `${source}:${environmentVariableName}:${provider}:${modelName}:${JSON.stringify(completionParams)}`
+const getRemovedParametersForWarning = async (
+  previousModel: LLMNodeType['model'],
+  removedDetails: Record<string, string>,
+) => {
+  const removed = Object.entries(removedDetails)
+  if (
+    !previousModel.provider ||
+    !previousModel.name ||
+    !removed.some(([, reason]) => reason === 'unsupported')
+  )
+    return removed
 
-const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
+  const previousRules = await fetchModelParameterRulesForModel(
+    previousModel.provider,
+    previousModel.name,
+  ).catch(() => [])
+  // An empty response can also mean the previous model's rules are unavailable.
+  if (!previousRules.length) return removed
+
+  return removed.filter(
+    ([name, reason]) =>
+      reason !== 'unsupported' ||
+      previousRules.some((rule) => rule.name === name || rule.use_template === name),
+  )
+}
+
+const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
   const { t } = useTranslation(['common', 'workflow', 'modelProvider', 'workflowModels'])
-  const flowType = useHooksStore((s) => s.configsMap?.flowType)
+  const resourceKind = useAtomValue(editorResourceKindAtom)
+  const workflowStore = useWorkflowStore()
   const {
     readOnly,
     inputs,
@@ -55,7 +84,7 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
     environmentVariables,
     isEnvironmentModelSource,
     isChatModel,
-    isChatMode,
+    isChatflow,
     isCompletionModel,
     shouldShowContextTip,
     isVisionModel,
@@ -119,39 +148,56 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
   }, [modelSelectionKey])
 
   const handleModelChange = useCallback(
-    (model: { provider: string; modelId: string; mode?: string }) => {
+    async (
+      nextModel: { provider: string; modelId: string; mode?: string },
+      environmentVariableName?: string,
+    ) => {
       const baselineSelectionKey = modelSelectionKeyRef.current
       const requestGeneration = ++modelSelectionRequestGenerationRef.current
-      ;(async () => {
-        try {
-          const { params: filtered, removedDetails } = await fetchAndMergeValidCompletionParams(
-            model.provider,
-            model.modelId,
-            inputs.model.completion_params,
-            true,
+      const environmentSelector = environmentVariableName ? ['env', environmentVariableName] : null
+      const targetEnvironmentModel = environmentSelector
+        ? getLLMEnvironmentModel(environmentSelector, environmentVariables)
+        : undefined
+      const isCurrentRequest = () =>
+        modelSelectionRequestGenerationRef.current === requestGeneration &&
+        modelSelectionKeyRef.current === baselineSelectionKey &&
+        (!environmentSelector ||
+          getLLMEnvironmentModel(
+            environmentSelector,
+            workflowStore.getState().environmentVariables,
+          ) === targetEnvironmentModel)
+      try {
+        const { params, removedDetails } = await fetchAndMergeValidCompletionParams(
+          nextModel.provider,
+          nextModel.modelId,
+          inputs.model.completion_params,
+          true,
+        )
+        if (!isCurrentRequest()) return
+        const removed = await getRemovedParametersForWarning(inputs.model, removedDetails)
+        if (!isCurrentRequest()) return
+        if (environmentSelector) handleModelSelectorChange(environmentSelector, params)
+        else handleModelChanged(nextModel, params)
+        if (removed.length)
+          toast.warning(
+            t(($) => $['modelProvider.parametersInvalidRemoved'], {
+              ns: 'modelProvider',
+              parameters: formatRemovedCompletionParams(removed),
+            }),
           )
-          if (
-            modelSelectionRequestGenerationRef.current !== requestGeneration ||
-            modelSelectionKeyRef.current !== baselineSelectionKey
-          )
-            return
-          const keys = Object.keys(removedDetails)
-          if (keys.length)
-            toast.warning(
-              `${t(($) => $['modelProvider.parametersInvalidRemoved'], { ns: 'modelProvider' })}: ${keys.map((k) => `${k} (${removedDetails[k]})`).join(', ')}`,
-            )
-          handleModelChanged(model, filtered)
-        } catch {
-          if (
-            modelSelectionRequestGenerationRef.current !== requestGeneration ||
-            modelSelectionKeyRef.current !== baselineSelectionKey
-          )
-            return
-          toast.error(t(($) => $.error, { ns: 'common' }))
-        }
-      })()
+      } catch (error) {
+        if (isCurrentRequest())
+          toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
+      }
     },
-    [handleModelChanged, inputs.model.completion_params, t],
+    [
+      environmentVariables,
+      handleModelChanged,
+      handleModelSelectorChange,
+      inputs.model,
+      t,
+      workflowStore,
+    ],
   )
 
   const llmEnvironmentVariables = environmentVariables.filter(
@@ -160,49 +206,19 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
 
   const handleEnvironmentModelChange = useCallback(
     (environmentVariableName: string) => {
-      const baselineSelectionKey = modelSelectionKeyRef.current
-      const requestGeneration = ++modelSelectionRequestGenerationRef.current
       const modelSelector = ['env', environmentVariableName]
       const selectedModel = getLLMEnvironmentModel(modelSelector, environmentVariables)
-      if (!selectedModel) {
-        handleModelSelectorChange(modelSelector)
+      if (!selectedModel || selectedModel.completion_params !== undefined) {
+        modelSelectionRequestGenerationRef.current++
+        handleModelSelectorChange(modelSelector, selectedModel?.completion_params)
         return
       }
-      if (selectedModel.completion_params !== undefined) {
-        handleModelSelectorChange(modelSelector, selectedModel.completion_params)
-        return
-      }
-
-      ;(async () => {
-        try {
-          const { params: filtered, removedDetails } = await fetchAndMergeValidCompletionParams(
-            selectedModel.provider,
-            selectedModel.name,
-            inputs.model.completion_params,
-            true,
-          )
-          if (
-            modelSelectionRequestGenerationRef.current !== requestGeneration ||
-            modelSelectionKeyRef.current !== baselineSelectionKey
-          )
-            return
-          const keys = Object.keys(removedDetails)
-          if (keys.length)
-            toast.warning(
-              `${t(($) => $['modelProvider.parametersInvalidRemoved'], { ns: 'modelProvider' })}: ${keys.map((key) => `${key} (${removedDetails[key]})`).join(', ')}`,
-            )
-          handleModelSelectorChange(modelSelector, filtered)
-        } catch {
-          if (
-            modelSelectionRequestGenerationRef.current !== requestGeneration ||
-            modelSelectionKeyRef.current !== baselineSelectionKey
-          )
-            return
-          toast.error(t(($) => $.error, { ns: 'common' }))
-        }
-      })()
+      void handleModelChange(
+        { provider: selectedModel.provider, modelId: selectedModel.name },
+        environmentVariableName,
+      )
     },
-    [environmentVariables, handleModelSelectorChange, inputs.model, t],
+    [environmentVariables, handleModelChange, handleModelSelectorChange],
   )
 
   return (
@@ -213,7 +229,7 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
           required
           warningDot={hasModelWarning}
           operations={
-            flowType === FlowType.snippet && !isEnvironmentModelSource ? undefined : (
+            resourceKind === 'snippet' && !isEnvironmentModelSource ? undefined : (
               <FormInputTypeSwitch
                 value={isEnvironmentModelSource ? VarKindType.variable : VarKindType.constant}
                 readonly={readOnly}
@@ -236,10 +252,12 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
               >
                 <SelectTrigger
                   aria-label={t(($) => $[`${i18nPrefix}.model`], { ns: 'workflowModels' })}
-                  className="w-full"
                 >
-                  {selectedEnvironmentVariableName ??
-                    t(($) => $['nodes.common.typeSwitch.variable'], { ns: 'workflow' })}
+                  <SelectValue>
+                    {selectedEnvironmentVariableName ??
+                      t(($) => $['nodes.common.typeSwitch.variable'], { ns: 'workflow' })}
+                  </SelectValue>
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {llmEnvironmentVariables.map((variable) => (
@@ -258,7 +276,9 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
               provider={model?.provider}
               completionParams={model?.completion_params}
               modelId={model?.name}
-              setModel={handleModelChange}
+              setModel={(nextModel) => {
+                void handleModelChange(nextModel)
+              }}
               onCompletionParamsChange={handleCompletionParamsChange}
               hideDebugWithMultipleModel
               debugWithMultipleModel={false}
@@ -273,7 +293,7 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
         {/* knowledge */}
         <Field
           title={t(($) => $[`${i18nPrefix}.context`], { ns: 'workflowModels' })}
-          tooltip={t(($) => $[`${i18nPrefix}.contextTooltip`], { ns: 'workflowModels' })!}
+          tooltip={t(($) => $[`${i18nPrefix}.contextTooltip`], { ns: 'workflowModels' })}
         >
           <>
             <VarReferencePicker
@@ -299,7 +319,7 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
             nodeId={id}
             filterVar={isShowVars ? filterJinja2InputVar : filterInputVar}
             isChatModel={isChatModel}
-            isChatApp={isChatMode}
+            isChatApp={isChatflow}
             isShowContext
             payload={inputs.prompt_template}
             onChange={handlePromptChange}
@@ -318,7 +338,7 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
                 <button
                   type="button"
                   aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $['nodes.templateTransform.inputVars'], { ns: 'workflow' })}`}
-                  className="cursor-pointer rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={handleAddEmptyVariable}
                 >
                   <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />
@@ -338,19 +358,19 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
           </Field>
         )}
 
-        {isChatMode && (
+        {isChatflow && (
           <>
             <Split />
             <PanelMemorySection
               readOnly={readOnly}
-              isChatMode={isChatMode}
+              isChatflow={isChatflow}
               isChatModel={isChatModel}
               isCompletionModel={isCompletionModel}
               inputs={inputs}
               hasSetBlockStatus={hasSetBlockStatus}
               availableVars={availableVars}
               availableNodesWithParent={availableNodesWithParent}
-              flowType={flowType}
+              resourceKind={resourceKind}
               handleSyeQueryChange={handleSyeQueryChange}
               handleMemoryChange={handleMemoryChange}
             />
@@ -389,4 +409,4 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

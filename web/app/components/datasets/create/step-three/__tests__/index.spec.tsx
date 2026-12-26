@@ -9,15 +9,6 @@ vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.dify.ai${path}`,
 }))
 
-vi.mock('@/hooks/use-breakpoints', () => ({
-  MediaType: {
-    mobile: 'mobile',
-    tablet: 'tablet',
-    pc: 'pc',
-  },
-  default: () => 'pc',
-}))
-
 describe('StepThree', () => {
   it('shows the created dataset while its documents are processed', () => {
     render(<StepThree datasetName="Product docs" />)
@@ -42,7 +33,9 @@ describe('StepThree', () => {
     render(<StepThree />)
 
     expect(
-      screen.getByRole('link', { name: 'datasetPipeline.addDocuments.stepThree.learnMore' }),
+      screen.getByRole('link', {
+        name: 'datasetPipeline.addDocuments.stepThree.learnMore common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute(
       'href',
       'https://docs.dify.ai/use-dify/knowledge/integrate-knowledge-within-application',

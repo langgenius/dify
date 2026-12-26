@@ -25,3 +25,4 @@ class DatasourceOAuthClientConfigRecord:
 
     encrypted_tenant_params: Mapping[str, object] | None
     system_credentials: Mapping[str, object] | None
+    tenant_enabled: bool

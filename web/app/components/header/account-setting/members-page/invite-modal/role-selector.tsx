@@ -1,9 +1,8 @@
-'use client'
-
 import type { Role } from '@/models/access-control'
 import { Field, FieldError } from '@langgenius/dify-ui/field'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -15,11 +14,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
-import { useWorkspaceRoleList } from '@/service/access-control/use-workspace-roles'
+import { workspaceRoleListInfiniteOptions } from '../../workspace-role-list-query'
 
 type RoleSelectorProps = {
   hasServerError?: boolean
@@ -65,11 +65,13 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
-  } = useWorkspaceRoleList({
-    page: 1,
-    limit: PAGE_SIZE,
-    language,
-  })
+  } = useInfiniteQuery(
+    workspaceRoleListInfiniteOptions({
+      page: 1,
+      limit: PAGE_SIZE,
+      language,
+    }),
+  )
 
   useEffect(() => {
     const hasMore = hasNextPage ?? true
@@ -135,9 +137,9 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
         return t(($) => $['members.normalTip'], { ns: 'workspaceMembers' })
       case 'dataset_operator':
         return t(($) => $['members.datasetOperatorTip'], { ns: 'workspaceMembers' })
+      default:
+        return t(($) => $['role.noDescription'], { ns: 'permission' })
     }
-
-    return t(($) => $['role.noDescription'], { ns: 'permission' })
   }
 
   return (
@@ -157,6 +159,7 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
           <SelectValue
             placeholder={t(($) => $['members.selectRole'], { ns: 'workspaceMembers' })}
           />
+          <SelectIcon />
         </SelectTrigger>
         <SelectPortal>
           <SelectPositioner>

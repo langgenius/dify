@@ -14,12 +14,15 @@ export type PanelSliceShape = {
   setPanelWidth: (width: number) => void
   showFeaturesPanel: boolean
   setShowFeaturesPanel: (showFeaturesPanel: boolean) => void
+  checklistOpen: boolean
+  setChecklistOpen: (open: boolean) => void
   showWorkflowVersionHistoryPanel: boolean
   setShowWorkflowVersionHistoryPanel: (showWorkflowVersionHistoryPanel: boolean) => void
   showInputsPanel: boolean
   setShowInputsPanel: (showInputsPanel: boolean) => void
   showDebugAndPreviewPanel: boolean
   setShowDebugAndPreviewPanel: (showDebugAndPreviewPanel: boolean) => void
+  debugPreviewController: AbortController
   showCommentsPanel: boolean
   setShowCommentsPanel: (showCommentsPanel: boolean) => void
   showUserComments: boolean
@@ -52,12 +55,15 @@ export const createPanelSlice: StateCreator<PanelSliceShape> = (set) => ({
     set((state) => (state.panelWidth === width ? state : { panelWidth: width })),
   showFeaturesPanel: false,
   setShowFeaturesPanel: (showFeaturesPanel) => set(() => ({ showFeaturesPanel })),
+  checklistOpen: false,
+  setChecklistOpen: (checklistOpen) => set({ checklistOpen }),
   showWorkflowVersionHistoryPanel: false,
   setShowWorkflowVersionHistoryPanel: (showWorkflowVersionHistoryPanel) =>
     set(() => ({ showWorkflowVersionHistoryPanel })),
   showInputsPanel: false,
   setShowInputsPanel: (showInputsPanel) => set(() => ({ showInputsPanel })),
   showDebugAndPreviewPanel: false,
+  debugPreviewController: new AbortController(),
   setShowDebugAndPreviewPanel: (showDebugAndPreviewPanel) =>
     set(() => ({ showDebugAndPreviewPanel })),
   showCommentsPanel: false,

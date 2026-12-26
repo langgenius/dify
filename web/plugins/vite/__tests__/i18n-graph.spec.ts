@@ -15,13 +15,7 @@ const checkTranslationGraph = (root: string, modules: ReadonlyMap<string, string
     undefined,
     createAnalysisContext(root, [
       { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
-      {
-        module: 'i18n/lib.server.ts',
-        exportName: 'useTranslation',
-        namespaceArgument: 0,
-        implementationFunctions: ['getI18nConfig'],
-      },
-      { module: 'i18n/server.ts', exportName: 'getTranslation', namespaceArgument: 1 },
+      { module: 'i18n/translation.ts', exportName: 'getTranslation', namespaceArgument: 1 },
       {
         module: 'app/route-metadata.ts',
         exportName: 'getRouteMetadata',
@@ -62,7 +56,7 @@ describe('translation graph analysis', () => {
     )
     writeSource('placeholder.ts', '')
     writeSource(
-      'i18n/server.ts',
+      'i18n/translation.ts',
       'export function getTranslation(locale: string, ns: string) { return {} }',
     )
     writeFileSync(
@@ -80,7 +74,7 @@ describe('translation graph analysis', () => {
       'analyzes repository adapter calls with %s namespaces',
       (mode) => {
         writeJson('i18n/locales/en-US/common.json', { used: 'Used', unused: 'Unused' })
-        for (const file of ['i18n/lib.client.ts', 'i18n/lib.server.ts', 'app/route-metadata.ts']) {
+        for (const file of ['i18n/lib.client.ts', 'app/route-metadata.ts']) {
           writeSource(
             file,
             readFileSync(path.resolve(import.meta.dirname, '../../..', file), 'utf8'),
@@ -90,11 +84,11 @@ describe('translation graph analysis', () => {
           'src/page.ts',
           `
         import { useTranslation as clientTranslation } from '../i18n/lib.client'
-        import { useTranslation as serverTranslation } from '../i18n/lib.server'
+        import { getTranslation as serverTranslation } from '../i18n/translation'
         import { getRouteMetadata as metadata } from '../app/route-metadata'
         export function page(ns: string) {
           clientTranslation(${mode === 'static' ? "'common'" : 'ns'})
-          serverTranslation(${mode === 'static' ? "'common'" : 'ns'})
+          void serverTranslation('en-US', ${mode === 'static' ? "'common'" : 'ns'})
           return metadata(${mode === 'static' ? "'common'" : 'ns'}, $ => $.used)
         }
       `,
@@ -105,7 +99,7 @@ describe('translation graph analysis', () => {
         expect(unknown.every((item) => item.file === 'src/page.ts')).toBe(true)
         expect(result.unused).toEqual({ common: ['unused'] })
         expect(result.protectedNamespaces).toEqual([])
-        for (const file of ['i18n/lib.client.ts', 'i18n/lib.server.ts', 'app/route-metadata.ts']) {
+        for (const file of ['i18n/lib.client.ts', 'i18n/translation.ts', 'app/route-metadata.ts']) {
           expect(result.moduleNamespaces.get(path.join(webRoot, file))).toEqual(new Set())
         }
       },
@@ -257,7 +251,10 @@ describe('translation graph analysis', () => {
       `,
       )
       const result = checkTranslationGraph(webRoot, modules)
-      expect(result.evidence.filter((item) => item.kind === 'unknown-namespace')).toHaveLength(2)
+      expect(result.evidence.filter((item) => item.kind === 'unknown-namespace')).toEqual([
+        expect.objectContaining({ file: 'entry.tsx', kind: 'unknown-namespace' }),
+        expect.objectContaining({ file: 'entry.tsx', kind: 'unknown-namespace' }),
+      ])
     })
 
     it('reports explicit namespace loads even when no translation key is consumed', () => {
@@ -266,7 +263,7 @@ describe('translation graph analysis', () => {
         'src/page.ts',
         `
         import { useTranslation } from 'react-i18next'
-        import { getTranslation } from '@/i18n/server'
+        import { getTranslation } from '@/i18n/translation'
         useTranslation(['app', 'common'])
         getTranslation('en-US', 'login')
         export function boundary(requiredNamespaces: ('workflow' | 'dataset')[]) {
@@ -297,7 +294,7 @@ describe('translation graph analysis', () => {
         `
         import { workflow, extras } from './namespaces'
         import { useTranslation } from 'react-i18next'
-        import { getTranslation } from '@/i18n/server'
+        import { getTranslation } from '@/i18n/translation'
         const shared = ['common', ...extras] as const
         useTranslation([workflow, ...['common']])
         useTranslation(shared)
@@ -698,45 +695,31 @@ describe('translation graph analysis', () => {
       expect(sortedUnusedKeysByNamespace(result)).toEqual({})
     })
 
-    it('should protect known selector properties that dynamic entries can override', () => {
-      // Arrange
-      writeJson('i18n/locales/en-US/app.json', {
-        hidden: 'Potentially used by the dynamic selector',
-        used: 'Used',
-      })
-      writeSource(
-        'src/overridden-selector-map.ts',
-        `
-        import type { SelectorParam } from 'i18next'
-        import { useTranslation } from 'react-i18next'
-
-        export function ComputedOverrideExample(dynamicKey: string, dynamic: SelectorParam<'app'>) {
-          const { t } = useTranslation()
-          const selectors = {
-            known: $ => $['used'],
-            [dynamicKey]: dynamic,
+    it.each(['computed property', 'spread'] as const)(
+      'protects known selector properties overridden by a dynamic %s',
+      (kind) => {
+        writeJson('i18n/locales/en-US/app.json', { hidden: 'Potentially used', used: 'Used' })
+        writeSource(
+          'src/overridden-selector-map.ts',
+          `
+          import type { SelectorParam } from 'i18next'
+          import { useTranslation } from 'react-i18next'
+          export function label(dynamicKey: string, dynamic: SelectorParam<'app'>,
+            dynamicMap: Record<string, SelectorParam<'app'>>) {
+            const { t } = useTranslation()
+            const selectors = {
+              known: $ => $['used'],
+              ${kind === 'computed property' ? '[dynamicKey]: dynamic' : '...dynamicMap'},
+            }
+            return t(selectors.known)
           }
-          return t(selectors.known)
-        }
-
-        export function SpreadOverrideExample(dynamicMap: Record<string, SelectorParam<'app'>>) {
-          const { t } = useTranslation()
-          const selectors = {
-            known: $ => $['used'],
-            ...dynamicMap,
-          }
-          return t(selectors.known)
-        }
-      `,
-      )
-
-      // Act
-      const result = checkTranslationGraph(webRoot, modules)
-
-      // Assert
-      expect(result.protectedNamespaces).toEqual(['app'])
-      expect(sortedUnusedKeysByNamespace(result)).toEqual({})
-    })
+        `,
+        )
+        const result = checkTranslationGraph(webRoot, modules)
+        expect(result.protectedNamespaces).toEqual(['app'])
+        expect(result.unused).toEqual({})
+      },
+    )
 
     it('should resolve statically computed selector map properties', () => {
       // Arrange
@@ -1309,6 +1292,7 @@ describe('translation graph analysis', () => {
       })
       writeJson('i18n/locales/en-US/common.json', {
         'operation.close': 'Close',
+        'operation.confirm': 'Confirm',
         'trans.shared': 'Shared common',
         'unused.common': 'Unused common',
       })
@@ -1324,7 +1308,7 @@ describe('translation graph analysis', () => {
           t('literal.title')
           t('withDefault', 'Fallback', { ns: 'app' })
           tCommon('operation.close')
-          t('common:operation.close')
+          t('common:operation.confirm')
 
           return (
             <>

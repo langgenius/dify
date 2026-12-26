@@ -1,10 +1,6 @@
-'use client'
-import type { ModelConfig } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiInformation2Line } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useTextGenerationCurrentProviderAndModelAndModelList } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import ModelIcon from '@/app/components/header/account-setting/model-provider-page/model-icon'
@@ -19,11 +15,17 @@ const PARAM_MAP = {
   frequency_penalty: 'Frequency Penalty',
 }
 
-type Props = Readonly<{
-  model: Pick<ModelConfig, 'completion_params' | 'name' | 'provider'>
-}>
+type LogModelConfig = {
+  name: string
+  provider: string
+  completion_params?: Record<string, unknown>
+}
 
-const ModelInfo: FC<Props> = ({ model }) => {
+type Props = {
+  model: LogModelConfig
+}
+
+const ModelInfo = ({ model }: Props) => {
   const { t } = useTranslation(['appLog'])
   const modelName = model.name
   const providerName = model.provider
@@ -44,7 +46,7 @@ const ModelInfo: FC<Props> = ({ model }) => {
 
   return (
     <div className={cn('flex items-center rounded-lg')}>
-      <div className="mr-px flex h-8 shrink-0 items-center gap-1 rounded-l-lg bg-components-input-bg-normal pr-2 pl-1.5">
+      <div className="me-px flex h-8 shrink-0 items-center gap-1 rounded-s-lg bg-components-input-bg-normal ps-1.5 pe-2">
         <ModelIcon className="size-5!" provider={currentProvider} modelName={currentModel?.model} />
         <ModelName modelItem={currentModel} showMode />
       </div>
@@ -55,17 +57,20 @@ const ModelInfo: FC<Props> = ({ model }) => {
               <button type="button" className="group block border-none bg-transparent p-0">
                 <div
                   className={cn(
-                    'cursor-pointer rounded-r-lg bg-components-button-tertiary-bg p-2 hover:bg-components-button-tertiary-bg-hover',
+                    'rounded-e-lg bg-components-button-tertiary-bg p-2 hover:bg-components-button-tertiary-bg-hover',
                     'group-data-popup-open:bg-components-button-tertiary-bg-hover',
                   )}
                 >
-                  <RiInformation2Line className="size-4 text-text-tertiary" />
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-information-2-line size-4 text-text-tertiary"
+                  />
                 </div>
               </button>
             }
           />
           <PopoverContent
-            placement="bottom-end"
+            align="end"
             sideOffset={4}
             className="border-none bg-transparent shadow-none"
           >
@@ -96,4 +101,4 @@ const ModelInfo: FC<Props> = ({ model }) => {
     </div>
   )
 }
-export default React.memo(ModelInfo)
+export default memo(ModelInfo)

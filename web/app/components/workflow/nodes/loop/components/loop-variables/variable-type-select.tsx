@@ -1,16 +1,18 @@
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { VarType } from '@/app/components/workflow/types'
 
 type VariableTypeSelectProps = {
-  value?: string
-  onChange: (value: string) => void
+  value?: VarType
+  onChange: (value: VarType) => void
 }
 const VariableTypeSelect = ({ value, onChange }: VariableTypeSelectProps) => {
   const options = [
@@ -54,7 +56,10 @@ const VariableTypeSelect = ({ value, onChange }: VariableTypeSelectProps) => {
       value={selectedOption?.value ?? null}
       onValueChange={(nextValue) => nextValue && onChange(nextValue)}
     >
-      <SelectTrigger className="w-full">{selectedOption?.label}</SelectTrigger>
+      <SelectTrigger>
+        <SelectValue>{selectedOption?.label ?? ''}</SelectValue>
+        <SelectIcon />
+      </SelectTrigger>
       <SelectContent>
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value}>

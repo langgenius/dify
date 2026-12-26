@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
@@ -15,7 +13,7 @@ export default function EducationShell({ children }: EducationShellProps) {
   useDocumentTitle(pageTitle)
 
   return (
-    <main className="h-full overflow-y-auto bg-background-body p-6">
+    <main className="min-h-dvh bg-background-body p-6">
       <div className="mx-auto w-full max-w-352 rounded-2xl border border-effects-highlight bg-background-default-subtle">
         <div
           className="h-87.25 w-full overflow-hidden rounded-t-2xl bg-cover bg-center bg-no-repeat"

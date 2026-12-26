@@ -1,5 +1,5 @@
 import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
-import type { ComponentPropsWithRef, FC, ReactElement } from 'react'
+import type { ComponentProps, ReactElement } from 'react'
 import type { FormValue, ModelParameterRule } from '../declarations'
 import type {
   ModelSelectorModelPredicate,
@@ -17,21 +17,23 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
+import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { PROVIDER_WITH_PRESET_TONE, STOP_PARAMETER_RULE } from '@/config'
-import { useModelParameterRules } from '@/service/use-common'
 import { ModelStatusEnum } from '../declarations'
 import { useTextGenerationCurrentProviderAndModelAndModelList } from '../hooks'
 import { ModelSelector, SplitModelSelector } from '../model-selector'
+import { modelParameterRulesQueryOptions } from '../utils'
 import { ModelSettingsTrigger } from './model-settings-trigger'
 import ParameterItem from './parameter-item'
 import PresetsParameter from './presets-parameter'
 import { getSupportedPresetConfig } from './presets-parameter-utils'
 
-export type ModelParameterModalProps = Pick<PopoverContentProps, 'placement'> & {
-  trigger?: ReactElement<ComponentPropsWithRef<'button'>>
+export type ModelParameterModalProps = Pick<PopoverContentProps, 'side' | 'align'> & {
+  trigger?: ReactElement<ComponentProps<'button'>>
+  onClose?: () => void
   triggerContainerClassName?: string
   popupClassName?: string
   modelSelectorPopupClassName?: string
@@ -63,12 +65,14 @@ export type ModelParameterModalProps = Pick<PopoverContentProps, 'placement'> & 
   modelSuggestionPredicate?: ModelSelectorModelPredicate
 }
 
-const ModelParameterModal: FC<ModelParameterModalProps> = ({
+const ModelParameterModal = ({
   trigger,
+  onClose,
   triggerContainerClassName,
   popupClassName,
   modelSelectorPopupClassName,
-  placement,
+  side,
+  align,
   isAdvancedMode,
   modelId,
   provider,
@@ -88,17 +92,15 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
   showModelMeta,
   modelPredicate,
   modelSuggestionPredicate,
-}) => {
+}: ModelParameterModalProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'modelProvider'])
   const [open, setOpen] = useState(false)
   const { currentProvider, currentModel, activeTextGenerationModelList } =
     useTextGenerationCurrentProviderAndModelAndModelList({ provider, model: modelId })
   const canFetchParameterRules =
     !!currentProvider && currentModel?.status === ModelStatusEnum.active
-  const { data: parameterRulesData, isLoading } = useModelParameterRules(
-    provider,
-    modelId,
-    canFetchParameterRules,
+  const { data: parameterRulesData, isLoading } = useQuery(
+    modelParameterRulesQueryOptions({ provider, model: modelId, enabled: canFetchParameterRules }),
   )
   const isRulesLoading = canFetchParameterRules && !!provider && !!modelId && isLoading
   const selectableModelList = modelList ?? activeTextGenerationModelList
@@ -160,12 +162,21 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
     currentModel.status === ModelStatusEnum.active &&
     (modelPredicate?.(currentProvider, currentModel) ?? true)
 
+  const changeOpen = (nextOpen: boolean) => {
+    if (nextOpen === open) return
+    setOpen(nextOpen)
+    if (!nextOpen) onClose?.()
+  }
+
   return (
     <Popover
       open={open}
-      onOpenChange={(newOpen) => {
-        if (readonly && newOpen) return
-        setOpen(newOpen)
+      onOpenChange={(nextOpen, details) => {
+        if (readonly && nextOpen) {
+          details.cancel()
+          return
+        }
+        changeOpen(nextOpen)
       }}
     >
       {trigger ? (
@@ -196,19 +207,20 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
         </div>
       )}
       <PopoverContent
-        placement={placement ?? (isInWorkflow ? 'left' : trigger ? 'bottom-end' : 'left-start')}
+        side={side ?? (isInWorkflow ? 'left' : trigger ? 'bottom' : 'left')}
+        align={align ?? (isInWorkflow ? 'center' : trigger ? 'end' : 'start')}
         sideOffset={4}
         className={cn(popupClassName, 'w-100 rounded-2xl')}
       >
         <div className="relative px-3 pt-3.5 pb-1">
-          <PopoverTitle className="pr-8 pl-1 system-xl-semibold text-text-primary">
+          <PopoverTitle className="ps-1 pe-8 system-xl-semibold text-text-primary">
             {t(($) => $['modelProvider.modelSettings'], { ns: 'modelProvider' })}
           </PopoverTitle>
           <PopoverClose
             render={
               <IconButton
                 aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                className="absolute top-2.5 right-2.5"
+                className="absolute inset-e-2.5 top-2.5"
                 size="lg"
                 variant="default"
               >
@@ -226,7 +238,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
                 loading={modelListLoading}
                 disabled={modelSelectorReadonly}
                 onValueChange={handleChangeModel}
-                onHide={() => setOpen(false)}
+                onHide={() => changeOpen(false)}
               />
             </div>
           )}
@@ -256,7 +268,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
                 [...parameterRules, ...(isAdvancedMode ? [STOP_PARAMETER_RULE] : [])].map(
                   (parameter) => (
                     <ParameterItem
-                      key={`${modelId}-${parameter.name}`}
+                      key={`${provider}-${modelId}-${parameter.name}`}
                       parameterRule={parameter}
                       value={completionParams?.[parameter.name]}
                       onChange={(v) => handleParamChange(parameter.name, v)}
@@ -281,7 +293,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
         {!hideDebugWithMultipleModel && (
           <button
             type="button"
-            className="flex h-12.5 cursor-pointer items-center justify-between rounded-b-xl border-t border-t-divider-subtle px-4 system-sm-regular text-text-accent"
+            className="flex h-12.5 items-center justify-between rounded-b-xl border-t border-t-divider-subtle px-4 system-sm-regular text-text-accent"
             onClick={() => onDebugWithMultipleModelChange?.()}
           >
             {debugWithMultipleModel
@@ -289,7 +301,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
               : t(($) => $.debugAsMultipleModel, { ns: 'appDebug' })}
             <span
               aria-hidden
-              className="i-custom-vender-line-arrows-arrow-narrow-left size-3 rotate-180"
+              className="i-custom-vender-line-arrows-arrow-narrow-left size-3 rotate-180 rtl:rotate-0"
             />
           </button>
         )}

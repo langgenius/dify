@@ -1,228 +1,298 @@
-'use client'
-import type { ComponentProps } from 'react'
-import type { ToolsContentInset } from '../content-inset'
-import type { Collection } from '@/app/components/tools/types'
+import type { ReactNode } from 'react'
+import type { DeleteMCPDialogPayload } from './delete-mcp-dialog-content'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
-import {
-  AlertDialog,
-  AlertDialogCancelButton,
-  AlertDialogConfirmButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from '@langgenius/dify-ui/alert-dialog'
+import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useEffect, useMemo, useState } from 'react'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
+import { ToolProviderScrollArea } from '@/app/components/integrations/tool-provider-scroll-area'
+import { ToolProviderToolbar } from '@/app/components/integrations/tool-provider-toolbar'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissions'
-import ToolCardSkeletonGrid from '@/app/components/tools/provider/tool-card-skeleton'
-import { useAllMCPTools, useDeleteMCP, useUpdateMCP } from '@/service/use-tools'
+import { useDocLink } from '@/context/i18n'
+import { consoleQuery } from '@/service/console'
+import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { toolsContentInsetClassNames, toolsUnifiedContentFrameClassName } from '../content-inset'
-import NewMCPCard from './create-card'
+import { CreateEntryCard, CreateEntryCardButton } from '../provider/create-entry-card'
+import { selectToolsWithProvider } from '../utils/query-select'
+import { DeleteMCPDialogContent } from './delete-mcp-dialog-content'
 import MCPDetailPanel from './detail/provider-detail'
-import MCPModal from './modal'
-import MCPCard from './provider-card'
+import { MCPDialogContent } from './modal'
+import MCPCard, { MCPCardSkeleton } from './provider-card'
 
-type Props = Readonly<{
-  providers?: Collection[]
-  isLoading?: boolean
-  searchText: string
-  contentInset?: ToolsContentInset
-  createdProviderId?: string
-  onRefresh?: () => Promise<unknown>
-  onCreatedProviderHandled?: () => void
-  showCreateCard?: boolean
-}>
+type MCPListProps = {
+  layout: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
+}
 
-type MCPModalConfirmPayload = Parameters<ComponentProps<typeof MCPModal>['onConfirm']>[0]
 type MutationResult = {
   result?: string
 }
-const EMPTY_MCP_TOOLS: ToolWithProvider[] = []
 
-const MCPList = ({
-  providers,
-  isLoading: isLoadingProviders,
-  searchText,
-  contentInset = 'default',
-  createdProviderId,
-  onRefresh,
-  onCreatedProviderHandled,
-  showCreateCard = true,
-}: Props) => {
-  const { t } = useTranslation(['common', 'tools'])
+export function MCPList({ layout }: MCPListProps) {
+  const { t } = useTranslation(['tools'])
+  const docLink = useDocLink()
   const canManageMCP = useCanManageMCP()
-  const fallbackMCPToolsQuery = useAllMCPTools(providers === undefined)
-  const list = providers ?? fallbackMCPToolsQuery.data ?? EMPTY_MCP_TOOLS
-  const isLoading = isLoadingProviders ?? fallbackMCPToolsQuery.isLoading
-  const refetch = onRefresh ?? fallbackMCPToolsQuery.refetch
-  const [isTriggerAuthorize, setIsTriggerAuthorize] = useState<boolean>(false)
+  const queryClient = useQueryClient()
+  const [keywords, setKeywords] = useState('')
+  const providersQuery = useQuery(
+    consoleQuery.workspaces.current.toolProviders.get.queryOptions({
+      input: { query: { type: 'mcp' } },
+      select: selectToolsWithProvider,
+      meta: { errorToast: false },
+    }),
+  )
+  const filteredProviders = providersQuery.data?.filter(({ name }) =>
+    name.toLowerCase().includes(keywords.toLowerCase()),
+  )
 
-  const filteredList = useMemo(() => {
-    return list.filter((collection) => {
-      if (collection.type !== 'mcp') return false
-      if (searchText) return collection.name.toLowerCase().includes(searchText.toLowerCase())
-      return true
-    }) as ToolWithProvider[]
-  }, [list, searchText])
+  const listRef = useRef<HTMLDivElement>(null)
+  const cardItemsRef = useRef(new Map<string, HTMLDivElement>())
+  const deletedAdjacentCardsRef = useRef<HTMLElement[] | null>(null)
+  const [createDialog] = useState(() => createDialogHandle())
+  const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteMCPDialogPayload>())
+  const [current, setCurrent] = useState<{ id: string; authorizeOnOpen: boolean }>()
+  // The edited provider outlives `open`, so the dialog keeps its content while it closes.
+  const [editing, setEditing] = useState<{ open: boolean; provider: ToolWithProvider }>()
 
-  const [currentProviderID, setCurrentProviderID] = useState<string>()
-  const [editingProviderID, setEditingProviderID] = useState<string>()
-  const [deletingProviderID, setDeletingProviderID] = useState<string>()
+  const findProvider = (id: string | undefined) =>
+    providersQuery.data?.find((provider) => provider.id === id)
+  // The detail makes way for the edit dialog and returns after it.
+  const detailProvider = editing?.open ? undefined : findProvider(current?.id)
 
-  const currentProvider = list.find((provider) => provider.id === currentProviderID)
-  const editingProvider = list.find((provider) => provider.id === editingProviderID)
-  const deletingProvider = list.find((provider) => provider.id === deletingProviderID)
-  const detailProvider = editingProvider || deletingProvider ? undefined : currentProvider
-  const { mutateAsync: updateMCP } = useUpdateMCP({})
-  const { mutateAsync: deleteMCP, isPending: isDeleting } = useDeleteMCP({})
+  const creation = useMutation(
+    consoleQuery.workspaces.current.toolProvider.mcp.post.mutationOptions(),
+  )
+  const update = useMutation(consoleQuery.workspaces.current.toolProvider.mcp.put.mutationOptions())
+  const deleteOperation = consoleQuery.workspaces.current.toolProvider.mcp.delete
+  const { mutate: deleteMCP, isPending: isDeleting } = useMutation(
+    deleteOperation.mutationOptions(),
+  )
+  const hasPendingDeletion = () =>
+    queryClient.isMutating({ mutationKey: deleteOperation.mutationKey(), exact: true }) > 0
 
-  const handleCreate = async (provider: ToolWithProvider) => {
-    if (!canManageMCP) return
-
-    await refetch() // update list
-    setCurrentProviderID(provider.id)
-    setIsTriggerAuthorize(true)
-  }
-
-  useEffect(() => {
-    if (!canManageMCP || !createdProviderId) return
-
-    let isActive = true
-
-    const openCreatedProvider = async () => {
-      try {
-        await refetch()
-        if (!isActive) return
-
-        setCurrentProviderID(createdProviderId)
-        setIsTriggerAuthorize(true)
-      } finally {
-        if (isActive) onCreatedProviderHandled?.()
-      }
-    }
-
-    void openCreatedProvider()
-
-    return () => {
-      isActive = false
-    }
-  }, [canManageMCP, createdProviderId, onCreatedProviderHandled, refetch])
+  const closeEditDialog = () => setEditing((session) => session && { ...session, open: false })
 
   const handleEdit = (providerID: string) => {
-    if (!canManageMCP) return
-
-    setEditingProviderID(providerID)
+    const provider = findProvider(providerID)
+    if (provider) setEditing({ open: true, provider })
   }
 
-  const handleEditConfirm = async (form: MCPModalConfirmPayload) => {
-    if (!canManageMCP || !editingProvider) return
-
-    const res = (await updateMCP({
-      ...form,
-      provider_id: editingProvider.id,
-    })) as MutationResult
-    if (res.result !== 'success') return
-
-    await refetch() // update list
-    setCurrentProviderID(editingProvider.id)
-    setIsTriggerAuthorize(true)
-    setEditingProviderID(undefined)
-  }
+  const getAdjacentCards = (providerID: string) =>
+    getAdjacentFocusTargets(cardItemsRef.current.get(providerID), (sibling) =>
+      sibling.querySelector<HTMLElement>(':scope > button, :scope > div > button'),
+    )
 
   const handleDelete = (providerID: string) => {
-    if (!canManageMCP) return
+    const provider = findProvider(providerID)
+    if (!provider) return
 
-    setDeletingProviderID(providerID)
+    deleteDialog.openWithPayload({
+      id: provider.id,
+      name: provider.name,
+      adjacentFocusTargets: getAdjacentCards(providerID),
+    })
   }
 
-  const handleDeleteConfirm = async () => {
-    if (!canManageMCP || !deletingProvider) return
-
-    const res = (await deleteMCP(deletingProvider.id)) as MutationResult
-    if (res.result !== 'success') return
-
-    await refetch()
-    setCurrentProviderID(undefined)
-    setDeletingProviderID(undefined)
+  const handleDeleted = ({ id, adjacentFocusTargets }: DeleteMCPDialogPayload) => {
+    setCurrent((selection) => (selection?.id === id ? undefined : selection))
+    deletedAdjacentCardsRef.current = adjacentFocusTargets
   }
-  const contentPaddingClassName = toolsContentInsetClassNames[contentInset]
-  const contentFrameClassName = cn(contentPaddingClassName, toolsUnifiedContentFrameClassName)
+
+  const handleDeleteConfirm = (payload: DeleteMCPDialogPayload) => {
+    if (hasPendingDeletion()) return
+
+    deleteMCP(
+      { body: { provider_id: payload.id } },
+      {
+        onSuccess: (response) => {
+          if ((response as MutationResult).result !== 'success') return
+
+          handleDeleted(payload)
+          deleteDialog.close()
+        },
+      },
+    )
+  }
+
+  const getFocusAfterDeletion = () => {
+    const adjacentCards = deletedAdjacentCardsRef.current
+    deletedAdjacentCardsRef.current = null
+    const list = listRef.current
+    if (!adjacentCards || !list) return true
+
+    const target =
+      adjacentCards.find((element) => element.isConnected) ??
+      list.querySelector<HTMLElement>(':scope > div > button') ??
+      list
+    target.focus({ preventScroll: true })
+    return false
+  }
+
   return (
     <>
-      <div
-        className={cn(
-          'relative grid shrink-0 grid-cols-1 content-start gap-4 pt-2 pb-4 sm:grid-cols-2 md:grid-cols-3',
-          contentFrameClassName,
-          isLoading && 'h-[calc(100vh-136px)] overflow-hidden',
-        )}
-      >
-        {!isLoading && canManageMCP && showCreateCard && <NewMCPCard handleCreate={handleCreate} />}
-        {isLoading ? (
-          <ToolCardSkeletonGrid variant="mcp" />
-        ) : (
-          filteredList.map((provider, index) => (
-            <div
-              key={provider.id}
-              data-step-by-step-tour-target={
-                index === 0 ? STEP_BY_STEP_TOUR_TARGETS.integrationMcpFirstCard : undefined
-              }
-            >
-              <MCPCard
-                data={provider}
-                currentProvider={detailProvider as ToolWithProvider}
-                handleSelect={setCurrentProviderID}
-                onEdit={handleEdit}
-                onDelete={handleDelete}
+      {layout({
+        toolbar: (
+          <ToolProviderToolbar keywords={keywords} onKeywordsChange={setKeywords}>
+            {canManageMCP && (
+              <DialogTrigger
+                handle={createDialog}
+                render={
+                  <Button
+                    variant="secondary"
+                    className="px-3!"
+                    data-step-by-step-tour-target={STEP_BY_STEP_TOUR_TARGETS.integrationMcpAdd}
+                    title={t(($) => $['mcp.create.cardTitle'], { ns: 'tools' })}
+                  />
+                }
+              >
+                <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
+                {t(($) => $['mcp.create.cardTitle'], { ns: 'tools' })}
+              </DialogTrigger>
+            )}
+          </ToolProviderToolbar>
+        ),
+        body: (
+          <ToolProviderScrollArea isLoading={providersQuery.isPending}>
+            {providersQuery.isLoadingError ? (
+              <LoadError
+                isRetrying={providersQuery.isFetching}
+                onRetry={() => void providersQuery.refetch()}
               />
-            </div>
-          ))
-        )}
-      </div>
-      {detailProvider && (
-        <MCPDetailPanel
-          detail={detailProvider as ToolWithProvider}
-          onHide={() => setCurrentProviderID(undefined)}
-          onUpdate={refetch}
-          onEdit={handleEdit}
-          onDelete={handleDelete}
-          isTriggerAuthorize={isTriggerAuthorize}
-          onFirstCreate={() => setIsTriggerAuthorize(false)}
-        />
+            ) : (
+              <div
+                ref={listRef}
+                tabIndex={-1}
+                className={cn(
+                  'relative grid shrink-0 grid-cols-1 content-start gap-4 pt-2 pb-4 focus-visible:outline-2 focus-visible:outline-state-accent-solid sm:grid-cols-2 md:grid-cols-3',
+                  toolsContentInsetClassNames.compact,
+                  toolsUnifiedContentFrameClassName,
+                  providersQuery.isPending && 'h-[calc(100vh-136px)] overflow-hidden',
+                )}
+              >
+                {providersQuery.isPending &&
+                  Array.from({ length: 6 }, (_, index) => <MCPCardSkeleton key={index} />)}
+                {providersQuery.data?.length === 0 && canManageMCP && (
+                  <CreateEntryCard
+                    linkText={t(($) => $['mcp.create.cardLink'], { ns: 'tools' })}
+                    linkUrl={docLink('/use-dify/workspace/tools#mcp')}
+                  >
+                    <DialogTrigger
+                      handle={createDialog}
+                      render={
+                        <CreateEntryCardButton
+                          title={t(($) => $['mcp.create.cardTitle'], { ns: 'tools' })}
+                        />
+                      }
+                    />
+                  </CreateEntryCard>
+                )}
+                {filteredProviders?.map((provider, index) => (
+                  <div
+                    key={provider.id}
+                    ref={(node) => {
+                      if (node) cardItemsRef.current.set(provider.id, node)
+                      else cardItemsRef.current.delete(provider.id)
+                    }}
+                    data-step-by-step-tour-target={
+                      index === 0 ? STEP_BY_STEP_TOUR_TARGETS.integrationMcpFirstCard : undefined
+                    }
+                  >
+                    <MCPCard
+                      data={provider}
+                      currentProvider={detailProvider}
+                      handleSelect={(id) => setCurrent({ id, authorizeOnOpen: false })}
+                      onEdit={handleEdit}
+                      onDelete={handleDelete}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </ToolProviderScrollArea>
+        ),
+      })}
+      <MCPDetailPanel
+        detail={detailProvider}
+        onHide={() => setCurrent(undefined)}
+        onEdit={handleEdit}
+        onDeleted={handleDeleted}
+        getAdjacentCards={getAdjacentCards}
+        finalFocus={getFocusAfterDeletion}
+        authorizeOnOpen={!!current?.authorizeOnOpen}
+        onAuthorizeStarted={() =>
+          setCurrent((selection) => selection && { ...selection, authorizeOnOpen: false })
+        }
+      />
+      {canManageMCP && (
+        <>
+          <Dialog handle={createDialog} disablePointerDismissal>
+            <MCPDialogContent
+              isSaving={creation.isPending}
+              onSave={(info) =>
+                creation.mutate(
+                  { body: info },
+                  {
+                    onSuccess: ({ id }) => {
+                      createDialog.close()
+                      setCurrent({ id, authorizeOnOpen: true })
+                    },
+                  },
+                )
+              }
+            />
+          </Dialog>
+          <Dialog
+            open={!!editing?.open}
+            disablePointerDismissal
+            onOpenChange={(open) => {
+              if (!open) closeEditDialog()
+            }}
+          >
+            {editing && (
+              <MCPDialogContent
+                key={editing.provider.id}
+                data={editing.provider}
+                isSaving={update.isPending}
+                onSave={(info) =>
+                  update.mutate(
+                    { body: { ...info, provider_id: editing.provider.id } },
+                    {
+                      onSuccess: (response) => {
+                        if ((response as MutationResult).result !== 'success') return
+
+                        closeEditDialog()
+                        setCurrent({ id: editing.provider.id, authorizeOnOpen: true })
+                      },
+                    },
+                  )
+                }
+              />
+            )}
+          </Dialog>
+        </>
       )}
-      {editingProvider && (
-        <MCPModal
-          data={editingProvider as ToolWithProvider}
-          show
-          onConfirm={handleEditConfirm}
-          onHide={() => setEditingProviderID(undefined)}
-        />
-      )}
-      {deletingProvider && (
-        <AlertDialog open onOpenChange={(open) => !open && setDeletingProviderID(undefined)}>
-          <AlertDialogContent>
-            <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
-              <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
-                {t(($) => $['mcp.delete'], { ns: 'tools' })}
-              </AlertDialogTitle>
-              <AlertDialogDescription className="w-full system-md-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
-                {t(($) => $['mcp.deleteConfirmTitle'], { ns: 'tools', mcp: deletingProvider.name })}
-              </AlertDialogDescription>
-            </div>
-            <AlertDialogFooter>
-              <AlertDialogCancelButton>
-                {t(($) => $['operation.cancel'], { ns: 'common' })}
-              </AlertDialogCancelButton>
-              <AlertDialogConfirmButton loading={isDeleting} onClick={handleDeleteConfirm}>
-                {t(($) => $['operation.confirm'], { ns: 'common' })}
-              </AlertDialogConfirmButton>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      )}
+      <AlertDialog
+        handle={deleteDialog}
+        onOpenChange={(open, details) => {
+          if (!open && details.reason !== 'imperative-action' && hasPendingDeletion())
+            details.cancel()
+        }}
+      >
+        {({ payload }) =>
+          payload && (
+            <DeleteMCPDialogContent
+              name={payload.name}
+              isDeleting={isDeleting}
+              onConfirm={() => handleDeleteConfirm(payload)}
+              finalFocus={getFocusAfterDeletion}
+            />
+          )
+        }
+      </AlertDialog>
     </>
   )
 }
-export default MCPList

@@ -1,17 +1,14 @@
-'use client'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useClipboard } from 'foxact/use-clipboard'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   content: string
-}>
-
-const prefixEmbedded = 'overview.appInfo.embedded'
+}
 
 const CopyIcon = ({ content }: Props) => {
-  const { t } = useTranslation(['appOverview'])
+  const { t } = useTranslation(['common'])
   const { copied, copy, reset } = useClipboard()
 
   const handleCopy = useCallback(() => {
@@ -19,8 +16,8 @@ const CopyIcon = ({ content }: Props) => {
   }, [copy, content])
 
   const tooltipText = copied
-    ? t(($) => $[`${prefixEmbedded}.copied`], { ns: 'appOverview' })
-    : t(($) => $[`${prefixEmbedded}.copy`], { ns: 'appOverview' })
+    ? t(($) => $['operation.copied'], { ns: 'common' })
+    : t(($) => $['operation.copy'], { ns: 'common' })
   /* v8 ignore next -- i18n test mock always returns a non-empty string; runtime fallback is defensive. -- @preserve */
   const safeTooltipText = tooltipText || ''
 
@@ -31,7 +28,7 @@ const CopyIcon = ({ content }: Props) => {
           <button
             type="button"
             aria-label={safeTooltipText}
-            className="mx-1 inline-flex size-3.5 cursor-pointer border-0 bg-transparent p-0 text-text-tertiary"
+            className="mx-1 inline-flex size-3.5 border-0 bg-transparent p-0 text-text-tertiary"
             onClick={handleCopy}
             onMouseLeave={reset}
           >

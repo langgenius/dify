@@ -3,6 +3,22 @@
 import * as z from 'zod'
 
 /**
+ * ErrorResponse
+ *
+ * Documented non-2xx body emitted by ``register_external_error_handlers``.
+ *
+ * ``params`` and ``details`` appear only on the errors that set them. The schema
+ * stays open because ``HTTPException.data`` may carry extra keys.
+ */
+export const zErrorResponse = z.object({
+  code: z.string(),
+  details: z.record(z.string(), z.unknown()).optional(),
+  message: z.string(),
+  params: z.string().optional(),
+  status: z.int(),
+})
+
+/**
  * BrandingModel
  */
 export const zBrandingModel = z.object({
@@ -107,11 +123,12 @@ export const zWebAppAuthModel = z.object({
 })
 
 /**
- * SystemFeatureModel
+ * ConsoleSystemFeatureResponse
  *
- * Non-sensitive bootstrap snapshot exposed before Console or Web authentication.
+ * Extend public bootstrap with the Console-only WebApp frontend address.
  */
-export const zSystemFeatureModel = z.object({
+export const zConsoleSystemFeatureResponse = z.object({
+  agent_tracing_api_collection_enabled: z.boolean(),
   branding: zBrandingModel.default({
     application_title: '',
     enabled: false,
@@ -122,7 +139,6 @@ export const zSystemFeatureModel = z.object({
   deployment_edition: zDeploymentEdition,
   enable_app_deploy: z.boolean().default(false),
   enable_change_email: z.boolean().default(true),
-  enable_collaboration_mode: z.boolean().default(true),
   enable_creators_platform: z.boolean().default(false),
   enable_email_code_login: z.boolean().default(false),
   enable_email_password_login: z.boolean().default(true),
@@ -133,7 +149,6 @@ export const zSystemFeatureModel = z.object({
   enable_step_by_step_tour: z.boolean().default(false),
   is_allow_register: z.boolean().default(false),
   is_email_setup: z.boolean().default(false),
-  knowledge_fs_enabled: z.boolean().default(false),
   license: zLicenseStatusModel.default({ status: 'none' }),
   plugin_installation_permission: zPluginInstallationPermissionModel.default({
     plugin_installation_scope: 'all',
@@ -143,12 +158,13 @@ export const zSystemFeatureModel = z.object({
   sso_enforced_for_signin: z.boolean().default(false),
   sso_enforced_for_signin_protocol: zSsoProtocol.nullable(),
   webapp_auth: zWebAppAuthModel,
+  webapp_url: z.string(),
 })
 
 /**
  * Success
  */
-export const zGetSystemFeaturesResponse = zSystemFeatureModel
+export const zGetSystemFeaturesResponse = zConsoleSystemFeatureResponse
 
 /**
  * Success

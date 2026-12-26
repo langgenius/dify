@@ -1,24 +1,23 @@
-'use client'
+import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
+import { AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useBoolean } from 'ahooks'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { DeleteConfirm } from './delete-confirm'
 import { EditModal } from './edit'
 
-type Props = Readonly<{
+type Props = {
   data: TriggerSubscription
-  pluginDetail?: PluginDetail
-}>
+  deleteDialog: AlertDialogHandle<TriggerSubscription>
+  pluginDetail: PluginDetail
+}
 
-const SubscriptionCard = ({ data, pluginDetail }: Props) => {
+const SubscriptionCard = ({ data, deleteDialog, pluginDetail }: Props) => {
   const { t } = useTranslation(['common', 'pluginTrigger'])
-  const [isShowDeleteModal, { setTrue: showDeleteModal, setFalse: hideDeleteModal }] =
-    useBoolean(false)
-  const [isShowEditModal, { setTrue: showEditModal, setFalse: hideEditModal }] = useBoolean(false)
+  const [isShowEditModal, setIsShowEditModal] = useState(false)
 
   return (
     <>
@@ -36,22 +35,27 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
             <span className="system-md-semibold text-text-secondary">{data.name}</span>
           </div>
 
-          <div className="hidden items-center gap-1 group-hover:flex">
+          <div className="flex w-0 items-center gap-1 overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 focus-within:w-auto focus-within:overflow-visible focus-within:opacity-100 has-data-popup-open:w-auto has-data-popup-open:overflow-visible has-data-popup-open:opacity-100">
             <IconButton
               aria-label={t(($) => $['operation.edit'], { ns: 'common' })}
-              onClick={showEditModal}
+              onClick={() => setIsShowEditModal(true)}
               className="transition-colors"
             >
               <span aria-hidden="true" className="i-ri-edit-line size-4" />
             </IconButton>
-            <IconButton
-              aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-              tone="destructive"
-              onClick={showDeleteModal}
-              className="subscription-delete-btn transition-colors"
-            >
-              <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
-            </IconButton>
+            <AlertDialogTrigger
+              handle={deleteDialog}
+              payload={data}
+              render={
+                <IconButton
+                  aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                  tone="destructive"
+                  className="subscription-delete-btn transition-colors"
+                >
+                  <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
+                </IconButton>
+              }
+            />
           </div>
         </div>
 
@@ -60,12 +64,12 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
             <Popover>
               <PopoverTrigger
                 openOnHover
-                className="flex-1 truncate border-0 bg-transparent p-0 text-left system-xs-regular text-text-tertiary"
+                className="flex-1 truncate border-0 bg-transparent p-0 text-start system-xs-regular text-text-tertiary"
               >
                 {data.endpoint}
               </PopoverTrigger>
               <PopoverContent
-                placement="left"
+                side="left"
                 className="max-w-[320px] px-3 py-2 system-xs-regular break-all text-text-tertiary"
               >
                 {data.endpoint}
@@ -88,19 +92,12 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
         </div>
       </div>
 
-      {isShowDeleteModal && (
-        <DeleteConfirm
-          onClose={hideDeleteModal}
-          isShow={isShowDeleteModal}
-          currentId={data.id}
-          currentName={data.name}
-          workflowsInUse={data.workflows_in_use}
-        />
-      )}
-
-      {isShowEditModal && (
-        <EditModal onClose={hideEditModal} subscription={data} pluginDetail={pluginDetail} />
-      )}
+      <EditModal
+        open={isShowEditModal}
+        onClose={() => setIsShowEditModal(false)}
+        subscription={data}
+        pluginDetail={pluginDetail}
+      />
     </>
   )
 }

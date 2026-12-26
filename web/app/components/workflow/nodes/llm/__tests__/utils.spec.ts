@@ -3,10 +3,10 @@ import type {
   ModelConfig,
   ValueSelector,
 } from '@/app/components/workflow/types'
-import { AppModeEnum } from '@/types/app'
 import {
   getLLMEnvironmentModel,
   getLLMModelIssue,
+  getModelSelectionKey,
   isEnvironmentModelSource,
   isLLMModelProviderInstalled,
   LLMModelIssueCode,
@@ -14,6 +14,25 @@ import {
 } from '../utils'
 
 describe('llm utils', () => {
+  it('keeps a model selection stable when collaboration reorders parameter keys', () => {
+    const key = getModelSelectionKey('direct', 'openai', 'gpt-4o-mini', {
+      max_tokens: 1024,
+      temperature: 0.7,
+    })
+    expect(
+      getModelSelectionKey('direct', 'openai', 'gpt-4o-mini', {
+        temperature: 0.7,
+        max_tokens: 1024,
+      }),
+    ).toBe(key)
+    expect(
+      getModelSelectionKey('direct', 'openai', 'gpt-4o-mini', {
+        max_tokens: 1024,
+        temperature: 0.9,
+      }),
+    ).not.toBe(key)
+  })
+
   describe('getLLMModelIssue', () => {
     it('returns provider-required when the model provider is missing', () => {
       expect(getLLMModelIssue({ modelProvider: undefined })).toBe(
@@ -62,7 +81,7 @@ describe('llm utils', () => {
     const model: ModelConfig = {
       provider: 'direct-provider',
       name: 'direct-model',
-      mode: AppModeEnum.CHAT,
+      mode: 'chat' as const,
       completion_params: { temperature: 0.3 },
     }
     const environmentVariables: EnvironmentVariable[] = [
@@ -73,7 +92,7 @@ describe('llm utils', () => {
         value: {
           provider: 'shared-provider',
           name: 'shared-model',
-          mode: AppModeEnum.CHAT,
+          mode: 'chat' as const,
           completion_params: { temperature: 0.8 },
         },
         description: '',
@@ -84,7 +103,7 @@ describe('llm utils', () => {
       expect(resolveLLMNodeModel(model, ['env', 'for_summarize'], environmentVariables)).toEqual({
         provider: 'shared-provider',
         name: 'shared-model',
-        mode: AppModeEnum.CHAT,
+        mode: 'chat' as const,
         completion_params: { temperature: 0.8 },
       })
     })
@@ -96,7 +115,7 @@ describe('llm utils', () => {
           value: {
             provider: 'shared-provider',
             name: 'shared-model',
-            mode: AppModeEnum.CHAT,
+            mode: 'chat' as const,
           },
         },
       ] as EnvironmentVariable[]
@@ -106,7 +125,7 @@ describe('llm utils', () => {
       ).toEqual({
         provider: 'shared-provider',
         name: 'shared-model',
-        mode: AppModeEnum.CHAT,
+        mode: 'chat' as const,
         completion_params: { temperature: 0.3 },
       })
     })
@@ -118,7 +137,7 @@ describe('llm utils', () => {
           value: {
             provider: 'shared-provider',
             name: 'shared-completion-model',
-            mode: AppModeEnum.COMPLETION,
+            mode: 'completion' as const,
             completion_params: { temperature: 0.8 },
           },
         },
@@ -127,7 +146,7 @@ describe('llm utils', () => {
       expect(getLLMEnvironmentModel(['env', 'for_summarize'], completionModelVariables)).toEqual({
         provider: 'shared-provider',
         name: 'shared-completion-model',
-        mode: AppModeEnum.COMPLETION,
+        mode: 'completion' as const,
         completion_params: { temperature: 0.8 },
       })
     })
@@ -139,7 +158,7 @@ describe('llm utils', () => {
           value: {
             provider: 'shared-provider',
             name: 'shared-model',
-            mode: AppModeEnum.COMPLETION,
+            mode: 'completion' as const,
           },
         },
       ] as EnvironmentVariable[]
@@ -162,7 +181,7 @@ describe('llm utils', () => {
       const selector = ['start', 'MODEL_NAME']
 
       expect(isEnvironmentModelSource(selector)).toBe(false)
-      expect(resolveLLMNodeModel(model, selector, environmentVariables)).toBe(model)
+      expect(resolveLLMNodeModel(model, selector, environmentVariables)).toEqual(model)
     })
 
     it('keeps the static model when the persisted selector is null', () => {
@@ -171,7 +190,7 @@ describe('llm utils', () => {
       const selector = null as unknown as ValueSelector
 
       expect(isEnvironmentModelSource(selector)).toBe(false)
-      expect(resolveLLMNodeModel(model, selector, environmentVariables)).toBe(model)
+      expect(resolveLLMNodeModel(model, selector, environmentVariables)).toEqual(model)
     })
   })
 })

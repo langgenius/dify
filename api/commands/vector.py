@@ -19,7 +19,7 @@ from models.dataset import Dataset, DatasetCollectionBinding, DatasetMetadata, D
 from models.dataset import Document as DatasetDocument
 from models.enums import DatasetMetadataType, IndexingStatus, SegmentStatus
 from models.model import App, AppAnnotationSetting, MessageAnnotation
-from repositories.knowledge.dataset_read_repository import get_segment_child_chunks
+from repositories.knowledge.segment_query_repository import get_segment_child_chunks
 
 
 @click.command("vdb-migrate", help="Migrate vector db.")
@@ -252,8 +252,8 @@ def migrate_knowledge_vector_database():
                     select(DatasetDocument).where(
                         DatasetDocument.dataset_id == dataset.id,
                         DatasetDocument.indexing_status == IndexingStatus.COMPLETED,
-                        DatasetDocument.enabled == True,
-                        DatasetDocument.archived == False,
+                        DatasetDocument.enabled.is_(True),
+                        DatasetDocument.archived.is_(False),
                     )
                 ).all()
 
@@ -264,7 +264,7 @@ def migrate_knowledge_vector_database():
                         select(DocumentSegment).where(
                             DocumentSegment.document_id == dataset_document.id,
                             DocumentSegment.status == SegmentStatus.COMPLETED,
-                            DocumentSegment.enabled == True,
+                            DocumentSegment.enabled.is_(True),
                         )
                     ).all()
 

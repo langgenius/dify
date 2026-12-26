@@ -1,11 +1,15 @@
-'use client'
-import type { FC } from 'react'
 import type { ChunkingMode, FileItem } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
-import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useState } from 'react'
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogHeaderCloseButton,
+  DialogTitle,
+} from '@langgenius/dify-ui/dialog'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CSVDownloader from './csv-downloader'
 import CSVUploader from './csv-uploader'
@@ -19,7 +23,7 @@ type IBatchModalProps = {
 
 type BatchModalContentProps = Omit<IBatchModalProps, 'isShow'>
 
-const BatchModalContent: FC<BatchModalContentProps> = ({ docForm, onCancel, onConfirm }) => {
+const BatchModalContent = ({ docForm, onCancel, onConfirm }: BatchModalContentProps) => {
   const { t } = useTranslation(['datasetDocuments'])
   const [currentCSV, setCurrentCSV] = useState<FileItem>()
   const handleFile = (file?: FileItem) => setCurrentCSV(file)
@@ -31,25 +35,21 @@ const BatchModalContent: FC<BatchModalContentProps> = ({ docForm, onCancel, onCo
   }
 
   return (
-    <DialogContent className="w-130! overflow-hidden! rounded-xl! border-0! px-8 py-6">
-      <DialogTitle className="relative pb-1 text-xl leading-7.5 font-medium text-text-primary">
-        {t(($) => $['list.batchModal.title'], { ns: 'datasetDocuments' })}
-      </DialogTitle>
-      <DialogClose
-        render={
-          <IconButton
-            aria-label={t(($) => $['list.batchModal.cancel'], { ns: 'datasetDocuments' })}
-            size="lg"
-            className="absolute top-4 right-4"
-          >
-            <span aria-hidden className="i-ri-close-line size-4" />
-          </IconButton>
-        }
-      />
-      <CSVUploader file={currentCSV} updateFile={handleFile} />
-      <CSVDownloader docForm={docForm} />
-      <div className="mt-7 flex justify-end pt-6">
-        <Button className="mr-2" onClick={onCancel}>
+    <DialogContent className="w-130">
+      <DialogHeader>
+        <DialogTitle>
+          {t(($) => $['list.batchModal.title'], { ns: 'datasetDocuments' })}
+        </DialogTitle>
+        <DialogHeaderCloseButton
+          aria-label={t(($) => $['list.batchModal.cancel'], { ns: 'datasetDocuments' })}
+        />
+      </DialogHeader>
+      <DialogBody>
+        <CSVUploader file={currentCSV} updateFile={handleFile} />
+        <CSVDownloader docForm={docForm} />
+      </DialogBody>
+      <DialogFooter>
+        <Button onClick={onCancel}>
           {t(($) => $['list.batchModal.cancel'], { ns: 'datasetDocuments' })}
         </Button>
         <Button
@@ -59,12 +59,12 @@ const BatchModalContent: FC<BatchModalContentProps> = ({ docForm, onCancel, onCo
         >
           {t(($) => $['list.batchModal.run'], { ns: 'datasetDocuments' })}
         </Button>
-      </div>
+      </DialogFooter>
     </DialogContent>
   )
 }
 
-const BatchModal: FC<IBatchModalProps> = ({ isShow, docForm, onCancel, onConfirm }) => {
+const BatchModal = ({ isShow, docForm, onCancel, onConfirm }: IBatchModalProps) => {
   return (
     <Dialog open={isShow} onOpenChange={(open) => !open && onCancel()} disablePointerDismissal>
       {isShow ? (
@@ -74,4 +74,4 @@ const BatchModal: FC<IBatchModalProps> = ({ isShow, docForm, onCancel, onConfirm
   )
 }
 
-export default React.memo(BatchModal)
+export default memo(BatchModal)

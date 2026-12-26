@@ -1,32 +1,13 @@
 import type { PanelProps } from '@/app/components/workflow/panel'
-import dynamic from 'next/dynamic'
-import { memo, useMemo } from 'react'
+import { lazy, memo, Suspense, useMemo } from 'react'
 import Panel from '@/app/components/workflow/panel'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 
-const Record = dynamic(() => import('@/app/components/workflow/panel/record'), {
-  ssr: false,
-})
-const TestRunPanel = dynamic(
-  () => import('@/app/components/rag-pipeline/components/panel/test-run'),
-  {
-    ssr: false,
-  },
-)
-const InputFieldPanel = dynamic(() => import('./input-field'), {
-  ssr: false,
-})
-const InputFieldEditorPanel = dynamic(() => import('./input-field/editor'), {
-  ssr: false,
-})
-const PreviewPanel = dynamic(() => import('./input-field/preview'), {
-  ssr: false,
-})
-const GlobalVariablePanel = dynamic(
+const Record = lazy(() => import('@/app/components/workflow/panel/record'))
+const TestRunPanel = lazy(() => import('./test-run'))
+const InputFieldPanel = lazy(() => import('./input-field'))
+const GlobalVariablePanel = lazy(
   () => import('@/app/components/workflow/panel/global-variable-panel'),
-  {
-    ssr: false,
-  },
 )
 const RagPipelinePanelOnRight = () => {
   const historyWorkflowData = useStore((s) => s.historyWorkflowData)
@@ -35,40 +16,40 @@ const RagPipelinePanelOnRight = () => {
 
   return (
     <>
-      {historyWorkflowData && <Record />}
-      {showDebugAndPreviewPanel && <TestRunPanel />}
-      {showGlobalVariablePanel && <GlobalVariablePanel />}
+      {historyWorkflowData && (
+        <Suspense fallback={null}>
+          <Record />
+        </Suspense>
+      )}
+      {showDebugAndPreviewPanel && (
+        <Suspense fallback={null}>
+          <TestRunPanel />
+        </Suspense>
+      )}
+      {showGlobalVariablePanel && (
+        <Suspense fallback={null}>
+          <GlobalVariablePanel />
+        </Suspense>
+      )}
     </>
   )
 }
 
 const RagPipelinePanelOnLeft = () => {
   const showInputFieldPanel = useStore((s) => s.showInputFieldPanel)
-  const showInputFieldPreviewPanel = useStore((s) => s.showInputFieldPreviewPanel)
-  const inputFieldEditPanelProps = useStore((s) => s.inputFieldEditPanelProps)
-  return (
-    <>
-      {showInputFieldPreviewPanel && <PreviewPanel />}
-      {inputFieldEditPanelProps && <InputFieldEditorPanel {...inputFieldEditPanelProps} />}
-      {showInputFieldPanel && <InputFieldPanel />}
-    </>
-  )
+  return showInputFieldPanel ? (
+    <Suspense fallback={null}>
+      <InputFieldPanel />
+    </Suspense>
+  ) : null
 }
 
 const RagPipelinePanel = () => {
-  const pipelineId = useStore((s) => s.pipelineId)
   const versionHistoryPanelProps = useMemo(() => {
     return {
-      getVersionListUrl: `/rag/pipelines/${pipelineId}/workflows`,
-      deleteVersionUrl: (versionId: string) =>
-        `/rag/pipelines/${pipelineId}/workflows/${versionId}`,
-      restoreVersionUrl: (versionId: string) =>
-        `/rag/pipelines/${pipelineId}/workflows/${versionId}/restore`,
-      updateVersionUrl: (versionId: string) =>
-        `/rag/pipelines/${pipelineId}/workflows/${versionId}`,
       latestVersionId: '',
     }
-  }, [pipelineId])
+  }, [])
 
   const panelProps: PanelProps = useMemo(() => {
     return {

@@ -1,47 +1,54 @@
-import type { Recipient as RecipientItem } from '../../../types'
-import type { Member } from '@/models/common'
-import { Avatar } from '@langgenius/dify-ui/avatar'
-import { cn } from '@langgenius/dify-ui/cn'
-import { RiCloseCircleFill, RiErrorWarningFill } from '@remixicon/react'
-import * as React from 'react'
+import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
+import { ComboboxChip, ComboboxChipRemove, ComboboxChipText } from '@langgenius/dify-ui/combobox'
 import { useTranslation } from 'react-i18next'
+import { getAvatarInitial } from '@/utils/avatar'
 
-type Props = Readonly<{
+type Props = {
   email: string
-  data: Member
+  data: { email?: string; name?: string; avatar_url?: string | null }
   disabled?: boolean
-  onDelete: (recipient: RecipientItem) => void
   isError: boolean
-}>
+}
 
-const EmailItem = ({ email, data, onDelete, disabled = false, isError }: Props) => {
-  const { t } = useTranslation(['workspaceMembers'])
+const EmailItem = ({ email, data, disabled = false, isError }: Props) => {
+  const { t } = useTranslation(['workspaceMembers', 'workflow'])
+  const isCurrentUser = email === data.email
+  const label = isCurrentUser ? data.name : data.email
 
   return (
-    <div
-      className={cn(
-        'flex h-6 items-center gap-1 rounded-full border border-components-panel-border-subtle bg-components-badge-white-to-dark p-1 shadow-xs',
-        isError && 'border-state-destructive-hover-alt bg-state-destructive-hover',
-      )}
-      onClick={(e) => e.stopPropagation()}
+    <ComboboxChip
+      aria-invalid={isError || undefined}
+      aria-description={
+        disabled
+          ? undefined
+          : t(($) => $['nodes.humanInputV2.recipients.removeHint'], { ns: 'workflow' })
+      }
+      className="gap-1 rounded-full ps-1"
     >
-      {isError && <RiErrorWarningFill className="size-4 text-text-destructive" />}
-      {!isError && <Avatar avatar={data.avatar_url} size="xxs" name={data.name || data.email} />}
-      <div title={data.email} className="max-w-125 truncate system-xs-regular text-text-primary">
-        {email === data.email ? data.name : data.email}
-        {email === data.email && (
-          <span className="system-xs-regular text-text-tertiary">
+      {isError && <span aria-hidden="true" className="i-ri-error-warning-fill size-4 shrink-0" />}
+      {!isError && (
+        <Avatar size="xxs" aria-hidden="true">
+          <AvatarFallback>{getAvatarInitial(data.name || data.email)}</AvatarFallback>
+          <AvatarImage src={data.avatar_url || undefined} alt="" />
+        </Avatar>
+      )}
+      <ComboboxChipText title={data.email}>
+        {label}
+        {isCurrentUser && (
+          <span className="text-text-tertiary">
             {t(($) => $['members.you'], { ns: 'workspaceMembers' })}
           </span>
         )}
-      </div>
+      </ComboboxChipText>
       {!disabled && (
-        <RiCloseCircleFill
-          className="size-4 cursor-pointer text-text-quaternary hover:text-text-tertiary"
-          onClick={() => onDelete(data as unknown as RecipientItem)}
+        <ComboboxChipRemove
+          aria-label={t(($) => $['nodes.humanInputV2.recipients.remove'], {
+            ns: 'workflow',
+            recipient: label ?? '',
+          })}
         />
       )}
-    </div>
+    </ComboboxChip>
   )
 }
 

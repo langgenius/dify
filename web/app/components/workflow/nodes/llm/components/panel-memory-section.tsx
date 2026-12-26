@@ -1,16 +1,16 @@
-import type { FC } from 'react'
 import type { LLMNodeType } from '../types'
+import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { Memory, Node, NodeOutPutVar } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import MemoryConfig from '@/app/components/workflow/nodes/_base/components/memory-config'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
-import { FlowType } from '@/types/common'
 
-type Props = Readonly<{
+type Props = {
   readOnly: boolean
-  isChatMode: boolean
+  isChatflow: boolean
   isChatModel: boolean
   isCompletionModel: boolean
   inputs: LLMNodeType
@@ -21,10 +21,10 @@ type Props = Readonly<{
   }
   availableVars: NodeOutPutVar[]
   availableNodesWithParent: Node[]
-  flowType?: FlowType
+  resourceKind?: EditorResource['kind']
   handleSyeQueryChange: (query: string) => void
   handleMemoryChange: (memory?: Memory) => void
-}>
+}
 
 const i18nPrefix = 'nodes.llm'
 const DEFAULT_MEMORY: Memory = {
@@ -42,34 +42,34 @@ const SNIPPET_DEFAULT_MEMORY: Memory = {
   query_prompt_template: '',
 }
 
-const PanelMemorySection: FC<Props> = ({
+const PanelMemorySection = ({
   readOnly,
-  isChatMode,
+  isChatflow,
   isChatModel,
   isCompletionModel,
   inputs,
   hasSetBlockStatus,
   availableVars,
   availableNodesWithParent,
-  flowType,
+  resourceKind,
   handleSyeQueryChange,
   handleMemoryChange,
-}) => {
-  const userLabelId = React.useId()
-  const memoryLabelId = React.useId()
+}: Props) => {
+  const userLabelId = useId()
+  const memoryLabelId = useId()
 
   const { t } = useTranslation(['workflow', 'workflowModels'])
-  const isSnippetFlow = flowType === FlowType.snippet
+  const isSnippetFlow = resourceKind === 'snippet'
   const shouldCheckSysQuery = !isSnippetFlow
   const defaultMemory = isSnippetFlow ? SNIPPET_DEFAULT_MEMORY : DEFAULT_MEMORY
 
-  if (!isChatMode) return null
+  if (!isChatflow) return null
 
   return (
     <>
       {isChatModel && !!inputs.memory && (
         <div className="mt-4">
-          <div className="flex h-8 items-center justify-between rounded-lg bg-components-input-bg-normal pr-2 pl-3">
+          <div className="flex h-8 items-center justify-between rounded-lg bg-components-input-bg-normal ps-3 pe-2">
             <div className="flex items-center space-x-1">
               <div
                 id={memoryLabelId}
@@ -84,9 +84,7 @@ const PanelMemorySection: FC<Props> = ({
                 </InfotipContent>
               </Infotip>
             </div>
-            <div className="flex h-4.5 items-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 text-xs font-semibold text-text-tertiary uppercase">
-              {t(($) => $['nodes.common.memories.builtIn'], { ns: 'workflow' })}
-            </div>
+            <Badge>{t(($) => $['nodes.common.memories.builtIn'], { ns: 'workflow' })}</Badge>
           </div>
           <div className="mt-4">
             <Editor
@@ -106,7 +104,7 @@ const PanelMemorySection: FC<Props> = ({
                   </Infotip>
                 </div>
               }
-              value={inputs.memory.query_prompt_template || defaultMemory.query_prompt_template}
+              value={inputs.memory.query_prompt_template ?? defaultMemory.query_prompt_template}
               onChange={handleSyeQueryChange}
               readOnly={readOnly}
               isShowContext={false}
@@ -140,4 +138,4 @@ const PanelMemorySection: FC<Props> = ({
   )
 }
 
-export default React.memo(PanelMemorySection)
+export default memo(PanelMemorySection)

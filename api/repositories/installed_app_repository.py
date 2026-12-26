@@ -6,19 +6,51 @@ from typing import cast, override
 
 from sqlalchemy import ColumnElement, UnaryExpression, and_, exists, or_, select, update
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
 from libs.helper import escape_like_pattern
+from models.account import TenantAccountJoin
+from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, InstalledApp
 from models.workflow import Workflow
+from repositories.workspace.workspace_repository import active_member_query
+from services.account_errors import AccountNotFoundError
+from services.entities.app_list_entities import AppListSortBy
 from services.installed_app_access_service import InstalledAppAccessStore, InstalledAppNotFoundError, InstalledAppRef
 from services.installed_app_generation_service import InstalledAppUsageRecorder
 from services.installed_app_service import (
-    InstalledAppCursor,
     InstalledAppInfo,
+    InstalledAppListMode,
+    InstalledAppPageCursor,
     InstalledAppRecord,
+    InstalledAppSortCursor,
     InstalledAppStore,
 )
+
+
+def find_installed_target(
+    session: Session, *, installation_id: str, tenant_id: str, app_id: str, account_id: str
+) -> App | None:
+    """Recheck the original installation and active member. Only a normal target may be materialized."""
+    row = session.execute(
+        active_member_query(tenant_id, account_id)
+        .outerjoin(
+            InstalledApp,
+            and_(
+                InstalledApp.tenant_id == TenantAccountJoin.tenant_id,
+                InstalledApp.id == installation_id,
+                InstalledApp.app_id == app_id,
+            ),
+        )
+        .outerjoin(App, and_(App.id == InstalledApp.app_id, App.status == AppStatus.NORMAL))
+        .with_only_columns(InstalledApp.id, App)
+    ).one_or_none()
+    if row is None:
+        raise AccountNotFoundError(f"Account {account_id} is unavailable in this workspace")
+    installation, app = row
+    if installation is None:
+        raise InstalledAppNotFoundError("Installed app not found")
+    return app
 
 
 def _published_app_filter() -> ColumnElement[bool]:
@@ -39,7 +71,19 @@ def _published_app_filter() -> ColumnElement[bool]:
     )
 
 
-def _installed_app_cursor_filter(cursor: InstalledAppCursor) -> ColumnElement[bool]:
+def _installed_app_sort_column(sort_by: AppListSortBy) -> InstrumentedAttribute[datetime]:
+    """Resolve a validated Studio sort option to its app timestamp without I/O."""
+    return App.updated_at if sort_by == "last_modified" else App.created_at
+
+
+def _installed_app_cursor_filter(cursor: InstalledAppPageCursor) -> ColumnElement[bool]:
+    """Match rows strictly after a validated cursor in its ordering, including ID ties."""
+    if isinstance(cursor, InstalledAppSortCursor):
+        column = _installed_app_sort_column(cursor.sort_by)
+        later_timestamp = (
+            column > cursor.timestamp if cursor.sort_by == "earliest_created" else column < cursor.timestamp
+        )
+        return or_(later_timestamp, and_(column == cursor.timestamp, InstalledApp.id > cursor.installed_app_id))
     same_pin_group = InstalledApp.is_pinned == cursor.is_pinned
     if cursor.last_used_at is None:
         later_in_pin_group = and_(
@@ -60,15 +104,26 @@ def _installed_app_cursor_filter(cursor: InstalledAppCursor) -> ColumnElement[bo
     return and_(same_pin_group, later_in_pin_group)
 
 
-def _installed_app_order_by() -> tuple[UnaryExpression[bool], UnaryExpression[datetime | None], UnaryExpression[str]]:
+def _installed_app_order_by(
+    sort_by: AppListSortBy | None,
+) -> tuple[
+    UnaryExpression[bool] | UnaryExpression[datetime] | UnaryExpression[datetime | None] | UnaryExpression[str], ...
+]:
+    """Return stable ordering for a validated sort; None retains legacy pin/usage order."""
+    if sort_by is not None:
+        column = _installed_app_sort_column(sort_by)
+        return (column.asc() if sort_by == "earliest_created" else column.desc(), InstalledApp.id.asc())
+    # Sort null dates last with a boolean key: MySQL has no NULLS LAST.
     return (
         InstalledApp.is_pinned.desc(),
-        InstalledApp.last_used_at.desc().nulls_last(),
+        InstalledApp.last_used_at.is_(None).asc(),
+        InstalledApp.last_used_at.desc(),
         InstalledApp.id.asc(),
     )
 
 
 def _to_record(installed_app: InstalledApp, app: App) -> InstalledAppRecord:
+    """Detach loaded installation/app fields, including pagination timestamps, without further I/O."""
     return InstalledAppRecord(
         id=installed_app.id,
         app=InstalledAppInfo(
@@ -84,6 +139,8 @@ def _to_record(installed_app: InstalledApp, app: App) -> InstalledAppRecord:
         app_owner_tenant_id=installed_app.app_owner_tenant_id,
         is_pinned=installed_app.is_pinned,
         last_used_at=installed_app.last_used_at,
+        app_created_at=app.created_at,
+        app_updated_at=app.updated_at,
     )
 
 
@@ -141,11 +198,20 @@ class SQLAlchemyInstalledAppRepository(InstalledAppAccessStore, InstalledAppUsag
         self,
         *,
         tenant_id: str,
-        cursor: InstalledAppCursor | None,
+        cursor: InstalledAppPageCursor | None,
         limit: int,
         app_id: str | None,
         name: str | None,
+        mode: InstalledAppListMode,
+        sort_by: AppListSortBy | None = None,
     ) -> tuple[InstalledAppRecord, ...]:
+        """Read tenant-scoped published candidates with validated filters and a limit.
+
+        Apply exact mode and optional app ID/literal name filters before cursor
+        pagination. None retains pin/usage/ID ordering; explicit sorts order by app
+        timestamps with installation ID ties. The cursor must match that ordering.
+        Return detached records without writes, retaining publication restrictions.
+        """
         statement = (
             select(InstalledApp, App)
             .join(App, App.id == InstalledApp.app_id)
@@ -156,10 +222,12 @@ class SQLAlchemyInstalledAppRepository(InstalledAppAccessStore, InstalledAppUsag
         if name and (normalized_name := name.strip()):
             escaped_name = escape_like_pattern(normalized_name)
             statement = statement.where(App.name.ilike(f"%{escaped_name}%", escape="\\"))
+        if mode != InstalledAppListMode.ALL:
+            statement = statement.where(App.mode == mode.value)
         if cursor is not None:
             statement = statement.where(_installed_app_cursor_filter(cursor))
         with self._session_factory() as session:
-            rows = session.execute(statement.order_by(*_installed_app_order_by()).limit(limit))
+            rows = session.execute(statement.order_by(*_installed_app_order_by(sort_by)).limit(limit))
             return tuple(starmap(_to_record, rows))
 
     @override

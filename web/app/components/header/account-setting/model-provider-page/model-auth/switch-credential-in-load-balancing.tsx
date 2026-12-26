@@ -1,145 +1,115 @@
-import type { StatusDotStatus } from '@langgenius/dify-ui/status-dot'
-import type { Dispatch, SetStateAction } from 'react'
 import type { Credential, CustomModel, ModelProvider } from '../declarations'
+import type { CredentialSaved } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
-import {
-  ConfigurationMethodEnum,
-  ModelModalModeEnum,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
-import Authorized from './authorized'
+import { openModelSettingsCredential, preloadModelCredentialDialog } from '../model-modal/handle'
+import {
+  CredentialMenu,
+  CredentialMenuAddButton,
+  CredentialMenuContent,
+  CredentialMenuList,
+  CredentialMenuTitle,
+} from './credential-menu'
+import { CredentialGroup } from './credential-menu/credential-group'
 
 type SwitchCredentialInLoadBalancingProps = {
   provider: ModelProvider
   model: CustomModel
   credentials?: Credential[]
   customModelCredential?: Credential
-  setCustomModelCredential: Dispatch<SetStateAction<Credential | undefined>>
-  onUpdate?: (payload?: unknown, formValues?: Record<string, unknown>) => void
+  setCustomModelCredential: (credential: Credential) => void
+  onUpdate?: CredentialSaved
   onRemove?: (credentialId: string) => void
 }
-const SwitchCredentialInLoadBalancing = ({
+
+export default function SwitchCredentialInLoadBalancing({
   provider,
   model,
   customModelCredential,
   setCustomModelCredential,
-  credentials,
+  credentials: availableCredentials,
   onUpdate,
   onRemove,
-}: SwitchCredentialInLoadBalancingProps) => {
-  const { t } = useTranslation(['common', 'plugin', 'modelProvider'])
-  const notAllowCustomCredential = provider.allow_custom_token === false
+}: SwitchCredentialInLoadBalancingProps) {
+  const { t } = useTranslation(['modelProvider', 'plugin'])
   const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
-  const canOpenCredentialMenu = canUseCredential || canCreateCredential || canManageCredential
-  const handleItemClick = useCallback(
-    (credential: Credential) => {
-      if (!canUseCredential) return
-
-      setCustomModelCredential(credential)
-    },
-    [canUseCredential, setCustomModelCredential],
-  )
-
-  const renderTrigger = useCallback(() => {
-    const selectedCredentialId = customModelCredential?.credential_id
-    const currentCredential = credentials?.find((c) => c.credential_id === selectedCredentialId)
-    const empty = !credentials?.length
-    const authRemoved = selectedCredentialId && !currentCredential && !empty
-    const unavailable = currentCredential?.not_allowed_to_use
-
-    let color: StatusDotStatus = 'success'
-    if (authRemoved || unavailable) color = 'error'
-
-    const Item = (
-      <Button
-        variant="secondary"
-        className={cn(
-          'shrink-0',
-          (authRemoved || unavailable) && 'text-components-button-destructive-secondary-text',
-          (!canOpenCredentialMenu || (empty && !canCreateCredential)) &&
-            'cursor-not-allowed opacity-50',
-        )}
-      >
-        {!empty && <StatusDot status={color} />}
-        {authRemoved && t(($) => $['modelProvider.auth.authRemoved'], { ns: 'modelProvider' })}
-        {unavailable && t(($) => $['auth.credentialUnavailableInButton'], { ns: 'plugin' })}
-        {empty &&
-          canCreateCredential &&
-          !notAllowCustomCredential &&
-          t(($) => $['modelProvider.auth.addCredential'], { ns: 'modelProvider' })}
-        {empty &&
-          (!canCreateCredential || notAllowCustomCredential) &&
-          t(($) => $['auth.credentialUnavailableInButton'], { ns: 'plugin' })}
-        {!authRemoved && !unavailable && !empty && customModelCredential?.credential_name}
-        {currentCredential?.from_enterprise && <Badge>Enterprise</Badge>}
-        <span className="i-ri-arrow-down-s-line size-4" />
-      </Button>
-    )
-    if ((empty && notAllowCustomCredential) || !canOpenCredentialMenu) {
-      return (
-        <Tooltip>
-          <TooltipTrigger render={Item} />
-          <TooltipContent>
-            {t(($) => $['auth.credentialUnavailable'], { ns: 'plugin' })}
-          </TooltipContent>
-        </Tooltip>
-      )
-    }
-    return Item
-  }, [
-    canCreateCredential,
-    canOpenCredentialMenu,
-    customModelCredential,
-    t,
-    credentials,
-    notAllowCustomCredential,
-  ])
+  const credentials = availableCredentials ?? []
+  const isEmpty = !credentials.length
+  const canCreate = canCreateCredential && provider.allow_custom_token !== false
+  const selectedCredentialId = customModelCredential?.credential_id
+  const currentCredential = credentials.find((c) => c.credential_id === selectedCredentialId)
+  const isRemoved = !isEmpty && !!selectedCredentialId && !currentCredential
+  const isUnavailable = !!currentCredential?.not_allowed_to_use
+  const isBlocked =
+    (isEmpty && !canCreate) || (!canUseCredential && !canCreateCredential && !canManageCredential)
 
   return (
-    <Authorized
-      provider={provider}
-      configurationMethod={ConfigurationMethodEnum.customizableModel}
-      currentCustomConfigurationModelFixedFields={
-        model
-          ? {
-              __model_name: model.model,
-              __model_type: model.model_type,
-            }
-          : undefined
-      }
-      authParams={{
-        isModelCredential: true,
-        mode: ModelModalModeEnum.configModelCredential,
-        onUpdate,
-        onRemove,
-      }}
-      items={[
-        {
-          model,
-          credentials: credentials || [],
-          selectedCredential: customModelCredential
-            ? {
-                credential_id: customModelCredential?.credential_id || '',
-                credential_name: customModelCredential?.credential_name || '',
+    <CredentialMenu onSave={onUpdate} onRemove={onRemove}>
+      <Tooltip disabled={!isBlocked}>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              onClick={(event) => {
+                if (!isEmpty) return
+                event.preventBaseUIHandler()
+                openModelSettingsCredential({ provider, model, onSave: onUpdate })
+              }}
+              onPointerEnter={preloadModelCredentialDialog}
+              onFocus={preloadModelCredentialDialog}
+              render={
+                <Button
+                  variant="secondary"
+                  disabled={isBlocked}
+                  focusableWhenDisabled
+                  className={cn(
+                    'shrink-0',
+                    (isRemoved || isUnavailable) &&
+                      'text-components-button-destructive-secondary-text',
+                  )}
+                />
               }
-            : undefined,
-        },
-      ]}
-      renderTrigger={renderTrigger}
-      onItemClick={handleItemClick}
-      enableAddModelCredential
-      showItemSelectedIcon
-      hideAddAction={!canCreateCredential}
-      popupTitle={t(($) => $['modelProvider.auth.modelCredentials'], { ns: 'modelProvider' })}
-      triggerOnlyOpenModal={!credentials?.length && canCreateCredential}
-    />
+            />
+          }
+        >
+          {!isEmpty && selectedCredentialId && (
+            <StatusDot status={isRemoved || isUnavailable ? 'error' : 'success'} />
+          )}
+          {isRemoved
+            ? t(($) => $['modelProvider.auth.authRemoved'], { ns: 'modelProvider' })
+            : isUnavailable || (isEmpty && !canCreate)
+              ? t(($) => $['auth.credentialUnavailableInButton'], { ns: 'plugin' })
+              : isEmpty
+                ? t(($) => $['modelProvider.auth.addCredential'], { ns: 'modelProvider' })
+                : customModelCredential?.credential_name ||
+                  t(($) => $['modelProvider.auth.modelCredentials'], { ns: 'modelProvider' })}
+          {currentCredential?.from_enterprise && <Badge>Enterprise</Badge>}
+          <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
+        </TooltipTrigger>
+        <TooltipContent>
+          {t(($) => $['auth.credentialUnavailable'], { ns: 'plugin' })}
+        </TooltipContent>
+      </Tooltip>
+      <CredentialMenuContent>
+        <CredentialMenuTitle>
+          {t(($) => $['modelProvider.auth.modelCredentials'], { ns: 'modelProvider' })}
+        </CredentialMenuTitle>
+        <CredentialMenuList>
+          <CredentialGroup
+            provider={provider}
+            model={model}
+            credentials={credentials}
+            selectedCredentialId={selectedCredentialId ?? null}
+            onSelect={setCustomModelCredential}
+          />
+        </CredentialMenuList>
+        <CredentialMenuAddButton provider={provider} model={model} />
+      </CredentialMenuContent>
+    </CredentialMenu>
   )
 }
-
-export default memo(SwitchCredentialInLoadBalancing)

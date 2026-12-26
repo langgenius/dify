@@ -1,4 +1,3 @@
-'use client'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -7,12 +6,12 @@ import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { downloadUrl } from '@/utils/download'
 
-type Props = Readonly<{
+type Props = {
   content: string
   downloadLabel?: string
   scanLabel?: string
   triggerLabel?: string
-}>
+}
 
 const prefixEmbedded = 'overview.appInfo.qrcode.title'
 
@@ -50,7 +49,7 @@ const ShareQRCode = ({ content, downloadLabel, scanLabel, triggerLabel }: Props)
       </Tooltip>
       <PopoverContent
         ref={qrCodeRef}
-        placement="bottom-end"
+        align="end"
         className="flex w-58 flex-col items-center rounded-lg p-4 shadow-xs"
       >
         <PopoverTitle className="sr-only">{safeTooltipText}</PopoverTitle>
@@ -64,7 +63,7 @@ const ShareQRCode = ({ content, downloadLabel, scanLabel, triggerLabel }: Props)
           ) : null}
           <button
             type="button"
-            className="cursor-pointer border-none bg-transparent p-0 text-left text-text-accent-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="border-none bg-transparent p-0 text-start text-text-accent-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             onClick={downloadQR}
           >
             {downloadText}

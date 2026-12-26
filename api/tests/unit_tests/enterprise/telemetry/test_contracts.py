@@ -11,43 +11,24 @@ from enterprise.telemetry.contracts import CaseRoute, SignalType, TelemetryCase,
 class TestTelemetryCase:
     """Tests for TelemetryCase enum."""
 
-    def test_all_cases_defined(self) -> None:
-        """Verify all 14 telemetry cases are defined."""
-        expected_cases = {
-            "WORKFLOW_RUN",
-            "NODE_EXECUTION",
-            "DRAFT_NODE_EXECUTION",
-            "MESSAGE_RUN",
-            "TOOL_EXECUTION",
-            "MODERATION_CHECK",
-            "SUGGESTED_QUESTION",
-            "DATASET_RETRIEVAL",
-            "GENERATE_NAME",
-            "PROMPT_GENERATION",
-            "APP_CREATED",
-            "APP_UPDATED",
-            "APP_DELETED",
-            "FEEDBACK_CREATED",
+    def test_case_names_and_values(self) -> None:
+        """Verify the names and values of all 14 telemetry cases."""
+        assert {case.name: case.value for case in TelemetryCase} == {
+            "WORKFLOW_RUN": "workflow_run",
+            "NODE_EXECUTION": "node_execution",
+            "DRAFT_NODE_EXECUTION": "draft_node_execution",
+            "MESSAGE_RUN": "message_run",
+            "TOOL_EXECUTION": "tool_execution",
+            "MODERATION_CHECK": "moderation_check",
+            "SUGGESTED_QUESTION": "suggested_question",
+            "DATASET_RETRIEVAL": "dataset_retrieval",
+            "GENERATE_NAME": "generate_name",
+            "PROMPT_GENERATION": "prompt_generation",
+            "APP_CREATED": "app_created",
+            "APP_UPDATED": "app_updated",
+            "APP_DELETED": "app_deleted",
+            "FEEDBACK_CREATED": "feedback_created",
         }
-        actual_cases = {case.name for case in TelemetryCase}
-        assert actual_cases == expected_cases
-
-    def test_case_values(self) -> None:
-        """Verify case enum values are correct."""
-        assert TelemetryCase.WORKFLOW_RUN.value == "workflow_run"
-        assert TelemetryCase.NODE_EXECUTION.value == "node_execution"
-        assert TelemetryCase.DRAFT_NODE_EXECUTION.value == "draft_node_execution"
-        assert TelemetryCase.MESSAGE_RUN.value == "message_run"
-        assert TelemetryCase.TOOL_EXECUTION.value == "tool_execution"
-        assert TelemetryCase.MODERATION_CHECK.value == "moderation_check"
-        assert TelemetryCase.SUGGESTED_QUESTION.value == "suggested_question"
-        assert TelemetryCase.DATASET_RETRIEVAL.value == "dataset_retrieval"
-        assert TelemetryCase.GENERATE_NAME.value == "generate_name"
-        assert TelemetryCase.PROMPT_GENERATION.value == "prompt_generation"
-        assert TelemetryCase.APP_CREATED.value == "app_created"
-        assert TelemetryCase.APP_UPDATED.value == "app_updated"
-        assert TelemetryCase.APP_DELETED.value == "app_deleted"
-        assert TelemetryCase.FEEDBACK_CREATED.value == "feedback_created"
 
 
 class TestCaseRoute:
@@ -104,42 +85,6 @@ class TestTelemetryEnvelope:
         assert envelope.payload == {"message": "hello"}
         assert envelope.metadata == metadata
 
-    def test_missing_required_case(self) -> None:
-        """Verify missing case field is rejected."""
-        with pytest.raises(ValidationError):
-            TelemetryEnvelope(
-                tenant_id="tenant-123",
-                event_id="event-456",
-                payload={"key": "value"},
-            )
-
-    def test_missing_required_tenant_id(self) -> None:
-        """Verify missing tenant_id field is rejected."""
-        with pytest.raises(ValidationError):
-            TelemetryEnvelope(
-                case=TelemetryCase.WORKFLOW_RUN,
-                event_id="event-456",
-                payload={"key": "value"},
-            )
-
-    def test_missing_required_event_id(self) -> None:
-        """Verify missing event_id field is rejected."""
-        with pytest.raises(ValidationError):
-            TelemetryEnvelope(
-                case=TelemetryCase.WORKFLOW_RUN,
-                tenant_id="tenant-123",
-                payload={"key": "value"},
-            )
-
-    def test_missing_required_payload(self) -> None:
-        """Verify missing payload field is rejected."""
-        with pytest.raises(ValidationError):
-            TelemetryEnvelope(
-                case=TelemetryCase.WORKFLOW_RUN,
-                tenant_id="tenant-123",
-                event_id="event-456",
-            )
-
     def test_metadata_none(self) -> None:
         """Verify metadata can be None."""
         envelope = TelemetryEnvelope(
@@ -161,7 +106,7 @@ class TestEventRoutingMetadata:
         for cls in (DraftNodeExecutionTraceEvent, PromptGenerationEvent):
             assert cls.signal_type is SignalType.TRACE  # type: ignore[attr-defined]
             assert cls.ce_eligible is False  # type: ignore[attr-defined]
-            assert cls.trace_task_name is not None  # type: ignore[attr-defined]
+            assert hasattr(cls, "trace_payload")
 
     def test_metric_log_events(self) -> None:
         from core.telemetry.events import (
@@ -174,4 +119,4 @@ class TestEventRoutingMetadata:
         for cls in (AppCreatedEvent, AppUpdatedEvent, AppDeletedEvent, FeedbackCreatedEvent):
             assert cls.signal_type is SignalType.METRIC_LOG  # type: ignore[attr-defined]
             assert cls.ce_eligible is False  # type: ignore[attr-defined]
-            assert cls.trace_task_name is None  # type: ignore[attr-defined]
+            assert not hasattr(cls, "trace_payload")

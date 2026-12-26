@@ -1,12 +1,9 @@
-'use client'
-import type { FC } from 'react'
-import type { DataSourceAuth } from '@/app/components/header/account-setting/data-source-page-new/types'
+import type { DatasourceProviderAuthResponse } from '@dify/contracts/api/console/auth/types.gen'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
@@ -24,7 +21,7 @@ import JinaReader from './jina-reader'
 import NoData from './no-data'
 import Watercrawl from './watercrawl'
 
-type Props = Readonly<{
+type Props = {
   onPreview: (payload: CrawlResultItem) => void
   checkedCrawlResult: CrawlResultItem[]
   onCheckedCrawlResultChange: (payload: CrawlResultItem[]) => void
@@ -32,10 +29,10 @@ type Props = Readonly<{
   onJobIdChange: (jobId: string) => void
   crawlOptions: CrawlOptions
   onCrawlOptionsChange: (payload: CrawlOptions) => void
-  authedDataSourceList: DataSourceAuth[]
-}>
+  authedDataSourceList: DatasourceProviderAuthResponse[]
+}
 
-const Website: FC<Props> = ({
+const Website = ({
   onPreview,
   checkedCrawlResult,
   onCheckedCrawlResultChange,
@@ -44,9 +41,9 @@ const Website: FC<Props> = ({
   crawlOptions,
   onCrawlOptionsChange,
   authedDataSourceList,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['datasetCreation'])
-  const providerLabelId = React.useId()
+  const providerLabelId = useId()
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const [selectedProvider, setSelectedProvider] = useState<DataSourceProvider>(
     DataSourceProvider.jinaReader,
@@ -97,7 +94,7 @@ const Website: FC<Props> = ({
                   : `border border-components-option-card-option-border bg-components-option-card-option-bg system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs hover:shadow-shadow-shadow-3`,
               )}
             >
-              <span className={cn(s.jinaLogo, 'mr-2')} />
+              <span className={cn(s.jinaLogo, 'me-2')} />
               <span>Jina Reader</span>
             </RadioItem>
           )}
@@ -124,7 +121,7 @@ const Website: FC<Props> = ({
                   : `border border-components-option-card-option-border bg-components-option-card-option-bg system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs hover:shadow-shadow-shadow-3`,
               )}
             >
-              <span className={cn(s.watercrawlLogo, 'mr-2')} />
+              <span className={cn(s.watercrawlLogo, 'me-2')} />
               <span>WaterCrawl</span>
             </RadioItem>
           )}
@@ -164,4 +161,4 @@ const Website: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(Website)
+export default memo(Website)

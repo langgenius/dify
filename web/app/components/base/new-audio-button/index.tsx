@@ -1,17 +1,16 @@
-'use client'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useParams } from 'react-router'
 import { AudioPlayerManager } from '@/app/components/base/audio-btn/audio.player.manager'
 import { isInstalledAppPath } from '@/app/components/explore/installed-app/routes'
-import { useParams, usePathname } from '@/next/navigation'
 
-type AudioBtnProps = Readonly<{
+type AudioBtnProps = {
   id?: string
   voice?: string
   value?: string
-}>
+}
 
 type AudioState = 'initial' | 'loading' | 'playing' | 'paused' | 'ended'
 
@@ -19,9 +18,9 @@ const AudioBtn = ({ id, voice, value }: AudioBtnProps) => {
   const { t } = useTranslation(['appApi'])
   const [audioState, setAudioState] = useState<AudioState>('initial')
 
-  const params = useParams()
-  const pathname = usePathname()
-  const audio_finished_call = (event: string): any => {
+  const params = useParams<{ appId?: string; token?: string }>()
+  const { pathname } = useLocation()
+  const audio_finished_call = (event: string): void => {
     switch (event) {
       case 'ended':
         setAudioState('ended')
@@ -50,14 +49,14 @@ const AudioBtn = ({ id, voice, value }: AudioBtnProps) => {
     if (isInstalledAppPath(pathname)) url = `/installed-apps/${params.appId}/text-to-audio`
     else url = `/apps/${params.appId}/text-to-audio`
   }
-  const handleToggle = async () => {
+  const handleToggle = () => {
     if (audioState === 'playing' || audioState === 'loading') {
-      setTimeout(() => setAudioState('paused'), 1)
+      setAudioState('paused')
       AudioPlayerManager.getInstance()
         .getAudioPlayer(url, isPublic, id, value, voice, audio_finished_call)
         .pauseAudio()
     } else {
-      setTimeout(() => setAudioState('loading'), 1)
+      setAudioState('loading')
       AudioPlayerManager.getInstance()
         .getAudioPlayer(url, isPublic, id, value, voice, audio_finished_call)
         .playAudio()
