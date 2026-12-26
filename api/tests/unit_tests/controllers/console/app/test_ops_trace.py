@@ -12,6 +12,7 @@ from uuid import UUID
 import pytest
 from dify_trace_sdk.testing import RecordingEgress
 from flask import Flask
+from flask_restx import Api
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden
@@ -52,6 +53,10 @@ from services.app_tracing_config_service import (
 )
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_app
+from tests.helpers.unit.services.recording_app_tracing_configs import (
+    RecordingAppTracingConfigService,
+    TracingConfigCall,
+)
 from tests.helpers.unit.services.tracing_ports import deployment_provider_configs
 
 APP_ID = "11111111-1111-1111-1111-111111111111"
@@ -69,15 +74,6 @@ _CONTROLLER_METHODS: dict[str, Callable[..., object]] = {
     "patch": ops_trace_module.TraceAppConfigApi.patch,
     "delete": ops_trace_module.TraceAppConfigApi.delete,
 }
-
-
-def _service_method(tracing_configs: MagicMock, method_name: str) -> MagicMock:
-    return {
-        "get": tracing_configs.get,
-        "post": tracing_configs.create,
-        "patch": tracing_configs.update,
-        "delete": tracing_configs.delete,
-    }[method_name]
 
 
 def _account(role: TenantAccountRole) -> Account:
@@ -112,19 +108,16 @@ def _admission_injector(method: Callable[..., object]) -> Callable[..., object]:
 
 
 @pytest.fixture
-def tracing_configs(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    service = MagicMock()
-    monkeypatch.setattr(
-        ops_trace_module,
-        "application_services",
-        lambda: SimpleNamespace(app_tracing_configs=service),
+def tracing_configs() -> RecordingAppTracingConfigService:
+    return RecordingAppTracingConfigService()
+
+
+def _trace_app_config_api(
+    tracing_configs: AppTracingConfigService,
+) -> ops_trace_module.TraceAppConfigApi:
+    return ops_trace_module.TraceAppConfigApi(
+        app_tracing_config_service_factory=lambda: tracing_configs,
     )
-    return service
-
-
-@dataclass(frozen=True)
-class _ApplicationServices:
-    app_tracing_configs: AppTracingConfigService
 
 
 @dataclass(frozen=True)
@@ -133,6 +126,7 @@ class _StoredConfigs:
 
     sessions: sessionmaker[Session]
     egress: RecordingEgress
+    app_tracing_configs: AppTracingConfigService
 
     def add(self, tracing_provider: str, tracing_config: dict[str, str | None]) -> TraceAppConfig:
         with self.sessions.begin() as session:
@@ -150,7 +144,7 @@ class _StoredConfigs:
 
 
 @pytest.fixture
-def stored_configs(monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]) -> _StoredConfigs:
+def stored_configs(sqlite_session_factory: sessionmaker[Session]) -> _StoredConfigs:
     with sqlite_session_factory.begin() as session:
         session.add(make_app(app_id=APP_ID, tenant_id=WORKSPACE_ID))
     egress = RecordingEgress([], grpc_target=None)
@@ -158,10 +152,7 @@ def stored_configs(monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sess
         configs=SQLAlchemyAppTracingConfigRepository(session_factory=sqlite_session_factory),
         provider=deployment_provider_configs(egress),
     )
-    monkeypatch.setattr(
-        ops_trace_module, "application_services", lambda: _ApplicationServices(app_tracing_configs=service)
-    )
-    return _StoredConfigs(sqlite_session_factory, egress)
+    return _StoredConfigs(sqlite_session_factory, egress, service)
 
 
 @pytest.mark.parametrize("method_name", ["get", "delete"])
@@ -173,7 +164,7 @@ def test_trace_config_read_when_absent_or_deleted_never_contacts_the_provider(
 
     with app.test_request_context("/"):
         result = _original(_CONTROLLER_METHODS[method_name])(
-            ops_trace_module.TraceAppConfigApi(),
+            _trace_app_config_api(stored_configs.app_tracing_configs),
             ops_trace_module.TraceProviderQuery(tracing_provider="weave"),
             _request_context(),
             UUID(APP_ID),
@@ -243,7 +234,7 @@ def test_trace_app_config_get_returns_configured_secrets_and_never_secret_values
 
     with app.test_request_context(f"/?tracing_provider={provider}"):
         result = _original(ops_trace_module.TraceAppConfigApi.get)(
-            ops_trace_module.TraceAppConfigApi(),
+            _trace_app_config_api(stored_configs.app_tracing_configs),
             ops_trace_module.TraceProviderQuery(tracing_provider=provider),
             _request_context(),
             UUID(APP_ID),
@@ -370,24 +361,18 @@ def test_trace_config_mutations_preserve_legacy_edit_roles(method: Callable[...,
 
 def test_trace_app_config_get_empty_returns_exact_legacy_body(
     app: Flask,
-    tracing_configs: MagicMock,
+    tracing_configs: RecordingAppTracingConfigService,
 ) -> None:
-    tracing_configs.get.return_value = None
-
     with app.test_request_context("/?tracing_provider=langfuse"):
         result = _original(ops_trace_module.TraceAppConfigApi.get)(
-            ops_trace_module.TraceAppConfigApi(),
+            _trace_app_config_api(tracing_configs),
             ops_trace_module.TraceProviderQuery(tracing_provider=PROVIDER),
             _request_context(),
             UUID(APP_ID),
         )
 
     assert result == {"has_not_configured": True}
-    tracing_configs.get.assert_called_once_with(
-        context=_request_context(),
-        app_id=APP_ID,
-        tracing_provider=PROVIDER,
-    )
+    assert tracing_configs.calls == [TracingConfigCall("get", _request_context(), APP_ID, PROVIDER)]
 
 
 @pytest.mark.parametrize(
@@ -412,12 +397,12 @@ def test_trace_app_config_get_empty_returns_exact_legacy_body(
 )
 def test_trace_app_config_get_configured_returns_exact_body(
     app: Flask,
-    tracing_configs: MagicMock,
+    tracing_configs: RecordingAppTracingConfigService,
     provider: str,
     config: dict[str, str | None],
     configured_secrets: tuple[str, ...],
 ) -> None:
-    tracing_configs.get.return_value = AppTracingConfigRecord(
+    tracing_configs.record = AppTracingConfigRecord(
         id="trace-config-1",
         app_id=APP_ID,
         tracing_provider=provider,
@@ -430,7 +415,7 @@ def test_trace_app_config_get_configured_returns_exact_body(
 
     with app.test_request_context(f"/?tracing_provider={provider}"):
         result = _original(ops_trace_module.TraceAppConfigApi.get)(
-            ops_trace_module.TraceAppConfigApi(),
+            _trace_app_config_api(tracing_configs),
             ops_trace_module.TraceProviderQuery(tracing_provider=provider),
             _request_context(),
             UUID(APP_ID),
@@ -464,15 +449,14 @@ def test_trace_app_config_get_configured_returns_exact_body(
 )
 def test_trace_app_config_write_returns_expected_response(
     app: Flask,
-    tracing_configs: MagicMock,
+    tracing_configs: RecordingAppTracingConfigService,
     method_name: str,
     expected_result: object,
     provider: str,
     config: dict[str, str | None],
 ) -> None:
-    service_method = _service_method(tracing_configs, method_name)
     for activate in (False, True):
-        service_method.reset_mock()
+        tracing_configs.calls.clear()
         payload = ops_trace_module.TraceConfigPayload(
             tracing_provider=provider,
             tracing_config=config,
@@ -481,50 +465,76 @@ def test_trace_app_config_write_returns_expected_response(
 
         with app.test_request_context("/", method=method_name.upper()):
             result = _original(_CONTROLLER_METHODS[method_name])(
-                ops_trace_module.TraceAppConfigApi(),
+                _trace_app_config_api(tracing_configs),
                 payload,
                 _request_context(),
                 UUID(APP_ID),
             )
 
         assert result == expected_result
-        service_method.assert_called_once_with(
-            context=_request_context(),
-            app_id=APP_ID,
-            tracing_provider=provider,
-            tracing_config=config,
-            activate=activate,
-        )
+        assert tracing_configs.calls == [
+            TracingConfigCall(method_name, _request_context(), APP_ID, provider, config, activate),
+        ]
 
 
 def test_trace_app_config_delete_returns_exact_204_response(
     app: Flask,
-    tracing_configs: MagicMock,
+    tracing_configs: RecordingAppTracingConfigService,
 ) -> None:
     with app.test_request_context("/?tracing_provider=langfuse", method="DELETE"):
         result = _original(ops_trace_module.TraceAppConfigApi.delete)(
-            ops_trace_module.TraceAppConfigApi(),
+            _trace_app_config_api(tracing_configs),
             ops_trace_module.TraceProviderQuery(tracing_provider=PROVIDER),
             _request_context(),
             UUID(APP_ID),
         )
 
     assert result == ("", 204)
-    tracing_configs.delete.assert_called_once_with(
-        context=_request_context(),
-        app_id=APP_ID,
-        tracing_provider=PROVIDER,
+    assert tracing_configs.calls == [TracingConfigCall("delete", _request_context(), APP_ID, PROVIDER)]
+
+
+def test_trace_app_config_api_accepts_flask_restx_positional_api(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    tracing_configs: RecordingAppTracingConfigService,
+) -> None:
+    @dataclass(frozen=True)
+    class _FakeApplicationServices:
+        app_tracing_configs: AppTracingConfigService
+
+    api = Api()
+    tracing_configs.errors["get"] = AppTracingConfigAppNotFoundError()
+    monkeypatch.setattr(
+        ops_trace_module,
+        "application_services",
+        lambda: _FakeApplicationServices(app_tracing_configs=tracing_configs),
     )
+
+    resource = ops_trace_module.TraceAppConfigApi(api)
+
+    assert resource.api is api
+    with app.test_request_context(f"/?tracing_provider={PROVIDER}"):
+        resource.validate_payload(resource.get)
+        with pytest.raises(AppNotFoundError) as exc_info:
+            _original(ops_trace_module.TraceAppConfigApi.get)(
+                resource,
+                ops_trace_module.TraceProviderQuery(tracing_provider=PROVIDER),
+                _request_context(),
+                UUID(APP_ID),
+            )
+
+    assert exc_info.value.code == 404
+    assert exc_info.value.error_code == "app_not_found"
+    assert tracing_configs.calls == [TracingConfigCall("get", _request_context(), APP_ID, PROVIDER)]
 
 
 @pytest.mark.parametrize("method_name", ["get", "post", "patch", "delete"])
 def test_trace_app_config_maps_missing_app_to_404(
     app: Flask,
-    tracing_configs: MagicMock,
+    tracing_configs: RecordingAppTracingConfigService,
     method_name: str,
 ) -> None:
-    service_method = _service_method(tracing_configs, method_name)
-    service_method.side_effect = AppTracingConfigAppNotFoundError()
+    tracing_configs.errors[method_name] = AppTracingConfigAppNotFoundError()
     query_or_payload = (
         ops_trace_module.TraceProviderQuery(tracing_provider=PROVIDER)
         if method_name in {"get", "delete"}
@@ -534,7 +544,7 @@ def test_trace_app_config_maps_missing_app_to_404(
     with app.test_request_context("/"):
         with pytest.raises(AppNotFoundError) as exc_info:
             _original(_CONTROLLER_METHODS[method_name])(
-                ops_trace_module.TraceAppConfigApi(),
+                _trace_app_config_api(tracing_configs),
                 query_or_payload,
                 _request_context(),
                 UUID(APP_ID),
@@ -703,15 +713,14 @@ def test_trace_app_config_maps_missing_app_to_404(
 )
 def test_trace_app_config_maps_application_errors_at_the_controller_boundary(
     app: Flask,
-    tracing_configs: MagicMock,
+    tracing_configs: RecordingAppTracingConfigService,
     method_name: str,
     service_error: Exception,
     expected_http_error: type[BaseHTTPException],
     expected_status: int,
     expected_code: str,
 ) -> None:
-    service_method = _service_method(tracing_configs, method_name)
-    service_method.side_effect = service_error
+    tracing_configs.errors[method_name] = service_error
     query_or_payload = (
         ops_trace_module.TraceProviderQuery(tracing_provider=PROVIDER)
         if method_name in {"get", "delete"}
@@ -721,7 +730,7 @@ def test_trace_app_config_maps_application_errors_at_the_controller_boundary(
     with app.test_request_context("/"):
         with pytest.raises(expected_http_error) as exc_info:
             _original(_CONTROLLER_METHODS[method_name])(
-                ops_trace_module.TraceAppConfigApi(),
+                _trace_app_config_api(tracing_configs),
                 query_or_payload,
                 _request_context(),
                 UUID(APP_ID),
@@ -739,11 +748,10 @@ def test_trace_app_config_maps_application_errors_at_the_controller_boundary(
 @pytest.mark.parametrize("method_name", ["get", "post", "patch", "delete"])
 def test_trace_app_config_maps_untyped_value_errors_to_internal_error(
     app: Flask,
-    tracing_configs: MagicMock,
+    tracing_configs: RecordingAppTracingConfigService,
     method_name: str,
 ) -> None:
-    service_method = _service_method(tracing_configs, method_name)
-    service_method.side_effect = ValueError("internal detail")
+    tracing_configs.errors[method_name] = ValueError("internal detail")
     query_or_payload = (
         ops_trace_module.TraceProviderQuery(tracing_provider=PROVIDER)
         if method_name in {"get", "delete"}
@@ -752,7 +760,7 @@ def test_trace_app_config_maps_untyped_value_errors_to_internal_error(
 
     with app.test_request_context("/"), pytest.raises(TracingConfigProcessingError) as exc_info:
         _original(_CONTROLLER_METHODS[method_name])(
-            ops_trace_module.TraceAppConfigApi(),
+            _trace_app_config_api(tracing_configs),
             query_or_payload,
             _request_context(),
             UUID(APP_ID),
@@ -771,12 +779,11 @@ def test_trace_app_config_maps_untyped_value_errors_to_internal_error(
 @pytest.mark.parametrize("method_name", ["get", "post", "patch", "delete"])
 def test_trace_app_config_does_not_mask_unexpected_errors(
     app: Flask,
-    tracing_configs: MagicMock,
+    tracing_configs: RecordingAppTracingConfigService,
     method_name: str,
 ) -> None:
-    service_method = _service_method(tracing_configs, method_name)
     unexpected_error = RuntimeError("unexpected")
-    service_method.side_effect = unexpected_error
+    tracing_configs.errors[method_name] = unexpected_error
     query_or_payload = (
         ops_trace_module.TraceProviderQuery(tracing_provider=PROVIDER)
         if method_name in {"get", "delete"}
@@ -785,7 +792,7 @@ def test_trace_app_config_does_not_mask_unexpected_errors(
 
     with app.test_request_context("/"), pytest.raises(RuntimeError) as exc_info:
         _original(_CONTROLLER_METHODS[method_name])(
-            ops_trace_module.TraceAppConfigApi(),
+            _trace_app_config_api(tracing_configs),
             query_or_payload,
             _request_context(),
             UUID(APP_ID),

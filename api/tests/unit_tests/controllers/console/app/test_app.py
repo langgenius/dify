@@ -10,6 +10,7 @@ from datetime import datetime
 from inspect import unwrap
 from io import BytesIO
 from pathlib import Path
+from types import ModuleType
 from typing import cast
 from unittest.mock import MagicMock, patch
 from uuid import UUID
@@ -18,7 +19,7 @@ import pytest
 import yaml
 from flask import Flask, Response
 from flask_restx import Resource
-from pydantic import ValidationError
+from pydantic import JsonValue, TypeAdapter, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from werkzeug.datastructures import MultiDict
@@ -46,7 +47,7 @@ from controllers.console.app.site import AppSiteUpdatePayload
 from controllers.console.app.workflow import SyncDraftWorkflowPayload
 from controllers.console.app.workflow_draft_variable import EnvironmentVariableUpdatePayload
 from fields import app_fields
-from fields.app_model_config_response import AppModelConfigResponse
+from fields.app_model_config_response import AppAgentModeResponse, AppModelConfigResponse
 from libs.exception import BaseHTTPException
 from libs.login import AccountWithTenant
 from libs.pagination import PaginatedResult
@@ -88,6 +89,7 @@ from services.entities.app_entities import (
 )
 from services.entities.dsl_entities import Import, ImportStatus
 from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
+from services.recommended_app_query_service import RecommendedAppDetailRecord
 from tests.helpers.unit.config_override import apply_config_overrides
 
 """Unit coverage for console app controller contracts and response mapping."""
@@ -148,7 +150,7 @@ class TestAppApisCases:
         db.init_app(app)
 
         with app.app_context():
-            _app_apis_Site.__table__.create(db.engine)
+            db.metadata.tables[_app_apis_Site.__tablename__].create(db.engine)
             yield app
 
     class TestCompletionEndpoints:
@@ -282,7 +284,7 @@ class TestAppApisCases:
                 use_icon_as_answer_icon=False,
             )
 
-        def test_site_default_language_validation(self):
+        def test_site_default_language_validation(self) -> None:
             payload = AppSiteUpdatePayload(default_language="en-US")
             assert payload.default_language == "en-US"
 
@@ -362,7 +364,7 @@ class TestAppApisCases:
                 method(api, context, app_id=uuid.UUID(_APP_APIS_APP_ID))
 
     class TestWorkflowEndpoints:
-        def test_workflow_sync_payload_accepts_collaboration_marker(self):
+        def test_workflow_sync_payload_accepts_collaboration_marker(self) -> None:
             payload = SyncDraftWorkflowPayload.model_validate({"graph": {}, "features": {}, "_is_collaborative": True})
             assert payload.is_collaborative is True
             assert payload.model_dump()["is_collaborative"] is True
@@ -377,7 +379,7 @@ class TestAppApisCases:
                 "limit": 20,
                 "total": 0,
                 "has_more": False,
-                "data": [],
+                "data": list[object](),
             }
             services = MagicMock(workflow_app_logs=workflow_app_logs)
             monkeypatch.setattr(workflow_app_log_module, "application_services", lambda: services)
@@ -424,7 +426,9 @@ class TestAppApisCases:
                 },
             ],
         )
-        def test_environment_variable_patch_payload_rejects_ambiguous_mutations(self, payload: dict) -> None:
+        def test_environment_variable_patch_payload_rejects_ambiguous_mutations(
+            self, payload: dict[str, JsonValue]
+        ) -> None:
             with pytest.raises(ValidationError):
                 EnvironmentVariableUpdatePayload.model_validate(payload)
 
@@ -508,9 +512,7 @@ def _persist_response_graph(session: Session) -> _app_response_models_App:
     app.app_model_config_id = CONFIG_ID
     app.workflow_id = WORKFLOW_ID
     app.access_mode = "private"
-    app.create_user_name = "Creator"
     app.has_draft_trigger = True
-    app.permission_keys = ["app.acl.view_layout"]
 
     model_config = AppModelConfig(
         app_id=_APP_RESPONSE_MODELS_APP_ID,
@@ -555,19 +557,19 @@ def _persist_response_graph(session: Session) -> _app_response_models_App:
 class TestAppResponseModelsCases:
     @staticmethod
     @pytest.fixture
-    def app_module():
+    def app_module() -> ModuleType:
         return controller
 
     @staticmethod
     @pytest.fixture
-    def app_models(monkeypatch):
+    def app_models(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
         monkeypatch.setattr(
             app_fields, "build_icon_url", lambda kind, icon: f"signed:{icon}" if kind == IconType.IMAGE else None
         )
         return app_fields
 
     @staticmethod
-    def test_app_list_query_reads_repeated_tag_ids(app_module):
+    def test_app_list_query_reads_repeated_tag_ids(app_module: ModuleType) -> None:
         first_tag_id = "8c4ef3d1-58a1-4d94-8a1c-1c171d889e08"
         second_tag_id = "3c39395b-6d1f-4030-8b17-eaa7cc85221c"
         query_args = MultiDict(
@@ -588,7 +590,7 @@ class TestAppResponseModelsCases:
         assert query.tag_ids == [first_tag_id, second_tag_id]
 
     @staticmethod
-    def test_app_list_query_reads_repeated_creator_ids(app_module):
+    def test_app_list_query_reads_repeated_creator_ids(app_module: ModuleType) -> None:
         first_creator_id = "9e8959cf-a67b-4d34-9906-1d687517b248"
         second_creator_id = "1886f96a-5bf0-42bf-961d-8d2129049076"
         query_args = MultiDict(
@@ -609,7 +611,7 @@ class TestAppResponseModelsCases:
         assert query.creator_ids == [first_creator_id, second_creator_id]
 
     @staticmethod
-    def test_app_list_query_normalizes_empty_repeated_tag_ids_to_none(app_module):
+    def test_app_list_query_normalizes_empty_repeated_tag_ids_to_none(app_module: ModuleType) -> None:
         query_args = MultiDict(
             [
                 ("tag_ids", ""),
@@ -626,7 +628,7 @@ class TestAppResponseModelsCases:
         assert query.tag_ids is None
 
     @staticmethod
-    def test_app_list_query_rejects_invalid_repeated_tag_id(app_module):
+    def test_app_list_query_rejects_invalid_repeated_tag_id(app_module: ModuleType) -> None:
         with pytest.raises(ValidationError):
             app_module.query_params_from_request(
                 app_module.AppListQuery,
@@ -635,7 +637,7 @@ class TestAppResponseModelsCases:
             )
 
     @staticmethod
-    def test_app_list_query_rejects_invalid_repeated_creator_id(app_module):
+    def test_app_list_query_rejects_invalid_repeated_creator_id(app_module: ModuleType) -> None:
         with pytest.raises(ValidationError):
             app_module.query_params_from_request(
                 app_module.AppListQuery,
@@ -644,7 +646,7 @@ class TestAppResponseModelsCases:
             )
 
     @staticmethod
-    def test_app_list_query_ignores_indexed_tag_ids(app_module):
+    def test_app_list_query_ignores_indexed_tag_ids(app_module: ModuleType) -> None:
         tag_id = "8c4ef3d1-58a1-4d94-8a1c-1c171d889e08"
         query_args = MultiDict(
             [
@@ -661,13 +663,16 @@ class TestAppResponseModelsCases:
         assert query.tag_ids is None
 
     @staticmethod
-    def test_app_partial_serialization_uses_aliases(app_models, sqlite_session: Session):
+    def test_app_partial_serialization_uses_aliases(app_models: ModuleType, sqlite_session: Session) -> None:
         app_partial = app_models.AppPartial
         app_obj = _persist_response_graph(sqlite_session)
         app_obj.description = "Prompt snippet"
 
         serialized = app_partial.model_validate(
-            replace(app_record(app_obj, session=sqlite_session), permission_keys=app_obj.permission_keys),
+            replace(
+                app_record(app_obj, session=sqlite_session),
+                permission_keys=["app.acl.view_layout"],
+            ),
             from_attributes=True,
         ).model_dump(mode="json")
 
@@ -685,10 +690,10 @@ class TestAppResponseModelsCases:
     @staticmethod
     def test_app_detail_with_site_includes_nested_serialization(
         app: Flask,
-        app_models,
+        app_models: ModuleType,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
-    ):
+    ) -> None:
         app_obj = _persist_response_graph(sqlite_session)
         app_obj.name = "Detailed App"
         app_obj.description = "Desc"
@@ -698,7 +703,7 @@ class TestAppResponseModelsCases:
         app_obj.use_icon_as_answer_icon = True
         app_obj.max_active_requests = 5
         app_obj.access_mode = "public"
-        app_obj.permission_keys = ["app.acl.view_layout", "app.acl.edit"]
+        permission_keys = ["app.acl.view_layout", "app.acl.edit"]
         model_config = sqlite_session.get(AppModelConfig, CONFIG_ID)
         assert model_config is not None
         model_config.opening_statement = "hi"
@@ -711,7 +716,7 @@ class TestAppResponseModelsCases:
             response = app_detail_response(
                 replace(
                     app_record(app_obj, session=sqlite_session, projection="detail-with-site"),
-                    permission_keys=app_obj.permission_keys,
+                    permission_keys=permission_keys,
                 ),
             )
             assert isinstance(response, app_models.AppDetailWithSite)
@@ -730,7 +735,7 @@ class TestAppResponseModelsCases:
     @staticmethod
     def test_app_response_view_uses_the_caller_session_for_query_backed_fields(
         monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ):
+    ) -> None:
         app_obj = _persist_response_graph(sqlite_session)
         decoy_tenant_id = "00000000-0000-0000-0000-000000000002"
         decoy_tag = Tag(tenant_id=decoy_tenant_id, type=TagType.APP, name="Decoy", created_by=ACCOUNT_ID)
@@ -749,7 +754,7 @@ class TestAppResponseModelsCases:
         sqlite_session.commit()
         calls = []
 
-        def load_annotation_reply(session, app_id):
+        def load_annotation_reply(session: Session, app_id: str) -> dict[str, bool]:
             calls.append((session, app_id))
             return {"enabled": False}
 
@@ -775,7 +780,7 @@ class TestAppResponseModelsCases:
         assert calls == [(sqlite_session, _APP_RESPONSE_MODELS_APP_ID)]
 
     @staticmethod
-    def test_app_pagination_aliases_per_page_and_has_next(app_models, sqlite_session: Session):
+    def test_app_pagination_aliases_per_page_and_has_next(app_models: ModuleType, sqlite_session: Session) -> None:
         app_pagination = app_models.AppPagination
         item_one = _app(
             app_id="00000000-0000-0000-0000-000000000110",
@@ -783,7 +788,6 @@ class TestAppResponseModelsCases:
             icon="first-icon",
             created_at=_ts(15),
         )
-        item_one.permission_keys = ["app.acl.edit"]
         item_two = _app(
             app_id="00000000-0000-0000-0000-000000000111",
             name="Paginated Two",
@@ -864,16 +868,23 @@ class TestAppResponseModelsCases:
         assert config.model == stored_model
 
     @staticmethod
-    @pytest.mark.parametrize("strategy", [None, "cot", "function-calling"])
+    @pytest.mark.parametrize(
+        "agent_mode",
+        [
+            pytest.param({"enabled": True, "tools": []}, id="None"),
+            pytest.param({"enabled": True, "tools": [], "strategy": "cot"}, id="cot"),
+            pytest.param({"enabled": True, "tools": [], "strategy": "function-calling"}, id="function-calling"),
+        ],
+    )
     def test_app_detail_preserves_historical_agent_strategy(
-        app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, strategy: str | None
-    ):
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        agent_mode: AppAgentModeResponse,
+    ) -> None:
         app_obj = _persist_response_graph(sqlite_session)
         config = sqlite_session.get(AppModelConfig, CONFIG_ID)
         assert config is not None
-        agent_mode = {"enabled": True, "tools": []}
-        if strategy is not None:
-            agent_mode["strategy"] = strategy
         config.agent_mode = json.dumps(agent_mode)
         sqlite_session.commit()
         monkeypatch.setattr(
@@ -890,7 +901,7 @@ class TestAppResponseModelsCases:
     @staticmethod
     def test_app_detail_preserves_historical_agent_mode_without_tools(
         app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ):
+    ) -> None:
         app_obj = _persist_response_graph(sqlite_session)
         app_obj.mode = AppMode.AGENT_CHAT
         config = sqlite_session.get(AppModelConfig, CONFIG_ID)
@@ -912,7 +923,7 @@ class TestAppResponseModelsCases:
     @staticmethod
     def test_app_model_config_response_round_trips_persisted_dataset_and_external_tool_fields(
         app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ):
+    ) -> None:
         app_obj = _persist_response_graph(sqlite_session)
         config = sqlite_session.get(AppModelConfig, CONFIG_ID)
         assert config is not None
@@ -968,24 +979,28 @@ class TestAppResponseModelsCases:
         assert reimported.user_input_form_list == [external_form]
 
     @staticmethod
-    def test_recommended_app_model_configs_keep_all_published_fields():
+    def test_recommended_app_model_configs_keep_all_published_fields() -> None:
         catalog_path = Path(__file__).resolve().parents[5] / "constants" / "recommended_apps.json"
-        catalog = json.loads(catalog_path.read_text())
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
 
-        def assert_fields_preserved(source, serialized):
+        def assert_fields_preserved(source: JsonValue, serialized: JsonValue) -> None:
             if isinstance(source, dict):
+                assert isinstance(serialized, dict)
                 for key, value in source.items():
                     assert key in serialized
                     assert_fields_preserved(value, serialized[key])
             elif isinstance(source, list):
+                assert isinstance(serialized, list)
                 assert len(source) == len(serialized)
                 for value, serialized_value in zip(source, serialized, strict=True):
                     assert_fields_preserved(value, serialized_value)
             else:
                 assert serialized == source
 
-        for entry in catalog["app_details"].values():
-            source = yaml.safe_load(entry["export_data"]).get("model_config") or {}
+        catalog_entry_adapter = TypeAdapter(RecommendedAppDetailRecord)
+        for raw_entry in catalog["app_details"].values():
+            entry = catalog_entry_adapter.validate_python(raw_entry)
+            source = yaml.safe_load(entry.export_data).get("model_config") or {}
             if not source:
                 continue
             payload = {**source, "created_by": None, "created_at": 1, "updated_by": None, "updated_at": 1}
@@ -1405,6 +1420,6 @@ class TestConsoleAppApiCases:
 
 class TestCreateAppPayloadCases:
     class TestCreateAppPayloadMode:
-        def test_rejects_agent_mode(self):
+        def test_rejects_agent_mode(self) -> None:
             with pytest.raises(ValidationError):
                 CreateAppPayload.model_validate({"name": "X", "mode": "agent"})
