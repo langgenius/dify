@@ -253,6 +253,19 @@ def _preview(browser: FlaskClient, path: str, filters: Mapping[str, object]) -> 
     return {"preview_id": data["preview_id"], "confirmation_name": data["target_name"]}
 
 
+def _assert_task_reads(browser: FlaskClient, path: str, task: dict[str, object]) -> None:
+    """An Owner reading a single submitted task must receive fresh progress on every GET route."""
+    latest = browser.get(f"{path}/latest")
+    history = browser.get(path)
+    detail = browser.get(f"{path}/{task['task_id']}")
+    for response in (latest, history, detail):
+        assert response.status_code == 200, response.get_json()
+        assert response.headers["Cache-Control"] == "no-store"
+    assert latest.get_json() == {"task": task}
+    assert history.get_json()["items"] == [task]
+    assert detail.get_json() == task
+
+
 def _execute_and_verify_deletion(
     browser: FlaskClient, target: App, path: str, task_id: str, filters: Mapping[str, object]
 ) -> None:
@@ -274,7 +287,9 @@ def _execute_and_verify_deletion(
 def test_confirm_exact_scope_only_once(
     browser: FlaskClient, chat_path: str, target: App, account: Account, rbac_domain: RBACDomain
 ) -> None:
-    assert browser.get(f"{chat_path}/latest").get_json() == {"task": None}
+    empty = browser.get(f"{chat_path}/latest")
+    assert empty.headers["Cache-Control"] == "no-store"
+    assert empty.get_json() == {"task": None}
     confirmation = _preview(browser, chat_path, {**_CHAT, "start": "2025-01-01T08:00:00+08:00"})
     assert confirmation["confirmation_name"] == target.name
     assert browser.post(chat_path, json={**confirmation, "filters": _CHAT}).status_code == 422
@@ -295,7 +310,7 @@ def test_confirm_exact_scope_only_once(
     assert browser.get(other_path).get_json()["total"] == 0
     assert browser.get(f"{other_path}/{task['task_id']}").status_code == 404
     assert browser.post(f"{other_path}/{task['task_id']}/cancel").status_code == 404
-    assert browser.get(f"{chat_path}/latest").get_json() == {"task": task}
+    _assert_task_reads(browser, chat_path, task)
 
 
 # spec: app-log-deletion/review-the-applicable-filters
@@ -585,10 +600,8 @@ def test_agent_uses_its_own_route_and_existing_runtime(
     assert created.status_code == 202
     task = created.get_json()
     assert task["filters"] == _AGENT
-    assert browser.get(f"{path}/latest").get_json() == {"task": task}
-    assert browser.get(path).get_json()["items"] == [task]
+    _assert_task_reads(browser, path, task)
     task_path = f"{path}/{task['task_id']}"
-    assert browser.get(task_path).get_json() == task
     assert browser.post(f"{app_path}/{task['task_id']}/cancel").status_code == 404
     assert browser.post(f"{task_path}/cancel").get_json()["status"] == "canceled"
 

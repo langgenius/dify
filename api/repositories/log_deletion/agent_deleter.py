@@ -60,12 +60,14 @@ def _build_agent_conversation_predicates(
     filters: AgentLogDeletionFilters,
     upper_bound: datetime,
 ) -> list[ColumnElement[bool]]:
-    """Select this Agent's live conversations across sources, excluding Studio debug sessions."""
+    """Select direct conversations for the target Agent, excluding delegated and Studio debug sessions."""
     predicates: list[ColumnElement[bool]] = [
         Conversation.app_id == app_id,
         Conversation.is_deleted.is_(False),
         Conversation.created_at >= filters.start,
         Conversation.created_at <= upper_bound,
+        # Native delegation creates child conversations without a direct invocation source.
+        Conversation.invoke_from.is_not(None),
         Conversation.invoke_from != InvokeFrom.DEBUGGER,
         ~exists(
             select(1)

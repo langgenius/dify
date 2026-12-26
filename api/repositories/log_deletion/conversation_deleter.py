@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, override
 
-from sqlalchemy import Select, String, and_, delete, exists, func, or_, select, update
+from sqlalchemy import Select, String, and_, delete, exists, func, or_, select, tuple_, update
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -37,6 +37,7 @@ from models.human_input import (
     HumanInputFormUploadToken,
 )
 from models.human_input_v2 import HumanInputForm as HitlV2Form
+from models.installed_app_connection import InstalledAppConnectionConfiguration
 from models.model import (
     App,
     AppAnnotationHitHistory,
@@ -313,6 +314,7 @@ def delete_conversations_batch_in_session(
 
     Caller owns the transaction and must have verified task lease ownership.
     Use the UTC batch time for open Agent turns and the historical cutoff for messages.
+    Remove only the owning member's connection choices for deleted Explore Chatflow conversations.
     Return counts and file candidates for post-commit checks against surviving owners.
     A rollback leaves files untouched.
     """
@@ -327,21 +329,28 @@ def delete_conversations_batch_in_session(
         )
 
     # 1. Lock target live conversations in deterministic ID order.
-    conversation_modes = dict(
-        session.execute(
-            select(Conversation.id, Conversation.mode)
-            .where(
-                Conversation.app_id == app_id,
-                Conversation.is_deleted.is_(False),
-                Conversation.id.in_(conversation_ids),
-            )
-            .order_by(Conversation.id.asc())
-            .with_for_update()
-            .execution_options(populate_existing=True)
+    conversation_modes: dict[str, AppMode] = {}
+    explore_accounts: dict[str, str] = {}
+    for cid, mode, account_id, is_explore in session.execute(
+        select(
+            Conversation.id,
+            Conversation.mode,
+            Conversation.from_account_id,
+            Conversation.invoke_from == InvokeFrom.EXPLORE,
         )
-        .tuples()
-        .all()
-    )
+        .where(
+            Conversation.app_id == app_id,
+            Conversation.is_deleted.is_(False),
+            Conversation.id.in_(conversation_ids),
+        )
+        .order_by(Conversation.id.asc())
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ):
+        conversation_modes[cid] = mode
+        if mode == AppMode.ADVANCED_CHAT and is_explore and account_id is not None:
+            explore_accounts[cid] = account_id
+
     existing_conversation_ids = list(conversation_modes)
     if not existing_conversation_ids:
         return ConversationBatchCleanupResult(
@@ -628,6 +637,16 @@ def delete_conversations_batch_in_session(
             session.execute(statement.execution_options(synchronize_session=False))
 
     # 9. Hard-delete conversation-dependent records.
+    connection_owners = [(cid, explore_accounts[cid]) for cid in deletable_conversation_ids if cid in explore_accounts]
+    if connection_owners:
+        config = InstalledAppConnectionConfiguration
+        session.execute(
+            delete(config).where(
+                config.tenant_id == tenant_id,
+                config.app_id == app_id,
+                tuple_(config.scope_id, config.account_id).in_(connection_owners),
+            )
+        )
     session.execute(
         delete(ExternalAgentContextSlot).where(
             ExternalAgentContextSlot.tenant_id == tenant_id,

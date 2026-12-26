@@ -530,7 +530,7 @@ class AgentWorkspaceRepository:
         Preconditions: every conversation id belongs to ``app_id`` under
         ``tenant_id``; the caller resolves ownership. Postconditions: matching
         ACTIVE workspaces and their ACTIVE bindings are RETIRED and their ids
-        returned; empty ``conversation_ids`` retires nothing. Never commits.
+        returned in owner and workspace ID order; empty ``conversation_ids`` retires nothing. Never commits.
         """
         if not conversation_ids:
             return []
@@ -565,6 +565,7 @@ class AgentWorkspaceRepository:
                 ),
                 AgentWorkspace.status == AgentWorkingResourceStatus.ACTIVE,
             )
+            .order_by(AgentWorkspace.owner_id, AgentWorkspace.id)
             # Use a current read after waiting on the lifecycle owner's lock,
             # including when the database has already established a snapshot.
             .with_for_update()

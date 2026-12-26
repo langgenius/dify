@@ -76,6 +76,7 @@ from models.human_input import (
     RecipientType,
 )
 from models.human_input_v2 import HumanInputForm as HitlV2Form
+from models.installed_app_connection import InstalledAppConnectionConfiguration
 from models.skill import (
     SkillDraftFile,
     SkillFileKind,
@@ -1201,6 +1202,57 @@ def test_chatflow_keeps_content_shared_with_a_conversation_active_in_the_last_ru
     assert sqlite_session.scalars(select(Conversation.id)).all() == [kept.id]
     assert set(sqlite_session.scalars(select(WorkflowRun.id))) == {run.id for run in runs[2:]}
     assert set(sqlite_session.scalars(select(ExecutionExtraContent.workflow_run_id))) == {runs[2].id, runs[3].id}
+
+
+def test_chatflow_deletion_only_removes_connection_choices_for_deleted_explore_owners(sqlite_session: Session) -> None:
+    """Match each deleted Explore conversation to its member, preserving defaults and skipped scopes."""
+    cutoff = datetime(2026, 5, 10)
+    _seed_app(sqlite_session)
+
+    def explore(account_id: str) -> str:
+        return _seed_conversation(
+            sqlite_session,
+            created_at=cutoff,
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=account_id,
+            invoke_from=InvokeFrom.EXPLORE,
+        ).id
+
+    first, second, skipped = explore(_ACCOUNT_ID), explore(_OTHER_ACCOUNT_ID), explore(_ACCOUNT_ID)
+    _seed_message(sqlite_session, conversation_id=skipped, created_at=cutoff + timedelta(seconds=1))
+
+    def choices(
+        scope_id: str, account_id: str, *, tenant_id: str = _TENANT_ID, app_id: str = _APP_ID
+    ) -> InstalledAppConnectionConfiguration:
+        return InstalledAppConnectionConfiguration(
+            tenant_id=tenant_id,
+            app_id=app_id,
+            installed_app_id=str(uuid4()),
+            scope_id=scope_id,
+            account_id=account_id,
+            connection_revision=str(uuid4()),
+            connections="{}",
+        )
+
+    retained = [
+        choices("", _ACCOUNT_ID),
+        choices(skipped, _ACCOUNT_ID),
+        choices(first, _OTHER_ACCOUNT_ID),
+        choices(first, _ACCOUNT_ID, tenant_id=_OTHER_TENANT_ID),
+        choices(first, _ACCOUNT_ID, app_id=_OTHER_APP_ID),
+    ]
+    sqlite_session.add_all([choices(first, _ACCOUNT_ID), choices(second, _OTHER_ACCOUNT_ID), *retained])
+    sqlite_session.flush()
+    result = delete_conversations_batch_in_session(
+        sqlite_session,
+        tenant_id=_TENANT_ID,
+        app_id=_APP_ID,
+        conversation_ids=[first, second, skipped],
+        upper_bound=cutoff,
+        now=cutoff + timedelta(days=1),
+    )
+    assert (result.deleted_conversations, result.skipped_conversations) == (2, 1)
+    assert set(sqlite_session.scalars(select(InstalledAppConnectionConfiguration.id))) == {row.id for row in retained}
 
 
 def test_plain_chat_deletion_does_not_lock_human_input_forms(sqlite_session: Session) -> None:

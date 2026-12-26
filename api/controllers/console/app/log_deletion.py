@@ -94,6 +94,7 @@ register_response_schema_models(
 
 _APP_LOG = (RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),)
 _AGENT_LOG = (RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId()),)
+type _TaskReadResponse = tuple[dict[str, object], HTTPStatus, dict[str, str]]
 
 
 def _require_owner() -> None:
@@ -148,27 +149,30 @@ class _DeletionTarget:
             raise LogDeletionTaskInProgressHTTPError() from exc
         return dump_response(LogDeletionTaskResponse, task), HTTPStatus.ACCEPTED
 
-    def latest(self) -> dict[str, object]:
+    def latest(self) -> _TaskReadResponse:
+        """Return the admitted target's latest task or null without caching either result."""
         task = application_services().log_deletion_tasks.get_latest_task(
             tenant_id=self.context.active_workspace_id, app_id=self.app.id
         )
-        return dump_response(LogDeletionLatestResponse, {"task": task})
+        return dump_response(LogDeletionLatestResponse, {"task": task}), HTTPStatus.OK, {"Cache-Control": "no-store"}
 
-    def history(self) -> dict[str, object]:
+    def history(self) -> _TaskReadResponse:
+        """Return a non-cacheable page of the admitted target's deletion history."""
         query = validate_request(LogDeletionTaskListQuery)
         page = application_services().log_deletion_tasks.list_tasks(
             tenant_id=self.context.active_workspace_id, app_id=self.app.id, page=query.page, limit=query.limit
         )
-        return dump_response(LogDeletionTaskListResponse, page)
+        return dump_response(LogDeletionTaskListResponse, page), HTTPStatus.OK, {"Cache-Control": "no-store"}
 
-    def detail(self, task_id: UUID) -> dict[str, object]:
+    def detail(self, task_id: UUID) -> _TaskReadResponse:
+        """Return non-cacheable progress or raise a 404 for a task outside the admitted target."""
         try:
             task = application_services().log_deletion_tasks.get_task(
                 tenant_id=self.context.active_workspace_id, app_id=self.app.id, task_id=str(task_id)
             )
         except LogDeletionTaskNotFoundError as exc:
             raise LogDeletionTaskNotFoundHTTPError() from exc
-        return dump_response(LogDeletionTaskResponse, task)
+        return dump_response(LogDeletionTaskResponse, task), HTTPStatus.OK, {"Cache-Control": "no-store"}
 
     def cancel(self, task_id: UUID) -> dict[str, object]:
         try:
@@ -261,7 +265,7 @@ class AppLogDeletionApi(Resource):
         console_ns.models[LogDeletionTaskListResponse.__name__],
     )
     @console_account_admission(rbac_checks=_APP_LOG, require_browser_session=True)
-    def get(self, context: RequestContext, app_id: UUID) -> dict[str, object]:
+    def get(self, context: RequestContext, app_id: UUID) -> _TaskReadResponse:
         """List deletion history for this target, newest first."""
         return _app_target(context, app_id).history()
 
@@ -274,7 +278,7 @@ class AppLogDeletionLatestApi(Resource):
         HTTPStatus.OK, "Find the latest deletion for this target", console_ns.models[LogDeletionLatestResponse.__name__]
     )
     @console_account_admission(rbac_checks=_APP_LOG, require_browser_session=True)
-    def get(self, context: RequestContext, app_id: UUID) -> dict[str, object]:
+    def get(self, context: RequestContext, app_id: UUID) -> _TaskReadResponse:
         """Find the latest deletion for this target."""
         return _app_target(context, app_id).latest()
 
@@ -289,7 +293,7 @@ class AppLogDeletionTaskApi(Resource):
         console_ns.models[LogDeletionTaskResponse.__name__],
     )
     @console_account_admission(rbac_checks=_APP_LOG, require_browser_session=True)
-    def get(self, context: RequestContext, app_id: UUID, task_id: UUID) -> dict[str, object]:
+    def get(self, context: RequestContext, app_id: UUID, task_id: UUID) -> _TaskReadResponse:
         """Inspect a deletion and its committed counts."""
         return _app_target(context, app_id).detail(task_id)
 
@@ -367,7 +371,7 @@ class AgentLogDeletionApi(Resource):
         console_ns.models[LogDeletionTaskListResponse.__name__],
     )
     @console_account_admission(rbac_checks=_AGENT_LOG, require_browser_session=True)
-    def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
+    def get(self, context: RequestContext, agent_id: UUID) -> _TaskReadResponse:
         """List deletion history for this target, newest first."""
         return _agent_target(context, agent_id).history()
 
@@ -380,7 +384,7 @@ class AgentLogDeletionLatestApi(Resource):
         HTTPStatus.OK, "Find the latest deletion for this target", console_ns.models[LogDeletionLatestResponse.__name__]
     )
     @console_account_admission(rbac_checks=_AGENT_LOG, require_browser_session=True)
-    def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
+    def get(self, context: RequestContext, agent_id: UUID) -> _TaskReadResponse:
         """Find the latest deletion for this target."""
         return _agent_target(context, agent_id).latest()
 
@@ -395,7 +399,7 @@ class AgentLogDeletionTaskApi(Resource):
         console_ns.models[LogDeletionTaskResponse.__name__],
     )
     @console_account_admission(rbac_checks=_AGENT_LOG, require_browser_session=True)
-    def get(self, context: RequestContext, agent_id: UUID, task_id: UUID) -> dict[str, object]:
+    def get(self, context: RequestContext, agent_id: UUID, task_id: UUID) -> _TaskReadResponse:
         """Inspect a deletion and its committed counts."""
         return _agent_target(context, agent_id).detail(task_id)
 
