@@ -15,9 +15,10 @@ type ThemeProviderProps = {
 }
 
 function ThemeProviderInner({ children, nonce, defaultPreference = 'system' }: ThemeProviderProps) {
+  // Pass `undefined` as serverValue so foxact does not persist `defaultPreference` to localStorage on mount.
   const [storedPreference, setStoredPreference] = useLocalStorage<string>(
     THEME_STORAGE_KEY,
-    defaultPreference,
+    undefined,
     { raw: true },
   )
   const prefersDark = useMediaQuery('(prefers-color-scheme: dark)', {})
