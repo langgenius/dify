@@ -1,12 +1,12 @@
 from urllib.parse import quote
 from uuid import UUID
 
-from flask import Response
+from flask import Response, has_request_context, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field
 
 from controllers.common.fields import BinaryFileResponse
-from controllers.common.file_response import harden_active_content_response
+from controllers.common.file_response import apply_byte_range, harden_active_content_response
 from controllers.common.schema import (
     binary_response,
     query_params_from_model,
@@ -139,6 +139,7 @@ class FilePreviewApi(Resource):
         Returns:
             Flask Response object with the original stream. SVG previews are
             sandboxed inline; other active content and requested attachments download.
+            Audio/video responses honor one `Range: bytes=...` request with 206 or 416.
         """
         file = preview.file
         response = Response(
@@ -155,6 +156,12 @@ class FilePreviewApi(Resource):
         # Add Accept-Ranges header for audio/video files to support seeking
         if file.mime_type in _RANGE_MEDIA_TYPES:
             response.headers["Accept-Ranges"] = "bytes"
+            apply_byte_range(
+                response,
+                content=preview.content,
+                size=file.size,
+                range_header=request.headers.get("Range") if has_request_context() else None,
+            )
 
         # Set Content-Disposition for downloads
         if as_attachment and file.name:
