@@ -64,7 +64,11 @@ class ExcelExtractor(BaseExtractor):
 
     @override
     def extract(self) -> list[Document]:
-        """Load from Excel file in xls or xlsx format using Pandas and openpyxl."""
+        """Extract nonempty workbook rows, keeping integer XLS columns nullable.
+
+        Blank numeric cells must not promote neighboring IDs in the same column
+        to floats. Unsupported extensions raise ValueError; read errors propagate.
+        """
         documents = []
         file_extension = os.path.splitext(self._file_path)[-1].lower()
 
@@ -128,7 +132,7 @@ class ExcelExtractor(BaseExtractor):
         elif file_extension == ".xls":
             excel_file = pd.ExcelFile(self._file_path, engine="xlrd")
             for excel_sheet_name in excel_file.sheet_names:
-                df = excel_file.parse(sheet_name=excel_sheet_name)
+                df = excel_file.parse(sheet_name=excel_sheet_name, dtype_backend="numpy_nullable")
                 df.dropna(how="all", inplace=True)
 
                 for _, series_row in df.iterrows():
