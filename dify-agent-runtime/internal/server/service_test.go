@@ -8,6 +8,38 @@ import (
 	"github.com/langgenius/dify/dify-agent-runtime/internal/jobmode"
 )
 
+func TestGetJobStatusTerminalWithoutTmux(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, status := range []JobStatusName{StatusExited, StatusTerminated, StatusFailed, StatusLost} {
+		t.Run(string(status), func(t *testing.T) {
+			svc, row := setupModeTestService(t, jobmode.PTY, status)
+
+			view, err := svc.GetJobStatus(row.JobID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if view.Status != status || !view.Done || view.EndedAt == nil {
+				t.Fatalf("expected completed %s job with ended_at, got %+v", status, view)
+			}
+		})
+	}
+}
+
+func TestDeleteJobKeepsTerminalJobOnProbeError(t *testing.T) {
+	svc, row := setupModeTestService(t, jobmode.PTY, StatusExited)
+	t.Setenv("PATH", t.TempDir())
+
+	if _, err := svc.DeleteJob(row.JobID, false, 0); err == nil {
+		t.Fatal("expected a tmux probe error")
+	}
+	if _, err := svc.db.GetJob(row.JobID); err != nil {
+		t.Fatalf("expected job to remain in the database: %v", err)
+	}
+	if _, err := os.Stat(svc.outputLogPath(row)); err != nil {
+		t.Fatalf("expected output to remain on disk: %v", err)
+	}
+}
+
 func TestMaterializeStdioStatusDoesNotRequirePanePipe(t *testing.T) {
 	service, row := setupModeTestService(t, jobmode.Stdio, StatusRunning)
 	pipeInactive := false
