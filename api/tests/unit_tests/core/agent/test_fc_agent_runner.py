@@ -832,6 +832,7 @@ class TestRunMethod:
         outputs = list(real_runner.run(sqlite_session, message, "query"))
 
         assert [output.delta.message.get_text_content() for output in outputs] == ["hi", "done"]
+        assert [output.delta.usage.total_tokens for output in outputs if output.delta.usage] == [3, 30]
         thoughts = message.agent_thoughts_with_session(session=sqlite_session)
         assert [(thought.position, thought.tokens, thought.answer) for thought in thoughts] == [
             (1, 3, "hi"),
@@ -849,6 +850,36 @@ class TestRunMethod:
         usage = end_event.llm_result.usage
         assert (usage.prompt_tokens, usage.completion_tokens, usage.total_tokens) == (11, 22, 33)
         assert (usage.prompt_price, usage.completion_price, usage.total_price) == (22, 66, 165)
+
+    @pytest.mark.usefixtures("agent_runtime_app")
+    def test_run_counts_only_the_last_usage_snapshot_in_a_stream(
+        self,
+        real_runner: FunctionCallAgentRunner,
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The thought and end event must agree when a provider sends cumulative snapshots."""
+        real_runner.stream_tool_call = True
+        message = real_runner.message
+
+        def invoke_model(*_args: object, **_kwargs: object) -> Generator[LLMResultChunk]:
+            yield _chunk(AssistantPromptMessage(content="hi"), build_usage(10, 1, 11))
+            yield _chunk(AssistantPromptMessage(content="!"), build_usage(10, 2, 12))
+
+        monkeypatch.setattr(PluginModelClient, "invoke_llm", invoke_model)
+        outputs = list(real_runner.run(sqlite_session, message, "query"))
+
+        (thought,) = message.agent_thoughts_with_session(session=sqlite_session)
+        (end_event,) = [
+            queued.event
+            for queued in real_runner.queue_manager.listen()
+            if isinstance(queued.event, QueueMessageEndEvent)
+        ]
+        assert end_event.llm_result is not None
+        usage = end_event.llm_result.usage
+        assert usage.total_tokens == thought.tokens == 12
+        assert usage.total_price == Decimal(60)
+        assert [output.delta.usage.total_tokens for output in outputs if output.delta.usage] == [11, 12]
 
     @pytest.mark.usefixtures("agent_runtime_app")
     def test_run_with_an_empty_stream_ends_with_an_empty_answer(
