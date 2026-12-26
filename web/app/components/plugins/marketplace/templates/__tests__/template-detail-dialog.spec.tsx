@@ -5,6 +5,14 @@ import { ThemeProvider } from '@/features/theme/provider'
 import { renderWithConsoleQuery } from '@/test/console/render'
 import { TemplateDetailDialogContent } from '../template-detail-dialog'
 
+// boundary: keep the external iframe document local while preserving query construction.
+vi.mock('@/features/marketplace/links', async (importOriginal) => {
+  const { localMarketplaceFrameLinks } = await import('@/test/marketplace-frame-links')
+  return localMarketplaceFrameLinks(
+    await importOriginal<typeof import('@/features/marketplace/links')>(),
+  )
+})
+
 const template: MarketplaceTemplate = {
   id: 'template-a',
   template_name: 'Template A',

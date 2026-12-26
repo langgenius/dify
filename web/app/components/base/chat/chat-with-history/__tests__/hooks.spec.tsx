@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import type { ChatConfig } from '../../types'
 import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, renderHook, screen, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor as rtlWaitFor, screen } from '@testing-library/react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { useWebAppStore } from '@/context/web-app-context'
 import { httpErrorFromResponse } from '@/service/http-error'
@@ -62,6 +62,9 @@ const mockPinConversation = vi.mocked(pinConversation)
 const mockUnpinConversation = vi.mocked(unpinConversation)
 const mockRenameConversation = vi.mocked(renameConversation)
 const mockUpdateFeedback = vi.mocked(updateFeedback)
+
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, { interval: 1, ...options })
 
 const queryClients: QueryClient[] = []
 const createQueryClient = () => {
