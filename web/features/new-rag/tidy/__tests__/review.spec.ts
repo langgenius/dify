@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { KnowledgeFsTidyFindingResponse as TidyFinding } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import {
   disablePlan,

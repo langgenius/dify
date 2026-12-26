@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { GetWorkflowDeploymentOptionsResponse } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { DeploymentConfigurationValues } from '../use-deployment-configuration-values'
 import {

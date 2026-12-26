@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { VarInInspect } from '@/types/workflow'
 import { VarType } from '@/app/components/workflow/types'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'

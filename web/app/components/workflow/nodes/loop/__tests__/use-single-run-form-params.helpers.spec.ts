@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { InputVar, Node, Variable } from '../../../types'
 import type { Condition } from '../types'
 import { BlockEnum, InputVarType, ValueType, VarType } from '@/app/components/workflow/types'

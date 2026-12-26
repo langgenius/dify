@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { CitationItem } from '../../type'
 import { describe, expect, it } from 'vite-plus/test'
 import { resolveKnowledgeCitationLinks } from '../knowledge-citation-links'

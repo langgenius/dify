@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createEdge, createNode, resetFixtureCounters } from '../../__tests__/fixtures'
 import { BlockEnum } from '../../types'
 import {

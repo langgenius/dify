@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { AgentV2NodeType } from '../types'
 import { BlockEnum, InputVarType } from '@/app/components/workflow/types'
 import getAgentV2SingleRunFormParams from '../use-single-run-form-params'

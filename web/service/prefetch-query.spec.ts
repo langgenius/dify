@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { ORPCError } from '@orpc/client'
 import { QueryObserver, queryOptions } from '@tanstack/react-query'
 import { toast } from '@/app/notifications'

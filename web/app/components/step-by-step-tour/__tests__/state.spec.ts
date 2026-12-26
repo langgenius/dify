@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { StepByStepTourStatePatchPayload } from '@dify/contracts/api/console/onboarding/types.gen'
 import type { zStepByStepTourStateResponse } from '@dify/contracts/api/console/onboarding/zod.gen'
 import type { z } from 'zod'

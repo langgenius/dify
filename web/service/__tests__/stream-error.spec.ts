@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
 import { CLIENT_STREAM_ERROR_CODES, isServerReportedStreamError } from '@/service/stream-error'
 

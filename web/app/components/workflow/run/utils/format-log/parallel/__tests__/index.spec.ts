@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { TFunction } from 'i18next'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { withSelectorKey } from '@/test/i18n-mock'

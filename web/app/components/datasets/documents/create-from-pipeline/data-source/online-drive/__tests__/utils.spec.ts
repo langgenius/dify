@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { OnlineDriveData } from '@/types/pipeline'
 import { describe, expect, it } from 'vite-plus/test'
 import { OnlineDriveFileType } from '@/models/pipeline'

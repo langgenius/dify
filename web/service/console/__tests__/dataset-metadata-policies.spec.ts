@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
 import { MutationObserver, QueryObserver } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'

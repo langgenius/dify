@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { getPreviewPanelMaxWidth } from '../panel-width'
 
 describe('getPreviewPanelMaxWidth', () => {

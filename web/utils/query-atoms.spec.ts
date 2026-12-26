@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { QueryClient } from '@tanstack/react-query'
 import { createStore } from 'jotai'
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
