@@ -215,7 +215,8 @@ class WeightRerankRunner(BaseRerankRunner):
                 norm_vec2 = np.linalg.norm(vec2)
 
                 # calculate cosine similarity
-                cosine_sim = dot_product / (norm_vec1 * norm_vec2)
+                denominator = float(norm_vec1 * norm_vec2)
+                cosine_sim = 0.0 if denominator == 0.0 else float(dot_product) / denominator
                 query_vector_scores.append(cosine_sim)
 
         return query_vector_scores
