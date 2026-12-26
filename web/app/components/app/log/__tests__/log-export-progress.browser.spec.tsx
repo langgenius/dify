@@ -8,6 +8,7 @@ import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { deletionTask } from '@/features/log-deletion/__tests__/fixtures'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
@@ -77,6 +78,15 @@ beforeEach(() => {
   downloadRequests = captureLogExportDownloads()
 })
 
+const queuedDeletion = deletionTask({
+  log_kind: 'conversation',
+  start: '2026-11-01T00:00:00Z',
+  end: '2026-11-17T00:00:00Z',
+  account_ids: [],
+  end_user_ids: [],
+  annotation_status: 'all',
+})
+
 const fake = setupFakeApi(() => {
   logsStateCache.clear()
   latestTask = null
@@ -102,6 +112,8 @@ const fake = setupFakeApi(() => {
             identityOptions: { get: () => ({ data: [] }) },
           },
           logDeletions: {
+            byTaskId: { get: () => queuedDeletion },
+            latest: { get: () => ({ task: null }) },
             preview: {
               post: () => ({
                 target_name: 'Support Assistant',
@@ -199,6 +211,25 @@ const emailWhenFinishedCheckbox = progressDialog.getByRole('checkbox', {
   exact: true,
 })
 
+// spec: app-log-deletion/export-and-deletion-overlap
+it('can start an export while a deletion is queued', async () => {
+  nextStatus = () => ({ status: 'pending' })
+  const { logDeletions, conversationLogExports } = fake.console.apps.byAppId
+  logDeletions.latest.get.mockResolvedValue({ task: queuedDeletion })
+  const { trigger, dialog } = await renderConversationLogExport({ role: 'owner' })
+  await trigger.click()
+  const deleteTab = dialog.getByRole('tab', { name: 'common.operation.delete' })
+  await deleteTab.click()
+  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.queued')
+  await dialog.getByRole('tab', { name: 'common.operation.export' }).click()
+  await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
+  await expect.element(dialog.getByRole('status')).toHaveTextContent('appLog.export.progressQueued')
+  await deleteTab.click()
+  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.queued')
+  expect(logDeletions.preview.post).not.toHaveBeenCalled()
+  expect(conversationLogExports.post).toHaveBeenCalledTimes(1)
+})
+
 it('keeps a queued export available when the owner edits the deletion range', async () => {
   nextStatus = () => ({ status: 'pending' })
   const { trigger, dialog } = await renderConversationLogExport({ role: 'owner' })
@@ -208,12 +239,14 @@ it('keeps a queued export available when the owner edits the deletion range', as
   const queued = dialog.getByRole('status')
   await expect.element(queued).toHaveTextContent('appLog.export.progressQueued')
   await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
+  const exportTab = dialog.getByRole('tab', { name: 'common.operation.export' })
+  await expect.element(exportTab).toHaveTextContent('common.operation.export')
   await expect
     .element(dialog.getByRole('button', { name: 'appLog.export.cancel' }))
     .not.toBeInTheDocument()
   await dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' }).click()
   await page.getByRole('option', { name: 'appLog.filter.period.today' }).click()
-  await dialog.getByRole('tab', { name: 'common.operation.export' }).click()
+  await exportTab.click()
   await expect.element(queued).toHaveTextContent('appLog.export.progressQueued')
   expect(conversationLogExports.post).toHaveBeenCalledTimes(1)
   expect(conversationLogExports.byTaskId.cancel.post).not.toHaveBeenCalled()

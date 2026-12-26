@@ -3,7 +3,9 @@ import type {
   LogDeletionTaskResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { consoleClient } from '@/service/console'
+import { ORPCError } from '@orpc/client'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
+import { isUnansweredRequest } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
 
 const app = consoleQuery.apps.byAppId.logDeletions
@@ -24,12 +26,32 @@ const previewOptions = {
   refetchOnReconnect: false,
 } as const
 
-const createOptions = { meta: { errorToast: false }, retry: false, networkMode: 'always' } as const
+export type DeletionFormProps = {
+  active: boolean
+  onSubmitted: (task: LogDeletionTaskResponse) => void
+  onConflict: () => void
+}
 
 export function useLogDeletion(
   params: DeletionTarget,
   filters: LogDeletionTaskResponse['filters'] | null,
+  { onSubmitted, onConflict }: Omit<DeletionFormProps, 'active'>,
 ) {
+  const createOptions = {
+    meta: { errorToast: false },
+    retry: false,
+    networkMode: 'always',
+    onSuccess: onSubmitted,
+    onError(error: unknown) {
+      // The server may have accepted a request whose response never reached the browser.
+      if (
+        isUnansweredRequest(error) ||
+        (error instanceof ORPCError &&
+          (error.code === 'log_deletion_task_in_progress' || error.status >= 500))
+      )
+        onConflict()
+    },
+  } as const
   const appCreate = useMutation(app.post.mutationOptions(createOptions))
   const agentCreate = useMutation(agent.post.mutationOptions(createOptions))
   const create = 'agent_id' in params ? agentCreate : appCreate

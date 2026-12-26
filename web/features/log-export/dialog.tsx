@@ -19,8 +19,8 @@ import { useLocale } from '#i18n'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import { useLogCountSummary } from '@/features/logs/log-counts'
 import { LogPreviewSummary } from '@/features/logs/log-preview-summary'
+import { LogProgressBar } from '@/features/logs/log-progress-bar'
 import { describeRequestError } from '@/service/request-error-message'
-import { LogExportProgressBar } from './progress-bar'
 import { useLogExportProgressDisplay } from './use-log-export'
 import { formatLocalizedDateTime } from './utils'
 
@@ -168,7 +168,13 @@ function LastLogExport({
         </Button>
       )}
       {processing && (
-        <LogExportProgressBar percentage={percentage} rows={rows} className="w-full shrink-0" />
+        <LogProgressBar
+          label={t(($) => $['export.title'], { ns: 'appLog' })}
+          indeterminateText={t(($) => $['export.progressPreparing'], { ns: 'appLog' })}
+          percentage={percentage}
+          rows={rows}
+          className="w-full shrink-0"
+        />
       )}
     </div>
   )

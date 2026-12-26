@@ -4,7 +4,7 @@ import type {
   WorkflowExecutionStatus,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { DeletionSelection } from './selection'
-import type { DeletionTarget } from './use-log-deletion'
+import type { DeletionFormProps, DeletionTarget } from './use-log-deletion'
 import type { LogIdentityFieldProps } from '@/features/logs/filters/log-identity-picker'
 import type { LogCustomDateRange } from '@/features/logs/filters/log-time-range'
 import { zWorkflowTerminalStatus } from '@dify/contracts/api/console/apps/zod.gen'
@@ -50,18 +50,27 @@ function isBoundedPeriod(period: string) {
   return period !== '9' && period !== 'allTime'
 }
 
+export type LogDeletionFilterProps<TParams extends DeletionTarget, TError> = Pick<
+  LogIdentityFieldProps<TParams, TError>,
+  'identityOptionsApi' | 'options'
+> & {
+  initial: InitialFilters
+  periods: { value: string; label: string }[]
+}
+
 export function LogDeletionPanel<TParams extends DeletionTarget, TError>({
   active,
+  onSubmitted,
+  onConflict,
   initial,
   periods,
   timezone,
   ...identityField
-}: Pick<LogIdentityFieldProps<TParams, TError>, 'params' | 'identityOptionsApi' | 'options'> & {
-  active: boolean
-  initial: InitialFilters
-  periods: { value: string; label: string }[]
-  timezone: string
-}) {
+}: LogDeletionFilterProps<TParams, TError> &
+  DeletionFormProps & {
+    params: TParams
+    timezone: string
+  }) {
   const { t } = useTranslation(['appLog', 'common'])
   const describeError = useRequestErrorDescriber()
   const [selection, setSelection] = useState<DeletionSelection>(() => ({
@@ -82,7 +91,10 @@ export function LogDeletionPanel<TParams extends DeletionTarget, TError>({
     () => (active && selection === settled ? deletionFilters(kind, selection, timezone) : null),
     [active, kind, selection, settled, timezone],
   )
-  const { preview, create, submit } = useLogDeletion(identityField.params, filters)
+  const { preview, create, submit } = useLogDeletion(identityField.params, filters, {
+    onSubmitted,
+    onConflict,
+  })
   const data = create.isError || !preview.isSuccess || preview.isFetching ? undefined : preview.data
   const counts = useLogCountSummary(
     data?.log_count != null && data.row_count != null
@@ -102,30 +114,15 @@ export function LogDeletionPanel<TParams extends DeletionTarget, TError>({
     void preview.refetch()
   }
 
-  if (create.isSuccess) {
-    return (
-      <>
-        <DialogBody>
-          <p role="status" className="system-sm-regular text-text-secondary">
-            {t(($) => $['deletion.submitted'], { ns: 'appLog' })}
-          </p>
-        </DialogBody>
-        <DialogFooter>
-          <DialogClose render={<Button type="button" variant="secondary" />}>
-            {t(($) => $['operation.close'], { ns: 'common' })}
-          </DialogClose>
-        </DialogFooter>
-      </>
-    )
-  }
-
   const previewId = data?.preview_id
   const empty = data?.log_count === 0
   let message: string | undefined
   const error = create.error ?? preview.error
-  if (error instanceof ORPCError && error.code === 'log_deletion_task_in_progress') {
-    message = t(($) => $['deletion.inProgress'], { ns: 'appLog' })
-  } else if (error instanceof ORPCError && error.code === 'log_deletion_preview_required') {
+  if (
+    error instanceof ORPCError &&
+    (error.code === 'log_deletion_preview_required' ||
+      error.code === 'log_deletion_task_in_progress')
+  ) {
     message = t(($) => $['deletion.previewRequired'], { ns: 'appLog' })
   } else if (create.isError) {
     const fallback = t(($) => $['deletion.submitFailed'], { ns: 'appLog' })
@@ -158,19 +155,14 @@ export function LogDeletionPanel<TParams extends DeletionTarget, TError>({
   return (
     <>
       <DialogBody className="space-y-4">
-        <div className="space-y-1">
-          <LogTimeRangePicker
-            variant="field"
-            value={selection}
-            options={periods.filter(({ value }) => isBoundedPeriod(value))}
-            placeholder={t(($) => $['deletion.selectPeriod'], { ns: 'appLog' })}
-            timezone={timezone}
-            onChange={changeSelection}
-          />
-          <p className="system-xs-regular text-text-tertiary">
-            {t(($) => $['language.timezone'], { ns: 'common' })} · {timezone}
-          </p>
-        </div>
+        <LogTimeRangePicker
+          variant="field"
+          value={selection}
+          options={periods.filter(({ value }) => isBoundedPeriod(value))}
+          placeholder={t(($) => $['deletion.selectPeriod'], { ns: 'appLog' })}
+          timezone={timezone}
+          onChange={changeSelection}
+        />
         {initial.kind === 'conversation' && (
           <LogSelectField
             label={t(($) => $['filter.annotationStatus'], { ns: 'appLog' })}

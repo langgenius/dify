@@ -1,6 +1,8 @@
+import type { LogDeletionTaskResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { LogExportResultsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { RouterUtils } from '@orpc/tanstack-query'
 import type {
+  DataTag,
   InfiniteData,
   MutationFunctionContext,
   QueryClient,
@@ -31,6 +33,33 @@ export async function removeLogExportResult(
         })),
       },
   )
+}
+
+export function logDeletionCancelPolicy<Params>(
+  statusKey: (params: Params) => DataTag<QueryKey, LogDeletionTaskResponse, unknown>,
+) {
+  return {
+    mutationOptions: {
+      meta: { invalidate: false } as const,
+      onSettled: async (
+        result: LogDeletionTaskResponse | undefined,
+        _error: unknown,
+        { params }: { params: Params },
+        _context: unknown,
+        { client }: MutationFunctionContext,
+      ) => {
+        const key = statusKey(params)
+        if (!result) return invalidateQueryKeys(client, [key])
+        // An older poll must not undo the stop request or replace a terminal result.
+        await client.cancelQueries({ queryKey: key, exact: true })
+        client.setQueryData(key, (previous) =>
+          previous && previous.status !== 'pending' && previous.status !== 'processing'
+            ? previous
+            : result,
+        )
+      },
+    },
+  }
 }
 
 export function logExportMutationPolicies<Scope>(

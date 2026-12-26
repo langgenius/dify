@@ -42,7 +42,7 @@ On Cloud, Dify SHALL verify an active paid plan for both preview and submission.
 
 ### Requirement: Manage exports and deletions in one dialog
 
-For Owners with deletion access, Console SHALL offer Export and Delete tabs in Log Management. Each tab SHALL show its own active status. Only the selected tab SHALL show its form or task details. Export permissions SHALL remain unchanged. Export results and downloads belong to the exporting user. Deletion tasks belong to the application.
+For Owners with deletion access, Console SHALL offer Export and Delete tabs in Log Management. Tab labels SHALL show only the action names. Console SHALL display the form or task progress for the selected action only. Export permissions SHALL remain unchanged. Export results and downloads belong to the exporting user. Deletion tasks belong to the application.
 
 #### Scenario: Export and deletion overlap
 
@@ -55,7 +55,7 @@ For Owners with deletion access, Console SHALL offer Export and Delete tabs in L
 
 - **GIVEN** the Owner has an active export and the application has an active deletion
 - **WHEN** the Owner switches tabs
-- **THEN** both statuses remain visible and the detailed controls apply only to the selected task
+- **THEN** only the selected task's progress and controls are visible
 - **AND** both tasks continue in the background
 
 ### Requirement: Limit cleanup to the authorized application's live logs
@@ -82,13 +82,13 @@ Dify SHALL support cleanup for completion, chat, legacy agent chat, chatflow, wo
 
 ### Requirement: Require explicit filters for preview and submission
 
-The Owner SHALL select a bounded time range. Preview and deletion SHALL use the same inclusive UTC time bounds, users and applicable annotation or workflow status filter. A log matches if it belongs to a selected end user or workspace member. Leaving both lists empty includes all users. Dify SHALL reject invalid time ranges, invalid identities and explicit non-terminal workflow statuses.
+The Owner SHALL select a bounded time range. Console SHALL display dates and times in the viewer's current time zone without a separate time zone label. Preview and deletion SHALL use the same inclusive UTC time bounds, users and applicable annotation or workflow status filter. A log matches if it belongs to a selected end user or workspace member. Leaving both lists empty includes all users. Dify SHALL reject invalid time ranges, invalid identities and explicit non-terminal workflow statuses.
 
 #### Scenario: Select a bounded deletion period
 
 - **GIVEN** the log list shows all time
 - **WHEN** the Owner opens Delete
-- **THEN** Console requires explicit start and end dates and shows the time zone used for the selection
+- **THEN** Console requires explicit start and end dates and interprets them in the Owner's current time zone
 - **AND** the Owner may include recent logs without a minimum age restriction
 
 #### Scenario: Resolve unsupported filters before preview
@@ -282,12 +282,12 @@ After submission, Console SHALL replace the deletion form with task progress. It
 
 ### Requirement: Inspect deletion history by application
 
-Console SHALL provide a separate history view from the Delete tab, newest submission first. The Owner SHALL be able to inspect the initiator, submission time, selected scope, effective cutoff, status, committed and skipped counts and any failure summary for each active or finished task in the current application.
+When Delete is selected, Console SHALL show a history button alongside the tabs. It SHALL open a separate view listing the newest submissions first. Each entry SHALL show the submission time, selected scope, status, committed and skipped counts and any failure summary without requiring the Owner to expand it.
 
 #### Scenario: Inspect a partial failure
 
 - **GIVEN** a task failed after deleting some logs
-- **WHEN** the Owner opens that task in deletion history
+- **WHEN** the Owner opens the application's deletion history
 - **THEN** the result shows the failure and how much was already deleted
 - **AND** a new deletion requires another preview and confirmation
 

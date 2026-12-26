@@ -47,6 +47,7 @@ const deletionFilters: AgentLogDeletionSelection = {
   end_user_ids: [endUserId],
   account_ids: [accountId],
 }
+const pendingDeletion = deletionTask(deletionFilters)
 
 const sourceAppId = '61a8b861-3590-4180-b489-582ce838c8d9'
 const source = {
@@ -89,8 +90,18 @@ const fake = setupFakeApi({
           },
         },
         logDeletions: {
+          latest: { get: () => ({ task: null }) },
           preview: { post: () => deletionPreview },
-          post: () => deletionTask(deletionFilters),
+          post: () => pendingDeletion,
+          byTaskId: {
+            get: () => ({
+              ...pendingDeletion,
+              status: 'processing',
+              started_at: pendingDeletion.created_at,
+              deleted_log_count: 1,
+              deleted_row_count: 6,
+            }),
+          },
         },
         logExports: {
           latest: { get: () => ({ task: null }) },
@@ -354,8 +365,14 @@ it('previews Agent conversations for the selected identities without the list ke
 
   await screen.getByRole('button', { name: appLog['management.title'] }).click()
   const dialog = screen.getByRole('dialog', { name: appLog['management.title'] })
+  await expect.element(dialog.getByRole('tab', { name: 'Export' })).toBeVisible()
+  expect(logDeletions.latest.get).not.toHaveBeenCalled()
+  expect(logDeletions.preview.post).not.toHaveBeenCalled()
   await dialog.getByRole('tab', { name: 'Delete' }).click()
   await expect.element(dialog.getByText(/2 conversations.*11 messages/)).toBeVisible()
+  expect(logDeletions.latest.get).toHaveBeenCalledExactlyOnceWith({
+    params: { agent_id: TEST_AGENT_ID },
+  })
   expect(logDeletions.preview.post).toHaveBeenCalledExactlyOnceWith({
     params: { agent_id: TEST_AGENT_ID },
     body: { filters: deletionFilters },
@@ -383,7 +400,15 @@ it('previews Agent conversations for the selected identities without the list ke
   await expect.element(confirmation.getByText(/customer-001.*operator-001/)).toBeVisible()
   await confirmation.getByRole('textbox').fill(deletionPreview.target_name)
   await confirmation.getByRole('button', { name: appLog['deletion.permanent'] }).click()
-  await expect.element(dialog.getByText(appLog['deletion.submitted'])).toBeVisible()
+  await expect
+    .element(dialog.getByRole('progressbar', { name: appLog['deletion.deleteLogs'] }))
+    .toBeVisible()
+  await expect.element(dialog.getByRole('status')).toMatchTextContent(appLog['deletion.processing'])
+  await expect.element(dialog.getByText(/1 conversation.*6 messages/)).toBeVisible()
+  expect(logDeletions.byTaskId.get.mock.lastCall?.[0].params).toEqual({
+    agent_id: TEST_AGENT_ID,
+    task_id: pendingDeletion.task_id,
+  })
   expect(logDeletions.post).toHaveBeenCalledExactlyOnceWith({
     params: { agent_id: TEST_AGENT_ID },
     body: {
@@ -442,7 +467,9 @@ it('falls back to the default date preset when Cloud custom dates become unavail
     await dialog.getByRole('tab', { name: 'Delete' }).click()
     await expect.element(dialog.getByText(appLog['deletion.upgradeTitle'])).toBeVisible()
     await expect.element(dialog.getByRole('combobox')).not.toBeInTheDocument()
-    const { logExports } = fake.console.agent.byAgentId
+    const { logDeletions, logExports } = fake.console.agent.byAgentId
+    expect(logDeletions.latest.get).toHaveBeenCalled()
+    expect(logDeletions.preview.post).not.toHaveBeenCalled()
     expect(logExports.latest.get).not.toHaveBeenCalled()
     expect(logExports.preview.get).not.toHaveBeenCalled()
     expect(logExports.post).not.toHaveBeenCalled()

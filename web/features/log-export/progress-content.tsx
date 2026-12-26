@@ -11,9 +11,9 @@ import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialo
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { LogProgressBar } from '@/features/logs/log-progress-bar'
 import { describeRequestError } from '@/service/request-error-message'
 import { useLogExportDownload } from './download'
-import { LogExportProgressBar } from './progress-bar'
 import { useLogExportProgressNotification } from './result-state'
 import {
   retryLogExportTransientOnce,
@@ -211,7 +211,8 @@ function LogExportProgressContent({
                 {percentageLabel}
               </span>
             )}
-            <LogExportProgressBar
+            <LogProgressBar
+              label={t(($) => $['export.title'], { ns: 'appLog' })}
               percentage={percentage}
               rows={rows}
               indeterminateText={statusText}

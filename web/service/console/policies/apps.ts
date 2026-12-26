@@ -27,7 +27,7 @@ import {
   syncAppWorkflowVersionCaches,
   syncWorkflowDeploymentCaches,
 } from '../workflow-version-cache'
-import { addCreatedKeyToLists, logExportMutationPolicies } from './shared'
+import { addCreatedKeyToLists, logDeletionCancelPolicy, logExportMutationPolicies } from './shared'
 
 // Readers of an app's published workflow outside the apps domain: evaluation metrics and
 // workflow pickers, roster agents that reference the workflow, multi-environment deployments, and
@@ -104,6 +104,15 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
                 consoleQuery.apps.byAppId.get.key(),
                 consoleQuery.agent.byAgentId.get.key(),
               ]),
+          },
+        },
+      },
+      logDeletions: {
+        byTaskId: {
+          cancel: {
+            post: logDeletionCancelPolicy<{ app_id: string; task_id: string }>((params) =>
+              consoleQuery.apps.byAppId.logDeletions.byTaskId.get.queryKey({ input: { params } }),
+            ),
           },
         },
       },

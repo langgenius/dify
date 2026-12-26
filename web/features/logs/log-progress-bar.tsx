@@ -4,33 +4,32 @@ import {
   ProgressLabel,
   ProgressTrack,
 } from '@langgenius/dify-ui/progress'
-import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 
-export function LogExportProgressBar({
+export function LogProgressBar({
+  label,
   percentage,
   rows,
   indeterminateText,
   className,
 }: {
+  label: string
   percentage?: number
   rows?: string
   indeterminateText?: string
   className?: string
 }) {
-  const { t } = useTranslation(['appLog'])
   const locale = useLocale()
-  const fallbackText = indeterminateText ?? t(($) => $['export.progressPreparing'])
   return (
     <Progress
       value={percentage ?? null}
       locale={locale}
       getAriaValueText={(formattedValue, value) =>
-        rows ?? (value === null ? fallbackText : formattedValue)
+        rows ?? (value === null ? (indeterminateText ?? label) : formattedValue)
       }
       className={className}
     >
-      <ProgressLabel className="sr-only">{t(($) => $['export.title'])}</ProgressLabel>
+      <ProgressLabel className="sr-only">{label}</ProgressLabel>
       <ProgressTrack className="h-1.5 rounded-full bg-components-progress-brand-bg">
         <ProgressIndicator className="rounded-full bg-components-progress-brand-progress" />
       </ProgressTrack>

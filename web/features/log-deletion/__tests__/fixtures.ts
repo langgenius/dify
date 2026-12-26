@@ -2,6 +2,7 @@ import type { LogDeletionTaskResponse } from '@dify/contracts/api/console/apps/t
 
 export function deletionTask(filters: LogDeletionTaskResponse['filters']): LogDeletionTaskResponse {
   const now = new Date().toISOString()
+  const end = filters.log_kind === 'workflow' ? filters.created_at__before : filters.end
   return {
     task_id: 'fa512f20-5b84-44d9-8fd3-08ad0911779b',
     status: 'pending',
@@ -9,7 +10,7 @@ export function deletionTask(filters: LogDeletionTaskResponse['filters']): LogDe
     filters,
     cancel_requested: false,
     created_at: now,
-    cutoff_at: now,
+    cutoff_at: Date.parse(end) < Date.parse(now) ? end : now,
     started_at: null,
     completed_at: null,
     updated_at: now,

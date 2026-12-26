@@ -10,7 +10,7 @@ import { Field } from '@langgenius/dify-ui/field'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LogDeletionPanel } from '@/features/log-deletion/filters'
+import { LogManagementTabs } from '@/features/log-deletion/management-tabs'
 import { LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportSession } from '@/features/log-export/session'
 import { useLogExportOpen } from '@/features/log-export/use-log-export'
@@ -86,11 +86,11 @@ function AgentLogExportSession({
       onCanceled={onCanceled}
       lastSubmission={lastSubmission}
       onSubmitted={onSubmitted}
-      deletion={
+      management={
         canDelete &&
-        ((active) => (
-          <LogDeletionPanel
-            active={active}
+        ((management) => (
+          <LogManagementTabs
+            {...management}
             initial={{
               kind: 'agent',
               period: currentFilters.period,
@@ -98,8 +98,6 @@ function AgentLogExportSession({
               identities: currentFilters.identities,
             }}
             periods={periods}
-            timezone={timezone}
-            params={params}
             identityOptionsApi={identityOptionsApi}
             options={identityOptions}
           />

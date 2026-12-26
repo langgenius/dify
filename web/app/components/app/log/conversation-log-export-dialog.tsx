@@ -11,7 +11,7 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Field } from '@langgenius/dify-ui/field'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LogDeletionPanel } from '@/features/log-deletion/filters'
+import { LogManagementTabs } from '@/features/log-deletion/management-tabs'
 import { LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportSession } from '@/features/log-export/session'
 import { useLogExportOpen } from '@/features/log-export/use-log-export'
@@ -89,11 +89,11 @@ function ConversationLogExportSession({
       onCanceled={onCanceled}
       lastSubmission={lastSubmission}
       onSubmitted={onSubmitted}
-      deletion={
+      management={
         canDelete &&
-        ((active) => (
-          <LogDeletionPanel
-            active={active}
+        ((management) => (
+          <LogManagementTabs
+            {...management}
             initial={{
               kind: 'conversation',
               period: currentQueryParams.period,
@@ -104,8 +104,6 @@ function ConversationLogExportSession({
               hasAnnotationCount: filterOptions.hasAnnotationCount,
             }}
             periods={filterOptions.periods}
-            timezone={timezone}
-            params={params}
             identityOptionsApi={identityOptionsApi}
             options={identityOptions}
           />

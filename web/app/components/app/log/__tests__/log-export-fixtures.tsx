@@ -4,6 +4,8 @@ import type {
 } from '@dify/contracts/api/console/apps/types.gen'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { AppToaster } from '@/app/notifications/app-toaster'
+import LogDeletionNotifications from '@/features/log-deletion/result-notifications'
 import { logExportAccountId } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -48,6 +50,12 @@ export async function renderConversationLogExport({
   const { wrapper: UrlState } = createNuqsTestWrapper({ hasMemory: true })
   const screen = await render(
     <ConsoleProvider>
+      {role === 'owner' && (
+        <>
+          <AppToaster timeout={5000} limit={3} />
+          <LogDeletionNotifications />
+        </>
+      )}
       <UrlState>
         <Logs appDetail={createAppDetailFixture({ id: appId, mode, name: 'Support Assistant' })} />
       </UrlState>

@@ -196,6 +196,7 @@ const fake = setupFakeApi(() => {
             }),
           },
           logDeletions: {
+            latest: { get: () => ({ task: null }) },
             preview: {
               post: () => ({
                 target_name: 'Support Assistant',
@@ -423,6 +424,7 @@ it('keeps the export-only dialog for workspace admins', async () => {
   await trigger.click()
   await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeEnabled()
   await expect.element(dialog.getByRole('tablist')).not.toBeInTheDocument()
+  expect(fake.console.apps.byAppId.logDeletions.latest.get).not.toHaveBeenCalled()
 })
 
 // spec: app-log-deletion/review-the-applicable-filters
@@ -482,7 +484,7 @@ it('requires a bounded deletion period and isolates the Chatflow filters until c
   await expect.element(period).toHaveTextContent('appLog.filter.period.allTime')
   await deleteTab.click()
   await expect.element(period).toHaveTextContent('appLog.deletion.selectPeriod')
-  await expect.element(dialog.getByText(/Asia\/Shanghai/)).toBeVisible()
+  await expect.element(dialog.getByText(/Asia\/Shanghai/)).not.toBeInTheDocument()
   await expect.element(deleteButton).toBeDisabled()
   expect(logDeletions.preview.post).not.toHaveBeenCalled()
   await expect

@@ -5,6 +5,7 @@ import type {
 import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { deletionTask } from '@/features/log-deletion/__tests__/fixtures'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
@@ -26,6 +27,21 @@ const taskId = '419fd6d3-861f-4159-a7fe-7220fe78a5e2'
 const endUserId = 'bb51d8cd-33cc-4725-a138-986e55176833'
 const olderEndUserId = '16cb273d-77e1-4d68-9eb1-77febdaee097'
 const accountId = '56af1661-03ee-4995-b3c8-4ff981ba39f7'
+const activeDeletion = {
+  ...deletionTask({
+    log_kind: 'workflow',
+    created_at__after: '2026-11-17T16:00:00.000Z',
+    created_at__before: '2026-11-25T15:59:59.999999Z',
+    end_user_ids: [],
+    account_ids: [],
+    status: 'succeeded',
+  }),
+  status: 'processing' as const,
+  started_at: new Date().toISOString(),
+  estimated_count: 7,
+  deleted_log_count: 3,
+  deleted_row_count: 3,
+}
 const log: WorkflowAppLogPartialResponse = {
   id: 'log-1',
   created_at: 1794951000,
@@ -78,6 +94,8 @@ const fake = setupFakeApi(() => {
             },
           },
           logDeletions: {
+            latest: { get: () => ({ task: null }) },
+            byTaskId: { get: () => activeDeletion },
             preview: {
               post: ({ body }) => {
                 const count =
@@ -495,6 +513,32 @@ it('previews the selected terminal runs in UTC and requires a nonempty result to
   const confirmation = page.getByRole('alertdialog', { name: 'appLog.deletion.confirmTitle' })
   await expect.element(confirmation.getByText('appLog.status.succeeded')).toBeVisible()
   await expect.element(confirmation.getByText('appLog.deletion.workflowWarning')).toBeVisible()
+})
+
+// spec: app-log-deletion/manage-existing-work-after-a-downgrade
+// spec: app-log-deletion/reopen-an-application-with-active-work
+it('lets a downgraded Owner see and stop an existing Workflow deletion', async () => {
+  const { logDeletions } = fake.console.apps.byAppId
+  logDeletions.latest.get.mockResolvedValue({ task: activeDeletion })
+  const screen = await renderLogs({ role: 'owner', sandbox: true })
+  await screen.getByRole('button', { name: 'appLog.management.title' }).click()
+  const dialog = page.getByRole('dialog', { name: 'appLog.management.title' })
+  const deleteTab = dialog.getByRole('tab', { name: 'common.operation.delete' })
+  await deleteTab.click()
+  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.processing')
+  await expect
+    .element(dialog.getByRole('button', { name: 'appLog.deletion.history' }))
+    .toBeVisible()
+  await expect
+    .element(dialog.getByRole('progressbar', { name: 'appLog.deletion.deleteLogs' }))
+    .toBeVisible()
+  await expect.element(dialog.getByText('appLog.status.succeeded')).toBeVisible()
+  await expect.element(dialog.getByText(/previewRunCount.*3/)).toBeVisible()
+  await expect.element(dialog.getByRole('button', { name: 'appLog.deletion.stop' })).toBeEnabled()
+  await expect
+    .element(dialog.getByRole('button', { name: 'appLog.deletion.deleteLogs' }))
+    .not.toBeInTheDocument()
+  expect(logDeletions.preview.post).not.toHaveBeenCalled()
 })
 
 it('lets Cloud Sandbox managers edit filters and open pricing without starting an export', async () => {

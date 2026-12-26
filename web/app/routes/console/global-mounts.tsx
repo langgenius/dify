@@ -6,6 +6,7 @@ import { SettingsModal } from '@/app/components/header/account-setting/settings-
 const InSiteMessageNotification = lazy(
   () => import('@/app/components/app/in-site-message/notification'),
 )
+const LogDeletionNotifications = lazy(() => import('@/features/log-deletion/result-notifications'))
 const LogExportNotifications = lazy(() => import('@/features/log-export/result-notifications'))
 const ReadmePanel = lazy(() => import('@/app/components/plugins/readme-panel'))
 const WorkflowGeneratorMount = lazy(
@@ -23,6 +24,9 @@ export function ConsoleGlobalMounts() {
       </Suspense>
       <Suspense fallback={null}>
         <LogExportNotifications />
+      </Suspense>
+      <Suspense fallback={null}>
+        <LogDeletionNotifications />
       </Suspense>
       <Suspense fallback={null}>
         <ReadmePanel />
