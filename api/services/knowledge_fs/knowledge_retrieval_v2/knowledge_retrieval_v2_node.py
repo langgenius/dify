@@ -29,6 +29,7 @@ from graphon.nodes.base.node import Node
 from graphon.variables import ArrayFileSegment, FileSegment, StringSegment
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from graphon.variables.template_resolution import convert_template
+from libs.workflow_template_values import template_value_selectors
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
 from services.knowledge_fs.errors import (
     QUERY_IMAGE_MAX_COUNT,
@@ -955,12 +956,22 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
         node_id: str,
         node_data: KnowledgeRetrievalV2NodeData,
     ) -> Mapping[str, Sequence[str]]:
+        """Map validated query inputs and manual filter references for draft execution."""
         _ = graph_config
         mapping: dict[str, Sequence[str]] = {}
         if node_data.query_variable_selector:
             mapping[f"{node_id}.query"] = node_data.query_variable_selector
         if node_data.query_attachment_selector:
             mapping[f"{node_id}.queryAttachment"] = node_data.query_attachment_selector
+        if node_data.metadata_filtering_mode == "manual" and (filters := node_data.metadata_filtering_conditions):
+            mapping.update(
+                {
+                    f"{node_id}.#{'.'.join(selector)}#": selector
+                    for condition in filters.conditions
+                    if condition.comparison_operator not in ("empty", "not empty")
+                    for selector in template_value_selectors(condition.value)
+                }
+            )
         return mapping
 
 
