@@ -29,10 +29,8 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderConsoleWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderConsoleWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { KnowledgeSettingsPage } from '../page'

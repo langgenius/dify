@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { consoleClient } from '@/service/console'
-import { renderWithAccountProfile } from '@/test/console/account-profile'
+import { renderWithAccountProfile } from '@/test/console/render'
 import CheckEmail from '../check-email'
 import VerifyEmail from '../verify-email'
 

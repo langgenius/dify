@@ -1,5 +1,5 @@
 import { screen } from '@testing-library/react'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { EnvironmentBadge } from '../environment-badge'
 
 const renderEnvironmentBadge = (currentEnv: string | null) =>

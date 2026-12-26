@@ -4,7 +4,7 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { WebsiteCrawlPreview } from '../website-crawl-preview'
 

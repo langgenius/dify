@@ -1,7 +1,7 @@
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { DatasetApiKeyDialogContent } from '../dataset-api-key-dialog-content'
 import { useDatasetApiKeyMutations } from '../use-dataset-api-key-mutations'
 

@@ -1,6 +1,6 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import EvaluationPreviewLayout from '../preview-layout'
 import EvaluationUpgradePreview from '../upgrade-preview'
 

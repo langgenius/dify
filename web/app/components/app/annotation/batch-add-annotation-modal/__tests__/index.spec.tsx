@@ -2,7 +2,7 @@ import type { ReactElement } from 'react'
 import type { IBatchModalProps } from '../index'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import BatchModal from '../index'
 import { ProcessStatus } from '../types'
 

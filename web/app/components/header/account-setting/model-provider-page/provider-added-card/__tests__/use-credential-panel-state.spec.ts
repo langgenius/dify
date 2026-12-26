@@ -2,7 +2,8 @@ import type { DeploymentEdition } from '@dify/contracts/api/console/system-featu
 import type { ModelProviderCreditsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { createProviderMeta } from '@/app/components/workflow/__tests__/model-provider-fixtures'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { isDestructiveVariant, useCredentialPanel } from '../use-credential-panel-state'
 
 type Provider = ReturnType<typeof createProviderMeta>

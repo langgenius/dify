@@ -11,7 +11,8 @@ import { TriggerCredentialType } from '@/app/components/workflow/block-selector/
 import { toast } from '@/app/notifications'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { OAuthClientSettingsDialogContent } from '../oauth-client'
 
 const requests = vi.hoisted(() => ({

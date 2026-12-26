@@ -1,6 +1,6 @@
 import type { MyPermissionsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { act, waitFor } from '@testing-library/react'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { createWorkspacePermissionsFixture } from '@/test/console/workspace-permissions'
 import { createDeferred } from '@/test/deferred'
 import { apiError, installFakeApi } from '@/test/fake-api'

@@ -1,7 +1,7 @@
 import type { FileEntity } from '../../types'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import ImageUploader from '../index'
 
 const upload = vi.hoisted(() => vi.fn())

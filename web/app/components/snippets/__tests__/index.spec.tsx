@@ -9,7 +9,7 @@ import { editorCollaborationEnabledAtom } from '@/app/components/workflow/editor
 import codeNodeDefault from '@/app/components/workflow/nodes/code/default'
 import { ConsoleErrorBoundary } from '@/app/routes/console/console-layout'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import SnippetPage from '..'
 

@@ -8,11 +8,8 @@ import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
-import {
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-  seedFeatures,
-  seedSystemFeatures,
-} from '@/test/console/query-data'
+import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
 import { createAccessPolicyFixture } from '@/test/fixtures/access-policy'
 import { createAppDetailFixture } from '@/test/fixtures/app'

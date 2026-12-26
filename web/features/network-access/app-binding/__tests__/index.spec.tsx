@@ -27,7 +27,8 @@ import {
   seedAppNetworkAccessGroup,
   seedNetworkAccessGroups,
 } from '@/test/console/network-access'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AccessControlEntry } from '..'
 

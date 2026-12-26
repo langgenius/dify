@@ -31,11 +31,8 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery,
-  seedKnowledgeFsFeatures,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedKnowledgeFsFeatures } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { RETRIEVE_TYPE } from '@/types/app'

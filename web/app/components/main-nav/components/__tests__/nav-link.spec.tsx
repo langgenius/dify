@@ -1,6 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react'
 import { PREFETCH_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer } from '@/test/navigation'
 import MainNavLink from '../nav-link'
 

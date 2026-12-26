@@ -2,7 +2,7 @@ import type { HumanInputFormData } from '@/types/workflow'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { InputVarType } from '@/app/components/workflow/types'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { UserActionButtonType } from '../../types'
 import SingleRunForm from '../single-run-form'
 
