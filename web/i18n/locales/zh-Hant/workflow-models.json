@@ -50,7 +50,7 @@
   "nodes.llm.jsonSchema.resultTip": "這是生成的結果。如果您不滿意，可以回去修改您的提示。",
   "nodes.llm.jsonSchema.stringValidations": "字串驗證",
   "nodes.llm.jsonSchema.title": "結構化輸出模式",
-  "nodes.llm.jsonSchema.warningTips.saveSchema": "請在保存結構之前完成當前欄位的編輯",
+  "nodes.llm.jsonSchema.warningTips.saveSchema": "請在儲存結構之前完成目前欄位的編輯",
   "nodes.llm.model": "模型",
   "nodes.llm.notSetContextInPromptTip": "要啟用上下文功能，請在提示中填寫上下文變數。",
   "nodes.llm.outputVars.output": "生成內容",

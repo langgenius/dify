@@ -1,5 +1,5 @@
 {
-  "allExternalTip": "僅使用外部知識時，使用者可以選擇是否啟用 Rerank 模型。如果未啟用，則檢索到的數據塊將根據分數進行排序。當不同知識庫的檢索策略不一致時，就會不準確。",
+  "allExternalTip": "僅使用外部知識時，使用者可以選擇是否啟用 Rerank 模型。如果未啟用，則檢索到的區塊將根據分數進行排序。當不同知識庫的檢索策略不一致時，就會不準確。",
   "allKnowledge": "所有知識",
   "allKnowledgeDescription": "選擇以顯示此工作區中的所有知識庫。可執行的管理操作取決於你對各知識庫的存取權限。",
   "appCount": " 關聯應用",
@@ -45,7 +45,7 @@
   "docAllEnabled_other": "所有 {{count}} 文件已啟用",
   "docsFailedNotice": "文件無法被索引",
   "documentsDisabled": "已停用 {{num}} 個文件 - 處於非活動狀態超過 30 天",
-  "editExternalAPIConfirmWarningContent.end": "external knowledge，並且此修改將應用於所有這些 Knowledge。是否確實要保存此更改？",
+  "editExternalAPIConfirmWarningContent.end": "external knowledge，並且此修改將應用於所有這些 Knowledge。是否確實要儲存此更改？",
   "editExternalAPIConfirmWarningContent.front": "此外部知識 API 連結到",
   "editExternalAPIFormTitle": "編輯外部知識 API",
   "editExternalAPIFormWarning.end": "外部知識",
