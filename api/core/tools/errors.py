@@ -1,4 +1,8 @@
 from core.tools.entities.tool_entities import ToolInvokeMeta
+from libs import ssrf_errors
+
+# Keep the original import path for callers that catch proxy refusals.
+ToolSSRFError = ssrf_errors.ToolSSRFError
 
 
 class ToolProviderNotFoundError(ValueError):
@@ -30,10 +34,6 @@ class ToolInvokeError(ValueError):
 
 
 class ToolApiSchemaError(ValueError):
-    pass
-
-
-class ToolSSRFError(ValueError):
     pass
 
 
