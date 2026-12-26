@@ -509,6 +509,8 @@ class CandidateSearch:
                         "dataset": dataset,
                         "query": query or "",
                         "top_k": request.top_k,
+                        # A lone internal source must supply the full result window before final filtering.
+                        "override_top_k": len(request.dataset_ids) == 1 and dataset.provider != "external",
                         "document_filter": document_filter,
                         "metadata_condition": metadata_condition,
                         "attachment_ids": [attachment_id] if attachment_id else None,
@@ -559,6 +561,7 @@ class CandidateSearch:
         metadata_condition: MetadataFilteringCondition | None,
         attachment_ids: list[str] | None,
         all_documents: list[Document],
+        override_top_k: bool = False,
     ) -> None:
         try:
             with flask_app.app_context():
@@ -567,6 +570,7 @@ class CandidateSearch:
                         dataset=dataset,
                         query=query,
                         top_k=top_k,
+                        override_top_k=override_top_k,
                         document_filter=document_filter,
                         metadata_condition=metadata_condition,
                         attachment_ids=attachment_ids,
