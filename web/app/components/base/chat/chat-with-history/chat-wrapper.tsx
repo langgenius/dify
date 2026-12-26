@@ -54,6 +54,7 @@ const ChatWrapper = () => {
   const {
     appParams,
     appPrevChatTree,
+    appPrevChatTargetMessageId,
     currentConversationId,
     currentConversationItem,
     currentConversationInputs,
@@ -126,7 +127,7 @@ const ChatWrapper = () => {
     clearChatList,
     setClearChatList,
     undefined,
-    { isNewAgent, timezone },
+    { isNewAgent, timezone, initialTargetMessageId: appPrevChatTargetMessageId },
   )
   const inputsFormValue = currentConversationId ? currentConversationInputs : newConversationInputs
   const inputDisabled = useMemo(() => {
