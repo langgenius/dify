@@ -49,7 +49,7 @@ dependencies = [
     "pyarrow>=26.0.1,<27.0.0",
     "pycryptodome==3.23.0",
     "pymysql>=1.1.2,<2.0.0",
-    "pypdf>=6.21.4,<7.0.0",
+    "pypdf>=7.2.0,<8.0.0",
     "python-dateutil>=2.9.0.post0,<3.0.0",
     "python-docx>=1.2.0,<2.0.0",
     "python-dotenv>=1.2.4,<2.0.0",
