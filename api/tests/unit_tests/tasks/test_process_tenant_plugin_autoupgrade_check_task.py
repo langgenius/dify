@@ -11,6 +11,7 @@ from redis import RedisError
 
 from core.plugin.entities.marketplace import MarketplacePluginSnapshot
 from core.plugin.entities.plugin import PluginCategory, PluginInstallationSource
+from core.plugin.entities.plugin_daemon import PluginInstallTaskStartResponse, PluginInstallTaskStatus
 from models.account import (
     TenantPluginAutoUpgradeCategory,
     TenantPluginAutoUpgradeMode,
@@ -57,6 +58,7 @@ def _make_manifest(plugin_id: str, latest_version: str) -> MarketplacePluginSnap
 def _run_task(
     *,
     plugins: list[SimpleNamespace],
+    upgrade_result: PluginInstallTaskStartResponse | None = None,
     manifests: list[MarketplacePluginSnapshot],
     strategy_setting: TenantPluginAutoUpgradeStrategySetting = TenantPluginAutoUpgradeStrategySetting.LATEST,
     upgrade_mode: TenantPluginAutoUpgradeMode = TenantPluginAutoUpgradeMode.ALL,
@@ -74,8 +76,9 @@ def _run_task(
 
     upgrade_calls: list[tuple[str, str, str]] = []
 
-    def _record_upgrade(tenant_id: str, original: str, new: str) -> None:
+    def _record_upgrade(tenant_id: str, original: str, new: str) -> PluginInstallTaskStartResponse:
         upgrade_calls.append((tenant_id, original, new))
+        return upgrade_result or PluginInstallTaskStartResponse(all_installed=True, task_id="")
 
     with (
         patch(f"{MODULE}.PluginInstaller", return_value=fake_manager),
@@ -109,6 +112,33 @@ class TestUpgradeCallsMarketplaceService:
     from marketplace and uploading it to the daemon. The daemon then failed with
     "package file not found" and the upgrade silently never completed.
     """
+
+    # spec: plugin-management/scheduled-upgrade-finishes-after-a-provider-lookup
+    def test_scheduled_upgrade_refreshes_providers_on_completion(self) -> None:
+        pending = PluginInstallTaskStartResponse(all_installed=False, task_id="upgrade-1")
+        with patch(f"{MODULE}.refresh_providers_after_upgrade.delay") as enqueue:
+            _run_task(
+                plugins=[_make_plugin("acme/foo", "1.0.0")],
+                manifests=[_make_manifest("acme/foo", "1.0.1")],
+                upgrade_result=pending,
+            )
+            enqueue.assert_called_once_with("tenant-1", "upgrade-1")
+
+        # A lookup during the upgrade may have repopulated the cache with the old provider.
+        with (
+            patch("core.plugin.plugin_service.PluginInstaller") as installer,
+            patch.object(upgrade_module.PluginService, "invalidate_plugin_model_providers_cache") as invalidate,
+        ):
+            fetch = installer.return_value.fetch_plugin_installation_task
+            fetch.return_value.status = PluginInstallTaskStatus.Running
+            with pytest.raises(Retry):
+                upgrade_module.refresh_providers_after_upgrade.run("tenant-1", "upgrade-1")
+            invalidate.assert_not_called()
+
+            fetch.return_value.status = PluginInstallTaskStatus.Success
+            upgrade_module.refresh_providers_after_upgrade.run("tenant-1", "upgrade-1")
+            fetch.assert_called_with("tenant-1", "upgrade-1")
+            invalidate.assert_called_once_with("tenant-1")
 
     def test_upgrade_routes_through_plugin_service(self) -> None:
         plugin = _make_plugin("acme/foo", "1.0.0")
@@ -247,10 +277,11 @@ class TestErrorIsolation:
 
         seen: list[str] = []
 
-        def _upgrade(tenant_id: str, original: str, new: str) -> None:
+        def _upgrade(tenant_id: str, original: str, new: str) -> PluginInstallTaskStartResponse:
             seen.append(original)
             if "foo" in original:
                 raise RuntimeError("boom")
+            return PluginInstallTaskStartResponse(all_installed=True, task_id="")
 
         with (
             patch(f"{MODULE}.PluginInstaller", return_value=fake_manager),
