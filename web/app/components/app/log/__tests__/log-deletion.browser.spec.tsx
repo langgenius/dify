@@ -1,4 +1,5 @@
 import { page, userEvent } from 'vite-plus/test/browser'
+import { deletionTask } from '@/features/log-deletion/__tests__/fixtures'
 import { apiError, hold, networkError } from '@/test/fake-api'
 import { filters, preview, setupLogDeletion } from './log-deletion-fixtures'
 import { appId, endUserId, renderConversationLogExport, taskId } from './log-export-fixtures'
@@ -192,6 +193,9 @@ it('confirms the exact name and the previewed Chatflow scope before creating one
   await expect.element(submit).toBeDisabled()
   await userEvent.keyboard('{Enter}')
   pending.release()
+  await expect
+    .element(dialog.getByRole('heading', { name: 'appLog.management.title' }))
+    .toHaveFocus()
   await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.queued')
   await expect
     .element(dialog.getByRole('progressbar', { name: 'appLog.deletion.deleteLogs' }))
@@ -276,6 +280,7 @@ it('ignores a late preview from the previous selection', async () => {
 it.each([
   ['log_deletion_preview_required', 'appLog.deletion.previewRequired'],
   ['network', 'appLog.deletion.submitFailed'],
+  ['log_deletion_task_in_progress', 'requestErrors.code.log_deletion_task_in_progress'],
 ])('requires a new preview after a submission error (%s)', async (code, message) => {
   const { deletion, dialog, proceed, retry } = await openDeletion()
   deletion.post.mockRejectedValueOnce(
@@ -284,10 +289,94 @@ it.each([
   await proceed.click()
   await input.fill(preview.target_name)
   await submit.click()
-  await expect.element(dialog.getByText(message)).toBeVisible()
+  await expect.element(dialog.getByRole('alert')).toHaveTextContent(message)
+  await expect
+    .element(dialog.getByRole('heading', { name: 'appLog.management.title' }))
+    .toHaveFocus()
   await expect.element(proceed).toBeDisabled()
   await retry.click()
   await expect.element(proceed).toBeEnabled()
   expect(deletion.preview.post).toHaveBeenCalledTimes(2)
   expect(deletion.post).toHaveBeenCalledTimes(1)
+})
+
+it('shows loading without a second retry button while rechecking a rejected preview', async () => {
+  const { logDeletions } = fake.console.apps.byAppId
+  logDeletions.preview.post.mockRejectedValueOnce(networkError())
+  const { dialog, retry, proceed } = await openDeletion()
+  await expect.element(dialog.getByRole('alert')).toHaveTextContent('requestErrors.generic.network')
+  const pending = hold(logDeletions.preview.post)
+  await retry.click()
+  await pending.arrived
+  await expect.element(dialog.getByRole('status')).toHaveTextContent('appLog.export.loading')
+  await expect.element(retry).not.toBeInTheDocument()
+  await expect.element(proceed).toBeDisabled()
+  pending.release()
+  await expect.element(proceed).toBeEnabled()
+  await expect.element(dialog.getByRole('alert')).not.toBeInTheDocument()
+  expect(logDeletions.preview.post).toHaveBeenCalledTimes(2)
+})
+
+it('waits for a lost response check and recovers a new task that already finished', async () => {
+  const { chatConversations, logDeletions } = fake.console.apps.byAppId
+  const completed = { ...deletionTask(filters), status: 'completed' as const }
+  logDeletions.latest.get.mockResolvedValueOnce({ task: { ...completed, task_id: taskId } })
+  const { dialog, proceed, retry } = await openDeletion()
+  await proceed.click()
+  const check = hold(logDeletions.latest.get)
+  logDeletions.post.mockRejectedValueOnce(networkError())
+  await input.fill(preview.target_name)
+  await submit.click()
+  await check.arrived
+  await expect.element(submit).toBeDisabled()
+  await expect.element(retry).not.toBeInTheDocument()
+  await expect.element(dialog.getByText('appLog.deletion.submitFailed')).not.toBeInTheDocument()
+  chatConversations.get.mockClear()
+  check.resolve({ task: completed })
+  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.completed')
+  await expect.poll(() => chatConversations.get.mock.calls.length).toBe(1)
+  expect(logDeletions.byTaskId.get).not.toHaveBeenCalled()
+  expect(logDeletions.post).toHaveBeenCalledTimes(1)
+})
+
+it('does not recover a terminal task that predates the attempted submission', async () => {
+  const { logDeletions } = fake.console.apps.byAppId
+  logDeletions.latest.get.mockResolvedValue({
+    task: { ...deletionTask(filters), status: 'completed' },
+  })
+  logDeletions.post.mockRejectedValueOnce(apiError({ status: 502, message: 'Bad gateway' }))
+  const { dialog, proceed } = await openDeletion()
+  await proceed.click()
+  await input.fill(preview.target_name)
+  await submit.click()
+  await expect.element(dialog.getByRole('alert')).toHaveTextContent('appLog.deletion.submitFailed')
+  expect(logDeletions.latest.get).toHaveBeenCalledTimes(2)
+  expect(logDeletions.byTaskId.get).not.toHaveBeenCalled()
+})
+
+it('keeps a searched identity label when the preview becomes a task', async () => {
+  const identity = {
+    id: '2f2f1e18-7d83-45ef-8840-7d7c5802595f',
+    label: 'customer-42',
+    source: 'end-user' as const,
+  }
+  const { chatConversations, logDeletions } = fake.console.apps.byAppId
+  chatConversations.identityOptions.get.mockResolvedValue({ data: [identity] })
+  const selected = deletionTask({ ...filters, end_user_ids: [identity.id] })
+  logDeletions.post.mockResolvedValue(selected)
+  logDeletions.byTaskId.get.mockResolvedValue(selected)
+  const { dialog, proceed } = await openDeletion()
+  const name = 'appLog.table.header.endUser'
+  await dialog.getByRole('combobox', { name }).click()
+  const picker = page.getByRole('dialog', { name })
+  await picker.getByRole('searchbox', { name: 'common.operation.search' }).fill('42')
+  await picker.getByRole('option', { name: /^customer-42 · / }).click()
+  await userEvent.keyboard('{Escape}')
+  await proceed.click()
+  await expect.element(confirmation.getByText(/customer-42/)).toBeVisible()
+  await input.fill(preview.target_name)
+  await submit.click()
+  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.queued')
+  await expect.element(dialog.getByText(/customer-42/)).toBeVisible()
+  await expect.element(dialog.getByText(new RegExp(identity.id))).not.toBeInTheDocument()
 })

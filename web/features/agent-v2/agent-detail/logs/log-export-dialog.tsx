@@ -93,6 +93,7 @@ function AgentLogExportSession({
             {...management}
             initial={{
               kind: 'agent',
+              referenceTime: openedAt,
               period: currentFilters.period,
               customRange: currentFilters.customRange,
               identities: currentFilters.identities,

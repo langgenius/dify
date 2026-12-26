@@ -20,11 +20,12 @@ export function deletionFilters(
   kind: LogDeletionTaskResponse['filters']['log_kind'],
   { period, customRange, identities, annotation, status }: DeletionSelection,
   timezone: string,
+  referenceTime?: number,
 ): LogDeletionTaskResponse['filters'] | null {
   if (!period || period === 'allTime' || (period === 'custom' && !customRange)) return null
   const range =
     period === 'last7days' || period === 'last30days'
-      ? agentLogDateRange(period, timezone)
+      ? agentLogDateRange(period, timezone, referenceTime)
       : logDateRange(period, 'unrestricted', timezone, customRange)
   if (!range || !range.start.isValid() || !range.end.isValid() || range.start.isAfter(range.end))
     return null

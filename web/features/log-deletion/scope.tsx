@@ -30,7 +30,7 @@ export function LogDeletionScope({
   const userLabels = logIdentityLabels(filters, identities ?? []).map((label, index) => {
     const type =
       index < filters.end_user_ids.length ? 'filter.identityEndUser' : 'filter.identityAccount'
-    return `${label} (${t(($) => $[type], { ns: 'appLog' })})`
+    return `${label} · ${t(($) => $[type], { ns: 'appLog' })}`
   })
 
   return (

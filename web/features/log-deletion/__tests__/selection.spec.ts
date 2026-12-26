@@ -34,26 +34,25 @@ it('rejects a custom range that ends before it starts', () => {
 it.each([
   ['last7days', '2026-11-11T20:15:00.000Z'],
   ['last30days', '2026-10-19T20:15:00.000Z'],
-])('includes the entire current minute for the Agent preset %s', (period, start) => {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  onTestFinished(() => {
-    vi.useRealTimers()
-  })
-  vi.setSystemTime(new Date('2026-11-18T20:15:47Z'))
-  expect(deletionFilters('agent', { ...selection, period }, 'Asia/Shanghai')).toMatchObject({
+])('includes the entire dialog opening minute for the Agent preset %s', (period, start) => {
+  const openedAt = Date.parse('2026-11-18T20:15:47Z')
+  expect(
+    deletionFilters('agent', { ...selection, period }, 'Asia/Shanghai', openedAt),
+  ).toMatchObject({
     start,
     end: '2026-11-18T20:15:59.999999Z',
   })
 })
 
 it('keeps the current Agent minute when the clock moves back', () => {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  onTestFinished(() => {
-    vi.useRealTimers()
-  })
-  vi.setSystemTime(new Date('2026-11-01T09:31:04Z'))
+  const openedAt = Date.parse('2026-11-01T09:31:04Z')
   expect(
-    deletionFilters('agent', { ...selection, period: 'last7days' }, 'America/Los_Angeles'),
+    deletionFilters(
+      'agent',
+      { ...selection, period: 'last7days' },
+      'America/Los_Angeles',
+      openedAt,
+    ),
   ).toMatchObject({
     start: '2026-10-25T08:31:00.000Z',
     end: '2026-11-01T09:31:59.999999Z',

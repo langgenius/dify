@@ -1,4 +1,7 @@
-import type { LogDeletionTaskResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  LogDeletionTaskResponse,
+  LogExportIdentityLabel,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { DeletionTarget } from './use-log-deletion'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -19,16 +22,20 @@ import { APP_PAGE_LIMIT } from '@/config'
 import { formatLocalizedDateTime } from '@/features/log-export/utils'
 import { LogPagination } from '@/features/logs/log-pagination'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import { LogDeletionScope } from './scope'
 import { useDeletionCounts, useDeletionStatus } from './task-display'
+import { lostDeletionAccess } from './task-query'
 
 type HistoryProps = {
   params: DeletionTarget
+  identities?: LogExportIdentityLabel[]
   timezone: string
 }
 
-export function LogDeletionHistory({ params, timezone }: HistoryProps) {
+export function LogDeletionHistory(props: HistoryProps) {
   const { t } = useTranslation(['appLog', 'common'])
+  const { params } = props
   const title = t(($) => $['deletion.history'], { ns: 'appLog' })
   return (
     <Dialog>
@@ -43,17 +50,13 @@ export function LogDeletionHistory({ params, timezone }: HistoryProps) {
           <DialogTitle>{title}</DialogTitle>
           <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
         </DialogHeader>
-        <HistoryList
-          key={'agent_id' in params ? params.agent_id : params.app_id}
-          params={params}
-          timezone={timezone}
-        />
+        <HistoryList key={'agent_id' in params ? params.agent_id : params.app_id} {...props} />
       </DialogContent>
     </Dialog>
   )
 }
 
-function HistoryList({ params, timezone }: HistoryProps) {
+function HistoryList({ params, identities, timezone }: HistoryProps) {
   const { t } = useTranslation(['appLog', 'common'])
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(APP_PAGE_LIMIT)
@@ -64,49 +67,62 @@ function HistoryList({ params, timezone }: HistoryProps) {
       : consoleQuery.apps.byAppId.logDeletions.get.queryOptions({ input: { params, query } })),
     placeholderData: keepPreviousData,
     staleTime: 0,
+    retry: false,
     meta: { errorToast: false },
   })
 
-  if (history.isError) {
-    return (
-      <DialogBody className="flex items-center gap-2">
-        <p role="alert" className="system-sm-regular text-text-destructive">
-          {t(($) => $['deletion.historyFailed'], { ns: 'appLog' })}
-        </p>
-        <Button variant="secondary" size="sm" onClick={() => void history.refetch()}>
-          {t(($) => $['operation.retry'], { ns: 'common' })}
-        </Button>
-      </DialogBody>
-    )
-  }
-  if (history.isPending || !history.data.items.length) {
-    return (
-      <DialogBody>
-        <p role="status" className="py-6 text-center system-sm-regular text-text-tertiary">
-          {t(($) => $[history.isPending ? 'export.loading' : 'deletion.noHistory'], {
-            ns: 'appLog',
-          })}
-        </p>
-      </DialogBody>
-    )
-  }
+  const error = useRequestErrorMessage(
+    history.error,
+    t(($) => $['deletion.historyFailed'], { ns: 'appLog' }),
+  )
+  const data = lostDeletionAccess(history.error) ? undefined : history.data
 
   return (
     <>
-      <DialogBody key={history.data.page} aria-busy={history.isPlaceholderData}>
-        <ol className="space-y-2">
-          {history.data.items.map((task) => (
-            <HistoryItem key={task.task_id} task={task} timezone={timezone} />
-          ))}
-        </ol>
+      <DialogBody key={data?.page} aria-busy={history.isPlaceholderData} className="space-y-2">
+        {error && (
+          <div className="flex items-center gap-2">
+            <p role="alert" className="system-sm-regular text-text-destructive">
+              {error}
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={history.isFetching}
+              onClick={() => void history.refetch()}
+            >
+              {t(($) => $['operation.retry'], { ns: 'common' })}
+            </Button>
+          </div>
+        )}
+        {!error && !data?.items.length && (
+          <p role="status" className="py-6 text-center system-sm-regular text-text-tertiary">
+            {t(($) => $[history.isPending ? 'export.loading' : 'deletion.noHistory'], {
+              ns: 'appLog',
+            })}
+          </p>
+        )}
+        {data && data.items.length > 0 && (
+          <ol className="space-y-2">
+            {data.items.map((task) => (
+              <HistoryItem
+                key={task.task_id}
+                task={task}
+                identities={identities}
+                timezone={timezone}
+              />
+            ))}
+          </ol>
+        )}
       </DialogBody>
-      {history.data.total > APP_PAGE_LIMIT && (
+      {data && data.total > APP_PAGE_LIMIT && (
         <DialogFooter>
           <div className="@container w-full">
             <LogPagination
               page={page}
               limit={limit}
-              total={history.data.total}
+              total={data.total}
               isPlaceholderData={history.isPlaceholderData}
               onPageChange={setPage}
               onLimitChange={setLimit}
@@ -118,12 +134,19 @@ function HistoryList({ params, timezone }: HistoryProps) {
   )
 }
 
-function HistoryItem({ task, timezone }: { task: LogDeletionTaskResponse; timezone: string }) {
+function HistoryItem({
+  task,
+  identities,
+  timezone,
+}: {
+  task: LogDeletionTaskResponse
+  identities?: LogExportIdentityLabel[]
+  timezone: string
+}) {
   const { t } = useTranslation(['appLog'])
   const locale = useLocale()
   const status = useDeletionStatus(task)
   const counts = useDeletionCounts(task)
-  const error = task.error_message || task.error_code
   return (
     <li className="space-y-2 rounded-xl bg-background-section px-2 py-3 system-sm-regular wrap-anywhere text-text-secondary sm:px-3">
       <div className="space-y-1">
@@ -138,8 +161,8 @@ function HistoryItem({ task, timezone }: { task: LogDeletionTaskResponse; timezo
         </div>
         <p className="system-xs-regular text-pretty break-keep">{counts}</p>
       </div>
-      <LogDeletionScope filters={task.filters} timezone={timezone} />
-      {error && <p className="text-text-destructive">{error}</p>}
+      <LogDeletionScope filters={task.filters} identities={identities} timezone={timezone} />
+      {task.error_message && <p className="text-text-destructive">{task.error_message}</p>}
     </li>
   )
 }

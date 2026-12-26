@@ -2,6 +2,7 @@ import { page } from 'vite-plus/test/browser'
 import { toast } from '@/app/notifications'
 import { deletionTask } from '@/features/log-deletion/__tests__/fixtures'
 import { logExportAccountId } from '@/features/log-export/__tests__/test-helpers'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { apiError, hold, networkError } from '@/test/fake-api'
@@ -114,6 +115,7 @@ it('recovers an accepted submission after a lost response and a fresh visit with
 // spec: app-log-deletion/stop-a-running-deletion
 // spec: app-log-deletion/reopen-an-application-with-active-work
 it('restores progress, confirms a stop, and shows committed counts until the current batch finishes', async () => {
+  await emulateReducedMotion(false)
   const { logDeletions, chatConversations } = fake.console.apps.byAppId
   logDeletions.latest.get.mockResolvedValue({ task: running })
   logDeletions.byTaskId.get.mockResolvedValue(running)
@@ -130,12 +132,16 @@ it('restores progress, confirms a stop, and shows committed counts until the cur
   await stop.click()
   await expect.element(stopDialog.getByText('appLog.deletion.stopWarning')).toBeVisible()
   await stopDialog.getByRole('button', { name: 'common.operation.cancel' }).click()
+  await expect.element(stop).toHaveFocus()
   expect(logDeletions.byTaskId.cancel.post).not.toHaveBeenCalled()
   await stop.click()
   await stopDialog.getByRole('button', stopButton).click()
   await expect.element(status).toMatchTextContent('appLog.deletion.stopping')
   await expect.element(dialog.getByText('appLog.deletion.stoppingHint')).toBeVisible()
   await expect.element(stop).not.toBeInTheDocument()
+  await expect
+    .element(dialog.getByRole('button', { name: 'common.operation.close', exact: true }).last())
+    .toHaveFocus()
   chatConversations.get.mockClear()
   logDeletions.byTaskId.get.mockResolvedValue({
     ...running,
@@ -153,7 +159,7 @@ it('retries failed status reads without creating a second task', async () => {
   logDeletions.latest.get.mockRejectedValueOnce(networkError()).mockResolvedValue({ task: running })
   logDeletions.byTaskId.get.mockRejectedValueOnce(networkError()).mockResolvedValue(running)
   const { dialog, retry, proceed } = await openDeletion()
-  await expect.element(dialog.getByText('appLog.deletion.statusFailed')).toBeVisible()
+  await expect.element(dialog.getByText('requestErrors.generic.network')).toBeVisible()
   await expect.element(proceed).not.toBeInTheDocument()
   await retry.click()
   await expect.poll(() => logDeletions.byTaskId.get.mock.calls.length).toBe(1)
@@ -161,6 +167,39 @@ it('retries failed status reads without creating a second task', async () => {
   await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.processing')
   expect(logDeletions.preview.post).not.toHaveBeenCalled()
   expect(logDeletions.post).not.toHaveBeenCalled()
+})
+
+it('retries a transient status error once without hiding the running task', async () => {
+  const { logDeletions } = fake.console.apps.byAppId
+  logDeletions.latest.get.mockResolvedValue({ task: running })
+  logDeletions.byTaskId.get.mockRejectedValueOnce(apiError({ status: 503, message: 'Unavailable' }))
+  const retry = hold(logDeletions.byTaskId.get)
+  const { dialog } = await openDeletion()
+  await retry.arrived
+  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.processing')
+  retry.resolve({ ...running, status: 'completed' })
+  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.completed')
+  expect(logDeletions.byTaskId.get).toHaveBeenCalledTimes(2)
+})
+
+it('keeps visible results quiet when the app name changes during and after deletion', async () => {
+  const { logDeletions, chatConversations } = fake.console.apps.byAppId
+  logDeletions.latest.get.mockResolvedValue({ task: running })
+  const poll = hold(logDeletions.byTaskId.get)
+  const { trigger, dialog, renameApp } = await renderConversationLogExport({ role: 'owner' })
+  await trigger.click()
+  await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
+  await poll.arrived
+  await renameApp('New name')
+  await expect.element(dialog.getByText('New name')).toBeVisible()
+  chatConversations.get.mockClear()
+  poll.resolve({ ...running, status: 'completed' })
+  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.completed')
+  await expect.poll(() => chatConversations.get.mock.calls.length).toBe(1)
+  await renameApp('Final name')
+  await expect.element(dialog.getByText('Final name')).toBeVisible()
+  await expect.element(page.getByText(/appLog.deletion.notificationTitle/)).not.toBeInTheDocument()
+  expect(chatConversations.get).toHaveBeenCalledTimes(1)
 })
 
 // spec: app-log-deletion/receive-a-background-result
@@ -256,15 +295,21 @@ it('keeps a partial failure visible and requires a new preview and confirmation 
   expect(logDeletions.post).not.toHaveBeenCalled()
 })
 
-it('rechecks progress after an unsuccessful stop and leaves the running task available', async () => {
+it.each([
+  [networkError(), 'requestErrors.generic.network'],
+  [
+    apiError({ status: 409, code: 'log_deletion_task_not_cancelable', message: 'Task finished' }),
+    'requestErrors.code.log_deletion_task_not_cancelable',
+  ],
+] as const)('rechecks progress and explains an unsuccessful stop (%s)', async (error, message) => {
   const { logDeletions } = fake.console.apps.byAppId
   logDeletions.latest.get.mockResolvedValue({ task: running })
   logDeletions.byTaskId.get.mockResolvedValue(running)
-  logDeletions.byTaskId.cancel.post.mockRejectedValueOnce(networkError())
+  logDeletions.byTaskId.cancel.post.mockRejectedValueOnce(error)
   const { dialog } = await openDeletion()
   await dialog.getByRole('button', stopButton).click()
   await stopDialog.getByRole('button', stopButton).click()
-  await expect.element(dialog.getByRole('alert')).toHaveTextContent('appLog.deletion.stopFailed')
+  await expect.element(dialog.getByRole('alert')).toHaveTextContent(message)
   await expect.element(dialog.getByRole('button', stopButton)).toBeEnabled()
   await expect.poll(() => logDeletions.byTaskId.get.mock.calls.length).toBeGreaterThan(1)
   expect(logDeletions.byTaskId.cancel.post).toHaveBeenCalledTimes(1)
@@ -276,8 +321,10 @@ it('hides the previous scope and stops tracking if the task becomes inaccessible
   const poll = hold(logDeletions.byTaskId.get)
   const { dialog, proceed } = await openDeletion()
   await expect.element(dialog.getByText('appLog.filter.annotated')).toBeVisible()
-  poll.reject(apiError({ status: 403, message: 'Forbidden' }))
-  await expect.element(dialog.getByText('appLog.deletion.statusFailed')).toBeVisible()
+  poll.reject(apiError({ status: 404, code: 'log_deletion_task_not_found', message: 'Not found' }))
+  await expect
+    .element(dialog.getByRole('alert'))
+    .toHaveTextContent('requestErrors.code.log_deletion_task_not_found')
   await expect.element(dialog.getByText('appLog.filter.annotated')).not.toBeInTheDocument()
   await expect.element(dialog.getByRole('button', stopButton)).not.toBeInTheDocument()
   await expect.element(proceed).not.toBeInTheDocument()

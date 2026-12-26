@@ -149,7 +149,7 @@ describe('mutation invalidation fallback', () => {
       consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
     ],
   ] as const)(
-    'refreshes %s data on log deletion submission but not preview',
+    'does not refresh %s reads on log deletion preview or submission',
     async (_, api, key) => {
       const client = createClient()
       const read = await mountQuery(client, key)
@@ -161,9 +161,10 @@ describe('mutation invalidation fallback', () => {
       await settle()
       expect(read).toHaveBeenCalledTimes(1)
 
-      const submit = api.post.mutationOptions()
+      const submit = api.post.mutationOptions({ meta: { errorToast: false } })
       await mutate(client, { mutationKey: submit.mutationKey, meta: submit.meta })
-      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+      await settle()
+      expect(read).toHaveBeenCalledTimes(1)
     },
   )
 

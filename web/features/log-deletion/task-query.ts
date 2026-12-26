@@ -1,7 +1,8 @@
+import type { LogDeletionTaskResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { DeletionTarget } from './use-log-deletion'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
-import { getHttpErrorStatus } from '@/service/http-error'
+import { getHttpErrorStatus, isTransientHttpError } from '@/service/http-error'
 import { isDeletionActive } from './task-display'
 
 export function lostDeletionAccess(error: unknown) {
@@ -11,10 +12,13 @@ export function lostDeletionAccess(error: unknown) {
 
 export function useDeletionTask(
   params: DeletionTarget,
-  taskId: string | undefined,
+  task: LogDeletionTaskResponse | string | undefined,
   mode: 'dialog' | 'background' | 'observe' = 'dialog',
 ) {
-  const task_id = taskId
+  const task_id = typeof task === 'string' ? task : task?.task_id
+  // A recovered terminal result is already authoritative. Share it with the result
+  // observer without a second status read or an extra polling window.
+  const terminal = typeof task === 'object' && !isDeletionActive(task) ? task : undefined
   const background = mode === 'background'
   return useQuery({
     ...('agent_id' in params
@@ -24,10 +28,11 @@ export function useDeletionTask(
       : consoleQuery.apps.byAppId.logDeletions.byTaskId.get.queryOptions({
           input: task_id ? { params: { ...params, task_id } } : skipToken,
         })),
-    enabled: mode !== 'observe' && !!taskId,
+    initialData: terminal,
+    enabled: mode !== 'observe' && !!task_id && !terminal,
     meta: { errorToast: false },
     staleTime: 0,
-    retry: false,
+    retry: (failureCount, error) => failureCount < 1 && isTransientHttpError(error),
     refetchOnWindowFocus: false,
     refetchInterval: ({ state }) => {
       if (state.error) return background && !lostDeletionAccess(state.error) ? 15000 : false

@@ -1,10 +1,12 @@
 import type {
   ConversationAnnotationFilter,
+  LogDeletionTaskResponse,
   LogExportIdentityLabel,
   WorkflowExecutionStatus,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { RefObject } from 'react'
 import type { DeletionSelection } from './selection'
-import type { DeletionFormProps, DeletionTarget } from './use-log-deletion'
+import type { DeletionTarget } from './use-log-deletion'
 import type { LogIdentityFieldProps } from '@/features/logs/filters/log-identity-picker'
 import type { LogCustomDateRange } from '@/features/logs/filters/log-time-range'
 import { zWorkflowTerminalStatus } from '@dify/contracts/api/console/apps/zod.gen'
@@ -43,7 +45,7 @@ type InitialFilters = {
       hasAnnotationCount: boolean
     }
   | { kind: 'workflow'; status?: WorkflowExecutionStatus | 'all' | null }
-  | { kind: 'agent' }
+  | { kind: 'agent'; referenceTime: number }
 )
 
 function isBoundedPeriod(period: string) {
@@ -61,18 +63,23 @@ export type LogDeletionFilterProps<TParams extends DeletionTarget, TError> = Pic
 export function LogDeletionPanel<TParams extends DeletionTarget, TError>({
   active,
   onSubmitted,
-  onConflict,
+  titleRef,
+  latestTaskId,
   initial,
   periods,
   timezone,
   ...identityField
-}: LogDeletionFilterProps<TParams, TError> &
-  DeletionFormProps & {
-    params: TParams
-    timezone: string
-  }) {
+}: LogDeletionFilterProps<TParams, TError> & {
+  params: TParams
+  timezone: string
+  active: boolean
+  titleRef: RefObject<HTMLHeadingElement | null>
+  latestTaskId?: string
+  onSubmitted: (task: LogDeletionTaskResponse, identities: LogExportIdentityLabel[]) => void
+}) {
   const { t } = useTranslation(['appLog', 'common'])
   const describeError = useRequestErrorDescriber()
+  const [confirming, setConfirming] = useState(false)
   const [selection, setSelection] = useState<DeletionSelection>(() => ({
     period: isBoundedPeriod(initial.period) ? initial.period : '',
     customRange: initial.customRange,
@@ -86,16 +93,21 @@ export function LogDeletionPanel<TParams extends DeletionTarget, TError>({
 
   const settled = useDebouncedValue(selection, 500)
   const kind = initial.kind
+  const referenceTime = initial.kind === 'agent' ? initial.referenceTime : undefined
   // Drop the previous scope immediately. Only the latest settled selection may be confirmed.
   const filters = useMemo(
-    () => (active && selection === settled ? deletionFilters(kind, selection, timezone) : null),
-    [active, kind, selection, settled, timezone],
+    () =>
+      active && selection === settled
+        ? deletionFilters(kind, selection, timezone, referenceTime)
+        : null,
+    [active, kind, selection, settled, timezone, referenceTime],
   )
-  const { preview, create, submit } = useLogDeletion(identityField.params, filters, {
-    onSubmitted,
-    onConflict,
-  })
-  const data = create.isError || !preview.isSuccess || preview.isFetching ? undefined : preview.data
+  const { preview, create, submit, task } = useLogDeletion(
+    identityField.params,
+    filters,
+    latestTaskId,
+  )
+  const data = preview.isSuccess && !preview.isFetching ? preview.data : undefined
   const counts = useLogCountSummary(
     data?.log_count != null && data.row_count != null
       ? kind === 'workflow'
@@ -117,14 +129,10 @@ export function LogDeletionPanel<TParams extends DeletionTarget, TError>({
   const previewId = data?.preview_id
   const empty = data?.log_count === 0
   let message: string | undefined
-  const error = create.error ?? preview.error
-  if (
-    error instanceof ORPCError &&
-    (error.code === 'log_deletion_preview_required' ||
-      error.code === 'log_deletion_task_in_progress')
-  ) {
+  const error = task ? null : (create.error ?? preview.error)
+  if (error instanceof ORPCError && error.code === 'log_deletion_preview_required') {
     message = t(($) => $['deletion.previewRequired'], { ns: 'appLog' })
-  } else if (create.isError) {
+  } else if (create.isError && !task) {
     const fallback = t(($) => $['deletion.submitFailed'], { ns: 'appLog' })
     message =
       isUnansweredRequest(error) || (error instanceof ORPCError && error.status >= 500)
@@ -197,6 +205,7 @@ export function LogDeletionPanel<TParams extends DeletionTarget, TError>({
         <LogPreviewSummary
           summary={summary}
           error={message}
+          retrying={preview.isFetching}
           onRetry={filters ? retryPreview : undefined}
         />
       </DialogBody>
@@ -204,34 +213,38 @@ export function LogDeletionPanel<TParams extends DeletionTarget, TError>({
         <DialogClose render={<Button type="button" variant="secondary" />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </DialogClose>
-        {!message && !empty && counts && data && previewId && filters ? (
-          <AlertDialog
-            onOpenChange={(open, details) => {
-              if (!open && create.isPending) details.cancel()
-            }}
+        <AlertDialog
+          open={confirming && !create.isSuccess && !create.isError}
+          onOpenChange={(open, details) => {
+            if (!open && create.isPending) return details.cancel()
+            setConfirming(open)
+          }}
+          onOpenChangeComplete={(open) => {
+            if (open) return
+            setConfirming(false)
+            if (task) onSubmitted(task, selection.identities)
+          }}
+        >
+          <AlertDialogTrigger
+            disabled={!create.isIdle || !!message || empty || !counts || !previewId || !filters}
+            render={<Button type="button" variant="primary" tone="destructive" />}
           >
-            <AlertDialogTrigger
-              render={<Button type="button" variant="primary" tone="destructive" />}
-            >
-              {t(($) => $['deletion.deleteLogs'], { ns: 'appLog' })}
-            </AlertDialogTrigger>
-            <AlertDialogContent>
+            {t(($) => $['deletion.deleteLogs'], { ns: 'appLog' })}
+          </AlertDialogTrigger>
+          <AlertDialogContent finalFocus={create.isIdle ? undefined : titleRef}>
+            {counts && data && previewId && filters && (
               <LogDeletionConfirmation
                 targetName={data.target_name}
                 filters={filters}
                 identities={selection.identities}
                 timezone={timezone}
                 counts={counts}
-                pending={create.isPending}
+                pending={!create.isIdle}
                 onConfirm={(name) => submit({ preview_id: previewId, confirmation_name: name })}
               />
-            </AlertDialogContent>
-          </AlertDialog>
-        ) : (
-          <Button type="button" variant="primary" tone="destructive" disabled>
-            {t(($) => $['deletion.deleteLogs'], { ns: 'appLog' })}
-          </Button>
-        )}
+            )}
+          </AlertDialogContent>
+        </AlertDialog>
       </DialogFooter>
     </>
   )

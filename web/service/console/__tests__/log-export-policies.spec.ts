@@ -60,6 +60,30 @@ it('marks only the created Workflow export’s latest cache stale without reload
   expect(client.getQueryState(conversationLatest)?.isInvalidated).toBe(false)
 })
 
+it('leaves Export untouched and marks only the submitted deletion’s latest task stale', async () => {
+  const client = createClient()
+  const deletion = consoleQuery.apps.byAppId.logDeletions
+  const latest = deletion.latest.get.queryKey({ input: { params: appParams } })
+  const other = deletion.latest.get.queryKey({ input: { params: { app_id: 'app-2' } } })
+  const empty = { task: null }
+  const reload = vi.fn(async () => empty)
+  for (const key of [latest, other, workflowLatest]) {
+    client.setQueryData(key, empty)
+    watch(client, key, reload)
+  }
+  request.mockResolvedValue(Response.json(pending, { status: 202 }))
+
+  await new MutationObserver(client, deletion.post.mutationOptions()).mutate({
+    params: appParams,
+    body: { preview_id: 'preview-1', confirmation_name: 'Workflow' },
+  })
+
+  expect(reload).not.toHaveBeenCalled()
+  expect(client.getQueryState(latest)?.isInvalidated).toBe(true)
+  expect(client.getQueryState(other)?.isInvalidated).toBe(false)
+  expect(client.getQueryState(workflowLatest)?.isInvalidated).toBe(false)
+})
+
 it('waits for a fresh Conversation latest read when the create response is lost', async () => {
   const client = createClient()
   const latest = conversation.latest.get.queryKey({ input: { params: appParams } })

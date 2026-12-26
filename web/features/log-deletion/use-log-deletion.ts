@@ -2,11 +2,11 @@ import type {
   LogDeletionCreatePayload,
   LogDeletionTaskResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { consoleClient } from '@/service/console'
 import { ORPCError } from '@orpc/client'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { isUnansweredRequest } from '@/service/client-error'
-import { consoleQuery } from '@/service/console'
+import { consoleClient, consoleQuery } from '@/service/console'
 
 const app = consoleQuery.apps.byAppId.logDeletions
 const agent = consoleQuery.agent.byAgentId.logDeletions
@@ -26,30 +26,32 @@ const previewOptions = {
   refetchOnReconnect: false,
 } as const
 
-export type DeletionFormProps = {
-  active: boolean
-  onSubmitted: (task: LogDeletionTaskResponse) => void
-  onConflict: () => void
-}
-
 export function useLogDeletion(
   params: DeletionTarget,
   filters: LogDeletionTaskResponse['filters'] | null,
-  { onSubmitted, onConflict }: Omit<DeletionFormProps, 'active'>,
+  latestTaskId: string | undefined,
 ) {
+  const [recovered, setRecovered] = useState<LogDeletionTaskResponse>()
   const createOptions = {
     meta: { errorToast: false },
     retry: false,
     networkMode: 'always',
-    onSuccess: onSubmitted,
-    onError(error: unknown) {
+    async onError(error: unknown) {
       // The server may have accepted a request whose response never reached the browser.
       if (
         isUnansweredRequest(error) ||
         (error instanceof ORPCError &&
           (error.code === 'log_deletion_task_in_progress' || error.status >= 500))
-      )
-        onConflict()
+      ) {
+        // Await this one-off check before showing an error. Updating the observed latest
+        // query here would replace the form before the confirmation finishes closing.
+        const latest = await (
+          'agent_id' in params
+            ? consoleClient.agent.byAgentId.logDeletions.latest.get({ params })
+            : consoleClient.apps.byAppId.logDeletions.latest.get({ params })
+        ).catch(() => null)
+        if (latest?.task && latest.task.task_id !== latestTaskId) setRecovered(latest.task)
+      }
     },
   } as const
   const appCreate = useMutation(app.post.mutationOptions(createOptions))
@@ -76,5 +78,5 @@ export function useLogDeletion(
     else appCreate.mutate({ params, body })
   }
 
-  return { preview, create, submit }
+  return { preview, create, submit, task: create.data ?? recovered }
 }

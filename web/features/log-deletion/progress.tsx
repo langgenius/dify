@@ -1,4 +1,7 @@
-import type { LogDeletionTaskResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  LogDeletionTaskResponse,
+  LogExportIdentityLabel,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { DeletionTarget } from './use-log-deletion'
 import {
   AlertDialog,
@@ -14,10 +17,11 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialog'
 import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogProgressBar } from '@/features/logs/log-progress-bar'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import { LogDeletionScope } from './scope'
 import { isDeletionActive, useDeletionCounts, useDeletionStatus } from './task-display'
 
@@ -26,13 +30,16 @@ const cancelOptions = { meta: { errorToast: false }, retry: false, networkMode: 
 export function LogDeletionProgress({
   task,
   params,
+  identities,
   timezone,
 }: {
   task: LogDeletionTaskResponse
   params: DeletionTarget
+  identities?: LogExportIdentityLabel[]
   timezone: string
 }) {
   const { t } = useTranslation(['appLog', 'common'])
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
   const [confirming, setConfirming] = useState(false)
   const appCancel = useMutation(
     consoleQuery.apps.byAppId.logDeletions.byTaskId.cancel.post.mutationOptions(cancelOptions),
@@ -41,6 +48,10 @@ export function LogDeletionProgress({
     consoleQuery.agent.byAgentId.logDeletions.byTaskId.cancel.post.mutationOptions(cancelOptions),
   )
   const cancel = 'agent_id' in params ? agentCancel : appCancel
+  const stopError = useRequestErrorMessage(
+    cancel.error,
+    t(($) => $['deletion.stopFailed'], { ns: 'appLog' }),
+  )
   function stop() {
     setConfirming(false)
     const task_id = task.task_id
@@ -87,24 +98,24 @@ export function LogDeletionProgress({
               {t(($) => $['deletion.canceledHint'], { ns: 'appLog' })}
             </p>
           )}
-          {task.status === 'failed' && (task.error_message || task.error_code) && (
+          {task.status === 'failed' && task.error_message && (
             <p role="alert" className="system-sm-regular wrap-anywhere text-text-destructive">
-              {task.error_message || task.error_code}
+              {task.error_message}
             </p>
           )}
-          {canStop && cancel.isError && (
+          {canStop && stopError && (
             <p role="alert" className="system-sm-regular text-text-destructive">
-              {t(($) => $['deletion.stopFailed'], { ns: 'appLog' })}
+              {stopError}
             </p>
           )}
         </div>
         <div className="rounded-xl bg-background-section p-3 system-sm-regular text-text-secondary">
-          <LogDeletionScope filters={task.filters} timezone={timezone} />
+          <LogDeletionScope filters={task.filters} identities={identities} timezone={timezone} />
         </div>
       </DialogBody>
       <DialogFooter>
-        {canStop && (
-          <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialog open={canStop && confirming} onOpenChange={setConfirming}>
+          {canStop && (
             <AlertDialogTrigger
               render={
                 <Button
@@ -112,33 +123,34 @@ export function LogDeletionProgress({
                   variant="secondary"
                   tone="destructive"
                   loading={cancel.isPending}
-                  disabled={cancel.isPending}
                 />
               }
             >
               {t(($) => $['deletion.stop'], { ns: 'appLog' })}
             </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  {t(($) => $['deletion.stopTitle'], { ns: 'appLog' })}
-                </AlertDialogTitle>
-                <AlertDialogDescription>
-                  {t(($) => $['deletion.stopWarning'], { ns: 'appLog' })}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancelButton>
-                  {t(($) => $['operation.cancel'], { ns: 'common' })}
-                </AlertDialogCancelButton>
-                <AlertDialogConfirmButton onClick={stop}>
-                  {t(($) => $['deletion.stop'], { ns: 'appLog' })}
-                </AlertDialogConfirmButton>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )}
-        <DialogClose render={<Button type="button" variant="primary" />}>
+          )}
+          <AlertDialogContent
+            finalFocus={canStop && !cancel.isPending ? undefined : closeButtonRef}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {t(($) => $['deletion.stopTitle'], { ns: 'appLog' })}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {t(($) => $['deletion.stopWarning'], { ns: 'appLog' })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancelButton>
+                {t(($) => $['operation.cancel'], { ns: 'common' })}
+              </AlertDialogCancelButton>
+              <AlertDialogConfirmButton onClick={stop}>
+                {t(($) => $['deletion.stop'], { ns: 'appLog' })}
+              </AlertDialogConfirmButton>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+        <DialogClose ref={closeButtonRef} render={<Button type="button" variant="primary" />}>
           {t(($) => $['operation.close'], { ns: 'common' })}
         </DialogClose>
       </DialogFooter>

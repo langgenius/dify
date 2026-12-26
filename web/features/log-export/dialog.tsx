@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import type { LastLogExportDetails, LogExportPhase } from './types'
 import type { LogCounts } from '@/features/logs/log-counts'
 import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
@@ -297,17 +297,20 @@ export function LogDialogHeader({
   canDelete = false,
   submitting,
   progressTaskId,
+  titleRef: dialogTitleRef,
 }: {
   appName: string
   canDelete?: boolean
   submitting: boolean
   progressTaskId?: string
+  titleRef?: RefObject<HTMLHeadingElement | null>
 }) {
   const { t } = useTranslation(['appLog', 'common'])
-  const titleRef = useRef<HTMLHeadingElement>(null)
+  const localTitleRef = useRef<HTMLHeadingElement>(null)
+  const titleRef = dialogTitleRef ?? localTitleRef
   useEffect(() => {
     if (progressTaskId) titleRef.current?.focus()
-  }, [progressTaskId])
+  }, [progressTaskId, titleRef])
 
   return (
     <DialogHeader>

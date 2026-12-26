@@ -1,6 +1,6 @@
 import type { DeletionTarget } from './use-log-deletion'
 import { atom, useSetAtom } from 'jotai'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useEffectEvent, useMemo } from 'react'
 import { useLogExportResultScope } from '@/features/log-export/result-state'
 
 export type TrackedDeletion = {
@@ -26,26 +26,27 @@ export function useTrackDeletion(
   const id = isAgent ? target.agent_id : target.app_id
   const params = useMemo(() => (isAgent ? { agent_id: id } : { app_id: id }), [id, isAgent])
   const setTasks = useSetAtom(trackedDeletionsAtom)
+  const view = visible ? 'visible' : 'hidden'
+  const initialMetadata = useEffectEvent(() => ({ name, view }) as const)
+
   useEffect(() => {
     if (!taskId || !workspaceId || !accountId) return
-    setTasks((tasks) => ({
-      ...tasks,
-      [taskId]: { taskId, workspaceId, accountId, name, params, view: 'hidden' },
-    }))
+    const task = { taskId, workspaceId, accountId, params, ...initialMetadata() }
+    setTasks((tasks) => ({ ...tasks, [taskId]: task }))
     return () => {
       setTasks((tasks) =>
         tasks[taskId] ? { ...tasks, [taskId]: { ...tasks[taskId], view: 'closed' } } : tasks,
       )
     }
-  }, [accountId, name, params, setTasks, taskId, workspaceId])
+  }, [accountId, params, setTasks, taskId, workspaceId])
 
-  const trackedId = accountId && workspaceId && taskId
+  // A late name or tab change must not re-register a task the result observer consumed.
   useEffect(() => {
-    if (!trackedId) return
-    setTasks((tasks) =>
-      tasks[trackedId]
-        ? { ...tasks, [trackedId]: { ...tasks[trackedId], view: visible ? 'visible' : 'hidden' } }
-        : tasks,
-    )
-  }, [setTasks, trackedId, visible])
+    if (!taskId || !workspaceId || !accountId) return
+    setTasks((tasks) => {
+      const task = tasks[taskId]
+      if (!task || (task.name === name && task.view === view)) return tasks
+      return { ...tasks, [taskId]: { ...task, name, view } }
+    })
+  }, [accountId, name, setTasks, taskId, view, workspaceId])
 }

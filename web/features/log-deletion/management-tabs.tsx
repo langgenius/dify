@@ -1,4 +1,7 @@
-import type { LogDeletionTaskResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  LogDeletionTaskResponse,
+  LogExportIdentityLabel,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactNode } from 'react'
 import type { LogDeletionFilterProps } from './filters'
 import type { DeletionTarget } from './use-log-deletion'
@@ -9,6 +12,7 @@ import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/d
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogUpgradeNotice } from '@/features/log-export/dialog'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { LogDeletionPanel } from './filters'
 import { LogDeletionHistory } from './history'
 import { LogDeletionProgress } from './progress'
@@ -26,15 +30,24 @@ export function LogManagementTabs<TParams extends DeletionTarget, TError>({
   requiresUpgrade,
   submitting,
   exportContent,
+  titleRef,
   ...filters
 }: LogManagementProps<TParams> & LogDeletionFilterProps<TParams, TError>) {
   const { t } = useTranslation(['appLog', 'common'])
+  const describeError = useRequestErrorDescriber()
   const active = open && tab === 'delete'
-  const [submitted, setSubmitted] = useState<LogDeletionTaskResponse | null>(null)
+  const [submitted, setSubmitted] = useState<{
+    task: LogDeletionTaskResponse
+    identities: LogExportIdentityLabel[]
+  }>()
+  const identities = [
+    ...(submitted?.identities ?? filters.initial.identities ?? []),
+    ...filters.options,
+  ]
   const latest = useLatestDeletion(params, active)
   const existing = latest.data?.task
-  const initial = submitted ?? (existing && isDeletionActive(existing) ? existing : null)
-  const detail = useDeletionTask(params, initial?.task_id)
+  const initial = submitted?.task ?? (existing && isDeletionActive(existing) ? existing : null)
+  const detail = useDeletionTask(params, initial ?? undefined)
   const task = detail.data ?? initial
   useTrackDeletion(params, appName, initial?.task_id, active)
 
@@ -44,9 +57,13 @@ export function LogManagementTabs<TParams extends DeletionTarget, TError>({
     content = (
       <DialogBody className="flex items-center gap-2">
         <p role="alert" className="system-sm-regular text-text-destructive">
-          {t(($) => $['deletion.statusFailed'], { ns: 'appLog' })}
+          {describeError(
+            query.error,
+            t(($) => $['deletion.statusFailed'], { ns: 'appLog' }),
+          )}
         </p>
         <Button
+          type="button"
           variant="secondary"
           size="sm"
           loading={query.isFetching}
@@ -58,7 +75,13 @@ export function LogManagementTabs<TParams extends DeletionTarget, TError>({
     )
   } else if (task) {
     content = (
-      <LogDeletionProgress key={task.task_id} task={task} params={params} timezone={timezone} />
+      <LogDeletionProgress
+        key={task.task_id}
+        task={task}
+        params={params}
+        timezone={timezone}
+        identities={identities}
+      />
     )
   } else if (latest.isPending) {
     content = (
@@ -81,8 +104,9 @@ export function LogManagementTabs<TParams extends DeletionTarget, TError>({
         params={params}
         timezone={timezone}
         active={active}
-        onSubmitted={setSubmitted}
-        onConflict={() => void latest.refetch()}
+        titleRef={titleRef}
+        latestTaskId={existing?.task_id}
+        onSubmitted={(task, identities) => setSubmitted({ task, identities })}
       />
     )
   }
@@ -100,7 +124,9 @@ export function LogManagementTabs<TParams extends DeletionTarget, TError>({
           </TabsTab>
           <TabsIndicator />
         </TabsList>
-        {tab === 'delete' && <LogDeletionHistory params={params} timezone={timezone} />}
+        {tab === 'delete' && (
+          <LogDeletionHistory params={params} timezone={timezone} identities={identities} />
+        )}
       </div>
       <TabsPanel
         keepMounted

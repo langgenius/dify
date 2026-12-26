@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import type { ZodType } from 'zod'
 import type {
   LastLogExportDetails,
@@ -12,7 +12,7 @@ import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-ran
 import type { LogCounts } from '@/features/logs/log-counts'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { Fragment, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { LogDialogHeader, LogExportFiltersForm } from './dialog'
 import { useLogExportDownload } from './download'
@@ -39,6 +39,7 @@ export type LogManagementProps<TParams> = {
   onTabChange: (value: string) => void
   requiresUpgrade: boolean
   submitting: boolean
+  titleRef: RefObject<HTMLHeadingElement | null>
   exportContent: ReactNode
 }
 
@@ -102,6 +103,7 @@ export function LogExportSession<
   children: (state: { disabled: boolean; requiresUpgrade: boolean }) => ReactNode
 }) {
   const [tab, setTab] = useState('export')
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const exportVisible = !management || tab === 'export'
   const requiresUpgrade = planState === 'sandbox'
   const workspaceId = useAtomValue(currentWorkspaceIdAtom) || undefined
@@ -213,6 +215,7 @@ export function LogExportSession<
   return (
     <>
       <LogDialogHeader
+        titleRef={titleRef}
         appName={appName}
         canDelete={Boolean(management)}
         submitting={createMutation.isPending}
@@ -229,6 +232,7 @@ export function LogExportSession<
             open,
             requiresUpgrade,
             submitting: createMutation.isPending,
+            titleRef,
             exportContent,
           })}
         </Fragment>

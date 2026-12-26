@@ -368,6 +368,8 @@ it('previews Agent conversations for the selected identities without the list ke
   await expect.element(dialog.getByRole('tab', { name: 'Export' })).toBeVisible()
   expect(logDeletions.latest.get).not.toHaveBeenCalled()
   expect(logDeletions.preview.post).not.toHaveBeenCalled()
+  // The Delete tab uses the same rolling interval as Export, even across a minute boundary.
+  vi.setSystemTime(new Date('2026-11-24T12:35:17Z'))
   await dialog.getByRole('tab', { name: 'Delete' }).click()
   await expect.element(dialog.getByText(/2 conversations.*11 messages/)).toBeVisible()
   expect(logDeletions.latest.get).toHaveBeenCalledExactlyOnceWith({
