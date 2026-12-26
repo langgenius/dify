@@ -24,6 +24,7 @@ from core.helper.provider_encryption import ProviderConfigEncrypter
 from core.plugin.entities.plugin_daemon import CredentialType, PluginOAuthCredentialsResponse
 from core.plugin.impl.exc import PluginDaemonNotFoundError, PluginNotFoundError
 from core.tools.__base.tool_runtime import ToolRuntime
+from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.providers.audio.audio import AudioToolProvider
 from core.tools.builtin_tool.tool import BuiltinTool
 from core.tools.entities.common_entities import I18nObject
@@ -32,6 +33,7 @@ from core.tools.entities.tool_entities import (
     ToolEntity,
     ToolIdentity,
     ToolInvokeFrom,
+    ToolInvokeMessage,
     ToolParameter,
     ToolProviderEntity,
     ToolProviderEntityWithPlugin,
@@ -984,12 +986,49 @@ def test_clear_hardcoded_providers_cache_resets() -> None:
     assert not ToolManager._builtin_providers_loaded
 
 
+class _GoodBuiltinTool(BuiltinTool):
+    @override
+    def _invoke(
+        self,
+        session: Session,
+        user_id: str,
+        tool_parameters: dict[str, Any],
+        conversation_id: str | None = None,
+        app_id: str | None = None,
+        message_id: str | None = None,
+    ) -> list[ToolInvokeMessage]:
+        return []
+
+
+class _GoodBuiltinProvider(BuiltinToolProviderController):
+    @override
+    def _validate_credentials(self, user_id: str, credentials: dict[str, Any]) -> None:
+        return None
+
+
 def test_list_hardcoded_providers_internal_loader() -> None:
-    good_provider = SimpleNamespace(
-        entity=SimpleNamespace(identity=SimpleNamespace(name="good")),
-        get_tools=lambda: [
-            SimpleNamespace(
-                entity=SimpleNamespace(identity=SimpleNamespace(name="tool-a", label=I18nObject(en_US="A")))
+    good_provider = _GoodBuiltinProvider(
+        entity=ToolProviderEntity(
+            identity=ToolProviderIdentity(
+                author="example",
+                name="good",
+                description=I18nObject(en_US="Good"),
+                icon="good.svg",
+                label=I18nObject(en_US="Good"),
+            )
+        ),
+        tools=[
+            _GoodBuiltinTool(
+                provider="good",
+                entity=ToolEntity(
+                    identity=ToolIdentity(
+                        author="example",
+                        name="tool-a",
+                        label=I18nObject(en_US="A"),
+                        provider="good",
+                    )
+                ),
+                runtime=ToolRuntime(tenant_id="tenant-1"),
             )
         ],
     )

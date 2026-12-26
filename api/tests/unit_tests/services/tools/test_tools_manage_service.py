@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock, patch
 
+from core.db.session_factory import session_factory
 from services.tools.tools_manage_service import ToolCommonService
 
 
@@ -17,7 +18,9 @@ class TestToolCommonService:
 
         result = ToolCommonService.list_tool_providers("user-1", "tenant-1")
 
-        mock_manager.list_providers_from_api.assert_called_once_with("user-1", "tenant-1", None)
+        mock_manager.list_providers_from_api.assert_called_once_with(
+            "user-1", "tenant-1", None, session_factory=session_factory.get_session_maker()
+        )
         assert mock_transform.repack_provider.call_count == 2
         assert result == [{"name": "provider1"}, {"name": "provider2"}]
 
@@ -29,7 +32,9 @@ class TestToolCommonService:
 
         result = ToolCommonService.list_tool_providers("user-1", "tenant-1", typ="builtin")
 
-        mock_manager.list_providers_from_api.assert_called_once_with("user-1", "tenant-1", "builtin")
+        mock_manager.list_providers_from_api.assert_called_once_with(
+            "user-1", "tenant-1", "builtin", session_factory=session_factory.get_session_maker()
+        )
         assert result == []
 
     @patch("services.tools.tools_manage_service.ToolTransformService")
