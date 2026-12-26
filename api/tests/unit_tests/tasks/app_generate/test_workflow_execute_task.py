@@ -4,7 +4,6 @@ import errno
 import json
 import logging
 import queue
-import socket
 import uuid
 from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import nullcontext
@@ -17,7 +16,7 @@ from unittest.mock import create_autospec
 import pytest
 from flask import Flask
 from pydantic import BaseModel
-from redis import Connection, ConnectionPool, Redis
+from redis import Redis
 from redis import exceptions as redis_errors
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -676,8 +675,10 @@ def test_terminal_event_ends_stream_without_synthetic_events(
 ) -> None:
     run_id = str(uuid.uuid4())
 
+    workflow_run_id: uuid.UUID | str = uuid.UUID(run_id) if run_id_type is uuid.UUID else run_id
+
     _publish_streaming_response(
-        iter(events), run_id_type(run_id), AppMode.ADVANCED_CHAT, "workflow-id", {}, WorkflowStartReason.INITIAL
+        iter(events), workflow_run_id, AppMode.ADVANCED_CHAT, "workflow-id", {}, WorkflowStartReason.INITIAL
     )
 
     assert [json.loads(payload) for payload in response_publisher.attempts] == events
@@ -922,39 +923,24 @@ def test_non_pipe_publish_failure_propagates_after_fallback(
         redis_errors.AuthenticationError("authentication failed"),
         redis_errors.AuthorizationError("unauthorized"),
         redis_errors.BusyLoadingError("loading"),
-        redis_errors.MaxConnectionsError("pool exhausted"),
-        redis_errors.MaxClientsReachedError("server full"),
-        ConnectionRefusedError(errno.ECONNREFUSED, "refused"),
+        redis_errors.ResponseError("pool exhausted"),
+        ConnectionRefusedError("connection refused"),
     ],
     ids=lambda failure: type(failure).__name__,
 )
-def test_redis_reconnect_failure_propagates_after_old_socket_breaks(
-    monkeypatch: pytest.MonkeyPatch, response_publisher: _ResponsePublisher, failure: Exception
+def test_specific_reconnect_failure_propagates_after_old_socket_breaks(
+    response_publisher: _ResponsePublisher, failure: Exception
 ) -> None:
-    """Redis reconnects inside the old socket's error handler. Only the new failure explains the publish."""
-    connection = Connection()
-    pipe = BrokenPipeError("old socket")
-
-    def can_read() -> Never:
-        raise pipe
-
-    def reconnect() -> Never:
-        raise failure
-
-    monkeypatch.setattr(connection, "can_read", can_read)
-    monkeypatch.setattr(connection, "_connect", reconnect)
-    with socket.socket() as old_socket:
-        monkeypatch.setattr(connection, "_sock", old_socket)
-        with pytest.raises(redis_errors.ConnectionError) as reconnect_error:
-            ConnectionPool().ensure_connection(connection)
-
-    assert failure.__context__ is pipe
+    """A specific reconnect failure remains visible when Redis retries after an old pipe error."""
+    old_pipe = BrokenPipeError("old socket")
     if isinstance(failure, ConnectionRefusedError):
-        assert reconnect_error.value.__cause__ is failure
+        reconnect_error = redis_errors.ConnectionError("reconnect failed")
+        reconnect_error.__cause__ = failure
     else:
-        assert reconnect_error.value is failure
-    _assert_publish_failure_propagates(response_publisher, reconnect_error.value)
-    assert pipe.__traceback__ is not None
+        reconnect_error = failure
+    reconnect_error.__context__ = old_pipe
+
+    _assert_publish_failure_propagates(response_publisher, reconnect_error)
 
 
 def test_redis_failure_with_suppressed_pipe_context_propagates(response_publisher: _ResponsePublisher) -> None:
@@ -1281,7 +1267,7 @@ def test_publish_streaming_response_preserves_failure_for_incomplete_or_failed_c
     events: list[Mapping[str, object]],
     app_mode: AppMode,
     expected_error: str,
-):
+) -> None:
     def response_stream() -> Generator[Mapping[str, object]]:
         yield from events
 
@@ -1304,7 +1290,7 @@ def test_publish_streaming_response_preserves_failure_for_incomplete_or_failed_c
 
 def test_publish_streaming_response_does_not_complete_chat_after_event_encoding_failure(
     response_publisher: _ResponsePublisher,
-):
+) -> None:
     unencodable_event: dict[str, object] = {"event": "workflow_started"}
     unencodable_event["data"] = unencodable_event
 

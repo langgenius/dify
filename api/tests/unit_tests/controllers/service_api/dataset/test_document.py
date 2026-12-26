@@ -592,13 +592,13 @@ class TestDocumentControllerDelegation:
 
 class TestDocumentAdmissionPolicies:
     def test_create_by_text_declares_rate_and_billing_checks(self) -> None:
-        policy = DocumentAddByTextApi.post.__dataset_admission_policy__
+        policy = vars(DocumentAddByTextApi.post)["__dataset_admission_policy__"]
 
         assert policy.rate_limit is True
         assert policy.billing_resources == ("vector_space", "documents")
 
     def test_delete_declares_rate_limit(self) -> None:
-        policy = DocumentApi.delete.__dataset_admission_policy__
+        policy = vars(DocumentApi.delete)["__dataset_admission_policy__"]
 
         assert policy.rate_limit is True
         assert policy.billing_resources == ()
@@ -665,7 +665,8 @@ def test_download_stream_retains_archive_until_response_closes(
         assert response.mimetype == "application/zip"
         assert "selection.zip" in response.headers["Content-Disposition"]
         assert archive.exists()
-        assert b"".join(response.response) == b"PK\x03\x04payload"
+        chunks = [chunk if isinstance(chunk, bytes) else chunk.encode() for chunk in response.response]
+        assert b"".join(chunks) == b"PK\x03\x04payload"
         response.close()
         assert not archive.exists()
     assert documents.calls == [
@@ -677,7 +678,8 @@ def test_batch_status_preserves_empty_results_and_maps_a_missing_dataset(
     app: Flask, request_context: RequestContext, documents: RecordingDocuments
 ) -> None:
     dataset_id = uuid4()
-    documents.responses["get_batch_indexing_status"] = {"data": []}
+    empty_batch: list[object] = []
+    documents.responses["get_batch_indexing_status"] = {"data": empty_batch}
     with app.test_request_context():
         assert DocumentIndexingStatusApi().get(request_context, dataset_id, "batch") == {"data": []}
         documents.errors["get_batch_indexing_status"] = DatasetNotFoundError()
