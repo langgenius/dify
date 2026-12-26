@@ -4,13 +4,15 @@ import io
 import json
 import threading
 import time
+import zipfile
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 from unittest.mock import MagicMock, create_autospec
 
 import pytest
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.chart import BarChart, Reference
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -558,6 +560,61 @@ def test_parse_xlsx_dataset_allows_an_unused_trailing_column() -> None:
     items = EvaluationService._parse_dataset(dataset.getvalue(), filename)
 
     assert [item.inputs for item in items] == [{"query": "question"}]
+
+
+def _workbook_bytes(workbook: Workbook) -> bytes:
+    """Return the XLSX bytes of ``workbook``."""
+    content = io.BytesIO()
+    workbook.save(content)
+    return content.getvalue()
+
+
+def _truncated_worksheet_xlsx() -> bytes:
+    """Return a readable ZIP whose worksheet XML stops halfway."""
+    workbook = Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    worksheet.append(["index", "query"])
+    worksheet.append([1, "question"])
+    content = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(_workbook_bytes(workbook))) as source,
+        zipfile.ZipFile(content, "w") as target,
+    ):
+        for name in source.namelist():
+            data = source.read(name)
+            target.writestr(name, data[: len(data) // 2] if name == "xl/worksheets/sheet1.xml" else data)
+    return content.getvalue()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b"index,query\n1,question\n", id="csv-renamed-to-xlsx"),
+        pytest.param(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 512, id="legacy-xls-or-encrypted"),
+        pytest.param(_truncated_worksheet_xlsx(), id="truncated-worksheet-xml"),
+    ],
+)
+def test_parse_xlsx_dataset_rejects_unreadable_file(content: bytes) -> None:
+    """Report an unreadable upload as an invalid dataset, as the CSV parser does."""
+    with pytest.raises(EvaluationDatasetInvalidError, match="XLSX file could not be read"):
+        EvaluationService._parse_dataset(content, "dataset.xlsx")
+
+
+def test_parse_xlsx_dataset_rejects_active_chart_sheet() -> None:
+    """A workbook saved while a chart sheet is selected has no active worksheet to read."""
+    workbook = Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    worksheet.append(["index", "query"])
+    worksheet.append([1, "question"])
+    chart = BarChart()
+    chart.add_data(Reference(worksheet, min_col=1, min_row=1, max_row=2))
+    workbook.create_chartsheet("Chart").add_chart(chart)
+    workbook.active = 1
+
+    with pytest.raises(EvaluationDatasetInvalidError, match="no active worksheet"):
+        EvaluationService._parse_dataset(_workbook_bytes(workbook), "dataset.xlsx")
 
 
 def test_parse_dataset_preserves_optional_agent_success_criteria() -> None:
