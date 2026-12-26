@@ -242,6 +242,13 @@ def test_description_keeps_literal_dashes_inside_frontmatter(description_line: s
     assert package.manifest.description == "Compare before---after reports."
 
 
+def test_utf8_bom_before_frontmatter_is_dropped() -> None:
+    package = _normalize({"SKILL.md": _SKILL_MD.encode("utf-8-sig")})
+    assert package.manifest.name == "pdf-toolkit"
+    with zipfile.ZipFile(io.BytesIO(package.archive_bytes)) as archive:
+        assert archive.read("SKILL.md") == _SKILL_MD.encode()
+
+
 def test_opening_delimiter_with_trailing_text_is_not_frontmatter() -> None:
     skill_md = b"---junk\nname: toolkit\ndescription: valid\n---\n# body\n"
     with pytest.raises(SkillPackageError) as exc_info:
