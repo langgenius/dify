@@ -302,27 +302,44 @@ def test_write_row_and_search_helpers(tablestore_module: ModuleType) -> None:
     assert "score" not in docs[0].metadata
 
 
+def _full_text_response(score: float) -> SearchResponse:
+    """Build a single BM25 hit with nonempty metadata but no stored score."""
+    row = (None, [("page_content", "text"), ("metadata", json.dumps({"doc_id": "d-1"}))])
+    hit = SearchHit(row, score, None, [], 0)
+    return SearchResponse([row], None, None, None, True, 1, [hit])
+
+
 @pytest.mark.parametrize(
-    ("normalize", "threshold", "expected"),
+    ("normalize", "search_kwargs", "expected"),
     [
-        (True, 0.0, []),
-        (True, 0.2, []),
-        (True, -1.0, [{"doc_id": "zero", "score": 0.0}]),
-        (False, 0.2, [{"doc_id": "zero"}]),
+        (True, {}, [{"doc_id": "d-1", "score": 0.0}]),
+        (True, {"score_threshold": 0.0}, [{"doc_id": "d-1", "score": 0.0}]),
+        (True, {"score_threshold": 0.2}, []),
+        (True, {"score_threshold": -1.0}, [{"doc_id": "d-1", "score": 0.0}]),
+        (False, {"score_threshold": 0.2}, [{"doc_id": "d-1"}]),
     ],
 )
 def test_full_text_zero_score(
-    tablestore_module: ModuleType, normalize: bool, threshold: float, expected: list[dict[str, Any]]
+    tablestore_module: ModuleType, normalize: bool, search_kwargs: dict[str, float], expected: list[dict[str, Any]]
 ) -> None:
     config = _config(tablestore_module, normalize_full_text_bm25_score=normalize)
     vector = tablestore_module.TableStoreVector("collection_1", config)
-    row = (None, [("page_content", "text"), ("metadata", json.dumps({"doc_id": "zero"}))])
-    hit = SearchHit(row, 0.0, None, [], 0)
-    vector._tablestore_client.search.return_value = SearchResponse([row], None, None, None, True, 1, [hit])
+    vector._tablestore_client.search.return_value = _full_text_response(0.0)
+
+    docs = vector.search_by_full_text("query", **search_kwargs)
+
+    assert [doc.metadata for doc in docs] == expected
+
+
+def test_full_text_keeps_score_equal_to_positive_threshold(tablestore_module: ModuleType) -> None:
+    config = _config(tablestore_module, normalize_full_text_bm25_score=True)
+    vector = tablestore_module.TableStoreVector("collection_1", config)
+    vector._tablestore_client.search.return_value = _full_text_response(1.0)
+    threshold = vector._normalize_score_exp_decay(1.0)
 
     docs = vector.search_by_full_text("query", score_threshold=threshold)
 
-    assert [doc.metadata for doc in docs] == expected
+    assert [doc.metadata for doc in docs] == [{"doc_id": "d-1", "score": threshold}]
 
 
 def test_tablestore_factory_uses_existing_or_generated_collection(
