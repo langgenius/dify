@@ -1,7 +1,15 @@
 import { page, userEvent } from 'vite-plus/test/browser'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
-import { createWorkspaceData, customRole, renderPage, workspaceApi } from './page-fixture'
+import {
+  createWorkspaceData,
+  customRole,
+  renderPage as renderRolesPage,
+  workspaceApi,
+} from './page-fixture'
+
+const renderPage = (options: Parameters<typeof renderRolesPage>[0] = {}) =>
+  renderRolesPage({ prefetch: true, ...options })
 
 let data: ReturnType<typeof createWorkspaceData>
 const fake = setupFakeApi(() => ({
@@ -300,7 +308,7 @@ it('keeps a failed deletion open for retry and then moves focus off the deleted 
 
 it('recovers from a failed role list', async () => {
   roles().get.mockRejectedValue(apiError({ status: 500, message: 'Unavailable' }))
-  const { screen } = await renderPage()
+  const { screen } = await renderPage({ prefetch: false })
   const retry = screen.getByRole('button', { name: 'common.operation.retry' })
   await expect.element(retry).toBeVisible()
   roles().get.mockImplementation(workspaceApi(() => data).rbac.roles.get)
