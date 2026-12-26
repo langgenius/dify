@@ -40,6 +40,10 @@ export type WorkflowDraftSliceShape = {
   syncedAgentBindings: Record<string, string>
   syncWorkflowDraftIsEmpty: boolean | undefined
   setSyncWorkflowDraftHash: (hash: string, graph?: { nodes: unknown[]; edges: unknown[] }) => void
+  /** The import that the graph on the canvas comes from, as the server names it. */
+  draftReplacementId: string | null
+  // The last replacement the page has told the user about.
+  noticedReplacementId: string | null
   isSyncingWorkflowDraft: boolean
   setIsSyncingWorkflowDraft: (isSyncingWorkflowDraft: boolean) => void
   isWorkflowDataLoaded: boolean
@@ -73,6 +77,8 @@ export const createWorkflowDraftSlice: StateCreator<WorkflowDraftSliceShape> = (
           ? graph.nodes.length === 0 && graph.edges.length === 0
           : undefined,
       })),
+    draftReplacementId: null,
+    noticedReplacementId: null,
     isSyncingWorkflowDraft: false,
     setIsSyncingWorkflowDraft: (isSyncingWorkflowDraft) => set(() => ({ isSyncingWorkflowDraft })),
     isWorkflowDataLoaded: false,

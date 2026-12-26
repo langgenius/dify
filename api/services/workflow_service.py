@@ -44,7 +44,6 @@ from core.workflow.node_runtime import (
 )
 from core.workflow.node_validation_error import format_node_validation_error
 from core.workflow.nodes.agent_v2.workspace_retirement_layer import retire_standalone_node_execution_workspaces
-from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
 from core.workflow.nodes.human_input.callback import (
     DifyHITLCallback,
     render_form_content_before_submission,
@@ -148,6 +147,8 @@ from services.file_adapters import build_file_service
 from services.human_input_service import HumanInputService
 from services.system_feature_service import SystemFeatureService
 from services.workflow.draft_creation_lock import lock_draft_creation
+from services.workflow.draft_replacement import edited_graph, imported_graph, without_replacement_id
+from services.workflow.draft_structure import draft_structure_issues
 from services.workflow.environment_variable_patch import merge_environment_variable_patch
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow.tool_credentials import (
@@ -497,6 +498,7 @@ class WorkflowService:
         sync_agent_bindings: bool = True,
         graph_only: bool = False,
         serialize_creation: bool = False,
+        imported: bool = False,
     ) -> Workflow:
         """
         Sync draft workflow.
@@ -512,6 +514,8 @@ class WorkflowService:
         preserve independently persisted fields and merge a per-ID patch.
         External Agent permission RPCs run before either the creation lease or
         the draft row lock; binding synchronization stays in the save transaction.
+
+        ``imported`` marks a graph that replaces the draft instead of editing it; see ``draft_replacement``.
 
         :raises WorkflowHashNotEqualError: The draft state differs from the request.
         :raises WorkflowDraftInitializationBusyError: Initialization could not acquire its lease.
@@ -582,7 +586,7 @@ class WorkflowService:
                     app_id=app_model.id,
                     type=WorkflowType.from_app_mode(app_model.mode),
                     version=Workflow.VERSION_DRAFT,
-                    graph=json.dumps(graph),
+                    graph=json.dumps(without_replacement_id(graph)),
                     _features=json.dumps(features),
                     created_by=account.id,
                     _environment_variables=initial_environment_variables,
@@ -591,7 +595,8 @@ class WorkflowService:
                 session.add(workflow)
             # update draft workflow if found
             else:
-                workflow.graph = json.dumps(graph)
+                next_graph = imported_graph if imported else edited_graph
+                workflow.graph = json.dumps(next_graph(graph, saved=workflow.graph_dict))
                 workflow.updated_by = account.id
                 workflow.updated_at = naive_utc_now()
                 if not graph_only:
@@ -731,6 +736,7 @@ class WorkflowService:
         previous_upload_file_payloads = (
             (draft_workflow.graph, draft_workflow._conversation_variables) if draft_workflow is not None else ()
         )
+        previous_graph = draft_workflow.graph_dict if draft_workflow is not None else {}
         draft_workflow, is_new_draft = apply_published_workflow_snapshot_to_draft(
             tenant_id=app_model.tenant_id,
             app_id=app_model.id,
@@ -742,6 +748,8 @@ class WorkflowService:
 
         if is_new_draft:
             session.add(draft_workflow)
+        else:
+            draft_workflow.graph = json.dumps(imported_graph(source_workflow.graph_dict, saved=previous_graph))
 
         lock_new_workflow_upload_file_references(
             session,
@@ -1210,7 +1218,7 @@ class WorkflowService:
 
                 model_config = agent_params.get("model", {}).get("value", {})
                 if model_config.get("provider") and model_config.get("model"):
-                    self._validate_llm_model_config(tenant_id, model_config["provider"], model_config["model"])
+                    self.validate_llm_model_config(tenant_id, model_config["provider"], model_config["model"])
 
                     # Validate load balancing credentials for agent model if load balancing is enabled
                     agent_model_node_data = {"model": model_config}
@@ -1254,7 +1262,7 @@ class WorkflowService:
 
                 if provider and model_name:
                     # Validate that the provider+model combination can fetch valid credentials
-                    self._validate_llm_model_config(tenant_id, provider, model_name)
+                    self.validate_llm_model_config(tenant_id, provider, model_name)
                     # Validate load balancing credentials if load balancing is enabled
                     self._validate_load_balancing_credentials(tenant_id, validation_node_data, node_id, session=session)
                 else:
@@ -1266,7 +1274,7 @@ class WorkflowService:
             else:
                 raise ValueError(f"Node {node_id} ({node_type}): {str(e)}") from e
 
-    def _validate_llm_model_config(self, tenant_id: str, provider: str, model_name: str) -> None:
+    def validate_llm_model_config(self, tenant_id: str, provider: str, model_name: str) -> None:
         """
         Validate that an LLM model configuration can fetch valid credentials and has active status.
 
@@ -2362,56 +2370,9 @@ class WorkflowService:
         return new_app
 
     def validate_graph_structure(self, graph: Mapping[str, Any]) -> None:
-        """
-        Validate workflow graph structure.
-
-        This performs a lightweight validation on the graph, checking for structural
-        inconsistencies such as the coexistence of start and trigger nodes.
-        """
-        if not isinstance(graph, Mapping):
-            raise ValueError("Invalid workflow graph: graph must be an object.")
-
-        if "nodes" not in graph:
-            return
-
-        node_configs = graph["nodes"]
-        if not isinstance(node_configs, list):
-            raise ValueError("Invalid workflow graph: nodes must be a list.")
-
-        # is empty graph
-        if not node_configs:
-            return
-
-        node_types: set[NodeType] = set()
-        executable_nodes: list[tuple[Mapping[str, Any], Mapping[str, Any]]] = []
-        for index, node in enumerate(node_configs):
-            if not isinstance(node, Mapping):
-                raise ValueError(f"Invalid workflow graph: nodes[{index}] must be an object.")
-            node_data = node.get("data", {})
-            if not isinstance(node_data, Mapping):
-                raise ValueError(f"Invalid workflow graph: nodes[{index}].data must be an object.")
-            if node.get("type") == "custom-note":
-                continue
-            node_type = node_data.get("type")
-            if node_type is not None and not isinstance(node_type, str):
-                raise ValueError(f"Invalid workflow graph: nodes[{index}].data.type must be text.")
-            if node_type:
-                node_types.add(node_type)
-            executable_nodes.append((node, node_data))
-
-        # start node and trigger node cannot coexist
-        if BuiltinNodeTypes.START in node_types:
-            if any(is_trigger_node_type(nt) for nt in node_types):
-                raise ValueError("Start node and trigger nodes cannot coexist in the same workflow")
-
-        for node, node_data in executable_nodes:
-            if node_data.get("type") == BuiltinNodeTypes.HUMAN_INPUT:
-                self._validate_human_input_node_data(node_data, node_id=str(node.get("id", "")))
-
-        if issues := check_tool_credentials(graph, complete=False):
-            issue = issues[0]
-            location = ".".join(str(part) for part in issue.path)
-            raise ValueError(f"Node {issue.node_id} ({location}): {issue.message}")
+        """Raise ValueError with the first reason Dify does not store ``graph`` as a draft."""
+        for issue in draft_structure_issues(graph):
+            raise ValueError(issue.message)
 
     def validate_features_structure(self, app_model: App, features: dict[str, Any]):
         match app_model.mode:
@@ -2425,37 +2386,6 @@ class WorkflowService:
                 )
             case _:
                 raise ValueError(f"Invalid app mode: {app_model.mode}")
-
-    def _validate_human_input_node_data(self, node_data: Mapping[str, Any], *, node_id: str = "") -> None:
-        """
-        Validate HumanInput node data format.
-
-        Args:
-            node_data: The node data dictionary
-            node_id: Optional node ID for user-facing error reporting
-
-        Raises:
-            NodeConfigValidationError: If the node data format is invalid
-        """
-        adapted: Mapping[str, Any] | None = None
-        try:
-            adapted = adapt_human_input_node_data_for_graph(node_data)
-            HumanInputNodeData.model_validate(adapted)
-        except (
-            ValidationError,
-            HumanInputInvalidConfigError,
-            KeyError,
-            IndexError,
-            TypeError,
-            ValueError,
-            AttributeError,
-        ) as e:
-            raise format_node_validation_error(
-                node_id=node_id,
-                raw_data=node_data,
-                adapted_data=adapted,
-                error=e,
-            ) from e
 
     update_workflow = staticmethod(update_workflow)
     delete_workflow = staticmethod(delete_workflow)

@@ -24,32 +24,36 @@ from constants.languages import supported_language
 from constants.oauth_bearer import SubjectType
 from controllers.common.human_input import HumanInputFormSubmitPayload
 from controllers.openapi._i18n import localized
-from controllers.openapi._upload import UploadPart, UploadParts
+from controllers.openapi._upload import UploadLimits, UploadPart, UploadParts
 from core.entities.mcp_provider import MCPAuthentication, MCPConfiguration
 from core.plugin.entities.plugin import PluginCategory
 from core.plugin.entities.plugin_daemon import PluginInstallTaskStatus
 from core.tools.entities.api_entities import ToolApiEntity
 from core.tools.entities.tool_entities import (
     ApiProviderSchemaType,
-    ToolProviderType,
     WorkflowToolParameterConfiguration,
 )
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
+from domain.app_folder.comparison import ChangeKind, FolderChange
 from enums import DeploymentEdition, WebAppAccessMode
 from fields.workflow_run_fields import WorkflowRunPaginationResponse
 from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus
-from graphon.model_runtime.entities.model_entities import ModelType
+from graphon.model_runtime.entities.model_entities import ModelType, ParameterType, PriceConfig
 from graphon.nodes.tool.entities import ToolInputType
 from graphon.variables import SegmentType
 from libs.datetime_utils import to_utc_iso
 from libs.helper import EmailStr, UUIDStr, UUIDStrOrEmpty, alphanumeric, to_timestamp, uuid_value
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType
+from services.app.package_folder_issues import FolderIssue
+from services.app.package_folder_service import FolderCheck, FolderImport
 from services.entities.app_entities import SupportedAppType
 from services.entities.dsl_entities import CheckDependenciesResult, Import
 from services.entities.dsl_import_status import ImportMode
 from services.knowledge.entities.knowledge_entities import RetrievalModel
 from services.run_job import JobResult
+from services.skill_management_service import max_skill_archive_bytes
+from services.tools.workflow_tool_lookup import ToolInputPlace, ToolSource
 from services.workflow.graph_check import GraphIssue
 from services.workflow.graph_diff import WorkflowDiff
 
@@ -146,6 +150,49 @@ class AppDescribeResponse(Hinted):
     info: AppDescribeInfo | None = None
     parameters: dict[str, Any] | None = Field(default=None)
     input_schema: dict[str, Any] | None = Field(default=None)
+
+
+class RosterAgentListQuery(PageQuery):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(None, max_length=200, description="Filter by a name substring")
+    published: bool | None = Field(
+        None, description="true lists the Agents that have a published version, false the ones that have none yet"
+    )
+
+
+class RosterAgentRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    app_id: str = Field(description="Every roster_agent operation takes this id")
+    name: str
+    description: str
+    role: str
+    published: bool = Field(
+        description="Whether a published version exists. It stays true when the draft was edited since"
+    )
+    draft_is_live: bool = Field(description="Whether the published version has every change made in the draft")
+    service_api_enabled: bool = Field(description="run.roster_agent needs it on; editing and testing do not")
+    updated_at: datetime
+
+
+class RosterAgentListResponse(PaginationEnvelope[RosterAgentRow]):
+    pass
+
+
+class RosterAgentDescribeResponse(Hinted):
+    info: RosterAgentRow
+    parameters: dict[str, Any] | None = Field(
+        default=None, description="What the published version offers a caller; null without a published version"
+    )
+    input_schema: dict[str, Any] | None = Field(
+        default=None, description="JSON Schema of what a run takes; null without a published version"
+    )
+
+
+class CreatedRosterAgentResponse(Hinted):
+    app_id: str
+    name: str
 
 
 class WorkflowRunData(BaseModel):
@@ -388,8 +435,8 @@ class RunPayloadBase(BaseModel):
         default_factory=dict,
         description=(
             "Variables declared by the app. The exact shape is per app: read `input_schema` from "
-            "describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, "
-            "or a local path in `files`, not both."
+            "describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify "
+            "file mapping (remote url or upload id) here, or a local path in `files`, not both."
         ),
     )
     files: UploadParts | None = Field(
@@ -454,63 +501,6 @@ class FileUploadPayload(BaseModel):
 
 UtcDateTime = Annotated[datetime, PlainSerializer(to_utc_iso, return_type=str)]
 """A naive UTC time, written with ``Z`` on the wire."""
-
-
-class UploadPreparePayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    folder: bool = Field(
-        default=False,
-        description="Leave out for one file. true when the upload is a zip of a folder's contents; "
-        "the server unpacks it.",
-    )
-
-
-class UploadCommands(BaseModel):
-    sh: str = Field(description="Sends the upload from a POSIX shell")
-    powershell: str = Field(description="Sends the upload from PowerShell")
-
-
-class AppFileMaxBytes(BaseModel):
-    image: int = Field(description="The largest image file an app takes from this upload, in bytes")
-    audio: int = Field(description="The largest audio file an app takes from this upload, in bytes")
-    video: int = Field(description="The largest video file an app takes from this upload, in bytes")
-    other: int = Field(description="The largest file of any other type an app takes from this upload, in bytes")
-
-
-class UploadPrepared(BaseModel):
-    id: str = Field(description="Put this id in the file field of the operation you call next")
-    upload_url: str = Field(description="Send the file here with one multipart request; it needs no login")
-    upload_commands: UploadCommands
-    upload_before: UtcDateTime = Field(description="When the upload link stops accepting the file")
-    expires_at: UtcDateTime = Field(description="When the id stops working")
-    max_bytes: int = Field(description="The largest file this upload link takes, in bytes.")
-    app_file_max_bytes: AppFileMaxBytes = Field(
-        description="The largest file an app takes by type, in bytes; each is at most max_bytes"
-    )
-
-
-class UploadReceived(BaseModel):
-    id: str
-    name: str
-    size: int
-    sha256: str
-    expires_at: UtcDateTime
-    next: str
-
-
-class TransferredFile(BaseModel):
-    id: str = Field(description="Pass this id to another operation's file field until expires_at")
-    name: str = Field(description="The file name the operation gave its file; empty when it gave none")
-    size: int
-    sha256: str
-    download_url: str = Field(description="GET the file here, without a login, until download_before")
-    download_before: UtcDateTime
-    expires_at: UtcDateTime
-
-
-class FileResultResponse(BaseModel):
-    file: TransferredFile
 
 
 class DeviceCodeRequest(BaseModel):
@@ -643,8 +633,7 @@ class PluginInstallPayload(BaseModel):
     identifiers: list[str] = Field(
         min_length=1,
         description=(
-            "Versioned plugin ids such as langgenius/openai:0.2.1@sha256…, from get.marketplace.plugin "
-            "(identifier) or check.console_app.dependency"
+            "Versioned plugin ids such as langgenius/openai:0.2.1@sha256…, from get.marketplace.plugin (identifier)"
         ),
     )
 
@@ -775,6 +764,83 @@ class DslCheckResponse(Hinted):
     issues: list[DslIssueRow]
 
 
+APP_FOLDER_LIMITS: Final = UploadLimits(
+    max_files=lambda: dify_config.AGENT_PACKAGE_MAX_ENTRIES,
+    max_bytes=lambda: dify_config.AGENT_PACKAGE_MAX_BYTES,
+    folder=True,
+)
+
+
+class AppFolderPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    files: Annotated[UploadParts, APP_FOLDER_LIMITS] = Field(
+        description="The folder this app or Agent was exported as, edited; app.yaml at its root"
+    )
+
+
+class FolderChangeRow(BaseModel):
+    kind: ChangeKind
+    subject: str = Field(description="What would change: a step, connection, setting, Agent, or folder file")
+
+    @classmethod
+    def of(cls, change: FolderChange) -> FolderChangeRow:
+        return cls(kind=change.kind, subject=change.subject)
+
+
+class FolderIssueRow(BaseModel):
+    code: str
+    severity: str = Field(
+        description="error: the app would fail as it is; warning: worth a look. `savable` says whether import saves it"
+    )
+    path: str | None = Field(description="The folder file it is about; absent for the whole package")
+    node_id: str | None
+    loc: list[str | int]
+    message: str
+
+    @classmethod
+    def of(cls, issue: FolderIssue) -> FolderIssueRow:
+        return cls(
+            code=issue.code,
+            severity=issue.severity,
+            path=issue.path,
+            node_id=issue.node_id,
+            loc=list(issue.loc),
+            message=issue.message,
+        )
+
+
+class AppPackageCheckResponse(Hinted):
+    valid: bool = Field(description="No error-severity issues")
+    savable: bool = Field(
+        description="Import saves this folder. A draft may be saved with unfinished steps, as on the canvas; "
+        "fix every error before publishing"
+    )
+    changes: list[FolderChangeRow] = Field(description="What saving the folder would change; empty when nothing")
+    issues: list[FolderIssueRow]
+
+    @classmethod
+    def of(cls, check: FolderCheck, *, hints: list[Hint]) -> AppPackageCheckResponse:
+        return cls(
+            valid=check.valid,
+            savable=check.savable,
+            changes=[FolderChangeRow.of(change) for change in check.changes],
+            issues=[FolderIssueRow.of(issue) for issue in check.issues],
+            hints=hints,
+        )
+
+
+class AppPackageImportResponse(AppPackageCheckResponse):
+    saved: bool = Field(
+        description="The folder was saved over the draft. False when it is not savable, changes nothing, or the "
+        "save failed"
+    )
+
+    @classmethod
+    def of_import(cls, result: FolderImport, *, hints: list[Hint]) -> AppPackageImportResponse:
+        return cls(**AppPackageCheckResponse.of(result.check, hints=hints).model_dump(), saved=result.saved)
+
+
 class ReleaseCheckName(StrEnum):
     DRAFT_VALID = "draft_valid"
     TESTED = "tested"
@@ -824,6 +890,19 @@ class HumanInputFormDefinitionResponse(BaseModel):
     expiration_time: int | None = None
 
 
+class RunNodeListQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    node_id: str | None = Field(
+        None, description="Only this step; an iteration or loop runs its inner steps repeatedly"
+    )
+    brief: bool = Field(
+        False,
+        description="Which steps ran and how each ended, without what they read and answered; "
+        "*_truncated is true where something was left out",
+    )
+
+
 class RunListQuery(BaseModel):
     last_id: UUIDStr | None = Field(None, description="Cursor: id of the last run on the previous page")
     limit: int = Field(20, ge=1, le=MAX_PAGE_LIMIT)
@@ -837,9 +916,16 @@ class RunListQuery(BaseModel):
         ]
         | None
     ) = None
-    triggered_from: Literal[WorkflowRunTriggeredFrom.DEBUGGING, WorkflowRunTriggeredFrom.APP_RUN] = Field(
+    triggered_from: Literal[
         WorkflowRunTriggeredFrom.DEBUGGING,
-        description="debugging: draft test runs, as in the console; app-run: real use",
+        WorkflowRunTriggeredFrom.APP_RUN,
+        WorkflowRunTriggeredFrom.WEBHOOK,
+        WorkflowRunTriggeredFrom.SCHEDULE,
+        WorkflowRunTriggeredFrom.PLUGIN,
+    ] = Field(
+        WorkflowRunTriggeredFrom.DEBUGGING,
+        description="debugging: draft test runs, as in the console; app-run: real use by people and other systems; "
+        "webhook, schedule and plugin: runs a trigger of the published app started",
     )
 
 
@@ -852,6 +938,74 @@ class PublishPayload(BaseModel):
 
     marked_name: str = Field("", max_length=20, description="Version name")
     marked_comment: str = Field("", max_length=100, description="Version note")
+
+
+class PublishRosterAgentPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version_note: str | None = Field(default=None, description="What changed in this version")
+
+
+class PublishRosterAgentResponse(Hinted):
+    version_id: str
+    version: int
+    first_publication: bool = Field(
+        description="true when the Agent had no published version; its web page and its API were then switched on"
+    )
+
+
+class RosterAgentSkillsPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    skill_ids: list[str] = Field(
+        description="Every shared skill the Agent uses, by id from get.skill; one left out is taken away"
+    )
+
+
+class AppTriggerRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    type: str = Field(validation_alias="trigger_type")
+    title: str
+    node_id: str | None
+    provider: str | None = Field(validation_alias="provider_name")
+    status: str = Field(description="Only an `enabled` trigger starts the app")
+
+
+class AppTriggerListResponse(BaseModel):
+    data: list[AppTriggerRow]
+
+
+class AppTriggerPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
+class StepCredentialPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    credential_id: str | None = Field(
+        description="From describe.tool_provider, for the step's own provider; null for the workspace's default"
+    )
+
+
+class StepSubscriptionPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    subscription_id: str = Field(description="From get.trigger_provider.subscription, for the step's own provider")
+
+
+class StepAccountResponse(BaseModel):
+    node_id: str
+    account: str | None = Field(description="Its name; null when the step uses the workspace's default")
+
+
+class AppWebhookResponse(BaseModel):
+    node_id: str
+    url: str = Field(description="Starts the published app")
+    test_url: str = Field(description="Starts a test of the draft while someone listens on the canvas")
 
 
 class PublishResponse(BaseModel):
@@ -960,6 +1114,10 @@ class CreateAppPayload(BaseModel):
     icon_background: str | None = Field(default=None, description="Background colour for an emoji icon")
 
 
+class CreateRosterAgentPayload(CreateAppPayload):
+    role: str | None = Field(default=None, max_length=255, description="What the Agent is, such as researcher")
+
+
 class CreatedAppResponse(BaseModel):
     app_id: str
     mode: str
@@ -1030,9 +1188,9 @@ class NodeRunPayload(BaseModel):
         default_factory=dict,
         description="Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its "
         "type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local "
-        "variable name such as arg1 for a template transform. An input the node does not read, or an environment "
-        "variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not "
-        "checked.",
+        "name such as arg1 for a template transform or query for a question classifier. "
+        "An input the node does not read, or an environment variable, is rejected with the list of "
+        "inputs it reads. A start node takes its own variables and is not checked.",
     )
     files: UploadParts | None = Field(
         default=None,
@@ -1123,16 +1281,51 @@ class WebAppToken(BaseModel):
     url: str | None = None
 
 
+class WebAppAccessMember(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    email: str
+
+
+class WebAppAccessGroup(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    size: int
+
+
 class WebAppAccess(BaseModel):
+    access_mode: str
+    members: list[WebAppAccessMember] | None = Field(None, description="Who a private app lets in, one by one")
+    groups: list[WebAppAccessGroup] | None = Field(
+        None, description="Groups a private app lets in; a person picks them in Dify"
+    )
+
+
+class WebAppAccessResult(BaseModel):
     access_mode: str
 
 
 class WebAppAccessPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    access_mode: WebAppAccessMode = Field(
-        description="public, private_all or sso_verified. Choose specific members (private) in the Dify console"
+    access_mode: WebAppAccessMode = Field(description="private lets in only the people and groups picked for the app")
+    member_ids: list[str] | None = Field(
+        None, description="With private: every person let in by name, by id. One left out loses access"
     )
+    group_ids: list[str] | None = Field(
+        None, description="With private: every group let in, by id. One left out loses access"
+    )
+
+    @model_validator(mode="after")
+    def _both_lists_exactly_when_private(self) -> Self:
+        private = self.access_mode is WebAppAccessMode.PRIVATE
+        if any((ids is not None) is not private for ids in (self.member_ids, self.group_ids)):
+            raise ValueError("access_mode private takes both member_ids and group_ids, and no other mode takes them")
+        return self
 
 
 class _FormOption(Protocol):
@@ -1257,21 +1450,17 @@ class ToolCredentialUpdatePayload(BaseModel):
     name: str | None = Field(None, max_length=30)
 
 
-class ToolSource(StrEnum):
-    """Tool provider types a workflow tool node can call; values match the node's provider_type."""
-
-    BUILTIN = ToolProviderType.BUILT_IN.value
-    WORKFLOW = ToolProviderType.WORKFLOW.value
-    API = ToolProviderType.API.value
-    MCP = ToolProviderType.MCP.value
-
-
 class ToolListQuery(PageQuery):
     model_config = ConfigDict(extra="forbid")
 
     query: str = Field("", description="Words to match in the tool name or label, or the provider id or label")
     provider_type: ToolSource | None = Field(None, description="Only tools of this provider type")
-    provider: str | None = Field(None, description="Only this provider's tools")
+    provider: str | None = Field(
+        None, description="Only this provider's tools; its id, or its short name such as tavily"
+    )
+    brief: bool = Field(
+        False, description="Only names, a one-line description and whether each is ready; describe.tool gives the rest"
+    )
 
 
 class ToolInputValue(BaseModel):
@@ -1312,7 +1501,7 @@ class ToolNodeTemplate(BaseModel):
     tool_configurations: dict[str, ToolInputValue]
 
 
-class ToolRow(BaseModel):
+class ToolBriefRow(BaseModel):
     provider: str
     provider_type: str
     provider_label: str | None
@@ -1324,6 +1513,9 @@ class ToolRow(BaseModel):
     name: str
     label: str
     description: str | None
+
+
+class ToolRow(ToolBriefRow):
     parameters: list[ToolParameterRow]
     node_data: ToolNodeTemplate = Field(
         description=(
@@ -1333,8 +1525,46 @@ class ToolRow(BaseModel):
     )
 
 
-class ToolListResponse(PaginationEnvelope[ToolRow]):
+class ToolListResponse(PaginationEnvelope[ToolRow | ToolBriefRow]):
     pass
+
+
+class ToolInputRow(BaseModel):
+    name: str
+    label: str | None
+    description: str | None
+    type: str
+    required: bool
+    default: Any
+    options: list[str]
+    min: float | None
+    max: float | None
+    set_in: ToolInputPlace = Field(description="The part of `step` this input is written in")
+
+
+class ToolOutputRow(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    name: str = Field(description="Read it from a later step as [step id, name]")
+    type: str | None
+    description: str | None
+    schema_: dict[str, Any] | None = Field(alias="schema", description="Null when the tool does not describe it")
+
+
+class ToolStep(ToolNodeTemplate):
+    output_schema: dict[str, Any]
+
+
+class ToolDetailResponse(Hinted, ToolBriefRow):
+    inputs: list[ToolInputRow]
+    outputs: list[ToolOutputRow]
+    step: ToolStep = Field(
+        description=(
+            "Use as the tool step's data. Set every null value: the tool needs it. An optional input left out keeps "
+            "the tool's own behavior. Pass an earlier step's output as {type: mixed, value: \"{{#step.name#}}\"} or "
+            "{type: variable, value: [step, name]}"
+        )
+    )
 
 
 class ModelListQuery(PageQuery):
@@ -1352,6 +1582,26 @@ class LlmModelBlock(BaseModel):
     completion_params: dict[str, Any] = Field(default_factory=dict)
 
 
+_PRICED_UNITS: Final = 1_000_000
+
+
+class ModelPrice(BaseModel):
+    """What the provider's plugin declares, brought to one unit so models can be compared."""
+
+    input: float = Field(description="Per million input tokens")
+    output: float | None = Field(description="Per million output tokens; null when the plugin declares none")
+    currency: str
+
+    @classmethod
+    def of(cls, declared: PriceConfig) -> ModelPrice:
+        per_million = declared.unit * _PRICED_UNITS
+        return cls(
+            input=float(declared.input * per_million),
+            output=None if declared.output is None else float(declared.output * per_million),
+            currency=declared.currency,
+        )
+
+
 class ModelRow(BaseModel):
     provider: str
     provider_label: str | None
@@ -1360,6 +1610,8 @@ class ModelRow(BaseModel):
     label: str | None
     status: str = Field(description="active means usable now; anything else needs the provider set up")
     features: list[str]
+    context_size: int | None = Field(None, description="The most tokens it reads at once; null when not declared")
+    price: ModelPrice | None = Field(None, description="List price from the provider's plugin; null when not declared")
     node_model: LlmModelBlock | None = Field(None, description="LLM rows: paste as the node's model")
 
 
@@ -1381,6 +1633,12 @@ class KnowledgeRetrievalFragment(BaseModel):
     multiple_retrieval_config: MultipleRetrievalFragment = Field(default_factory=MultipleRetrievalFragment)
 
 
+_KNOWLEDGE_NODE_DATA: Final = (
+    "Merge into a knowledge-retrieval node's data and set query_variable_selector; "
+    "to search several bases, join their dataset_ids. For rerank or weights read describe node_type"
+)
+
+
 class KnowledgeBaseListQuery(PageQuery):
     model_config = ConfigDict(extra="forbid")
 
@@ -1395,12 +1653,7 @@ class KnowledgeBaseRow(BaseModel):
     indexing_technique: str | None
     document_count: int
     usable: bool = Field(description="false when its embedding model isn't available in this workspace")
-    node_data: KnowledgeRetrievalFragment = Field(
-        description=(
-            "Merge into a knowledge-retrieval node's data and set query_variable_selector; "
-            "to search several bases, join their dataset_ids. For rerank or weights read describe node_type"
-        )
-    )
+    node_data: KnowledgeRetrievalFragment = Field(description=_KNOWLEDGE_NODE_DATA)
 
 
 class KnowledgeBaseListResponse(PaginationEnvelope[KnowledgeBaseRow]):
@@ -1448,6 +1701,10 @@ class SkillListResponse(PaginationEnvelope[SkillRow]):
     pass
 
 
+class RosterAgentSkillsResponse(BaseModel):
+    data: list[SkillRow]
+
+
 class SkillVersionRow(BaseModel):
     id: str
     version_number: int
@@ -1487,10 +1744,17 @@ class SkillPublishResponse(SkillVersionRow, Hinted):
     pass
 
 
+SKILL_FOLDER_LIMITS: Final = UploadLimits(
+    max_files=lambda: dify_config.SKILL_PACKAGE_MAX_ENTRIES,
+    max_bytes=max_skill_archive_bytes,
+    folder=True,
+)
+
+
 class SkillImportPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    files: UploadParts = Field(description="The skill folder; SKILL.md at its root")
+    files: Annotated[UploadParts, SKILL_FOLDER_LIMITS] = Field(description="The skill folder; SKILL.md at its root")
     skill_id: UUIDStr | None = Field(None, description="Overwrite this skill's draft; omit to create a new skill")
     draft_hash: str | None = Field(
         None,
@@ -1560,6 +1824,31 @@ class DefaultModelResponse(BaseModel):
 class ModelSettingsQuery(ModelRef):
     config_from: ModelConfigFrom = Field(
         description="predefined-model: entries point at provider credentials; custom-model: at the model's own"
+    )
+
+
+class ModelParametersQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model: str = Field(description="Name of an LLM, as in get.model")
+
+
+class ModelParameterRow(BaseModel):
+    name: str = Field(description="Key in the model block's completion_params")
+    type: ParameterType
+    label: str | None
+    help: str | None
+    required: bool
+    default: Any
+    min: float | None
+    max: float | None
+    precision: int | None = Field(description="Decimal places a number may have")
+    options: list[str] = Field(description="Allowed values; empty when any value of the type is allowed")
+
+
+class ModelParametersResponse(BaseModel):
+    data: list[ModelParameterRow] = Field(
+        description="Empty when the model declares no settings, is not known, or its provider has no credentials"
     )
 
 
@@ -1938,6 +2227,7 @@ class DatasetListQuery(PageQuery):
     model_config = ConfigDict(extra="forbid")
 
     query: str = Field("", description="Words to match in the knowledge base name")
+    for_workflow: bool = Field(False, description="Add each row's `node_data`, for a workflow's knowledge step")
 
 
 class DatasetResponse(BaseModel):
@@ -1963,7 +2253,16 @@ class DatasetDetailResponse(DatasetResponse):
     )
 
 
-class DatasetListResponse(PaginationEnvelope[DatasetResponse]):
+class DatasetRow(DatasetResponse):
+    document_count: int
+    usable: bool = Field(description="false when its embedding model isn't available in this workspace")
+
+
+class DatasetWorkflowRow(DatasetRow):
+    node_data: KnowledgeRetrievalFragment = Field(description=_KNOWLEDGE_NODE_DATA)
+
+
+class DatasetListResponse(PaginationEnvelope[DatasetWorkflowRow | DatasetRow]):
     pass
 
 

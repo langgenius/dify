@@ -82,22 +82,17 @@ def test_the_sweep_task_deletes_orphans_and_logs_how_many(
     assert record.__dict__["deleted"] == 4
 
 
-@pytest.mark.parametrize("scheduled", [True, False], ids=["mcp on", "mcp off"])
-def test_the_task_is_scheduled_only_while_file_transfers_are_on(
-    scheduled: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.parametrize("mcp", [True, False], ids=["mcp on", "mcp off"])
+def test_the_tasks_are_scheduled_whether_mcp_is_on_or_off(mcp: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ext_celery, "setup_workflow_warm_shutdown_handler", lambda: None)
-    with config_overrides_context(OPENAPI_MCP_ENABLED=scheduled, DISABLE_TELEMETRY=True):
+    with config_overrides_context(OPENAPI_MCP_ENABLED=mcp, DISABLE_TELEMETRY=True):
         celery = ext_celery.init_app(DifyApp(__name__))
         try:
             schedule = celery.conf.beat_schedule.get("clean_file_transfers_task")
             sweep = celery.conf.beat_schedule.get("sweep_file_transfers_task")
-            if scheduled:
-                assert schedule == {"task": _TASK_NAME, "schedule": FILE_TRANSFER_CLEAN_INTERVAL}
-                assert sweep == {"task": _SWEEP_TASK_NAME, "schedule": FILE_TRANSFER_SWEEP_INTERVAL}
-                assert celery.tasks[_TASK_NAME].queue == "retention"
-                assert celery.tasks[_SWEEP_TASK_NAME].queue == "retention"
-            else:
-                assert (schedule, sweep) == (None, None)
+            assert schedule == {"task": _TASK_NAME, "schedule": FILE_TRANSFER_CLEAN_INTERVAL}
+            assert sweep == {"task": _SWEEP_TASK_NAME, "schedule": FILE_TRANSFER_SWEEP_INTERVAL}
+            assert celery.tasks[_TASK_NAME].queue == "retention"
+            assert celery.tasks[_SWEEP_TASK_NAME].queue == "retention"
         finally:
             celery.close()

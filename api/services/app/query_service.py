@@ -53,7 +53,7 @@ class AppDescription:
 
 
 class DiscoveryApps(Protocol):
-    def find_visible_app(self, app_id: str, tenant_id: str) -> AppSummary | None: ...
+    def find_visible_app(self, app_id: str, tenant_id: str, *, callable_only: bool) -> AppSummary | None: ...
 
     def find_visible_apps(self, app_ids: Sequence[str]) -> list[AppSummary]: ...
 
@@ -157,7 +157,7 @@ class AppDiscoveryService:
         return self._access.visibility(context)
 
     def _visible_app(self, context: RequestContext, access: AppAccessFilter, app_id: str) -> AppSummary | None:
-        app = self._apps.find_visible_app(app_id, context.active_workspace_id)
+        app = self._apps.find_visible_app(app_id, context.active_workspace_id, callable_only=_only_runs_apps(context))
         if (
             app is None
             or (context.resource_app_ids is not None and app.id not in context.resource_app_ids)
@@ -185,7 +185,7 @@ class AppDiscoveryService:
                 "mode": query.mode or "all",
                 "name": query.name,
                 "status": AppStatus.NORMAL,
-                "openapi_visible": True,
+                "openapi_visible": _only_runs_apps(context),
                 "resource_ids": None if context.personal_app_ids is UNRESTRICTED else list(context.personal_app_ids),
             }
         )
@@ -234,6 +234,11 @@ class AppDiscoveryService:
             page=page,
             per_page=limit,
         )
+
+
+def _only_runs_apps(context: RequestContext) -> bool:
+    """Whether the login is a workspace token, which runs apps and builds none: one with its API off is no use to it."""
+    return context.resource_app_ids is not None
 
 
 def _app_id_in(name: str | None) -> str | None:

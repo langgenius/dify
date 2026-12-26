@@ -58,14 +58,14 @@ def _create_app(
 
 
 class TestAppList:
-    def test_lists_only_api_enabled_apps_in_workspace(
+    def test_lists_the_apps_of_the_workspace_with_the_service_api_on_or_off(
         self, app: Flask, db_session_with_containers: Session, make_account: Callable[..., Account]
     ) -> None:
         account = make_account()
         tenant = account.current_tenant
         assert tenant is not None
-        visible = _create_app(db_session_with_containers, account, name="Visible", enable_api=True)
-        _create_app(db_session_with_containers, account, name="Hidden", enable_api=False)
+        switched_on = _create_app(db_session_with_containers, account, name="Switched on", enable_api=True)
+        switched_off = _create_app(db_session_with_containers, account, name="Switched off", enable_api=False)
 
         api = AppListApi()
         with app.test_request_context(f"/openapi/v1/apps?workspace_id={tenant.id}"):
@@ -75,10 +75,8 @@ class TestAppList:
                 query=AppListQuery(workspace_id=str(tenant.id)),
             )
 
-        # The api-disabled app is gated out, so it counts neither in `data`
-        # nor in `total` (the gate is pushed into the query for stable paging).
-        assert result.total == 1
-        assert [row.id for row in result.data] == [visible.id]
+        assert result.total == 2
+        assert {row.id for row in result.data} == {switched_on.id, switched_off.id}
         assert result.has_more is False
 
     def test_uuid_name_filter_returns_matching_app(

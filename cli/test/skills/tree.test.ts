@@ -16,13 +16,16 @@ import { propertyFor } from '@/util/flag-name'
 const SKILL_DIR = fileURLToPath(new URL('../../../skills/difyctl/', import.meta.url))
 const CATALOG = fileURLToPath(new URL('../fixtures/catalog.json', import.meta.url))
 const ROOT_DOC = 'SKILL.md'
-const MAX_HOPS = 2
-const LEAF_DEPTH = MAX_HOPS
-const MAP_MAX_LINES = 60
-const TOC_AFTER_LINES = 100
+const MAX_HOPS = 3
+const MAX_WORDS = 600
 const TOC_HEADING = '## Contents'
 const H2 = /^## .*$/m
-const LINK = /\]\(([^)#\s]+\.md)\)/g
+const HEADING = /^#{1,6} (.+)$/gm
+const NOT_IN_ANCHOR = /[^\p{L}\p{N}_ -]/gu
+const SPACE = / /g
+const BLANKS = /\s+/
+const LINK = /\]\(([^)#\s]+\.md)(?:#[^)\s]+)?\)/g
+const ANCHOR_LINK = /\]\(([^)#\s]+\.md)?#([^)\s]+)\)/g
 const COMMAND = /`difyctl ([^`]+)`/g
 const FENCE = /^(`{3,})/
 const CONTINUATION = /\\\s*\n\s*/g
@@ -50,6 +53,12 @@ function links(doc: string, text: string): string[] {
     normalize(join(dirname(doc), m[1] as string))
       .split(sep)
       .join('/'),
+  )
+}
+
+function anchors(body: string): string[] {
+  return [...body.matchAll(HEADING)].map((m) =>
+    (m[1] as string).toLowerCase().replace(NOT_IN_ANCHOR, '').replace(SPACE, '-'),
   )
 }
 
@@ -141,30 +150,26 @@ describe('skills/difyctl tree', async () => {
       for (const target of links(doc, body)) expect(all, `${doc} → ${target}`).toContain(target)
   })
 
-  it('every doc is reachable within two hops of SKILL.md', () => {
+  it('every link to a heading resolves', () => {
+    for (const [doc, body] of text) {
+      for (const m of body.matchAll(ANCHOR_LINK)) {
+        const target = m[1] === undefined ? doc : (links(doc, m[0])[0] as string)
+        expect(anchors(text.get(target) ?? ''), `${doc} → ${target}#${m[2]}`).toContain(m[2])
+      }
+    }
+  })
+
+  it('every page is reachable from SKILL.md', () => {
     for (const doc of all) {
       expect(depth.has(doc), `${doc} unreachable`).toBe(true)
       expect(depth.get(doc) as number, doc).toBeLessThanOrEqual(MAX_HOPS)
     }
   })
 
-  it('maps stay short and leaves link only to siblings', () => {
-    const maps = [...text].filter(([doc]) => (depth.get(doc) as number) < LEAF_DEPTH)
-    const leaves = [...text].filter(([doc]) => (depth.get(doc) as number) >= LEAF_DEPTH)
-
-    for (const [doc, body] of maps) expect(body.split('\n').length, doc).toBeLessThan(MAP_MAX_LINES)
-
-    for (const [doc, body] of leaves) {
-      for (const target of links(doc, body))
-        expect(dirname(target), `${doc} → ${target}`).toBe(dirname(doc))
-    }
-  })
-
-  it('long leaves open with contents', () => {
+  it('every page opens with its contents and stays short', () => {
     for (const [doc, body] of text) {
-      if ((depth.get(doc) as number) < LEAF_DEPTH) continue
-      if (body.split('\n').length <= TOC_AFTER_LINES) continue
       expect(H2.exec(body)?.[0], doc).toBe(TOC_HEADING)
+      expect(body.trim().split(BLANKS).length, doc).toBeLessThanOrEqual(MAX_WORDS)
     }
   })
 

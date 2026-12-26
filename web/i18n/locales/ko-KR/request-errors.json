@@ -50,6 +50,7 @@
   "code.document_already_finished": "문서가 이미 처리되었습니다. 페이지를 새로 고치거나 문서 세부 정보를 여세요.",
   "code.draft_workflow_not_exist": "초안 워크플로우가 아직 초기화되지 않았습니다.",
   "code.draft_workflow_not_sync": "다른 곳에서 워크플로우가 변경되었습니다. 페이지를 새로 고친 후 다시 제출하세요.",
+  "code.draft_workflow_replaced": "이 워크플로가 가져오기 또는 버전 복원으로 교체되었습니다. 페이지를 새로 고쳐 확인한 후 편집을 계속하세요.",
   "code.education_activate_failed": "교육 할인을 활성화하지 못했습니다.",
   "code.education_activate_limit": "활성화 시도 횟수가 너무 많습니다. 나중에 다시 시도하세요.",
   "code.education_verify_failed": "교육 자격을 인증하지 못했습니다.",

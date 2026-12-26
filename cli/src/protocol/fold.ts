@@ -18,7 +18,10 @@ type HintGroup =
   | { source: 'message'; hints: Hint[] }
   | { source: 'form'; formId: string | undefined; hints: Hint[] }
 
-export type FoldState = Omit<FoldResult, 'hints'> & { hintGroups: HintGroup[] }
+export type FoldState = Omit<FoldResult, 'hints'> & {
+  hintGroups: HintGroup[]
+  agentMessageStreamed: boolean
+}
 
 export type EventHandler = (result: FoldState, event: Record<string, unknown>) => void
 
@@ -47,6 +50,18 @@ function appendAnswer(result: FoldState, event: Record<string, unknown>): void {
 function replaceAnswer(result: FoldState, event: Record<string, unknown>): void {
   const answer = asString(event.answer)
   if (answer !== undefined) result.text.answer = answer
+}
+
+// An Agent app streams its reply as agent_message deltas, then closes with one message carrying
+// the complete answer. That message is the final answer, not more text to append.
+function appendAgentMessage(result: FoldState, event: Record<string, unknown>): void {
+  result.agentMessageStreamed = true
+  appendAnswer(result, event)
+}
+
+function foldMessage(result: FoldState, event: Record<string, unknown>): void {
+  if (result.agentMessageStreamed) replaceAnswer(result, event)
+  else appendAnswer(result, event)
 }
 
 function appendTextChunk(result: FoldState, event: Record<string, unknown>): void {
@@ -126,8 +141,8 @@ export const foldAnyEvent: EventHandler = (result, event) => {
 }
 
 export const FOLD_TABLE: Readonly<Record<string, EventHandler>> = Object.freeze({
-  message: appendAnswer,
-  agent_message: appendAnswer,
+  message: foldMessage,
+  agent_message: appendAgentMessage,
   message_replace: replaceAnswer,
   text_chunk: appendTextChunk,
   message_end: endMessage,

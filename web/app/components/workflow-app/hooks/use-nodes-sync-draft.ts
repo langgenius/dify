@@ -100,8 +100,12 @@ const useNodesSyncDraftBase = ({
         .map((node) => node.id),
     )
     const [x, y, zoom] = transform
-    const { conversationVariables, syncWorkflowDraftHash, isWorkflowDataLoaded } =
-      workflowStore.getState()
+    const {
+      conversationVariables,
+      syncWorkflowDraftHash,
+      isWorkflowDataLoaded,
+      draftReplacementId,
+    } = workflowStore.getState()
 
     if (!appId || shouldSkipDraftSync(appId, isWorkflowDataLoaded)) return null
 
@@ -152,10 +156,13 @@ const useNodesSyncDraftBase = ({
             y,
             zoom,
           },
+          // The server refuses a graph that was drawn before an import, whatever its hash is.
+          replacement_id: draftReplacementId,
         },
         features: featuresPayload,
         conversation_variables: conversationVariables,
         hash: syncWorkflowDraftHash,
+        // A server from before the upgrade saves the settings above without it.
         ...(isCollaborationEnabled ? { _is_collaborative: true } : {}),
       },
     }
@@ -311,7 +318,8 @@ const useNodesSyncDraftBase = ({
           if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) return null
 
           const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
-          if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft(true)
+          if (isDraftNotSync)
+            void handleRefreshWorkflowDraft(true, { onlyAfterImport: notRefreshWhenSyncError })
           // A conflict reloads the draft; a caller that passes `onError` presents other failures.
           if (!isDraftNotSync && !callback?.onError) reportRequestError(error)
           callback?.onError?.(error)

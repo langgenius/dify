@@ -50,7 +50,7 @@ it('the map is one tree: leaves carry a summary, groups a count and sub-groups',
   expect(map.get.groups).toEqual(expect.arrayContaining(['workspace']))
   expect(map.call).toBeUndefined()
   expect(map.ops).toBeUndefined()
-  expect(w.io.outBuf()).toMatch(/\n {2}"login"/)
+  expect(w.io.outBuf()).toMatch(/^\{.*"login":.*\}\n$/)
   expect(w.mock.requestCount).toBe(1) // the catalog fetch, nothing else
 })
 
@@ -83,6 +83,20 @@ it('the map still prints the static half when the catalog cannot be fetched', as
   const [couldNotList, ...rest] = w.io.errBuf().trim().split('\n')
   expect(couldNotList).toMatch(/^could not list server operations: failed to fetch the catalog: /)
   expect(rest).toEqual([])
+})
+
+it('words in one quoted argument are read as the same words apart', async () => {
+  for (const words of [
+    ['run', 'console_app', 'workflow'],
+    ['run', 'console_app', 'workflow', 'nonsense'],
+    ['attachments', 'file'],
+  ]) {
+    const apart = await world(true, ['help', ...words])
+    const quoted = await world(true, ['help', words.join(' ')])
+    const code = await (await apart.ctx.get(commands)).run()
+    expect(await (await quoted.ctx.get(commands)).run()).toBe(code)
+    expect(quoted.io.outBuf()).toBe(apart.io.outBuf())
+  }
 })
 
 it('help accepts a dotted id and prints the same descriptor as the spaced path', async () => {
@@ -207,10 +221,10 @@ class Fake extends Command<typeof FAKE_INPUT> {
 
 const fakeTree: CommandTree = { fake: { command: Fake, subcommands: {} } }
 
-it('applies the schema defaults before run and prints the result indented', async () => {
+it('applies the schema defaults before run and prints the result on one line for a program', async () => {
   const w = await world(false, ['fake'])
   expect(await runPipeline(fakeTree, w.ctx)).toBe(0)
-  expect(w.io.outBuf()).toBe('{\n  "dry_run": false\n}\n')
+  expect(w.io.outBuf()).toBe('{"dry_run":false}\n')
 })
 
 it('takes --verbose anywhere and keeps it out of the command input', async () => {
@@ -270,7 +284,7 @@ it('an unknown path refetches the catalog once, then is unknown_op (exit 6)', as
   const typo = await world(true, ['get', 'consol_app'])
   await expect((await typo.ctx.get(commands)).run()).rejects.toMatchObject({
     code: 'unknown_op',
-    hint: 'did you mean: get console_app, get console_app version',
+    hint: 'did you mean: get console_app, get console_app version, get console_app trigger, set console_app trigger, set console_app credential, set console_app subscription',
   })
 })
 

@@ -103,3 +103,12 @@ def test_human_input_description_matches_version_two(describe: Callable[[str], N
     }
     assert config["debug_mode"] == {"enabled": False, "channels": []}
     assert "delivery_methods" not in config
+
+
+def test_the_schema_does_not_repeat_field_names_as_titles(
+    describe: Callable[[str], NodeTypeDetailResponse],
+) -> None:
+    properties = describe(BuiltinNodeTypes.LLM).model_dump(by_alias=True)["schema"]["properties"]
+
+    assert properties["title"] == {"default": "", "type": "string"}
+    assert [name for name, setting in properties.items() if "title" in setting] == []

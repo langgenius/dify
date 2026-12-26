@@ -20,6 +20,7 @@ from constants.trigger import (
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
+from domain.workflow.agent_node import AGENT_PACKAGE_REF_KEY
 from enums.creator import CreatorUserRole
 from extensions.ext_redis import redis_client
 from extensions.storage.storage_type import StorageType
@@ -43,7 +44,7 @@ from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowType
 from repositories.workflow.agent_package_import import SQLAlchemyWorkflowAgentPackageImportStore
 from services import app_dsl_service
-from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY, make_portable_agent_package
+from services.agent.dsl_entities import make_portable_agent_package
 from services.app_creation_records import create_site_record
 from services.app_dsl_service import (
     CHECK_DEPENDENCIES_REDIS_KEY_PREFIX,
@@ -63,6 +64,7 @@ from services.errors.app import WorkflowNotFoundError
 from services.workflow.agent_package_import import import_workflow_agent_packages
 from tests.e2e_tests.containers.helpers import accounts as account_fixtures
 from tests.e2e_tests.containers.helpers import generate_valid_password
+from tests.e2e_tests.containers.helpers.draft_workflow import unsaved_draft
 
 _DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001"
 _DEFAULT_ACCOUNT_ID = "00000000-0000-0000-0000-000000000002"
@@ -138,7 +140,7 @@ class TestAppDslService:
             mock_workflow_service.get_draft_workflow.return_value = None
             mock_workflow_service.get_published_workflow_by_id.return_value = None
             mock_workflow_service.return_value.get_draft_workflow.return_value = None
-            mock_workflow_service.return_value.sync_draft_workflow.return_value = MagicMock()
+            mock_workflow_service.return_value.sync_draft_workflow.side_effect = unsaved_draft
             mock_dependencies_service.generate_latest_dependencies.return_value = []
             mock_dependencies_service.get_leaked_dependencies.return_value = []
             mock_dependencies_service.generate_dependencies.return_value = []
@@ -569,13 +571,6 @@ class TestAppDslService:
             lambda *_args, **_kwargs: created_app,
         )
 
-        draft_var_service = MagicMock()
-        monkeypatch.setattr(
-            app_dsl_service,
-            "WorkflowDraftVariableService",
-            lambda *args, **kwargs: draft_var_service,
-        )
-
         data: dict = {
             "version": "0.1.5",
             "kind": "app",
@@ -593,7 +588,7 @@ class TestAppDslService:
             yaml_content=_yaml_dump(data),
         )
         assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS
-        draft_var_service.delete_app_workflow_variables.assert_called_once_with(app_id=created_app.id)
+        assert result.app_id == created_app.id
 
     # ── Confirm Import ────────────────────────────────────────────────
 
@@ -723,11 +718,12 @@ class TestAppDslService:
     def test_create_or_update_app_existing_app_updates_fields(
         self, db_session_with_containers: Session, monkeypatch: pytest.MonkeyPatch
     ):
-        fixed_now = object()
+        fixed_now = datetime(2026, 1, 2, 3, 4, 5)
         monkeypatch.setattr(app_dsl_service, "naive_utc_now", lambda: fixed_now)
 
         workflow_service = MagicMock()
         workflow_service.get_draft_workflow.return_value = None
+        workflow_service.sync_draft_workflow.side_effect = unsaved_draft
         monkeypatch.setattr(app_dsl_service, "WorkflowService", lambda: workflow_service)
         monkeypatch.setattr(
             app_dsl_service.variable_factory,
@@ -776,7 +772,7 @@ class TestAppDslService:
         assert app.icon_type == app_dsl_service.DEFAULT_ICON_TYPE
         assert app.icon == app_dsl_service.DEFAULT_ICON
         assert app.icon_background == "#222222"
-        assert app.updated_at is fixed_now
+        assert app.updated_at == fixed_now
 
     def test_create_or_update_app_new_app_requires_tenant(self, db_session_with_containers: Session):
         account = _account()
@@ -1079,6 +1075,7 @@ class TestAppDslService:
             tenant_id=app.tenant_id,
             portable_graph=graph,
             raw_packages={"agent_1": package.model_dump(mode="json")},
+            saved_agents=None,
         )
         imported_graph = import_result.graph
         warnings = import_result.warnings
@@ -1623,8 +1620,8 @@ class TestAppDslService:
 
     def test_extract_dependencies_from_workflow_graph_handles_exceptions(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(
-            app_dsl_service.ToolNodeData,
-            "model_validate",
+            app_dsl_service.DependenciesAnalysisService,
+            "extract_node_dependencies",
             lambda _d: (_ for _ in ()).throw(ValueError("bad")),
         )
         deps = AppDslService._extract_dependencies_from_workflow_graph(

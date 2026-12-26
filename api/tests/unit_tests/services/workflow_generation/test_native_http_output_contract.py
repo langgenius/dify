@@ -12,13 +12,13 @@ from graphon.model_runtime.entities.message_entities import AssistantPromptMessa
 from services.workflow_generation.graph_normalizers import derive_if_else_var_types
 from services.workflow_generation.native_http_output_contract import (
     aliased_http_output,
-    declares_http_output,
     format_http_output_context,
     is_native_http_v1,
     native_http_condition_problems,
     native_http_variable_types,
     snapshot_http_plan_context,
 )
+from services.workflow_generation.output_names import declares_output
 from services.workflow_generation.runner import WorkflowGenerator
 from tests.helpers.typed_fixtures import dictionary, graph_node
 from tests.helpers.unit.core.model_fixtures import make_model_instance
@@ -337,7 +337,7 @@ def test_owner_qualifies_only_native_default_or_exact_string_v1(
     ],
 )
 def test_owner_retains_existing_generic_root_declarations(variable: str, want: bool | str | None) -> None:
-    assert declares_http_output(variable) is want
+    assert declares_output({"type": "http-request"}, variable) is want
 
 
 @pytest.mark.parametrize(

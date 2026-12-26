@@ -202,11 +202,19 @@ class CopyAppParams(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class AppExportOptions:
+    """``bundle_workflow_tools`` off leaves every workflow the app calls as a tool a plain reference.
+
+    ``for_editing`` makes a package its own app takes back: it keeps schedule trigger settings, which a shareable
+    export resets to the default, hides API keys typed into HTTP steps and names the draft it was read from.
+    """
+
     format: Literal["yaml", "ifpkg"] | None = None
     include_secret: bool = False
     workflow_id: str | None = None
     version_id: UUID | None = None
     preserve_agent_bindings: bool = False
+    bundle_workflow_tools: bool = True
+    for_editing: bool = False
 
 
 @dataclass(frozen=True, slots=True)

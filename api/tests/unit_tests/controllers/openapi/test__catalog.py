@@ -25,6 +25,7 @@ from controllers.openapi._catalog import (
 )
 from controllers.openapi._errors import OpenApiErrorCode
 from controllers.openapi._models import Hinted
+from controllers.openapi._upload import folder_fields
 from controllers.openapi.auth.spec import Effect, EndpointSpec, Kind, spec_of
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 
@@ -41,7 +42,8 @@ _UNCATALOGUED = {
     "/openapi/v1/_health",
     "/openapi/v1/_version",
     "/openapi/v1/mcp",
-    "/openapi/v1/transfers/<string:transfer_id>",
+    "/openapi/v1/mcp/difyctl.tar.gz",
+    "/openapi/v1/one-shot-calls/<string:call_id>",
     CATALOG_PATH,
 }
 
@@ -101,7 +103,8 @@ def test_every_guarded_route_declares_catalog_meta_once(app: Flask, ops: dict[st
     assert set(ops) <= set(seen)
     per_mode = {f"run.console_app.{mode}" for mode in ("workflow", "chat", "advanced_chat", "completion")}
     draft = {f"test.console_app.{mode}" for mode in ("workflow", "advanced_chat")}
-    assert streaming == per_mode | draft | {"get.run.event"}
+    agent = {"run.roster_agent", "test.roster_agent"}
+    assert streaming == per_mode | draft | agent | {"get.run.event"}
 
 
 # Every op whose effect differs from its HTTP method, plus one default per method.
@@ -117,6 +120,9 @@ def test_every_guarded_route_declares_catalog_meta_once(app: Flask, ops: dict[st
         ("stop.run", Effect.DESTRUCTIVE),
         ("stop.task", Effect.DESTRUCTIVE),
         ("check.console_app.dsl", Effect.READ),
+        ("check.console_app.package", Effect.READ),
+        # Unlike the YAML import, saving a folder keeps accounts, secrets and history, so it is a plain write.
+        ("import.console_app.package", Effect.WRITE),
         ("run.console_app.chat", Effect.WRITE),
         ("get.run.event", Effect.READ),
     ],
@@ -195,7 +201,10 @@ def test_input_descriptions_carry_no_docstring_markup(ops: dict[str, CatalogOp])
     assert leaked == []
 
 
-def test_every_op_carries_examples_that_pass_its_input_schema(ops: dict[str, CatalogOp]) -> None:
+def test_every_op_carries_examples_that_pass_its_input_schema(app: Flask, ops: dict[str, CatalogOp]) -> None:
+    with app.app_context():
+        bodies = {op: registered.spec.catalog.body for op, registered in op_registry().items()}
+    takes_folder = {op: folder_fields(body) for op, body in bodies.items() if body is not None}
     assert [op for op, e in ops.items() if not e["examples"]] == []
     bad = []
     for op, e in ops.items():
@@ -207,7 +216,10 @@ def test_every_op_carries_examples_that_pass_its_input_schema(ops: dict[str, Cat
         validator = Draft202012Validator(schema)
         for example in e["examples"]:
             assert example["title"].strip(), op
-            bad.extend((op, example["title"], err.message) for err in validator.iter_errors(example["input"]))
+            # One path in place of the named files is a folder: the client sends its files by their paths.
+            folders = {name for name in takes_folder.get(op, ()) if isinstance(example["input"].get(name), str)}
+            errors = [err for err in validator.iter_errors(example["input"]) if folders.isdisjoint(err.path)]
+            bad.extend((op, example["title"], err.message) for err in errors)
     assert bad == []
 
 

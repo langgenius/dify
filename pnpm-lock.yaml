@@ -531,6 +531,9 @@ catalogs:
     fast-deep-equal:
       specifier: 3.1.3
       version: 3.1.3
+    fflate:
+      specifier: 0.8.3
+      version: 0.8.3
     foxact:
       specifier: 0.3.14
       version: 0.3.14
@@ -849,6 +852,9 @@ importers:
       eventsource-parser:
         specifier: 'catalog:'
         version: 4.1.3
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
       js-yaml:
         specifier: 'catalog:'
         version: 5.6.0
@@ -15867,6 +15873,7 @@ time:
   eslint@10.17.0: '2026-12-11T19:40:36.107Z'
   eventsource-parser@4.1.3: '2026-10-25T21:38:04.279Z'
   fast-deep-equal@3.1.3: '2020-06-08T07:27:28.474Z'
+  fflate@0.8.3: '2026-05-16T00:14:03.449Z'
   foxact@0.3.14: '2026-12-10T20:43:50.552Z'
   fumadocs-core@16.20.5: '2026-12-13T12:14:14.747Z'
   fumadocs-mdx@15.6.6: '2026-12-04T20:58:00.184Z'

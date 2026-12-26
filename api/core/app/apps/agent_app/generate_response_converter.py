@@ -49,6 +49,11 @@ def _project_answer(frames: Generator[AppStreamResponse]) -> Generator[AppStream
 
 class AgentAppGenerateResponseConverter(AgentChatAppGenerateResponseConverter):
     @classmethod
+    def error_message(cls, error: Exception) -> str:
+        """Postcondition: the text the stream's error event carries for this error."""
+        return str(cls._error_to_stream_response(error)["message"])
+
+    @classmethod
     @override
     def convert_stream_full_response(
         cls, stream_response: Generator[AppStreamResponse]

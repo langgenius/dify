@@ -32,7 +32,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus, CustomizeTokenStrategy
 from models.model import App, AppMode, IconType, Site
-from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
 from models.tools import ToolFile
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
@@ -57,6 +57,7 @@ from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.roster_package_entities import (
     ROSTER_AGENT_PACKAGE_FORMAT,
     ROSTER_AGENT_PACKAGE_FORMAT_VERSION,
+    PackageSkillScope,
     RosterAgentPackageApp,
     RosterAgentPackageFile,
     RosterAgentPackageManifest,
@@ -143,7 +144,7 @@ def _manifest(*, skill_payload: bytes, file_payload: bytes) -> RosterAgentPackag
         skills=[
             RosterAgentPackageSkill(
                 id="s_000001",
-                scope="agent_config",
+                scope=PackageSkillScope.AGENT_CONFIG,
                 name="research",
                 path="s_000001.zip",
                 size=len(skill_payload),
@@ -581,7 +582,7 @@ def test_preflight_rejects_aggregate_nested_skill_expansion(
         skills=[
             RosterAgentPackageSkill(
                 id=path.removesuffix(".zip"),
-                scope="agent_config",
+                scope=PackageSkillScope.AGENT_CONFIG,
                 name=f"research-{index}",
                 path=path,
                 size=len(payload),
@@ -703,7 +704,7 @@ def test_export_rejects_unusable_or_oversized_skill_payload(
         path="s_000001.zip",
         storage_key="skill",
         id="s_000001",
-        scope="agent_config",
+        scope=PackageSkillScope.AGENT_CONFIG,
         name="research",
     )
     app = _package_app()
@@ -1122,8 +1123,11 @@ def test_export_uses_current_workspace_skill_bindings(
         priority=0,
         created_by="account-1",
     )
+    live_binding = AgentSkillBinding(
+        tenant_id="tenant-1", agent_id=agent.id, skill_id=skill.id, priority=0, created_by="account-1"
+    )
     app = _app("44444444-4444-4444-8444-444444444444")
-    sqlite_session.add_all([app, archive_file, skill, version, agent, snapshot, build_draft, binding])
+    sqlite_session.add_all([app, archive_file, skill, version, agent, snapshot, build_draft, binding, live_binding])
     sqlite_session.commit()
 
     exporter = RosterAgentPackageExporter(
@@ -1168,6 +1172,7 @@ def test_export_uses_current_workspace_skill_bindings(
         updated_by="account-1",
     )
     sqlite_session.add(draft)
+    sqlite_session.delete(live_binding)
     sqlite_session.commit()
 
     with exporter.export(tenant_id="tenant-1", agent_id=agent.id, version_id=None) as exported:
@@ -1492,7 +1497,7 @@ def test_manifest_requires_workspace_skill_dsl_metadata(mutation: str) -> None:
 
     manifest = _manifest(skill_payload=_skill_archive(), file_payload=b"pdf-content")
     app = _package_app()
-    manifest.skills[0].scope = "workspace"
+    manifest.skills[0].scope = PackageSkillScope.WORKSPACE
     app.package.soul.config_skills = []
     descriptor = AgentPackageWorkspaceSkill(
         name="research", display_name="Research", description="Research skill.", priority=3
@@ -1536,7 +1541,7 @@ def test_reader_resolves_multiple_indexed_apps(mutation: str | None, message: st
         RosterAgentPackageSkill(
             id="s_000002",
             path="s_000002.zip",
-            scope="workspace",
+            scope=PackageSkillScope.WORKSPACE,
             name="workspace",
             size=len(workspace_skill),
             sha256=hashlib.sha256(workspace_skill).hexdigest(),

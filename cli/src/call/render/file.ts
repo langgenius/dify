@@ -2,6 +2,7 @@ import type { Renderer } from './index'
 import { writeFile } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import { CALL_FLAG } from '@/call/flags'
+import { unpackInto } from '@/call/unpack'
 import { BaseError, unknownError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 import { renderJson } from './object'
@@ -9,6 +10,7 @@ import { renderJson } from './object'
 const CONTENT_DISPOSITION_HEADER = 'content-disposition'
 const CONTENT_TYPE_HEADER = 'content-type'
 const UNKNOWN_EXTENSION = 'bin'
+const ZIP_MEDIA_TYPE = 'application/zip'
 const EEXIST = 'EEXIST'
 // A name the server picked never replaces a file; a path the caller named does.
 const CREATE_ONLY = 'wx'
@@ -21,7 +23,7 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
   'text/yaml': 'yaml',
   'text/csv': 'csv',
   'text/plain': 'txt',
-  'application/zip': 'zip',
+  [ZIP_MEDIA_TYPE]: 'zip',
   'application/pdf': 'pdf',
 }
 
@@ -55,14 +57,30 @@ function filenameFromContentDisposition(value: string | null): string | undefine
   return baseName(QUOTED_FILENAME.exec(value)?.[1] ?? BARE_FILENAME.exec(value)?.[1]?.trim())
 }
 
+function mediaTypeOf(contentType: string | null): string {
+  return contentType?.split(';')[0]?.trim().toLowerCase() ?? ''
+}
+
 function extensionOf(contentType: string | null): string {
-  const mediaType = contentType?.split(';')[0]?.trim().toLowerCase() ?? ''
-  return EXTENSIONS[mediaType] ?? UNKNOWN_EXTENSION
+  return EXTENSIONS[mediaTypeOf(contentType)] ?? UNKNOWN_EXTENSION
+}
+
+function assertZip(contentType: string | null): void {
+  if (mediaTypeOf(contentType) === ZIP_MEDIA_TYPE) return
+  throw new BaseError({
+    code: ErrorCode.UsageInvalidFlag,
+    message: `--${CALL_FLAG.Into} unpacks a zip; this download is ${contentType ?? 'of no stated type'}`,
+    hint: `pass --${CALL_FLAG.Output} <path> to save it as a file`,
+  })
 }
 
 export const fileRenderer: Renderer = async (res, io, options, opId) => {
   const bytes = new Uint8Array(await res.arrayBuffer())
   const contentType = res.headers.get(CONTENT_TYPE_HEADER)
+  if (options.into !== undefined) {
+    assertZip(contentType)
+    return renderJson(io, { path: options.into, files: await unpackInto(options.into, bytes) })
+  }
   const filename =
     filenameFromContentDisposition(res.headers.get(CONTENT_DISPOSITION_HEADER)) ??
     `${opId}.${extensionOf(contentType)}`

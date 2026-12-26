@@ -70,6 +70,7 @@ class OpenApiErrorCode(StrEnum):
     # classes raised on the openapi surface)
     APP_UNAVAILABLE = "app_unavailable"
     AGENT_NOT_PUBLISHED = "agent_not_published"
+    AGENT_PREVIEW_UNAVAILABLE = "agent_preview_unavailable"
     APP_NOT_PUBLISHED = "app_not_published"
     CONVERSATION_COMPLETED = "conversation_completed"
     PROVIDER_NOT_INITIALIZE = "provider_not_initialize"
@@ -113,7 +114,6 @@ class OpenApiErrorCode(StrEnum):
     WEBAPP_ACCESS_UNAVAILABLE = "webapp_access_unavailable"
     NODE_TYPE_NOT_FOUND = "node_type_not_found"
     NODE_NOT_FOUND = "node_not_found"
-    WEBAPP_ACCESS_MODE_CONSOLE_ONLY = "webapp_access_mode_console_only"
     WEBAPP_PUBLIC_ACCESS_DISABLED = "webapp_public_access_disabled"
     SECRET_MASK_NOT_SECRET = "secret_mask_not_secret"
     MARKETPLACE_DISABLED = "marketplace_disabled"
@@ -121,6 +121,7 @@ class OpenApiErrorCode(StrEnum):
     PLUGIN_INSTALL_FORBIDDEN = "plugin_install_forbidden"
     PLUGIN_NOT_INSTALLED = "plugin_not_installed"
     PROVIDER_NOT_FOUND = "provider_not_found"
+    TOOL_NOT_FOUND = "tool_not_found"
     CREDENTIAL_INVALID = "credential_invalid"
     CREDENTIAL_OAUTH_ONLY = "credential_oauth_only"
     CREDENTIAL_NOT_FOUND = "credential_not_found"
@@ -128,6 +129,7 @@ class OpenApiErrorCode(StrEnum):
     PLUGIN_SERVICE_UNAVAILABLE = "plugin_service_unavailable"
     DSL_INVALID = "dsl_invalid"
     DRAFT_CHANGED = "draft_changed"
+    DRAFT_INVALID = "draft_invalid"
     APP_MODE_MISMATCH = "app_mode_mismatch"
     SERVICE_API_DISABLED = "service_api_disabled"
     TEST_CREDENTIALS_NOT_READY = "test_credentials_not_ready"
@@ -140,21 +142,17 @@ class OpenApiErrorCode(StrEnum):
     SKILL_NAME_CONFLICT = "skill_name_conflict"
     SKILL_NAME_MISMATCH = "skill_name_mismatch"
     SKILL_PACKAGE_INVALID = "skill_package_invalid"
+    APP_FOLDER_INVALID = "app_folder_invalid"
+    APP_FOLDER_NOT_EXPORTABLE = "app_folder_not_exportable"
     SKILL_REQUEST_REJECTED = "skill_request_rejected"
     MAX_KEYS_EXCEEDED = "max_keys_exceeded"
-    UPLOAD_NOT_FOUND = "upload_not_found"
-    UPLOAD_NOT_RECEIVED = "upload_not_received"
-    UPLOAD_LINK_EXPIRED = "upload_link_expired"
-    DOWNLOAD_LINK_EXPIRED = "download_link_expired"
-    UPLOAD_ALREADY_RECEIVED = "upload_already_received"
-    UPLOAD_TOO_LARGE = "upload_too_large"
-    UPLOAD_NOT_A_ZIP = "upload_not_a_zip"
-    UPLOAD_IS_A_FOLDER = "upload_is_a_folder"
-    UPLOAD_IS_ONE_FILE = "upload_is_one_file"
-    UPLOAD_FIELD_TOO_LONG = "upload_field_too_long"
     UPLOAD_ARCHIVE_INVALID = "upload_archive_invalid"
     TRANSFERS_BUSY = "transfers_busy"
-    FILE_TRANSFERS_DISABLED = "file_transfers_disabled"
+    ONE_SHOT_CALL_GONE = "one_shot_call_gone"
+    ONE_SHOT_CALL_OUTDATED = "one_shot_call_outdated"
+    ONE_SHOT_CALL_FILES_DIFFER = "one_shot_call_files_differ"
+    APP_TRIGGER_NOT_FOUND = "app_trigger_not_found"
+    WEBHOOK_NOT_FOUND = "webhook_not_found"
     TRIGGER_SUBSCRIPTION_NOT_FOUND = "trigger_subscription_not_found"
     TRIGGER_SUBSCRIPTION_CONFLICT = "trigger_subscription_conflict"
     TRIGGER_SUBSCRIPTION_LIMIT_EXCEEDED = "trigger_subscription_limit_exceeded"
@@ -454,6 +452,34 @@ class AppNotPublished(OpenApiError):  # noqa: N818
     hint = "Publish the draft with publish.console_app, or test the draft with the test.console_app op for its mode."
 
 
+class AgentNotPublished(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.AGENT_NOT_PUBLISHED
+    description = "This Agent has never been published, so it has no version to run."
+    hint = "Publish it with publish.roster_agent, or test the draft with test.roster_agent."
+
+
+class AgentPreviewUnavailable(OpenApiError):  # noqa: N818
+    code = 403
+    error_code = OpenApiErrorCode.AGENT_PREVIEW_UNAVAILABLE
+    description = "Testing an Agent's draft is not available in this edition."
+    hint = "Publish the draft with publish.roster_agent and run that version with run.roster_agent."
+
+
+class AppTriggerNotFound(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.APP_TRIGGER_NOT_FOUND
+    description = "No published trigger with this id in this app."
+    hint = "Publish the app first, then find the id with get.console_app.trigger."
+
+
+class WebhookNotFound(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.WEBHOOK_NOT_FOUND
+    description = "This step has no webhook address."
+    hint = "Check that the step id is a webhook step in the saved draft."
+
+
 class RunNotFound(OpenApiError):  # noqa: N818
     code = 404
     error_code = OpenApiErrorCode.RUN_NOT_FOUND
@@ -471,7 +497,7 @@ class JobNotSupported(OpenApiError):  # noqa: N818
 
     code = 422
     error_code = OpenApiErrorCode.JOB_NOT_SUPPORTED
-    description = "Chat, agent and completion apps cannot run as a job."
+    description = "Chat, agent-chat and completion apps cannot run as a job."
     hint = "Call it without the job header to stream it."
 
 
@@ -513,13 +539,6 @@ class NodeNotFound(OpenApiError):  # noqa: N818
     code = 404
     error_code = OpenApiErrorCode.NODE_NOT_FOUND
     description = "The draft has no node with this id."
-
-
-class WebAppAccessModeConsoleOnly(OpenApiError):  # noqa: N818
-    code = 400
-    error_code = OpenApiErrorCode.WEBAPP_ACCESS_MODE_CONSOLE_ONLY
-    description = "Member lists for access_mode private must be chosen in the Dify console."
-    hint = "Use public, private_all or sso_verified here."
 
 
 class WebAppPublicAccessDisabled(OpenApiError):  # noqa: N818
@@ -592,6 +611,13 @@ class ProviderNotFound(OpenApiError):  # noqa: N818
     hint = "Provider ids look like langgenius/openai/openai; get.plugin shows them under provides."
 
 
+class ToolNotFound(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.TOOL_NOT_FOUND
+    description = "This workspace has no such tool."
+    hint = "Find installed tools with get.tool, and plugins to install with get.marketplace.plugin."
+
+
 class TriggerProviderNotFound(ProviderNotFound):
     description = "No trigger provider with this id in the workspace."
     hint = "Trigger provider ids look like langgenius/lark_trigger/lark_trigger; get.trigger_provider lists them."
@@ -636,6 +662,12 @@ class DslInvalid(OpenApiError):  # noqa: N818
     description = "The DSL has problems the import refuses; each is in details with its location"
 
 
+class DraftInvalid(OpenApiError):  # noqa: N818
+    code = 422
+    error_code = OpenApiErrorCode.DRAFT_INVALID
+    description = "The draft has errors, so it was not published; each is in details with its location"
+
+
 class DraftChanged(OpenApiError):  # noqa: N818
     code = 409
     error_code = OpenApiErrorCode.DRAFT_CHANGED
@@ -646,7 +678,7 @@ class AppModeMismatch(OpenApiError):  # noqa: N818
     code = 422
     error_code = OpenApiErrorCode.APP_MODE_MISMATCH
     description = "This op does not serve apps of this mode."
-    hint = "describe.console_app shows the app's mode."
+    hint = "describe.console_app shows the app's mode. A standalone Agent has its own ops, named roster_agent."
 
 
 class ServiceApiDisabled(OpenApiError):  # noqa: N818
@@ -740,6 +772,24 @@ class SkillPackageInvalid(OpenApiError):  # noqa: N818
     description = "The skill folder is not a valid skill."
 
 
+class AppFolderInvalid(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.APP_FOLDER_INVALID
+    description = "The app folder has a path the server does not accept."
+
+
+class AppFolderNotExportable(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.APP_FOLDER_NOT_EXPORTABLE
+    description = "The app cannot be shown as a folder; each reason is in details."
+
+
+class AppFolderTooLarge(OpenApiError):  # noqa: N818
+    code = 413
+    error_code = OpenApiErrorCode.REQUEST_TOO_LARGE
+    description = "The app folder is over a limit of this server."
+
+
 class SkillPackageTooLarge(OpenApiError):  # noqa: N818
     code = 413
     error_code = OpenApiErrorCode.REQUEST_TOO_LARGE
@@ -769,93 +819,14 @@ class AppApiKeyNotReady(OpenApiError):  # noqa: N818
     description = "Publish the Agent before enabling Web App or API access."
 
 
-class UploadNotFound(OpenApiError):  # noqa: N818
-    """404 on the transfer byte route; 400 when the id sits in a request body."""
-
-    error_code = OpenApiErrorCode.UPLOAD_NOT_FOUND
-    description = "No upload for this login. It is unknown, expired, or was dropped to make room."
-
-    def __init__(self, message: str, *, status_code: int) -> None:
-        super().__init__(message)
-        self.code = status_code
-
-
-class UploadNotReceived(OpenApiError):  # noqa: N818
-    code = 400
-    error_code = OpenApiErrorCode.UPLOAD_NOT_RECEIVED
-    description = "The upload was prepared but no file reached this server."
-
-
-class UploadLinkExpired(OpenApiError):  # noqa: N818
-    code = 410
-    error_code = OpenApiErrorCode.UPLOAD_LINK_EXPIRED
-    description = "The upload link has expired. Prepare again."
-
-
-class DownloadLinkExpired(OpenApiError):  # noqa: N818
-    code = 410
-    error_code = OpenApiErrorCode.DOWNLOAD_LINK_EXPIRED
-    description = (
-        "The download link has expired. Pass the id to an operation, or run the operation again for a new link."
-    )
-
-
-class UploadAlreadyReceived(OpenApiError):  # noqa: N818
-    code = 409
-    error_code = OpenApiErrorCode.UPLOAD_ALREADY_RECEIVED
-    description = "This upload already holds a different file. Prepare again to send another."
-
-
-class UploadTooLarge(OpenApiError):  # noqa: N818
-    code = 413
-    error_code = OpenApiErrorCode.UPLOAD_TOO_LARGE
-    description = "The file is larger than this server allows."
-
-
-class UploadFieldTooLong(OpenApiError):  # noqa: N818
-    code = 400
-    error_code = OpenApiErrorCode.UPLOAD_FIELD_TOO_LONG
-    description = "The file's name or type is longer than this server stores."
-
-
-class UploadNotAZip(OpenApiError):  # noqa: N818
-    code = 400
-    error_code = OpenApiErrorCode.UPLOAD_NOT_A_ZIP
-    description = "Send a zip of the folder's contents."
-
-
-class UploadIsAFolder(OpenApiError):  # noqa: N818
-    code = 400
-    error_code = OpenApiErrorCode.UPLOAD_IS_A_FOLDER
-    description = (
-        'This upload is a folder, and this field takes one file. Call prepare.upload without "folder" and send '
-        "one file."
-    )
-
-
-class UploadIsOneFile(OpenApiError):  # noqa: N818
-    code = 400
-    error_code = OpenApiErrorCode.UPLOAD_IS_ONE_FILE
-    description = (
-        'This upload is one file, and this field takes a folder. Call prepare.upload with "folder": true and send '
-        'the folder, or name each file: {"<name>": "<id>"}.'
-    )
-
-
 class UploadArchiveInvalid(OpenApiError):  # noqa: N818
     code = 400
     error_code = OpenApiErrorCode.UPLOAD_ARCHIVE_INVALID
     description = "The folder's zip cannot be unpacked."
 
 
-class UploadNotOneFile(OpenApiError):  # noqa: N818
-    code = 400
-    error_code = OpenApiErrorCode.BAD_REQUEST
-    description = "Send exactly one file part."
-
-
 class TransfersBusy(OpenApiError):  # noqa: N818
-    """429 with ``Retry-After``: every slot for transfer bytes in this process is taken."""
+    """429 with ``Retry-After``: every slot for the files of one-shot calls in this process is taken."""
 
     code = 429
     error_code = OpenApiErrorCode.TRANSFERS_BUSY
@@ -866,11 +837,24 @@ class TransfersBusy(OpenApiError):  # noqa: N818
         self.headers = {"Retry-After": str(retry_after_seconds)}
 
 
-class FileTransfersDisabled(OpenApiError):  # noqa: N818
-    code = 503
-    error_code = OpenApiErrorCode.FILE_TRANSFERS_DISABLED
-    description = "File transfers are turned off on this server."
-    hint = "Ask an admin to turn on OPENAPI_MCP_ENABLED."
+class OneShotCallGone(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.ONE_SHOT_CALL_GONE
+    description = "This command has expired or was used. An earlier try may have run. Look before you try again."
+
+
+class OneShotCallOutdated(OpenApiError):  # noqa: N818
+    code = 412
+    error_code = OpenApiErrorCode.ONE_SHOT_CALL_OUTDATED
+    description = "The server changed after this command was made. Nothing ran. Call the operation again for a new one."
+
+
+class OneShotCallFilesDiffer(OpenApiError):  # noqa: N818
+    """The command was not used up, so the same one works once it sends the right files."""
+
+    code = 400
+    error_code = OpenApiErrorCode.ONE_SHOT_CALL_FILES_DIFFER
+    description = "These are not the files this command was made for."
 
 
 class TriggerSubscriptionNotFound(OpenApiError):  # noqa: N818

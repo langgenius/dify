@@ -874,10 +874,8 @@ def test_task_files_are_bounded_and_isolated() -> None:
         assert guide in second.read_file("/dsl.md")
         assert second.read_file(guide).startswith("# ")
         assert second.write_file(guide, "overwrite") != "Saved"
-    shared_dsl = (
-        Path(fragment.__file__).resolve().parents[3] / "skills" / "difyctl" / "references" / "build-workflow" / "dsl.md"
-    ).read_text(encoding="utf-8")
-    assert second.read_file("/workflow/dsl.md") == shared_dsl
+    dsl = Path(fragment.__file__).with_name("guides") / "dsl.md"
+    assert second.read_file("/workflow/dsl.md") == dsl.read_text(encoding="utf-8")
     assert second.read_file("/workflow/../fragment.py") == "File or offset unavailable"
     assert second.read_file("/scratch/plan") == "File or offset unavailable"
     assert second.read_file("/canvas.json") == '{"nodes":["second"]}'

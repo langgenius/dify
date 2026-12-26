@@ -55,6 +55,7 @@ from services.agent.roster_package import RosterAgentPackageExporter, RosterAgen
 from services.agent.roster_package_entities import (
     ROSTER_AGENT_PACKAGE_FORMAT,
     ROSTER_AGENT_PACKAGE_FORMAT_VERSION,
+    PackageSkillScope,
     RosterAgentPackageApp,
     RosterAgentPackageFile,
     RosterAgentPackageManifest,
@@ -240,7 +241,7 @@ def _package(
         skills=[
             RosterAgentPackageSkill(
                 id="s_000001",
-                scope="agent_config",
+                scope=PackageSkillScope.AGENT_CONFIG,
                 name="config-skill",
                 path="s_000001.zip",
                 size=len(config_skill),
@@ -248,7 +249,7 @@ def _package(
             ),
             RosterAgentPackageSkill(
                 id="s_000002",
-                scope="workspace",
+                scope=PackageSkillScope.WORKSPACE,
                 name="workspace-skill",
                 path="s_000002.zip",
                 size=len(workspace_skill),
@@ -935,8 +936,8 @@ def test_import_does_not_create_records_when_storage_fails(
             interface_language=_INTERFACE_LANGUAGE,
         )
 
-    assert len(storage.files) == (2 if fail_after_write else 1)
-    assert storage.deleted == []
+    assert storage.files == {}
+    assert len(storage.deleted) == 2
     with sqlite_session_factory() as session:
         assert _count(session, App) == 0
         assert _count(session, ToolFile) == 0

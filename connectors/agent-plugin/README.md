@@ -99,7 +99,7 @@ The plugin drives [`difyctl`](https://github.com/langgenius/dify/tree/main/cli),
 - **One tested difyctl.** `/dify:setup` installs the difyctl release the plugin is tested with (written into `scripts/difyctl_release.json` when the plugin is built), downloaded from Dify's GitHub releases and checked against its SHA-256 before it is installed. It never follows "latest" and never runs a downloaded script. A newer difyctl you installed yourself is left alone.
 - **Sign-in.** You approve a device code in the browser once. Tokens live in your OS keychain, managed by difyctl. For CI or a headless machine, set `DIFY_SERVER` and `DIFY_TOKEN` in your shell instead and no login is needed; on Dify 1.20+ the token is a personal access token from your Dify **Account** page.
 - **Older servers.** If the server has no official API, the plugin says so and how to turn it on or upgrade. It does not sign in to the console behind your back.
-- Working files for each app (`spec.md`, `plan.md`, `app.yml`) are kept in `difyctl/<app-slug>/` in your current folder.
+- Working files for each app (`spec.md`, `plan.md` and the app's folder `app/`) are kept in `difyctl/<app-slug>/` in your current folder.
 - Nothing is published, deleted or opened to the public without your explicit yes.
 
 ## Sign out

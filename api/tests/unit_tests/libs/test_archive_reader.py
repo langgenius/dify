@@ -1,4 +1,5 @@
 import io
+import stat
 import struct
 import zipfile
 
@@ -130,3 +131,17 @@ def test_a_backslash_in_a_path_is_read_as_a_separator() -> None:
     members = read_archive(content, ArchiveLimits(max_entries=2, max_bytes=10))
 
     assert members == [ArchiveMember("SKILL.md", b"a"), ArchiveMember("scripts/run.py", b"b")]
+
+
+def test_a_link_is_not_read_as_a_file() -> None:
+    link = zipfile.ZipInfo("notes.md")
+    link.create_system = 3
+    link.external_attr = (stat.S_IFLNK | 0o777) << 16
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+        archive.writestr(link, "/etc/passwd")
+
+    with pytest.raises(ArchiveUnreadableError) as caught:
+        read_archive(output.getvalue(), ArchiveLimits(max_entries=5, max_bytes=100))
+
+    assert (caught.value.reason, caught.value.path) == (ArchiveUnreadableReason.LINK, "notes.md")

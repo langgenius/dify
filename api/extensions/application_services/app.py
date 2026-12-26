@@ -7,6 +7,8 @@ from functools import partial
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from extensions.application_services.agent import app_folder_limits, build_roster_agent_directory
+from extensions.ext_socketio import sio
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
@@ -18,6 +20,7 @@ from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.dsl_import_repository import DslImportRepository
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
+from repositories.app.step_sign_in_repository import StepSignInRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
@@ -34,13 +37,21 @@ from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway
 from services.app.console_service import ConsoleAppService
 from services.app.creators_platform_gateway import CreatorsPlatformGateway
 from services.app.discovery_gateway import EnterpriseAppDiscoveryAccess
+from services.app.editor_notice_gateway import EditorNoticeGateway
 from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
+from services.app.installed_plugin_gateway import InstalledPluginGateway
+from services.app.knowledge_base_gateway import AccessibleDatasets, KnowledgeBaseGateway
+from services.app.package_folder_references import FolderReferences, LinkedAgents, SearchedKnowledge
+from services.app.package_folder_service import AppPackageFolderService
 from services.app.query_service import AppDiscoveryService
 from services.app.run_access import AppRunAccessService
 from services.app.run_access_gateway import MemberAppPermissions
+from services.app.step_tool_gateway import StepToolGateway
+from services.app.usable_model_gateway import UsableModelGateway
 from services.app.webapp_access_settings import WebAppAccessSettingsService
+from services.app.workflow_folder import WorkflowFolder
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
 from services.app_service import AppService
@@ -57,6 +68,7 @@ from services.trigger.app_trigger_store import AppTriggerStore
 from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
 from services.webapp_access_query_service import WebAppAccessQueryService
 from services.workflow.dsl_import import DslImportService
+from services.workflow.step_schema import NodeStepSchema
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +77,7 @@ class AppServices:
     imports: AppImportService
     exports: AppExportService
     dsl_imports: DslImportService
+    package_folders: AppPackageFolderService
     discovery: AppDiscoveryService
     run_access: AppRunAccessService
     webapp_access_settings: WebAppAccessSettingsService
@@ -111,7 +124,9 @@ def build_app_services(
     rbac_members: MemberService,
     rbac_resources: ResourceQueryService,
     tracing_configs: AppTracingConfigService,
+    datasets: AccessibleDatasets,
 ) -> AppServices:
+    open_editors = EditorNoticeGateway(emit=sio.emit)
     transfers = AppTransferGateway(
         session_factory=database_client,
         dsl_factory=AppDslService,
@@ -124,6 +139,7 @@ def build_app_services(
         recommended_packages=recommended_packages,
     )
     triggers = SQLAlchemyAppTriggerRepository(session_factory=database_client)
+    dsl_imports = DslImportService(store=DslImportRepository(session_factory=database_client))
     workspaces = WorkspaceRepository(database_client)
     member_permissions = MemberAppPermissions(resources=rbac_resources, workspaces=workspaces)
     return AppServices(
@@ -134,11 +150,34 @@ def build_app_services(
             provider=audio_provider_gateway,
             access=webapp_access,
         ),
-        imports=AppImportService(accounts=SQLAlchemyAccountRepository(database_client), definitions=transfers),
+        imports=AppImportService(
+            accounts=SQLAlchemyAccountRepository(database_client), definitions=transfers, open_editors=open_editors
+        ),
         exports=AppExportService(
             apps=AppExportRepository(session_factory=database_client), serialize=AppDslService.serialize_export_data
         ),
-        dsl_imports=DslImportService(store=DslImportRepository(session_factory=database_client)),
+        dsl_imports=dsl_imports,
+        package_folders=AppPackageFolderService(
+            kind=WorkflowFolder(
+                packages=transfers,
+                validator=AppPackageService(),
+                saves=transfers,
+                graph=dsl_imports,
+                tools=StepToolGateway(),
+                schema=NodeStepSchema(),
+                sign_ins=StepSignInRepository(session_factory=database_client),
+                references=FolderReferences(
+                    LinkedAgents(
+                        agents=build_roster_agent_directory(database_client=database_client, rbac_members=rbac_members)
+                    ),
+                    SearchedKnowledge(knowledge_bases=KnowledgeBaseGateway(datasets=datasets)),
+                ),
+                plugins=InstalledPluginGateway(),
+                models=UsableModelGateway(),
+                open_editors=open_editors,
+            ),
+            limits=app_folder_limits(),
+        ),
         discovery=AppDiscoveryService(
             apps=repository,
             workspaces=workspaces,

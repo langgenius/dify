@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Final, Literal, Protocol, Self, TypedDict
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, Self, TypedDict
 from uuid import UUID
 
 import yaml
@@ -16,6 +16,9 @@ from services.dsl_version import check_version_compatibility
 from services.entities.app_list_entities import AppListMode, app_list_mode_includes
 from services.entities.dsl_import_status import ImportStatus
 from services.errors.app import AppImportListModeMismatchError
+
+if TYPE_CHECKING:
+    from services.agent.package_store import AgentPackageExportSource
 
 
 def dsl_app_mode(data: object) -> AppMode | None:
@@ -63,11 +66,15 @@ class DraftGuardedImportParams(AppImportParams):
 
 @dataclass(frozen=True, slots=True)
 class AppDslExportData:
-    """Materialized export input; remote dependencies can be resolved after closing the read transaction."""
+    """Materialized export input; remote dependencies can be resolved after closing the read transaction.
+
+    ``kept_token`` is the ``kept_values_token`` of the draft that was read, only for an export made for editing.
+    """
 
     tenant_id: str
     data: dict[str, Any]
     dependency_identifiers: list[str]
+    kept_token: str | None = None
 
 
 class PendingImportOwner(BaseModel):
@@ -80,11 +87,14 @@ class PendingImportOwner(BaseModel):
         return tenant_id is not None and (self.tenant_id, self.account_id) == (tenant_id, account_id)
 
 
+# The code of a warning that a step after the committed draft failed; the import itself saved.
+DRAFT_FOLLOW_UP_FAILED: Final = "draft_follow_up_failed"
 OLDER_DSL_VERSION_WARNING_CODE: Final = "dsl_version_older"
 
 
 class DslImportWarning(BaseModel):
-    """Something an import could not carry over as written, such as a reference missing in the target workspace."""
+    """Something an import could not carry over as written, such as a reference missing in the target workspace, or a
+    step after the save that failed."""
 
     code: str
     path: str
@@ -174,8 +184,10 @@ class AppImportPackage(Protocol):
     def materialize_icons(self, *, data: dict[str, Any], tenant_id: str, account_id: str) -> None: ...
 
     def materialize_agents(
-        self, *, tenant_id: str, account_id: str
-    ) -> tuple[dict[str, Any], list[DslImportWarning]]: ...
+        self, *, tenant_id: str, account_id: str, saved: "Mapping[str, AgentPackageExportSource] | None"
+    ) -> tuple[dict[str, Any], list[DslImportWarning]]:
+        """``saved`` maps each package ref to the Agent an in-place update writes over; None for any other import."""
+        ...
 
     def open_workflow_tool(self, tool: PackagedWorkflowTool) -> "AppImportPackage": ...
 

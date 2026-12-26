@@ -50,6 +50,7 @@
   "code.document_already_finished": "Belge zaten işlendi. Sayfayı yenileyin veya belge ayrıntılarını açın.",
   "code.draft_workflow_not_exist": "Taslak iş akışı henüz başlatılmadı.",
   "code.draft_workflow_not_sync": "İş akışı başka bir yerde değiştirildi. Sayfayı yenileyip tekrar gönderin.",
+  "code.draft_workflow_replaced": "Bu iş akışı, bir içe aktarma veya geri yüklenen bir sürümle değiştirildi. Görmek ve düzenlemeye devam etmek için sayfayı yeniden yükleyin.",
   "code.education_activate_failed": "Eğitim indirimi etkinleştirilemedi.",
   "code.education_activate_limit": "Çok fazla etkinleştirme denemesi yapıldı. Daha sonra tekrar deneyin.",
   "code.education_verify_failed": "Eğitim durumunuz doğrulanamadı.",

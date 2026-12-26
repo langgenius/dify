@@ -1,6 +1,8 @@
 from collections.abc import Mapping
+from pathlib import Path
 
 import pytest
+import yaml
 from sqlalchemy.orm import Session
 
 from models import AppMode
@@ -283,7 +285,7 @@ def _validate_llm_raising(monkeypatch: pytest.MonkeyPatch, error: Exception) -> 
         calls.append((tenant_id, provider, model_name))
         raise error
 
-    monkeypatch.setattr(WorkflowService, "_validate_llm_model_config", validate)
+    monkeypatch.setattr(WorkflowService, "validate_llm_model_config", validate)
     return calls
 
 
@@ -332,4 +334,74 @@ def test_chatflow_starter_draft_only_lacks_a_model(sqlite_session: Session) -> N
 
     assert [(i.code, i.node_id, i.message) for i in issues] == [
         (IssueCode.RESOURCE_UNAVAILABLE, "llm", "Node llm (llm): Missing provider or model configuration")
+    ]
+
+
+def _loop_graph(*edges: dict[str, object], start: str = "in") -> dict[str, object]:
+    loop = {"type": "loop", "title": "L", "loop_count": 1, "logical_operator": "and", "start_node_id": start}
+    nodes = [START, {"id": "loop", "data": loop}, END]
+    inner = [
+        {"id": step_id, "data": {"type": "loop-start", "title": ""}, "parentId": "loop"} for step_id in ("in", "x")
+    ]
+    return {"nodes": [*nodes, *inner], "edges": list(edges)}
+
+
+def _edge(source: object, target: object, edge_id: str) -> dict[str, object]:
+    return {"id": edge_id, "source": source, "target": target}
+
+
+def _places(graph: dict[str, object]) -> list[tuple[IssueCode, tuple[str | int, ...]]]:
+    return [(issue.code, issue.loc) for issue in check_graph(graph, mode=AppMode.WORKFLOW)]
+
+
+def test_a_connection_out_of_a_container_and_a_repeated_id_are_reported() -> None:
+    assert _places(_loop_graph(_edge("start", "loop", "e"), _edge("in", "x", "e"), _edge("loop", "end", "f"))) == []
+    assert _places(_loop_graph(_edge("start", "loop", "e"), _edge("x", "end", "f"), _edge("loop", "end", "e"))) == [
+        (IssueCode.EDGE_CROSSES_CONTAINER, ("edges", "f")),
+        (IssueCode.EDGE_ID_DUPLICATE, ("edges", 2, "id")),
+    ]
+
+
+def test_a_container_must_start_at_a_step_inside_it() -> None:
+    place = ("nodes", "loop", "data", "start_node_id")
+
+    assert _places(_loop_graph(start="in")) == []
+    assert _places(_loop_graph(start="end")) == [(IssueCode.CONTAINER_START_MISSING, place)]
+    assert _places(_loop_graph(start="gone")) == [(IssueCode.CONTAINER_START_MISSING, place)]
+
+
+def test_a_step_whose_container_cannot_be_told_is_reported() -> None:
+    lost: dict[str, object] = {"nodes": [START, {**END, "parentId": "gone"}], "edges": []}
+
+    assert _places(lost) == [(IssueCode.CONTAINER_UNCLEAR, ("nodes", "end"))]
+
+
+_APPS = sorted((Path(__file__).parents[3] / "fixtures" / "workflow").glob("*.yml"))
+
+
+@pytest.mark.parametrize("path", _APPS, ids=lambda path: path.stem)
+def test_no_real_app_has_a_container_or_connection_problem(path: Path) -> None:
+    app = yaml.safe_load(path.read_text())
+    found = {issue.code for issue in check_graph(app["workflow"]["graph"], mode=AppMode(app["app"]["mode"]))}
+
+    assert not found & {
+        IssueCode.CONTAINER_UNCLEAR,
+        IssueCode.CONTAINER_START_MISSING,
+        IssueCode.EDGE_CROSSES_CONTAINER,
+        IssueCode.EDGE_ID_DUPLICATE,
+    }
+
+
+def test_a_classifier_without_a_class_is_reported() -> None:
+    no_classes: list[object] = []
+    data: dict[str, object] = {
+        "type": "question-classifier",
+        "title": "Sort",
+        "query_variable_selector": ["start", "q"],
+        "model": {"provider": "p", "name": "m", "mode": "chat", "completion_params": {"temperature": 0}},
+        "classes": no_classes,
+    }
+    issues = check_graph({"nodes": [START, _node("sort", data)], "edges": []}, mode=AppMode.WORKFLOW)
+    assert ("nodes", "sort", "data", "classes") in [
+        issue.loc for issue in issues if issue.code is IssueCode.NODE_DATA_INVALID
     ]

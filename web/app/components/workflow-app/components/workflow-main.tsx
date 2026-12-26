@@ -34,10 +34,11 @@ import { useStore } from '@/app/components/workflow/store/workflow'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
-import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { useWorkflowDslExport } from '../dsl/use-workflow-dsl-export'
 import { WorkflowDslDialogs } from '../dsl/workflow-dsl-dialogs'
+import { fetchSettledDraft } from '../fetch-settled-draft'
+import { useDraftReplacedNotice } from '../hooks/use-draft-replaced-notice'
 import { useNodesSyncDraftByCanEdit } from '../hooks/use-nodes-sync-draft'
 import { useWorkflowDraftGraphForCanvas } from '../hooks/use-workflow-draft-graph-for-canvas'
 import { useWorkflowRefreshDraft } from '../hooks/use-workflow-refresh-draft'
@@ -89,6 +90,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       setEdges: (edgesToSet: Edge[]) => reactFlow.setEdges(edgesToSet),
     }),
   }))
+  const [getDraftReplacementId] = useState(() => () => workflowStore.getState().draftReplacementId)
   const permissionContext = useAtomValue(permissionContextAtom)
   const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
   const {
@@ -98,7 +100,12 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     cursors,
     isConnected,
     isEnabled: isCollaborationEnabled,
-  } = useCollaboration(appId || '', appACLCapabilities.canEdit, reactFlowStore)
+  } = useCollaboration(
+    appId || '',
+    appACLCapabilities.canEdit,
+    reactFlowStore,
+    getDraftReplacementId,
+  )
   const isCollaborationGraphLoading =
     isCollaborationEnabled &&
     (collaborationGraphState.appId !== appId || !collaborationGraphState.isReady)
@@ -220,6 +227,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
   const varsUpdateSyncRequestRef = useRef(0)
   const varsUpdateCompletedSyncRef = useRef(0)
   const { handleRefreshWorkflowDraft } = useWorkflowRefreshDraft()
+  const showDraftReplacedNotice = useDraftReplacedNotice()
   const { handleUpdateWorkflowCanvas } = useWorkflowUpdate()
   const {
     handleBackupDraft,
@@ -236,6 +244,13 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       if (snapshot.generation <= varsUpdateAppliedGenerationRef.current) return
 
       handleWorkflowDataUpdate(snapshot.response)
+      const { draftReplacementId } = workflowStore.getState()
+      const replacementId = snapshot.response.graph.replacement_id ?? null
+      if (
+        replacementId !== draftReplacementId &&
+        collaborationManager.requireGraphReload(draftReplacementId)
+      )
+        showDraftReplacedNotice(replacementId)
       varsUpdateAppliedGenerationRef.current = snapshot.generation
       if (
         snapshot.syncRequest > varsUpdateCompletedSyncRef.current &&
@@ -262,7 +277,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         const updateGeneration = ++varsUpdateGenerationRef.current
         const syncRequest = varsUpdateSyncRequestRef.current
         try {
-          const response = await fetchAppWorkflowDraft(appId)
+          const { response } = await fetchSettledDraft(appId, workflowStore)
           const snapshot = { generation: updateGeneration, response, syncRequest }
           if (
             !varsUpdateLatestSuccessfulRef.current ||
@@ -297,7 +312,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
           }
 
           try {
-            const response = await fetchAppWorkflowDraft(appId)
+            const { response } = await fetchSettledDraft(appId, workflowStore)
             const snapshot = { generation: updateGeneration, response, syncRequest }
             if (
               !varsUpdateLatestSuccessfulRef.current ||
@@ -322,7 +337,14 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     )
 
     return unsubscribe
-  }, [appId, doSyncWorkflowDraft, handleWorkflowDataUpdate, isCollaborationEnabled])
+  }, [
+    appId,
+    doSyncWorkflowDraft,
+    handleWorkflowDataUpdate,
+    isCollaborationEnabled,
+    showDraftReplacedNotice,
+    workflowStore,
+  ])
 
   // Listen for workflow updates from other users
   useEffect(() => {
@@ -330,7 +352,14 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
 
     const unsubscribe = collaborationManager.onWorkflowUpdate(async () => {
       try {
-        const response = await fetchAppWorkflowDraft(appId)
+        const { response, isShown } = await fetchSettledDraft(appId, workflowStore)
+        const replacementId = response.graph?.replacement_id ?? null
+        const { draftReplacementId } = workflowStore.getState()
+        const isReplaced = replacementId !== draftReplacementId
+        if (isReplaced && collaborationManager.requireGraphReload(draftReplacementId)) {
+          handleWorkflowDataUpdate(response)
+          return
+        }
 
         if (response.hash)
           workflowStore.getState().setSyncWorkflowDraftHash(response.hash, response.graph)
@@ -339,8 +368,11 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         handleWorkflowDataUpdate(response)
 
         // Update workflow canvas (nodes, edges, viewport)
-        if (response.graph)
-          handleUpdateWorkflowCanvas(getWorkflowDraftGraphForCanvas(response.graph))
+        if (response.graph && !isShown)
+          handleUpdateWorkflowCanvas({
+            ...getWorkflowDraftGraphForCanvas(response.graph),
+            replacementId,
+          })
       } catch (error) {
         console.error('Failed to fetch updated workflow:', error)
       }

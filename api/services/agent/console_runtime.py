@@ -134,6 +134,30 @@ class AgentConsoleRuntime:
         Remove this caller-session entry point when the shared legacy console
         chat route migrates to detached admission and generation.
         """
+        resolved = self.open_debug_conversation(
+            session,
+            app_model=app_model,
+            account_id=user.id,
+            draft_type=draft_type,
+            conversation_id=conversation_id,
+            blocking_requested=blocking_requested,
+        )
+        return self._generate_chat_in_session(session, app=app_model, account=user, args=args, conversation_id=resolved)
+
+    def open_debug_conversation(
+        self,
+        session: Session,
+        *,
+        app_model: App,
+        account_id: str,
+        draft_type: AgentConfigDraftType,
+        conversation_id: str | None,
+        blocking_requested: bool = False,
+    ) -> str:
+        """Commit and return the editor's conversation for a debug run of an admitted App.
+
+        See generate_chat_for_app for the admission the caller owes and the order of the errors.
+        """
         self._require_preview_enabled(draft_type)
         tenant_id = app_model.tenant_id
         agent = get_app_backing_agent(session, tenant_id=tenant_id, app_id=app_model.id)
@@ -141,16 +165,15 @@ class AgentConsoleRuntime:
             raise AgentAppNotFoundError
         if blocking_requested:
             raise AgentConsoleBlockingUnsupportedError
-        resolved = self._prepare_debug_conversation(
+        return self._prepare_debug_conversation(
             session,
             tenant_id=tenant_id,
             agent_id=agent.id,
             backing_app_id=agent.backing_app_id or app_model.id,
-            account_id=user.id,
+            account_id=account_id,
             draft_type=draft_type,
             conversation_id=conversation_id,
         )
-        return self._generate_chat_in_session(session, app=app_model, account=user, args=args, conversation_id=resolved)
 
     def _require_preview_enabled(self, draft_type: AgentConfigDraftType) -> None:
         """Reject Preview in deployments that only support the Build debug path."""

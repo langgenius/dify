@@ -139,6 +139,14 @@ def test_batch_fetch_plugin_manifests_validates_and_returns_plugins(marketplace_
     assert batch_fetch_plugin_manifests(["test/a", "test/b"]) == plugins
 
 
+@pytest.mark.parametrize("payload", [{}, {"data": None}, {"data": {"plugins": None}}, {"data": {"plugins": [{}]}}])
+def test_an_odd_batch_answer_is_a_value_error(marketplace_post: _MarketplaceStub, payload: dict[str, object]) -> None:
+    marketplace_post(lambda _request: httpx.Response(200, json=payload))
+
+    with pytest.raises(ValueError, match="_MarketplaceBatchResponse"):
+        batch_fetch_plugin_manifests(["acme/p1"])
+
+
 def test_record_install_plugin_event_posts_identifier(marketplace_post: _MarketplaceStub) -> None:
     response = httpx.Response(200, json={"data": "ok"})
     marketplace_post(

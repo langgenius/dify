@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import re
 import tempfile
 import zipfile
 import zlib
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, BinaryIO, Literal, Self, cast
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 from sqlalchemy import select
 
 from configs import dify_config
@@ -20,6 +21,7 @@ from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.db.session_factory import session_factory
 from core.tools.entities.tool_entities import ToolProviderType, emoji_icon_adapter
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
+from domain.workflow.agent_node import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from models.agent import WorkflowAgentBindingType
@@ -31,10 +33,10 @@ from repositories.agent.agent_package_resources import (
     SQLAlchemyAgentPackageResourceRepository,
     read_package_upload_files,
 )
-from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY, AgentPackage
+from services.agent.dsl_entities import AgentPackage
 from services.agent.errors import InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError
-from services.agent.package_resource import AgentPackageResourceExporter, AgentPackageResourceImporter
-from services.agent.package_store import package_icon_ids
+from services.agent.package_resource import AgentPackageResourceExporter, AgentPackageResourceImporter, ReusableAssets
+from services.agent.package_store import AgentPackageExportSource, package_icon_ids
 from services.agent.roster_package_entities import (
     AgentPackageResources,
     PackageIcon,
@@ -46,7 +48,7 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageSkill,
     validate_icon_references,
 )
-from services.agent.roster_package_reader import RosterAgentPackageReader
+from services.agent.roster_package_reader import RosterAgentPackageReader, invalid_part
 from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app_dsl_service import AppDslService
 from services.dsl_content import DSL_MAX_SIZE
@@ -58,6 +60,8 @@ from services.workflow_tool_references import iter_workflow_tool_references
 _COPY_CHUNK_SIZE = 1024 * 1024
 
 _AGENT_ID_KEY = "agent_id"
+_AGENT_PACKAGES = TypeAdapter(dict[str, AgentPackage])
+NOT_AN_APP_PACKAGE = "The folder is not an App folder"
 
 
 def _package_resource_importer() -> AgentPackageResourceImporter:
@@ -119,6 +123,7 @@ class PreparedAppPackage(PreparedPackageArchive):
         return bool(self.agent_resources or self.icons)
 
     def materialize_icons(self, *, data: dict[str, Any], tenant_id: str, account_id: str) -> None:
+        """Store the package's icons and point ``data``'s image icons at their destination uploads."""
         importer = _package_resource_importer()
         for ref, resources in self.agent_resources.items():
             importer.validate(resources=resources, agent_package=self.agents[ref])
@@ -133,7 +138,14 @@ class PreparedAppPackage(PreparedPackageArchive):
             elif item.icon_type == "image" and item.icon in mapping:
                 item.icon = mapping[item.icon]
 
-    def materialize_agents(self, *, tenant_id: str, account_id: str) -> tuple[dict[str, Any], list[DslImportWarning]]:
+    def materialize_agents(
+        self, *, tenant_id: str, account_id: str, saved: Mapping[str, AgentPackageExportSource] | None
+    ) -> tuple[dict[str, Any], list[DslImportWarning]]:
+        """Store every Agent's skills and files and return the Agents with their destination entries.
+
+        ``saved`` maps each package ref to the Agent an in-place update writes over: unchanged skills and files are
+        not stored again and shared skills stay links. It is None for any other import.
+        """
         importer = _package_resource_importer()
         # Validate every Agent before uploading any resource.
         for ref, resources in self.agent_resources.items():
@@ -142,7 +154,12 @@ class PreparedAppPackage(PreparedPackageArchive):
         warnings: list[DslImportWarning] = []
         for ref, resources in self.agent_resources.items():
             agents[ref], resource_warnings = importer.materialize(
-                archive=self, resources=resources, agent_package=agents[ref], tenant_id=tenant_id, account_id=account_id
+                archive=self,
+                resources=resources,
+                agent_package=agents[ref],
+                tenant_id=tenant_id,
+                account_id=account_id,
+                reuse=None if saved is None else ReusableAssets(saved.get(ref), storage),
             )
             warnings.extend(
                 warning.model_copy(update={"path": f"agent_packages.{ref}.{warning.path}"})
@@ -152,6 +169,25 @@ class PreparedAppPackage(PreparedPackageArchive):
 
     def open_workflow_tool(self, tool: PackagedWorkflowTool) -> PreparedAppPackage:
         return AppPackageService().read_workflow_tool(self, tool)
+
+
+@dataclass(frozen=True)
+class PackageValidation:
+    """What validating an App package without importing it found.
+
+    ``error`` is absent when the package and its Agents pass every check an import makes before writing.
+    ``invalid_skills`` maps a skill resource id to the reason the import would refuse that skill.
+    """
+
+    error: str | None
+    invalid_skills: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class AgentPackageValidation(PackageValidation):
+    """``agent`` is the validated Agent, absent when ``error`` says why the package is refused."""
+
+    agent: AgentPackage | None
 
 
 @dataclass(frozen=True)
@@ -166,6 +202,37 @@ class AppPackageService(RosterAgentPackageReader):
     def read_package(self, source: BinaryIO, *, accept_roster_references: bool = False) -> PreparedAppPackage | None:
         """Validate an App archive, or rewind a Roster package for its importer."""
         return self._read_package(source, bundled=False, accept_roster_references=accept_roster_references)
+
+    def validate_package(self, package: bytes) -> PackageValidation:
+        """Run the reader's checks and each Agent's pre-write import checks on an App package; writes nothing.
+
+        Roster links are accepted. Never raises for an invalid package; the result carries the reason.
+        """
+        try:
+            prepared = self.read_package(io.BytesIO(package), accept_roster_references=True)
+            if prepared is None:
+                return PackageValidation(error=NOT_AN_APP_PACKAGE, invalid_skills={})
+            with prepared:
+                importer = _package_resource_importer()
+                for ref, resources in prepared.agent_resources.items():
+                    importer.validate(resources=resources, agent_package=prepared.agents[ref])
+                return PackageValidation(error=None, invalid_skills=dict(prepared.invalid_skills))
+        except (InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError) as error:
+            return PackageValidation(error=str(error.description), invalid_skills={})
+
+    def validate_agent_package(self, package: bytes) -> AgentPackageValidation:
+        """Run the reader's checks and the pre-write import checks on a standalone Agent's package; writes nothing.
+
+        Never raises for an invalid package; the result carries the reason.
+        """
+        try:
+            with self.read(io.BytesIO(package)) as prepared:
+                [app] = prepared.apps.values()
+                agent = app.package
+                _package_resource_importer().validate(resources=prepared.manifest, agent_package=agent)
+                return AgentPackageValidation(None, dict(prepared.invalid_skills), agent)
+        except (InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError) as error:
+            return AgentPackageValidation(str(error.description), {}, None)
 
     def read_workflow_tool(self, package: PreparedPackageArchive, tool: PackagedWorkflowTool) -> PreparedAppPackage:
         """Validate the nested archive of a workflow called through a packaged Workflow Tool."""
@@ -340,14 +407,24 @@ class AppPackageService(RosterAgentPackageReader):
             if data["app"]["mode"] not in agent_modes:
                 raise ValueError("Agent resources require a workflow App")
             packages = (data.get("agent_packages") or {}) if accept_roster_references else data["agent_packages"]
-            agents = {ref: AgentPackage.model_validate(value) for ref, value in packages.items()}
+            try:
+                agents = _AGENT_PACKAGES.validate_python(packages)
+            except ValidationError as exc:
+                raise invalid_part("App package agent_packages", exc) from exc
             references: set[str] = set()
-            for _, node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(data["workflow"]["graph"]):
+            for node_id, node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(data["workflow"]["graph"]):
+                WorkflowAgentNodeValidator.validate_node_job_fields(
+                    node_id=node_id,
+                    node_job=WorkflowNodeJobConfig.model_validate(node_data.get(AGENT_NODE_JOB_DSL_KEY) or {}),
+                )
+                if accept_roster_references and "agent_binding" not in node_data:
+                    # A draft may hold a step nobody chose an Agent for yet; publishing refuses it.
+                    continue
                 binding = node_data["agent_binding"]
                 binding_type = WorkflowAgentBindingType(binding["binding_type"])
                 if accept_roster_references:
                     if cls._is_roster_reference(binding_type, binding):
-                        cls._validate_roster_reference(binding, node_data)
+                        cls._validate_roster_reference(binding)
                         continue
                     if binding_type == WorkflowAgentBindingType.ROSTER_AGENT:
                         if binding.get(_AGENT_ID_KEY) is not None:
@@ -356,14 +433,15 @@ class AppPackageService(RosterAgentPackageReader):
                 if not isinstance(reference, str):
                     raise ValueError("Agent package reference must be a string")
                 references.add(reference)
-                WorkflowNodeJobConfig.model_validate(node_data.get(AGENT_NODE_JOB_DSL_KEY) or {})
             if set(agents) != set(manifest.agent_resources) or references != set(agents):
                 raise ValueError("Agent resources must match workflow package references")
             for ref, group in manifest.agent_resources.items():
                 group.validate_packages([agents[ref]])
             return agents
-        except (KeyError, TypeError, AttributeError, ValueError) as exc:
-            raise InvalidRosterAgentPackageError("App package Agent references are invalid") from exc
+        except ValueError as exc:
+            raise invalid_part("App package Agent reference", exc) from exc
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise InvalidRosterAgentPackageError("App package Agent reference is invalid") from exc
 
     @staticmethod
     def _is_roster_reference(binding_type: WorkflowAgentBindingType, binding: Mapping[str, Any]) -> bool:
@@ -372,13 +450,12 @@ class AppPackageService(RosterAgentPackageReader):
         return AGENT_PACKAGE_REF_KEY not in binding
 
     @staticmethod
-    def _validate_roster_reference(binding: Mapping[str, Any], node_data: Mapping[str, Any]) -> None:
+    def _validate_roster_reference(binding: Mapping[str, Any]) -> None:
         agent_id = binding.get(_AGENT_ID_KEY)
         if not isinstance(agent_id, str):
             raise ValueError("Roster Agent reference requires an agent id")
         if not agent_id:
             raise ValueError("Roster Agent reference requires an agent id")
-        WorkflowNodeJobConfig.model_validate(node_data.get(AGENT_NODE_JOB_DSL_KEY) or {})
 
     def export_app(
         self,
@@ -388,15 +465,20 @@ class AppPackageService(RosterAgentPackageReader):
         include_secret: bool = False,
         workflow_id: str | None = None,
         preserve_agent_bindings: bool = False,
+        for_editing: bool = False,
         may_bundle: Callable[[App], bool],
     ) -> RosterAgentPackageExport:
-        """Export an App with the workflows it calls; ``may_bundle`` admits each called workflow's App."""
+        """Export an App with the workflows it calls; ``may_bundle`` admits each called workflow's App.
+
+        ``for_editing`` keeps what a shareable export resets and names the draft that was read.
+        """
         prepared, resources = self._prepare_export(
             workspace_skills=workspace_skills,
             app_model=app_model,
             include_secret=include_secret,
             workflow_id=workflow_id,
             preserve_agent_bindings=preserve_agent_bindings,
+            for_editing=for_editing,
         )
         workflow_tools = self._export_workflow_tools(
             workspace_skills=workspace_skills,
@@ -406,13 +488,14 @@ class AppPackageService(RosterAgentPackageReader):
             may_bundle=may_bundle,
         )
         try:
-            return self.export(
+            package = self.export(
                 dsl=AppDslService.serialize_export_data(prepared),
                 name=app_model.name,
                 resources=resources,
                 accept_roster_references=preserve_agent_bindings,
                 workflow_tools=workflow_tools,
             )
+            return replace(package, kept_token=prepared.kept_token)
         finally:
             for workflow_tool in workflow_tools:
                 workflow_tool.package.close()
@@ -425,6 +508,7 @@ class AppPackageService(RosterAgentPackageReader):
         include_secret: bool,
         workflow_id: str | None,
         preserve_agent_bindings: bool,
+        for_editing: bool = False,
     ) -> tuple[AppDslExportData, AgentPackageResourceExporter]:
         resources = AgentPackageResourceExporter(storage_backend=storage)
         with session_factory.create_session() as session:
@@ -435,6 +519,7 @@ class AppPackageService(RosterAgentPackageReader):
                 workflow_id=workflow_id,
                 resource_exporter=resources,
                 preserve_agent_bindings=preserve_agent_bindings,
+                for_editing=for_editing,
             )
             metadata = [prepared.data["app"]]
             if isinstance(prepared.data.get("site"), dict):

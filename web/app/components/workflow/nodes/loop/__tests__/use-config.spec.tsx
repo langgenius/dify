@@ -142,3 +142,18 @@ it('updates file subconditions through the real condition helpers', () => {
     result.current.config.inputs.break_conditions![0]!.sub_variable_condition!.conditions,
   ).toEqual([])
 })
+it('shows the type of a loop variable an exit condition reads when none is stored', () => {
+  const data = createPayload()
+  data.loop_variables![0]!.var_type = VarType.number
+  data.break_conditions = [
+    {
+      id: 'condition-1',
+      variable_selector: ['loop-node', 'item'],
+      comparison_operator: ComparisonOperator.equal,
+      value: '3',
+    } as NonNullable<LoopNodeType['break_conditions']>[number],
+  ]
+  const { result } = setup(data)
+
+  expect(result.current.config.inputs.break_conditions![0]!.varType).toBe(VarType.number)
+})

@@ -28,6 +28,16 @@ it('a plain printable is json in every mode', async () => {
   expect(JSON.parse(text.streams.errBuf())).toEqual({ a: 1 })
 })
 
+it.each([
+  { reader: 'a person at a terminal', isOutTTY: true, printed: '{\n  "a": 1\n}\n' },
+  { reader: 'a program', isOutTTY: false, printed: '{"a":1}\n' },
+])('lays json out for $reader', async ({ isOutTTY, printed }) => {
+  const streams = bufferStreams()
+  streams.isOutTTY = isOutTTY
+  await ioService(streams, both(OutputMode.Json)).emit({ a: 1 }, Channel.Out)
+  expect(streams.outBuf()).toBe(printed)
+})
+
 it('document is emit on stdout', async () => {
   const text = ioService(bufferStreams(), both(OutputMode.Text))
   await text.document(view([1], () => 'one'))

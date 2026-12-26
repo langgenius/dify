@@ -27,7 +27,17 @@ def download_plugin_pkg(plugin_unique_identifier: str) -> bytes:
     return download_with_size_limit(get_plugin_pkg_url(plugin_unique_identifier), dify_config.PLUGIN_MAX_PACKAGE_SIZE)
 
 
-def batch_fetch_plugin_manifests(plugin_ids: list[str]) -> Sequence[MarketplacePluginDeclaration]:
+class _MarketplaceBatch(BaseModel):
+    plugins: list[MarketplacePluginDeclaration]
+
+
+class _MarketplaceBatchResponse(BaseModel):
+    data: _MarketplaceBatch
+
+
+def batch_fetch_plugin_manifests(
+    plugin_ids: list[str], *, timeout: float = MARKETPLACE_TIMEOUT
+) -> Sequence[MarketplacePluginDeclaration]:
     if len(plugin_ids) == 0:
         return []
 
@@ -36,11 +46,11 @@ def batch_fetch_plugin_manifests(plugin_ids: list[str]) -> Sequence[MarketplaceP
         url,
         json={"plugin_ids": plugin_ids},
         headers={"X-Dify-Version": dify_config.project.version},
-        timeout=MARKETPLACE_TIMEOUT,
+        timeout=timeout,
     )
     response.raise_for_status()
 
-    return [MarketplacePluginDeclaration.model_validate(plugin) for plugin in response.json()["data"]["plugins"]]
+    return _MarketplaceBatchResponse.model_validate_json(response.content).data.plugins
 
 
 def batch_fetch_plugin_by_ids(plugin_ids: list[str]) -> list[dict[str, Any]]:
@@ -107,7 +117,9 @@ class MarketplaceSearchUnavailableError(Exception):
     """The marketplace could not be reached or answered with something other than a search page."""
 
 
-def search_plugins(*, query: str, category: str, page: int, page_size: int) -> MarketplaceSearchPage:
+def search_plugins(
+    *, query: str, category: str, page: int, page_size: int, timeout: float = MARKETPLACE_TIMEOUT
+) -> MarketplaceSearchPage:
     """The marketplace's own search, with the body the web plugin page sends."""
     url = str(marketplace_api_url / "api/v1/plugins/search/advanced")
     try:
@@ -125,7 +137,7 @@ def search_plugins(*, query: str, category: str, page: int, page_size: int) -> M
                 "type": "plugin",
             },
             headers={"X-Dify-Version": dify_config.project.version},
-            timeout=MARKETPLACE_TIMEOUT,
+            timeout=timeout,
         )
         response.raise_for_status()
         return _MarketplaceSearchResponse.model_validate_json(response.content).data

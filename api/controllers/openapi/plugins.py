@@ -46,8 +46,12 @@ from controllers.openapi.auth.requirements import (
     workspace_write_guards,
 )
 from controllers.openapi.model_providers import ModelProviderApi
-from controllers.openapi.tool_providers import ToolProviderApi
-from core.helper.marketplace import MarketplaceSearchUnavailableError, search_plugins
+from controllers.openapi.tool_providers import SUGGESTION_TIMEOUT, ToolProviderApi
+from core.helper.marketplace import (
+    MarketplaceSearchUnavailableError,
+    batch_fetch_plugin_manifests,
+    search_plugins,
+)
 from core.plugin.entities.plugin import PluginEntity
 from core.plugin.entities.plugin_daemon import PluginInstallTaskStatus
 from core.plugin.impl.exc import PluginDaemonClientSideError, PluginDaemonInternalError
@@ -56,6 +60,7 @@ from services.errors.plugin import PluginInstallationForbiddenError
 
 _IN_FLIGHT: Final = frozenset({PluginInstallTaskStatus.Pending, PluginInstallTaskStatus.Running})
 
+_AVAILABLE: Final = "active"
 _TASK_READ: Final = (*WORKSPACE_READ_GUARDS, CheckPluginInstallSetting())
 
 
@@ -143,6 +148,46 @@ def _provider_hints(workspace_id: str, plugin_ids: Sequence[str]) -> list[Hint]:
                 )
             )
     return hints
+
+
+def missing_plugin_hints(workspace_id: str, plugin_ids: Sequence[str]) -> list[Hint]:
+    """How to install ``plugin_ids``: those the marketplace has, or a search for each when it does not answer.
+
+    None on a server without a marketplace, or for a plugin the marketplace does not have.
+    """
+    if not plugin_ids or not dify_config.MARKETPLACE_ENABLED:
+        return []
+    try:
+        manifests = batch_fetch_plugin_manifests([*plugin_ids], timeout=SUGGESTION_TIMEOUT)
+    except (httpx.HTTPError, ValueError):
+        return [
+            Hint(
+                summary=f"Not installed here: {plugin_id}. Find it in the marketplace",
+                op=op_of(MarketplacePluginsApi.get),
+                input={"workspace_id": workspace_id, "query": plugin_id.rpartition("/")[2]},
+            )
+            for plugin_id in plugin_ids
+        ]
+    found = [
+        plugin
+        for plugin in manifests
+        if plugin.status == _AVAILABLE
+        and plugin.plugin_id in plugin_ids
+        and plugin.latest_package_identifier.startswith(f"{plugin.plugin_id}:")
+    ]
+    if not found:
+        return []
+    return [
+        Hint(
+            summary=f"Not installed here: {', '.join(plugin.plugin_id for plugin in found)}. "
+            "Install if the user agrees",
+            op=op_of(PluginInstallApi.post),
+            input={
+                "workspace_id": workspace_id,
+                "identifiers": [plugin.latest_package_identifier for plugin in found],
+            },
+        )
+    ]
 
 
 @openapi_ns.route("/workspaces/<string:workspace_id>/marketplace/plugins")

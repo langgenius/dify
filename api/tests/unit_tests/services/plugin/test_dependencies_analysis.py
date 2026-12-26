@@ -48,6 +48,38 @@ def _knowledge_retrieval(**retrieval: object) -> dict[str, object]:
     }
 
 
+class TestExtractNodeDependencies:
+    @pytest.mark.parametrize(
+        ("node_data", "expected"),
+        [
+            pytest.param({"provider_type": "builtin", "provider_id": "acme/search/search"}, ["acme/search"], id="tool"),
+            pytest.param({"provider_type": "plugin", "provider_id": "x", "plugin_id": "acme/x"}, ["acme/x"], id="id"),
+            pytest.param({"provider_type": "workflow", "provider_id": "w-1"}, [], id="workflow as a tool"),
+        ],
+    )
+    def test_a_tool_step_needs_the_plugin_of_its_provider(
+        self, node_data: dict[str, object], expected: list[str]
+    ) -> None:
+        step: dict[str, object] = {
+            "type": "tool",
+            "provider_name": "x",
+            "tool_name": "run",
+            "tool_label": "Run",
+            "tool_configurations": dict[str, object](),
+            "tool_parameters": dict[str, object](),
+            **node_data,
+        }
+
+        assert DependenciesAnalysisService.extract_node_dependencies(step) == expected
+
+    def test_other_steps_need_their_triggers_and_models_plugins(self) -> None:
+        extract = DependenciesAnalysisService.extract_node_dependencies
+
+        assert extract({"type": "trigger-plugin", "plugin_id": "acme/trigger"}) == ["acme/trigger"]
+        assert extract(_knowledge_retrieval(retrieval_mode="multiple")) == []
+        assert extract({"type": "start"}) == []
+
+
 class TestExtractModelNodeDependencies:
     @pytest.mark.parametrize(
         ("node_data", "expected"),

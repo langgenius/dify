@@ -509,16 +509,16 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
             "task": "schedule.clean_oauth_access_tokens_task.clean_oauth_access_tokens_task",
             "schedule": crontab(minute="0", hour="5", day_of_month=f"*/{day}"),
         }
-    if dify_config.OPENAPI_MCP_ENABLED:
-        imports.append("schedule.clean_file_transfers_task")
-        beat_schedule["clean_file_transfers_task"] = {
-            "task": "schedule.clean_file_transfers_task.clean_file_transfers_task",
-            "schedule": FILE_TRANSFER_CLEAN_INTERVAL,
-        }
-        beat_schedule["sweep_file_transfers_task"] = {
-            "task": "schedule.clean_file_transfers_task.sweep_file_transfers_task",
-            "schedule": FILE_TRANSFER_SWEEP_INTERVAL,
-        }
+    # Nothing writes file transfers any more; these empty what older versions left, whatever is turned on.
+    imports.append("schedule.clean_file_transfers_task")
+    beat_schedule["clean_file_transfers_task"] = {
+        "task": "schedule.clean_file_transfers_task.clean_file_transfers_task",
+        "schedule": FILE_TRANSFER_CLEAN_INTERVAL,
+    }
+    beat_schedule["sweep_file_transfers_task"] = {
+        "task": "schedule.clean_file_transfers_task.sweep_file_transfers_task",
+        "schedule": FILE_TRANSFER_SWEEP_INTERVAL,
+    }
     if dify_config.ENABLE_WORKFLOW_SCHEDULE_POLLER_TASK:
         imports.append("schedule.workflow_schedule_task")
         beat_schedule["workflow_schedule_task"] = {

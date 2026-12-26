@@ -11,7 +11,10 @@ from constants.trigger import TRIGGER_NODE_TYPES
 from core.workflow.nodes.human_input.constants import TIMEOUT_HANDLE
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy
 from graphon.variables.template_resolution import VARIABLE_PATTERN
+from services.workflow.reachability import reached_from
 
+# Keys that hold a selector without saying so in their name; ``variable`` and ``query`` hold plain text elsewhere.
+_SELECTOR_KEYS: frozenset[str] = frozenset({"selector", "variable", "query"})
 _RESERVED_SELECTOR_HEADS: frozenset[str] = frozenset({"sys", "env", "conversation", "start"})
 
 _REFERENCE_EXEMPT_NODE_TYPES: frozenset[str] = frozenset(
@@ -140,7 +143,7 @@ def validate_variable_references(graph: Mapping[str, Any]) -> list[VariableRefer
         for nid in node_ids
         if node_parent[nid] is None and node_type[nid] in (BuiltinNodeTypes.START, *TRIGGER_NODE_TYPES)
     ]
-    reachable = _reachable_from(entries, successors)
+    reachable = reached_from(entries, successors)
     handles_by_branch = {nid: handles for nid in node_ids if (handles := branch_handles(node_data[nid])) is not None}
     exclusive = set(handles_by_branch)
     # A selectable handle can be unwired. It still lets the branch skip a producer.
@@ -150,7 +153,7 @@ def validate_variable_references(graph: Mapping[str, Any]) -> list[VariableRefer
 
     consumers_by_producer: dict[str, set[str]] = defaultdict(set)
     for node_id in node_ids:
-        if node_parent[node_id] is not None or node_id not in reachable:
+        if (node_parent[node_id] or node_id) not in reachable:
             continue
         if node_type[node_id] in _REFERENCE_EXEMPT_NODE_TYPES:
             continue
@@ -172,7 +175,8 @@ def validate_variable_references(graph: Mapping[str, Any]) -> list[VariableRefer
             exclusive=exclusive,
         )
         for consumer in sorted(consumers):
-            if consumer in runnable_without_producer:
+            # A step inside a loop or an iteration runs when its container does.
+            if (node_parent[consumer] or consumer) in runnable_without_producer:
                 issues.append(
                     VariableReferenceIssue(
                         node_id=consumer,
@@ -198,33 +202,26 @@ def format_variable_reference_errors(issues: Sequence[VariableReferenceIssue]) -
     )
 
 
+def advisory_variable_references(graph: Mapping[str, Any]) -> list[VariableReferenceIssue]:
+    """The unsafe references of ``graph``, or none if it cannot be checked: a checker failure must not stop the work."""
+    try:
+        return validate_variable_references(graph)
+    except Exception:
+        logger.warning("Skipped advisory variable reference check", exc_info=True)
+        return []
+
+
 def advisory_variable_reference_warning(graph_text: str | None) -> str | None:
     """Return a non-blocking publish warning. A checker failure must not fail publish."""
     if not graph_text:
         return None
     try:
         graph = json.loads(graph_text)
-        if not isinstance(graph, dict):
-            return None
-        issues = validate_variable_references(graph)
+        issues = advisory_variable_references(graph) if isinstance(graph, dict) else []
         return format_variable_reference_errors(issues) if issues else None
     except Exception:
         logger.warning("Skipped advisory variable reference check", exc_info=True)
         return None
-
-
-def _reachable_from(starts: Sequence[str], successors: Mapping[str, list[str]]) -> set[str]:
-    visited: set[str] = set()
-    queue: deque[str] = deque(starts)
-    while queue:
-        current = queue.popleft()
-        if current in visited:
-            continue
-        visited.add(current)
-        for nxt in successors.get(current, ()):
-            if nxt not in visited:
-                queue.append(nxt)
-    return visited
 
 
 def _nodes_runnable_without(
@@ -286,10 +283,12 @@ def _referenced_node_ids(value: Any) -> Iterator[str]:
     """
     if isinstance(value, Mapping):
         variable = value.get("value")
-        if value.get("type") == "variable" and isinstance(variable, list) and variable:
+        kind = value.get("type", value.get("input_type"))
+        if kind == "variable" and isinstance(variable, list) and variable:
             yield from _reference_head(variable[0])
         for key, child in value.items():
-            if _is_selector_key(key) and isinstance(child, list) and child:
+            is_read = _is_selector_key(key) and kind != "constant"
+            if is_read and isinstance(child, list) and child:
                 yield from _reference_head(child[0])
             yield from _referenced_node_ids(child)
     elif isinstance(value, list):
@@ -301,7 +300,7 @@ def _referenced_node_ids(value: Any) -> Iterator[str]:
 
 
 def _is_selector_key(key: object) -> bool:
-    return isinstance(key, str) and (key == "selector" or key.endswith("_selector"))
+    return isinstance(key, str) and (key in _SELECTOR_KEYS or key.endswith("_selector"))
 
 
 def _reference_head(head: object) -> Iterator[str]:

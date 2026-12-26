@@ -110,6 +110,7 @@
   "chatVariable.tips": "İpuçları",
   "chatVariable.updatedAt": "Güncellenme zamanı: ",
   "collaboration.capabilityUnavailable": "Bu çalışma alanında iş birliğinin kullanılabilir olup olmadığı belirlenemedi.",
+  "collaboration.draftReplaced": "Bu iş akışı, bir içe aktarma veya geri yüklenen bir sürümle değiştirildi. Tuval artık yeni sürümü gösteriyor.",
   "collaboration.historyAction.generic": "Bir işbirlikçi geri alma/yeniden yapma gerçekleştirdi",
   "collaboration.joinDenied": "Ortak düzenlemeye katılamadınız. Erişim izninizi ve çalışma alanı planını kontrol edip düzenleyiciyi yeniden açın.",
   "collaboration.joinUnavailable": "Ortak düzenlemeye bağlanılamadı. Bu tuvaldeki değişiklikler kaydedilmemiş olabilir.",

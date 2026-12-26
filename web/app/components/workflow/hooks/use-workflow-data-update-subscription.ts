@@ -7,12 +7,14 @@ import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { WORKFLOW_DATA_UPDATE } from '../constants'
 import { useWorkflowStore } from '../store/workflow'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
+import { useTakeDraftReplacement } from './use-take-draft-replacement'
 
 export type WorkflowDataUpdatePayload = {
   nodes: Node[]
   edges: Edge[]
   viewport?: Viewport
   hash?: string
+  replacementId?: string | null
   features?: unknown
   conversation_variables?: ConversationVariable[]
   environment_variables?: EnvironmentVariable[]
@@ -32,6 +34,7 @@ export const useWorkflowDataUpdateSubscription = ({
   const workflowStore = useWorkflowStore()
   const reactflow = useReactFlow()
   const collaborativeWorkflow = useCollaborativeWorkflow()
+  const takeDraftReplacement = useTakeDraftReplacement()
 
   useEventEmitterSubscription((v: EventEmitterValue) => {
     if (typeof v === 'object' && v.type === WORKFLOW_DATA_UPDATE) {
@@ -41,6 +44,7 @@ export const useWorkflowDataUpdateSubscription = ({
       setNodes(payload.nodes)
       collaborativeWorkflow.setNodes(payload.nodes, false)
       setEdges(payload.edges)
+      collaborativeWorkflow.setEdges(payload.edges, false)
       workflowStore.setState({ contextMenuTarget: undefined })
 
       if (payload.viewport) reactflow.setViewport(payload.viewport)
@@ -48,6 +52,7 @@ export const useWorkflowDataUpdateSubscription = ({
       if (payload.hash) setSyncWorkflowDraftHash(payload.hash, payload)
 
       onWorkflowDataUpdate?.(payload)
+      if (payload.replacementId !== undefined) takeDraftReplacement(payload.replacementId, payload)
 
       setTimeout(() => setControlPromptEditorRerenderKey(Date.now()))
     }

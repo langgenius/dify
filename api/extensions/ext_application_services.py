@@ -2,7 +2,6 @@
 
 import json
 import logging
-import secrets
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -152,6 +151,7 @@ from repositories.message_repository import MessageRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
 from repositories.oauth.device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
 from repositories.oauth_server_repository import RedisOAuthServerTokenRepository, SQLAlchemyOAuthServerRepository
+from repositories.one_shot_call_store import RedisOneShotCallStore
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from repositories.run_job_result_repository import SQLAlchemyRunResultReader
 from repositories.run_job_store import RedisRunJobStore
@@ -194,6 +194,7 @@ from services.agent.observability_contracts import AgentLogExportFilters, AgentO
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.roster_package import RosterAgentPackageExporter
+from services.agent.run_service import AgentRunService
 from services.agent.runtime_usage_service import SandboxUsageService
 from services.agent.statistics_service import AgentStatisticsService
 from services.agent.tool_inner_service import AgentToolInnerService
@@ -269,14 +270,7 @@ from services.file_adapters import build_file_service
 from services.file_grant_gateways import FileGrantFileGateway, FileGrantRemoteFileGateway, FileGrantTokenGateway
 from services.file_grant_service import FileGrantService
 from services.file_service import FileService
-from services.file_transfer import (
-    BUSY_RETRY_AFTER,
-    DOWNLOAD_LINK_LIFE,
-    MAX_UNPACKED_FILES,
-    UPLOAD_LINK_LIFE,
-    FileTransferService,
-    TransferLimits,
-)
+from services.file_transfer import FileTransferService
 from services.human_input_file_upload_service import HumanInputFileUploadService
 from services.init_validation_service import InitValidationService
 from services.inner_mail_service import InnerMailService
@@ -315,6 +309,7 @@ from services.oauth_device_application_service import (
 )
 from services.oauth_device_flow import DeviceFlowRedis
 from services.oauth_server_service import OAUTH_ACCESS_TOKEN_EXPIRES_IN, OAuthServerService
+from services.one_shot_call import OneShotCallService
 from services.openapi_execution_service import OpenApiExecutionService
 from services.personal_access_token_service import PersonalAccessTokenService
 from services.plugin.app_invocation import PluginAppInvocationService
@@ -403,6 +398,7 @@ from services.workflow_test_credential_adapters import (
 )
 from services.workflow_test_credentials import WorkflowTestCredentialService
 from services.workspace.gateways import WorkspaceInvitationGateway
+from tasks.agent_run_task import enqueue_agent_job
 from tasks.annotation.add_annotation_to_index_task import add_annotation_to_index_task
 from tasks.annotation.batch_import_annotations_task import batch_import_annotations_task
 from tasks.annotation.delete_annotation_index_task import delete_annotation_index_task
@@ -417,7 +413,6 @@ from tasks.mail_log_export_task import dispatch_log_export_email
 logger = logging.getLogger(__name__)
 
 _EXTENSION_KEY = "application_services"
-_TRANSFER_TOKEN_BYTES = 32
 
 
 # TODO: Normalize EnterpriseService.WebAppAuth result/error contracts in the SDK,
@@ -472,6 +467,7 @@ class ApplicationServices:
     annotation_reply: AnnotationReplyService
     rbac: RBACServices
     agent_apps: AgentAppServices
+    agent_runs: AgentRunService
     agent_resource_collection: AgentResourceCollectionService
     workflow_agent_retirement: WorkflowAgentRetirementService
     agent_file_requests: AgentFileRequestService
@@ -576,6 +572,7 @@ class ApplicationServices:
     app_tasks: AppTaskControlService
     run_jobs: RunJobService
     file_transfers: FileTransferService
+    one_shot_calls: OneShotCallService
     trial_apps: TrialAppServices
     workflow_run_archives: WorkflowRunArchiveService
     workflow_runs: WorkflowRunService
@@ -654,19 +651,7 @@ def _build_file_transfer_service(*, database_client: sessionmaker[Session]) -> F
     return FileTransferService(
         transfers=SQLAlchemyFileTransferRepository(session_factory=database_client),
         blobs=storage,
-        limits=TransferLimits(
-            ttl=timedelta(seconds=dify_config.FILE_TRANSFER_TTL_SECONDS),
-            upload_link_life=UPLOAD_LINK_LIFE,
-            download_link_life=DOWNLOAD_LINK_LIFE,
-            max_bytes=dify_config.FILE_TRANSFER_MAX_BYTES,
-            max_unpacked_bytes=dify_config.FILE_TRANSFER_MAX_BYTES,
-            max_unpacked_files=MAX_UNPACKED_FILES,
-            max_per_owner=dify_config.FILE_TRANSFER_MAX_PER_OWNER,
-            max_active=dify_config.FILE_TRANSFER_MAX_ACTIVE,
-            busy_retry_after=BUSY_RETRY_AFTER,
-        ),
         now=naive_utc_now,
-        new_token=lambda: secrets.token_urlsafe(_TRANSFER_TOKEN_BYTES),
     )
 
 
@@ -805,20 +790,6 @@ def build_application_services(
         configs=SQLAlchemyAppTracingConfigRepository(session_factory=database_client),
         provider=tracing.provider_configs,
     )
-    apps = build_app_services(
-        webapp_access=webapp_access,
-        definitions=app_definition_repository,
-        database_client=database_client,
-        oauth=oauth_server,
-        recommended_packages=recommended_app_packages,
-        agent_packages=agent_package_exporter,
-        workspace_skills=workspace_skills,
-        agent_repository=agent_app_repository,
-        repository=console_apps,
-        rbac_members=rbac.members,
-        rbac_resources=rbac.queries,
-        tracing_configs=tracing_configs,
-    )
     tag_repository = TagRepository(session_factory=database_client)
     tags = TagApplicationService(tags=tag_repository)
     file_service = build_file_service(session_factory=database_client)
@@ -848,6 +819,21 @@ def build_application_services(
         workspaces=workspace_repository,
         subscription_limits=FeatureService.has_knowledge_subscription_limits(deployment_edition=deployment_edition),
         retire_workflow_agents=workflow_agent_retirement.retire_unowned,
+    )
+    apps = build_app_services(
+        webapp_access=webapp_access,
+        definitions=app_definition_repository,
+        database_client=database_client,
+        oauth=oauth_server,
+        recommended_packages=recommended_app_packages,
+        agent_packages=agent_package_exporter,
+        workspace_skills=workspace_skills,
+        agent_repository=agent_app_repository,
+        repository=console_apps,
+        rbac_members=rbac.members,
+        rbac_resources=rbac.queries,
+        tracing_configs=tracing_configs,
+        datasets=knowledge.datasets,
     )
     app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval)
     app_scoped_end_user_repository = AppScopedEndUserRepo(session_factory=database_client)
@@ -1141,6 +1127,22 @@ def build_application_services(
         database_client=database_client, retirement=workflow_agent_retirement
     )
 
+    agent_apps = build_agent_app_services(
+        database_client=database_client,
+        rbac_members=rbac.members,
+        apps=agent_app_repository,
+        app_generation=app_generation,
+        config_files=file_grant_repository,
+        workspace_skills=workspace_skills,
+    )
+    run_jobs = RunJobService(
+        store=RedisRunJobStore(redis_client=redis, job_ttl_seconds=dify_config.RUN_JOB_TTL_SECONDS),
+        results=SQLAlchemyRunResultReader(session_factory=database_client),
+        tasks=app_tasks,
+        run_time_limit=timedelta(seconds=dify_config.WORKFLOW_MAX_EXECUTION_TIME),
+        agent_run_time_limit=timedelta(seconds=dify_config.APP_MAX_EXECUTION_TIME),
+        paused_job_life=timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS),
+    )
     return ApplicationServices(
         consumer=build_consumer_service(
             database_client=database_client,
@@ -1279,13 +1281,13 @@ def build_application_services(
                 auth=PluginCredentialAuthClient(),
             ),
         ),
-        agent_apps=build_agent_app_services(
-            database_client=database_client,
-            rbac_members=rbac.members,
-            apps=agent_app_repository,
-            app_generation=app_generation,
-            config_files=file_grant_repository,
-            workspace_skills=workspace_skills,
+        agent_apps=agent_apps,
+        agent_runs=AgentRunService(
+            session_factory=database_client,
+            generate=app_generation.generate,
+            open_debug_conversation=agent_apps.runtime.open_debug_conversation,
+            jobs=run_jobs,
+            enqueue=enqueue_agent_job,
         ),
         agent_resource_collection=build_agent_resource_collection_service(store=agent_resource_store),
         workflow_agent_retirement=workflow_agent_retirement,
@@ -1501,14 +1503,13 @@ def build_application_services(
             saved_messages=SQLAlchemySavedMessageRepository(session_factory=database_client),
         ),
         app_tasks=app_tasks,
-        run_jobs=RunJobService(
-            store=RedisRunJobStore(redis_client=redis, job_ttl_seconds=dify_config.RUN_JOB_TTL_SECONDS),
-            results=SQLAlchemyRunResultReader(session_factory=database_client),
-            tasks=app_tasks,
-            run_time_limit=timedelta(seconds=dify_config.WORKFLOW_MAX_EXECUTION_TIME),
-            paused_job_life=timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS),
-        ),
+        run_jobs=run_jobs,
         file_transfers=_build_file_transfer_service(database_client=database_client),
+        one_shot_calls=OneShotCallService(
+            store=RedisOneShotCallStore(redis_client=redis),
+            secret_key=dify_config.SECRET_KEY,
+            max_active=dify_config.FILE_TRANSFER_MAX_ACTIVE,
+        ),
         trial_apps=build_trial_app_services(
             trial_apps=trial_apps,
             app_generation=app_generation,

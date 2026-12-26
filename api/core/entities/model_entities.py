@@ -5,7 +5,13 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from graphon.model_runtime.entities.common_entities import I18nObject
-from graphon.model_runtime.entities.model_entities import FetchFrom, ModelPropertyKey, ModelType, ProviderModel
+from graphon.model_runtime.entities.model_entities import (
+    FetchFrom,
+    ModelPropertyKey,
+    ModelType,
+    PriceConfig,
+    ProviderModel,
+)
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
 
 
@@ -92,6 +98,7 @@ class ModelWithProviderEntity(ProviderModelWithStatusEntity):
     """
 
     provider: SimpleModelProviderEntity
+    pricing: PriceConfig | None = None
 
 
 class DefaultModelProviderEntity(BaseModel):

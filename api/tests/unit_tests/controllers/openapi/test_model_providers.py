@@ -1,6 +1,7 @@
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Protocol, cast, override
 
 import pytest
@@ -11,10 +12,12 @@ from sqlalchemy.orm import Session
 from constants.oauth_bearer import TokenType
 from controllers.common.fields import SimpleResultResponse
 from controllers.openapi import model_providers
-from controllers.openapi._errors import CredentialNotFound
+from controllers.openapi._errors import CredentialNotFound, ProviderNotFound
 from controllers.openapi._models import (
     CredentialWriteResponse,
     ModelCredentialCreatePayload,
+    ModelParametersQuery,
+    ModelParametersResponse,
     ModelProviderDetailResponse,
     ModelRef,
 )
@@ -24,6 +27,7 @@ from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.model_providers import (
     ModelCredentialsApi,
+    ModelParametersApi,
     ModelProviderApi,
     ModelProviderCredentialApi,
     _model_write_response,
@@ -34,7 +38,14 @@ from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, S
 from core.entities.provider_entities import CredentialConfiguration, CustomModelConfiguration
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.common_entities import I18nObject
-from graphon.model_runtime.entities.model_entities import FetchFrom, ModelPropertyKey, ModelType
+from graphon.model_runtime.entities.model_entities import (
+    FetchFrom,
+    ModelPropertyKey,
+    ModelType,
+    ParameterRule,
+    ParameterType,
+    PriceConfig,
+)
 from graphon.model_runtime.entities.provider_entities import (
     ConfigurateMethod,
     CredentialFormSchema,
@@ -48,6 +59,7 @@ from services.entities.model_provider_entities import (
     ProviderType,
     SystemConfigurationResponse,
 )
+from services.errors.app_model_config import ProviderNotFoundError
 from services.model_provider.service import ModelProviderService
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
@@ -59,6 +71,7 @@ def _model(
     deprecated: bool = False,
     model_type: ModelType = ModelType.LLM,
     model_properties: dict[ModelPropertyKey, object] | None = None,
+    pricing: PriceConfig | None = None,
 ) -> ModelWithProviderEntity:
     data: dict[str, object] = {
         "model": name,
@@ -71,6 +84,7 @@ def _model(
         "status": ModelStatus.ACTIVE,
         "load_balancing_enabled": False,
         "has_invalid_load_balancing_configs": False,
+        "pricing": pricing,
     }
     # The entity's __init__ takes a ProviderEntity; build the short form directly.
     simple = SimpleModelProviderEntity.model_construct(
@@ -99,6 +113,49 @@ def test_llm_rows_carry_the_node_model_block() -> None:
         "mode": "chat",
         "completion_params": {},
     }
+
+
+@pytest.mark.parametrize(
+    ("unit", "price_in", "price_out", "expected"),
+    [
+        pytest.param("0.001", "0.0025", "0.01", (2.5, 10.0), id="declared per thousand"),
+        pytest.param("0.000001", "2.50", "10.00", (2.5, 10.0), id="declared per million"),
+        pytest.param("0.001", "0.0001", None, (0.1, None), id="no output price"),
+        pytest.param("0.001", "0", "0", (0.0, 0.0), id="free"),
+    ],
+)
+def test_prices_are_per_million_whatever_unit_the_plugin_declares(
+    unit: str, price_in: str, price_out: str | None, expected: tuple[float, float | None]
+) -> None:
+    declared = PriceConfig(
+        input=Decimal(price_in),
+        output=None if price_out is None else Decimal(price_out),
+        unit=Decimal(unit),
+        currency="USD",
+    )
+
+    [row] = model_rows(
+        [_model("gpt-4o", model_properties={ModelPropertyKey.CONTEXT_SIZE: 128000}, pricing=declared)],
+        words="",
+        language=None,
+    )
+
+    assert row.price is not None
+    assert (row.price.input, row.price.output, row.price.currency) == (*expected, "USD")
+    assert row.context_size == 128000
+
+
+def test_a_model_that_declares_no_price_or_context_size_shows_none() -> None:
+    [row] = model_rows([_model("gpt-4o")], words="", language=None)
+
+    assert (row.price, row.context_size) == (None, None)
+
+
+@pytest.mark.parametrize("declared", ["128k", True, -1, 0, None])
+def test_an_odd_context_size_is_none_and_never_breaks_the_list(declared: object) -> None:
+    odd = _model("odd", model_properties={ModelPropertyKey.CONTEXT_SIZE: declared})
+
+    assert [row.context_size for row in model_rows([odd, _model("fine")], words="", language=None)] == [None, None]
 
 
 def test_rows_without_a_node_model_when_not_llm_or_no_mode() -> None:
@@ -609,6 +666,54 @@ def test_default_model_describe_answers_nulls_while_unset(
         response = _handler(api.get)(api, _context(sqlite_session), "ws", "llm")
 
     assert response == DefaultModelResponse(model_type="llm", provider=None, model=None)
+
+
+def test_model_parameters_are_the_rules_in_the_accounts_language(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    asked: list[tuple[str, str, str]] = []
+
+    def rules(_self: ModelProviderService, tenant_id: str, provider: str, model: str) -> list[ParameterRule]:
+        asked.append((tenant_id, provider, model))
+        return [
+            ParameterRule(
+                name="effort",
+                type=ParameterType.STRING,
+                label=I18nObject(en_US="Effort", zh_Hans="力度"),
+                default="low",
+                options=["low", "high"],
+            )
+        ]
+
+    monkeypatch.setattr(ModelProviderService, "get_model_parameter_rules", rules)
+    api = ModelParametersApi()
+    with app.test_request_context("/"):
+        response = _handler(api.get)(
+            api, _context(sqlite_session), "ws", _OPENAI, query=ModelParametersQuery(model="gpt-4o")
+        )
+
+    assert asked == [("ws", _OPENAI, "gpt-4o")]
+    assert isinstance(response, ModelParametersResponse)
+    [row] = response.data
+    assert (row.name, row.type, row.label, row.default, row.options) == (
+        "effort",
+        ParameterType.STRING,
+        "Effort",
+        "low",
+        ["low", "high"],
+    )
+
+
+def test_model_parameters_of_an_unknown_provider_answer_404(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    def missing(*_args: object) -> list[ParameterRule]:
+        raise ProviderNotFoundError("no such provider")
+
+    monkeypatch.setattr(ModelProviderService, "get_model_parameter_rules", missing)
+    api = ModelParametersApi()
+    with app.test_request_context("/"), pytest.raises(ProviderNotFound):
+        _handler(api.get)(api, _context(sqlite_session), "ws", "a/b/c", query=ModelParametersQuery(model="m"))
 
 
 def test_default_model_set_updates_and_echoes_the_default(

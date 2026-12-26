@@ -16,7 +16,9 @@ from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from core.rbac import RBACPermission, RBACResourceScope
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
+from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
 from enums import DeploymentEdition
+from events.app_event import app_draft_workflow_was_synced
 from models import Account, App, AppMode
 from models.agent import (
     Agent,
@@ -33,18 +35,24 @@ from models.agent_config_entities import AgentSoulConfig
 from models.enums import CustomizeTokenStrategy
 from models.model import AppModelConfig, AppModelConfigDict, IconType, Site
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
-from models.workflow import Workflow
+from models.workflow import Workflow, WorkflowType
 from services.agent.dsl_entities import AgentAppDsl
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.roster_package_entities import PackageIcon
 from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import PreparedAppPackage
 from services.entities.app_list_entities import AppListMode
-from services.entities.dsl_entities import OLDER_DSL_VERSION_WARNING_CODE, DslImportWarning, ImportStatus
+from services.entities.dsl_entities import (
+    DRAFT_FOLLOW_UP_FAILED,
+    OLDER_DSL_VERSION_WARNING_CODE,
+    DslImportWarning,
+    ImportStatus,
+)
 from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.entities.site_dsl import SiteDsl
 from services.errors.app import AppImportListModeMismatchError, DraftChangedError, WorkflowNotFoundError
 from services.errors.base import NoPermissionError
+from services.workflow.agent_package_contracts import WorkflowAgentPackageImportResult
 from services.workflow.graph_diff import draft_token
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
@@ -204,7 +212,7 @@ def test_import_app_quota_allows_other_editions_available_capacity_and_overwrite
         return app
 
     monkeypatch.setattr(service, "_create_or_update_app", create_or_update)
-    monkeypatch.setattr(service, "_load_app_for_overwrite", lambda *_args: app)
+    monkeypatch.setattr(service, "_load_app_for_overwrite", lambda *_args, **_kwargs: app)
     pending = PendingData(
         tenant_id="tenant-1",
         account_id="account-1",
@@ -709,6 +717,20 @@ def test_create_or_update_app_silently_discards_invalid_image_icon(sqlite_sessio
     assert service._warnings == []
 
 
+def test_an_import_over_an_app_sets_the_answer_icon_and_keeps_an_empty_icon_empty(sqlite_session: Session) -> None:
+    result = AppDslService(session=sqlite_session)._create_or_update_app(
+        app=_app(tenant_id=_TENANT_ID),
+        data={
+            "app": {"mode": AppMode.CHAT.value, "icon": None, "use_icon_as_answer_icon": True},
+            "model_config": {"model": {}},
+        },
+        account=_account(tenant_id=_TENANT_ID),
+    )
+
+    assert result.icon is None
+    assert result.use_icon_as_answer_icon is True
+
+
 @pytest.mark.parametrize("allow_premium_site_settings", [False, True])
 def test_create_or_update_app_applies_site_settings_without_changing_access(
     sqlite_session: Session, allow_premium_site_settings: bool
@@ -973,18 +995,38 @@ def test_chat_dsl_import_preserves_valid_feature_fields(sqlite_session: Session)
     assert persisted.text_to_speech_dict == model_config["text_to_speech"]
 
 
+def _without_draft_agent_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stubbed WorkflowService persists no draft, so the import's own Agent binding sync and draft listeners
+    have nothing to read."""
+    monkeypatch.setattr(app_draft_workflow_was_synced, "send", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowAgentPublishService.sync_agent_bindings_for_draft", lambda **_: set()
+    )
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync", lambda **_: None
+    )
+
+
+class _NoDraftVariables:
+    def __init__(self, session: Session) -> None:
+        del session
+
+    def delete_app_workflow_variables(self, app_id: str) -> None:
+        del app_id
+
+
+def _without_draft_writes(monkeypatch: pytest.MonkeyPatch, session: Session) -> None:
+    """A stand-in Session has nothing to clear or commit when the import saves the draft."""
+    monkeypatch.setattr("services.app_dsl_service.WorkflowDraftVariableService", _NoDraftVariables)
+    monkeypatch.setattr(session, "commit", lambda: None, raising=False)
+
+
 def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: pytest.MonkeyPatch) -> None:
     session = cast(Session, SimpleNamespace(add=Mock(), flush=Mock(), get=Mock()))
+    _without_draft_agent_sync(monkeypatch)
+    _without_draft_writes(monkeypatch, session)
     service = AppDslService(session=session)
-    app = SimpleNamespace(
-        id="app-1",
-        tenant_id="tenant-1",
-        name="Workflow",
-        description="",
-        icon_type=IconType.EMOJI,
-        icon="robot",
-        icon_background="#FFFFFF",
-    )
+    app = _app(app_id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW)
     workflow_service = SimpleNamespace(
         get_draft_workflow=Mock(return_value=None),
         sync_draft_workflow=Mock(return_value=SimpleNamespace(id="workflow-1")),
@@ -997,7 +1039,7 @@ def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: py
     }
 
     service._create_or_update_app(
-        app=cast(App, app),
+        app=app,
         data={
             "app": {"mode": AppMode.WORKFLOW.value},
             "workflow": {"graph": imported_graph},
@@ -1010,6 +1052,53 @@ def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: py
         "edges": [],
     }
     assert imported_graph["viewport"] == {"x": 100, "y": 200, "zoom": 1.5}
+
+
+def test_an_import_with_agents_keeps_the_id_that_marks_its_draft(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    """An open canvas is told by this id that the draft was replaced, so the agents' own write must not drop it."""
+    draft = Workflow(
+        id="workflow-1",
+        tenant_id="tenant-1",
+        app_id="app-1",
+        type=WorkflowType.WORKFLOW,
+        version=Workflow.VERSION_DRAFT,
+        graph='{"replacement_id": "import-1"}',
+        _features="{}",
+        created_by="account-1",
+    )
+    written: list[object] = []
+
+    class _Drafts:
+        def get_draft_workflow(self, **_kwargs: object) -> None:
+            return None
+
+        def sync_draft_workflow(self, **_kwargs: object) -> Workflow:
+            return draft
+
+    def import_packages(*, portable_graph: dict[str, object], **_kwargs: object) -> WorkflowAgentPackageImportResult:
+        written.append(portable_graph)
+        return WorkflowAgentPackageImportResult(graph=portable_graph, warnings=[], retirement_candidates=set())
+
+    _without_draft_agent_sync(monkeypatch)
+    _without_draft_writes(monkeypatch, sqlite_session)
+    monkeypatch.setattr("services.app_dsl_service.WorkflowService", _Drafts)
+    monkeypatch.setattr("services.app_dsl_service.import_workflow_agent_packages", import_packages)
+    account = Account(name="Editor", email="editor@example.com")
+    account.id = "account-1"
+
+    AppDslService(sqlite_session)._create_or_update_app(
+        app=_app(app_id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW),
+        data={
+            "app": {"mode": AppMode.WORKFLOW.value},
+            "workflow": {"graph": {"nodes": [], "edges": [], "replacement_id": "sent"}},
+            "agent_packages": {"package-1": {}},
+        },
+        account=account,
+    )
+
+    assert written == [{"nodes": [], "edges": [], "replacement_id": "import-1"}]
 
 
 def test_export_dsl_loads_model_config_and_annotation_reply_with_request_session(
@@ -1122,6 +1211,101 @@ def test_workflow_export_filters_test_credentials_but_keeps_personal_requirement
     assert exported_data["credential_source"] == "end_user"
     assert workflow_export["graph"]["nodes"][1]["data"] == reuse_data
     assert workflow.graph_dict["nodes"][0]["data"] == node_data
+
+
+_DATASET_ID = "44444444-4444-4444-4444-444444444444"
+
+
+def _export_nodes(
+    monkeypatch: pytest.MonkeyPatch,
+    session: Session,
+    nodes: list[dict[str, object]],
+    *,
+    include_secret: bool,
+    for_editing: bool = False,
+) -> list[dict[str, object]]:
+    workflow = _workflow(graph={"nodes": nodes, "edges": [], "replacement_id": "import-1"})
+    monkeypatch.setattr(AppDslService, "_load_export_workflow", lambda *_args, **_kwargs: workflow)
+    monkeypatch.setattr(AppDslService, "_extract_dependencies_from_workflow", lambda *_args, **_kwargs: [])
+    exported: dict[str, object] = {}
+    AppDslService._append_workflow_export_data(
+        export_data=exported,
+        app_model=_app(mode=AppMode.WORKFLOW),
+        include_secret=include_secret,
+        session=session,
+        for_editing=for_editing,
+    )
+    workflow_export = exported["workflow"]
+    assert isinstance(workflow_export, dict)
+    assert workflow_export["graph"].keys() == {"nodes", "edges"}, "which import a draft came from stays in the app"
+    return [node["data"] for node in workflow_export["graph"]["nodes"]]
+
+
+def test_workflow_export_can_keep_schedule_settings(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    config = {"mode": "cron", "cron": "0 9 * * 1"}
+    nodes: list[dict[str, object]] = [{"id": "schedule", "data": {"type": "trigger-schedule", "config": config}}]
+
+    (schedule,) = _export_nodes(monkeypatch, sqlite_session, nodes, include_secret=False, for_editing=True)
+
+    assert schedule["config"] == config
+
+
+@pytest.mark.parametrize("include_secret", [False, True])
+def test_workflow_export_hides_workspace_values_golden(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, include_secret: bool
+) -> None:
+    """Golden: what the DSL workflow export hides today, before the private-field contract owns it."""
+    apply_config_overrides(monkeypatch, DSL_EXPORT_ENCRYPT_DATASET_ID=True)
+    nodes: list[dict[str, object]] = [
+        {"id": "tool", "data": {"type": "tool", "credential_id": "cred-1", "test_credential_id": "cred-test"}},
+        {
+            "id": "agent",
+            "data": {
+                "type": "agent",
+                "agent_parameters": {"tools": {"value": [{"tool_name": "search", "credential_id": "cred-2"}]}},
+            },
+        },
+        {"id": "schedule", "data": {"type": "trigger-schedule", "config": {"mode": "cron", "cron": "0 9 * * 1"}}},
+        {
+            "id": "webhook",
+            "data": {"type": "trigger-webhook", "webhook_url": "https://x/w", "webhook_debug_url": "https://x/d"},
+        },
+        {"id": "plugin", "data": {"type": "trigger-plugin", "subscription_id": "sub-1"}},
+        {"id": "kb", "data": {"type": "knowledge-retrieval", "dataset_ids": [_DATASET_ID]}},
+    ]
+
+    tool, agent, schedule, webhook, plugin, kb = _export_nodes(
+        monkeypatch, sqlite_session, nodes, include_secret=include_secret
+    )
+
+    assert ("credential_id" in tool, "test_credential_id" in tool) == (include_secret, include_secret)
+    agent_parameters = agent["agent_parameters"]
+    assert isinstance(agent_parameters, dict)
+    (agent_tool,) = agent_parameters["tools"]["value"]
+    assert ("credential_id" in agent_tool) is include_secret
+    assert schedule["config"] == TriggerScheduleNode.get_default_config()["config"]
+    assert (webhook["webhook_url"], webhook["webhook_debug_url"]) == ("", "")
+    assert plugin["subscription_id"] == ""
+    exported_dataset_ids = kb["dataset_ids"]
+    assert isinstance(exported_dataset_ids, list)
+    (exported_dataset_id,) = exported_dataset_ids
+    assert exported_dataset_id != _DATASET_ID
+    assert AppDslService.decrypt_dataset_id(exported_dataset_id, "33333333-3333-3333-3333-333333333333") == _DATASET_ID
+
+
+@pytest.mark.parametrize("value", [None, 1, True, "x", [], [1], ["x"], {}, {"tools": 1}, {"tools": {"value": [1]}}])
+def test_a_draft_saved_with_unfinished_settings_exports_again(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, value: object
+) -> None:
+    nodes: list[dict[str, object]] = [
+        {"id": "agent", "data": {"type": "agent", "agent_parameters": value}},
+        {"id": "kb", "data": {"type": "knowledge-retrieval", "dataset_ids": value}},
+    ]
+
+    agent, kb = _export_nodes(monkeypatch, sqlite_session, nodes, include_secret=False)
+
+    assert agent["agent_parameters"] == value
+    assert isinstance(kb["dataset_ids"], list)
 
 
 @dataclass(frozen=True)
@@ -1535,6 +1719,7 @@ def _guarded_overwrite(
     service = AppDslService(session=session)
     workflow_service = _DraftWorkflowService(draft=draft)
     monkeypatch.setattr("services.app_dsl_service.WorkflowService", lambda: workflow_service)
+    _without_draft_agent_sync(monkeypatch)
     app = _app(mode=AppMode.WORKFLOW)
 
     def overwrite(draft_hash: str) -> App:
@@ -1549,10 +1734,10 @@ def _guarded_overwrite(
 
 
 def test_guarded_overwrite_saves_against_the_locked_draft_it_matched(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     draft = _workflow_draft(_app(mode=AppMode.WORKFLOW))
-    _, workflow_service, overwrite = _guarded_overwrite(monkeypatch, unbound_session, draft=draft)
+    _, workflow_service, overwrite = _guarded_overwrite(monkeypatch, sqlite_session, draft=draft)
 
     overwrite(draft_token(draft))
 
@@ -1688,6 +1873,7 @@ def test_import_creation_marker_tracks_persisted_app(
         }
     )
     monkeypatch.setattr("services.app_dsl_service.WorkflowService", Mock())
+    _without_draft_agent_sync(monkeypatch)
     service = AppDslService(sqlite_session)
     if confirmed:
         pending = PendingData(
@@ -1711,6 +1897,33 @@ def test_import_creation_marker_tracks_persisted_app(
     assert sqlite_session.get(App, result.app_id) is not None
     assert "app_created" not in result.model_dump()
     assert "app_created" not in result.model_json_schema(mode="serialization")["properties"]
+
+
+def test_a_draft_listener_that_fails_after_the_commit_is_a_warning_and_the_import_completes(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("webhook sync failed")
+
+    monkeypatch.setattr("services.app_dsl_service.WorkflowService", lambda: _DraftWorkflowService(draft=None))
+    _without_draft_agent_sync(monkeypatch)
+    monkeypatch.setattr(app_draft_workflow_was_synced, "send", fail)
+    data = yaml.safe_dump(
+        {
+            "version": CURRENT_APP_DSL_VERSION,
+            "kind": "app",
+            "app": {"name": "Imported", "mode": "workflow"},
+            "workflow": {"graph": {"nodes": [], "edges": []}, "features": {}},
+        }
+    )
+
+    result = AppDslService(sqlite_session).import_app(
+        account=_account(account_id=_CALLER_ID, tenant_id=_TENANT_ID), import_mode="yaml-content", yaml_content=data
+    )
+
+    assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS
+    assert [warning.code for warning in result.warnings] == [DRAFT_FOLLOW_UP_FAILED]
+    assert sqlite_session.get(App, result.app_id) is not None
 
 
 @pytest.mark.parametrize("mode", list(AppMode) + [None])
@@ -1775,7 +1988,7 @@ def test_confirmed_import_reports_creation_only_for_new_apps(
     monkeypatch.setattr("services.app_dsl_service.redis_client.delete", pending_imports.pop)
     existing = _app(mode=AppMode.WORKFLOW)
     service = AppDslService(unbound_session)
-    monkeypatch.setattr(service, "_load_app_for_overwrite", lambda _account, _app_id: existing)
+    monkeypatch.setattr(service, "_load_app_for_overwrite", lambda *_args, **_kwargs: existing)
     monkeypatch.setattr(service, "_validate_workflow_overwrite", lambda _app, _data: None)
     monkeypatch.setattr(service, "_create_or_update_app", lambda *, app, **_kwargs: app or _app(app_id=str(uuid4())))
     pending = service.import_app(
@@ -1950,3 +2163,49 @@ def test_import_app_keeps_the_version_warning_beside_package_agent_warnings(
 
     assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS, result.error
     assert [warning.code for warning in result.warnings] == [OLDER_DSL_VERSION_WARNING_CODE, "agent_tool_missing"]
+
+
+def test_only_an_export_for_editing_hides_a_typed_http_key(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    def exported(*, for_editing: bool) -> object:
+        authorization = {"type": "api-key", "config": {"type": "bearer", "api_key": "typed-key"}}
+        nodes: list[dict[str, object]] = [
+            {"id": "call", "data": {"type": "http-request", "url": "https://x", "authorization": authorization}}
+        ]
+        (call,) = _export_nodes(monkeypatch, sqlite_session, nodes, include_secret=False, for_editing=for_editing)
+        shown = call["authorization"]
+        assert isinstance(shown, dict)
+        return shown["config"]["api_key"]
+
+    assert exported(for_editing=False) == "typed-key"
+    assert exported(for_editing=True) == ""
+
+
+def test_an_export_for_editing_hides_every_address_and_account_a_shared_one_hides(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    nodes: list[dict[str, object]] = [
+        {
+            "id": "hook",
+            "data": {"type": "trigger-webhook", "webhook_url": "https://x/w", "webhook_debug_url": "https://x/d"},
+        },
+        {"id": "plugin", "data": {"type": "trigger-plugin", "subscription_id": "sub-1"}},
+        {"id": "tool", "data": {"type": "tool", "credential_id": "cred-1", "test_credential_id": "cred-2"}},
+        {
+            "id": "agent",
+            "data": {
+                "type": "agent",
+                "agent_parameters": {"tools": {"value": [{"tool_name": "search", "credential_id": "cred-3"}]}},
+            },
+        },
+    ]
+
+    exported = _export_nodes(monkeypatch, sqlite_session, nodes, include_secret=False, for_editing=True)
+
+    assert exported == [
+        {"type": "trigger-webhook", "webhook_url": "", "webhook_debug_url": ""},
+        {"type": "trigger-plugin", "subscription_id": ""},
+        {"type": "tool"},
+        {"type": "agent", "agent_parameters": {"tools": {"value": [{"tool_name": "search"}]}}},
+    ]

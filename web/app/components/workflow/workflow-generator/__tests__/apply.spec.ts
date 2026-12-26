@@ -308,6 +308,7 @@ describe('applyToCurrentApp', () => {
   it('should fetch the current draft and forward its hash on sync', async () => {
     mockFetchWorkflowDraft.mockResolvedValue({
       hash: 'h-existing',
+      graph: { nodes: [], edges: [], replacement_id: 'restored' },
       features: { file_upload: { enabled: true } },
       environment_variables: [{ id: 'e1', name: 'API_KEY', value_type: 'secret', value: 'x' }],
       conversation_variables: [{ id: 'c1', name: 'memory', value_type: 'string', value: '' }],
@@ -320,7 +321,7 @@ describe('applyToCurrentApp', () => {
     expect(mockSyncWorkflowDraft).toHaveBeenCalledWith({
       url: 'apps/app-42/workflows/draft',
       body: expect.objectContaining({
-        graph,
+        graph: { ...graph, replacement_id: 'restored' },
         features: { file_upload: { enabled: true } },
         hash: 'h-existing',
       }),

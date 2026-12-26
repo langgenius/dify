@@ -31,6 +31,7 @@ import {
   zConversationNotFoundError,
   zDraftWorkflowNotExistError,
   zDraftWorkflowNotSyncError,
+  zDraftWorkflowReplacedError,
   zForbiddenError,
   zInspectorUnavailableError,
   zInternalServerError,
@@ -6270,6 +6271,7 @@ export const post76 = oc
   .errors({
     app_not_found: { status: 404, data: zAppNotFoundError },
     draft_workflow_not_sync: { status: 409, data: zDraftWorkflowNotSyncError },
+    draft_workflow_replaced: { status: 409, data: zDraftWorkflowReplacedError },
   })
 
 export const draft2 = {

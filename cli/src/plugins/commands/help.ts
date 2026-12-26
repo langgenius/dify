@@ -4,7 +4,7 @@ import type { SearchDoc } from '@/discovery/search'
 import type { View } from '@/sys/io/view'
 import { search, searchDoc } from '@/discovery/search'
 import { byHead, groupsOf, namespacesOf, under } from '@/discovery/tree'
-import { COMMAND_SEPARATOR, commandWords, OP_SEPARATOR } from '@/protocol/op-id'
+import { COMMAND_SEPARATOR, commandWords } from '@/protocol/op-id'
 import { view } from '@/sys/io/view'
 import { BINARY } from '@/version/info'
 import { HELP_WORD } from './command'
@@ -37,11 +37,12 @@ export function pointer(): View<Record<string, string>> {
   return view(json, () => Object.values(json).join(NEWLINE))
 }
 
-/** `help run.console_app.workflow` names the command its spaced words name. */
+/** `help run.console_app.workflow` and `help "run console_app workflow"` name the command its spaced words name. */
 export function spacedWords(words: readonly string[]): readonly string[] {
   const [only] = words
-  if (words.length !== 1 || only === undefined || !only.includes(OP_SEPARATOR)) return words
-  return commandWords(only)
+  if (words.length !== 1 || only === undefined) return words
+  const typed = only.split(COMMAND_SEPARATOR).filter((word) => word !== '')
+  return typed.length === 1 ? commandWords(typed.join()) : typed
 }
 
 function entryOf(ctor: CommandConstructor, id: string): HelpEntry {

@@ -17,7 +17,7 @@ from typing import Annotated, Any, ClassVar, Literal, override
 import bleach
 import markdown
 from markdown.extensions.tables import TableExtension
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from domain.workflow.agent_node import is_dify_agent_node_data
 from graphon.enums import BuiltinNodeTypes
@@ -251,7 +251,11 @@ DeliveryChannelConfig = Annotated[
     Field(discriminator="type"),
 ]
 
-_DELIVERY_METHODS_ADAPTER = TypeAdapter(list[DeliveryChannelConfig])
+
+class _DeliveryMethods(BaseModel):
+    """The part of a step that holds its delivery methods, so that an error names the setting it is about."""
+
+    delivery_methods: list[DeliveryChannelConfig]
 
 
 def _copy_mapping(value: object) -> dict[str, Any] | None:
@@ -297,7 +301,7 @@ def parse_human_input_delivery_methods(node_data: Mapping[str, Any] | BaseModel)
     raw_delivery_methods = normalized.get("delivery_methods")
     if not isinstance(raw_delivery_methods, list):
         return []
-    return list(_DELIVERY_METHODS_ADAPTER.validate_python(raw_delivery_methods))
+    return _DeliveryMethods.model_validate({"delivery_methods": raw_delivery_methods}).delivery_methods
 
 
 def is_human_input_webapp_enabled(node_data: Mapping[str, Any] | BaseModel) -> bool:

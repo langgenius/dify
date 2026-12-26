@@ -330,6 +330,29 @@ class WorkflowAgentNodeValidator:
         cls.validate_node_job(session=session, binding=binding, node_job=node_job, topology=topology)
 
     @classmethod
+    def validate_node_job_fields(cls, *, node_id: str, node_job: WorkflowNodeJobConfig) -> None:
+        """The rules of a node job that need nothing but the job itself."""
+        cls._validate_locked_agent_soul_not_overridden(node_id=node_id, node_job=node_job)
+        names = [output.name for output in node_job.declared_outputs]
+        repeated = next((name for name in names if names.count(name) > 1), None)
+        if repeated is not None:
+            raise WorkflowAgentNodeValidationError(
+                f"Workflow Agent node {node_id} has duplicate output name {repeated}."
+            )
+        for ref in node_job.previous_node_output_refs:
+            selector = cls.selector_from_ref(ref)
+            if selector is None:
+                raise WorkflowAgentNodeValidationError(
+                    f"Workflow Agent node {node_id} has invalid previous node output ref."
+                )
+            if len(selector) < 2:
+                raise WorkflowAgentNodeValidationError(
+                    f"Workflow Agent node {node_id} has incomplete previous node output ref."
+                )
+        for human_ref in node_job.human_contacts:
+            cls._validate_human_ref_fields(node_id=node_id, human_ref=human_ref)
+
+    @classmethod
     def validate_node_job(
         cls,
         *,
@@ -338,15 +361,9 @@ class WorkflowAgentNodeValidator:
         node_job: WorkflowNodeJobConfig,
         topology: _WorkflowGraphTopology | None = None,
     ) -> None:
-        cls._validate_locked_agent_soul_not_overridden(binding=binding, node_job=node_job)
+        cls.validate_node_job_fields(node_id=binding.node_id, node_job=node_job)
 
-        output_names: set[str] = set()
         for output in node_job.declared_outputs:
-            if output.name in output_names:
-                raise WorkflowAgentNodeValidationError(
-                    f"Workflow Agent node {binding.node_id} has duplicate output name {output.name}."
-                )
-            output_names.add(output.name)
             # Stage 4 §4.3: declared output carries a single optional check, gated by
             # ``check.enabled``. Only enabled checks need their benchmark file resolved.
             if output.check is not None and output.check.enabled and output.check.benchmark_file_ref is not None:
@@ -366,15 +383,7 @@ class WorkflowAgentNodeValidator:
         )
         for ref in [*node_job.previous_node_output_refs, *route_refs]:
             selector = cls.selector_from_ref(ref)
-            if selector is None:
-                raise WorkflowAgentNodeValidationError(
-                    f"Workflow Agent node {binding.node_id} has invalid previous node output ref."
-                )
-            if len(selector) < 2:
-                raise WorkflowAgentNodeValidationError(
-                    f"Workflow Agent node {binding.node_id} has incomplete previous node output ref."
-                )
-            if topology is None:
+            if topology is None or selector is None:
                 continue
             source_node_id = selector[0]
             if not topology.has_node(source_node_id):
@@ -387,7 +396,7 @@ class WorkflowAgentNodeValidator:
                 )
 
         for human_ref in node_job.human_contacts:
-            cls._validate_human_ref(binding=binding, human_ref=human_ref)
+            cls._validate_human_ref_scope(binding=binding, human_ref=human_ref)
 
         file_refs = node_job.metadata.file_refs
         if isinstance(file_refs, list):
@@ -443,7 +452,7 @@ class WorkflowAgentNodeValidator:
     def _validate_locked_agent_soul_not_overridden(
         cls,
         *,
-        binding: WorkflowAgentNodeBinding,
+        node_id: str,
         node_job: WorkflowNodeJobConfig,
     ) -> None:
         forbidden_paths = cls._find_locked_agent_soul_paths(
@@ -451,7 +460,7 @@ class WorkflowAgentNodeValidator:
         )
         if forbidden_paths:
             raise WorkflowAgentNodeValidationError(
-                f"Workflow Agent node {binding.node_id} cannot override locked Agent Soul fields: "
+                f"Workflow Agent node {node_id} cannot override locked Agent Soul fields: "
                 f"{', '.join(sorted(forbidden_paths))}."
             )
 
@@ -467,29 +476,31 @@ class WorkflowAgentNodeValidator:
             forbidden.update(cls._find_locked_agent_soul_paths(item, path=f"{path}.{key_text}"))
         return forbidden
 
-    @classmethod
-    def _validate_human_ref(
-        cls,
-        *,
-        binding: WorkflowAgentNodeBinding,
-        human_ref: AgentHumanContactConfig,
-    ) -> None:
-        contact_id = human_ref.get("contact_id") or human_ref.get("human_id") or human_ref.get("id")
-        if not isinstance(contact_id, str) or not contact_id:
-            raise WorkflowAgentNodeValidationError(
-                f"Workflow Agent node {binding.node_id} has invalid human contact ref."
-            )
+    @staticmethod
+    def _human_contact_id(human_ref: AgentHumanContactConfig) -> object:
+        return human_ref.get("contact_id") or human_ref.get("human_id") or human_ref.get("id")
 
-        tenant_id = human_ref.get("tenant_id")
-        if tenant_id is not None and tenant_id != binding.tenant_id:
-            raise WorkflowAgentNodeValidationError(
-                f"Workflow Agent node {binding.node_id} references out-of-scope human contact {contact_id}."
-            )
+    @classmethod
+    def _validate_human_ref_fields(cls, *, node_id: str, human_ref: AgentHumanContactConfig) -> None:
+        contact_id = cls._human_contact_id(human_ref)
+        if not isinstance(contact_id, str) or not contact_id:
+            raise WorkflowAgentNodeValidationError(f"Workflow Agent node {node_id} has invalid human contact ref.")
 
         channel = human_ref.get("channel") or human_ref.get("method") or human_ref.get("contact_method")
         if channel is not None and channel not in cls._SUPPORTED_HUMAN_CONTACT_CHANNELS:
             raise WorkflowAgentNodeValidationError(
-                f"Workflow Agent node {binding.node_id} references unsupported human contact channel {channel}."
+                f"Workflow Agent node {node_id} references unsupported human contact channel {channel}."
+            )
+
+    @classmethod
+    def _validate_human_ref_scope(
+        cls, *, binding: WorkflowAgentNodeBinding, human_ref: AgentHumanContactConfig
+    ) -> None:
+        tenant_id = human_ref.get("tenant_id")
+        if tenant_id is not None and tenant_id != binding.tenant_id:
+            raise WorkflowAgentNodeValidationError(
+                f"Workflow Agent node {binding.node_id} references out-of-scope human contact "
+                f"{cls._human_contact_id(human_ref)}."
             )
 
     @classmethod

@@ -19,6 +19,7 @@ it('entries are one list of statics and ops, hidden commands left out', () => {
   expect(ids).toContain('use workspace')
   expect(ids).toContain('run console_app workflow')
   expect(ids).not.toContain('switch workspace') // internal
+  expect(ids).not.toContain('legacy_run console_app') // deprecated
   expect(entries.find((entry) => entry.id === 'run console_app chat')).toEqual({
     id: 'run console_app chat',
     summary: 'Run a chat or agent app; streams message events',
@@ -64,6 +65,7 @@ it('a listing works on a namespace of any depth and nowhere else', () => {
 it('every command the tree hides comes back with includeHidden', () => {
   const all = entriesOf(tree, { includeHidden: true }).map((entry) => entry.id)
   expect(all).toContain('switch workspace') // internal op
+  expect(all).toContain('legacy_run console_app') // deprecated op
   expect(all).toContain('use workspace') // and everything the default already listed
 })
 
@@ -84,11 +86,15 @@ it('search ranks the plain words against ids, summaries, fields and examples', (
   ).toContain('switch workspace')
 })
 
-it('a single dotted word is the spaced path typed as one word', () => {
+it('one dotted or quoted argument is the spaced path typed as one word', () => {
   expect(spacedWords(['run.console_app.workflow'])).toEqual(['run', 'console_app', 'workflow'])
   expect(spacedWords(['get', 'console_app'])).toEqual(['get', 'console_app'])
   expect(spacedWords(['upload.file', 'now'])).toEqual(['upload.file', 'now'])
   expect(spacedWords([])).toEqual([])
+  expect(spacedWords(['create dataset'])).toEqual(['create', 'dataset'])
+  expect(spacedWords([' create  dataset '])).toEqual(['create', 'dataset'])
+  expect(spacedWords(['send a file.pdf'])).toEqual(['send', 'a', 'file.pdf'])
+  expect(spacedWords(['get'])).toEqual(['get'])
 })
 
 it('the pointer names help and the skill in both forms', () => {

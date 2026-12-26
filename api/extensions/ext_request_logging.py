@@ -8,12 +8,20 @@ from flask import Flask, g
 from flask.signals import request_finished, request_started
 
 from configs import dify_config
+from constants import INNER_CALL_KEY
 from core.helper.trace_id_helper import get_trace_id_from_otel_context
 
 logger = logging.getLogger(__name__)
 
-# Avoid reading a signed lookup before authentication or persisting its sealed credential.
-_BINDING_PATH = "/inner/api/knowledge-fs/tidb-binding"
+# Requests whose bodies are never read or logged here: a signed lookup and its sealed credential, and the MCP answers
+# and one-shot calls that carry a command good for one run with the caller's login.
+_PRIVATE_PATHS = ("/inner/api/knowledge-fs/tidb-binding", "/openapi/v1/mcp", "/openapi/v1/one-shot-calls/")
+
+
+def _is_private(request: flask.Request) -> bool:
+    if request.path.startswith(_PRIVATE_PATHS):
+        return True
+    return request.environ.get(INNER_CALL_KEY) is not None
 
 
 def _is_content_type_json(content_type: str) -> bool:
@@ -32,7 +40,7 @@ def _log_request_started(_sender, **_extra):
         return
 
     request = flask.request
-    if request.path == _BINDING_PATH:
+    if _is_private(request):
         return
     if not (_is_content_type_json(request.content_type) and request.data):
         logger.debug("Received Request %s -> %s", request.method, request.path)
@@ -49,6 +57,13 @@ def _log_request_started(_sender, **_extra):
         request.path,
         formatted_json,
     )
+
+
+def _logged_path(request: flask.Request) -> str:
+    """Postcondition: the request's path, or for a private one only its route: a value in the path may be a token."""
+    if _is_private(request) and request.url_rule is not None:
+        return request.url_rule.rule
+    return request.path
 
 
 def _log_request_finished(_sender, response, **_extra):
@@ -69,7 +84,7 @@ def _log_request_finished(_sender, response, **_extra):
     # Request attributes are available only when a request context exists
     if has_ctx:
         req_method = flask.request.method
-        req_path = flask.request.path
+        req_path = _logged_path(flask.request)
     else:
         req_method = "-"
         req_path = "-"
@@ -87,7 +102,10 @@ def _log_request_finished(_sender, response, **_extra):
     if not logger.isEnabledFor(logging.DEBUG):
         return
 
-    if req_path == _BINDING_PATH or not _is_content_type_json(response.content_type):
+    if has_ctx and _is_private(flask.request):
+        logger.debug("Response %s %s", response.status, response.content_type)
+        return
+    if not _is_content_type_json(response.content_type):
         logger.debug("Response %s %s", response.status, response.content_type)
         return
 

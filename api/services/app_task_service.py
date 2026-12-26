@@ -72,6 +72,10 @@ class AppTaskControlService:
         """
         return AppQueueManager.set_stop_flag(task_id, invoke_from, user_id, redis=self._redis_client)
 
+    def stop_owned_task(self, *, task_id: str) -> None:
+        """Stop a non-workflow task whose owner the caller already proved, also one that has not started yet."""
+        set_app_task_stop_flag(task_id, redis=self._redis_client)
+
     def stop_workflow_run(
         self,
         *,

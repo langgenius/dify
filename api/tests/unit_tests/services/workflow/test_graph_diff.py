@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
-from services.workflow.graph_diff import WorkflowSnapshot, current_draft_token, diff_workflows, draft_token
+from services.workflow.graph_diff import WorkflowSnapshot, current_draft_token, diff_workflows, draft_token, same_graph
 from services.workflow.node_defaults import fill_graph
 
 
@@ -65,6 +65,19 @@ def test_defaults_filled_by_import_are_not_changes() -> None:
     assert diff_workflows(draft, published) == diff_workflows(draft, draft)
 
 
+def test_an_agent_step_saved_without_its_output_settings_has_the_empty_ones() -> None:
+    data = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "title": "Orders", "agent_task": "Go"}
+    routes: dict[str, object] = {"enabled": False, "routes": []}
+    outputs = [{"name": "total", "type": "number"}]
+    old = _snap([{"id": "a", "data": data}])
+    saved_again = _snap([{"id": "a", "data": {**data, "agent_declared_outputs": [], "agent_output_routes": routes}}])
+    with_output = _snap([{"id": "a", "data": {**data, "agent_declared_outputs": outputs}}])
+
+    assert diff_workflows(old, saved_again).nodes_changed == []
+    assert same_graph(old.graph, saved_again.graph)
+    assert [change.fields for change in diff_workflows(old, with_output).nodes_changed] == [["agent_declared_outputs"]]
+
+
 def _workflow(version: str) -> Workflow:
     return Workflow(
         tenant_id="tenant-1",
@@ -101,3 +114,38 @@ def test_current_draft_token_is_none_without_a_draft_in_the_workspace(
 
     assert current_draft_token(tenant_id, "app-1") is None
     assert current_draft_token(tenant_id, "missing-app") is None
+
+
+_STARTS: list[dict[str, object]] = [
+    {"id": "hook", "data": {"type": "trigger-webhook"}},
+    {"id": "timer", "data": {"type": "trigger-schedule"}},
+]
+_WIRES: list[dict[str, object]] = [
+    {"source": "hook", "target": "timer", "targetHandle": "target"},
+    {"source": "timer", "target": "hook"},
+]
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"nodes": _STARTS[::-1], "edges": _WIRES},
+        {"nodes": _STARTS, "edges": _WIRES[::-1]},
+        {"nodes": _STARTS, "edges": [{**_WIRES[0], "targetHandle": "other"}, _WIRES[1]]},
+        {"nodes": [_STARTS[0], {**_STARTS[1], "parentId": "hook"}], "edges": _WIRES},
+    ],
+    ids=["first entry", "edge order", "target handle", "container"],
+)
+def test_what_changes_a_run_makes_another_graph(changed: dict[str, object]) -> None:
+    saved: dict[str, object] = {"nodes": _STARTS, "edges": _WIRES}
+
+    assert same_graph(saved, saved)
+    assert not same_graph(changed, saved)
+
+
+def test_true_and_one_are_different_settings() -> None:
+    graphs: list[dict[str, object]] = [
+        {"nodes": [{"id": "a", "data": {"type": "llm", "prompt": value}}]} for value in (True, 1)
+    ]
+
+    assert not same_graph(*graphs)

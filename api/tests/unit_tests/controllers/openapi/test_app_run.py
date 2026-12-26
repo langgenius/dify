@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import BadRequest, NotFound, TooManyRequests
 
+from constants import UUID_NIL
 from constants.oauth_bearer import TokenType
 from controllers.openapi import app_run
 from controllers.openapi._errors import AppModeMismatch, AppNotPublished, TestCredentialsNotReady
@@ -28,6 +29,7 @@ from controllers.openapi._models import (
     WorkflowRunPayload,
 )
 from controllers.openapi.app_run import (
+    AdvancedChatDraftRunApi,
     AdvancedChatRunApi,
     AppTaskStopApi,
     ChatRunApi,
@@ -55,6 +57,7 @@ from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
 from services.errors.llm import InvokeRateLimitError
+from services.workflow.graph_check import GRAPH_MODES
 from services.workflow_test_credentials import (
     TestCredentialNotReadyError,
     TestCredentialReadiness,
@@ -459,8 +462,27 @@ def test_chat_route_passes_a_message_end_without_conversation_through(
 def test_draft_runs_do_not_hint_the_form_submit_op() -> None:
     """A draft run's human-input form is a debugger form; the submit op only takes web-app
     forms, so hinting it would send the agent straight into a 403."""
-    draft_routes = [route for route in app_run._RUN_ROUTES if route.invoke_from == InvokeFrom.DEBUGGER]
+    draft_routes = [
+        route
+        for route in app_run._RUN_ROUTES
+        if route.invoke_from == InvokeFrom.DEBUGGER and not GRAPH_MODES.isdisjoint(route.modes)
+    ]
     assert draft_routes
     for route in draft_routes:
         assert app_run._form_layer not in route.hints
-        assert "cannot be resumed over openapi" in route.summary
+        assert "the hints say how to answer the form" in route.summary
+
+
+@pytest.mark.parametrize(("api", "follows"), [(AdvancedChatDraftRunApi(), UUID_NIL), (AdvancedChatRunApi(), None)])
+def test_a_draft_chat_follows_every_earlier_message_of_its_conversation(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, unbound_session: Session, api: Resource, follows: str | None
+) -> None:
+    generation = _generate_stub(monkeypatch, [])
+    body = AdvancedChatRunPayload(inputs={}, query="And now?")
+
+    with app.test_request_context("/openapi/v1/apps/app-1/run", method="POST"):
+        _post_handler(api)(api, _ctx(AppMode.ADVANCED_CHAT, unbound_session), app_id=_TEST_APP_ID, body=body)
+
+    args = generation.calls[0]["args"]
+    assert isinstance(args, dict)
+    assert (args["query"], args.get("parent_message_id")) == ("And now?", follows)

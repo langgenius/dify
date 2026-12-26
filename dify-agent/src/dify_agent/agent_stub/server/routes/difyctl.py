@@ -24,7 +24,6 @@ _FORWARDED_REQUEST_HEADERS: tuple[str, ...] = (
     "X-Dify-Catalog",
     "X-Dify-Stream-Result",
     "X-Dify-Job-Wait-Seconds",
-    "X-Dify-File-Result",
     "Idempotency-Key",
 )
 # Disable read timeout (read=None) so long-lived SSE streams from Dify OpenAPI are not cut off.

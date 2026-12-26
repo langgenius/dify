@@ -28,6 +28,8 @@ from services.run_job.service import (
 
 # Core's default WORKFLOW_MAX_EXECUTION_TIME and HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS.
 RUN_TIME_LIMIT: Final = timedelta(hours=1)
+# Longer than a graph run's here, so a test sees which one a job is held to.
+AGENT_RUN_TIME_LIMIT: Final = timedelta(hours=2)
 PAUSED_JOB_LIFE: Final = timedelta(days=7)
 
 
@@ -148,6 +150,10 @@ class RecordingTaskControl:
 
     results: InMemoryRunResults | None = None
     workflow_stops: list[WorkflowStop] = field(default_factory=list)
+    task_stops: list[str] = field(default_factory=list)
+
+    def stop_owned_task(self, *, task_id: str) -> None:
+        self.task_stops.append(task_id)
 
     def stop_workflow_run(
         self,
@@ -275,6 +281,7 @@ def polling_service(
         results=results,
         tasks=tasks,
         run_time_limit=RUN_TIME_LIMIT,
+        agent_run_time_limit=AGENT_RUN_TIME_LIMIT,
         paused_job_life=PAUSED_JOB_LIFE,
         sleep=lambda _seconds: time.sleep(0.01),
         now=now,

@@ -18,8 +18,9 @@ from models.agent import (
 )
 from models.model import App
 from models.workflow import Workflow
-from repositories.agent.agent_app_queries import find_roster_package_source
+from repositories.agent.agent_app_queries import find_roster_package_source, get_app_backing_agent
 from repositories.agent.agent_app_references import load_calling_apps
+from repositories.agent.agent_editing_state import agent_editing_token, has_build_copy, is_roster_name_taken
 from repositories.agent.agent_package_resources import (
     read_agent_package_configuration,
     read_agent_package_source,
@@ -38,7 +39,9 @@ from services.agent.invite_options_store import (
     AgentInviteSnapshot,
 )
 from services.agent.package_store import (
+    AgentEditingFacts,
     AgentPackageSourceMissingError,
+    RosterAgentEditingSource,
     RosterAgentPackageSource,
     RosterAgentYamlSource,
     package_icon_ids,
@@ -289,23 +292,57 @@ class SQLAlchemyAgentRosterRepository:
         """
         with self._session_factory() as session:
             agent, app = self._require_package_source(session, tenant_id=tenant_id, agent_id=agent_id)
-            configuration = read_agent_package_configuration(session, agent=agent, version_id=version_id)
+            return self._read_package_source(session, agent, app, version_id=version_id)
 
-            app_data = make_app_dsl(app)
-            site = app.site_with_session(session=session)
-            site_data = SiteDsl.from_site(site) if site is not None else None
-            metadata = [dict(app_data["app"])]
-            if site_data is not None:
-                metadata.append(site_data.model_dump(mode="json"))
-            agent_source = read_agent_package_source(
-                session,
-                agent=agent,
-                soul=configuration.soul,
-                snapshot_id=configuration.snapshot_id,
-                include_draft=configuration.include_draft,
-                additional_icon_ids=package_icon_ids(metadata),
+    @staticmethod
+    def _read_package_source(
+        session: Session, agent: Agent, app: App, *, version_id: UUID | None
+    ) -> RosterAgentPackageSource:
+        """Read an admitted Agent's archive source in the caller's session."""
+        configuration = read_agent_package_configuration(session, agent=agent, version_id=version_id)
+
+        app_data = make_app_dsl(app)
+        site = app.site_with_session(session=session)
+        site_data = SiteDsl.from_site(site) if site is not None else None
+        metadata = [dict(app_data["app"])]
+        if site_data is not None:
+            metadata.append(site_data.model_dump(mode="json"))
+        agent_source = read_agent_package_source(
+            session,
+            agent=agent,
+            soul=configuration.soul,
+            snapshot_id=configuration.snapshot_id,
+            include_draft=configuration.include_draft,
+            additional_icon_ids=package_icon_ids(metadata),
+        )
+        return RosterAgentPackageSource(app_data=app_data, site=site_data, agent=agent_source)
+
+    def load_editing_source(self, *, tenant_id: str, app_id: str) -> RosterAgentEditingSource:
+        """Read the shared draft, or the active snapshot without one, with the token of the state it was read from.
+
+        Return detached data after closing the read session.
+        """
+        with self._session_factory() as session:
+            agent, app = self._require_editable_agent(session, tenant_id=tenant_id, app_id=app_id)
+            token = agent_editing_token(session, agent=agent, app=app)
+            return RosterAgentEditingSource(self._read_package_source(session, agent, app, version_id=None), token)
+
+    def read_editing_facts(self, *, tenant_id: str, app_id: str, name: str) -> AgentEditingFacts:
+        """Read whether another Agent has ``name`` and whether a Build copy of this one exists."""
+        with self._session_factory() as session:
+            agent, _ = self._require_editable_agent(session, tenant_id=tenant_id, app_id=app_id)
+            return AgentEditingFacts(
+                name_taken=is_roster_name_taken(session, agent=agent, name=name),
+                has_build_copy=has_build_copy(session, agent=agent),
             )
-            return RosterAgentPackageSource(app_data=app_data, site=site_data, agent=agent_source)
+
+    @classmethod
+    def _require_editable_agent(cls, session: Session, *, tenant_id: str, app_id: str) -> tuple[Agent, App]:
+        """Resolve the active standalone Agent behind an App in a caller-owned read, or fail."""
+        agent = get_app_backing_agent(session, tenant_id=tenant_id, app_id=app_id)
+        if agent is None:
+            raise AgentPackageSourceMissingError()
+        return cls._require_package_source(session, tenant_id=tenant_id, agent_id=agent.id)
 
     def load_yaml_source(self, *, tenant_id: str, agent_id: str, version_id: UUID) -> RosterAgentYamlSource:
         """Read a published roster version for YAML, omitting its file payloads.

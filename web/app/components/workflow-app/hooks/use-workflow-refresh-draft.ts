@@ -1,17 +1,21 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useRef } from 'react'
+import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-update'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
-import { fetchAppWorkflowDraft } from '@/service/workflow'
+import { fetchSettledDraft } from '../fetch-settled-draft'
+import { useDraftReplacedNotice } from './use-draft-replaced-notice'
 import { useWorkflowDraftGraphForCanvas } from './use-workflow-draft-graph-for-canvas'
 
 type RefreshWorkflowDraftOptions = {
   shouldApply?: () => boolean
   preserveViewport?: boolean
+  onlyAfterImport?: boolean
+  tellIfReplaced?: boolean
 }
 
 export const useWorkflowRefreshDraft = () => {
@@ -22,6 +26,7 @@ export const useWorkflowRefreshDraft = () => {
   const workflowStore = useWorkflowStore()
   const refreshSequenceRef = useRef(0)
   const { handleUpdateWorkflowCanvas } = useWorkflowUpdate()
+  const showDraftReplacedNotice = useDraftReplacedNotice()
   const { getWorkflowDraftGraphForCanvas } = useWorkflowDraftGraphForCanvas(appDetail.mode)
 
   const handleRefreshWorkflowDraft = useCallback(
@@ -39,22 +44,47 @@ export const useWorkflowRefreshDraft = () => {
         debouncedSyncWorkflowDraft,
       } = workflowStore.getState()
 
-      debouncedSyncWorkflowDraft?.cancel?.()
+      if (!notUpdateCanvas) debouncedSyncWorkflowDraft?.cancel?.()
 
       const wasLoaded = isWorkflowDataLoaded
       if (wasLoaded && !options?.shouldApply) setIsWorkflowDataLoaded(false)
       const refreshSequence = ++refreshSequenceRef.current
       setIsSyncingWorkflowDraft(true)
-      return fetchAppWorkflowDraft(appId)
-        .then((response) => {
+      return fetchSettledDraft(appId, workflowStore)
+        .then(({ response, isShown }) => {
           if (options?.shouldApply && !options.shouldApply()) return false
 
+          // The canvas may keep its drawing after a refused save, but not after an import.
+          const replacementId = response.graph.replacement_id ?? null
+          const { draftReplacementId } = workflowStore.getState()
+          const isReplaced = replacementId !== draftReplacementId
+          // Nobody asked for another drawing here, unlike after a restore in this page.
+          if (isReplaced && (notUpdateCanvas || options?.tellIfReplaced))
+            showDraftReplacedNotice(replacementId)
+          // `shouldApply` marks the reload that the shared graph asked for.
+          const isLoadedByLeader =
+            isReplaced &&
+            !options?.shouldApply &&
+            collaborationManager.requireGraphReload(draftReplacementId)
+          if (isLoadedByLeader || (options?.onlyAfterImport && !isReplaced)) {
+            setIsWorkflowDataLoaded(true)
+            return false
+          }
+
+          setEnvironmentVariables(
+            response.environment_variables?.map((env) =>
+              env.value_type === 'secret' ? { ...env, value: '[__HIDDEN__]' } : env,
+            ) || [],
+          )
           // Ensure we have a valid workflow structure with viewport
-          if (!notUpdateCanvas) {
+          if ((!notUpdateCanvas && !isShown) || isReplaced) {
             const graph = getWorkflowDraftGraphForCanvas(response.graph)
-            handleUpdateWorkflowCanvas(
-              options?.preserveViewport ? { ...graph, viewport: undefined } : graph,
-            )
+            handleUpdateWorkflowCanvas({
+              ...graph,
+              replacementId,
+              ...(options?.preserveViewport ? { viewport: undefined } : {}),
+              ...(isReplaced ? { features: response.features } : {}),
+            })
           }
           setSyncWorkflowDraftHash(response.hash, response.graph)
           setEnvSecrets(
@@ -67,11 +97,6 @@ export const useWorkflowRefreshDraft = () => {
                 },
                 {} as Record<string, string>,
               ),
-          )
-          setEnvironmentVariables(
-            response.environment_variables?.map((env) =>
-              env.value_type === 'secret' ? { ...env, value: '[__HIDDEN__]' } : env,
-            ) || [],
           )
           setConversationVariables(response.conversation_variables || [])
           setIsWorkflowDataLoaded(true)
@@ -88,7 +113,13 @@ export const useWorkflowRefreshDraft = () => {
           if (refreshSequence === refreshSequenceRef.current) setIsSyncingWorkflowDraft(false)
         })
     },
-    [appId, getWorkflowDraftGraphForCanvas, handleUpdateWorkflowCanvas, workflowStore],
+    [
+      appId,
+      getWorkflowDraftGraphForCanvas,
+      handleUpdateWorkflowCanvas,
+      showDraftReplacedNotice,
+      workflowStore,
+    ],
   )
 
   return {

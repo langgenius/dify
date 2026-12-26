@@ -44,8 +44,8 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import get_auth_ctx
 from controllers.openapi.auth.loaders import route_has_workspace
 from controllers.openapi.auth.requirements import (
+    APP_API_OR_ACCOUNT,
     EDITOR_ROLES,
-    CheckAppApiEnabled,
     CheckAppDescribeAccess,
     CheckRBACPermission,
     CheckScope,
@@ -118,7 +118,7 @@ class AppDescribeApi(Resource):
         ),
         requirements=(
             CheckSubject(allowed=(AccountSubject, ExternalSsoSubject, ResourceAccessSubject)),
-            CheckAppApiEnabled(),
+            APP_API_OR_ACCOUNT,
             CheckWorkspaceMember(),
             CheckScope(Scope.APPS_READ),
             CheckAppDescribeAccess(),

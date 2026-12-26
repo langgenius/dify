@@ -155,7 +155,6 @@ def format_node_validation_error(
     raw_data: Mapping[str, Any],
     error: BaseException,
     adapted_data: Mapping[str, Any] | None = None,
-    loc_prefix: tuple[str | int, ...] = (),
 ) -> NodeConfigValidationError:
     """Build a user-facing ``NodeConfigValidationError`` from a schema validation failure."""
     label = _node_label(node_id, raw_data)
@@ -167,7 +166,7 @@ def format_node_validation_error(
         error_type = problem["type"]
         field_loc = resolve_dsl_loc(
             raw_data,
-            (*loc_prefix, *problem["loc"]),
+            problem["loc"],
             adapted_data=adapted_data,
             missing=error_type == "missing",
             error_type=error_type,

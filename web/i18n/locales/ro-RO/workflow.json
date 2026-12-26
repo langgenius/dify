@@ -110,6 +110,7 @@
   "chatVariable.tips": "Sfaturi",
   "chatVariable.updatedAt": "Actualizat la ",
   "collaboration.capabilityUnavailable": "Nu s-a putut determina dacă colaborarea este disponibilă pentru acest spațiu de lucru.",
+  "collaboration.draftReplaced": "Acest flux de lucru a fost înlocuit de un import sau de o versiune restaurată. Pânza afișează acum noua versiune.",
   "collaboration.historyAction.generic": "Un colaborator a efectuat anulare/refacere",
   "collaboration.joinDenied": "Nu te poți alătura colaborării. Verifică accesul și abonamentul spațiului de lucru, apoi redeschide editorul.",
   "collaboration.joinUnavailable": "Nu s-a putut conecta la colaborare. Modificările de pe acest spațiu de lucru ar putea să nu fie salvate.",

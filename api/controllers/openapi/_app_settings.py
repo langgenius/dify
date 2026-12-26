@@ -3,6 +3,8 @@ builders: their cards add the bound agent's role and whether a published version
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import asdict
 from enum import StrEnum
 from typing import Any, Final, cast
@@ -13,7 +15,6 @@ from werkzeug.exceptions import Forbidden, NotFound
 
 from configs import dify_config
 from controllers.openapi._errors import (
-    WebAppAccessModeConsoleOnly,
     WebAppAccessUnavailable,
     WebAppPublicAccessDisabled,
 )
@@ -23,7 +24,10 @@ from controllers.openapi._models import (
     AgentServiceApi,
     AgentWebApp,
     WebAppAccess,
+    WebAppAccessGroup,
+    WebAppAccessMember,
     WebAppAccessPayload,
+    WebAppAccessResult,
     WebAppToken,
 )
 from controllers.openapi.auth.context import Context
@@ -51,9 +55,6 @@ REGULAR_MODES: Final = (
     AppMode.COMPLETION,
 )
 
-_SETTABLE_ACCESS_MODES: Final = frozenset(
-    {WebAppAccessMode.PUBLIC, WebAppAccessMode.PRIVATE_ALL, WebAppAccessMode.SSO_VERIFIED}
-)
 _ACCESS_REFUSED: Final = "You may not read or change who opens this app."
 
 
@@ -225,25 +226,10 @@ def _member_and_app(ctx: Context) -> tuple[str, AppTarget]:
     return ctx.request_context.account_id, AppTarget(workspace_id=str(ctx.workspace.id), app_id=ctx.app.id)
 
 
-def webapp_access(ctx: Context) -> WebAppAccess:
+@contextmanager
+def _access_errors() -> Generator[None]:
     try:
-        access_mode = application_services().apps.webapp_access_settings.get_mode(*_member_and_app(ctx))
-    except ConsoleAppNotFoundError as error:
-        raise NotFound(str(error)) from error
-    except WebAppAccessSettingsRefusedError as error:
-        raise Forbidden(_ACCESS_REFUSED) from error
-    except WebAppAccessUnavailableError as error:
-        raise WebAppAccessUnavailable() from error
-    return WebAppAccess(access_mode=access_mode)
-
-
-def update_webapp_access(ctx: Context, body: WebAppAccessPayload) -> WebAppAccess:
-    if body.access_mode not in _SETTABLE_ACCESS_MODES:
-        raise WebAppAccessModeConsoleOnly()
-    try:
-        application_services().apps.webapp_access_settings.update(
-            *_member_and_app(ctx), WebAppAccessChange(mode=body.access_mode)
-        )
+        yield
     except ConsoleAppNotFoundError as error:
         raise NotFound(str(error)) from error
     except WebAppAccessSettingsRefusedError as error:
@@ -252,4 +238,24 @@ def update_webapp_access(ctx: Context, body: WebAppAccessPayload) -> WebAppAcces
         raise WebAppPublicAccessDisabled() from error
     except WebAppAccessUnavailableError as error:
         raise WebAppAccessUnavailable() from error
-    return WebAppAccess(access_mode=body.access_mode)
+
+
+def webapp_access(ctx: Context) -> WebAppAccess:
+    access = application_services().apps.webapp_access_settings
+    with _access_errors():
+        mode = access.get_mode(*_member_and_app(ctx))
+        if mode is not WebAppAccessMode.PRIVATE:
+            return WebAppAccess(access_mode=mode)
+        allowed = access.get_allowed_subjects(*_member_and_app(ctx))
+    return WebAppAccess(
+        access_mode=mode,
+        members=[WebAppAccessMember.model_validate(member) for member in allowed.members],
+        groups=[WebAppAccessGroup.model_validate(group) for group in allowed.groups],
+    )
+
+
+def update_webapp_access(ctx: Context, body: WebAppAccessPayload) -> WebAppAccessResult:
+    change = WebAppAccessChange(mode=body.access_mode, group_ids=body.group_ids or (), member_ids=body.member_ids or ())
+    with _access_errors():
+        application_services().apps.webapp_access_settings.update(*_member_and_app(ctx), change)
+    return WebAppAccessResult(access_mode=body.access_mode)

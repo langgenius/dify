@@ -278,7 +278,9 @@ def test_resolve_agent_and_app_once_per_operation(
             context, "agent-1", version_id=None, build=False, for_write=False
         )
         assert selection.version_id == "snapshot-1"
-    assert [read for read in owner_reads if "Agent" in read or "App" in read] == [("Agent", "App")]
+    # An update finds the pair, then locks the Agent before its App.
+    locks = [("Agent",), ("App",)] if operation == "update" else []
+    assert [read for read in owner_reads if "Agent" in read or "App" in read] == [("Agent", "App"), *locks]
 
 
 def test_detail_preserves_the_binding_of_a_separate_runtime_app(

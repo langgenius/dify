@@ -12,8 +12,8 @@ from controllers.openapi._files import upload
 from controllers.openapi._models import FileUploadPayload
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import (
+    APP_API_OR_TESTER,
     CheckAppAccess,
-    CheckAppApiEnabled,
     CheckScope,
     CheckSubject,
     CheckWorkspaceMember,
@@ -46,7 +46,7 @@ class AppFileUploadApi(Resource):
         ),
         requirements=(
             CheckSubject(allowed=(AccountSubject, ExternalSsoSubject)),
-            CheckAppApiEnabled(),
+            APP_API_OR_TESTER,
             CheckWorkspaceMember(),
             CheckScope(Scope.APPS_RUN),
             CheckAppAccess(),

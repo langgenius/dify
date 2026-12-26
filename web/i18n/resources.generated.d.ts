@@ -6435,6 +6435,7 @@ export default interface Resources {
     'code.document_already_finished': 'The document has already been processed. Refresh the page or open the document details.'
     'code.draft_workflow_not_exist': 'The draft workflow has not been initialized yet.'
     'code.draft_workflow_not_sync': 'The workflow was changed elsewhere. Refresh the page and submit again.'
+    'code.draft_workflow_replaced': 'This workflow was replaced by an import or a restored version. Reload the page to see it and go on editing.'
     'code.education_activate_failed': "The education discount couldn't be activated."
     'code.education_activate_limit': 'Too many activation attempts. Try again later.'
     'code.education_verify_failed': "Your education status couldn't be verified."
@@ -7337,6 +7338,7 @@ export default interface Resources {
     'chatVariable.tips': 'Tips'
     'chatVariable.updatedAt': 'Updated at '
     'collaboration.capabilityUnavailable': 'Unable to determine whether collaboration is available for this workspace.'
+    'collaboration.draftReplaced': 'This workflow was replaced by an import or a restored version. The canvas now shows the new version.'
     'collaboration.historyAction.generic': 'A collaborator performed an undo/redo action'
     'collaboration.joinDenied': 'Unable to join collaboration. Check your access and workspace plan, then reopen the editor.'
     'collaboration.joinUnavailable': 'Unable to connect to collaboration. Changes on this canvas may not be saved.'

@@ -182,6 +182,9 @@ const toUint8Array = (value: unknown): Uint8Array | null => {
   return null
 }
 
+type GraphMapName = 'nodes' | 'edges'
+const DRAFT_MAP = 'draft'
+
 export class CollaborationManager {
   private crdtRuntime: CrdtRuntime | null = null
   private crdtRuntimePromise: Promise<CrdtRuntime> | null = null
@@ -190,11 +193,10 @@ export class CollaborationManager {
   private doc: LoroDoc | null = null
   private undoManager: UndoManager | null = null
   private provider: CRDTProvider | null = null
-  private nodesMap: LoroMap<Record<string, Value>> | null = null
-  private edgesMap: LoroMap<Record<string, Value>> | null = null
   private eventEmitter = new EventEmitter()
   private currentAppId: string | null = null
   private reactFlowStore: ReactFlowStore | null = null
+  private getReplacementId: (() => string | null) | undefined
   private isLeader = false
   private leaderId: string | null = null
   private onlineUsers: OnlineUser[] = []
@@ -224,6 +226,8 @@ export class CollaborationManager {
   private rebuildCrdtOnNextConnect = false
   private reconnectedWithFreshDoc = false
   private awaitingSnapshotImport = false
+  // The import whose graph was replaced: a late snapshot of it is not the one being waited for.
+  private outdatedReplacementId: string | null | undefined
   private graphReloadRequired = false
   private crdtGeneration = 0
   private graphReloadToken = 0
@@ -664,8 +668,6 @@ export class CollaborationManager {
     this.provider?.destroy()
     this.undoManager = null
     this.doc = new LoroDoc()
-    this.nodesMap = this.doc.getMap('nodes') as LoroMap<Record<string, Value>>
-    this.edgesMap = this.doc.getMap('edges') as LoroMap<Record<string, Value>>
     this.crdtGeneration += 1
     this.pendingGraphImportEmit = false
     this.pendingGraphResyncBroadcast = false
@@ -738,7 +740,9 @@ export class CollaborationManager {
 
   private handleSnapshotImported = (): void => {
     if (!this.awaitingSnapshotImport) return
+    if (this.sharedReplacementId() === this.outdatedReplacementId) return
 
+    this.outdatedReplacementId = undefined
     const shouldBroadcastSnapshot = this.isLeader && this.pendingGraphResyncBroadcast
     this.clearInitialSyncRetry()
     this.refreshGraphSynchronously()
@@ -754,7 +758,11 @@ export class CollaborationManager {
     return !this.isLeader || this.awaitingSnapshotImport
   }
 
-  async connect(appId: string, reactFlowStore?: ReactFlowStore): Promise<string> {
+  async connect(
+    appId: string,
+    reactFlowStore?: ReactFlowStore,
+    getReplacementId?: () => string | null,
+  ): Promise<string> {
     const connectionId = Math.random().toString(36).substring(2, 11)
     if (this.targetAppId !== appId) {
       this.targetAppId = appId
@@ -769,7 +777,10 @@ export class CollaborationManager {
 
     if (this.currentAppId === appId && this.doc) {
       // Already connected to the same app, only update store if provided and we don't have one
-      if (reactFlowStore && !this.reactFlowStore) this.reactFlowStore = reactFlowStore
+      if (reactFlowStore && !this.reactFlowStore) {
+        this.reactFlowStore = reactFlowStore
+        this.getReplacementId = getReplacementId
+      }
       this.activeConnections.add(connectionId)
 
       return connectionId
@@ -784,7 +795,10 @@ export class CollaborationManager {
     this.hasEstablishedConnection = false
     this.currentAppId = appId
     // Only set store if provided
-    if (reactFlowStore) this.reactFlowStore = reactFlowStore
+    if (reactFlowStore) {
+      this.reactFlowStore = reactFlowStore
+      this.getReplacementId = getReplacementId
+    }
 
     const socket = webSocketClient.connect(appId)
     this.hasEstablishedConnection = socket.connected
@@ -850,10 +864,10 @@ export class CollaborationManager {
     this.undoManager = null
     this.doc = null
     this.provider = null
-    this.nodesMap = null
-    this.edgesMap = null
     this.currentAppId = null
     this.reactFlowStore = null
+    this.getReplacementId = undefined
+    this.outdatedReplacementId = undefined
     this.cursors = {}
     this.onlineUsers = []
     this.nodePanelPresence = {}
@@ -998,6 +1012,7 @@ export class CollaborationManager {
 
     const shouldBroadcastSnapshot = this.pendingGraphResyncBroadcast
     const state = this.reactFlowStore.getState()
+    this.shareReplacementId(this.getReplacementId?.() ?? null)
     this.syncNodes(this.getNodes(), state.getNodes())
     this.syncEdges(this.getEdges(), state.getEdges())
     this.doc.commit()
@@ -1006,20 +1021,51 @@ export class CollaborationManager {
     this.awaitingSnapshotImport = false
     this.reconnectedWithFreshDoc = false
     this.graphReloadRequired = false
+    this.clearUndoStack()
     this.emitGraphReadyState()
     if (shouldBroadcastSnapshot) this.broadcastCurrentGraph()
     return true
   }
 
-  replaceGraphFromCommittedDraft(appId: string, nodes: Node[], edges: Edge[]): boolean {
+  replaceGraphFromCommittedDraft(
+    appId: string,
+    nodes: Node[],
+    edges: Edge[],
+    replacementId: string | null,
+  ): boolean {
     if (this.currentAppId !== appId || !this.doc || !this.canApplyLocalGraphMutation()) return false
 
     // A server-side import or restore replaces the whole draft. Its graph must also replace
     // the CRDT snapshot before a visibility refresh or page close can persist the old graph.
+    this.shareReplacementId(replacementId)
     this.syncNodes(this.getNodes(), nodes)
     this.syncEdges(this.getEdges(), edges)
     this.doc.commit()
     this.clearUndoStack()
+    return true
+  }
+
+  /**
+   * The saved draft was replaced from outside. The shared graph must not be saved again until it
+   * holds another than the outdated one: the leader loads it, the others follow the leader.
+   * Returns false when there is no shared graph.
+   */
+  requireGraphReload(outdatedReplacementId: string | null): boolean {
+    if (!this.doc || !this.hasJoinedRoom || !this.isConnected()) return false
+
+    this.outdatedReplacementId = outdatedReplacementId
+    this.crdtTrusted = false
+    this.clearInitialSyncRetry()
+    this.clearUndoStack()
+    if (this.isLeader) {
+      this.graphReloadRequired = true
+      this.emitGraphReloadRequired()
+    } else {
+      this.awaitingSnapshotImport = true
+      this.pendingInitialSync = true
+      this.requestInitialSyncIfNeeded()
+    }
+    this.emitGraphReadyState()
     return true
   }
 
@@ -1180,7 +1226,9 @@ export class CollaborationManager {
     return this.eventEmitter.on('syncRequest', callback)
   }
 
-  onGraphImport(callback: (payload: { nodes: Node[]; edges: Edge[] }) => void): () => void {
+  onGraphImport(
+    callback: (payload: { nodes: Node[]; edges: Edge[]; replacementId: string | null }) => void,
+  ): () => void {
     return this.eventEmitter.on('graphImport', callback)
   }
 
@@ -1437,9 +1485,19 @@ export class CollaborationManager {
     })
   }
 
+  private subscribeToGraph(
+    name: GraphMapName,
+    onChange: (event: LoroSubscribeEvent) => void,
+  ): void {
+    this.doc?.subscribe((event) => {
+      const names = [this.graphMapKey(name), DRAFT_MAP]
+      if (event.events.some(({ path }) => names.includes(String(path[0])))) onChange(event)
+    })
+  }
+
   private setupSubscriptions(): void {
     const generation = this.crdtGeneration
-    this.nodesMap?.subscribe((event: LoroSubscribeEvent) => {
+    this.subscribeToGraph('nodes', (event) => {
       if (generation !== this.crdtGeneration) return
 
       const reactFlowStore = this.reactFlowStore
@@ -1522,7 +1580,7 @@ export class CollaborationManager {
       })
     })
 
-    this.edgesMap?.subscribe((event: LoroSubscribeEvent) => {
+    this.subscribeToGraph('edges', (event) => {
       if (generation !== this.crdtGeneration) return
 
       const reactFlowStore = this.reactFlowStore
@@ -1604,6 +1662,7 @@ export class CollaborationManager {
       this.eventEmitter.emit('graphImport', {
         nodes: mergedNodes,
         edges: mergedEdges,
+        replacementId: this.sharedReplacementId(),
       })
     })
   }
@@ -1613,6 +1672,7 @@ export class CollaborationManager {
     this.eventEmitter.emit('graphImport', {
       nodes: mergedNodes,
       edges: this.getEdges(),
+      replacementId: this.sharedReplacementId(),
     })
   }
 
@@ -2016,7 +2076,7 @@ export class CollaborationManager {
           if (!this.awaitingSnapshotImport) {
             this.clearInitialSyncRetry()
             this.pendingInitialSync = false
-          } else if (!wasAwaitingSnapshotImport) {
+          } else if (!wasAwaitingSnapshotImport || wasLeader) {
             this.clearInitialSyncRetry()
             this.pendingInitialSync = true
             this.requestInitialSyncIfNeeded()
@@ -2156,9 +2216,41 @@ export class CollaborationManager {
 
     if (!nodes.length && !edges.length) return
 
+    this.shareReplacementId(this.getReplacementId?.() ?? null)
     this.syncNodes([], nodes)
     this.syncEdges([], edges)
     this.doc.commit()
+  }
+
+  // Every import has its own maps, so an edit of the old graph that arrives late changes nothing.
+  private get nodesMap(): LoroMap<Record<string, Value>> | null {
+    return this.graphMap('nodes')
+  }
+
+  private get edgesMap(): LoroMap<Record<string, Value>> | null {
+    return this.graphMap('edges')
+  }
+
+  private graphMap(name: GraphMapName): LoroMap<Record<string, Value>> | null {
+    if (!this.doc) return null
+    return this.doc.getMap(this.graphMapKey(name)) as LoroMap<Record<string, Value>>
+  }
+
+  private graphMapKey(name: GraphMapName): string {
+    const replacementId = this.sharedReplacementId()
+    return replacementId ? `${name}:${replacementId}` : name
+  }
+
+  // The shared graph carries the import it comes from, so that a page that takes the graph from
+  // another page never holds it under a newer import's id.
+  private shareReplacementId(replacementId: string | null): void {
+    if (replacementId !== this.sharedReplacementId())
+      this.doc?.getMap(DRAFT_MAP).set('replacementId', replacementId)
+  }
+
+  private sharedReplacementId(): string | null {
+    const replacementId = this.doc?.getMap(DRAFT_MAP).get('replacementId')
+    return typeof replacementId === 'string' ? replacementId : null
   }
 
   private broadcastCurrentGraph(): void {

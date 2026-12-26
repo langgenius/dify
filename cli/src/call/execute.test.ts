@@ -1,5 +1,5 @@
 import type { TestWorld } from '@test/fixtures/kernel'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { testContext } from '@test/fixtures/kernel'
 import { afterEach, expect, it } from 'vite-plus/test'
@@ -57,6 +57,15 @@ it('refuses --only without --stream, exit 2, before any op request', async () =>
   await expect((await w.ctx.get(commands)).run()).rejects.toMatchObject({
     code: 'usage_invalid_flag',
     message: '--only requires --stream',
+  })
+  expect(w.mock.requestCount).toBe(1) // only the first-run catalog fetch
+})
+
+it('refuses --into with --output, exit 2, before any op request', async () => {
+  const w = await world(['export', 'skill', '--into', 'app', '--output', 'app.zip'])
+  await expect((await w.ctx.get(commands)).run()).rejects.toMatchObject({
+    code: 'usage_invalid_flag',
+    message: '--into and --output cannot be used together',
   })
   expect(w.mock.requestCount).toBe(1) // only the first-run catalog fetch
 })
@@ -211,4 +220,23 @@ it('registers the stream abort as a deferred cleanup', async () => {
   ])
   await (await w.ctx.get(commands)).run()
   expect(w.ctx.deferred).toHaveLength(1)
+})
+
+it.each([
+  ['check', 'console_app', 'package', '--app-id', 'app-1'],
+  ['import', 'skill'],
+])('takes a folder path for --files and sends it to the server: %s %s', async (...words) => {
+  const seed = await world([])
+  const folder = join(seed.dir, 'edited')
+  mkdirSync(folder)
+  writeFileSync(join(folder, 'app.yaml'), 'kind: app')
+  const w = await testContext({
+    login: true,
+    argv: [...words, '--files', folder],
+    reuseDirOf: seed,
+  })
+  worlds.push(w)
+
+  // The mock has no such route: its 404 proves the folder passed the local input check.
+  await expect((await w.ctx.get(commands)).run()).rejects.toMatchObject({ httpStatus: 404 })
 })

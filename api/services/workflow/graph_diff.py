@@ -9,14 +9,17 @@ from typing import Any, Final
 
 from pydantic import BaseModel, Field
 
+from constants.trigger import TRIGGER_NODE_TYPES
 from core.db.session_factory import session_factory
+from domain.workflow.canvas import CANVAS_STATE_KEYS
+from graphon.enums import BuiltinNodeTypes
 from graphon.variables import SecretVariable, VariableBase
 from libs import helper
 from models.model import App
 from models.workflow import Workflow
 from services.workflow.node_defaults import fill_node_data
 
-_DATA_UI_KEYS: Final = frozenset({"selected", "_connectedSourceHandleIds", "_connectedTargetHandleIds"})
+_ENTRY_TYPES: Final = frozenset({BuiltinNodeTypes.START, BuiltinNodeTypes.DATASOURCE, *TRIGGER_NODE_TYPES})
 
 
 @dataclass(frozen=True)
@@ -54,7 +57,7 @@ def _data(node: Mapping[str, Any]) -> dict[str, Any]:
     data = node.get("data")
     if not isinstance(data, Mapping):
         return {}
-    return {k: v for k, v in fill_node_data(data).items() if k not in _DATA_UI_KEYS}
+    return {k: v for k, v in fill_node_data(data).items() if k not in CANVAS_STATE_KEYS}
 
 
 def _change(node: Mapping[str, Any], fields: list[str] | None = None) -> NodeChange:
@@ -74,11 +77,22 @@ def _edges(graph: Mapping[str, Any]) -> set[str]:
 
 def _runnable(graph: Mapping[str, Any]) -> dict[str, Any]:
     """The graph as a run sees it: the editor's layout and selection state don't count."""
-    return {"nodes": {i: _data(n) for i, n in _nodes(graph).items()}, "edges": sorted(_edges(graph))}
+    nodes = _nodes(graph)
+    return {
+        "nodes": {i: {"data": _data(n), "parent": n.get("parentId")} for i, n in nodes.items()},
+        # A run without a chosen entry starts at the first of these, and follows a step's edges in their order.
+        "entries": [i for i, n in nodes.items() if _data(n).get("type") in _ENTRY_TYPES],
+        "edges": [
+            [e.get("source"), e.get("sourceHandle") or "source", e.get("target"), e.get("targetHandle") or "target"]
+            for e in graph.get("edges") or []
+            if isinstance(e, Mapping)
+        ],
+    }
 
 
 def same_graph(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
-    return _runnable(a) == _runnable(b)
+    # As JSON, because Python takes true and 1 for equal.
+    return json.dumps(_runnable(a), sort_keys=True) == json.dumps(_runnable(b), sort_keys=True)
 
 
 def _variable(variable: VariableBase) -> dict[str, Any]:

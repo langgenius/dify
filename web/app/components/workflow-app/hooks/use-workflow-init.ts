@@ -109,6 +109,7 @@ export const useWorkflowInit = () => {
         isWorkflowDataLoaded: true,
       })
       setSyncWorkflowDraftHash(initialData.hash, res.graph)
+      workflowStore.setState({ draftReplacementId: res.graph.replacement_id ?? null })
       setIsLoading(false)
     } catch (error: unknown) {
       const draftMissing =

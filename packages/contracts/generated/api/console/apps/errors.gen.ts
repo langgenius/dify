@@ -594,6 +594,14 @@ const zDraftWorkflowNotSyncError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zDraftWorkflowReplacedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('draft_workflow_replaced'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zAgentSoulLockedError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -1631,6 +1639,7 @@ export const get100Errors = {
 export const post76Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   draft_workflow_not_sync: { status: 409, data: zDraftWorkflowNotSyncError },
+  draft_workflow_replaced: { status: 409, data: zDraftWorkflowReplacedError },
 }
 
 export const post77Errors = {

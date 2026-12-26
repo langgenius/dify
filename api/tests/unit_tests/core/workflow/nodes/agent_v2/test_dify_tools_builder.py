@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
+from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
@@ -240,6 +241,41 @@ def _build(
     )
     assert layers.core_tools is None
     return layers.plugin_tools
+
+
+@pytest.mark.parametrize(
+    ("credentials", "found_type", "expected"),
+    [
+        ({"key": "secret"}, CredentialType.OAUTH2, "oauth2"),
+        ({"key": "secret"}, CredentialType.API_KEY, "api-key"),
+        ({}, CredentialType.API_KEY, "unauthorized"),
+    ],
+)
+def test_a_tool_that_names_no_account_runs_as_the_kind_of_account_that_was_found(
+    credentials: dict[str, str], found_type: CredentialType, expected: str
+):
+    tool = _tool()
+    assert tool.runtime is not None
+    tool.runtime.credentials = dict(credentials)
+    tool.runtime.credential_type = found_type
+    tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_id": "acme/courier/courier",
+                    "provider_type": "builtin",
+                    "tool_name": "search",
+                    "credential_type": "unauthorized",
+                    "runtime_parameters": {"region": "us"},
+                }
+            ]
+        }
+    )
+
+    result = _build(WorkflowAgentDifyToolsBuilder(tool_runtime_provider=FakeRuntimeProvider(tool)), tools)
+
+    assert result is not None
+    assert result.tools[0].credential_type == expected
 
 
 def test_builds_dify_plugin_tools_layer_from_existing_tool_runtime():
