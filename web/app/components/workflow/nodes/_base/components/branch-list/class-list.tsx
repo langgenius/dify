@@ -5,7 +5,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import { memo, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { v4 as uuid4 } from 'uuid'
@@ -231,4 +231,4 @@ const ClassList = ({
     </Collapse>
   )
 }
-export default memo(ClassList)
+export default ClassList

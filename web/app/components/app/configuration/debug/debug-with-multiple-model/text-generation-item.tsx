@@ -3,7 +3,6 @@ import type { OnSend, TextGenerationConfig } from '@/app/components/base/text-ge
 import { useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { cloneDeep } from 'es-toolkit/object'
-import { memo } from 'react'
 import { toast } from '@/app/components/app/configuration/toast'
 import TextGeneration from '@/app/components/app/text-generate/item'
 import { useFeatures } from '@/app/components/base/features/hooks'
@@ -151,4 +150,4 @@ const TextGenerationItem = ({ modelAndParameter }: TextGenerationItemProps) => {
   )
 }
 
-export default memo(TextGenerationItem)
+export default TextGenerationItem

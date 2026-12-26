@@ -1,5 +1,4 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RAG_PIPELINE_PREVIEW_CHUNK_NUM } from '@/config'
 import { ChunkCardList } from '../../../../chunk-card-list'
@@ -64,4 +63,4 @@ const ResultPreview = ({ isRunning, outputs, error, onSwitchToDetail }: ResultTe
   )
 }
 
-export default memo(ResultPreview)
+export default ResultPreview

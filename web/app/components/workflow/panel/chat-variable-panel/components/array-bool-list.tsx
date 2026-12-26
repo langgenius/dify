@@ -1,7 +1,6 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { produce } from 'immer'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import RemoveButton from '@/app/components/workflow/nodes/_base/components/remove-button'
 import BoolValue from './bool-value'
@@ -56,4 +55,4 @@ const ArrayValueList = ({ className, list, onChange }: Props) => {
     </div>
   )
 }
-export default memo(ArrayValueList)
+export default ArrayValueList

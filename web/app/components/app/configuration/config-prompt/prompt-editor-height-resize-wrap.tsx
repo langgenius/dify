@@ -2,7 +2,7 @@ import type { JSX, MouseEvent as ReactMouseEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { memo, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getKeyboardResizeValue } from '@/app/components/base/resize-handle/keyboard'
 
@@ -133,4 +133,4 @@ const PromptEditorHeightResizeWrap = ({
     </div>
   )
 }
-export default memo(PromptEditorHeightResizeWrap)
+export default PromptEditorHeightResizeWrap

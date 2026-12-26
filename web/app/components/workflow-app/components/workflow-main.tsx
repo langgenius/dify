@@ -78,7 +78,9 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
   const reactFlow = useReactFlow()
   const { getWorkflowDraftGraphForCanvas } = useWorkflowDraftGraphForCanvas(appDetail.mode)
 
-  const reactFlowStore = {
+  // Collaboration reconnects when this adapter changes, so it has to outlive every render. The
+  // React Flow methods it calls read the live store and stay valid.
+  const [reactFlowStore] = useState(() => ({
     getState: () => ({
       getNodes: () => reactFlow.getNodes(),
       // oxlint-disable-next-line dify/no-raw-reactflow-graph-write -- The collaboration manager applies CRDT imports to the canvas through this adapter.
@@ -87,11 +89,8 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       // oxlint-disable-next-line dify/no-raw-reactflow-graph-write -- The collaboration manager applies CRDT imports to the canvas through this adapter.
       setEdges: (edgesToSet: Edge[]) => reactFlow.setEdges(edgesToSet),
     }),
-  }
-  const getDraftReplacementId = useCallback(
-    () => workflowStore.getState().draftReplacementId,
-    [workflowStore],
-  )
+  }))
+  const [getDraftReplacementId] = useState(() => () => workflowStore.getState().draftReplacementId)
   const permissionContext = useAtomValue(permissionContextAtom)
   const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
   const {

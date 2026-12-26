@@ -1,7 +1,7 @@
 import type { StartNodeType } from '../nodes/start/types'
 import type { InputVar } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import { useCheckInputsForms } from '@/app/components/base/chat/chat/check-input-forms-hooks'
@@ -141,4 +141,4 @@ const InputsPanel = ({ onRun, beforeRun, preparingRun = false, disabled = false 
   )
 }
 
-export default memo(InputsPanel)
+export default InputsPanel

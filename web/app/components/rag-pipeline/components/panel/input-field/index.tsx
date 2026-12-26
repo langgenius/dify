@@ -19,7 +19,7 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { lazy, memo, Suspense, useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes, useStore as useReactFlowStore } from 'reactflow'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
@@ -324,4 +324,4 @@ const InputFieldPanel = () => {
   )
 }
 
-export default memo(InputFieldPanel)
+export default InputFieldPanel

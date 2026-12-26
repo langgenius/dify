@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Panel from '@/app/components/app/configuration/base/feature-panel'
 import { OperationButton } from '@/app/components/app/configuration/base/operation-button'
@@ -45,4 +44,4 @@ const HistoryPanel = ({ showWarning, onShowEditModal }: Props) => {
     </Panel>
   )
 }
-export default memo(HistoryPanel)
+export default HistoryPanel

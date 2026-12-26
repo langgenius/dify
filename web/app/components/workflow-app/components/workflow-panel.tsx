@@ -1,7 +1,7 @@
 import type { PanelProps } from '@/app/components/workflow/panel'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-app/store/workflow'
@@ -153,4 +153,4 @@ const WorkflowPanel = () => {
   return <Panel {...panelProps} />
 }
 
-export default memo(WorkflowPanel)
+export default WorkflowPanel

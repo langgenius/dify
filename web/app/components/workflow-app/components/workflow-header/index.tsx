@@ -1,7 +1,7 @@
 import type { HeaderProps } from '@/app/components/workflow/header'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-app/store/workflow'
 import { editorResourceAtom, isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import Header from '@/app/components/workflow/header'
@@ -53,4 +53,4 @@ const WorkflowHeader = () => {
   return <Header {...headerProps} />
 }
 
-export default memo(WorkflowHeader)
+export default WorkflowHeader

@@ -1,5 +1,4 @@
 import type { CustomActionsProps } from '@/app/components/base/form/components/form/actions'
-import { memo } from 'react'
 import { generateZodSchema } from '@/app/components/base/form/form-scenarios/base/utils'
 import { useConfigurations, useInitialData } from '../../../../../hooks/use-input-fields'
 import Actions from './actions'
@@ -33,4 +32,4 @@ const DocumentProcessing = ({ dataSourceNodeId, onProcess, onBack }: DocumentPro
   )
 }
 
-export default memo(DocumentProcessing)
+export default DocumentProcessing

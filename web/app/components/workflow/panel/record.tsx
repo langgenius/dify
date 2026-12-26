@@ -1,6 +1,5 @@
 import type { WorkflowRunDetailResponse } from '@/models/log'
 import { useAtomValue } from 'jotai'
-import { memo } from 'react'
 import { editorAppIdAtom, editorResourceAtom } from '../editor-resource/state'
 import { useWorkflowUpdate } from '../hooks/use-workflow-update'
 import Run from '../run'
@@ -45,4 +44,4 @@ const Record = () => {
   )
 }
 
-export default memo(Record)
+export default Record

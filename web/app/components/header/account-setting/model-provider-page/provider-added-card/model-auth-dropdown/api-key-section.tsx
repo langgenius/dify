@@ -1,6 +1,5 @@
 import type { Credential, ModelProvider } from '../../declarations'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import CredentialItem from '../../model-auth/credential-menu/credential-item'
@@ -83,4 +82,4 @@ function ApiKeySection({
   )
 }
 
-export default memo(ApiKeySection)
+export default ApiKeySection

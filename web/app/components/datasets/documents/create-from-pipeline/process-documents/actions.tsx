@@ -1,5 +1,4 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type ActionsProps = {
@@ -24,4 +23,4 @@ const Actions = ({ onBack, runDisabled, onProcess }: ActionsProps) => {
   )
 }
 
-export default memo(Actions)
+export default Actions

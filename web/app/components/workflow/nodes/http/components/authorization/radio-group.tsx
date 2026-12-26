@@ -1,5 +1,4 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 
 type Option = {
   value: string
@@ -52,4 +51,4 @@ const RadioGroup = ({ options, value, onChange }: Props) => {
     </div>
   )
 }
-export default memo(RadioGroup)
+export default RadioGroup

@@ -3,6 +3,7 @@ import type { DocumentProcessingTask, LogicalDocument } from '../models'
 import type { DocumentRowAction } from '../state/row-actions'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom, useStore } from 'jotai'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleClient, consoleQuery } from '@/service/console'
@@ -41,8 +42,9 @@ import {
 import { removeDocumentFromSelectionAtom } from '../state/selection'
 import { queryKeyMatchesKnowledgeSpace } from '../tasks/recovery'
 
+// Row hooks keep the atoms of the first document they receive: key the component by document id.
 export function useDocumentRowPendingAction(documentId: string) {
-  const pendingActionAtom = createDocumentRowPendingActionAtom(documentId)
+  const [pendingActionAtom] = useState(() => createDocumentRowPendingActionAtom(documentId))
   return useAtomValue(pendingActionAtom)
 }
 
@@ -60,7 +62,7 @@ function useDocumentActionLock(documentId: string, action: DocumentRowAction) {
 }
 
 function useDocumentCanEdit(documentId: string) {
-  const canEditAtom = createDocumentRowCanEditAtom(documentId)
+  const [canEditAtom] = useState(() => createDocumentRowCanEditAtom(documentId))
   return useAtomValue(canEditAtom)
 }
 

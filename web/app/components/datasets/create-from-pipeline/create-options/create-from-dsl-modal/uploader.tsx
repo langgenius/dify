@@ -2,7 +2,7 @@ import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatFileSize } from '@/utils/format'
 
@@ -93,4 +93,4 @@ const Uploader = ({ file, updateFile, className }: Props) => {
     </div>
   )
 }
-export default memo(Uploader)
+export default Uploader

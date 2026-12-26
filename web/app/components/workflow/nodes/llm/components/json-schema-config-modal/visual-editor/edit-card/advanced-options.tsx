@@ -1,7 +1,7 @@
 import type { FocusEvent } from 'react'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export type AdvancedOptionsType = {
@@ -73,4 +73,4 @@ const AdvancedOptions = ({ onChange, options }: AdvancedOptionsProps) => {
   )
 }
 
-export default memo(AdvancedOptions)
+export default AdvancedOptions

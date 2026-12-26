@@ -1,5 +1,5 @@
 import { Breadcrumb, BreadcrumbList } from '@langgenius/dify-ui/breadcrumb'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDataSourceStore, useDataSourceStoreWithSelector } from '../../../../store'
 import Bucket from './bucket'
@@ -169,4 +169,4 @@ const Breadcrumbs = ({
   )
 }
 
-export default memo(Breadcrumbs)
+export default Breadcrumbs

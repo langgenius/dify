@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useEffect } from 'react'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -172,4 +172,4 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
     </div>
   )
 }
-export default memo(DatasetDetailLayout)
+export default DatasetDetailLayout

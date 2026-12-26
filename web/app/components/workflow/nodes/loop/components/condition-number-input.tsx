@@ -11,7 +11,7 @@ import {
 } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { capitalize } from 'es-toolkit/string'
-import { memo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarReferenceVars from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
@@ -146,4 +146,4 @@ const ConditionNumberInput = ({
   )
 }
 
-export default memo(ConditionNumberInput)
+export default ConditionNumberInput

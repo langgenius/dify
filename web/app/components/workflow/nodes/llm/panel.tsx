@@ -12,7 +12,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -396,4 +396,4 @@ const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

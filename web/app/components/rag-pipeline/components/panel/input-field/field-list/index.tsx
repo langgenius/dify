@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import type { InputVar } from '@/models/pipeline'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import RemoveEffectVarConfirm from '@/app/components/workflow/nodes/_base/components/remove-effect-var-confirm'
 import FieldListContainer from './field-list-container'
@@ -76,4 +75,4 @@ const FieldList = ({
   )
 }
 
-export default memo(FieldList)
+export default FieldList
