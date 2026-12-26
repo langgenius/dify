@@ -1,7 +1,7 @@
 import type { DocumentDetailResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { BuiltInMetadataItem, MetadataItemWithValue } from '../types'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { get } from 'es-toolkit/compat'
+import get from 'es-toolkit/compat/get'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'

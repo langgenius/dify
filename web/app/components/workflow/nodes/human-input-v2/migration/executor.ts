@@ -11,8 +11,8 @@ import {
   zNodeDataMigrationResponse,
 } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { ORPCError } from '@orpc/client'
-import { isEqual } from 'es-toolkit'
 import { cloneDeep } from 'es-toolkit/object'
+import { isEqual } from 'es-toolkit/predicate'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleClient } from '@/service/console'
 import { normalizeHumanInputFormInput } from '../../human-input/shared/types'

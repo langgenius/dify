@@ -7,7 +7,7 @@ import {
   PreviewCard,
   PreviewCardTrigger,
 } from '@langgenius/dify-ui/preview-card'
-import { groupBy } from 'es-toolkit/compat'
+import groupBy from 'es-toolkit/compat/groupBy'
 import { Fragment, memo, useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
