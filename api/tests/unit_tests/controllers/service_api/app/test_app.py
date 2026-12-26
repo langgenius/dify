@@ -243,6 +243,7 @@ def test_get_info_queries_authenticated_app(
         tags=("test-tag",),
         mode=AppMode.CHAT.value,
         author_name="Test Author",
+        workflow_id=None,
     )
     monkeypatch.setattr(
         app_controller,
@@ -260,6 +261,41 @@ def test_get_info_queries_authenticated_app(
         "tags": ["test-tag"],
         "mode": AppMode.CHAT.value,
         "author_name": "Test Author",
+        "workflow_id": None,
+    }
+
+
+def test_get_info_returns_workflow_id_for_workflow_app(
+    flask_app: Flask,
+    authenticated_controller: AppDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app_definitions = Mock()
+    app_definitions.get_summary.return_value = AppDefinitionSummary(
+        name="Workflow App",
+        description="A workflow application",
+        tags=("wf",),
+        mode=AppMode.WORKFLOW.value,
+        author_name="Test Author",
+        workflow_id="44444444-4444-4444-4444-444444444444",
+    )
+    monkeypatch.setattr(
+        app_controller,
+        "application_services",
+        lambda: _Services(app_definitions),
+    )
+
+    with flask_app.test_request_context("/info", headers={"Authorization": "Bearer token"}):
+        response = AppInfoApi().get(app_model=App())
+
+    app_definitions.get_summary.assert_called_once_with(authenticated_controller.app_id)
+    assert response == {
+        "name": "Workflow App",
+        "description": "A workflow application",
+        "tags": ["wf"],
+        "mode": AppMode.WORKFLOW.value,
+        "author_name": "Test Author",
+        "workflow_id": "44444444-4444-4444-4444-444444444444",
     }
 
 

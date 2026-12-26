@@ -64,6 +64,8 @@ class AppDefinitionSummary(NamedTuple):
     tags: tuple[str, ...]
     mode: str
     author_name: str | None
+    # Non-workflow app modes have no published workflow version.
+    workflow_id: str | None
 
 
 class AppRuntimeIdentity(NamedTuple):

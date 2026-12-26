@@ -228,7 +228,7 @@ def test_get_tool_icons_rejects_missing_app() -> None:
 
 def test_get_summary_returns_repository_record() -> None:
     service, definitions = _service()
-    summary = AppDefinitionSummary("Test App", "A test application", ("tag",), "chat", "Test Author")
+    summary = AppDefinitionSummary("Test App", "A test application", ("tag",), "chat", "Test Author", None)
     definitions.get_summary.return_value = summary
 
     assert service.get_summary("app-1") == summary

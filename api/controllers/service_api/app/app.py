@@ -22,6 +22,9 @@ class AppInfoResponse(ResponseModel):
     tags: list[str]
     mode: str
     author_name: str | None
+    workflow_id: str | None = Field(
+        description="Nullable. Published workflow ID for workflow/advanced-chat apps; null otherwise."
+    )
 
 
 URLString = Annotated[str, WithJsonSchema({"format": "url", "type": "string"})]
@@ -121,7 +124,10 @@ class AppInfoApi(Resource):
     @error_responses(AppUnavailableError)
     @service_api_ns.doc(
         summary="Get App Info",
-        description="Retrieve basic information about this application, including name, description, tags, and mode.",
+        description=(
+            "Retrieve basic information about this application, including name, description, tags, mode, "
+            "and workflow_id."
+        ),
         tags=["Applications"],
         responses={
             200: "Basic information of the application.",
@@ -145,7 +151,7 @@ class AppInfoApi(Resource):
     def get(self, app_model: App):
         """Get app information.
 
-        Returns basic information about the application including name, description, tags, and mode.
+        Returns basic information about the application including name, description, tags, mode, and workflow_id.
         """
         try:
             summary = application_services().app_definitions.get_summary(app_model.id)
