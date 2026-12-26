@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 from openpyxl import Workbook, load_workbook
 from openpyxl.drawing.image import Image as WorksheetImage
+from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.worksheet import Worksheet
 from PIL import Image
 
@@ -125,6 +126,50 @@ class TestExcelExtractor:
         assert docs[0].page_content == '"Name":"Alice";"Link":"[Doc](https://example.com/doc)"'
         assert docs[1].page_content == '"Name":"";"Link":"123"'
         assert all(doc.metadata["source"] == str(path) for doc in docs)
+
+    def test_extract_xlsx_preserves_web_link_locations(self, tmp_path: Path) -> None:
+        """Keep distinct destinations behind identical display labels.
+
+        Precondition: the workbook stores web fragments separately from link targets.
+        Postcondition: the extractor restores each fragment once and leaves internal links alone.
+        """
+        workbook, sheet = _workbook_with_rows(
+            [("Topic", "Link"), ("Refunds", "Policy"), ("Delivery", "Policy"), ("FAQ", "Guide"), ("Index", "Top")]
+        )
+        guide = "https://example.org/guide?v=2"
+        sheet["B2"].hyperlink = Hyperlink(ref="B2", target=guide, location="refunds")
+        sheet["B3"].hyperlink = Hyperlink(ref="B3", target=guide, location="delivery times")
+        sheet["B4"].hyperlink = Hyperlink(ref="B4", target=f"{guide}#faq", location="faq")
+        sheet["B5"].hyperlink = Hyperlink(ref="B5", location="Data!A1")
+        path = tmp_path / "handbook.xlsx"
+        workbook.save(path)
+        workbook.close()
+
+        docs = ExcelExtractor(str(path)).extract()
+
+        assert [doc.page_content for doc in docs] == [
+            '"Topic":"Refunds";"Link":"[Policy](https://example.org/guide?v=2#refunds)"',
+            '"Topic":"Delivery";"Link":"[Policy](https://example.org/guide?v=2#delivery%20times)"',
+            '"Topic":"FAQ";"Link":"[Guide](https://example.org/guide?v=2#faq)"',
+            '"Topic":"Index";"Link":"Top"',
+        ]
+
+    def test_extract_xlsx_keeps_the_original_link_label_for_blank_cells(self, tmp_path: Path) -> None:
+        """Add the fragment to the destination only.
+
+        Precondition: a saved cell has a web target, a separate location and a whitespace label.
+        Postcondition: the Markdown label falls back to the original target, including its query.
+        """
+        workbook, sheet = _workbook_with_rows([("Topic", "Link"), ("Refunds", "  ")])
+        guide = "https://example.org/guide?lang=en"
+        sheet["B2"].hyperlink = Hyperlink(ref="B2", target=guide, location="refunds")
+        path = tmp_path / "blank-label.xlsx"
+        workbook.save(path)
+        workbook.close()
+
+        docs = ExcelExtractor(str(path)).extract()
+
+        assert [doc.page_content for doc in docs] == [f'"Topic":"Refunds";"Link":"[{guide}]({guide}#refunds)"']
 
     def test_extract_xlsx_turns_embedded_images_into_markdown_links(
         self,
