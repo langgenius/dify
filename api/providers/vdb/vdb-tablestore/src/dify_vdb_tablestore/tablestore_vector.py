@@ -350,6 +350,7 @@ class TableStoreVector(BaseVector):
     def _search_by_full_text(
         self, query: str, document_ids_filter: list[str] | None, top_k: int, score_threshold: float
     ) -> list[Document]:
+        """Return full-text hits, applying an inclusive score threshold only when BM25 normalization is enabled."""
         bool_query = tablestore.BoolQuery(must_queries=[], filter_queries=[], should_queries=[], must_not_queries=[])
         bool_query.must_queries.append(tablestore.MatchQuery(text=query, field_name=Field.CONTENT_KEY))
 
@@ -374,8 +375,7 @@ class TableStoreVector(BaseVector):
             if self._normalize_full_text_bm25_score:
                 score = self._normalize_score_exp_decay(search_hit.score)
 
-            # skip when score is below threshold and use normalize score
-            if score and score <= score_threshold:
+            if score is not None and score < score_threshold:
                 continue
 
             ots_column_map = {}
@@ -388,7 +388,7 @@ class TableStoreVector(BaseVector):
             vector_str = ots_column_map.get(Field.VECTOR)
             vector = json.loads(vector_str) if vector_str else None
 
-            if score:
+            if score is not None:
                 metadata["score"] = score
 
             documents.append(
