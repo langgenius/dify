@@ -11,6 +11,7 @@ import logging
 import mimetypes
 import os
 from typing import TypedDict, override
+from urllib.parse import quote
 
 import pandas as pd
 from openpyxl import load_workbook
@@ -130,14 +131,20 @@ class ExcelExtractor(BaseExtractor):
             for excel_sheet_name in excel_file.sheet_names:
                 df = excel_file.parse(sheet_name=excel_sheet_name)
                 df.dropna(how="all", inplace=True)
+                links = self._xls_web_links(excel_file, excel_sheet_name)
 
-                for _, series_row in df.iterrows():
+                for row_idx, series_row in df.iterrows():
                     page_content = []
-                    for k, v in series_row.items():
+                    for col_idx, (k, v) in enumerate(series_row.items()):
                         if pd.notna(v):
+                            # dropna preserves the original index even across empty rows.
+                            url = links.get((row_idx, col_idx)) if isinstance(row_idx, int) else None
+                            value = str(v)
+                            if url:
+                                value = f"[{value}]({url})"
                             # Escape embedded double quotes like the .xlsx branch
                             # does, so quoted cell values do not corrupt the row.
-                            value = str(v).replace('"', '\\"')
+                            value = value.replace('"', '\\"')
                             page_content.append(f'"{k}":"{value}"')
                     documents.append(
                         Document(page_content=";".join(page_content), metadata={"source": self._file_path})
@@ -146,6 +153,27 @@ class ExcelExtractor(BaseExtractor):
             raise ValueError(f"Unsupported file extension: {file_extension}")
 
         return documents
+
+    @staticmethod
+    def _xls_web_links(excel_file: pd.ExcelFile, sheet_name: str) -> dict[tuple[int, int], str]:
+        """Read native web links for a sheet parsed with the default header.
+
+        Return HTTP(S) targets keyed by DataFrame row and column without opening them.
+        A reader without workbook metadata yields no links. Sheet read errors propagate.
+        """
+        if not hasattr(excel_file, "book"):
+            return {}
+        sheet = excel_file.book.sheet_by_name(sheet_name)
+        urls: dict[tuple[int, int], str] = {}
+        for (row, col), link in sheet.hyperlink_map.items():
+            target = link.url_or_path
+            if link.type == "url" and isinstance(target, str) and target.lower().startswith(("https://", "http://")):
+                if link.textmark and "#" not in target:
+                    fragment = quote(link.textmark.removeprefix("#"), safe="/?:@!$&'*,;=+%")
+                    target = f"{target}#{fragment}"
+                # xlrd counts the header as row zero. Pandas starts at the first data row.
+                urls[row - 1, col] = target
+        return urls
 
     def _extract_images_from_sheet(
         self, sheet_name: str, sheet, valid_columns: set[int], min_row: int

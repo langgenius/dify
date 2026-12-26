@@ -105,6 +105,25 @@ def _fail_on_second_row_scan(worksheet: Worksheet, monkeypatch: pytest.MonkeyPat
 
 
 class TestExcelExtractor:
+    def test_extract_xls_keeps_native_web_links_on_their_original_rows(self) -> None:
+        """Read a BIFF8 workbook with two sheets and a blank row between identical labels.
+
+        The fixture has web links on B2 and B4 of both sheets and a file URL on B5.
+        Only the web targets should appear in the six emitted rows, in workbook order.
+        """
+        path = Path(__file__).with_name("fixtures") / "policy-links.xls"
+        docs = ExcelExtractor(str(path)).extract()
+
+        assert [doc.page_content for doc in docs] == [
+            '"Case":"Return";"Reference":"[Policy](https://example.org/retail#returns)"',
+            '"Case":"Delivery";"Reference":"[Policy](https://example.org/retail/shipping)"',
+            '"Case":"Other";"Reference":"No link"',
+            '"Case":"Return";"Reference":"[Policy](https://example.org/wholesale#returns%20&%20credit)"',
+            '"Case":"Delivery";"Reference":"[Policy](https://example.org/wholesale/shipping)"',
+            '"Case":"Other";"Reference":"No link"',
+        ]
+        assert all(doc.metadata == {"source": str(path)} for doc in docs)
+
     def test_extract_xlsx_with_hyperlinks_and_sheet_skip(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         workbook, sheet = _workbook_with_rows([("Name", "Link"), ("Alice", "Doc"), (None, 123)])
         sheet["B2"].hyperlink = "https://example.com/doc"
