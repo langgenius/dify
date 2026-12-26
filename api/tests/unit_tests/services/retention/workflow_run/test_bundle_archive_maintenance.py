@@ -184,7 +184,7 @@ def _sample_archive_records() -> dict[str, list[dict[str, Any]]]:
             {"id": "node-1", "workflow_run_id": "run-1"},
         ],
         workflow_node_execution_offload=[
-            {"id": "offload-1", "node_execution_id": "node-1"},
+            {"id": "offload-1", "node_execution_id": "node-1", "file_id": "file-1"},
         ],
         workflow_pauses=[
             {"id": "pause-1", "workflow_run_id": "run-1"},
@@ -643,6 +643,7 @@ def test_delete_bundle_accepts_matching_partial_rows_and_deletes_only_that_subse
             "_delete_bundle_rows",
             return_value=expected_deleted_counts,
         ) as delete_bundle_rows,
+        patch.object(bundle_archive_maintenance, "archive_offload_files") as archive_files,
         patch.object(maintenance, "_put_marker"),
         patch.object(maintenance, "_mark_deleted") as mark_deleted,
         patch.object(maintenance, "_delete_marker"),
@@ -651,6 +652,7 @@ def test_delete_bundle_accepts_matching_partial_rows_and_deletes_only_that_subse
 
     assert result.success
     delete_bundle_rows.assert_called_once_with(sqlite_session, partial_records)
+    assert archive_files.call_args.kwargs["file_ids"] == ["file-1"]
     assert transaction_events == ["commit"]
     mark_deleted.assert_called_once_with(storage, bundle_ref.object_prefix)
 
