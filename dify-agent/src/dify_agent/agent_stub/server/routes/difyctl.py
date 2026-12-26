@@ -9,6 +9,7 @@ run-scoped ``difyctl_token`` in server memory.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
+from urllib.parse import unquote
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -29,6 +30,27 @@ _FORWARDED_REQUEST_HEADERS: tuple[str, ...] = (
 )
 # Disable read timeout (read=None) so long-lived SSE streams from Dify OpenAPI are not cut off.
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=10.0, read=None, write=30.0, pool=10.0)
+# Upper bound on percent-decoding rounds. Bounded to keep validation O(1) on
+# adversarial input while still unwrapping arbitrarily nested escapes such as
+# ``%252F`` (which Dify's URL router may fully decode).
+_MAX_PERCENT_DECODE_ROUNDS = 8
+
+
+def _fully_unquote_path(path: str) -> str:
+    """Return ``path`` with nested percent escapes decoded until stable.
+
+    The upstream Dify OpenAPI router decodes percent escapes before matching
+    routes, so a path like ``oauth%252Fdevice`` resolves to ``/oauth/device``
+    even though a single ``unquote`` still yields ``oauth%2Fdevice``. Security
+    decisions (device OAuth blocklist and subpath sanity) must therefore be made
+    on the fully decoded form, otherwise encoded separators sneak past them.
+    """
+    for _ in range(_MAX_PERCENT_DECODE_ROUNDS):
+        decoded = unquote(path)
+        if decoded == path:
+            break
+        path = decoded
+    return path
 
 
 def _is_blocked_device_oauth_path(path: str) -> bool:
@@ -61,12 +83,22 @@ def create_difyctl_router(
         if not isinstance(trusted_principal, AgentStubPrincipal):
             raise HTTPException(status_code=503, detail="Trusted Agent Stub tunnel principal is unavailable.")
 
-        if _is_blocked_device_oauth_path(path):
+        decoded_path = _fully_unquote_path(path)
+        if _is_blocked_device_oauth_path(decoded_path):
             raise HTTPException(
                 status_code=403,
                 detail="Device OAuth endpoints are not accessible through dify-agent difyctl.",
             )
-        if _has_invalid_subpath(path):
+        # A residual ``%`` in the fully decoded path means an escape survived
+        # decoding (invalid escape or nesting beyond our bound); an encoded
+        # separator must never reach upstream, so reject it rather than forward
+        # an ambiguous path. Encoded backslashes are treated the same way.
+        if (
+            _has_invalid_subpath(path)
+            or _has_invalid_subpath(decoded_path)
+            or "%" in decoded_path
+            or "\\" in decoded_path
+        ):
             raise HTTPException(
                 status_code=403,
                 detail="Invalid difyctl OpenAPI path.",
