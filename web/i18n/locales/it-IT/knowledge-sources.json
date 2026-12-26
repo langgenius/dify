@@ -32,6 +32,7 @@
   "noPagesFound": "Nessuna pagina trovata su {{host}}",
   "noPagesFoundDescription": "Il crawler ha raggiunto il sito ma non ha trovato pagine indicizzabili. Prova un URL diverso o amplia le opzioni di scansione (sottopagine, profondità, percorsi da includere).",
   "pagesCrawled": "{{count}} pagine sottoposte a scansione su {{host}}",
+  "pagesCrawled_many": "{{count}} di pagine sottoposte a scansione su {{host}}",
   "pagesCrawled_one": "{{count}} pagina sottoposta a scansione su {{host}}",
   "pagesCrawled_other": "{{count}} pagine sottoposte a scansione su {{host}}",
   "pagesSelected": "{{count}} selezionati",

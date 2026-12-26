@@ -1,4 +1,3 @@
-'use client'
 import type { MetaData, PluginCategoryEnum } from '../types'
 import type { GitHubPlugin } from '../update-plugin/check-github-update'
 import { Button } from '@langgenius/dify-ui/button'
@@ -6,7 +5,6 @@ import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQueryClient } from '@tanstack/react-query'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
 import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
@@ -31,7 +29,8 @@ type Props = {
 function GitHubUpdateAction({ plugin }: { plugin: GitHubPlugin }) {
   const { t } = useTranslation(['plugin'])
   const queryClient = useQueryClient()
-  const { githubDialog, checkUpdate, showCheckVersion, requiresUpgrade } = useGitHubPluginUpdate()
+  const { githubDialog, checkUpdate, showCheckVersion, requiresUpgrade } =
+    useGitHubPluginUpdate(true)
   if (!showCheckVersion) return null
 
   const label = t(($) => $['action.checkForUpdates'], { ns: 'plugin' })
@@ -141,4 +140,4 @@ const Action = ({
     </div>
   )
 }
-export default memo(Action)
+export default Action

@@ -1,5 +1,3 @@
-'use client'
-import type { ReactNode } from 'react'
 import type {
   Emoji,
   WorkflowToolOutputSource,
@@ -10,23 +8,21 @@ import type {
 } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerClose,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
+import {
+  SheetBody,
+  SheetClose,
+  SheetContent,
+  SheetFooter,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { produce } from 'immer'
-import { memo, useCallback, useId, useMemo, useState } from 'react'
+import { memo, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -38,6 +34,7 @@ import LabelSelector from '@/app/components/tools/labels/selector'
 import { normalizeWorkflowOutputName } from '@/app/components/workflow/utils/variable'
 import { toast } from '@/app/notifications'
 import ConfirmModal from './confirm-modal'
+import { DeleteWorkflowToolDialog } from './delete-workflow-tool-dialog'
 import {
   buildWorkflowToolRequestPayload,
   getReservedWorkflowOutputParameters,
@@ -52,7 +49,7 @@ import {
   getUniqueWorkflowOutputSources,
 } from './utils'
 
-export type WorkflowToolDrawerPayload = {
+type WorkflowToolPayload = {
   icon: Emoji
   label: string
   name: string
@@ -68,12 +65,11 @@ export type WorkflowToolDrawerPayload = {
   workflow_app_id?: string
 }
 
-export type WorkflowToolDrawerProps = {
-  open?: boolean
+type WorkflowToolSheetContentProps = {
   isAdd?: boolean
-  payload: WorkflowToolDrawerPayload
-  onHide: () => void
-  onRemove?: () => void
+  payload: WorkflowToolPayload
+  isSaving?: boolean
+  onDeleted?: () => void
   onCreate?: (payload: WorkflowToolProviderRequest & { workflow_app_id: string }) => void
   onSave?: (
     payload: WorkflowToolProviderRequest &
@@ -82,69 +78,6 @@ export type WorkflowToolDrawerProps = {
         workflow_tool_id: string
       }>,
   ) => void
-}
-
-type WorkflowToolDrawerFrameProps = {
-  open?: boolean
-  title: string
-  closeLabel: string
-  onHide: () => void
-  children: ReactNode
-}
-
-const WorkflowToolDrawerFrame = ({
-  open = true,
-  title,
-  closeLabel,
-  onHide,
-  children,
-}: WorkflowToolDrawerFrameProps) => {
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      if (!nextOpen) onHide()
-    },
-    [onHide],
-  )
-
-  return (
-    <Drawer
-      open={open}
-      modal
-      disablePointerDismissal
-      swipeDirection="right"
-      onOpenChange={handleOpenChange}
-    >
-      <DrawerPortal>
-        <DrawerBackdrop />
-        <DrawerViewport>
-          <DrawerPopup
-            className={cn(
-              'data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-160 data-[swipe-direction=right]:max-w-[calc(100vw-16px)]',
-              'data-[swipe-direction=right]:rounded-xl data-[swipe-direction=right]:ring-divider-subtle',
-            )}
-          >
-            <DrawerContent className="overflow-hidden">
-              <div className="shrink-0 border-b border-divider-subtle py-4">
-                <div className="flex h-6 items-center justify-between ps-6 pe-5">
-                  <DrawerTitle className="min-w-0 truncate system-xl-semibold text-text-primary">
-                    {title}
-                  </DrawerTitle>
-                  <DrawerClose
-                    render={
-                      <IconButton aria-label={closeLabel} size="md">
-                        <span aria-hidden="true" className="i-ri-close-line size-4" />
-                      </IconButton>
-                    }
-                  />
-                </div>
-              </div>
-              <div className="grow overflow-hidden">{children}</div>
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
-  )
 }
 
 const WorkflowToolOutputName = memo(
@@ -233,29 +166,29 @@ const WorkflowToolOutputName = memo(
   },
 )
 
-export function WorkflowToolDrawer({ open = true, onHide, ...rest }: WorkflowToolDrawerProps) {
+export function WorkflowToolSheetContent(props: WorkflowToolSheetContentProps) {
   const { t } = useTranslation(['common', 'navigation'])
 
   return (
-    <WorkflowToolDrawerFrame
-      open={open}
-      onHide={onHide}
-      title={t(($) => $['common.workflowAsTool'], { ns: 'navigation' })}
-      closeLabel={t(($) => $['operation.close'], { ns: 'common' })}
-    >
-      <WorkflowToolDrawerContent {...rest} onHide={onHide} />
-    </WorkflowToolDrawerFrame>
+    <SheetContent className="w-160">
+      <SheetHeader>
+        <SheetTitle>{t(($) => $['common.workflowAsTool'], { ns: 'navigation' })}</SheetTitle>
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </SheetHeader>
+      <WorkflowToolForm {...props} />
+    </SheetContent>
   )
 }
 
-function WorkflowToolDrawerContent({
+/** The body and footer of a sheet that creates or edits a workflow tool. */
+export function WorkflowToolForm({
   isAdd,
   payload,
-  onHide,
-  onRemove,
+  isSaving,
+  onDeleted,
   onSave,
   onCreate,
-}: Omit<WorkflowToolDrawerProps, 'open'>) {
+}: WorkflowToolSheetContentProps) {
   const { t } = useTranslation(['workflow', 'common', 'tools', 'navigation'])
   const parameterId = useId()
   const toolNameLabelId = useId()
@@ -267,9 +200,9 @@ function WorkflowToolDrawerContent({
   const [parameters, setParameters] = useState<WorkflowToolProviderParameter[]>(payload.parameters)
   const rawOutputParameters = payload.outputParameters
   const outputSchema = payload.tool?.output_schema
-  const outputParameters = useMemo<WorkflowToolProviderOutputParameter[]>(
-    () => getWorkflowOutputParameters(rawOutputParameters, outputSchema),
-    [rawOutputParameters, outputSchema],
+  const outputParameters: WorkflowToolProviderOutputParameter[] = getWorkflowOutputParameters(
+    rawOutputParameters,
+    outputSchema,
   )
   const reservedOutputParameters = useMemo(() => getReservedWorkflowOutputParameters(t), [t])
   const duplicateOutputSourceGroups = useMemo(() => {
@@ -297,6 +230,8 @@ function WorkflowToolDrawerContent({
   const [confirmModalOpen, setConfirmModalOpen] = useState(false)
 
   const onConfirm = () => {
+    if (isSaving) return
+
     let errorMessage = ''
     if (!label)
       errorMessage = t(($) => $['errorMsg.fieldRequired'], {
@@ -345,14 +280,14 @@ function WorkflowToolDrawerContent({
   return (
     <>
       <form
-        className="flex h-full flex-col"
+        className="flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => {
           event.preventDefault()
           if (isAdd) onConfirm()
           else setConfirmModalOpen(true)
         }}
       >
-        <div className="h-0 grow space-y-4 overflow-y-auto px-6 py-3">
+        <SheetBody className="space-y-4">
           {/* name & icon */}
           <IconPicker
             value={{
@@ -380,7 +315,8 @@ function WorkflowToolDrawerContent({
                   <IconPickerIcon size="large" />
                 </IconPickerTrigger>
                 <Input
-                  className="h-10 min-w-0 flex-1"
+                  size="lg"
+                  className="min-w-0 flex-1"
                   placeholder={t(($) => $['createTool.toolNamePlaceHolder'], { ns: 'tools' })}
                   value={label}
                   onValueChange={(value) => setLabel(value)}
@@ -406,7 +342,7 @@ function WorkflowToolDrawerContent({
               </Infotip>
             </div>
             <Input
-              className="h-10"
+              size="lg"
               placeholder={t(($) => $['createTool.nameForToolCallPlaceHolder'], { ns: 'tools' })}
               value={name}
               onValueChange={(value) => setName(value)}
@@ -565,10 +501,11 @@ function WorkflowToolDrawerContent({
           </div>
           {/* Tags */}
           <div>
-            <div className="py-2 system-sm-medium text-text-primary">
-              {t(($) => $['createTool.toolInput.label'], { ns: 'tools' })}
-            </div>
-            <LabelSelector value={labels} onChange={handleLabelSelect} />
+            <LabelSelector
+              label={t(($) => $['createTool.toolInput.label'], { ns: 'tools' })}
+              value={labels}
+              onChange={handleLabelSelect}
+            />
           </div>
           {/* Privacy Policy */}
           <Field name="privacy_policy" className="gap-0">
@@ -576,34 +513,31 @@ function WorkflowToolDrawerContent({
               {t(($) => $['createTool.privacyPolicy'], { ns: 'tools' })}
             </FieldLabel>
             <Input
-              className="h-10"
+              size="lg"
               value={privacyPolicy}
               onValueChange={(value) => setPrivacyPolicy(value)}
               placeholder={t(($) => $['createTool.privacyPolicyPlaceholder'], { ns: 'tools' })}
             />
           </Field>
-        </div>
-        <div
-          className={cn(
-            !isAdd && onRemove ? 'justify-between' : 'justify-end',
-            'mt-2 flex shrink-0 rounded-b-[10px] border-t border-divider-regular bg-background-section-burn px-6 py-4',
+        </SheetBody>
+        <SheetFooter>
+          {!isAdd && onDeleted && payload.workflow_tool_id && (
+            <DeleteWorkflowToolDialog
+              workflowToolId={payload.workflow_tool_id}
+              onDeleted={onDeleted}
+            />
           )}
-        >
-          {!isAdd && onRemove && (
-            <Button variant="primary" tone="destructive" onClick={onRemove}>
-              {t(($) => $['operation.delete'], { ns: 'common' })}
-            </Button>
-          )}
-          <div className="flex space-x-2">
-            <Button onClick={onHide}>{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
-            <Button variant="primary" type="submit">
-              {t(($) => $['operation.save'], { ns: 'common' })}
-            </Button>
-          </div>
-        </div>
+          <SheetClose render={<Button />}>
+            {t(($) => $['operation.cancel'], { ns: 'common' })}
+          </SheetClose>
+          <Button variant="primary" type="submit" loading={isSaving}>
+            {t(($) => $['operation.save'], { ns: 'common' })}
+          </Button>
+        </SheetFooter>
       </form>
       <ConfirmModal
         show={confirmModalOpen}
+        isConfirming={isSaving}
         onClose={() => setConfirmModalOpen(false)}
         onConfirm={onConfirm}
       />

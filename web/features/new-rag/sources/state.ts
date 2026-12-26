@@ -203,7 +203,7 @@ export const filteredSourcesAtom = atom((get) => {
   })
 })
 
-export const loadedSourcePageCountAtom = atom((get) => get(sourcesQueryDataAtom)?.pages.length ?? 0)
+const loadedSourcePageCountAtom = atom((get) => get(sourcesQueryDataAtom)?.pages.length ?? 0)
 const localTransformActiveAtom = atom((get) =>
   Boolean(
     get(sourcesFilterAtom) !== 'all' || get(sourcesSearchAtom).trim() || get(sourcesSortAtom),
@@ -242,13 +242,22 @@ export const completingFilteredResultsAtom = atom((get) => {
   )
 })
 
-export const shouldAutoLoadNextSourcePageAtom = atom(
+const shouldAutoLoadNextSourcePageAtom = atom(
   (get) =>
     ((get(localTransformActiveAtom) && get(canAutoLoadNextPageAtom)) ||
       (get(needsVisibleSourceAtom) && get(canAutoLoadNextPageAtom))) &&
     get(sourcesQueryHasNextPageAtom) &&
     !get(sourcesQueryFetchingNextPageAtom) &&
     !get(sourcesQueryFetchNextPageErrorAtom),
+)
+
+/**
+ * The loaded page count to continue from while another page has to load automatically. A fast
+ * response can complete within one render, so the condition may stay true for several pages; the
+ * count tells those requests apart.
+ */
+export const autoLoadAfterSourcePageCountAtom = atom((get) =>
+  get(shouldAutoLoadNextSourcePageAtom) ? get(loadedSourcePageCountAtom) : undefined,
 )
 
 export const acceptSourceSnapshotAtom = atom(null, (_get, set, source: Source) => {
@@ -259,12 +268,12 @@ export const removeSourceFromListAtom = atom(null, (_get, set, sourceId: string)
   set(removedSourceIdsAtom, (current) => new Set(current).add(sourceId))
 })
 
-export const markSourcePollingTimedOutAtom = atom(null, (get, set) => {
-  set(sourcePollingTimeoutAtom, {
-    awaitedOperationId: get(sourcesAwaitedOperationIdAtom),
-    timedOut: true,
-  })
-})
+export const markSourcePollingTimedOutAtom = atom(
+  null,
+  (_get, set, awaitedOperationId: string | null) => {
+    set(sourcePollingTimeoutAtom, { awaitedOperationId, timedOut: true })
+  },
+)
 
 export const refreshSourcesAtom = atom(null, (get) => get(sourcesQueryAtom).refetch())
 export const fetchNextSourcePageAtom = atom(null, (get) => get(sourcesQueryAtom).fetchNextPage())

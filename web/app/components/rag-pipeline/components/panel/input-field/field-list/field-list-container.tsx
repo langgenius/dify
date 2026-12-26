@@ -1,7 +1,7 @@
 import type { SortableItem } from './types'
 import type { InputVar } from '@/models/pipeline'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import FieldItem from './field-item'
@@ -42,18 +42,15 @@ const FieldListContainer = ({
     })
   }, [items])
 
-  const handleListSortChange = useCallback(
-    (newList: SortableItem[]) => {
-      if (
-        isSorting ||
-        (newList.length === inputFields.length &&
-          newList.every((item, index) => item.variable === inputFields[index]?.variable))
-      )
-        return
-      onListSortChange(newList)
-    },
-    [isSorting, inputFields, onListSortChange],
-  )
+  const handleListSortChange = (newList: SortableItem[]) => {
+    if (
+      isSorting ||
+      (newList.length === inputFields.length &&
+        newList.every((item, index) => item.variable === inputFields[index]?.variable))
+    )
+      return
+    onListSortChange(newList)
+  }
 
   const moveField = (index: number, direction: -1 | 1) => {
     if (readonly || isSorting) return
@@ -97,4 +94,4 @@ const FieldListContainer = ({
   )
 }
 
-export default memo(FieldListContainer)
+export default FieldListContainer

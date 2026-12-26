@@ -8,7 +8,7 @@ import type { LLMNodeType } from '../nodes/llm/types'
 import type { ToolNodeType } from '../nodes/tool/types'
 import type { PluginTriggerNodeType } from '../nodes/trigger-plugin/types'
 import type { CommonNodeType, Edge, EnvironmentVariable, Node, ValueSelector } from '../types'
-import type { ToolIconSources } from './use-tool-icon'
+import type { ToolIconSources } from '../utils/tool-icon-sources'
 import type { ModelItem } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { AppUserAuthDraft } from '@/app/components/plugins/plugin-auth/app-user-auth/draft'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { useStore as useReactFlowStore, useStoreApi } from 'reactflow'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { normalizeModelProviderModelsResponse } from '@/app/components/header/account-setting/model-provider-page/utils'
+import { useToolIssueMessage } from '@/app/components/tools/utils/agent-settings'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import {
   editorResourceAtom,
@@ -50,7 +51,8 @@ import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { CUSTOM_NODE } from '../constants'
 import { useDatasetsDetailStore } from '../datasets-detail-store/store'
-import { getNodeUsedVars, isSpecialVar } from '../nodes/_base/components/variable/utils'
+import { getNodeUsedVars } from '../nodes/_base/components/variable/utils'
+import { isSpecialVar } from '../nodes/_base/components/variable/var-prefix'
 import { hasValidInlineAgentBinding, isAgentV2NodeData } from '../nodes/agent-v2/types'
 import AgentDefault from '../nodes/agent/default'
 import { getContactRecipientQueryOptions } from '../nodes/human-input-v2/contact-queries'
@@ -93,6 +95,7 @@ export type ChecklistItem = ToolIconSources & {
   isPluginMissing?: boolean
   pluginUniqueIdentifier?: string
   openInlineAgentPanel?: boolean
+  editAgentId?: string
   missingTestConnection?: boolean
 }
 
@@ -242,7 +245,8 @@ export const useChecklist = (
   nodes: Node[],
   connections: ReturnType<typeof useWorkflowConnections>,
 ) => {
-  const filteredNodes = useMemo(() => nodes.filter((node) => node.type === CUSTOM_NODE), [nodes])
+  const getToolMessage = useToolIssueMessage()
+  const filteredNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
   const { validNodeIds, maxDepth } = useMemo(() => {
     const { validNodes, maxDepth } = getValidTreeNodes(filteredNodes, connections)
     return { validNodeIds: new Set(validNodes.map((node) => node.id)), maxDepth }
@@ -270,26 +274,32 @@ export const useChecklist = (
     [contactQuery.data, contactQuery.isError, contactQuery.isSuccess],
   )
   const { nodesMap: nodesExtraData } = useNodesMetaData()
-  const { data: buildInTools } = useQuery(
+  const { data: buildInTools, isError: buildInToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
       select: selectToolsWithProvider,
     }),
   )
-  const { data: customTools } = useQuery(
+  const { data: customTools, isError: customToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
   )
-  const { data: workflowTools } = useQuery(
+  const { data: workflowTools, isError: workflowToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
       select: selectToolsWithProvider,
     }),
   )
-  const { data: mcpTools } = useQuery(
+  const { data: mcpTools, isError: mcpToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
   )
-  const inlineAgentToolProviderCatalog = useMemo(
-    () => createAgentToolProviderCatalog({ buildInTools, customTools, mcpTools, workflowTools }),
-    [buildInTools, customTools, mcpTools, workflowTools],
-  )
+  const inlineAgentToolProviderCatalog = createAgentToolProviderCatalog({
+    buildInTools,
+    customTools,
+    mcpTools,
+    workflowTools,
+    buildInToolsError,
+    customToolsError,
+    mcpToolsError,
+    workflowToolsError,
+  })
   const dataSourceList = useStore((s) => s.dataSourceList)
   const environmentVariables =
     useStore((s) => s.environmentVariables) ?? EMPTY_ENVIRONMENT_VARIABLES
@@ -309,7 +319,7 @@ export const useChecklist = (
   const workflowStore = useWorkflowStore()
   const resource = useAtomValue(editorResourceAtom)
 
-  const map = useNodesAvailableVarList(nodes)
+  const map = useNodesAvailableVarList(nodes, connections)
   const externalAgentIds = useMemo(
     () => [
       ...new Set(
@@ -322,26 +332,21 @@ export const useChecklist = (
     ],
     [nodes],
   )
-  const externalAgentQueries = useMemo(
-    () =>
-      externalAgentIds.map((agent_id) =>
-        consoleQuery.externalAgents.byAgentId.get.queryOptions({
-          input: { params: { agent_id } },
-          select: toExternalAgentOverview,
-        }),
-      ),
-    [externalAgentIds],
+  const externalAgentQueries = externalAgentIds.map((agent_id) =>
+    consoleQuery.externalAgents.byAgentId.get.queryOptions({
+      input: { params: { agent_id } },
+      select: toExternalAgentOverview,
+    }),
   )
-  const combineExternalAgents = useCallback(
-    (queries: { data?: ReturnType<typeof toExternalAgentOverview>; error: unknown }[]) =>
-      Object.fromEntries(
-        queries.map((query, index) => [
-          externalAgentIds[index]!,
-          { overview: query.data, error: query.error },
-        ]),
-      ),
-    [externalAgentIds],
-  )
+  const combineExternalAgents = (
+    queries: { data?: ReturnType<typeof toExternalAgentOverview>; error: unknown }[],
+  ) =>
+    Object.fromEntries(
+      queries.map((query, index) => [
+        externalAgentIds[index]!,
+        { overview: query.data, error: query.error },
+      ]),
+    )
   const externalAgents = useQueries({
     queries: externalAgentQueries,
     combine: combineExternalAgents,
@@ -411,7 +416,8 @@ export const useChecklist = (
         const toolIssues = getAgentToolPublishIssues(
           agentSoulFormState.tools,
           inlineAgentToolProviderCatalog,
-        )
+          agentSoulFormState,
+        ).filter((issue) => !issue.warning)
         if (!hasMissingModel && !hasMissingFiles && !hasMissingSkills && toolIssues.length === 0)
           return
 
@@ -426,12 +432,8 @@ export const useChecklist = (
       return issuesByNodeId
     },
   })
-  const inlineAgentIssueTools = useMemo(
-    () =>
-      Object.values(inlineAgentConfigurationIssues).flatMap((issues) =>
-        issues.toolIssues.map((issue) => issue.tool),
-      ),
-    [inlineAgentConfigurationIssues],
+  const inlineAgentIssueTools = Object.values(inlineAgentConfigurationIssues).flatMap((issues) =>
+    issues.toolIssues.map((issue) => issue.tool),
   )
   const inlineAgentToolPresentation = useAgentToolPresentation(
     inlineAgentIssueTools,
@@ -688,6 +690,14 @@ export const useChecklist = (
             const toolName =
               inlineAgentToolPresentation.toolDisplayNameById.get(toolIssue.tool.id) ??
               toolIssue.tool.name
+            if (toolIssue.type !== 'uninstalled' && toolIssue.type !== 'unauthorized') {
+              errorMessages.push(
+                [toolName, toolIssue.actionName, getToolMessage(toolIssue)]
+                  .filter(Boolean)
+                  .join(' · '),
+              )
+              continue
+            }
             errorMessages.push(
               toolIssue.type === 'uninstalled'
                 ? t(($) => $['nodes.agent.toolNotInstallTooltip'], {
@@ -819,12 +829,13 @@ export const useChecklist = (
     externalCapabilities.data,
     externalCapabilities.isError,
     inlineAgentToolPresentation.toolDisplayNameById,
+    getToolMessage,
     resourceKind,
     contactLookup,
   ])
 
   // Test connections belong to Studio. Only workflow errors should block publishing or preview.
-  const needWarningNodes = useMemo(() => displayItems.filter(hasWorkflowError), [displayItems])
+  const needWarningNodes = displayItems.filter(hasWorkflowError)
 
   useEffect(() => {
     const currentChecklistItems = workflowStore.getState().checklistItems
@@ -1324,13 +1335,13 @@ export const useWorkflowRunValidation = () => {
   const connections = useWorkflowConnections()
   const { needWarningNodes } = useChecklist(nodes, connections)
 
-  const validateBeforeRun = useCallback(() => {
+  const validateBeforeRun = () => {
     if (needWarningNodes.length > 0) {
       toast.error(t(($) => $['panel.checklistTip'], { ns: 'workflow' }))
       return false
     }
     return true
-  }, [needWarningNodes, t])
+  }
 
   return {
     validateBeforeRun,

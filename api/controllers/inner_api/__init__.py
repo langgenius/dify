@@ -32,18 +32,26 @@ inner_api_ns = Namespace("inner_api", description="Internal API operations", pat
 def _register_controllers() -> tuple[ModuleType, ...]:
     """Load route modules after their namespace exists."""
 
-    from . import datasource_credentials, mail, runtime_credentials
-    from .agent import files, knowledge, llm, runtime_usage, tools, tracing
+    from . import account, datasource_credentials, mail, model_credentials, runtime_credentials
+    from .agent import calls, child_calls, files, knowledge, llm, runtime_usage, temporary_skills, tools, tracing
     from .app import app, dsl, file_grants
+    from .human_input_v2 import contact as human_input_contact
+    from .human_input_v2 import im_channel as human_input_channel
+    from .human_input_v2 import im_sync as human_input_sync
     from .knowledge import retrieval
     from .knowledge_fs import background, storage, texts, tidb_binding, vectors
     from .plugin import agent_config, plugin, skills
     from .workspace import workspace
 
     return (
+        account,
         datasource_credentials,
         mail,
+        model_credentials,
         runtime_credentials,
+        calls,
+        child_calls,
+        temporary_skills,
         files,
         knowledge,
         llm,
@@ -63,13 +71,21 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         plugin,
         skills,
         workspace,
+        human_input_contact,
+        human_input_channel,
+        human_input_sync,
     )
 
 
 (
+    _account,
     _datasource_credentials,
     _mail,
+    _model_credentials,
     _runtime_credentials,
+    _agent_calls,
+    _agent_child_calls,
+    _agent_temporary_skills,
     _agent_files,
     _agent_knowledge,
     _agent_llm,
@@ -89,16 +105,23 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     _plugin,
     _skills,
     _workspace,
+    _human_input_contact,
+    _human_input_channel,
+    _human_input_sync,
 ) = _register_controllers()
 
 api.add_namespace(inner_api_ns)
 
 __all__ = [
+    "_account",
+    "_agent_calls",
+    "_agent_child_calls",
     "_agent_config",
     "_agent_files",
     "_agent_knowledge",
     "_agent_llm",
     "_agent_runtime_usage",
+    "_agent_temporary_skills",
     "_agent_tools",
     "_app_app",
     "_app_dsl",
@@ -111,6 +134,7 @@ __all__ = [
     "_knowledge_fs_vectors",
     "_knowledge_retrieval",
     "_mail",
+    "_model_credentials",
     "_plugin",
     "_runtime_credentials",
     "_skills",

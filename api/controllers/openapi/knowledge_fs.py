@@ -17,13 +17,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from functools import wraps
 from http import HTTPStatus
-from typing import Literal
+from typing import Final, Literal
 
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 from werkzeug.exceptions import NotFound
 
-from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.openapi import openapi_ns
@@ -39,8 +38,11 @@ from controllers.openapi._errors import (
     KnowledgeFsUnavailableError,
 )
 from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.requirements import CheckScope, CheckSubject, CheckWorkspaceMember
-from controllers.openapi.auth.subjects import AccountSubject
+from controllers.openapi.auth.requirements import (
+    WORKSPACE_READ_GUARDS,
+    CheckKnowledgeBaseOpenToAgents,
+    CheckKnowledgeRateLimit,
+)
 from core.db.session_factory import session_factory
 from fields.base import ResponseModel
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
@@ -99,7 +101,8 @@ _READ_SECURITY_DESCRIPTION = (
     "Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope "
     "includes the workspace. Authentication and workspace scope are checked before "
     "request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing "
-    "Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation "
+    "Agent Knowledge Base or entry uses the same 404 response. A workspace or Agent Knowledge Base whose managers "
+    "turned agent access off answers 403. These operations are read-only and do not emit mutation "
     "audit events."
 )
 _PAGINATION_DESCRIPTION = (
@@ -115,7 +118,7 @@ _CONTENT_CONTINUATION_DESCRIPTION = (
 _KNOWLEDGE_FS_ERROR_RESPONSES = {
     400: "Invalid Agent Knowledge Base request",
     401: "Missing or invalid account bearer",
-    403: "Caller lacks workspace or Agent Knowledge Base read access",
+    403: "Caller lacks workspace or Agent Knowledge Base read access, or agent access is turned off",
     404: "Agent Knowledge Base or entry is missing or hidden",
     409: "Requested consistency conflicts with current state",
     413: "Request exceeds an Agent Knowledge Base operational bound",
@@ -225,7 +228,15 @@ class KnowledgeFSEntryResponse(ResponseModel):
 
     @classmethod
     def from_product_entry(cls, response: ProductKnowledgeFSEntryResponse) -> KnowledgeFSEntryResponse:
-        return cls.model_validate(response.model_dump(mode="python"))
+        return cls(
+            kind=response.kind,
+            metadata=response.metadata,
+            name=response.name,
+            path=response.path,
+            resource_type=response.resource_type,
+            target_id=response.target_id,
+            version=response.version,
+        )
 
 
 class KnowledgeFSEntryListResponse(ResponseModel):
@@ -257,15 +268,19 @@ class KnowledgeFSEntryTreeNodeResponse(KnowledgeFSEntryResponse):
 
     @classmethod
     def from_product_tree_node(cls, response: ProductKnowledgeFSTreeNodeResponse) -> KnowledgeFSEntryTreeNodeResponse:
-        return cls.model_validate(
-            {
-                **response.model_dump(mode="python", exclude={"children"}),
-                "children": (
-                    None
-                    if response.children is None
-                    else [KnowledgeFSEntryTreeNodeResponse.from_product_tree_node(child) for child in response.children]
-                ),
-            }
+        return cls(
+            kind=response.kind,
+            metadata=response.metadata,
+            name=response.name,
+            path=response.path,
+            resource_type=response.resource_type,
+            target_id=response.target_id,
+            version=response.version,
+            children=(
+                None
+                if response.children is None
+                else [cls.from_product_tree_node(child) for child in response.children]
+            ),
         )
 
 
@@ -305,7 +320,16 @@ class KnowledgeFSEntryContentMatchResponse(ResponseModel):
 
     @classmethod
     def from_product(cls, response: ProductKnowledgeFSGrepMatchResponse) -> KnowledgeFSEntryContentMatchResponse:
-        return cls.model_validate(response.model_dump(mode="python"))
+        return cls(
+            end_offset=response.end_offset,
+            kind=response.kind,
+            metadata=response.metadata,
+            node_id=response.node_id,
+            path=response.path,
+            segment_id=response.segment_id,
+            snippet=response.snippet,
+            start_offset=response.start_offset,
+        )
 
 
 class KnowledgeFSEntryContentSearchResponse(ResponseModel):
@@ -388,7 +412,44 @@ class KnowledgeFSEntryComparisonResponse(ResponseModel):
 
     @classmethod
     def from_product(cls, response: KnowledgeFSDiffResponse) -> KnowledgeFSEntryComparisonResponse:
-        return cls.model_validate(response.model_dump(mode="python"))
+        return cls(
+            mode=response.mode,
+            new_path=response.new_path,
+            old_path=response.old_path,
+            operations=[
+                KnowledgeFSEntryComparisonOperationResponse(
+                    kind=op.kind,
+                    new_end=op.new_end,
+                    new_start=op.new_start,
+                    old_end=op.old_end,
+                    old_start=op.old_start,
+                    text=op.text,
+                )
+                for op in response.operations
+            ],
+            semantic=(
+                None
+                if response.semantic is None
+                else KnowledgeFSEntrySemanticSummaryResponse(
+                    changes=[
+                        KnowledgeFSEntrySemanticChangeResponse(
+                            category=change.category,
+                            evidence=change.evidence,
+                            summary=change.summary,
+                        )
+                        for change in response.semantic.changes
+                    ],
+                    metadata=response.semantic.metadata,
+                    model=response.semantic.model,
+                    summary=response.semantic.summary,
+                )
+            ),
+            stats=KnowledgeFSEntryComparisonStatsResponse(
+                delete=response.stats.delete,
+                equal=response.stats.equal,
+                insert=response.stats.insert,
+            ),
+        )
 
 
 class KnowledgeFSEntryMetadataResponse(ResponseModel):
@@ -406,7 +467,19 @@ class KnowledgeFSEntryMetadataResponse(ResponseModel):
 
     @classmethod
     def from_product(cls, response: KnowledgeFSStatResponse) -> KnowledgeFSEntryMetadataResponse:
-        return cls.model_validate(response.model_dump(mode="python"))
+        return cls(
+            consistency_class=response.consistency_class,
+            content_type=response.content_type,
+            metadata=response.metadata,
+            parser_status=response.parser_status,
+            path=response.path,
+            preview=response.preview,
+            resource_type=response.resource_type,
+            sha256=response.sha256,
+            size_bytes=response.size_bytes,
+            target_id=response.target_id,
+            version=response.version,
+        )
 
 
 register_schema_models(
@@ -546,6 +619,8 @@ def _inspect_product_query(query: KnowledgeFSEntryInspectQuery) -> KnowledgeFSSt
     return KnowledgeFSStatQuery(path=query.path, consistency_class=query.consistency_class)
 
 
+_READ_GUARDS: Final = (*WORKSPACE_READ_GUARDS, CheckKnowledgeBaseOpenToAgents())
+
 _FS_ROUTE = "/workspaces/<string:workspace_id>/knowledge-fs/knowledge-spaces/<string:knowledge_space_id>/fs"
 
 
@@ -597,11 +672,7 @@ class KnowledgeFsEntryListApi(Resource):
                 },
             ),
         ),
-        requirements=(
-            CheckSubject(allowed=(AccountSubject,)),
-            CheckScope(Scope.WORKSPACE_READ),
-            CheckWorkspaceMember(),
-        ),
+        requirements=_READ_GUARDS,
         query=KnowledgeFSEntryListQuery,
         returns=(200, KnowledgeFSEntryListResponse, "Agent Knowledge Base entry page"),
     )
@@ -644,11 +715,7 @@ class KnowledgeFsEntryTreeApi(Resource):
                 },
             ),
         ),
-        requirements=(
-            CheckSubject(allowed=(AccountSubject,)),
-            CheckScope(Scope.WORKSPACE_READ),
-            CheckWorkspaceMember(),
-        ),
+        requirements=_READ_GUARDS,
         query=KnowledgeFSEntryTreeQuery,
         returns=(200, KnowledgeFSEntryTreeResponse, "Agent Knowledge Base entry tree"),
     )
@@ -694,11 +761,7 @@ class KnowledgeFsEntryContentSearchApi(Resource):
                 },
             ),
         ),
-        requirements=(
-            CheckSubject(allowed=(AccountSubject,)),
-            CheckScope(Scope.WORKSPACE_READ),
-            CheckWorkspaceMember(),
-        ),
+        requirements=_READ_GUARDS,
         query=KnowledgeFSEntryContentSearchQuery,
         returns=(200, KnowledgeFSEntryContentSearchResponse, "Agent Knowledge Base content matches"),
     )
@@ -744,11 +807,7 @@ class KnowledgeFsEntrySearchApi(Resource):
                 },
             ),
         ),
-        requirements=(
-            CheckSubject(allowed=(AccountSubject,)),
-            CheckScope(Scope.WORKSPACE_READ),
-            CheckWorkspaceMember(),
-        ),
+        requirements=_READ_GUARDS,
         query=KnowledgeFSEntrySearchQuery,
         returns=(200, KnowledgeFSEntryListResponse, "Agent Knowledge Base entry search results"),
     )
@@ -797,11 +856,7 @@ class KnowledgeFsEntryCompareApi(Resource):
                 },
             ),
         ),
-        requirements=(
-            CheckSubject(allowed=(AccountSubject,)),
-            CheckScope(Scope.WORKSPACE_READ),
-            CheckWorkspaceMember(),
-        ),
+        requirements=(*_READ_GUARDS, CheckKnowledgeRateLimit()),
         body=KnowledgeFSEntryComparePayload,
         returns=(200, KnowledgeFSEntryComparisonResponse, "Agent Knowledge Base entry comparison"),
     )
@@ -847,11 +902,7 @@ class KnowledgeFsEntryReadContentApi(Resource):
                 },
             ),
         ),
-        requirements=(
-            CheckSubject(allowed=(AccountSubject,)),
-            CheckScope(Scope.WORKSPACE_READ),
-            CheckWorkspaceMember(),
-        ),
+        requirements=_READ_GUARDS,
         query=KnowledgeFSEntryReadContentQuery,
         returns=(200, KnowledgeFSEntryReadContentResponse, "Agent Knowledge Base entry content"),
     )
@@ -896,11 +947,7 @@ class KnowledgeFsEntryInspectApi(Resource):
                 },
             ),
         ),
-        requirements=(
-            CheckSubject(allowed=(AccountSubject,)),
-            CheckScope(Scope.WORKSPACE_READ),
-            CheckWorkspaceMember(),
-        ),
+        requirements=_READ_GUARDS,
         query=KnowledgeFSEntryInspectQuery,
         returns=(200, KnowledgeFSEntryMetadataResponse, "Agent Knowledge Base entry metadata"),
     )

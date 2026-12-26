@@ -5,7 +5,7 @@ import type { FormValue } from '@/app/components/header/account-setting/model-pr
 import type { CompletionParams, Model } from '@/types/app'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAutoGenModel } from '@/app/components/app/configuration/config/auto-gen-model-storage'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -63,47 +63,43 @@ export function JsonSchemaGenerator({ onApply, alignOffset }: JsonSchemaGenerato
   const isAddingNewField = useVisualEditorStore((state) => state.isAddingNewField)
   const { emit } = useMittContext()
 
-  const handleTrigger = useCallback(
-    (e: ReactMouseEvent<HTMLElement, MouseEvent>) => {
-      e.stopPropagation()
-      if (advancedEditing || isAddingNewField) emit('quitEditing', {})
-    },
-    [advancedEditing, isAddingNewField, emit],
-  )
+  const handleTrigger = (e: ReactMouseEvent<HTMLElement, MouseEvent>) => {
+    e.stopPropagation()
+    if (advancedEditing || isAddingNewField) emit('quitEditing', {})
+  }
 
-  const onClose = useCallback(() => {
+  const onClose = () => {
     setOpen(false)
-  }, [])
+  }
 
-  const handleModelChange = useCallback(
-    (newValue: { modelId: string; provider: string; mode?: string; features?: string[] }) => {
-      const newModel = {
-        ...resolvedModel,
-        provider: newValue.provider,
-        name: newValue.modelId,
-        mode: newValue.mode as ModelModeType,
-      }
-      setModel(newModel)
-    },
-    [resolvedModel, setModel],
-  )
+  const handleModelChange = (newValue: {
+    modelId: string
+    provider: string
+    mode?: string
+    features?: string[]
+  }) => {
+    const newModel = {
+      ...resolvedModel,
+      provider: newValue.provider,
+      name: newValue.modelId,
+      mode: newValue.mode as ModelModeType,
+    }
+    setModel(newModel)
+  }
 
-  const handleCompletionParamsChange = useCallback(
-    (newParams: FormValue) => {
-      const newModel = {
-        ...resolvedModel,
-        completion_params: newParams as CompletionParams,
-      }
-      setModel(newModel)
-    },
-    [resolvedModel, setModel],
-  )
+  const handleCompletionParamsChange = (newParams: FormValue) => {
+    const newModel = {
+      ...resolvedModel,
+      completion_params: newParams as CompletionParams,
+    }
+    setModel(newModel)
+  }
 
   const { mutateAsync: generateStructuredOutputRules, isPending: isGenerating } = useMutation(
     consoleQuery.ruleStructuredOutputGenerate.post.mutationOptions(),
   )
 
-  const generateSchema = useCallback(async () => {
+  const generateSchema = async () => {
     const { output, error } = await generateStructuredOutputRules({
       body: {
         instruction,
@@ -120,24 +116,24 @@ export function JsonSchemaGenerator({ onApply, alignOffset }: JsonSchemaGenerato
       return
     }
     return output
-  }, [generateStructuredOutputRules, instruction, resolvedModel])
+  }
 
-  const handleGenerate = useCallback(async () => {
+  const handleGenerate = async () => {
     setView(GENERATOR_VIEWS.result)
     const output = await generateSchema()
     if (output === undefined) return
     setSchema(JSON.parse(output))
-  }, [generateSchema])
+  }
 
   const goBackToPromptEditor = () => {
     setView(GENERATOR_VIEWS.promptEditor)
   }
 
-  const handleRegenerate = useCallback(async () => {
+  const handleRegenerate = async () => {
     const output = await generateSchema()
     if (output === undefined) return
     setSchema(JSON.parse(output))
-  }, [generateSchema])
+  }
 
   const handleApply = () => {
     onApply(schema!)

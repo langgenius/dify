@@ -11,7 +11,7 @@ const mockGetBeforeNodesInSameBranchIncludeParent = vi.hoisted(() => vi.fn())
 const mockGetNodeAvailableVars = vi.hoisted(() => vi.fn())
 vi.mock('../../../hooks/use-workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../hooks/use-workflow')>()),
-  useWorkflow: () => ({
+  useWorkflowGraph: () => ({
     getBeforeNodesInSameBranchIncludeParent: mockGetBeforeNodesInSameBranchIncludeParent,
   }),
 }))

@@ -1,4 +1,3 @@
-'use client'
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { GenRes } from '@/service/debug'
 import {
@@ -15,7 +14,7 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import copy from 'copy-to-clipboard'
-import { memo, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
 import CodeEditor from '@/app/components/workflow/nodes/llm/components/json-schema-config-modal/code-editor'
@@ -137,4 +136,4 @@ const Result = ({
     </div>
   )
 }
-export default memo(Result)
+export default Result

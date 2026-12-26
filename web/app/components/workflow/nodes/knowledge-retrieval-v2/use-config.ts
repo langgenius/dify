@@ -34,112 +34,88 @@ const useConfig = (id: string, payload: KnowledgeRetrievalV2NodeType) => {
   const { nodesReadOnly: readOnly } = useNodesReadOnly()
   const { inputs, setInputs } = useNodeCrud<KnowledgeRetrievalV2NodeType>(id, payload)
 
-  const handleQueryVarChange = useCallback(
-    (selector: ValueSelector | string) => {
-      setInputs(
-        produce(inputs, (draft) => {
-          draft.query_variable_selector = selector as ValueSelector
-        }),
-      )
-    },
-    [inputs, setInputs],
-  )
+  const handleQueryVarChange = (selector: ValueSelector | string) => {
+    setInputs(
+      produce(inputs, (draft) => {
+        draft.query_variable_selector = selector as ValueSelector
+      }),
+    )
+  }
 
-  const handleQueryAttachmentChange = useCallback(
-    (selector: ValueSelector | string) => {
-      setInputs(
-        produce(inputs, (draft) => {
-          draft.query_attachment_selector = selector as ValueSelector
-        }),
-      )
-    },
-    [inputs, setInputs],
-  )
+  const handleQueryAttachmentChange = (selector: ValueSelector | string) => {
+    setInputs(
+      produce(inputs, (draft) => {
+        draft.query_attachment_selector = selector as ValueSelector
+      }),
+    )
+  }
 
-  const handleSpaceToggle = useCallback(
-    (space: KnowledgeRetrievalV2SpaceSummary) => {
-      setInputs(
-        produce(inputs, (draft) => {
-          const selected = toggleControlSpaceId(draft.control_space_ids, space.control_space_id)
-          draft.control_space_ids = selected
-          const summaries = new Map(
-            (draft._control_spaces ?? []).map((item) => [item.control_space_id, item]),
-          )
-          summaries.set(space.control_space_id, space)
-          draft._control_spaces = selected.map(
-            (controlSpaceId) =>
-              summaries.get(controlSpaceId) ?? {
-                control_space_id: controlSpaceId,
-                name: controlSpaceId,
-              },
-          )
-        }),
-      )
-    },
-    [inputs, setInputs],
-  )
+  const handleSpaceToggle = (space: KnowledgeRetrievalV2SpaceSummary) => {
+    setInputs(
+      produce(inputs, (draft) => {
+        const selected = toggleControlSpaceId(draft.control_space_ids, space.control_space_id)
+        draft.control_space_ids = selected
+        const summaries = new Map(
+          (draft._control_spaces ?? []).map((item) => [item.control_space_id, item]),
+        )
+        summaries.set(space.control_space_id, space)
+        draft._control_spaces = selected.map(
+          (controlSpaceId) =>
+            summaries.get(controlSpaceId) ?? {
+              control_space_id: controlSpaceId,
+              name: controlSpaceId,
+            },
+        )
+      }),
+    )
+  }
 
-  const handleSpacesChange = useCallback(
-    (spaces: KnowledgeRetrievalV2SpaceSummary[]) => {
-      setInputs(
-        produce(inputs, (draft) => {
-          draft.control_space_ids = spaces.map((space) => space.control_space_id)
-          draft._control_spaces = spaces
-        }),
-      )
-    },
-    [inputs, setInputs],
-  )
+  const handleSpacesChange = (spaces: KnowledgeRetrievalV2SpaceSummary[]) => {
+    setInputs(
+      produce(inputs, (draft) => {
+        draft.control_space_ids = spaces.map((space) => space.control_space_id)
+        draft._control_spaces = spaces
+      }),
+    )
+  }
 
-  const handleModeChange = useCallback(
-    (mode?: KnowledgeRetrievalV2Mode) => {
-      setInputs(
-        produce(inputs, (draft) => {
-          draft.mode = mode
-        }),
-      )
-    },
-    [inputs, setInputs],
-  )
+  const handleModeChange = (mode?: KnowledgeRetrievalV2Mode) => {
+    setInputs(
+      produce(inputs, (draft) => {
+        draft.mode = mode
+      }),
+    )
+  }
 
-  const handleTopNChange = useCallback(
-    (topN: number) => {
-      if (!Number.isInteger(topN) || topN < 1 || topN > KNOWLEDGE_RETRIEVAL_V2_TOP_N_MAX) return
-      setInputs(
-        produce(inputs, (draft) => {
-          draft.top_n = topN
-        }),
-      )
-    },
-    [inputs, setInputs],
-  )
+  const handleTopNChange = (topN: number) => {
+    if (!Number.isInteger(topN) || topN < 1 || topN > KNOWLEDGE_RETRIEVAL_V2_TOP_N_MAX) return
+    setInputs(
+      produce(inputs, (draft) => {
+        draft.top_n = topN
+      }),
+    )
+  }
 
-  const handleRerankingModelChange = useCallback(
-    (model?: KnowledgeRetrievalV2RerankingModel) => {
-      setInputs(
-        produce(inputs, (draft) => {
-          draft.reranking_model = model
-        }),
-      )
-    },
-    [inputs, setInputs],
-  )
+  const handleRerankingModelChange = (model?: KnowledgeRetrievalV2RerankingModel) => {
+    setInputs(
+      produce(inputs, (draft) => {
+        draft.reranking_model = model
+      }),
+    )
+  }
 
-  const handleScoreThresholdChange = useCallback(
-    (scoreThreshold: number | null) => {
-      if (
-        scoreThreshold !== null &&
-        (!Number.isFinite(scoreThreshold) || scoreThreshold < 0 || scoreThreshold > 1)
-      )
-        return
-      setInputs(
-        produce(inputs, (draft) => {
-          draft.score_threshold = scoreThreshold
-        }),
-      )
-    },
-    [inputs, setInputs],
-  )
+  const handleScoreThresholdChange = (scoreThreshold: number | null) => {
+    if (
+      scoreThreshold !== null &&
+      (!Number.isFinite(scoreThreshold) || scoreThreshold < 0 || scoreThreshold > 1)
+    )
+      return
+    setInputs(
+      produce(inputs, (draft) => {
+        draft.score_threshold = scoreThreshold
+      }),
+    )
+  }
 
   const handleMetadataFilterChange = useCallback(
     <K extends keyof KnowledgeRetrievalV2MetadataFilters>(
@@ -170,121 +146,104 @@ const useConfig = (id: string, payload: KnowledgeRetrievalV2NodeType) => {
     [handleMetadataFilterChange, inputs.metadata_filters?.node_kinds],
   )
 
-  const handleMetadataFilterModeChange = useCallback(
-    (mode: MetadataFilteringModeEnum) => {
-      setInputs(
-        produce(inputs, (draft) => {
-          draft.metadata_filtering_mode = normalizeKnowledgeFsMetadataFilterMode(mode)
-        }),
-      )
-    },
-    [inputs, setInputs],
-  )
+  const handleMetadataFilterModeChange = (mode: MetadataFilteringModeEnum) => {
+    setInputs(
+      produce(inputs, (draft) => {
+        draft.metadata_filtering_mode = normalizeKnowledgeFsMetadataFilterMode(mode)
+      }),
+    )
+  }
 
-  const handleMetadataModelChange = useCallback(
-    (model: { provider: string; modelId: string; mode?: string }) => {
-      setInputs(
-        produce(inputs, (draft) => {
-          draft.metadata_model_config = {
-            provider: model.provider,
-            name: model.modelId,
-            mode: model.mode || 'chat',
-            completion_params: draft.metadata_model_config?.completion_params || {
-              temperature: 0.7,
-            },
-          }
-        }),
-      )
-    },
-    [inputs, setInputs],
-  )
+  const handleMetadataModelChange = (model: {
+    provider: string
+    modelId: string
+    mode?: string
+  }) => {
+    setInputs(
+      produce(inputs, (draft) => {
+        draft.metadata_model_config = {
+          provider: model.provider,
+          name: model.modelId,
+          mode: model.mode || 'chat',
+          completion_params: draft.metadata_model_config?.completion_params || {
+            temperature: 0.7,
+          },
+        }
+      }),
+    )
+  }
 
-  const handleMetadataCompletionParamsChange = useCallback(
-    (params: Record<string, unknown>) => {
-      setInputs(
-        produce(inputs, (draft) => {
-          if (!draft.metadata_model_config) return
-          draft.metadata_model_config.completion_params = params
-        }),
-      )
-    },
-    [inputs, setInputs],
-  )
+  const handleMetadataCompletionParamsChange = (params: Record<string, unknown>) => {
+    setInputs(
+      produce(inputs, (draft) => {
+        if (!draft.metadata_model_config) return
+        draft.metadata_model_config.completion_params = params
+      }),
+    )
+  }
 
-  const handleAddCondition = useCallback<HandleAddCondition>(
-    ({ id: metadataId, name, type }) => {
-      setInputs(
-        produce(inputs, (draft) => {
-          const condition = {
-            id: uuid4(),
-            metadata_id: metadataId,
-            metadata_type: type,
-            name,
-            comparison_operator:
-              type === MetadataFilteringVariableType.number
-                ? ComparisonOperator.equal
-                : ComparisonOperator.is,
-          }
-          if (draft.metadata_filtering_conditions) {
-            draft.metadata_filtering_conditions.conditions.push(condition)
-            return
-          }
-          draft.metadata_filtering_conditions = {
-            logical_operator: LogicalOperator.and,
-            conditions: [condition],
-          }
-        }),
-      )
-    },
-    [inputs, setInputs],
-  )
+  const handleAddCondition: HandleAddCondition = ({ id: metadataId, name, type }) => {
+    setInputs(
+      produce(inputs, (draft) => {
+        const condition = {
+          id: uuid4(),
+          metadata_id: metadataId,
+          metadata_type: type,
+          name,
+          comparison_operator:
+            type === MetadataFilteringVariableType.number
+              ? ComparisonOperator.equal
+              : ComparisonOperator.is,
+        }
+        if (draft.metadata_filtering_conditions) {
+          draft.metadata_filtering_conditions.conditions.push(condition)
+          return
+        }
+        draft.metadata_filtering_conditions = {
+          logical_operator: LogicalOperator.and,
+          conditions: [condition],
+        }
+      }),
+    )
+  }
 
-  const handleRemoveCondition = useCallback<HandleRemoveCondition>(
-    (conditionId) => {
-      setInputs(
-        produce(inputs, (draft) => {
-          const conditions = draft.metadata_filtering_conditions?.conditions
-          const index = conditions?.findIndex((condition) => condition.id === conditionId) ?? -1
-          if (index >= 0) conditions?.splice(index, 1)
-        }),
-      )
-    },
-    [inputs, setInputs],
-  )
+  const handleRemoveCondition: HandleRemoveCondition = (conditionId) => {
+    setInputs(
+      produce(inputs, (draft) => {
+        const conditions = draft.metadata_filtering_conditions?.conditions
+        const index = conditions?.findIndex((condition) => condition.id === conditionId) ?? -1
+        if (index >= 0) conditions?.splice(index, 1)
+      }),
+    )
+  }
 
-  const handleUpdateCondition = useCallback<HandleUpdateCondition>(
-    (conditionId, condition) => {
-      setInputs(
-        produce(inputs, (draft) => {
-          const conditions = draft.metadata_filtering_conditions?.conditions
-          const index = conditions?.findIndex((item) => item.id === conditionId) ?? -1
-          if (index >= 0 && conditions) conditions[index] = condition
-        }),
-      )
-    },
-    [inputs, setInputs],
-  )
+  const handleUpdateCondition: HandleUpdateCondition = (conditionId, condition) => {
+    setInputs(
+      produce(inputs, (draft) => {
+        const conditions = draft.metadata_filtering_conditions?.conditions
+        const index = conditions?.findIndex((item) => item.id === conditionId) ?? -1
+        if (index >= 0 && conditions) conditions[index] = condition
+      }),
+    )
+  }
 
-  const handleToggleConditionLogicalOperator =
-    useCallback<HandleToggleConditionLogicalOperator>(() => {
-      setInputs(
-        produce(inputs, (draft) => {
-          const filters = draft.metadata_filtering_conditions
-          if (!filters) return
-          filters.logical_operator =
-            filters.logical_operator === LogicalOperator.and
-              ? LogicalOperator.or
-              : LogicalOperator.and
-        }),
-      )
-    }, [inputs, setInputs])
+  const handleToggleConditionLogicalOperator: HandleToggleConditionLogicalOperator = () => {
+    setInputs(
+      produce(inputs, (draft) => {
+        const filters = draft.metadata_filtering_conditions
+        if (!filters) return
+        filters.logical_operator =
+          filters.logical_operator === LogicalOperator.and
+            ? LogicalOperator.or
+            : LogicalOperator.and
+      }),
+    )
+  }
 
-  const filterStringVar = useCallback((variable: Var) => variable.type === VarType.string, [])
-  const filterNumberVar = useCallback((variable: Var) => variable.type === VarType.number, [])
-  const filterFileVar = useCallback(
-    (variable: Var) => variable.type === VarType.file || variable.type === VarType.arrayFile,
-    [],
-  )
+  const filterStringVar = (variable: Var) => variable.type === VarType.string
+  const filterNumberVar = (variable: Var) => variable.type === VarType.number
+  const filterFileVar = (variable: Var) =>
+    variable.type === VarType.file || variable.type === VarType.arrayFile
 
   const {
     availableVars: availableStringVars,

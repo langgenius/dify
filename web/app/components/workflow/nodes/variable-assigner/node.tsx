@@ -1,6 +1,6 @@
 import type { NodeProps } from 'reactflow'
 import type { VariableAssignerNodeType } from './types'
-import { memo, useMemo, useRef } from 'react'
+import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import NodeGroupItem from './components/node-group-item'
 
@@ -48,4 +48,4 @@ const Node = (props: NodeProps<VariableAssignerNodeType>) => {
   )
 }
 
-export default memo(Node)
+export default Node

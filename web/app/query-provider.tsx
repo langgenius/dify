@@ -1,5 +1,3 @@
-'use client'
-
 import type { QueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { QueryClientProvider, QueryErrorResetBoundary } from '@tanstack/react-query'

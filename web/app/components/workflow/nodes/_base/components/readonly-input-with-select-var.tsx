@@ -1,10 +1,10 @@
-'use client'
 import type { JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
-import { useWorkflow } from '../../../hooks/use-workflow'
+import { useWorkflowGraph } from '../../../hooks/use-workflow'
 import { BlockEnum } from '../../../types'
-import { getNodeInfoById, isSystemVar } from './variable/utils'
+import { getNodeInfoById } from './variable/utils'
+import { isSystemVar } from './variable/var-prefix'
 import VariableLabelInText from './variable/variable-label/variable-label-in-text'
 
 type Props = {
@@ -16,7 +16,7 @@ type Props = {
 const VAR_PLACEHOLDER = '@#!@#!'
 
 const ReadonlyInputWithSelectVar = ({ nodeId, value, className }: Props) => {
-  const { getBeforeNodesInSameBranchIncludeParent } = useWorkflow()
+  const { getBeforeNodesInSameBranchIncludeParent } = useWorkflowGraph()
   const availableNodes = getBeforeNodesInSameBranchIncludeParent(nodeId)
   const startNode = availableNodes.find((node) => {
     return node.data.type === BlockEnum.Start

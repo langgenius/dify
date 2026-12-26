@@ -1,7 +1,7 @@
 import type { AgentInlineBinding } from '../../block-selector/types'
+import type { AgentDetailError } from './types'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
@@ -9,6 +9,7 @@ import { editorResourceAtom } from '@/app/components/workflow/editor-resource/st
 import { toast } from '@/app/notifications'
 import { useInlineAgentScope } from '@/features/agent-v2/analytics'
 import { consoleQuery } from '@/service/console'
+import { getHttpErrorStatus } from '@/service/http-error'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getDefaultAgentSoul } from './agent-soul-config'
 
@@ -28,6 +29,8 @@ const INLINE_AGENT_CREATION_RETRY_COUNT = 5
 export function useAgentRosterDetail(agentId?: string) {
   return useQuery(
     consoleQuery.agent.byAgentId.get.queryOptions({
+      retry: false,
+      meta: { errorToast: false },
       input: agentId
         ? {
             params: {
@@ -37,6 +40,16 @@ export function useAgentRosterDetail(agentId?: string) {
         : skipToken,
     }),
   )
+}
+
+export function useRosterAgentError(error: unknown): AgentDetailError | undefined {
+  const { t } = useTranslation(['workflowAgent'])
+  if (!error) return
+  const status = getHttpErrorStatus(error)
+  // A missing response does not distinguish removal from restricted access.
+  return status === 401 || status === 403 || status === 404 || status === 410
+    ? { kind: 'unavailable', message: t(($) => $['nodes.agent.roster.unavailable']) }
+    : { kind: 'loadFailed', message: t(($) => $['nodes.agent.roster.loadFailed']) }
 }
 
 export function useWorkflowInlineAgentDetail(
@@ -111,69 +124,69 @@ export function useCreateInlineAgentBinding() {
       consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.put.mutationOptions(),
     )
 
-  const createInlineAgentBinding = useCallback(
-    async (nodeId: string, options?: CreateInlineAgentBindingOptions) => {
-      if (resource.kind !== 'app' && resource.kind !== 'snippet') {
+  const createInlineAgentBinding = async (
+    nodeId: string,
+    options?: CreateInlineAgentBindingOptions,
+  ) => {
+    if (resource.kind !== 'app' && resource.kind !== 'snippet') {
+      toast.error(t(($) => $['roster.nodeSelector.createInlineFailed'], { ns: 'agentRoster' }))
+      options?.onError?.()
+      return
+    }
+
+    try {
+      const body = {
+        variant: 'workflow' as const,
+        save_strategy: 'node_job_only' as const,
+        binding: {
+          binding_type: 'inline_agent' as const,
+        },
+        soul_lock: {
+          locked: false,
+        },
+        agent_soul: getDefaultAgentSoul(defaultModel),
+      }
+      const composerState =
+        resource.kind === 'snippet'
+          ? await mutateSnippetComposerAsync({
+              params: {
+                snippet_id: resource.snippetId,
+                node_id: nodeId,
+              },
+              body,
+            })
+          : await mutateAppComposerAsync({
+              params: {
+                app_id: resource.appId,
+                node_id: nodeId,
+              },
+              body,
+            })
+      const binding = composerState.binding
+
+      if (
+        binding?.binding_type !== 'inline_agent' ||
+        !binding.agent_id ||
+        !binding.current_snapshot_id
+      ) {
         toast.error(t(($) => $['roster.nodeSelector.createInlineFailed'], { ns: 'agentRoster' }))
         options?.onError?.()
         return
       }
-
-      try {
-        const body = {
-          variant: 'workflow' as const,
-          save_strategy: 'node_job_only' as const,
-          binding: {
-            binding_type: 'inline_agent' as const,
-          },
-          soul_lock: {
-            locked: false,
-          },
-          agent_soul: getDefaultAgentSoul(defaultModel),
-        }
-        const composerState =
-          resource.kind === 'snippet'
-            ? await mutateSnippetComposerAsync({
-                params: {
-                  snippet_id: resource.snippetId,
-                  node_id: nodeId,
-                },
-                body,
-              })
-            : await mutateAppComposerAsync({
-                params: {
-                  app_id: resource.appId,
-                  node_id: nodeId,
-                },
-                body,
-              })
-        const binding = composerState.binding
-
-        if (
-          binding?.binding_type !== 'inline_agent' ||
-          !binding.agent_id ||
-          !binding.current_snapshot_id
-        ) {
-          toast.error(t(($) => $['roster.nodeSelector.createInlineFailed'], { ns: 'agentRoster' }))
-          options?.onError?.()
-          return
-        }
-        trackCreateApp({
-          source: 'studio_blank',
-          appMode: 'agent-v2',
-          agentScope,
-        })
-        options?.onSuccess?.({
-          binding_type: 'inline_agent',
-          agent_id: binding.agent_id,
-          current_snapshot_id: binding.current_snapshot_id,
-        })
-      } catch {
-        options?.onError?.()
-      }
-    },
-    [agentScope, resource, defaultModel, mutateAppComposerAsync, mutateSnippetComposerAsync, t],
-  )
+      trackCreateApp({
+        source: 'studio_blank',
+        appMode: 'agent-v2',
+        agentScope,
+      })
+      options?.onSuccess?.({
+        binding_type: 'inline_agent',
+        agent_id: binding.agent_id,
+        current_snapshot_id: binding.current_snapshot_id,
+      })
+    } catch {
+      options?.onError?.()
+    }
+  }
 
   return {
     createInlineAgentBinding,

@@ -1,34 +1,34 @@
-import { useMemo, useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 
-const emptySubscribe = () => () => {}
 const getServerSnapshot = () => undefined
+
+// Subscribing creates the URL, so a store must keep its identity for as long as its blob is current.
+function createObjectUrlStore(blob: Blob | undefined) {
+  let currentUrl: string | undefined
+  return {
+    blob,
+    subscribe: (onStoreChange: () => void) => {
+      if (!blob) return () => {}
+
+      currentUrl = URL.createObjectURL(blob)
+      onStoreChange()
+      return () => {
+        const urlToRevoke = currentUrl
+        currentUrl = undefined
+        if (urlToRevoke) URL.revokeObjectURL(urlToRevoke)
+      }
+    },
+    getSnapshot: () => currentUrl,
+  }
+}
 
 /**
  * Manages an object URL for a Blob/File, revoking the previous URL when the
  * blob changes or the owning component unmounts.
  */
 export function useObjectUrl(blob: Blob | undefined): string | undefined {
-  const store = useMemo(() => {
-    if (!blob) return null
+  const [store, setStore] = useState(() => createObjectUrlStore(blob))
+  if (store.blob !== blob) setStore(createObjectUrlStore(blob))
 
-    let currentUrl: string | undefined
-    return {
-      subscribe: (onStoreChange: () => void) => {
-        currentUrl = URL.createObjectURL(blob)
-        onStoreChange()
-        return () => {
-          const urlToRevoke = currentUrl
-          currentUrl = undefined
-          if (urlToRevoke) URL.revokeObjectURL(urlToRevoke)
-        }
-      },
-      getSnapshot: () => currentUrl,
-    }
-  }, [blob])
-
-  return useSyncExternalStore(
-    store ? store.subscribe : emptySubscribe,
-    store ? store.getSnapshot : getServerSnapshot,
-    getServerSnapshot,
-  )
+  return useSyncExternalStore(store.subscribe, store.getSnapshot, getServerSnapshot)
 }

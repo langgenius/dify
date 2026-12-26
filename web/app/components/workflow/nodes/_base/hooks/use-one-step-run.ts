@@ -24,11 +24,13 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { getEditorResourceId, isChatflow } from '@/app/components/workflow/editor-resource/resource'
 import {
   getNodeInfoById,
+  toNodeOutputVars,
+} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import {
   isConversationVar,
   isENV,
   isSystemVar,
-  toNodeOutputVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+} from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
 import AgentV2Default from '@/app/components/workflow/nodes/agent-v2/default'
 import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
 import Assigner from '@/app/components/workflow/nodes/assigner/default'
@@ -60,7 +62,7 @@ import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { useExternalAgentSingleRun } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
@@ -68,9 +70,10 @@ import { markErrorHandled } from '@/service/handled-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars, singleNodeRun } from '@/service/workflow'
 import { lastRunQueryKey } from '@/service/workflow-queries'
+import { getErrorMessage } from '@/utils/error-message'
 import useInspectVarsCrud from '../../../hooks/use-inspect-vars-crud'
 import { useNodeDataUpdate } from '../../../hooks/use-node-data-update'
-import { useWorkflow } from '../../../hooks/use-workflow'
+import { useWorkflowGraph } from '../../../hooks/use-workflow'
 import useMatchSchemaType from '../components/variable/use-match-schema-type'
 
 /** A failure this hook already toasted, so the run's catch does not report it again. */
@@ -242,8 +245,7 @@ const useOneStepRun = <T>({
   isPaused,
 }: Params<T>) => {
   const { t } = useTranslation(['common', 'workflow'])
-  const { getBeforeNodesInSameBranch, getBeforeNodesInSameBranchIncludeParent } =
-    useWorkflow() as any
+  const { getBeforeNodesInSameBranch, getBeforeNodesInSameBranchIncludeParent } = useWorkflowGraph()
   const conversationVariables = useStore((s) => s.conversationVariables)
   const isChatflowMode = isChatflow(resource)
   const flowId = getEditorResourceId(resource)
@@ -322,11 +324,6 @@ const useOneStepRun = <T>({
   const checkValid = checkValidFns[getNodeCatalogType(data)]
 
   const [runInputData, setRunInputData] = useState<Record<string, any>>(defaultRunInputData || {})
-  const runInputDataRef = useRef(runInputData)
-  const handleSetRunInputData = useCallback((data: Record<string, any>) => {
-    runInputDataRef.current = data
-    setRunInputData(data)
-  }, [])
   const iterationTimes = iteratorInputKey ? runInputData[iteratorInputKey]?.length : 0
   const loopTimes = loopInputKey ? runInputData[loopInputKey]?.length : 0
 
@@ -398,7 +395,6 @@ const useOneStepRun = <T>({
   useEffect(() => {
     isPausedRef.current = isPaused
   }, [isPaused])
-  const { eventEmitter } = useEventEmitterContextContext()
 
   const isScheduleTriggerNode = data.type === BlockEnum.TriggerSchedule
   const isWebhookTriggerNode = data.type === BlockEnum.TriggerWebhook
@@ -582,9 +578,8 @@ const useOneStepRun = <T>({
         },
       })
       toast.error(
-        error instanceof Error
-          ? error.message
-          : t(($) => $['common.scheduleTriggerRunFailed'], { ns: 'workflow' }),
+        getErrorMessage(error) ??
+          t(($) => $['common.scheduleTriggerRunFailed'], { ns: 'workflow' }),
       )
       // The failure is reported here, so `handleRun` must not report it again.
       markErrorHandled(error)
@@ -669,9 +664,8 @@ const useOneStepRun = <T>({
         if (controller.signal.aborted) return null
 
         toast.error(
-          error instanceof Error
-            ? error.message
-            : t(($) => $['common.webhookDebugRequestFailed'], { ns: 'workflow' }),
+          getErrorMessage(error) ??
+            t(($) => $['common.webhookDebugRequestFailed'], { ns: 'workflow' }),
         )
         cancelWebhookSingleRun()
         markErrorHandled(error)
@@ -713,7 +707,7 @@ const useOneStepRun = <T>({
       if (requestError) {
         if (controller.signal.aborted) return null
 
-        toast.error(requestError instanceof Error ? requestError.message : 'Unknown error')
+        toast.error(getErrorMessage(requestError) ?? 'Unknown error')
         cancelPluginSingleRun()
         markErrorHandled(requestError)
         throw requestError instanceof Error
@@ -1277,7 +1271,7 @@ const useOneStepRun = <T>({
       })
   }
 
-  eventEmitter?.useSubscription((v: any) => {
+  useEventEmitterSubscription((v: any) => {
     if (v.type === EVENT_WORKFLOW_STOP) handleStop()
   })
 
@@ -1294,8 +1288,7 @@ const useOneStepRun = <T>({
     handleRun,
     handleStop,
     runInputData,
-    runInputDataRef,
-    setRunInputData: handleSetRunInputData,
+    setRunInputData,
     runResult: externalRun ? externalRun.runResult : runResult,
     setRunResult: externalRun?.setRunResult ?? doSetRunResult,
     completeExternalRun: externalRun?.complete ?? setRunResult,

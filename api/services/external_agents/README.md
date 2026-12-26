@@ -65,6 +65,7 @@ new starts, business Send operations and retry dispatches are blocked. Both peri
 | --- | --- |
 | Durable command scan | Scheduled on `EXTERNAL_AGENTS_QUEUE` (default `external_agents`); once per second while enabled and every five seconds in drain-only mode. It recovers one bounded batch and publishes admitted commands to that same dedicated queue; soft/hard limits 100/110 seconds. |
 | Send/GetTask/Cancel/Wake | Dedicated prefork external-agent workers, default concurrency 4 and prefetch 1; SQL command and query leases fence redelivery. |
+| Parent Agent Calls to external agents | The general worker on `conversation` provides the same application services as Native Calls. Keep it running during drain for execution, observation and recovery. |
 | Maintenance | Dedicated `EXTERNAL_AGENTS_QUEUE`, every 60 seconds by default while enabled or draining. Runs bounded GC before scheduling exports; soft/hard limits 100/110 seconds. |
 | Third-party trace delivery | Existing `OPS_TRACE_QUEUE` (default `ops_trace_v2`), separate from runtime and GC. Soft/hard task limits are 40/45 seconds. |
 

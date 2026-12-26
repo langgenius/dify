@@ -2,7 +2,7 @@ import type { ChatConfig, ChatItem, ChatItemInTree, OnSend } from '../types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackWebAppEvent } from '@/app/components/base/amplitude/web-app-event'
 import AnswerIcon from '@/app/components/base/answer-icon'
@@ -44,7 +44,6 @@ const ChatWrapper = () => {
     currentConversationInputs,
     inputsForms,
     newConversationInputs,
-    newConversationInputsRef,
     handleNewConversationCompleted,
     isBelowSm,
     isInstalledApp,
@@ -66,7 +65,6 @@ const ChatWrapper = () => {
 
   // Read sendOnEnter from URL params (e.g., ?sendOnEnter=false)
   const sendOnEnter = useMemo(() => {
-    if (typeof window === 'undefined') return true
     const urlParams = new URLSearchParams(window.location.search)
     const param = urlParams.get('sendOnEnter')
     return param !== 'false'
@@ -111,9 +109,7 @@ const ChatWrapper = () => {
     undefined,
     { timezone },
   )
-  const inputsFormValue = currentConversationId
-    ? currentConversationInputs
-    : newConversationInputsRef?.current
+  const inputsFormValue = currentConversationId ? currentConversationInputs : newConversationInputs
   const inputDisabled = useMemo(() => {
     if (allInputsHidden) return false
 
@@ -232,81 +228,63 @@ const ChatWrapper = () => {
     if (!currentConversationId) setHasSent(false)
   }
 
-  const doSend: OnSend = useCallback(
-    (message, files, isRegenerate = false, parentAnswer: ChatItem | null = null) => {
-      const connectionFields = getChatRunConnectionFields(
-        connections,
-        currentConversationId,
-        connectionSetupComplete,
-      )
-      if (connectionFields === null) return false
-      if (!currentConversationId) setHasSent(true)
-      const data: any = {
-        query: message,
-        files,
-        inputs: currentConversationId ? currentConversationInputs : newConversationInputs,
-        conversation_id: currentConversationId,
-        parent_message_id: (isRegenerate ? parentAnswer?.id : getLastAnswer(chatList)?.id) || null,
-        ...connectionFields,
-      }
-      const accepted = handleSend(chatMessagesSender(appSourceType, appId || ''), data, {
-        onGetSuggestedQuestions: (responseItemId) =>
-          fetchSuggestedQuestions(responseItemId, appSourceType, appId),
-        onConversationComplete: currentConversationId ? undefined : handleNewConversationCompleted,
-        isPublicAPI: appSourceType === AppSourceType.webApp,
-      })
-      if (appSourceType === AppSourceType.webApp && appData?.mode)
-        trackWebAppEvent('webapp_run', { app_mode: appData.mode })
-      return accepted
-    },
-    [
+  const appMode = appData?.mode
+  const doSend: OnSend = (
+    message,
+    files,
+    isRegenerate = false,
+    parentAnswer: ChatItem | null = null,
+  ) => {
+    const connectionFields = getChatRunConnectionFields(
       connections,
+      currentConversationId,
       connectionSetupComplete,
-      currentConversationId,
-      currentConversationInputs,
-      newConversationInputs,
-      chatList,
-      handleSend,
-      appSourceType,
-      appId,
-      handleNewConversationCompleted,
-      appData?.mode,
-    ],
-  )
+    )
+    if (connectionFields === null) return false
+    if (!currentConversationId) setHasSent(true)
+    const data: any = {
+      query: message,
+      files,
+      inputs: currentConversationId ? currentConversationInputs : newConversationInputs,
+      conversation_id: currentConversationId,
+      parent_message_id: (isRegenerate ? parentAnswer?.id : getLastAnswer(chatList)?.id) || null,
+      ...connectionFields,
+    }
+    const accepted = handleSend(chatMessagesSender(appSourceType, appId || ''), data, {
+      onGetSuggestedQuestions: (responseItemId) =>
+        fetchSuggestedQuestions(responseItemId, appSourceType, appId),
+      onConversationComplete: currentConversationId ? undefined : handleNewConversationCompleted,
+      isPublicAPI: appSourceType === AppSourceType.webApp,
+    })
+    if (appSourceType === AppSourceType.webApp && appMode)
+      trackWebAppEvent('webapp_run', { app_mode: appMode })
+    return accepted
+  }
 
-  const doRegenerate = useCallback(
-    (chatItem: ChatItem, editedQuestion?: { message: string; files?: FileEntity[] }) => {
-      const question = editedQuestion
-        ? chatItem
-        : chatList.find((item) => item.id === chatItem.parentMessageId)!
-      const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
-      void doSend(
-        editedQuestion ? editedQuestion.message : question.content,
-        editedQuestion ? editedQuestion.files : question.message_files,
-        true,
-        isValidGeneratedAnswer(parentAnswer) ? parentAnswer : null,
-      )
-    },
-    [chatList, doSend],
-  )
+  const doRegenerate = (
+    chatItem: ChatItem,
+    editedQuestion?: { message: string; files?: FileEntity[] },
+  ) => {
+    const question = editedQuestion
+      ? chatItem
+      : chatList.find((item) => item.id === chatItem.parentMessageId)!
+    const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
+    void doSend(
+      editedQuestion ? editedQuestion.message : question.content,
+      editedQuestion ? editedQuestion.files : question.message_files,
+      true,
+      isValidGeneratedAnswer(parentAnswer) ? parentAnswer : null,
+    )
+  }
 
-  const doSwitchSibling = useCallback(
-    (siblingMessageId: string) => {
-      handleSwitchSibling(siblingMessageId, {
-        onGetSuggestedQuestions: (responseItemId) =>
-          fetchSuggestedQuestions(responseItemId, appSourceType, appId),
-        onConversationComplete: currentConversationId ? undefined : handleNewConversationCompleted,
-        isPublicAPI: appSourceType === AppSourceType.webApp,
-      })
-    },
-    [
-      handleSwitchSibling,
-      appSourceType,
-      appId,
-      currentConversationId,
-      handleNewConversationCompleted,
-    ],
-  )
+  const doSwitchSibling = (siblingMessageId: string) => {
+    handleSwitchSibling(siblingMessageId, {
+      onGetSuggestedQuestions: (responseItemId) =>
+        fetchSuggestedQuestions(responseItemId, appSourceType, appId),
+      onConversationComplete: currentConversationId ? undefined : handleNewConversationCompleted,
+      isPublicAPI: appSourceType === AppSourceType.webApp,
+    })
+  }
 
   const messageList = useMemo(() => {
     if (currentConversationId || chatList.length > 1) return chatList
@@ -323,7 +301,7 @@ const ChatWrapper = () => {
   const descRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = descRef.current
-    if (!el) return
+    if (!description || !el) return
     if (el.offsetWidth > 0) {
       setShowDescToggle(el.scrollHeight > el.clientHeight)
       return

@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -30,16 +31,12 @@ vi.mock('@/service/console', async (importOriginal) => {
 let mockIndexingTechnique: IndexingType = IndexingType.QUALIFIED
 let mockRuntimeMode = 'general'
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: { dataset: { indexing_technique: string; runtime_mode: string } }) => unknown,
-  ) => {
-    return selector({
-      dataset: {
-        indexing_technique: mockIndexingTechnique,
-        runtime_mode: mockRuntimeMode,
-      },
-    })
-  },
+  useDatasetDetailContext: () => ({
+    dataset: {
+      indexing_technique: mockIndexingTechnique,
+      runtime_mode: mockRuntimeMode,
+    },
+  }),
 }))
 
 // Mock document context
@@ -47,25 +44,11 @@ let mockParentMode = 'paragraph'
 let mockDocForm: ChunkingMode = ChunkingMode.text
 let mockCanEdit = true
 vi.mock('../../context', () => ({
-  useDocumentContext: (
-    selector: (state: { parentMode: string; canEdit: boolean; docForm: ChunkingMode }) => unknown,
-  ) => {
-    return selector({ parentMode: mockParentMode, canEdit: mockCanEdit, docForm: mockDocForm })
-  },
-}))
-
-// Mock segment list context
-let mockFullScreen = false
-vi.mock('../segment-list-context', () => ({
-  useSegmentListContext: (
-    selector: (state: { fullScreen: boolean; toggleFullScreen: () => void }) => unknown,
-  ) => {
-    const state = {
-      fullScreen: mockFullScreen,
-      toggleFullScreen: () => {},
-    }
-    return selector(state)
-  },
+  useDocumentContext: () => ({
+    parentMode: mockParentMode,
+    canEdit: mockCanEdit,
+    docForm: mockDocForm,
+  }),
 }))
 
 const segment = {
@@ -99,20 +82,31 @@ function setup(overrides: Partial<ComponentProps<typeof SegmentDetail>> = {}) {
   const rendered = render(
     <EventEmitterContextProvider>
       <CaptureEmitter />
-      <SegmentDetail {...props} {...overrides} />
+      <Sheet open>
+        <SheetContent>
+          <SegmentDetail {...props} {...overrides} />
+        </SheetContent>
+      </Sheet>
     </EventEmitterContextProvider>,
     { queryClient },
   )
   return { ...rendered, emit: (event: string) => act(() => emit(event)) }
 }
 beforeEach(() => {
-  mockFullScreen = false
   mockIndexingTechnique = IndexingType.QUALIFIED
   mockRuntimeMode = 'general'
   mockParentMode = 'paragraph'
   mockDocForm = ChunkingMode.text
   mockCanEdit = true
   upload.mockReset()
+})
+
+it.each([
+  { isEditMode: true, title: 'datasetDocuments.segment.editChunk' },
+  { isEditMode: false, title: 'datasetDocuments.segment.chunkDetail' },
+])('names the drawer $title', ({ isEditMode, title }) => {
+  setup({ isEditMode })
+  expect(screen.getByRole('dialog', { name: title })).toBeInTheDocument()
 })
 
 it('saves edited content with its segment identity and blocks duplicate saves during updates', async () => {
@@ -179,7 +173,7 @@ it('preserves loaded attachments and forwards uploaded attachment changes on sav
       created_by: 'test-user',
     })
   })
-  const { container } = setup({
+  const { baseElement } = setup({
     segInfo: {
       ...segment,
       attachments: [
@@ -198,7 +192,7 @@ it('preserves loaded attachments and forwards uploaded attachment changes on sav
   expect(loadedImage).toHaveAttribute('src', '/photo.jpg')
 
   const file = new File(['new image'], 'new.png', { type: 'image/png' })
-  await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement, file)
+  await user.upload(baseElement.querySelector('input[type="file"]') as HTMLInputElement, file)
   await waitFor(() => expect(upload).toHaveBeenCalledOnce())
   await waitFor(() => expect(screen.getAllByRole('img', { name: 'Preview' })).toHaveLength(2))
   await waitFor(() =>
@@ -224,9 +218,9 @@ it.each([
   ['readonly access', true, false],
 ])('withholds editing for %s', (_label, isEditMode, canEdit) => {
   mockCanEdit = canEdit
-  const { container } = setup({ isEditMode })
+  const { baseElement } = setup({ isEditMode })
   expect(screen.queryByRole('button', { name: /common.operation.save/ })).not.toBeInTheDocument()
-  expect(container.querySelector('input[type="file"]')).not.toBeInTheDocument()
+  expect(baseElement.querySelector('input[type="file"]')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'common.operation.remove' })).not.toBeInTheDocument()
 })
 

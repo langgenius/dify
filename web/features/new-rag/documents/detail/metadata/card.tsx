@@ -1,5 +1,3 @@
-'use client'
-
 import type { ChangeEvent, SubmitEvent } from 'react'
 import type { DocumentMetadataType } from '../../metadata/editor-model'
 import { Button } from '@langgenius/dify-ui/button'
@@ -9,8 +7,8 @@ import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { knowledgeFsMetadataFieldsQueryOptions } from '@/service/knowledge-fs/metadata'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
@@ -74,7 +72,7 @@ function DocumentMetadataCardContent() {
   const { i18n, t } = useTranslation(['dataset', 'knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
   const queryClient = useQueryClient()
-  const router = useRouter()
+  const navigate = useNavigate()
   const canEdit = useAtomValueRawSync(documentCanEditAtom)
   const controlSpaceId = useAtomValueRawSync(documentDetailKnowledgeSpaceIdAtom)
   const document = useAtomValueRawSync(documentDetailDocumentAtom)
@@ -90,12 +88,8 @@ function DocumentMetadataCardContent() {
   const selectField = useSetAtom(selectMetadataFieldAtom)
   const updateDraftValue = useSetAtom(updateMetadataDraftValueAtom)
   const locale = i18n.resolvedLanguage ?? i18n.language
-  const entries = useMemo(
-    () =>
-      editableDocumentMetadataEntries(document.userMetadata).sort(([left], [right]) =>
-        left.localeCompare(right),
-      ),
-    [document.userMetadata],
+  const entries = editableDocumentMetadataEntries(document.userMetadata).sort(([left], [right]) =>
+    left.localeCompare(right),
   )
   const metadataFieldsQuery = useQuery({
     ...knowledgeFsMetadataFieldsQueryOptions(controlSpaceId),
@@ -268,8 +262,9 @@ function DocumentMetadataCardContent() {
               {editing ? (
                 <div className="flex items-center gap-0.5">
                   <Input
+                    size="sm"
                     aria-label={item.name}
-                    className="h-6 min-w-0 flex-1"
+                    className="min-w-0 flex-1"
                     disabled={saving}
                     type={
                       item.type === 'number'
@@ -331,7 +326,7 @@ function DocumentMetadataCardContent() {
               loading={metadataFieldsQuery.isPending || metadataFieldsQuery.isFetching}
               onCreate={createField}
               onManage={() =>
-                router.push(`${newKnowledgeDocumentsPath(controlSpaceId)}?metadata=1`)
+                void navigate(`${newKnowledgeDocumentsPath(controlSpaceId)}?metadata=1`)
               }
               onRetry={() => void metadataFieldsQuery.refetch()}
               onSelect={selectField}

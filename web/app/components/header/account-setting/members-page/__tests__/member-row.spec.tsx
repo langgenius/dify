@@ -2,6 +2,7 @@ import type { AccountWithRoleResponse } from '@dify/contracts/api/console/worksp
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { MemberRow } from '../member-row'
 
@@ -21,28 +22,30 @@ const member: AccountWithRoleResponse = {
 
 const renderMemberRow = (onRemove = vi.fn()) => {
   renderWithConsoleQuery(
-    <Dialog<AccountWithRoleResponse>>
-      {({ payload }) => (
-        <>
-          <table>
-            <tbody>
-              <MemberRow
-                onRemove={onRemove}
-                member={member}
-                isCurrentUser={false}
-                canManage
-                canTransferOwnership={false}
-                allowMultipleRoles={false}
-              />
-            </tbody>
-          </table>
-          <DialogContent>
-            <DialogTitle>{payload?.name}</DialogTitle>
-            <DialogClose>Close details</DialogClose>
-          </DialogContent>
-        </>
-      )}
-    </Dialog>,
+    <NuqsTestingAdapter>
+      <Dialog<AccountWithRoleResponse>>
+        {({ payload }) => (
+          <>
+            <table>
+              <tbody>
+                <MemberRow
+                  onRemove={onRemove}
+                  member={member}
+                  isCurrentUser={false}
+                  canManage
+                  canTransferOwnership={false}
+                  roleAssignment="single"
+                />
+              </tbody>
+            </table>
+            <DialogContent>
+              <DialogTitle>{payload?.name}</DialogTitle>
+              <DialogClose>Close details</DialogClose>
+            </DialogContent>
+          </>
+        )}
+      </Dialog>
+    </NuqsTestingAdapter>,
   )
 }
 

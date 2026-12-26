@@ -40,7 +40,6 @@ export function renderNodePanel<T extends CommonNodeType>(
           getInputVars: () => [],
           toVarInputs: () => [],
           runInputData: {},
-          runInputDataRef: { current: {} },
           setRunInputData: vi.fn(),
           runResult: null,
         }}

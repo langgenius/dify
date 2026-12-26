@@ -1,6 +1,4 @@
-'use client'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const McpToolNotSupportTooltip = () => {
@@ -22,4 +20,4 @@ const McpToolNotSupportTooltip = () => {
     </Popover>
   )
 }
-export default memo(McpToolNotSupportTooltip)
+export default McpToolNotSupportTooltip

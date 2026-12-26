@@ -8,16 +8,21 @@ import { createNode as createWorkflowNode } from '@/app/components/workflow/__te
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { PipelineInputVarType } from '@/models/pipeline'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { useCreateSnippetFromSelection } from '../use-create-snippet-from-selection'
+
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const SNIPPET_INPUT_FIELD_NODE_ID = 'start'
 const api = vi.hoisted(() => ({
   create: vi.fn<typeof consoleClient.workspaces.current.customizedSnippets.post>(),
   save: vi.fn<typeof consoleClient.snippets.bySnippetId.workflows.draft.post>(),
-  push: vi.fn(),
 }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: api.push }) }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -56,7 +61,9 @@ const submitDialog = async (user: ReturnType<typeof userEvent.setup>) => {
     'Reusable selection',
   )
   await user.click(screen.getByRole('button', { name: 'workflow.snippet.confirm' }))
-  await waitFor(() => expect(api.push).toHaveBeenCalledWith('/snippets/snippet-1/orchestrate'))
+  await waitFor(() =>
+    expect(navigation.router.push).toHaveBeenCalledWith('/snippets/snippet-1/orchestrate'),
+  )
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(api.create).toHaveBeenCalledOnce()
   const submitted = api.create.mock.calls[0]![0].body

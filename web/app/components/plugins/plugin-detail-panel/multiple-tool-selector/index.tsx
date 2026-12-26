@@ -8,7 +8,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useQuery } from '@tanstack/react-query'
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ToolSelector from '@/app/components/plugins/plugin-detail-panel/tool-selector'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
@@ -53,26 +53,12 @@ const MultipleToolSelector = ({
   )
   const addToolButtonRef = useRef<HTMLButtonElement>(null)
   const toolItemTriggerByKeyRef = useRefWithInit(() => new Map<string, HTMLButtonElement>())
-  const pendingFocusTargetRef = useRef<{ toolKey?: string } | null>(null)
   const enabledCount = value.filter((item) => {
     const isMCPTool = mcpTools?.find((tool) => tool.id === item.provider_name)
     if (isMCPTool) return item.enabled && isMCPToolAllowed
     return item.enabled
   }).length
   const [toolsOpen, setToolsOpen] = useState(true)
-
-  useLayoutEffect(() => {
-    const pendingFocusTarget = pendingFocusTargetRef.current
-    if (!pendingFocusTarget) return
-
-    const focusTarget = pendingFocusTarget.toolKey
-      ? toolItemTriggerByKeyRef.current.get(pendingFocusTarget.toolKey)
-      : addToolButtonRef.current
-    const resolvedFocusTarget = focusTarget ?? addToolButtonRef.current
-
-    resolvedFocusTarget?.focus()
-    pendingFocusTargetRef.current = null
-  }, [value, toolItemTriggerByKeyRef])
 
   // add tool
   const [selectorOpen, setSelectorOpen] = useState(false)
@@ -116,9 +102,9 @@ const MultipleToolSelector = ({
     const newValue = [...value]
     newValue.splice(index, 1)
     const nextFocusTool = value[index + 1] ?? value[index - 1]
-    pendingFocusTargetRef.current = {
-      toolKey: nextFocusTool ? getToolKey(nextFocusTool) : undefined,
-    }
+    const nextTrigger =
+      nextFocusTool && toolItemTriggerByKeyRef.current.get(getToolKey(nextFocusTool))
+    ;(nextTrigger ?? addToolButtonRef.current)?.focus()
     onChange(newValue)
   }
 

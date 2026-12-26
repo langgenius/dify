@@ -1,5 +1,3 @@
-import { memo } from 'react'
-
 type ImageRenderProps = {
   sourceUrl: string
   name: string
@@ -21,4 +19,4 @@ const ImageRender = ({ sourceUrl, name, onError }: ImageRenderProps) => {
   )
 }
 
-export default memo(ImageRender)
+export default ImageRender

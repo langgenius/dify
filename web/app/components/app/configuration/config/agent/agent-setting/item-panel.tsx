@@ -1,8 +1,7 @@
-'use client'
 import type { JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 
 type Props = {
   className?: string
@@ -38,4 +37,4 @@ const ItemPanel = ({ className, icon, name, description, children }: Props) => {
     </div>
   )
 }
-export default memo(ItemPanel)
+export default ItemPanel

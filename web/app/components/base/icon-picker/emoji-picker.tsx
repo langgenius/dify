@@ -1,5 +1,3 @@
-'use client'
-
 import type { Ref } from 'react'
 import type { Emoji, EmojiGroup } from './emoji-data'
 import {
@@ -70,54 +68,52 @@ const EmojiGridRow = memo(
   ),
 )
 
-const EmojiList = memo(
-  ({
-    groups,
-    value,
-    onValueChange,
-    label,
-  }: {
-    groups: IndexedGroup[]
-    value?: string
-    onValueChange: (emoji: string) => void
-    label: string
-  }) => {
-    const rowGroups = useMemo(
-      () =>
-        groups.map((group) => ({
-          ...group,
-          rows: Array.from({ length: Math.ceil(group.items.length / columns) }, (_, row) => ({
-            items: group.items.slice(row * columns, (row + 1) * columns),
-            startIndex: group.startIndex + row * columns,
-          })),
+const EmojiList = ({
+  groups,
+  value,
+  onValueChange,
+  label,
+}: {
+  groups: IndexedGroup[]
+  value?: string
+  onValueChange: (emoji: string) => void
+  label: string
+}) => {
+  const rowGroups = useMemo(
+    () =>
+      groups.map((group) => ({
+        ...group,
+        rows: Array.from({ length: Math.ceil(group.items.length / columns) }, (_, row) => ({
+          items: group.items.slice(row * columns, (row + 1) * columns),
+          startIndex: group.startIndex + row * columns,
         })),
-      [groups],
-    )
-    return (
-      <AutocompleteList aria-label={label} className="max-h-none min-h-0 flex-1 scroll-py-8 p-0">
-        {rowGroups.map((group) => (
-          <AutocompleteGroup key={group.id} items={group.items} className="mb-2 first:mt-2">
-            <AutocompleteGroupLabel className="sticky top-0 z-1 mb-0.5 bg-components-panel-bg px-3.5 py-1 system-xs-medium-uppercase text-text-tertiary">
-              {group.label}
-            </AutocompleteGroupLabel>
-            {group.rows.map((row) => (
-              <EmojiGridRow
-                key={row.startIndex}
-                items={row.items}
-                startIndex={row.startIndex}
-                currentEmoji={row.items.some((item) => item.emoji === value) ? value : undefined}
-                onValueChange={onValueChange}
-              />
-            ))}
-          </AutocompleteGroup>
-        ))}
-      </AutocompleteList>
-    )
-  },
-)
+      })),
+    [groups],
+  )
+  return (
+    <AutocompleteList aria-label={label} className="max-h-none min-h-0 flex-1 scroll-py-8 p-0">
+      {rowGroups.map((group) => (
+        <AutocompleteGroup key={group.id} items={group.items} className="mb-2 first:mt-2">
+          <AutocompleteGroupLabel className="sticky top-0 z-1 mb-0.5 bg-components-panel-bg px-3.5 py-1 system-xs-medium-uppercase text-text-tertiary">
+            {group.label}
+          </AutocompleteGroupLabel>
+          {group.rows.map((row) => (
+            <EmojiGridRow
+              key={row.startIndex}
+              items={row.items}
+              startIndex={row.startIndex}
+              currentEmoji={row.items.some((item) => item.emoji === value) ? value : undefined}
+              onValueChange={onValueChange}
+            />
+          ))}
+        </AutocompleteGroup>
+      ))}
+    </AutocompleteList>
+  )
+}
 
 /** Search is transient; choosing a candidate changes the caller's value, never the query. */
-export const EmojiPicker = memo(({ value, onValueChange, className, ref }: EmojiPickerProps) => {
+export const EmojiPicker = ({ value, onValueChange, className, ref }: EmojiPickerProps) => {
   const { t } = useTranslation(['app', 'common'])
   const [search, setSearch] = useState('')
   const deferredSearch = useDeferredValue(search)
@@ -252,4 +248,4 @@ export const EmojiPicker = memo(({ value, onValueChange, className, ref }: Emoji
       </div>
     </Autocomplete>
   )
-})
+}

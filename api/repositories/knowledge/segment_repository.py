@@ -105,6 +105,25 @@ class SQLAlchemySegmentRepository:
         )
         owned_ids = owned_segments.with_only_columns(DocumentSegment.id)
         summary_segment_pairs = tuple((document_id, segment_id) for document_id, segment_id, _ in summary_pairs)
+        # Only a hit on the current persisted summary can return its segment's bound images.
+        has_current_summary_hit = (
+            select(DocumentSegmentSummary.id)
+            .where(
+                DocumentSegmentSummary.chunk_id == DocumentSegment.id,
+                DocumentSegmentSummary.dataset_id == DocumentSegment.dataset_id,
+                DocumentSegmentSummary.document_id == DocumentSegment.document_id,
+                tuple_(
+                    DocumentSegmentSummary.document_id,
+                    DocumentSegmentSummary.chunk_id,
+                    DocumentSegmentSummary.summary_index_node_id,
+                ).in_(summary_pairs),
+                DocumentSegmentSummary.enabled.is_(True),
+                DocumentSegmentSummary.status == SummaryStatus.COMPLETED,
+                DocumentSegmentSummary.summary_content != "",
+            )
+            .correlate(DocumentSegment)
+            .exists()
+        )
         with self._session_factory() as session:
             children = (
                 session.scalars(
@@ -132,10 +151,13 @@ class SQLAlchemySegmentRepository:
                         SegmentAttachmentBinding.dataset_id == ref.dataset_id,
                         SegmentAttachmentBinding.document_id == DocumentSegment.document_id,
                         UploadFile.tenant_id == ref.tenant_id,
-                        tuple_(SegmentAttachmentBinding.document_id, UploadFile.id).in_(attachment_pairs),
+                        or_(
+                            tuple_(SegmentAttachmentBinding.document_id, UploadFile.id).in_(attachment_pairs),
+                            UploadFile.mime_type.startswith("image/") & has_current_summary_hit,
+                        ),
                     )
                 ).all()
-                if attachment_pairs
+                if attachment_pairs or summary_pairs
                 else []
             )
             segments = session.scalars(

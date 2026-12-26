@@ -1,15 +1,12 @@
-'use client'
-
 import { useAtomValue, useSetAtom } from 'jotai'
+import { parseAsString, useQueryState } from 'nuqs'
 import { useEffect } from 'react'
-import { usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import { isInitialSourceForOperation } from './source-models'
 import {
+  autoLoadAfterSourcePageCountAtom,
   currentSourcesAtom,
   fetchNextSourcePageAtom,
-  loadedSourcePageCountAtom,
   markSourcePollingTimedOutAtom,
-  shouldAutoLoadNextSourcePageAtom,
   sourcesAwaitedOperationIdAtom,
   sourcesPollingPhaseAtom,
 } from './state'
@@ -17,14 +14,15 @@ import {
 const INITIAL_SOURCE_POLL_TIMEOUT = 10 * 60 * 1000
 
 export function SourcesRuntimeController() {
-  const pathname = usePathname()
-  const router = useRouter()
-  const searchParams = useSearchParams()
-  const awaitedOperationId = useAtomValue(sourcesAwaitedOperationIdAtom)
+  const [awaitInitialSource, setAwaitInitialSource] = useQueryState(
+    'awaitInitialSource',
+    parseAsString,
+  )
+  const awaitedOperationId = awaitInitialSource?.trim()
   const currentSources = useAtomValue(currentSourcesAtom)
   const pollingPhase = useAtomValue(sourcesPollingPhaseAtom)
-  const shouldAutoLoadNextSourcePage = useAtomValue(shouldAutoLoadNextSourcePageAtom)
-  const loadedSourcePageCount = useAtomValue(loadedSourcePageCountAtom)
+  const polledOperationId = useAtomValue(sourcesAwaitedOperationIdAtom)
+  const autoLoadAfterPageCount = useAtomValue(autoLoadAfterSourcePageCountAtom)
   const fetchNextSourcePage = useSetAtom(fetchNextSourcePageAtom)
   const markPollingTimedOut = useSetAtom(markSourcePollingTimedOutAtom)
 
@@ -32,25 +30,22 @@ export function SourcesRuntimeController() {
     if (
       awaitedOperationId &&
       currentSources.some((source) => isInitialSourceForOperation(source, awaitedOperationId))
-    ) {
-      const nextSearchParams = new URLSearchParams(searchParams)
-      nextSearchParams.delete('awaitInitialSource')
-      const queryString = nextSearchParams.toString()
-      router.replace(queryString ? `${pathname}?${queryString}` : pathname, { scroll: false })
-    }
-  }, [awaitedOperationId, currentSources, pathname, router, searchParams])
+    )
+      void setAwaitInitialSource(null)
+  }, [awaitedOperationId, currentSources, setAwaitInitialSource])
 
   useEffect(() => {
     if (pollingPhase !== 'awaiting' && pollingPhase !== 'initializing') return
-    const timeout = globalThis.setTimeout(markPollingTimedOut, INITIAL_SOURCE_POLL_TIMEOUT)
+    const timeout = globalThis.setTimeout(
+      () => markPollingTimedOut(polledOperationId),
+      INITIAL_SOURCE_POLL_TIMEOUT,
+    )
     return () => globalThis.clearTimeout(timeout)
-  }, [awaitedOperationId, markPollingTimedOut, pollingPhase])
+  }, [markPollingTimedOut, polledOperationId, pollingPhase])
 
-  // Re-evaluate after every loaded page: a fast response can complete within one render, so the
-  // auto-load condition may stay true without ever flipping while the page is fetched.
   useEffect(() => {
-    if (shouldAutoLoadNextSourcePage) void fetchNextSourcePage()
-  }, [fetchNextSourcePage, loadedSourcePageCount, shouldAutoLoadNextSourcePage])
+    if (autoLoadAfterPageCount !== undefined) void fetchNextSourcePage()
+  }, [autoLoadAfterPageCount, fetchNextSourcePage])
 
   return null
 }

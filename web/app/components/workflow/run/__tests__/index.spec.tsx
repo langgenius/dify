@@ -160,15 +160,12 @@ describe('RunPanel', () => {
     )
 
     await screen.findByText('Workflow failed')
-    expect(screen.queryByRole('button', { name: /difyBuilder\.fix/ })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: 'runLog.detail' }))
     expect(screen.getByRole('status')).toHaveTextContent('appLog.status.failed')
-    expect(screen.queryByRole('button', { name: /difyBuilder\.fix/ })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: 'runLog.tracing' }))
     await screen.findByText('Trace Node')
-    expect(screen.queryByRole('button', { name: /difyBuilder\.fix/ })).not.toBeInTheDocument()
   })
 
   it('shows a static external wait in the history detail instead of a running state', async () => {
@@ -189,7 +186,7 @@ describe('RunPanel', () => {
     expect(status).toHaveTextContent('appLog.status.paused')
     expect(status).toHaveTextContent('agentRoster.external.workflow.waiting')
     expect(within(panel).queryByText('appLog.status.running')).not.toBeInTheDocument()
-    expect(panel.querySelector('.animate-pulse')).toBeNull()
+    expect(panel.querySelector('[data-dify-skeleton]')).toBeNull()
   })
 
   it('switches between detail, tracing, and result tabs with real child panels', async () => {

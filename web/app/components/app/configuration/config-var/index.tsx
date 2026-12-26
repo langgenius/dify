@@ -1,5 +1,3 @@
-'use client'
-
 import type { InputVar } from '@/app/components/workflow/types'
 import type { ExternalDataTool } from '@/models/common'
 import type { PromptVariable } from '@/models/debug'
@@ -17,7 +15,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { produce } from 'immer'
-import { memo, useCallback, useId, useMemo, useState } from 'react'
+import { useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { toast } from '@/app/components/app/configuration/toast'
@@ -378,4 +376,4 @@ const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConf
     </>
   )
 }
-export default memo(ConfigVar)
+export default ConfigVar

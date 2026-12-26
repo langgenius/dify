@@ -32,6 +32,7 @@
   "noPagesFound": "Nu s-au găsit pagini la {{host}}",
   "noPagesFoundDescription": "Crawlerul a ajuns la site, dar nu a găsit pagini care pot fi indexate. Încearcă altă adresă URL sau extinde opțiunile de explorare (subpagini, adâncime, căi de inclus).",
   "pagesCrawled": "Pagini explorate la {{host}}: {{count}}",
+  "pagesCrawled_few": "Pagini explorate la {{host}}: {{count}}",
   "pagesCrawled_one": "{{count}} pagină explorată la {{host}}",
   "pagesCrawled_other": "Pagini explorate la {{host}}: {{count}}",
   "pagesSelected": "{{count}} selectate",

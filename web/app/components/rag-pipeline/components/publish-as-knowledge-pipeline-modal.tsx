@@ -1,4 +1,3 @@
-'use client'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import type { IconInfo } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
@@ -14,7 +13,7 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -66,7 +65,7 @@ function PublishAsKnowledgePipelineModalContent({
   const [pipelineIcon, setPipelineIcon] = useState(() => workflowStore.getState().knowledgeIcon!)
   const [description, setDescription] = useState('')
 
-  const handleSelectIcon = useCallback((item: IconPickerValue) => {
+  const handleSelectIcon = (item: IconPickerValue) => {
     if (item.type === 'image') {
       setPipelineIcon({
         icon_type: 'image',
@@ -84,7 +83,7 @@ function PublishAsKnowledgePipelineModalContent({
         icon_url: '',
       })
     }
-  }, [])
+  }
 
   const handleConfirm = () => {
     const name = pipelineName?.trim()

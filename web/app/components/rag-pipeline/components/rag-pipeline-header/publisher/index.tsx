@@ -4,7 +4,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
@@ -61,22 +61,25 @@ const Publisher = () => {
           params: { pipeline_id: pipelineId || '' },
           body: { name, icon_info: icon, description },
         })
+        const toastId = `publish-template:${pipelineId || ''}`
         toast.success(
           t(($) => $['publishTemplate.success.message'], { ns: 'datasetPipeline' }),
           {
+            id: toastId,
             description: (
-              <div className="flex flex-col gap-y-1">
-                <span className="system-xs-regular text-text-secondary">
+              <>
+                <span className="block">
                   {t(($) => $['publishTemplate.success.tip'], { ns: 'datasetPipeline' })}
                 </span>
                 <TextLink
                   href={docLink()}
                   target="_blank"
-                  className="inline-block system-xs-medium-uppercase"
+                  className="mt-1 inline-block system-xs-medium-uppercase"
+                  onClick={() => toast.dismiss(toastId)}
                 >
                   {t(($) => $['publishTemplate.success.learnMore'], { ns: 'datasetPipeline' })}
                 </TextLink>
-              </div>
+              </>
             ),
           },
         )
@@ -131,4 +134,4 @@ const Publisher = () => {
   )
 }
 
-export default memo(Publisher)
+export default Publisher

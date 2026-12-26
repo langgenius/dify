@@ -14,8 +14,9 @@ import { bootstrapMarketplacePlugins } from './marketplace-plugins.ts'
  * its requests elsewhere, and none of them is changed.
  */
 const fakeModelPort = Number(process.env.E2E_FAKE_MODEL_PORT || 4010)
-const fakeModelListenHost = process.env.E2E_FAKE_MODEL_HOST || '0.0.0.0'
-const fakeModelHostForPlugins = process.env.E2E_FAKE_MODEL_PLUGIN_HOST || 'host.docker.internal'
+export const fakeModelListenHost = process.env.E2E_FAKE_MODEL_HOST || '0.0.0.0'
+export const fakeModelHostForPlugins =
+  process.env.E2E_FAKE_MODEL_PLUGIN_HOST || 'host.docker.internal'
 const fakeModelPluginId = 'langgenius/openai_api_compatible'
 
 export const fakeModel = {
@@ -105,7 +106,10 @@ const deleteFakeModel = async (client: ConsoleClient) => {
  * previous default models of every type (none included), deletes the fake model and clears the
  * scenario's scripted replies.
  */
-export const useFakeModel = async (client: ConsoleClient) => {
+export const useFakeModel = async (
+  client: ConsoleClient,
+  endpointURL = `http://${fakeModelHostForPlugins}:${fakeModelPort}/v1`,
+) => {
   const server = await getFakeModelServer()
   const installed = await bootstrapMarketplacePlugins(
     { consoleClient: client, dryRun: false, resources: new Map() },
@@ -152,7 +156,7 @@ export const useFakeModel = async (client: ConsoleClient) => {
         ...fakeModelRef,
         name: 'E2E fake model',
         credentials: {
-          endpoint_url: `http://${fakeModelHostForPlugins}:${fakeModelPort}/v1`,
+          endpoint_url: endpointURL,
           mode: 'chat',
           context_size: '4096',
         },
