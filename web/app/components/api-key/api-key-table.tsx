@@ -82,18 +82,18 @@ export function ApiKeyTable({
             Array.from({ length: 2 }, (_, index) => (
               <tr className="border-b border-divider-regular last:border-b-0" key={index}>
                 <td className="px-3 py-2">
-                  <SkeletonText className="w-32 system-sm-regular" />
+                  <SkeletonText className="w-32" />
                 </td>
                 {showScope && (
                   <td className="px-3 py-2">
-                    <SkeletonText className="w-24 system-sm-regular" />
+                    <SkeletonText className="w-24" />
                   </td>
                 )}
                 <td className="px-3 py-2">
-                  <SkeletonText className="w-32 system-sm-regular" />
+                  <SkeletonText className="w-32" />
                 </td>
                 <td className="px-3 py-2">
-                  <SkeletonText className="w-32 system-sm-regular" />
+                  <SkeletonText className="w-32" />
                 </td>
                 <td className="px-3 py-1">
                   <Skeleton className="ms-auto size-6 rounded-md" />

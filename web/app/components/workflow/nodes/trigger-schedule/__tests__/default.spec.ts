@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ScheduleTriggerNodeType } from '../types'
 import { withSelectorKey } from '@/test/i18n-mock'
 import { BlockEnum } from '../../../types'

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { FormInputItem } from '../types'
 import { InputVarType } from '@/app/components/workflow/types'
 import { getHumanInputFormDependencySelectors } from '../utils'

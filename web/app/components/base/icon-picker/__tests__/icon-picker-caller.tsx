@@ -1,7 +1,7 @@
 import type { IconPickerInputValue } from '..'
 import { useState } from 'react'
 import { defaultIcon } from '@/test/icon-picker'
-import { IconPicker, IconPickerContent, IconPickerIcon, IconPickerTrigger } from '..'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '..'
 
 export function IconPickerCaller({
   initialValue = defaultIcon,
@@ -14,9 +14,7 @@ export function IconPickerCaller({
   return (
     <>
       <IconPicker value={value} onValueChange={setValue}>
-        <IconPickerTrigger aria-label="Choose icon">
-          <IconPickerIcon />
-        </IconPickerTrigger>
+        <IconPickerTrigger aria-label="Choose icon" />
         <IconPickerContent enableImageUpload={enableImageUpload} />
       </IconPicker>
       <output aria-label="Saved icon">{JSON.stringify(value)}</output>

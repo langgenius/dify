@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { getFitWidth, getMaxScale, getPresetScale, getWheelFactor, isStrip } from '../zoom'
 
 const room = { width: 1000, height: 600 }

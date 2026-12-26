@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { VarInInspect } from '@/types/workflow'
 import { createStore } from 'zustand/vanilla'
 import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'

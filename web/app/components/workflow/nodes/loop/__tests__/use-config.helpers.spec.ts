@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { LoopNodeType } from '../types'
 import { BlockEnum, ErrorHandleMode, ValueType, VarType } from '@/app/components/workflow/types'
 import { createUuidModuleMock } from '../../__tests__/use-config-test-utils'

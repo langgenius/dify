@@ -12,10 +12,8 @@ import { buildPublishedConfig } from '@/app/components/app/configuration/hooks/c
 import { createFeaturesStore } from '@/app/components/base/features/store'
 import { consoleQuery } from '@/service/console'
 import { createProviderResponseFixture } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutUrlState,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutUrlState } from '@/test/console/render'
 import { createAppModelConfigFixture } from '@/test/fixtures/app'
 import { withSelectorKey } from '@/test/i18n-mock'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ComponentType } from 'react'
 import { lazyDetailSidebarHandle } from '../routes/handle'
 import { preloadRouteCode, setPreloadableRoutes } from '../routes/preload'

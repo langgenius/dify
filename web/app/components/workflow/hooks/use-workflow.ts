@@ -7,7 +7,7 @@ import { CUSTOM_ITERATION_START_NODE } from '@/app/components/workflow/nodes/ite
 import { CUSTOM_LOOP_START_NODE } from '@/app/components/workflow/nodes/loop-start/constants'
 import { SUPPORT_OUTPUT_VARS_NODE } from '../constants'
 import { useHooksStore } from '../hooks-store/store'
-import { findUsedVarNodes, updateNodeVars } from '../nodes/_base/components/variable/utils'
+import { findUsedVarNodes, updateNodeVars } from '../nodes/_base/components/variable/node-used-vars'
 import { CUSTOM_NOTE_NODE } from '../note-node/constants'
 import { useStore, useWorkflowStore } from '../store/workflow'
 import { BlockEnum, WorkflowRunningStatus } from '../types'

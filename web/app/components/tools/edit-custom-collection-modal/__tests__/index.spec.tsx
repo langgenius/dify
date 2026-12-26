@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { AuthHeaderPrefix, AuthType } from '@/app/components/tools/types'
 import { toast } from '@/app/notifications'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { CustomCollectionForm } from '../index'
 
 function CustomCollectionSheet({

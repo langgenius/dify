@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createExternalAgentDetail } from '@/test/console/external-agents'
 import { toExternalAgentOverview } from '../../model'
 

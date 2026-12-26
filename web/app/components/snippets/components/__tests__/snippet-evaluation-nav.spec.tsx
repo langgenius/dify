@@ -1,6 +1,6 @@
 import type { SnippetDetail } from '@/models/snippet'
 import { screen } from '@testing-library/react'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createTestNavigation } from '@/test/navigation'
 import { SnippetCollapsedPreview } from '../snippet-collapsed-preview'
 import { SnippetSidebarContent } from '../snippet-sidebar'

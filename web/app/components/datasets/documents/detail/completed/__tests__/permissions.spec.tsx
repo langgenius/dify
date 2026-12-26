@@ -11,10 +11,8 @@ import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ChunkingMode } from '@/models/datasets'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createRouterTestRenderer } from '@/test/navigation'
 import { DocumentContext } from '../../context'

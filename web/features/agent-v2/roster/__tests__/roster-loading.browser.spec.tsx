@@ -9,7 +9,11 @@ import { createAgentFixture } from '@/test/fixtures/agent'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { render } from '@/test/render-with-router'
 import RosterPage from '../page'
-import { getRosterRouteQueries } from '../queries'
+import {
+  difyRosterInfiniteOptions,
+  getRosterRouteQueries,
+  parseDifyRosterUrlQuery,
+} from '../queries'
 
 // boundary: build-time flag that is off in the test environment
 vi.mock('../../feature-flag', () => ({ isAgentV2Enabled: () => true }))
@@ -37,8 +41,13 @@ const fake = setupFakeApi({
   },
 })
 
-async function renderRoster(searchParams = '', queryClient?: QueryClient) {
-  const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({ queryClient })
+async function renderRoster(searchParams = '', queryClient?: QueryClient, prefetch = false) {
+  const { wrapper: ConsoleProvider, queryClient: client } = createConsoleQueryWrapper({
+    queryClient,
+  })
+  if (prefetch) {
+    await client.infiniteQuery(difyRosterInfiniteOptions(parseDifyRosterUrlQuery(searchParams)))
+  }
   const { wrapper: UrlState } = createNuqsTestWrapper({ searchParams, hasMemory: true })
   await render(
     <ConsoleProvider>
@@ -95,7 +104,7 @@ it('keeps the toolbar usable and shows the skeleton while the first agents load'
 })
 
 it('keeps the current agents while a changed filter loads', async () => {
-  await renderRoster()
+  await renderRoster('', undefined, true)
   await expect.element(card('Analyst')).toBeVisible()
   const filtered = hold(fake.console.agent.get)
 
@@ -112,7 +121,7 @@ it('keeps the current agents while a changed filter loads', async () => {
 })
 
 it('shows the error after a changed filter fails once', async () => {
-  await renderRoster()
+  await renderRoster('', undefined, true)
   await expect.element(card('Analyst')).toBeVisible()
   const requests = fake.console.agent.get.mock.calls.length
   const filtered = hold(fake.console.agent.get)

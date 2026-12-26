@@ -68,14 +68,14 @@ jobs:
           else
             # Full runs keep the fixed shard counts that the coverage uploads use.
             unit_files=$((FILES_PER_SHARD * 4))
-            browser_files=$((FILES_PER_SHARD * 2))
+            browser_files=$((FILES_PER_SHARD * 3))
           fi
           shards() {
             local count=$(( ($1 + FILES_PER_SHARD - 1) / FILES_PER_SHARD ))
             echo $(( count < $2 ? count : $2 ))
           }
           unit_total=$(shards "$unit_files" 4)
-          browser_total=$(shards "$browser_files" 2)
+          browser_total=$(shards "$browser_files" 3)
           echo "Selected $unit_files unit and $browser_files browser test files: $unit_total unit and $browser_total browser shards." | tee -a "$GITHUB_STEP_SUMMARY"
           {
             echo "unit-total=$unit_total"

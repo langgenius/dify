@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { HumanInputNodeType } from '../../../human-input/types'
 import type { HumanInputV2NodeType } from '../../types'
 import type { HumanInputMigrationExecutorDependencies } from '../executor'

@@ -49,6 +49,14 @@ describe('resolveBaseUiPart', () => {
     expect(part && baseUiPartUrl(part)).toBe('https://base-ui.com/react/components/button')
   })
 
+  it('preserves acronym casing for single-part utilities', () => {
+    const part = resolveBaseUiPart(
+      '/repo/node_modules/@base-ui/react/csp-provider/cspprovider.d.mts',
+    )
+    expect(part && baseUiPartLabel(part)).toBe('CSPProvider')
+    expect(part && baseUiPartUrl(part)).toBe('https://base-ui.com/react/utils/csp-provider')
+  })
+
   it('ignores shared internals', () => {
     expect(resolveBaseUiPart('/repo/node_modules/@base-ui/react/internals/types.d.mts')).toBeNull()
   })

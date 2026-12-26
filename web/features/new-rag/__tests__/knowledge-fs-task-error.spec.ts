@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { KnowledgeFsPublicFailureResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { createInstance } from 'i18next'
 import enErrors from '@/i18n/locales/en-US/knowledge-errors.json'

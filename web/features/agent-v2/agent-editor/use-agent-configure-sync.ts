@@ -10,7 +10,7 @@ import type { useAgentCollaboration } from './collaboration/use-agent-collaborat
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { omit } from 'es-toolkit'
+import { omit } from 'es-toolkit/object'
 import isEqual from 'fast-deep-equal'
 import { useStore } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef } from 'react'

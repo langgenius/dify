@@ -14,16 +14,17 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Form } from '@langgenius/dify-ui/form'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
+import { pickAntiCollisionAgentFace } from '@/app/components/base/agent-faces/selection'
 import { AgentScope } from '@/features/agent-v2/analytics'
 import { consoleQuery } from '@/service/console'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getAgentDetailPath } from '../../agent-detail/routes'
-import { defaultAgentIcon } from './agent-form'
 import { AgentFormFields } from './agent-form-fields'
+import { readUsedAgentFaces } from './used-agent-faces'
 
 type CreateAgentDialogProps = Pick<DialogProps, 'handle' | 'open' | 'onOpenChange'>
 
@@ -42,7 +43,11 @@ const createAgentDefaultValues = {
 function CreateAgentFormSession({ nameInputRef, pending, onSubmit }: CreateAgentFormSessionProps) {
   const { t } = useTranslation(['agentRoster'])
   const { t: tCommon } = useTranslation(['common'])
-  const [agentIcon, setAgentIcon] = useState<AgentIconSelection>(defaultAgentIcon)
+  const queryClient = useQueryClient()
+  const [agentIcon, setAgentIcon] = useState<AgentIconSelection>(() => {
+    const picked = pickAntiCollisionAgentFace(readUsedAgentFaces(queryClient))
+    return { type: 'emoji', icon: picked.icon, background: picked.background }
+  })
 
   return (
     <>

@@ -85,6 +85,16 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
         'Use @langgenius/dify-ui/sheet for side panels. Reserve @langgenius/dify-ui/drawer for gesture-driven bottom sheets or mobile drawers, and add an inline suppression with a reason when gestures are required.',
     },
     {
+      name: 'es-toolkit',
+      message:
+        'Import from an es-toolkit category subpath (for example, `es-toolkit/array`, `es-toolkit/function`, `es-toolkit/object`, `es-toolkit/predicate`, `es-toolkit/string`) instead of the `es-toolkit` root barrel.',
+    },
+    {
+      name: 'es-toolkit/compat',
+      message:
+        'Import individual functions from `es-toolkit/compat/<fn>` (for example, `es-toolkit/compat/debounce` or `es-toolkit/compat/get`) instead of the `es-toolkit/compat` root barrel.',
+    },
+    {
       name: 'next',
       message: 'web is a Vite SPA. Use react-router and React APIs instead of Next.js.',
     },
@@ -130,7 +140,7 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
   ],
 }
 
-/** Disallow importing `next-themes` directly outside `@/features/theme`. */
+/** Disallow importing `next-themes` in `web/`. */
 export const nextThemesRestrictedImport: RestrictedImportOptions = {
   paths: [
     {
@@ -421,21 +431,6 @@ export const handwrittenApiPreThemeOverrides = [
         serviceRelativeRestrictedImports,
         { patterns: [rawHttpImports] },
       ),
-    },
-  },
-  {
-    files: ['web/features/theme/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': restrictImports(webBaseRestrictedImports),
-    },
-  },
-  {
-    ...handwrittenApiScope,
-    files: ['web/features/theme/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': restrictImports(webBaseRestrictedImports, {
-        patterns: [rawHttpImports],
-      }),
     },
   },
 ] satisfies OxlintOverride[]

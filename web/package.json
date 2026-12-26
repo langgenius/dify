@@ -100,7 +100,6 @@
     "mitt": "catalog:",
     "motion": "catalog:",
     "negotiator": "catalog:",
-    "next-themes": "catalog:",
     "nuqs": "catalog:",
     "nuqs-jotai": "workspace:*",
     "pele": "catalog:",
@@ -174,8 +173,7 @@
     "vite-plugin-inspect": "catalog:",
     "vite-plus": "catalog:",
     "vitest": "catalog:",
-    "vitest-browser-react": "catalog:",
-    "vitest-canvas-mock": "catalog:"
+    "vitest-browser-react": "catalog:"
   },
   "browserslist": [
     "chrome 111",

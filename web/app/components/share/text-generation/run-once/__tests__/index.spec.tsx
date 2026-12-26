@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react'
 import type { InputValueTypes } from '../../types'
+import type { fileUpload } from '@/app/components/base/file-uploader/file-upload'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import type { fileUpload } from '@/app/components/base/file-uploader/utils'
 import type { PromptConfig, PromptVariable } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
 import type { VisionSettings } from '@/types/app'
@@ -9,7 +9,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { Resolution, TransferMethod } from '@/types/app'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
@@ -32,8 +32,7 @@ const createFileEntity = (overrides: Partial<FileEntity> = {}): FileEntity => ({
 })
 
 const upload = vi.hoisted(() => vi.fn<typeof fileUpload>())
-vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
+vi.mock('@/app/components/base/file-uploader/file-upload', () => ({
   fileUpload: upload,
 }))
 

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
 import { describe, expect, it } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'

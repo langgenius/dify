@@ -10,9 +10,8 @@ import StructureOutputItem from '@/app/components/workflow/nodes/_base/component
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { wrapStructuredVarItem } from '@/app/components/workflow/utils/tool'
 import Split from '../_base/components/split'
-import useMatchSchemaType, {
-  getMatchedSchemaType,
-} from '../_base/components/variable/use-match-schema-type'
+import { getMatchedSchemaType } from '../_base/components/variable/match-schema-type'
+import useMatchSchemaType from '../_base/components/variable/use-match-schema-type'
 import { getToolAuthorizationTab } from './authorization-config'
 import ToolForm from './components/tool-form'
 import useConfig from './hooks/use-config'

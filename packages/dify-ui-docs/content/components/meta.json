@@ -14,6 +14,7 @@
     "collapsible",
     "combobox",
     "context-menu",
+    "csp-provider",
     "date-picker",
     "date-time-picker",
     "dialog",

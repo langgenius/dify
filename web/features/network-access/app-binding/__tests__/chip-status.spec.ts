@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
 import { getAccessControlChipState, getInServiceCoverage } from '../chip-status'
 

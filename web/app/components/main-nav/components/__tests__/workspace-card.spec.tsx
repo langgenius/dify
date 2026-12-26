@@ -9,11 +9,8 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/constants'
 import { consoleQuery } from '@/service/console'
 import { createMeteredBalanceFixture } from '@/test/console/current-workspace'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutPricingWithoutRouter,
-  seedSystemFeaturesLicense,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedSystemFeaturesLicense } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutPricingWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createRouterTestRenderer } from '@/test/navigation'
 import { WorkspaceCard } from '../workspace-card'

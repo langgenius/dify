@@ -3,7 +3,7 @@ import type {
   PluginDeclarationResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { GitHubUrlInfo, Plugin, PluginDeclaration, PluginManifestInMarket } from '../types'
-import { isEmpty } from 'es-toolkit/compat'
+import isEmpty from 'es-toolkit/compat/isEmpty'
 import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import { getDarkIconUrl } from '../marketplace/plugin-identity-icon/asset-url'
 

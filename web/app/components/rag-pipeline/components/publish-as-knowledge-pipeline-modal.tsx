@@ -15,12 +15,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 
 type PublishAsKnowledgePipelineModalProps = {
@@ -136,11 +131,10 @@ function PublishAsKnowledgePipelineModalContent({
             onValueChange={handleSelectIcon}
           >
             <IconPickerTrigger
+              size="2xl"
               aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${t(($) => $['common.publishAsPipeline.name'], { ns: 'pipeline' })}`}
-              className="mt-2 shrink-0 rounded-2xl"
-            >
-              <IconPickerIcon size="xxl" />
-            </IconPickerTrigger>
+              className="mt-2"
+            />
             <IconPickerContent />
           </IconPicker>
         </div>

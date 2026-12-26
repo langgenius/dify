@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { consoleRouterContract } from '@dify/contracts/console'
 import { describe, expect, it } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'

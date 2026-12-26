@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { PermissionLevel } from '@/models/permission'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { AuthCategory, CredentialTypeEnum } from '../../types'
 import ConnectionSelector from '../connection-selector'
 

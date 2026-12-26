@@ -223,7 +223,7 @@ it('rejects imports of retired service modules without blocking similarly named 
   }
 })
 
-it('allows next-themes in web/features/theme while scoping rawHttpImports away from theme tests', () => {
+it('disallows next-themes in web/features/theme while scoping rawHttpImports away from theme tests', () => {
   const test = fixture()
   try {
     expect(
@@ -233,15 +233,20 @@ it('allows next-themes in web/features/theme while scoping rawHttpImports away f
           'web/features/theme/provider.tsx',
         )
         .diagnostics.map((d) => [d.code, d.labels[0]!.span.line]),
-    ).toEqual([['eslint(no-restricted-imports)', 2]])
+    ).toEqual([
+      ['eslint(no-restricted-imports)', 1],
+      ['eslint(no-restricted-imports)', 2],
+    ])
 
     for (const file of [
       'web/features/theme/theme.spec.tsx',
       'web/features/theme/__tests__/theme.spec.tsx',
     ]) {
       expect(
-        test.lint("import { useTheme } from 'next-themes'\nimport ky from 'ky'", file).diagnostics,
-      ).toEqual([])
+        test
+          .lint("import { useTheme } from 'next-themes'\nimport ky from 'ky'", file)
+          .diagnostics.map((d) => [d.code, d.labels[0]!.span.line]),
+      ).toEqual([['eslint(no-restricted-imports)', 1]])
     }
   } finally {
     test.close()

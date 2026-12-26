@@ -11,6 +11,7 @@ import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
+import { act } from '@/test/react-act'
 import CollaborationDemoPage from '../page'
 
 let navigation: TestNavigation
@@ -48,6 +49,22 @@ beforeEach(async () => {
   vi.clearAllMocks()
   await page.viewport(1440, 900)
 })
+
+function usePlaybackClock() {
+  vi.useFakeTimers({
+    shouldAdvanceTime: true,
+    toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
+  })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+}
+
+async function advancePlayback(ms: number) {
+  await act(() => {
+    vi.advanceTimersByTime(ms)
+  })
+}
 
 async function startPlayback(screen: Awaited<ReturnType<typeof renderDemo>>) {
   await expect
@@ -185,8 +202,10 @@ it('opens the thread beside its marker and closes it for a replay', async () => 
 })
 
 it('pauses when the thread is closed during playback and brings it back on resume', async () => {
+  usePlaybackClock()
   const screen = await renderDemo('owner')
   await startPlayback(screen)
+  await advancePlayback(4_700)
 
   const close = screen.getByRole('button', { name: 'collaborationDemo.thread.close' })
   await expect.element(close).toBeInTheDocument()
@@ -212,8 +231,10 @@ it('pauses when the thread is closed during playback and brings it back on resum
 })
 
 it('keeps the thread open when playback controls are pressed while paused', async () => {
+  usePlaybackClock()
   const screen = await renderDemo('owner')
   await startPlayback(screen)
+  await advancePlayback(4_700)
   const close = screen.getByRole('button', { name: 'collaborationDemo.thread.close' })
   await expect.element(close).toBeInTheDocument()
 

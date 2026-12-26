@@ -12,7 +12,7 @@ import type {
   WorkflowFinishedResponse,
 } from '@/types/workflow'
 import { useQueryClient } from '@tanstack/react-query'
-import { uniqBy } from 'es-toolkit/compat'
+import uniqBy from 'es-toolkit/compat/uniqBy'
 import { delay } from 'es-toolkit/promise'
 import { produce, setAutoFreeze } from 'immer'
 import { useAtomValue } from 'jotai'

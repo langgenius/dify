@@ -49,7 +49,7 @@ function ModelProviderCardSkeleton() {
         </div>
         <SystemQuotaCard>
           <SystemQuotaCard.Label>
-            <SkeletonText className="w-16 system-xs-medium" />
+            <SkeletonText className="w-16" />
           </SystemQuotaCard.Label>
           <Skeleton className="h-6 rounded-md" />
         </SystemQuotaCard>

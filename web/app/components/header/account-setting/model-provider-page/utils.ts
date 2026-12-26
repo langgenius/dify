@@ -17,8 +17,6 @@ import type {
   ModelProvider,
   TypeWithI18N,
 } from './declarations'
-import { skipToken } from '@tanstack/react-query'
-import { consoleQuery } from '@/service/console'
 import { ModelProviderQuotaGetPaid } from '@/types/model-provider'
 import openaiLogo from './assets/openai-small.svg'
 import tongyiLogo from './assets/tongyi.svg'
@@ -224,20 +222,6 @@ export const normalizeModelParameterRule = (rule: ParameterRule): ModelParameter
   options: rule.options,
 })
 
-export const modelParameterRulesQueryOptions = ({
-  provider,
-  model,
-  enabled = true,
-}: {
-  provider?: string
-  model?: string
-  enabled?: boolean
-}) =>
-  consoleQuery.workspaces.current.modelProviders.byProvider.models.parameterRules.get.queryOptions({
-    input: provider && model && enabled ? { params: { provider }, query: { model } } : skipToken,
-    select: (response) => ({ data: response.data.map(normalizeModelParameterRule) }),
-  })
-
 const normalizeCredentialFormSchema = (
   schema: ContractCredentialFormSchema,
 ): CredentialFormSchema => ({
@@ -257,7 +241,7 @@ const normalizeCredentialFormSchema = (
   })),
 })
 
-const normalizeModelProvider = (provider: ProviderResponse): ModelProvider => {
+export const normalizeModelProvider = (provider: ProviderResponse): ModelProvider => {
   const { custom_configuration: customConfiguration } = provider
   const modelCredentialSchema = provider.model_credential_schema
   return {
@@ -323,10 +307,3 @@ const normalizeModelProvider = (provider: ProviderResponse): ModelProvider => {
     },
   }
 }
-
-// ModelProvider is the UI's view of the provider list, with credential schemas as form schemas.
-export const modelProviderDetailsQueryOptions = () =>
-  consoleQuery.workspaces.current.modelProviders.get.queryOptions({
-    input: {},
-    select: (response) => ({ data: response.data.map(normalizeModelProvider) }),
-  })

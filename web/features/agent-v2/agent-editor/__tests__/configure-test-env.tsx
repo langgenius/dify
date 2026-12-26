@@ -77,6 +77,10 @@ vi.mock('@/app/notifications', () => ({
   toast: { error: api.error, success: api.success, dismiss: api.dismiss },
 }))
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.track }))
+// boundary: decorative 4,608-cell dot grid texture has no interactive contract and dominates happy-dom render cost.
+vi.mock('../build-grid-texture', () => ({
+  AgentBuildGridTexture: () => null,
+}))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
   return createStreamRecorder({ post: ssePost, get: vi.fn() })

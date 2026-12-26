@@ -6,14 +6,7 @@ import { useCallback } from 'react'
 import { useLocale } from '#i18n'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { getDocLanguage } from '@/i18n/language'
-import { getPluginLanguage } from '@/i18n/metadata'
 import { docPathProductAvailability, isProductlessDocPath } from '@/types/doc-paths'
-
-export const useGetLanguage = () => {
-  const locale = useLocale()
-
-  return getPluginLanguage(locale)
-}
 
 export const defaultDocBaseUrl = 'https://docs.dify.ai'
 export const enterpriseDocBaseUrl = 'https://enterprise-docs.dify.ai'
