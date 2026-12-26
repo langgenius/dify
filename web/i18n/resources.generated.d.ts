@@ -5213,6 +5213,7 @@ export default interface Resources {
     'upgrade.statusFailed': 'Upgrade failed'
     'upgrade.statusUpgrading': 'Upgrading'
     'upgrade.summary': 'Knowledge base: {{name}}'
+    'upgrade.unsupportedDocumentSource': 'This knowledge base contains document sources that are not currently supported for upgrade to an Agent Knowledge Base ({{sources}}). You can continue using the Classic Knowledge Base.'
     'upgrade.upgradedJustNow': 'Upgraded just now'
   }
   layout: {

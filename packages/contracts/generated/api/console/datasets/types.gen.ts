@@ -773,6 +773,7 @@ export type KnowledgeFsUpgradePreparationResponse = {
   can_upgrade: boolean
   job?: KnowledgeFsUpgradeJobResponse | null
   models?: KnowledgeFsUpgradeModelRecommendationsResponse | null
+  unsupported_document_sources?: Array<string>
 }
 
 export type KnowledgeFsUpgradeStartPayload = {
@@ -1229,6 +1230,7 @@ export type KnowledgeFsUpgradeBlockReason =
   | 'feature_disabled'
   | 'retry_required'
   | 'unsupported_dataset_provider'
+  | 'unsupported_document_source'
   | 'upgrade_in_progress'
 
 export type KnowledgeFsUpgradeModelRecommendationsResponse = {
@@ -1291,6 +1293,7 @@ export type KnowledgeFsUpgradeDiscoveryResponse = {
   can_retry: boolean
   can_upgrade: boolean
   job?: KnowledgeFsUpgradeJobResponse | null
+  unsupported_document_sources?: Array<string>
 }
 
 export type DatasetRerankingModelResponse = {

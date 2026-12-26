@@ -1051,11 +1051,15 @@ export const zHitTestingQuery = z.object({
   content: z.string(),
 })
 
+/**
+ * KnowledgeFSUpgradeBlockReason
+ */
 export const zKnowledgeFsUpgradeBlockReason = z.enum([
   'already_upgraded',
   'feature_disabled',
   'retry_required',
   'unsupported_dataset_provider',
+  'unsupported_document_source',
   'upgrade_in_progress',
 ])
 
@@ -1129,6 +1133,7 @@ export const zKnowledgeFsUpgradeDiscoveryResponse = z.object({
   can_retry: z.boolean(),
   can_upgrade: z.boolean(),
   job: zKnowledgeFsUpgradeJobResponse.nullish(),
+  unsupported_document_sources: z.array(z.string()).optional(),
 })
 
 /**
@@ -1475,6 +1480,7 @@ export const zKnowledgeFsUpgradePreparationResponse = z.object({
   can_upgrade: z.boolean(),
   job: zKnowledgeFsUpgradeJobResponse.nullish(),
   models: zKnowledgeFsUpgradeModelRecommendationsResponse.nullish(),
+  unsupported_document_sources: z.array(z.string()).optional(),
 })
 
 /**

@@ -916,7 +916,33 @@ def test_upgrade_discovery_exposes_allowed_action(
     assert response.can_upgrade is can_upgrade
     assert response.can_retry is can_retry
     assert response.block_reason == reason
+    assert response.model_dump(mode="json")["block_reason"] == reason
     assert (response.job is None) is (job is None)
+
+
+@pytest.mark.parametrize(
+    ("status", "reason", "can_retry"),
+    [
+        (None, "unsupported_document_source", False),
+        (KnowledgeFSUpgradeJobStatus.RUNNING, "upgrade_in_progress", False),
+        (KnowledgeFSUpgradeJobStatus.FAILED, "unsupported_document_source", True),
+        (KnowledgeFSUpgradeJobStatus.SUCCEEDED, "unsupported_document_source", False),
+    ],
+)
+def test_new_source_restriction_preserves_existing_snapshot_actions(
+    status: KnowledgeFSUpgradeJobStatus | None, reason: str, can_retry: bool
+) -> None:
+    response = upgrade_module.upgrade_discovery_response(
+        _job(status=status) if status else None,
+        feature_enabled=True,
+        dataset_provider="vendor",
+        unsupported_document_sources=["local_file"],
+    )
+    assert response.can_upgrade is False
+    assert response.can_retry is can_retry
+    assert response.block_reason == reason
+    assert response.model_dump(mode="json")["block_reason"] == reason
+    assert (response.job is None) is (status is None)
 
 
 def test_snapshot_is_immutable_after_the_legacy_dataset_changes(

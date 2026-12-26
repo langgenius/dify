@@ -72,6 +72,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSRetrievalProfileIntent,
     KnowledgeFSScoreThresholdIntent,
     KnowledgeFSSpaceCreatePayload,
+    KnowledgeFSUpgradeBlockReason,
     KnowledgeFSUpgradeDiscoveryResponse,
     KnowledgeFSUpgradeJobResponse,
     KnowledgeFSUpgradeModelChoice,
@@ -89,6 +90,7 @@ from services.knowledge_fs.uploads.application import UploadsService
 from services.knowledge_fs.uploads.contracts import UploadedDocumentFile
 from services.knowledge_fs.uploads.errors import UploadSessionRequestInvalidError
 
+_SUPPORTED_DOCUMENT_SOURCES = ("upload_file", "notion_import", "website_crawl")
 _ACTIVE_JOB_STATUSES = (KnowledgeFSUpgradeJobStatus.QUEUED, KnowledgeFSUpgradeJobStatus.RUNNING)
 _SOURCE_SELECTION_LIMIT = 200
 _FILE_LEASE_TTL = timedelta(days=7)
@@ -376,6 +378,21 @@ class KnowledgeFSUpgradeSnapshotService:
                     raise KnowledgeFSUpgradeConflictError("Another Dataset upgrade is already in progress")
                 return existing
 
+            documents = list(
+                session.scalars(
+                    sa.select(Document)
+                    .where(Document.tenant_id == tenant_id, Document.dataset_id == dataset_id)
+                    .order_by(Document.position, Document.id)
+                )
+            )
+            unsupported_sources = sorted(
+                {_enum_value(document.data_source_type) for document in documents} - set(_SUPPORTED_DOCUMENT_SOURCES)
+            )
+            if unsupported_sources:
+                raise KnowledgeFSUpgradeConflictError(
+                    f"Unsupported legacy document source types: {', '.join(unsupported_sources)}"
+                )
+
             owner_account_id = str(dataset.maintainer or dataset.created_by)
             if (
                 session.scalar(
@@ -450,13 +467,6 @@ class KnowledgeFSUpgradeSnapshotService:
             source_groups: dict[str, list[tuple[Document, dict[str, Any]]]] = defaultdict(list)
             document_snapshots: dict[str, KnowledgeFSUpgradeDocument] = {}
             upload_file_ids: set[str] = set()
-            documents = list(
-                session.scalars(
-                    sa.select(Document)
-                    .where(Document.tenant_id == tenant_id, Document.dataset_id == dataset_id)
-                    .order_by(Document.position, Document.id)
-                )
-            )
             for document in documents:
                 data_source_type = _enum_value(document.data_source_type)
                 data_source_info = document.data_source_info_dict
@@ -574,6 +584,37 @@ class KnowledgeFSUpgradeSnapshotService:
             for job in jobs:
                 session.expunge(job)
             return jobs
+
+    def get_unsupported_document_sources(
+        self,
+        *,
+        tenant_id: str,
+        dataset_ids: list[str],
+        session: Session | None = None,
+    ) -> dict[str, list[str]]:
+        """Return only unsupported source types for the requested workspace datasets."""
+        if not dataset_ids:
+            return {}
+        if session is None:
+            with self._session_maker() as owned_session:
+                return self.get_unsupported_document_sources(
+                    tenant_id=tenant_id, dataset_ids=dataset_ids, session=owned_session
+                )
+        source_type = sa.cast(Document.data_source_type, sa.String)
+        rows = session.execute(
+            sa.select(Document.dataset_id, source_type)
+            .where(
+                Document.tenant_id == tenant_id,
+                Document.dataset_id.in_(dataset_ids),
+                Document.data_source_type.not_in(_SUPPORTED_DOCUMENT_SOURCES),
+            )
+            .distinct()
+            .order_by(Document.dataset_id, source_type)
+        )
+        result: dict[str, list[str]] = defaultdict(list)
+        for dataset_id, source in rows:
+            result[dataset_id].append(source)
+        return dict(result)
 
     def get_latest_by_dataset_ids(
         self,
@@ -1457,36 +1498,45 @@ def upgrade_discovery_response(
     *,
     feature_enabled: bool,
     dataset_provider: str,
+    unsupported_document_sources: list[str] | None = None,
 ) -> KnowledgeFSUpgradeDiscoveryResponse:
     if not feature_enabled:
         return KnowledgeFSUpgradeDiscoveryResponse(
             job=upgrade_job_response(job) if job else None,
             can_upgrade=False,
             can_retry=False,
-            block_reason="feature_disabled",
+            block_reason=KnowledgeFSUpgradeBlockReason.FEATURE_DISABLED,
         )
     if dataset_provider == "external":
         return KnowledgeFSUpgradeDiscoveryResponse(
             job=upgrade_job_response(job) if job else None,
             can_upgrade=False,
             can_retry=False,
-            block_reason="unsupported_dataset_provider",
+            block_reason=KnowledgeFSUpgradeBlockReason.UNSUPPORTED_DATASET_PROVIDER,
         )
-    if job is None:
-        return KnowledgeFSUpgradeDiscoveryResponse(can_upgrade=True, can_retry=False)
-    if job.status in _ACTIVE_JOB_STATUSES:
+    if job is not None and job.status in _ACTIVE_JOB_STATUSES:
         return KnowledgeFSUpgradeDiscoveryResponse(
             job=upgrade_job_response(job),
             can_upgrade=False,
             can_retry=False,
-            block_reason="upgrade_in_progress",
+            block_reason=KnowledgeFSUpgradeBlockReason.UPGRADE_IN_PROGRESS,
         )
+    if unsupported_document_sources:
+        return KnowledgeFSUpgradeDiscoveryResponse(
+            job=upgrade_job_response(job) if job else None,
+            can_upgrade=False,
+            can_retry=job is not None and job.status is KnowledgeFSUpgradeJobStatus.FAILED,
+            block_reason=KnowledgeFSUpgradeBlockReason.UNSUPPORTED_DOCUMENT_SOURCE,
+            unsupported_document_sources=unsupported_document_sources,
+        )
+    if job is None:
+        return KnowledgeFSUpgradeDiscoveryResponse(can_upgrade=True, can_retry=False)
     if job.status is KnowledgeFSUpgradeJobStatus.FAILED:
         return KnowledgeFSUpgradeDiscoveryResponse(
             job=upgrade_job_response(job),
             can_upgrade=True,
             can_retry=True,
-            block_reason="retry_required",
+            block_reason=KnowledgeFSUpgradeBlockReason.RETRY_REQUIRED,
         )
     return KnowledgeFSUpgradeDiscoveryResponse(
         job=upgrade_job_response(job),

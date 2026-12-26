@@ -36904,7 +36904,7 @@ Where a recorded retrieval run was asked from.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSUpgradeBlockReason | string, <br>**Available values:** "already_upgraded", "feature_disabled", "retry_required", "unsupported_dataset_provider", "upgrade_in_progress" |  |  |
+| KnowledgeFSUpgradeBlockReason | string, <br>**Available values:** "already_upgraded", "feature_disabled", "retry_required", "unsupported_dataset_provider", "unsupported_document_source", "upgrade_in_progress" |  |  |
 
 #### KnowledgeFSUpgradeDiscoveryResponse
 
@@ -36914,6 +36914,7 @@ Where a recorded retrieval run was asked from.
 | can_retry | boolean |  | Yes |
 | can_upgrade | boolean |  | Yes |
 | job | [KnowledgeFSUpgradeJobResponse](#knowledgefsupgradejobresponse) |  | No |
+| unsupported_document_sources | [ string ] |  | No |
 
 #### KnowledgeFSUpgradeJobListResponse
 
@@ -37001,6 +37002,7 @@ Where a recorded retrieval run was asked from.
 | can_upgrade | boolean |  | Yes |
 | job | [KnowledgeFSUpgradeJobResponse](#knowledgefsupgradejobresponse) |  | No |
 | models | [KnowledgeFSUpgradeModelRecommendationsResponse](#knowledgefsupgrademodelrecommendationsresponse) |  | No |
+| unsupported_document_sources | [ string ] |  | No |
 
 #### KnowledgeFSUpgradeRetryResponse
 

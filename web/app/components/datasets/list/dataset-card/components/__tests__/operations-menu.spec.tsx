@@ -18,18 +18,21 @@ import OperationsMenu from '../operations-menu'
 let mockIsRbacEnabled = true
 let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 
-const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
+const render = (
+  ui: Parameters<typeof renderWithConsoleQuery>[0],
+  discovery: DatasetListItemResponse['knowledge_fs_upgrade'] = {
+    can_retry: false,
+    can_upgrade: true,
+    job: null,
+  },
+) => {
   const queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
   const discoveryOptions = consoleQuery.datasets.byDatasetId.knowledgeFsUpgrades.get.queryOptions({
     input: { params: { dataset_id: TEST_DATASET_ID } },
   })
   queryClient.setQueryDefaults(discoveryOptions.queryKey, { staleTime: Infinity })
-  queryClient.setQueryData(discoveryOptions.queryKey, {
-    can_retry: false,
-    can_upgrade: true,
-    job: null,
-  })
+  queryClient.setQueryData(discoveryOptions.queryKey, discovery)
 
   return renderWithConsoleQuery(<QueryTestingAdapter>{ui}</QueryTestingAdapter>, {
     queryClient,
@@ -192,6 +195,34 @@ describe('OperationsMenu', () => {
       expect(
         screen.getByRole('button', { name: 'knowledgeUpgrade.upgrade.start' }),
       ).toBeInTheDocument()
+    })
+
+    it('keeps an explanation entry for a blocked document source', async () => {
+      const user = userEvent.setup()
+      const discovery = {
+        can_retry: false,
+        can_upgrade: false,
+        job: null,
+        block_reason: 'unsupported_document_source',
+        unsupported_document_sources: ['local_file'],
+      } satisfies DatasetListItemResponse['knowledge_fs_upgrade']
+      render(
+        <KnowledgeUpgradeProvider onUpgradeStarted={vi.fn()}>
+          <OperationsMenu
+            {...defaultProps}
+            dataset={createMockDataset({ knowledge_fs_upgrade: discovery })}
+          />
+        </KnowledgeUpgradeProvider>,
+        discovery,
+      )
+      await user.click(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
+      await user.click(
+        await screen.findByRole('menuitem', { name: 'knowledgeUpgrade.upgrade.menuLabel' }),
+      )
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'knowledgeUpgrade.upgrade.unsupportedDocumentSource',
+      )
+      expect(screen.getByRole('button', { name: 'knowledgeUpgrade.upgrade.start' })).toBeDisabled()
     })
 
     it('returns focus to dataset operations after cancelling the upgrade confirmation', async () => {

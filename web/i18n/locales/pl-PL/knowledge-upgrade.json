@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "Aktualizacja nie powiodła się",
   "upgrade.statusUpgrading": "Aktualizowanie",
   "upgrade.summary": "Baza wiedzy: {{name}}",
+  "upgrade.unsupportedDocumentSource": "Ta baza wiedzy zawiera źródła dokumentów, które nie są obecnie obsługiwane podczas aktualizacji do bazy wiedzy Agent ({{sources}}). Nadal możesz korzystać z klasycznej bazy wiedzy.",
   "upgrade.upgradedJustNow": "Zaktualizowano przed chwilą"
 }
