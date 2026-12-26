@@ -1,5 +1,6 @@
 import type { AgentAppCreatePayload } from '@dify/contracts/api/console/agent/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
+import type { InfiniteData } from '@tanstack/react-query'
 import type { Ref } from 'react'
 import type { AgentFormValues, AgentIconSelection } from './agent-form'
 import { Button } from '@langgenius/dify-ui/button'
@@ -14,15 +15,18 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Form } from '@langgenius/dify-ui/form'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
+import {
+  extractUsedAgentFaceIds,
+  pickAntiCollisionAgentFace,
+} from '@/app/components/base/agent-faces/selection'
 import { AgentScope } from '@/features/agent-v2/analytics'
 import { consoleQuery } from '@/service/console'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getAgentDetailPath } from '../../agent-detail/routes'
-import { defaultAgentIcon } from './agent-form'
 import { AgentFormFields } from './agent-form-fields'
 
 type CreateAgentDialogProps = Pick<DialogProps, 'handle' | 'open' | 'onOpenChange'>
@@ -39,10 +43,44 @@ const createAgentDefaultValues = {
   role: '',
 } satisfies AgentFormValues
 
+type CachedAgentIconRecord = {
+  icon?: string | null
+  icon_background?: string | null
+}
+
+type CachedAgentListPage = {
+  data?: readonly CachedAgentIconRecord[]
+}
+
 function CreateAgentFormSession({ nameInputRef, pending, onSubmit }: CreateAgentFormSessionProps) {
   const { t } = useTranslation(['agentRoster'])
   const { t: tCommon } = useTranslation(['common'])
-  const [agentIcon, setAgentIcon] = useState<AgentIconSelection>(defaultAgentIcon)
+  const queryClient = useQueryClient()
+  const [initialFaceContext] = useState(() => {
+    const cachedLists = queryClient.getQueriesData<
+      InfiniteData<CachedAgentListPage> | CachedAgentListPage
+    >({
+      queryKey: consoleQuery.agent.get.key(),
+    })
+    const cachedAgents = cachedLists.flatMap(([, entry]) => {
+      if (!entry || typeof entry !== 'object') return []
+      if ('pages' in entry && Array.isArray(entry.pages)) {
+        return entry.pages.flatMap((page) => (Array.isArray(page?.data) ? page.data : []))
+      }
+      return 'data' in entry && Array.isArray(entry.data) ? entry.data : []
+    })
+    const { usedFaceIds, recentAccents } = extractUsedAgentFaceIds(cachedAgents)
+    const picked = pickAntiCollisionAgentFace({ usedFaceIds, recentAccents })
+    return {
+      usedFaceIds,
+      icon: {
+        type: 'emoji',
+        icon: picked.icon,
+        background: picked.background,
+      } satisfies AgentIconSelection,
+    }
+  })
+  const [agentIcon, setAgentIcon] = useState<AgentIconSelection>(initialFaceContext.icon)
 
   return (
     <>
@@ -65,6 +103,7 @@ function CreateAgentFormSession({ nameInputRef, pending, onSubmit }: CreateAgent
           defaultValues={createAgentDefaultValues}
           icon={agentIcon}
           iconAriaLabel={t(($) => $['roster.createForm.changeIcon'], { ns: 'agentRoster' })}
+          usedFaceIds={initialFaceContext.usedFaceIds}
           onIconChange={setAgentIcon}
         />
         <DialogFooter>

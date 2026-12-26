@@ -1,6 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { parseAgentFaceId } from '@/app/components/base/agent-faces/faces'
+import { FACE_PALETTES } from '@/app/components/base/agent-faces/palette'
 import { AgentScope } from '@/features/agent-v2/analytics'
 import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
@@ -87,18 +89,16 @@ describe('CreateAgentDialog', () => {
     )
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.create' }))
 
-    await waitFor(() =>
-      expect(mutateRequest).toHaveBeenCalledWith({
-        body: {
-          name: 'Research Agent',
-          description: 'Find and summarize market materials.',
-          role: 'Research Assistant',
-          icon_type: 'emoji',
-          icon: '🧸',
-          icon_background: '#F5F3FF',
-        },
-      }),
-    )
+    await waitFor(() => expect(mutateRequest).toHaveBeenCalledOnce())
+    const submittedBody = mutateRequest.mock.calls[0]?.[0]?.body as Record<string, unknown>
+    expect(submittedBody).toMatchObject({
+      name: 'Research Agent',
+      description: 'Find and summarize market materials.',
+      role: 'Research Assistant',
+      icon_type: 'emoji',
+    })
+    expect(parseAgentFaceId(String(submittedBody.icon))).toBeDefined()
+    expect(FACE_PALETTES.map((pair) => pair.accent)).toContain(submittedBody.icon_background)
 
     await waitFor(() =>
       expect(navigation.router.push).toHaveBeenCalledWith('/agents/agent-1/configure'),
@@ -188,18 +188,16 @@ describe('CreateAgentDialog', () => {
     )
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.create' }))
 
-    await waitFor(() =>
-      expect(mutateRequest).toHaveBeenCalledWith({
-        body: {
-          name: 'Research Agent',
-          description: '',
-          role: '',
-          icon_type: 'emoji',
-          icon: '🧸',
-          icon_background: '#F5F3FF',
-        },
-      }),
-    )
+    await waitFor(() => expect(mutateRequest).toHaveBeenCalledOnce())
+    const submittedBody = mutateRequest.mock.calls[0]?.[0]?.body as Record<string, unknown>
+    expect(submittedBody).toMatchObject({
+      name: 'Research Agent',
+      description: '',
+      role: '',
+      icon_type: 'emoji',
+    })
+    expect(parseAgentFaceId(String(submittedBody.icon))).toBeDefined()
+    expect(FACE_PALETTES.map((pair) => pair.accent)).toContain(submittedBody.icon_background)
   })
 
   it('stays open while the agent is being created', async () => {
