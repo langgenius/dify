@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import batched
 from typing import Any, Final, Protocol
 
 from psycopg2.errors import QueryCanceled
@@ -73,6 +74,9 @@ from services.entities.upload_file import UploadFileReferenceCandidate
 from services.file_reference_parser import TextLinkedUploadFileId, trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
+
+# One conversation may fan out to thousands of runs. Workspace retirement binds each run four times.
+_ID_BATCH_SIZE = 2_000
 
 TERMINAL_WORKFLOW_RUN_STATUSES: Final[tuple[WorkflowExecutionStatus, ...]] = (
     WorkflowExecutionStatus.SUCCEEDED,
@@ -211,6 +215,11 @@ def deleted_rowcount(result: object) -> int:
     return 0
 
 
+def id_batches(ids: Iterable[str]) -> Iterator[tuple[str, ...]]:
+    """Bound SQL parameter lists without changing the caller's lock order or transaction."""
+    return batched(ids, _ID_BATCH_SIZE, strict=False)
+
+
 def find_active_workflow_run_ids(
     session: Session,
     *,
@@ -311,25 +320,8 @@ def find_shared_workflow_run_ids(
     return shared_ids
 
 
-def collect_workflow_run_cleanup_artifacts(
-    session: Session,
-    *,
-    tenant_id: str,
-    run_ids: Sequence[str],
-) -> WorkflowRunCleanupArtifacts:
-    """Collect exclusive storage keys and candidate UploadFile IDs before deleting DB rows."""
-    if not run_ids:
-        return WorkflowRunCleanupArtifacts(exclusive_blob_keys=(), candidate_upload_file_ids=())
-
-    blob_keys: set[str] = set()
-
-    # Exclusive pause state blobs.
-    for key in session.scalars(
-        select(WorkflowPause.state_object_key).where(WorkflowPause.workflow_run_id.in_(run_ids))
-    ):
-        if key:
-            blob_keys.add(key)
-
+def _workflow_payload_upload_ids(session: Session, *, tenant_id: str, run_ids: Sequence[str]) -> set[str]:
+    """Collect input, output, offload and form file IDs for one bounded group of runs."""
     # Read node and form payloads without materializing their IDs or the entire result set.
     nodes = (
         WorkflowNodeExecutionModel.tenant_id == tenant_id,
@@ -371,45 +363,57 @@ def collect_workflow_run_cleanup_artifacts(
         )
     )
 
-    # External Agent file leases (UploadFile IDs + unshared temporary storage copies).
-    invocation_ids = list(
-        session.scalars(
-            select(ExternalAgentInvocation.id).where(
-                ExternalAgentInvocation.tenant_id == tenant_id,
-                ExternalAgentInvocation.workflow_run_id.in_(run_ids),
+    return candidate_file_ids
+
+
+def collect_workflow_run_cleanup_artifacts(
+    session: Session,
+    *,
+    tenant_id: str,
+    run_ids: Sequence[str],
+) -> WorkflowRunCleanupArtifacts:
+    """Collect exclusive storage keys and candidate UploadFile IDs before deleting DB rows."""
+    blob_keys: set[str] = set()
+    candidate_file_ids: set[str] = set()
+    lease_ids: set[str] = set()
+    candidate_temp_keys: set[str] = set()
+    for batch in id_batches(run_ids):
+        blob_keys.update(
+            key
+            for key in session.scalars(
+                select(WorkflowPause.state_object_key).where(WorkflowPause.workflow_run_id.in_(batch))
             )
+            if key
         )
-    )
-    if invocation_ids:
-        lease_rows = session.execute(
-            select(
-                ExternalAgentFileLease.id,
-                ExternalAgentFileLease.file_id,
-                ExternalAgentFileLease.temporary_copy,
-                ExternalAgentFileLease.storage_key,
-            ).where(
-                ExternalAgentFileLease.tenant_id == tenant_id,
-                ExternalAgentFileLease.invocation_id.in_(invocation_ids),
-            )
-        ).all()
-        lease_ids = [row[0] for row in lease_rows]
-        candidate_temp_keys: set[str] = set()
-        for _lease_id, file_id, temporary_copy, storage_key in lease_rows:
+        candidate_file_ids.update(_workflow_payload_upload_ids(session, tenant_id=tenant_id, run_ids=batch))
+        invocation_ids = select(ExternalAgentInvocation.id).where(
+            ExternalAgentInvocation.tenant_id == tenant_id,
+            ExternalAgentInvocation.workflow_run_id.in_(batch),
+        )
+        leases = select(
+            ExternalAgentFileLease.id,
+            ExternalAgentFileLease.file_id,
+            ExternalAgentFileLease.temporary_copy,
+            ExternalAgentFileLease.storage_key,
+        ).where(
+            ExternalAgentFileLease.tenant_id == tenant_id,
+            ExternalAgentFileLease.invocation_id.in_(invocation_ids),
+        )
+        for lease_id, file_id, temporary_copy, storage_key in session.execute(leases):
+            lease_ids.add(lease_id)
             if file_id:
                 candidate_file_ids.add(file_id)
             if temporary_copy and storage_key:
                 candidate_temp_keys.add(storage_key)
-        if candidate_temp_keys:
-            shared_temp_keys = set(
-                session.scalars(
-                    select(ExternalAgentFileLease.storage_key).where(
-                        ExternalAgentFileLease.tenant_id == tenant_id,
-                        ExternalAgentFileLease.storage_key.in_(candidate_temp_keys),
-                        ExternalAgentFileLease.id.notin_(lease_ids),
-                    )
-                )
-            )
-            blob_keys.update(key for key in candidate_temp_keys if key not in shared_temp_keys)
+
+    # A key can belong to leases from different chunks. Only a lease outside the entire deletion protects it.
+    for keys in id_batches(sorted(candidate_temp_keys)):
+        owners = select(ExternalAgentFileLease.id, ExternalAgentFileLease.storage_key).where(
+            ExternalAgentFileLease.tenant_id == tenant_id,
+            ExternalAgentFileLease.storage_key.in_(keys),
+        )
+        shared = {key for lease_id, key in session.execute(owners) if lease_id not in lease_ids}
+        blob_keys.update(key for key in keys if key not in shared)
 
     return WorkflowRunCleanupArtifacts(
         exclusive_blob_keys=tuple(sorted(blob_keys)),
@@ -534,9 +538,9 @@ def delete_workflow_runs_in_session(
 
     # 2. Workflow pauses and pause reasons.
     pause_ids = list(session.scalars(select(WorkflowPause.id).where(WorkflowPause.workflow_run_id.in_(run_id_list))))
-    if pause_ids:
-        session.execute(delete(WorkflowPauseReason).where(WorkflowPauseReason.pause_id.in_(pause_ids)))
-        session.execute(delete(WorkflowPause).where(WorkflowPause.id.in_(pause_ids)))
+    for batch in id_batches(pause_ids):
+        session.execute(delete(WorkflowPauseReason).where(WorkflowPauseReason.pause_id.in_(batch)))
+        session.execute(delete(WorkflowPause).where(WorkflowPause.id.in_(batch)))
 
     # 3. Legacy Human Input forms and child tables.
     legacy_form_ids = list(
@@ -547,25 +551,25 @@ def delete_workflow_runs_in_session(
             )
         )
     )
-    if legacy_form_ids:
+    for batch in id_batches(legacy_form_ids):
         session.execute(
             delete(HumanInputFormUploadFile).where(
                 HumanInputFormUploadFile.tenant_id == tenant_id,
-                HumanInputFormUploadFile.form_id.in_(legacy_form_ids),
+                HumanInputFormUploadFile.form_id.in_(batch),
             )
         )
         session.execute(
             delete(HumanInputFormUploadToken).where(
                 HumanInputFormUploadToken.tenant_id == tenant_id,
-                HumanInputFormUploadToken.form_id.in_(legacy_form_ids),
+                HumanInputFormUploadToken.form_id.in_(batch),
             )
         )
-        session.execute(delete(HumanInputFormRecipient).where(HumanInputFormRecipient.form_id.in_(legacy_form_ids)))
-        session.execute(delete(HumanInputDelivery).where(HumanInputDelivery.form_id.in_(legacy_form_ids)))
+        session.execute(delete(HumanInputFormRecipient).where(HumanInputFormRecipient.form_id.in_(batch)))
+        session.execute(delete(HumanInputDelivery).where(HumanInputDelivery.form_id.in_(batch)))
         session.execute(
             delete(HumanInputForm).where(
                 HumanInputForm.tenant_id == tenant_id,
-                HumanInputForm.id.in_(legacy_form_ids),
+                HumanInputForm.id.in_(batch),
             )
         )
 
@@ -578,35 +582,35 @@ def delete_workflow_runs_in_session(
             )
         )
     )
-    if v2_form_ids:
+    for batch in id_batches(v2_form_ids):
         session.execute(
             delete(HitlV2AuditEvent).where(
                 HitlV2AuditEvent.tenant_id == tenant_id,
-                HitlV2AuditEvent.form_id.in_(v2_form_ids),
+                HitlV2AuditEvent.form_id.in_(batch),
             )
         )
         session.execute(
             delete(HitlV2DeliveryAttempt).where(
                 HitlV2DeliveryAttempt.tenant_id == tenant_id,
-                HitlV2DeliveryAttempt.form_id.in_(v2_form_ids),
+                HitlV2DeliveryAttempt.form_id.in_(batch),
             )
         )
         session.execute(
             delete(HitlV2Delivery).where(
                 HitlV2Delivery.tenant_id == tenant_id,
-                HitlV2Delivery.form_id.in_(v2_form_ids),
+                HitlV2Delivery.form_id.in_(batch),
             )
         )
         session.execute(
             delete(HitlV2Recipient).where(
                 HitlV2Recipient.tenant_id == tenant_id,
-                HitlV2Recipient.form_id.in_(v2_form_ids),
+                HitlV2Recipient.form_id.in_(batch),
             )
         )
         session.execute(
             delete(HitlV2Form).where(
                 HitlV2Form.tenant_id == tenant_id,
-                HitlV2Form.id.in_(v2_form_ids),
+                HitlV2Form.id.in_(batch),
             )
         )
 
@@ -622,31 +626,31 @@ def delete_workflow_runs_in_session(
             )
         )
     )
-    if invocation_ids:
+    for batch in id_batches(invocation_ids):
         session.execute(
             update(ExternalAgentContextSlot)
             .where(
                 ExternalAgentContextSlot.tenant_id == tenant_id,
-                ExternalAgentContextSlot.reserved_invocation_id.in_(invocation_ids),
+                ExternalAgentContextSlot.reserved_invocation_id.in_(batch),
             )
             .values(reserved_invocation_id=None)
         )
         session.execute(
             delete(ExternalAgentCommand).where(
                 ExternalAgentCommand.tenant_id == tenant_id,
-                ExternalAgentCommand.invocation_id.in_(invocation_ids),
+                ExternalAgentCommand.invocation_id.in_(batch),
             )
         )
         session.execute(
             delete(ExternalAgentFileLease).where(
                 ExternalAgentFileLease.tenant_id == tenant_id,
-                ExternalAgentFileLease.invocation_id.in_(invocation_ids),
+                ExternalAgentFileLease.invocation_id.in_(batch),
             )
         )
         session.execute(
             delete(ExternalAgentInvocation).where(
                 ExternalAgentInvocation.tenant_id == tenant_id,
-                ExternalAgentInvocation.id.in_(invocation_ids),
+                ExternalAgentInvocation.id.in_(batch),
             )
         )
     session.execute(

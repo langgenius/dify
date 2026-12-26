@@ -14,6 +14,7 @@ from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.agent import AgentWorkingResourceStatus, AgentWorkspace, AgentWorkspaceOwnerType
 from models.enums import ConversationFromSource, ExecutionOffLoadType, WorkflowRunTriggeredFrom
+from models.external_agent import ExternalAgentFileLease, ExternalAgentInvocation
 from models.model import MessageFile, UploadFile
 from models.workflow import (
     WorkflowNodeExecutionModel,
@@ -22,6 +23,7 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
+from repositories.log_deletion import workflow_run_cleanup
 from repositories.log_deletion.workflow_run_cleanup import (
     collect_workflow_run_cleanup_artifacts,
     delete_workflow_runs_in_session,
@@ -154,6 +156,47 @@ def _make_run() -> WorkflowRun:
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by="account-1",
     )
+
+
+def test_temporary_copy_ownership_spans_all_run_batches(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two selected runs can share an exclusive copy, but a surviving lease must protect its copy."""
+    monkeypatch.setattr(workflow_run_cleanup, "_ID_BATCH_SIZE", 1)
+    for run_id in ("first", "second", "survivor"):
+        sqlite_session.add(
+            ExternalAgentInvocation(
+                id=f"inv-{run_id}",
+                tenant_id="tenant-1",
+                agent_id="agent-1",
+                request_key=run_id,
+                execution_key=run_id,
+                origin="chatflow",
+                workflow_run_id=run_id,
+            )
+        )
+        for key in ("exclusive", "shared") if run_id != "survivor" else ("shared",):
+            sqlite_session.add(
+                ExternalAgentFileLease(
+                    id=f"{run_id}-{key}",
+                    tenant_id="tenant-1",
+                    invocation_id=f"inv-{run_id}",
+                    file_id=f"file-{run_id}",
+                    owner_id="user",
+                    purpose="input",
+                    storage_key=key,
+                    temporary_copy=True,
+                    expires_at=datetime(2026, 5, 10),
+                )
+            )
+    sqlite_session.flush()
+
+    artifacts = collect_workflow_run_cleanup_artifacts(
+        sqlite_session, tenant_id="tenant-1", run_ids=["first", "second"]
+    )
+
+    assert artifacts.exclusive_blob_keys == ("exclusive",)
+    assert artifacts.candidate_upload_file_ids == ("file-first", "file-second")
 
 
 def test_cleanup_streams_nested_nodes_and_scopes_offloads_to_selected_runs(sqlite_session: Session) -> None:

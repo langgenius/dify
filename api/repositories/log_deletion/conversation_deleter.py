@@ -74,6 +74,7 @@ from repositories.log_deletion.workflow_run_cleanup import (
     encode_keyset_cursor,
     find_active_workflow_run_ids,
     find_shared_workflow_run_ids,
+    id_batches,
     run_post_commit_log_deletion_cleanup,
 )
 from repositories.log_export_queries import execute_log_export_count
@@ -277,18 +278,21 @@ def _lock_conversation_forms(
     )
     runless = forms.where(HumanInputForm.workflow_run_id.is_(None))
     form_ids: list[str] = []
-    if unshared_run_ids:
-        form_ids.extend(session.scalars(forms.where(HumanInputForm.workflow_run_id.in_(unshared_run_ids))))
+    linked_ids: set[str] = set()
+    for batch in id_batches(sorted(unshared_run_ids)):
+        form_ids.extend(session.scalars(forms.where(HumanInputForm.workflow_run_id.in_(batch))))
         # A Chatflow message can still identify a form that has no run ID of its own.
-        linked_ids = session.scalars(
-            select(HumanInputContent.form_id).where(
-                HumanInputContent.workflow_run_id.in_(unshared_run_ids),
-                HumanInputContent.message_id.in_(message_ids),
+        linked_ids.update(
+            session.scalars(
+                select(HumanInputContent.form_id).where(
+                    HumanInputContent.workflow_run_id.in_(batch),
+                    HumanInputContent.message_id.in_(message_ids),
+                    HumanInputContent.form_id.is_not(None),
+                )
             )
         )
-        remaining_ids = set(linked_ids).difference(form_ids)
-        if remaining_ids:
-            form_ids.extend(session.scalars(runless.where(HumanInputForm.id.in_(remaining_ids))))
+    for batch in id_batches(sorted(linked_ids.difference(form_ids))):
+        form_ids.extend(session.scalars(runless.where(HumanInputForm.id.in_(batch))))
     if agent_conversation_ids:
         # Legacy Agent ask_human stored the message UUID as a text node ID. Keep the indexed node_id uncast.
         agent_message_ids = select(Message.id.cast(String)).where(Message.conversation_id.in_(agent_conversation_ids))
@@ -363,7 +367,6 @@ def delete_conversations_batch_in_session(
     }
     run_ids_by_conv: dict[str, set[str]] = {cid: set() for cid in existing_conversation_ids}
     skipped_by_message_guard: set[str] = set()
-    all_linked_run_ids_set: set[str] = set()
     with session.execute(messages.execution_options(yield_per=64)) as msg_rows:
         for msg_id, conv_id, run_id, msg_created_at, msg_status in msg_rows:
             conversations_with_messages.add(conv_id)
@@ -373,17 +376,18 @@ def delete_conversations_batch_in_session(
                 skipped_by_message_guard.add(conv_id)
             if run_id is not None:
                 run_ids_by_conv[conv_id].add(run_id)
-                all_linked_run_ids_set.add(run_id)
 
+    # Take every run lock in global ID order before checking any chunk for active work.
+    all_run_ids = sorted({run_id for ids in run_ids_by_conv.values() for run_id in ids})
     locked_linked_run_ids: list[str] = []
-    if all_linked_run_ids_set:
-        locked_linked_run_ids = list(
+    for batch in id_batches(all_run_ids):
+        locked_linked_run_ids.extend(
             session.scalars(
                 select(WorkflowRun.id)
                 .where(
                     WorkflowRun.tenant_id == tenant_id,
                     WorkflowRun.app_id == app_id,
-                    WorkflowRun.id.in_(sorted(all_linked_run_ids_set)),
+                    WorkflowRun.id.in_(batch),
                 )
                 .order_by(WorkflowRun.id.asc())
                 .with_for_update()
@@ -392,18 +396,20 @@ def delete_conversations_batch_in_session(
         )
 
     # 3. Skip the entire conversation if a message, execution or pending form still needs it.
-    active_run_ids = find_active_workflow_run_ids(session, tenant_id=tenant_id, run_ids=sorted(all_linked_run_ids_set))
+    active_run_ids: set[str] = set()
+    for batch in id_batches(all_run_ids):
+        active_run_ids.update(find_active_workflow_run_ids(session, tenant_id=tenant_id, run_ids=batch))
     active_conversation_ids: set[str] = set(skipped_by_message_guard)
     # Resolve only this batch's Agent turns by primary key, without rescanning the app's call history.
-    root_ids = [
+    root_ids = (
         agent_app_call_root_id(app_id, message_id)
         for cid, ids in agent_message_ids.items()
         if cid not in skipped_by_message_guard
         for message_id in ids
-    ]
-    if root_ids:
+    )
+    for batch in id_batches(root_ids):
         active_turns = active_agent_conversation_ids(tenant_id=tenant_id, app_id=app_id, now=now).where(
-            AgentCallParentRun.id.in_(root_ids),
+            AgentCallParentRun.id.in_(batch),
             AgentCallParentRun.conversation_id.in_(existing_conversation_ids),
         )
         active_conversation_ids.update(cid for cid in session.scalars(active_turns) if cid is not None)
@@ -442,13 +448,17 @@ def delete_conversations_batch_in_session(
     # 4. Partition linked workflow runs into exclusive (hard-delete) vs shared (preserve).
     # Conversation forms can outlive their run row. Check all message links, but only cascade locked runs.
     linked_run_ids = {run_id for cid in deletable_conversation_ids for run_id in run_ids_by_conv[cid]}
-    shared_run_ids = find_shared_workflow_run_ids(
-        session,
-        tenant_id=tenant_id,
-        run_ids=sorted(linked_run_ids),
-        ignored_conversation_ids=deletable_conversation_ids,
-        check_workflow_app_logs=True,
-    )
+    shared_run_ids: set[str] = set()
+    for batch in id_batches(sorted(linked_run_ids)):
+        shared_run_ids.update(
+            find_shared_workflow_run_ids(
+                session,
+                tenant_id=tenant_id,
+                run_ids=batch,
+                ignored_conversation_ids=deletable_conversation_ids,
+                check_workflow_app_logs=True,
+            )
+        )
     unshared_run_ids = linked_run_ids - shared_run_ids
     exclusive_run_ids = [run_id for run_id in locked_linked_run_ids if run_id in unshared_run_ids]
 
@@ -508,20 +518,20 @@ def delete_conversations_batch_in_session(
         message_ids=deletable_message_ids,
         agent_conversation_ids=[cid for cid in deletable_conversation_ids if agent_message_ids.get(cid)],
     )
-    if conv_hitl_form_ids:
+    for form_ids in id_batches(conv_hitl_form_ids):
         candidate_upload_ids.update(
             collect_payload_upload_ids(
                 session,
                 select(
                     HumanInputForm.form_definition, HumanInputForm.rendered_content, HumanInputForm.submitted_data
-                ).where(HumanInputForm.tenant_id == tenant_id, HumanInputForm.id.in_(conv_hitl_form_ids)),
+                ).where(HumanInputForm.tenant_id == tenant_id, HumanInputForm.id.in_(form_ids)),
             )
         )
         candidate_upload_ids.update(
             session.scalars(
                 select(HumanInputFormUploadFile.upload_file_id).where(
                     HumanInputFormUploadFile.tenant_id == tenant_id,
-                    HumanInputFormUploadFile.form_id.in_(conv_hitl_form_ids),
+                    HumanInputFormUploadFile.form_id.in_(form_ids),
                 )
             )
         )
@@ -582,11 +592,20 @@ def delete_conversations_batch_in_session(
 
     # 8. Hard-delete message-dependent records.
     if has_messages:
-        extra_content_stmt = delete(ExecutionExtraContent).where(
-            ExecutionExtraContent.message_id.in_(deletable_message_ids)
+        message_content = ExecutionExtraContent.message_id.in_(deletable_message_ids)
+        delete_content = (
+            delete(ExecutionExtraContent).where(message_content).execution_options(synchronize_session=False)
         )
         if shared_run_ids:
-            extra_content_stmt = extra_content_stmt.where(ExecutionExtraContent.workflow_run_id.notin_(shared_run_ids))
+            # Splitting NOT IN across deletes would remove runs protected by another chunk.
+            content_runs = session.scalars(
+                select(ExecutionExtraContent.workflow_run_id).where(message_content).distinct()
+            )
+            for batch in id_batches(sorted(set(content_runs) - shared_run_ids)):
+                session.execute(delete_content.where(ExecutionExtraContent.workflow_run_id.in_(batch)))
+        else:
+            session.execute(delete_content)
+
         # ORM synchronization would fetch affected primary keys back into the worker for these subqueries.
         for statement in (
             delete(AppAnnotationHitHistory).where(
@@ -594,7 +613,6 @@ def delete_conversations_batch_in_session(
                 AppAnnotationHitHistory.message_id.in_(deletable_message_ids),
             ),
             delete(DatasetRetrieverResource).where(DatasetRetrieverResource.message_id.in_(deletable_message_ids)),
-            extra_content_stmt,
             delete(MessageAgentThought).where(MessageAgentThought.message_id.in_(deletable_message_ids)),
             delete(MessageChain).where(MessageChain.message_id.in_(deletable_message_ids)),
             delete(MessageFile).where(MessageFile.message_id.in_(deletable_message_ids)),
@@ -635,32 +653,32 @@ def delete_conversations_batch_in_session(
             ConversationVariable.conversation_id.in_(deletable_conversation_ids),
         )
     )
-    if conv_hitl_form_ids:
+    for form_ids in id_batches(conv_hitl_form_ids):
         session.execute(
             delete(HumanInputFormUploadFile).where(
                 HumanInputFormUploadFile.tenant_id == tenant_id,
-                HumanInputFormUploadFile.form_id.in_(conv_hitl_form_ids),
+                HumanInputFormUploadFile.form_id.in_(form_ids),
             )
         )
         session.execute(
             delete(HumanInputFormUploadToken).where(
-                HumanInputFormUploadToken.form_id.in_(conv_hitl_form_ids),
+                HumanInputFormUploadToken.form_id.in_(form_ids),
             )
         )
         session.execute(
             delete(HumanInputFormRecipient).where(
-                HumanInputFormRecipient.form_id.in_(conv_hitl_form_ids),
+                HumanInputFormRecipient.form_id.in_(form_ids),
             )
         )
         session.execute(
             delete(HumanInputDelivery).where(
-                HumanInputDelivery.form_id.in_(conv_hitl_form_ids),
+                HumanInputDelivery.form_id.in_(form_ids),
             )
         )
         session.execute(
             delete(HumanInputForm).where(
                 HumanInputForm.tenant_id == tenant_id,
-                HumanInputForm.id.in_(conv_hitl_form_ids),
+                HumanInputForm.id.in_(form_ids),
             )
         )
     session.execute(
@@ -690,12 +708,12 @@ def delete_conversations_batch_in_session(
 
     # 11. Hard-delete exclusive linked Chatflow workflow runs and all their dependent rows.
     # External Agent calls belong to the run. Their A2A message IDs are independent of Dify message IDs.
-    if exclusive_run_ids:
+    for batch in id_batches(exclusive_run_ids):
         run_cascade = delete_workflow_runs_in_session(
             session,
             tenant_id=tenant_id,
             app_id=app_id,
-            run_ids=exclusive_run_ids,
+            run_ids=batch,
         )
         retired_workspace_ids.extend(run_cascade.retired_workspace_ids)
 

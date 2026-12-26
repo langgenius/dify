@@ -95,10 +95,12 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
+from repositories.agent_calls.runtime_registration import agent_app_call_root_id
 from repositories.log_deletion import (
     SQLAlchemyConversationLogDeleter,
     SQLAlchemyLogDeletionTaskRepository,
     delete_conversations_batch_in_session,
+    workflow_run_cleanup,
 )
 from services.file_adapters import build_log_deletion_file_cleanup
 from services.log_deletion import (
@@ -1148,6 +1150,59 @@ def test_chatflow_batch_streams_uploads_and_keeps_runs_shared_with_skipped_chats
     assert sqlite_session.scalars(select(WorkflowRun.id)).all() == [shared.id]
 
 
+def _track_single_id_batches(session: Session, monkeypatch: pytest.MonkeyPatch, ids: set[str]) -> set[str]:
+    """Force one derived ID per batch and record which IDs actually reach the database."""
+    monkeypatch.setattr(workflow_run_cleanup, "_ID_BATCH_SIZE", 1)
+    seen: set[str] = set()
+
+    @event.listens_for(session.connection(), "before_cursor_execute")
+    def check_batch(
+        _conn: object, _cursor: object, _sql: str, parameters: Mapping[str, object] | Sequence[object], *_args: object
+    ) -> None:
+        """Repeated uses of one ID in a statement are fine, but a second distinct ID exceeds the limit."""
+        values = parameters.values() if isinstance(parameters, Mapping) else parameters
+        bound = ids.intersection(values)
+        assert len(bound) <= 1
+        seen.update(bound)
+
+    return seen
+
+
+# spec: app-log-deletion/delete-a-chatflow-conversation-with-an-exclusive-run
+def test_chatflow_keeps_content_shared_with_a_conversation_active_in_the_last_run_batch(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An active run in the last batch protects its conversation and both runs shared with the target."""
+    now = datetime(2026, 5, 10)
+    _seed_app(sqlite_session)
+    target = _seed_conversation(sqlite_session, created_at=now)
+    kept = _seed_conversation(sqlite_session, created_at=now)
+    runs = sorted((_seed_workflow_run(sqlite_session, created_at=now) for _ in range(5)), key=lambda run: run.id)
+    runs[-1].status = WorkflowExecutionStatus.RUNNING
+    run_ids = {run.id for run in runs}
+    for run in runs[:-1]:
+        message = _seed_message(sqlite_session, conversation_id=target.id, created_at=now, workflow_run_id=run.id)
+        sqlite_session.add(HumanInputContent.new(workflow_run_id=run.id, form_id=str(uuid4()), message_id=message.id))
+    for run in runs[2:]:
+        _seed_message(sqlite_session, conversation_id=kept.id, created_at=now, workflow_run_id=run.id)
+
+    seen = _track_single_id_batches(sqlite_session, monkeypatch, run_ids)
+    result = delete_conversations_batch_in_session(
+        sqlite_session,
+        tenant_id=_TENANT_ID,
+        app_id=_APP_ID,
+        conversation_ids=[target.id, kept.id],
+        upper_bound=now,
+        now=now,
+    )
+
+    assert seen == run_ids
+    assert (result.deleted_conversations, result.deleted_messages, result.skipped_conversations) == (1, 4, 1)
+    assert sqlite_session.scalars(select(Conversation.id)).all() == [kept.id]
+    assert set(sqlite_session.scalars(select(WorkflowRun.id))) == {run.id for run in runs[2:]}
+    assert set(sqlite_session.scalars(select(ExecutionExtraContent.workflow_run_id))) == {runs[2].id, runs[3].id}
+
+
 def test_plain_chat_deletion_does_not_lock_human_input_forms(sqlite_session: Session) -> None:
     start = datetime(2026, 5, 10)
     _seed_app(sqlite_session, mode=AppMode.CHAT)
@@ -1178,12 +1233,15 @@ def test_plain_chat_deletion_does_not_lock_human_input_forms(sqlite_session: Ses
     assert not form_locks
 
 
-def test_legacy_agent_form_is_owned_by_the_conversation_and_message(sqlite_session: Session) -> None:
+def test_legacy_agent_form_is_owned_by_the_conversation_and_message(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     start = datetime(2026, 5, 10)
     _seed_app(sqlite_session, mode=AppMode.AGENT)
     target = _seed_conversation(sqlite_session, created_at=start, mode=AppMode.AGENT)
     other = _seed_conversation(sqlite_session, created_at=start, mode=AppMode.AGENT)
     message = _seed_message(sqlite_session, conversation_id=target.id, created_at=start)
+    next_turn = _seed_message(sqlite_session, conversation_id=target.id, created_at=start)
 
     def add_form(conversation_id: str, node_id: str) -> str:
         form = HumanInputForm(
@@ -1202,8 +1260,11 @@ def test_legacy_agent_form_is_owned_by_the_conversation_and_message(sqlite_sessi
         return form.id
 
     owned = add_form(target.id, message.id)
+    next_owned = add_form(target.id, next_turn.id)
     unrelated = add_form(other.id, message.id)
     missing_message = add_form(target.id, str(uuid4()))
+    root_ids = {agent_app_call_root_id(_APP_ID, turn.id) for turn in (message, next_turn)}
+    seen = _track_single_id_batches(sqlite_session, monkeypatch, root_ids)
     result = delete_conversations_batch_in_session(
         sqlite_session,
         tenant_id=_TENANT_ID,
@@ -1213,8 +1274,10 @@ def test_legacy_agent_form_is_owned_by_the_conversation_and_message(sqlite_sessi
         now=start,
     )
 
+    assert seen == root_ids
     assert result.deleted_conversations == 1
     assert sqlite_session.get(HumanInputForm, owned) is None
+    assert sqlite_session.get(HumanInputForm, next_owned) is None
     assert sqlite_session.get(HumanInputForm, unrelated) is not None
     assert sqlite_session.get(HumanInputForm, missing_message) is not None
 
