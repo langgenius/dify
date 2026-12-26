@@ -39,16 +39,21 @@ def normalize_think_chunk(
 
 
 class ThinkStreamState:
-    """Track concatenated text and whether a ``<think>`` block is still open."""
+    """Track concatenated text and whether a think block is still open."""
 
     def __init__(self) -> None:
         self.text = ""
         self.inside = False
         self.content_since_open = False
+        # Trailing prefix of an opening or closing tag that a later chunk may
+        # complete. Reasoning-model streams are tokenised, so a tag can straddle
+        # two chunks; holding the prefix back keeps the tag recognisable.
+        self.pending = ""
 
     def feed_text(self, chunk: str) -> str:
+        body, self.pending = _split_partial_tag(self.pending + chunk)
         repaired, self.inside, self.content_since_open = normalize_think_chunk(
-            chunk,
+            body,
             inside=self.inside,
             content_since_open=self.content_since_open,
         )
@@ -56,12 +61,37 @@ class ThinkStreamState:
         return repaired
 
     def close_if_open(self) -> str | None:
-        if not self.inside:
+        """Flush a held partial tag and close an open think block.
+
+        Returns the text the caller still has to emit, the flushed partial tag
+        and/or the closing tag, or ``None`` when nothing is left. The partial tag
+        is flushed verbatim so plain text such as ``"score <"`` keeps every
+        character at the end of a stream.
+        """
+        flushed, self.pending = self.pending, ""
+        parts = [flushed] if flushed else []
+        if self.inside:
+            self.inside = False
+            self.content_since_open = False
+            parts.append(THINK_CLOSE)
+        if not parts:
             return None
-        self.inside = False
-        self.content_since_open = False
-        self.text += THINK_CLOSE
-        return THINK_CLOSE
+        tail = "".join(parts)
+        self.text += tail
+        return tail
+
+
+def _split_partial_tag(text: str) -> tuple[str, str]:
+    """Split off a trailing prefix of an opening or closing tag for the next chunk."""
+    keep = 0
+    for tag in (THINK_OPEN, THINK_CLOSE):
+        for size in range(min(len(tag) - 1, len(text)), 0, -1):
+            if text.endswith(tag[:size]):
+                keep = max(keep, size)
+                break
+    if keep == 0:
+        return text, ""
+    return text[: len(text) - keep], text[len(text) - keep :]
 
 
 def _walk(
