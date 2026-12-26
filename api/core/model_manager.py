@@ -225,7 +225,8 @@ class ModelInstance:
         model_parameters: dict[str, Any] | None = None,
         tools: Sequence[PromptMessageTool] | None = None,
         stop: list[str] | None = None,
-        stream: Literal[False] = False,
+        *,
+        stream: Literal[False],
         callbacks: list[Callback] | None = None,
         request_metadata: Mapping[str, object] | None = None,
     ) -> LLMResult: ...

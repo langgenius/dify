@@ -99,7 +99,8 @@ class _ModelInstance(ModelInstance):
         model_parameters: dict[str, object] | None = None,
         tools: Sequence[PromptMessageTool] | None = None,
         stop: Sequence[str] | None = None,
-        stream: Literal[False] = False,
+        *,
+        stream: Literal[False],
         callbacks: list[Callback] | None = None,
         request_metadata: Mapping[str, object] | None = None,
     ) -> LLMResult: ...
