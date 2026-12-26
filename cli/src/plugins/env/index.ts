@@ -11,6 +11,8 @@ export const ENV = {
   WorkspaceId: 'DIFY_WORKSPACE_ID',
   ConfigDir: 'DIFY_CONFIG_DIR',
   Output: 'DIFY_OUTPUT',
+  // Any non-empty value turns the update notice off, like gh's GH_NO_UPDATE_NOTIFIER.
+  NoUpdateNotifier: 'DIFYCTL_NO_UPDATE_NOTIFIER',
   // No longer read: the catalog lives in the config folder. Read only to say so.
   CacheDir: 'DIFY_CACHE_DIR',
   // difyctl v1's name for DIFY_SERVER; read only to name the rename.

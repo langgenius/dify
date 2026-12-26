@@ -38,7 +38,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: cli/.bun-version
 
       - name: Test development proxy file watching
         timeout-minutes: 5
@@ -51,6 +51,10 @@ jobs:
 
       - name: CI pipeline (tree, coverage, build)
         run: pnpm run ci
+
+      - name: Upgrade end to end
+        timeout-minutes: 5
+        run: bun --preload ./test/setup.ts scripts/upgrade-e2e.ts
 
       - name: Report coverage
         if: matrix.os == 'depot-ubuntu-24.04'
