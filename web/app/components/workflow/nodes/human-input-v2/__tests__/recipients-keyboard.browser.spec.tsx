@@ -5,6 +5,13 @@ import { renderRecipients } from './fixtures/render-recipients'
 
 beforeEach(resetContactApi)
 
+function useDebounceClock() {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+}
+
 it('returns focus to the recipient input when Escape closes contact options', async () => {
   const { client, observe } = await renderRecipients([])
   const combobox = page.getByRole('combobox')
@@ -129,11 +136,13 @@ it.each([
   { name: 'a name', query: 'Evan' },
   { name: 'an exact email', query: contact.email },
 ])('chooses the contact for $name after the pointer passes over the list', async ({ query }) => {
+  useDebounceClock()
   contactApi.options.mockResolvedValue({ data: [contact], total: 1, page: 1, limit: 20 })
   const { client, observe } = await renderRecipients([])
   const option = page.getByRole('option', { name: /^Evan Zhang/ })
   await userEvent.click(page.getByRole('combobox'))
   await userEvent.keyboard(query)
+  await vi.advanceTimersByTimeAsync(300)
   await expect.element(option).toHaveAttribute('data-highlighted')
   await userEvent.hover(option)
   await userEvent.unhover(option)
@@ -143,6 +152,7 @@ it.each([
 })
 
 it('does not choose another recipient on Enter when the typed contact is already added', async () => {
+  useDebounceClock()
   const { client, observe } = await renderRecipients()
   const added = page.getByRole('option', { name: /^Evan Zhang/ })
   const workspace = page.getByRole('option', { name: 'QA workspace' })
@@ -154,6 +164,7 @@ it('does not choose another recipient on Enter when the typed contact is already
   })
   await userEvent.click(page.getByRole('combobox'))
   await userEvent.keyboard('QA')
+  await vi.advanceTimersByTimeAsync(300)
   await expect.element(page.getByRole('option', { name: /^QA Evan/ })).toBeDisabled()
   await expect.element(added).not.toBeInTheDocument()
   await userEvent.hover(workspace)
@@ -219,6 +230,7 @@ it('replaces a contact that has the same email with the keyboard', async () => {
 })
 
 it('shows the result count only when the list has nothing to choose', async () => {
+  useDebounceClock()
   contactApi.options.mockImplementation(async ({ query }) => ({
     data: query.keyword ? [] : [contact],
     total: query.keyword ? 0 : 1,
@@ -233,6 +245,7 @@ it('shows the result count only when the list has nothing to choose', async () =
   await expect.element(count).toHaveClass('sr-only')
 
   await userEvent.keyboard('nobody')
+  await vi.advanceTimersByTimeAsync(300)
   await expect.element(page.getByText(/recipients.resultCount.*"count":0/)).toBeVisible()
   await expect.element(count).not.toHaveClass('sr-only')
   client.clear()
