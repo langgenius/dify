@@ -50,6 +50,70 @@ afterEach(async () => {
   }
 })
 
+// Reduce waitFor's real-timer polling interval from 50ms to 5ms so renderHook and
+// non-DOM assertions don't sleep 50ms per poll when MutationObserver never fires.
+// Skip when fake timers are active or the caller specifies an explicit interval.
+// Registered via lazy vi.mock so specs that don't import RTL pay zero setup cost.
+const DEFAULT_WAIT_FOR_INTERVAL_MS = 5
+
+vi.mock('@testing-library/react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@testing-library/react')>()
+  const originalWaitFor = actual.waitFor
+  const waitFor: typeof originalWaitFor = (callback, options) =>
+    originalWaitFor(
+      callback,
+      options?.interval === undefined && !vi.isFakeTimers()
+        ? { ...options, interval: DEFAULT_WAIT_FOR_INTERVAL_MS }
+        : options,
+    )
+  return {
+    ...actual,
+    waitFor,
+  }
+})
+
+// Avoid scheduling a setTimeout(0) per keystroke in user.type() / user.keyboard()
+// (especially expensive under vi.useFakeTimers({ shouldAdvanceTime: true }), which
+// stalls 20ms per tick). Keep default delay: 0 on pointer/click APIs so specs relying
+// on pre/post-click macrotask ticks (async queries, Base UI portals) keep working.
+vi.mock('@testing-library/user-event', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@testing-library/user-event')>()
+  const originalSetup = actual.default.setup
+  type UserEventSetup = typeof originalSetup
+  type UserEventOptions = Parameters<UserEventSetup>[0]
+  type UserEventInstance = ReturnType<UserEventSetup>
+
+  const patchUserEventInstance = (
+    user: UserEventInstance,
+    options?: UserEventOptions,
+  ): UserEventInstance => {
+    if (options?.delay !== undefined || options?.advanceTimers !== undefined) return user
+    const originalSubSetup = user.setup
+    const fastUser = originalSubSetup({ delay: null })
+    return {
+      ...user,
+      keyboard: fastUser.keyboard,
+      type: fastUser.type,
+      setup: (subOptions) =>
+        patchUserEventInstance(originalSubSetup(subOptions), {
+          ...options,
+          ...subOptions,
+        }),
+    }
+  }
+
+  const setup: UserEventSetup = (options) => patchUserEventInstance(originalSetup(options), options)
+  const patchedUserEvent = {
+    ...actual.default,
+    setup,
+  }
+  return {
+    ...actual,
+    default: patchedUserEvent,
+    userEvent: patchedUserEvent,
+  }
+})
+
 // mock zustand - auto-resets all stores after each test
 // Based on official Zustand testing guide: https://zustand.docs.pmnd.rs/guides/testing
 vi.mock('zustand')
