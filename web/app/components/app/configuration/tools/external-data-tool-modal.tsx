@@ -17,12 +17,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { toast } from '@/app/components/app/configuration/toast'
 import FormGeneration from '@/app/components/base/features/new-feature-panel/moderation/form-generation'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import { ApiBasedExtensionSelector } from '@/app/components/header/account-setting/api-based-extension-page/selector'
 import { useDocLink } from '@/context/i18n'
 import { codeBasedExtensionsQueryOptions } from '@/service/console/code-based-extension-query'
@@ -183,14 +178,9 @@ const ExternalDataToolModal = ({
               }}
             >
               <IconPickerTrigger
+                size="lg"
                 aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-                className="shrink-0 rounded-lg"
-              >
-                <IconPickerIcon
-                  size="medium"
-                  className="rounded-lg border-[0.5px] border-components-panel-border"
-                />
-              </IconPickerTrigger>
+              />
               <IconPickerContent enableImageUpload={false} />
             </IconPicker>
           </div>

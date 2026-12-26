@@ -6,12 +6,7 @@ import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTranslation } from 'react-i18next'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 
 type AgentFormFieldsProps = {
   defaultValues: AgentFormValues
@@ -35,9 +30,7 @@ export function AgentFormFields({
     <DialogBody className="space-y-5">
       <div className="flex items-start gap-4">
         <IconPicker value={icon} onValueChange={onIconChange}>
-          <IconPickerTrigger aria-label={iconAriaLabel} className="shrink-0 rounded-full">
-            <IconPickerIcon size="xxl" shape="circle" className="size-16" />
-          </IconPickerTrigger>
+          <IconPickerTrigger size="3xl" shape="circle" aria-label={iconAriaLabel} />
           <IconPickerContent />
         </IconPicker>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-3 pb-1 sm:flex-row">
