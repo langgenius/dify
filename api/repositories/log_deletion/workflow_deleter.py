@@ -51,10 +51,11 @@ from services.log_deletion.ports import LogDeletionBatchDeleter, LogDeletionPrev
 
 DEFAULT_WORKFLOW_LOG_DELETION_BATCH_SIZE: Final[int] = 100
 
-_NON_LIVE_WORKFLOW_TRIGGER_SOURCES: Final[tuple[WorkflowRunTriggeredFrom, ...]] = (
-    WorkflowRunTriggeredFrom.DEBUGGING,
-    WorkflowRunTriggeredFrom.RAG_PIPELINE_RUN,
-    WorkflowRunTriggeredFrom.RAG_PIPELINE_DEBUGGING,
+_LIVE_WORKFLOW_TRIGGER_SOURCES: Final[tuple[WorkflowRunTriggeredFrom, ...]] = (
+    WorkflowRunTriggeredFrom.APP_RUN,
+    WorkflowRunTriggeredFrom.WEBHOOK,
+    WorkflowRunTriggeredFrom.SCHEDULE,
+    WorkflowRunTriggeredFrom.PLUGIN,
 )
 
 
@@ -107,10 +108,11 @@ def _build_workflow_run_predicates(
     filters: WorkflowLogDeletionFilters,
     upper_bound: datetime,
 ) -> list[ColumnElement[bool]]:
+    """Build the shared preview and deletion scope for live runs with a matching app log."""
     predicates: list[ColumnElement[bool]] = [
         WorkflowRun.tenant_id == tenant_id,
         WorkflowRun.app_id == app_id,
-        WorkflowRun.triggered_from.notin_(_NON_LIVE_WORKFLOW_TRIGGER_SOURCES),
+        WorkflowRun.triggered_from.in_(_LIVE_WORKFLOW_TRIGGER_SOURCES),
         WorkflowRun.created_at <= upper_bound,
         _matching_workflow_app_logs_subquery(
             tenant_id=tenant_id,
@@ -229,7 +231,7 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
         cutoff_at: datetime,
         submitted_at: datetime,
         after_cursor: str | None,
-        now: datetime,
+        clock: Callable[[], datetime],
         lease_duration: timedelta,
     ) -> LogDeletionBatchResult:
         """Read one candidate page, then commit its deletions and progress together under worker timeouts.
@@ -335,7 +337,7 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
                 deleted_rows=deleted_runs,
                 skipped=skipped_count,
                 next_cursor=next_cursor,
-                now=now,
+                now=clock(),
                 lease_duration=lease_duration,
                 locked_row=locked_task,
             )

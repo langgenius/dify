@@ -488,9 +488,13 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
         pending_grace: timedelta,
         limit: int,
     ) -> tuple[LogDeletionTaskAgg, ...]:
-        """Read at most the requested number of stalled tasks without claiming or modifying them."""
+        """Prioritize expired leases and skip pending work behind a live worker before applying the limit."""
         current = ensure_naive_utc_datetime(now)
         pending_before = current - pending_grace
+        is_processing = AppLogDeletionTask.status == LogDeletionStatus.PROCESSING.value
+        busy_tenant_ids = select(AppLogDeletionTask.tenant_id).where(
+            is_processing, AppLogDeletionTask.lease_expires_at > current
+        )
         with log_deletion_transaction(self._session_factory) as session:
             rows = session.scalars(
                 select(AppLogDeletionTask)
@@ -499,9 +503,10 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
                         and_(
                             AppLogDeletionTask.status == LogDeletionStatus.PENDING.value,
                             AppLogDeletionTask.created_at <= pending_before,
+                            AppLogDeletionTask.tenant_id.not_in(busy_tenant_ids),
                         ),
                         and_(
-                            AppLogDeletionTask.status == LogDeletionStatus.PROCESSING.value,
+                            is_processing,
                             or_(
                                 AppLogDeletionTask.lease_expires_at.is_(None),
                                 AppLogDeletionTask.lease_expires_at <= current,
@@ -509,7 +514,7 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
                         ),
                     )
                 )
-                .order_by(AppLogDeletionTask.created_at.asc(), AppLogDeletionTask.id.asc())
+                .order_by(is_processing.desc(), AppLogDeletionTask.created_at.asc(), AppLogDeletionTask.id.asc())
                 .limit(limit)
             ).all()
             return tuple(_row_to_agg(row) for row in rows)

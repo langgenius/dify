@@ -1979,7 +1979,7 @@ def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob
         cutoff_at=claimed.cutoff_at,
         submitted_at=claimed.created_at,
         after_cursor=None,
-        now=clock(),
+        clock=clock,
         lease_duration=timedelta(seconds=60),
     )
     assert stale.task is None
@@ -1997,7 +1997,7 @@ def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob
         cutoff_at=claimed.cutoff_at,
         submitted_at=claimed.created_at,
         after_cursor=None,
-        now=clock(),
+        clock=clock,
         lease_duration=timedelta(seconds=60),
     )
     assert canceled.task is not None

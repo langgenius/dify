@@ -182,7 +182,7 @@ class SQLAlchemyAgentLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer):
         cutoff_at: datetime,
         submitted_at: datetime,
         after_cursor: str | None,
-        now: datetime,
+        clock: Callable[[], datetime],
         lease_duration: timedelta,
     ) -> LogDeletionBatchResult:
         """Apply the claimed Agent filters and commit progress before attempting file cleanup.
@@ -193,6 +193,7 @@ class SQLAlchemyAgentLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer):
             raise LogDeletionInvalidFilterAppError("Agent log deletion requires AgentLogDeletionFilters.")
 
         # 1. Read the next bounded keyset page of Agent-owned conversations outside write locks.
+        batch_started_at = clock()
         upper_bound = ensure_naive_utc_datetime(min(filters.end, cutoff_at))
         with log_deletion_transaction(self._session_factory) as session:
             app_mode = session.scalar(select(App.mode).where(App.id == app_id, App.tenant_id == tenant_id).limit(1))
@@ -260,7 +261,7 @@ class SQLAlchemyAgentLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer):
                     app_id=app_id,
                     conversation_ids=page_conversation_ids,
                     upper_bound=upper_bound,
-                    now=now,
+                    now=batch_started_at,
                 )
 
             updated_task = record_log_deletion_batch_progress_in_session(
@@ -271,7 +272,7 @@ class SQLAlchemyAgentLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer):
                 deleted_rows=cleanup.deleted_messages,
                 skipped=cleanup.skipped_conversations,
                 next_cursor=next_cursor,
-                now=now,
+                now=clock(),
                 lease_duration=lease_duration,
                 locked_row=locked_task,
             )

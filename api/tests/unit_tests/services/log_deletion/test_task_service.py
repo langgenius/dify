@@ -144,7 +144,7 @@ class _ScriptedDeleter:
         cutoff_at: datetime,
         submitted_at: datetime,
         after_cursor: str | None,
-        now: datetime,
+        clock: Callable[[], datetime],
         lease_duration: timedelta,
     ) -> LogDeletionBatchResult:
         del tenant_id, app_id, filters, submitted_at
@@ -166,7 +166,7 @@ class _ScriptedDeleter:
                 deleted_rows=spec.deleted_rows,
                 skipped=spec.skipped,
                 next_cursor=spec.next_cursor,
-                now=now,
+                now=clock(),
                 lease_duration=lease_duration,
             )
         if updated is not None and spec.on_after_commit is not None:

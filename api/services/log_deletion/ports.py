@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Protocol
 
@@ -120,7 +121,7 @@ class LogDeletionTaskStore(Protocol):
         pending_grace: timedelta,
         limit: int,
     ) -> tuple[LogDeletionTaskAgg, ...]:
-        """Return pending tasks past the dispatch grace window and processing tasks with expired leases."""
+        """Return expired leases first, then overdue pending tasks in workspaces without a live lease."""
         ...
 
 
@@ -158,9 +159,11 @@ class LogDeletionBatchDeleter(Protocol):
         cutoff_at: datetime,
         submitted_at: datetime,
         after_cursor: str | None,
-        now: datetime,
+        clock: Callable[[], datetime],
         lease_duration: timedelta,
-    ) -> LogDeletionBatchResult: ...
+    ) -> LogDeletionBatchResult:
+        """Renew from the UTC clock at checkpoint time without changing the task's fixed cutoff."""
+        ...
 
 
 class LogDeletionFileReclaimer(Protocol):

@@ -14,7 +14,7 @@ import pytest
 from psycopg2.errors import LockNotAvailable, QueryCanceled
 from sqlalchemy import event, func, select
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from core.human_input_v2.resolved_form import ResolvedForm
 from core.workflow.human_input_adapter import DeliveryMethodType
@@ -771,7 +771,7 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_user_ids(
         session.add(make_app(app_id=_APP_ID, tenant_id=_TENANT_ID, mode=AppMode.WORKFLOW))
         session.add(make_app(app_id=_OTHER_APP_ID, tenant_id=_TENANT_ID, mode=AppMode.ADVANCED_CHAT))
         end_user_id = str(uuid4())
-        # 1. Eligible runs: APP_RUN and SCHEDULE for the selected user, WEBHOOK for the account.
+        # 1. All four live trigger sources are eligible for the selected user or account.
         r_app_run = _seed_workflow_run(
             session,
             created_at=t0,
@@ -792,6 +792,7 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_user_ids(
             created_by_role=CreatorUserRole.END_USER,
             created_by=end_user_id,
         )
+        r_plugin = _seed_workflow_run(session, created_at=t0, triggered_from=WorkflowRunTriggeredFrom.PLUGIN)
 
         # 2. The other end user is outside the selected scope.
         r_other_user = _seed_workflow_run(
@@ -893,18 +894,21 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_user_ids(
         )
         session.add(msg)
 
-        # 5. Canvas debugging run (no WorkflowAppLog), other app run, other tenant run must stay untouched.
-        r_debug = _seed_workflow_run(
-            session,
-            created_at=t0 + timedelta(seconds=9),
-            triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
-            with_app_log=False,
+        # 5. An app log alone cannot make a debug or pipeline run eligible.
+        non_live_ids = tuple(
+            _seed_workflow_run(session, created_at=t0, triggered_from=source).id
+            for source in (
+                WorkflowRunTriggeredFrom.DEBUGGING,
+                WorkflowRunTriggeredFrom.RAG_PIPELINE_RUN,
+                WorkflowRunTriggeredFrom.RAG_PIPELINE_DEBUGGING,
+            )
         )
+        r_without_log = _seed_workflow_run(session, created_at=t0, with_app_log=False)
         r_other_app = _seed_workflow_run(session, app_id=_OTHER_APP_ID, created_at=t0 + timedelta(seconds=9))
         r_other_tenant = _seed_workflow_run(session, tenant_id=_OTHER_TENANT_ID, created_at=t0 + timedelta(seconds=9))
 
         ids = {
-            "deleted": (r_app_run.id, r_webhook.id, r_schedule.id),
+            "deleted": (r_app_run.id, r_webhook.id, r_schedule.id, r_plugin.id),
             "kept": (
                 r_other_user.id,
                 r_running.id,
@@ -912,7 +916,8 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_user_ids(
                 r_scheduled.id,
                 r_eval_shared.id,
                 r_msg_shared.id,
-                r_debug.id,
+                *non_live_ids,
+                r_without_log.id,
                 r_other_app.id,
                 r_other_tenant.id,
             ),
@@ -950,7 +955,7 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_user_ids(
         log_kind=LogDeletionKind.WORKFLOW,
         filters=filters,
     )
-    assert preview.log_count == 3
+    assert preview.log_count == len(ids["deleted"])
 
     task = service.create_task(
         CreateLogDeletionTaskCommand(
@@ -977,7 +982,7 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_user_ids(
     completed = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
     assert completed is not None
     assert completed.status is LogDeletionStatus.COMPLETED
-    assert completed.deleted_log_count == 3
+    assert completed.deleted_log_count == preview.log_count
     assert completed.skipped_count == 5
 
     with sqlite_session_factory() as session:
@@ -1072,12 +1077,20 @@ def test_workflow_deletion_handles_post_commit_cleanup_errors_and_protects_blobs
         )
     )
 
+    @event.listens_for(sqlite_session_factory, "do_orm_execute")
+    def simulate_slow_batch(state: ORMExecuteState) -> None:
+        """Spend most of the lease before each checkpoint, leaving cleanup dependent on renewal."""
+        if state.is_delete and state.bind_mapper is not None and state.bind_mapper.class_ is WorkflowRun:
+            clock.advance(110)
+
     # Best-effort post-commit blob failure on batch 1 logs warning, still reclaims upload + workspace,
     # and lets batch 2 proceed cleanly to COMPLETED with exact counts.
+    started_at = clock()
     completed = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
     assert completed is not None
     assert completed.status is LogDeletionStatus.COMPLETED
     assert completed.attempt == 1
+    assert clock() - started_at == timedelta(seconds=220)
     assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (2, 2, 0)
     [failure] = [
         record for record in caplog.records if "Failed to delete log-deletion storage object" in record.getMessage()
@@ -1136,7 +1149,7 @@ def test_workflow_deletion_handles_post_commit_cleanup_errors_and_protects_blobs
         cutoff_at=claimed.cutoff_at,
         submitted_at=claimed.created_at,
         after_cursor=None,
-        now=clock(),
+        clock=clock,
         lease_duration=timedelta(seconds=60),
     )
     assert stale_result.task is None
@@ -1155,7 +1168,7 @@ def test_workflow_deletion_handles_post_commit_cleanup_errors_and_protects_blobs
         cutoff_at=claimed.cutoff_at,
         submitted_at=claimed.created_at,
         after_cursor=None,
-        now=clock(),
+        clock=clock,
         lease_duration=timedelta(seconds=60),
     )
     assert canceled_batch.task is not None

@@ -270,7 +270,7 @@ class LogDeletionTaskService:
                     cutoff_at=current.cutoff_at,
                     submitted_at=current.created_at,
                     after_cursor=current.last_cursor,
-                    now=self._clock(),
+                    clock=self._clock,
                     lease_duration=self._lease_duration,
                 )
                 if batch.task is None:

@@ -282,19 +282,24 @@ def test_claim_progress_cancel_and_max_attempts_exhaustion(
 def test_list_recoverable_tasks_returns_only_stalled_pending_and_expired_processing(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
+    """An older backlog must not hide a lost worker or wake a busy workspace."""
     repo = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
     t0 = datetime(2026, 6, 1, 10, 0, 0)
 
     old_pending = repo.create(_make_workflow_task(app_id=_APP_ID, now=t0))
-    fresh_pending = repo.create(_make_workflow_task(app_id=_OTHER_APP_ID, now=t0 + timedelta(seconds=90)))
+    repo.create(_make_workflow_task(app_id=_OTHER_APP_ID, now=t0 + timedelta(seconds=90)))
     third_app_id = "66666666-6666-6666-6666-666666666666"
-    expired_processing = repo.create(_make_workflow_task(app_id=third_app_id, now=t0))
+    expired_processing = repo.create(
+        _make_workflow_task(tenant_id=_OTHER_TENANT_ID, app_id=third_app_id, now=t0 + timedelta(seconds=1))
+    )
     fourth_app_id = "77777777-7777-7777-7777-777777777777"
-    live_processing = repo.create(_make_workflow_task(app_id=fourth_app_id, now=t0))
+    busy_tenant = str(uuid4())
+    live_processing = repo.create(_make_workflow_task(tenant_id=busy_tenant, app_id=fourth_app_id, now=t0))
+    queued = repo.create(_make_workflow_task(tenant_id=busy_tenant, app_id=str(uuid4()), now=t0 + timedelta(seconds=2)))
 
     assert (
         repo.claim_next_for_task(
-            tenant_id=_TENANT_ID,
+            tenant_id=_OTHER_TENANT_ID,
             app_id=third_app_id,
             task_id=expired_processing.id,
             claim_token="stale",
@@ -306,7 +311,7 @@ def test_list_recoverable_tasks_returns_only_stalled_pending_and_expired_process
     )
     assert (
         repo.claim_next_for_task(
-            tenant_id=_TENANT_ID,
+            tenant_id=busy_tenant,
             app_id=fourth_app_id,
             task_id=live_processing.id,
             claim_token="live",
@@ -317,16 +322,16 @@ def test_list_recoverable_tasks_returns_only_stalled_pending_and_expired_process
         is not None
     )
 
-    recoverable = repo.list_recoverable_tasks(
-        now=t0 + timedelta(seconds=100),
-        pending_grace=timedelta(seconds=60),
-        limit=10,
-    )
-    recoverable_ids = [task.id for task in recoverable]
-    assert old_pending.id in recoverable_ids
-    assert expired_processing.id in recoverable_ids
-    assert fresh_pending.id not in recoverable_ids
-    assert live_processing.id not in recoverable_ids
+    now = t0 + timedelta(seconds=100)
+    grace = timedelta(seconds=60)
+    [first] = repo.list_recoverable_tasks(now=now, pending_grace=grace, limit=1)
+    assert first.id == expired_processing.id
+    recoverable = repo.list_recoverable_tasks(now=now, pending_grace=grace, limit=10)
+    assert [task.id for task in recoverable] == [expired_processing.id, old_pending.id]
+
+    repo.complete(task_id=live_processing.id, claim_token="live", now=now)
+    recoverable = repo.list_recoverable_tasks(now=now, pending_grace=grace, limit=10)
+    assert [task.id for task in recoverable] == [expired_processing.id, old_pending.id, queued.id]
 
     # Verify log_kind filtering on list_for_app works cleanly.
     wf_items, wf_total = repo.list_for_app(
