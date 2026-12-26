@@ -4,8 +4,7 @@ import { isFaceEyes, isFaceTop } from './faces'
 import { isFaceTemp } from './palette'
 import textAttrsRaw from './text-attrs.json'
 
-export const AGENT_FACE_WEIGHT_VALUES = ['heavy', 'light'] as const
-export type AgentFaceWeight = (typeof AGENT_FACE_WEIGHT_VALUES)[number]
+type AgentFaceWeight = 'heavy' | 'light'
 
 function isAgentFaceWeight(value: string): value is AgentFaceWeight {
   return value === 'heavy' || value === 'light'

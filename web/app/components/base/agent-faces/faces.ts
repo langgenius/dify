@@ -2,24 +2,24 @@ import type { FacePaletteIndex } from './palette'
 import { PACKED_FACE_GRIDS_B64, PACKED_FACE_META } from './faces-packed'
 import { toFacePaletteIndex } from './palette'
 
-export const CELL_GRID_SIZE = 20
-export const CELL_GRID_COUNT = CELL_GRID_SIZE * CELL_GRID_SIZE
+const CELL_GRID_SIZE = 20
+const CELL_GRID_COUNT = CELL_GRID_SIZE * CELL_GRID_SIZE
 const HALF_WIDTH = CELL_GRID_SIZE / 2
 const BYTES_PER_FACE = (HALF_WIDTH * CELL_GRID_SIZE) / 4 // 50 bytes
 
-export const EYES_BY_INDEX = ['cyclops', 'bar', 'tall', 'big', 'dots'] as const
-export const TOP_BY_INDEX = ['i', 'twin', 'dot', 'hook', 'none'] as const
-export const MODE_BY_INDEX = ['solid', 'frame'] as const
-export const BODY_W_BY_INDEX = ['10', '12', '14', '16'] as const
+const EYES_BY_INDEX = ['cyclops', 'bar', 'tall', 'big', 'dots'] as const
+const TOP_BY_INDEX = ['i', 'twin', 'dot', 'hook', 'none'] as const
+const MODE_BY_INDEX = ['solid', 'frame'] as const
+const BODY_W_BY_INDEX = ['10', '12', '14', '16'] as const
 
 export type FaceEyes = (typeof EYES_BY_INDEX)[number]
 export type FaceTop = (typeof TOP_BY_INDEX)[number]
-export type FaceMode = (typeof MODE_BY_INDEX)[number]
-export type FaceBodyWidth = (typeof BODY_W_BY_INDEX)[number]
+type FaceMode = (typeof MODE_BY_INDEX)[number]
+type FaceBodyWidth = (typeof BODY_W_BY_INDEX)[number]
 
 export type AgentFaceId = (typeof PACKED_FACE_META)[number][0]
 
-export const AGENT_FACE_PREFIX = 'face:' as const
+const AGENT_FACE_PREFIX = 'face:' as const
 export type AgentFaceIcon = `${typeof AGENT_FACE_PREFIX}${AgentFaceId}`
 
 const EYES_SET: ReadonlySet<string> = new Set(EYES_BY_INDEX)
@@ -33,14 +33,14 @@ export function isFaceTop(value: string): value is FaceTop {
   return TOP_SET.has(value)
 }
 
-export type AgentFaceAttrs = {
+type AgentFaceAttrs = {
   readonly eyes: FaceEyes
   readonly top: FaceTop
   readonly mode: FaceMode
   readonly bodyW: FaceBodyWidth
 }
 
-export type CompiledFaceGeometry = {
+type CompiledFaceGeometry = {
   readonly headPath: string
   readonly bodyPath: string
   readonly dotsPath: string
@@ -63,7 +63,7 @@ function decodeBase64Bytes(b64: string): Uint8Array {
   return out
 }
 
-export function unpackSymmetricFaceGrid(packedBytes: Uint8Array, faceIndex: number): Uint8Array {
+function unpackSymmetricFaceGrid(packedBytes: Uint8Array, faceIndex: number): Uint8Array {
   const grid = new Uint8Array(CELL_GRID_COUNT)
   const base = faceIndex * BYTES_PER_FACE
   for (let y = 0; y < CELL_GRID_SIZE; y++) {

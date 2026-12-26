@@ -1,7 +1,7 @@
 import type { AgentFaceEntry } from './faces'
 import { FACE_INK, resolveFacePalette } from './palette'
 
-export type AgentFaceDetail = 'full' | 'compact' | 'tiny'
+type AgentFaceDetail = 'full' | 'compact' | 'tiny'
 
 export type AgentFaceArtProps = {
   face: AgentFaceEntry

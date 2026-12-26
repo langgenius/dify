@@ -1,7 +1,6 @@
-export const FACE_TEMP_VALUES = ['warm', 'cool'] as const
-export type FaceTemp = (typeof FACE_TEMP_VALUES)[number]
+export type FaceTemp = 'warm' | 'cool'
 
-export type FacePaletteColorKey =
+type FacePaletteColorKey =
   | 'iconPicker.color.orange'
   | 'iconPicker.color.yellow'
   | 'iconPicker.color.pink'
@@ -19,8 +18,6 @@ type FacePaletteEntryShape = {
   readonly colorKey: FacePaletteColorKey
 }
 
-export const FACE_BG_LIGHT = '#F4F1EA' as const
-export const FACE_BG_DARK = '#EAE6DC' as const
 export const FACE_INK = '#0033FF' as const
 
 /**
@@ -87,7 +84,6 @@ export const FACE_PALETTES = [
 ] as const satisfies readonly FacePaletteEntryShape[]
 
 export type FacePalettePair = (typeof FACE_PALETTES)[number]
-export type FacePaletteId = FacePalettePair['id']
 export type FacePaletteAccent = FacePalettePair['accent']
 
 const FACE_PALETTE_INDICES = [0, 1, 2, 3, 4, 5, 6, 7] as const
