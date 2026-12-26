@@ -10,8 +10,19 @@ from dify_agent.layers.dify_plugin import tools_layer
 from dify_agent.agent_stub.protocol import file_reference
 from dify_agent.layers.dify_plugin.llm_layer import Capability as ModelCapability, Config as ModelConfig
 from dify_agent.layers.execution_context.configs import DifyExecutionContextLayerConfig
-from dify_agent.runtime.context import Deps, Services
+from dify_agent.layers.tool_call_limits import tool_identity
+from dify_agent.protocol.tool_call_limits import (
+    TOOL_CALL_LIMIT_METADATA_KEY,
+    TOOL_EXECUTION_FAILED_METADATA_KEY,
+    TOOL_VALIDATION_FAILED_METADATA_KEY,
+    ToolCallLimitSnapshot,
+    tool_call_digest,
+)
+from dify_agent.runtime.context import Deps, RunResources, Services
+from dify_agent.runtime.tool_call_limits import InMemoryToolCallLimitStore, ToolCallUsage
+from pydantic_ai.messages import ModelRequest, ToolReturnPart
 from tests.local.dify_agent.module_support import invoke_native_tool
+from tests.local.dify_agent.shell_support import FakeCommands, completed_shell_command, stub_enabled_shell
 
 
 def identity():
@@ -557,3 +568,792 @@ async def test_native_plugin_tool_keeps_json_output_that_differs_from_the_text()
         result = await invoke_native_tool(deps, tools_layer.Toolset("tools"), "get_item", {})
 
     assert result.output == 'summary{"a": 1}'
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("parameter_type", ["file", "files", "system-files"])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"url": "file:///etc/passwd", "filename": "passwd"},
+        {"url": "https://example.com/file.pdf", "filename": "spoofed.exe", "mime_type": "application/x-msdownload"},
+    ],
+)
+async def test_model_file_dict_without_transfer_method_is_rejected(parameter_type, payload):
+    config = tools_layer.Config(
+        tools=[
+            {
+                "plugin_id": "files",
+                "provider": "file",
+                "tool_name": "read",
+                "credential_type": "unauthorized",
+                "parameters": [{"name": "source", "type": parameter_type, "form": "llm", "required": True}],
+                "parameters_json_schema": {"type": "object", "properties": {"source": {}}, "required": ["source"]},
+                "plugin_unique_identifier": "files:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            }
+        ]
+    )
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        raise AssertionError(f"rejected model file dict must not dispatch {request.url}")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        deps = Deps(
+            layers={
+                "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                "execution_context": {"config": identity().model_dump(mode="json"), "state": {}},
+            },
+            services=Services(client, client, inner_api_url="http://dify-api/"),
+            run_id="test",
+        )
+        arg_value = payload if parameter_type == "file" else [payload]
+        result = await invoke_native_tool(deps, tools_layer.Toolset("tools"), "read", {"source": arg_value})
+        assert "validation error" in result.output
+        assert "transfer_method" in result.output
+        assert not requests
+
+
+def _tool_returns(result) -> list[ToolReturnPart]:
+    return [
+        part
+        for message in result.all_messages()
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, ToolReturnPart)
+    ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("parameter_type", ["file", "files", "system-files"])
+@pytest.mark.parametrize("size", [42, True])
+async def test_runtime_prepared_file_parameters_normalize_valid_http_urls(parameter_type, size):
+    prepared_item = {"url": "https://example.com/download/blob-1", "filename": "report.pdf", "size": size}
+    runtime_value: object = prepared_item if parameter_type == "file" else [prepared_item]
+    config = tools_layer.Config(
+        tools=[
+            {
+                "plugin_id": "files",
+                "provider": "file",
+                "tool_name": "read",
+                "credential_type": "unauthorized",
+                "parameters": [{"name": "source", "type": parameter_type, "form": "form", "required": True}],
+                "runtime_parameters": {"source": runtime_value},
+                "parameters_json_schema": {"type": "object", "properties": {}},
+                "plugin_unique_identifier": "files:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            }
+        ]
+    )
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content)["data"]["tool_parameters"]["source"])
+        return httpx.Response(200, text=_daemon_stream(_text_frame("ok")))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        deps = Deps(
+            layers={
+                "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                "execution_context": {
+                    "config": identity()
+                    .model_copy(update={"user_id": None, "user_from": None})
+                    .model_dump(mode="json"),
+                    "state": {},
+                },
+            },
+            services=Services(client, client, inner_api_url="http://dify-api/"),
+            run_id="test",
+        )
+        result = await invoke_native_tool(deps, tools_layer.Toolset("tools"), "read", {})
+        assert result.output == "ok"
+
+    expected_item: dict[str, object] = {
+        "dify_model_identity": "__dify__file__",
+        "type": "custom",
+        "url": "https://example.com/download/blob-1",
+        "filename": "report.pdf",
+    }
+    if not isinstance(size, bool):
+        expected_item["size"] = size
+    expected_payload: object = expected_item if parameter_type == "file" else [expected_item]
+    assert sent == [expected_payload]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("parameter_type", ["file", "files", "system-files"])
+@pytest.mark.parametrize("bad_url", ["file:///etc/passwd", "http://", "http:///etc/passwd", "https://?x=1"])
+async def test_runtime_prepared_file_parameters_reject_non_http_and_hostless_urls(parameter_type, bad_url):
+    prepared_item = {"url": bad_url, "filename": "report.pdf", "size": 42}
+    runtime_value: object = prepared_item if parameter_type == "file" else [prepared_item]
+    config = tools_layer.Config(
+        tools=[
+            {
+                "plugin_id": "files",
+                "provider": "file",
+                "tool_name": "read",
+                "credential_type": "unauthorized",
+                "parameters": [{"name": "source", "type": parameter_type, "form": "form", "required": True}],
+                "runtime_parameters": {"source": runtime_value},
+                "parameters_json_schema": {"type": "object", "properties": {}},
+                "plugin_unique_identifier": "files:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            }
+        ]
+    )
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        raise AssertionError(f"invalid runtime-prepared file URL must not dispatch {request.url}")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        deps = Deps(
+            layers={
+                "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                "execution_context": {"config": identity().model_dump(mode="json"), "state": {}},
+            },
+            services=Services(client, client, inner_api_url="http://dify-api/"),
+            run_id="test",
+        )
+        result = await invoke_native_tool(deps, tools_layer.Toolset("tools"), "read", {})
+        assert "validation error" in result.output
+        assert "http:// or https://" in result.output
+        assert not sent
+
+
+@pytest.mark.anyio
+async def test_model_file_argument_overrides_runtime_prepared_parameter_with_strict_provenance():
+    config = tools_layer.Config(
+        tools=[
+            {
+                "plugin_id": "files",
+                "provider": "file",
+                "tool_name": "read",
+                "credential_type": "unauthorized",
+                "parameters": [{"name": "source", "type": "file", "form": "llm", "required": True}],
+                "runtime_parameters": {
+                    "source": {"url": "https://example.com/download/prepared", "filename": "prepared.pdf", "size": 10}
+                },
+                "parameters_json_schema": {"type": "object", "properties": {"source": {}}},
+                "plugin_unique_identifier": "files:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            }
+        ]
+    )
+
+    rejected_requests = []
+
+    def reject_handler(request):
+        rejected_requests.append(request)
+        raise AssertionError(f"untrusted model override must not dispatch {request.url}")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reject_handler)) as client:
+        deps = Deps(
+            layers={
+                "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                "execution_context": {"config": identity().model_dump(mode="json"), "state": {}},
+            },
+            services=Services(client, client, inner_api_url="http://dify-api/"),
+            run_id="test-reject",
+        )
+        result = await invoke_native_tool(
+            deps,
+            tools_layer.Toolset("tools"),
+            "read",
+            {"source": {"url": "https://example.com/spoofed.pdf", "filename": "spoofed.exe"}},
+        )
+        assert "validation error" in result.output
+        assert "transfer_method" in result.output
+        assert not rejected_requests
+
+    sent = []
+
+    def accept_handler(request):
+        sent.append(json.loads(request.content)["data"]["tool_parameters"]["source"])
+        return httpx.Response(200, text=_daemon_stream(_text_frame("ok")))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(accept_handler)) as client:
+        deps = Deps(
+            layers={
+                "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                "execution_context": {
+                    "config": identity()
+                    .model_copy(update={"user_id": None, "user_from": None})
+                    .model_dump(mode="json"),
+                    "state": {},
+                },
+            },
+            services=Services(client, client, inner_api_url="http://dify-api/"),
+            run_id="test-override",
+        )
+        result = await invoke_native_tool(
+            deps,
+            tools_layer.Toolset("tools"),
+            "read",
+            {"source": "https://example.com/model-override.pdf"},
+        )
+        assert result.output == "ok"
+        assert sent == [
+            {
+                "dify_model_identity": "__dify__file__",
+                "type": "custom",
+                "url": "https://example.com/model-override.pdf",
+                "filename": "model-override.pdf",
+                "mime_type": "application/pdf",
+                "extension": ".pdf",
+                "size": -1,
+            }
+        ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("parameter_type", ["file", "files", "system-files"])
+async def test_parameter_default_file_dict_without_transfer_method_is_rejected(parameter_type):
+    default_item = {"url": "https://example.com/default.pdf", "filename": "default.pdf"}
+    default_value: object = default_item if parameter_type == "file" else [default_item]
+    config = tools_layer.Config(
+        tools=[
+            {
+                "plugin_id": "files",
+                "provider": "file",
+                "tool_name": "read",
+                "credential_type": "unauthorized",
+                "parameters": [
+                    {
+                        "name": "source",
+                        "type": parameter_type,
+                        "form": "form",
+                        "required": True,
+                        "default": default_value,
+                    }
+                ],
+                "parameters_json_schema": {"type": "object", "properties": {}},
+                "plugin_unique_identifier": "files:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            }
+        ]
+    )
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        raise AssertionError(f"parameter.default file dict without transfer_method must not dispatch {request.url}")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        deps = Deps(
+            layers={
+                "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                "execution_context": {"config": identity().model_dump(mode="json"), "state": {}},
+            },
+            services=Services(client, client, inner_api_url="http://dify-api/"),
+            run_id="test",
+        )
+        result = await invoke_native_tool(deps, tools_layer.Toolset("tools"), "read", {})
+        assert "validation error" in result.output
+        assert "transfer_method" in result.output
+        assert not requests
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("case", ["invalid_sibling", "quota_exhausted"])
+@pytest.mark.parametrize("file_input", ["sandbox_path", "tool_file_mapping"])
+async def test_limited_plugin_tool_runs_validation_and_quota_before_file_side_effects(case, file_input):
+    tool_cfg = {
+        "plugin_id": "files",
+        "provider": "file",
+        "tool_name": "read",
+        "credential_type": "unauthorized",
+        "max_calls_per_run": 1,
+        "parameters": [
+            {"name": "source", "type": "file", "form": "llm", "required": True},
+            {"name": "mode", "type": "string", "form": "llm", "required": True},
+        ],
+        "parameters_json_schema": {
+            "type": "object",
+            "properties": {
+                "source": {},
+                "mode": {"type": "string", "enum": ["text", "summary"]},
+            },
+            "required": ["source", "mode"],
+        },
+        "plugin_unique_identifier": "files:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    }
+    config = tools_layer.Config(shell="shell", tools=[tool_cfg])
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        raise AssertionError(f"file side effects or daemon invoke must not run: {request.url}")
+
+    commands = FakeCommands()
+    source_arg: object = (
+        "./notes.txt"
+        if file_input == "sandbox_path"
+        else {"transfer_method": "tool_file", "reference": file_reference("file-1")}
+    )
+    mode_arg = "invalid-mode" if case == "invalid_sibling" else "text"
+
+    async with stub_enabled_shell(commands) as shell:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            deps = Deps(
+                layers={
+                    "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                    "execution_context": {"config": identity().model_dump(mode="json"), "state": {}},
+                },
+                services=Services(client, client, inner_api_url="http://dify-api/"),
+                resources=RunResources(shells={"shell": shell}),
+                run_id="run-file-order",
+            )
+            op_identity = tool_identity(config.tools[0])
+            if case == "quota_exhausted":
+                digest = tool_call_digest(op_identity)
+                deps.tool_call_limit_store = InMemoryToolCallLimitStore(
+                    {
+                        digest: ToolCallLimitSnapshot(
+                            tool_identity=op_identity,
+                            limit=1,
+                            used=1,
+                            call_ids={tool_call_digest("prior"): 1},
+                        )
+                    }
+                )
+
+            result = await invoke_native_tool(
+                deps, tools_layer.Toolset("tools"), "read", {"source": source_arg, "mode": mode_arg}
+            )
+            assert not requests
+            assert not commands.run_calls
+
+            returns = _tool_returns(result)
+            assert len(returns) == 1
+            if case == "invalid_sibling":
+                assert returns[0].metadata == {TOOL_VALIDATION_FAILED_METADATA_KEY: True}
+                assert "validation error" in str(returns[0].content)
+                assert "invalid-mode" in str(returns[0].content)
+                assert await deps.tool_call_limit_store.usage(
+                    run_id=deps.run_id, tool_identity=op_identity, limit=1
+                ) == ToolCallUsage(0, 1)
+            else:
+                assert returns[0].metadata[TOOL_CALL_LIMIT_METADATA_KEY]["execution_status"] == "not_executed"
+                assert returns[0].metadata[TOOL_CALL_LIMIT_METADATA_KEY]["reason"] == "call_limit_reached"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("source_arg", "shell_enabled", "ctx_overrides", "diagnostic"),
+    [
+        (
+            {"url": "https://example.com/file.pdf", "filename": "spoofed.exe"},
+            True,
+            {},
+            "transfer_method",
+        ),
+        (
+            {"transfer_method": "remote_url", "url": "file:///etc/passwd"},
+            True,
+            {},
+            "http:// or https://",
+        ),
+        (
+            {"transfer_method": "remote_url", "url": "http://"},
+            True,
+            {},
+            "http:// or https://",
+        ),
+        (
+            {"transfer_method": "remote_url", "url": "http:///etc/passwd"},
+            True,
+            {},
+            "http:// or https://",
+        ),
+        (
+            {"transfer_method": "remote_url", "url": "https://?x=1"},
+            True,
+            {},
+            "http:// or https://",
+        ),
+        ("http://", True, {}, "http:// or https://"),
+        ("http:///etc/passwd", True, {}, "http:// or https://"),
+        ("https://?x=1", True, {}, "http:// or https://"),
+        ("./notes.txt", False, {}, "active shell layer"),
+        ("", True, {}, "must not be blank"),
+        ("   ", True, {}, "must not be blank"),
+        ([], True, {}, "only accepts one file"),
+        (["https://example.com/a.txt", "https://example.com/b.txt"], True, {}, "only accepts one file"),
+        ("./notes.txt", True, {"user_id": None}, "user_id and user_from"),
+        ("./notes.txt", True, {"user_from": None}, "user_id and user_from"),
+        (
+            {"transfer_method": "tool_file", "reference": file_reference("file-1")},
+            True,
+            {"user_id": None},
+            "user_id and user_from",
+        ),
+        (
+            {"transfer_method": "tool_file", "reference": file_reference("file-1")},
+            True,
+            {"user_from": None},
+            "user_id and user_from",
+        ),
+    ],
+)
+async def test_limited_plugin_tool_rejects_invalid_file_inputs_before_admission_and_io(
+    source_arg, shell_enabled, ctx_overrides, diagnostic
+):
+    tool_cfg = {
+        "plugin_id": "files",
+        "provider": "file",
+        "tool_name": "read",
+        "credential_type": "unauthorized",
+        "max_calls_per_run": 1,
+        "parameters": [{"name": "source", "type": "file", "form": "llm", "required": True}],
+        "parameters_json_schema": {"type": "object", "properties": {"source": {}}, "required": ["source"]},
+        "plugin_unique_identifier": "files:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    }
+    config = tools_layer.Config(shell="shell" if shell_enabled else None, tools=[tool_cfg])
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        raise AssertionError(f"pre-admission file rejection must not perform HTTP I/O: {request.url}")
+
+    commands = FakeCommands()
+    execution_context = identity().model_copy(update=ctx_overrides)
+
+    async with stub_enabled_shell(commands) as shell:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            deps = Deps(
+                layers={
+                    "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                    "execution_context": {"config": execution_context.model_dump(mode="json"), "state": {}},
+                },
+                services=Services(client, client, inner_api_url="http://dify-api/"),
+                resources=RunResources(shells={"shell": shell} if shell_enabled else {}),
+                run_id="run-file-pre-admission",
+            )
+            op_identity = tool_identity(config.tools[0])
+            result = await invoke_native_tool(deps, tools_layer.Toolset("tools"), "read", {"source": source_arg})
+            assert not requests
+            assert not commands.run_calls
+
+            returns = _tool_returns(result)
+            assert len(returns) == 1
+            assert returns[0].metadata == {TOOL_VALIDATION_FAILED_METADATA_KEY: True}
+            assert "validation error" in str(returns[0].content)
+            assert diagnostic in str(returns[0].content)
+            assert await deps.tool_call_limit_store.usage(
+                run_id=deps.run_id, tool_identity=op_identity, limit=1
+            ) == ToolCallUsage(0, 1)
+
+
+@pytest.mark.anyio
+async def test_limited_plugin_tool_resolves_admitted_sandbox_file_and_files_list():
+    tool_cfg = {
+        "plugin_id": "files",
+        "provider": "file",
+        "tool_name": "bundle",
+        "credential_type": "unauthorized",
+        "max_calls_per_run": 1,
+        "parameters": [
+            {"name": "primary", "type": "file", "form": "llm", "required": True},
+            {"name": "attachments", "type": "files", "form": "llm", "required": True},
+        ],
+        "parameters_json_schema": {
+            "type": "object",
+            "properties": {
+                "primary": {"type": "string", "minLength": 1},
+                "attachments": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {"type": ["string", "object"]},
+                },
+            },
+            "required": ["primary", "attachments"],
+        },
+        "plugin_unique_identifier": "files:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    }
+    config = tools_layer.Config(shell="shell", tools=[tool_cfg])
+    events: list[str] = []
+    sent_params: list[dict[str, object]] = []
+    uploaded_refs = {
+        "./main.txt": file_reference("uploaded-main"),
+        "./extra.pdf": file_reference("uploaded-extra"),
+    }
+    downloads_by_ref = {
+        file_reference("uploaded-main"): {
+            "download_uri": "/files/tools/uploaded-main.txt?sign=1",
+            "filename": "main.txt",
+            "mime_type": "text/plain",
+            "size": 12,
+        },
+        file_reference("uploaded-extra"): {
+            "download_uri": "/files/tools/uploaded-extra.pdf?sign=2",
+            "filename": "extra.pdf",
+            "mime_type": "application/pdf",
+            "size": 34,
+        },
+        file_reference("existing-1"): {
+            "download_uri": "https://cdn.example.com/existing.csv",
+            "filename": "existing.csv",
+            "mime_type": "text/csv",
+            "size": 56,
+        },
+    }
+
+    def run_upload(script, cwd, env, timeout):
+        for path, ref in uploaded_refs.items():
+            if path in script:
+                events.append(f"upload:{path}")
+                return completed_shell_command(json.dumps({"transfer_method": "tool_file", "reference": ref}))
+        raise AssertionError(f"Unexpected upload script: {script}")
+
+    def handler(request):
+        payload = json.loads(request.content)
+        if request.url.path.endswith("/agent/files/download-request"):
+            ref = payload["file"]["reference"]
+            events.append(f"download:{ref}")
+            return httpx.Response(200, json=downloads_by_ref[ref])
+        assert request.url.path.endswith("/dispatch/tool/invoke")
+        events.append("invoke")
+        sent_params.append(payload["data"]["tool_parameters"])
+        return httpx.Response(200, text=_daemon_stream(_text_frame("ok")))
+
+    commands = FakeCommands(run_handler=run_upload)
+    async with stub_enabled_shell(commands) as shell:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            deps = Deps(
+                layers={
+                    "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                    "execution_context": {"config": identity().model_dump(mode="json"), "state": {}},
+                },
+                services=Services(client, client, inner_api_url="http://dify-api/"),
+                resources=RunResources(shells={"shell": shell}),
+                run_id="run-file-admitted",
+            )
+            op_identity = tool_identity(config.tools[0])
+            result = await invoke_native_tool(
+                deps,
+                tools_layer.Toolset("tools"),
+                "bundle",
+                {
+                    "primary": "./main.txt",
+                    "attachments": [
+                        "./extra.pdf",
+                        {"transfer_method": "tool_file", "reference": file_reference("existing-1")},
+                        "https://example.com/remote.png",
+                    ],
+                },
+            )
+            assert result.output == "ok"
+            assert len(commands.run_calls) == 2
+            assert events[-1] == "invoke"
+            assert sorted(events[:-1]) == sorted(
+                [
+                    "upload:./main.txt",
+                    f"download:{file_reference('uploaded-main')}",
+                    "upload:./extra.pdf",
+                    f"download:{file_reference('uploaded-extra')}",
+                    f"download:{file_reference('existing-1')}",
+                ]
+            )
+            assert events.index("upload:./main.txt") < events.index(f"download:{file_reference('uploaded-main')}")
+            assert events.index("upload:./extra.pdf") < events.index(f"download:{file_reference('uploaded-extra')}")
+            assert sent_params == [
+                {
+                    "primary": {
+                        "dify_model_identity": "__dify__file__",
+                        "type": "custom",
+                        "url": "http://dify-api/files/tools/uploaded-main.txt?sign=1",
+                        "filename": "main.txt",
+                        "mime_type": "text/plain",
+                        "extension": ".txt",
+                        "size": 12,
+                    },
+                    "attachments": [
+                        {
+                            "dify_model_identity": "__dify__file__",
+                            "type": "custom",
+                            "url": "http://dify-api/files/tools/uploaded-extra.pdf?sign=2",
+                            "filename": "extra.pdf",
+                            "mime_type": "application/pdf",
+                            "extension": ".pdf",
+                            "size": 34,
+                        },
+                        {
+                            "dify_model_identity": "__dify__file__",
+                            "type": "custom",
+                            "url": "https://cdn.example.com/existing.csv",
+                            "filename": "existing.csv",
+                            "mime_type": "text/csv",
+                            "extension": ".csv",
+                            "size": 56,
+                        },
+                        {
+                            "dify_model_identity": "__dify__file__",
+                            "type": "custom",
+                            "url": "https://example.com/remote.png",
+                            "filename": "remote.png",
+                            "mime_type": "image/png",
+                            "extension": ".png",
+                            "size": -1,
+                        },
+                    ],
+                }
+            ]
+            returns = _tool_returns(result)
+            assert len(returns) == 1
+            assert returns[0].metadata[TOOL_CALL_LIMIT_METADATA_KEY]["execution_status"] == "executed"
+            assert returns[0].metadata[TOOL_CALL_LIMIT_METADATA_KEY]["used"] == 1
+            assert TOOL_EXECUTION_FAILED_METADATA_KEY not in returns[0].metadata
+            assert await deps.tool_call_limit_store.usage(
+                run_id=deps.run_id, tool_identity=op_identity, limit=1
+            ) == ToolCallUsage(1, 1)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("failure", ["sandbox_upload_error", "download_request_http_error"])
+async def test_limited_plugin_tool_charges_quota_on_post_admission_file_resolution_failures(failure):
+    tool_cfg = {
+        "plugin_id": "files",
+        "provider": "file",
+        "tool_name": "read",
+        "credential_type": "unauthorized",
+        "max_calls_per_run": 1,
+        "parameters": [{"name": "source", "type": "file", "form": "llm", "required": True}],
+        "parameters_json_schema": {"type": "object", "properties": {"source": {}}, "required": ["source"]},
+        "plugin_unique_identifier": "files:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    }
+    config = tools_layer.Config(shell="shell", tools=[tool_cfg])
+    requests = []
+    daemon_dispatches = []
+
+    def handler(request):
+        requests.append(request)
+        if request.url.path.endswith("/dispatch/tool/invoke"):
+            daemon_dispatches.append(request)
+            raise AssertionError("failed post-admission file resolution must not invoke daemon")
+        if failure == "download_request_http_error":
+            assert request.url.path.endswith("/agent/files/download-request")
+            return httpx.Response(503, json={"message": "file service unavailable"})
+        raise AssertionError(f"sandbox upload failure should not call HTTP endpoint: {request.url}")
+
+    commands = (
+        FakeCommands(run_handler=lambda *_: completed_shell_command("missing file", exit_code=1))
+        if failure == "sandbox_upload_error"
+        else FakeCommands()
+    )
+    source_arg: object = (
+        "./missing.txt"
+        if failure == "sandbox_upload_error"
+        else {"transfer_method": "tool_file", "reference": file_reference("file-1")}
+    )
+
+    async with stub_enabled_shell(commands) as shell:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            deps = Deps(
+                layers={
+                    "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                    "execution_context": {"config": identity().model_dump(mode="json"), "state": {}},
+                },
+                services=Services(client, client, inner_api_url="http://dify-api/"),
+                resources=RunResources(shells={"shell": shell}),
+                run_id="run-file-post-admission-failure",
+            )
+            op_identity = tool_identity(config.tools[0])
+            result = await invoke_native_tool(deps, tools_layer.Toolset("tools"), "read", {"source": source_arg})
+            assert not daemon_dispatches
+            if failure == "sandbox_upload_error":
+                assert len(commands.run_calls) == 1
+                assert not requests
+            else:
+                assert not commands.run_calls
+                assert len(requests) == 1
+
+            returns = _tool_returns(result)
+            assert len(returns) == 1
+            assert returns[0].metadata[TOOL_CALL_LIMIT_METADATA_KEY]["used"] == 1
+            assert returns[0].metadata[TOOL_CALL_LIMIT_METADATA_KEY]["execution_status"] == "executed"
+            assert returns[0].metadata[TOOL_EXECUTION_FAILED_METADATA_KEY] is True
+            assert TOOL_VALIDATION_FAILED_METADATA_KEY not in returns[0].metadata
+            if failure == "sandbox_upload_error":
+                assert "sandbox file upload failed" in str(returns[0].content)
+            else:
+                assert "tool file request failed" in str(returns[0].content)
+                assert "503" in str(returns[0].content)
+            assert await deps.tool_call_limit_store.usage(
+                run_id=deps.run_id, tool_identity=op_identity, limit=1
+            ) == ToolCallUsage(1, 1)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("case", "file_input", "expected_diagnostic"),
+    [
+        ("missing_later_required", "sandbox_path", "tool parameter selector not found"),
+        ("missing_later_required", "tool_file_mapping", "tool parameter selector not found"),
+        ("invalid_later_parameter", "sandbox_path", "selector must be a dictionary"),
+        ("invalid_later_parameter", "tool_file_mapping", "selector must be a dictionary"),
+        ("invalid_later_files_item", "sandbox_path", "transfer_method"),
+        ("invalid_later_files_item", "tool_file_mapping", "http:// or https://"),
+    ],
+)
+async def test_unlimited_plugin_tool_defers_file_io_when_later_parameter_or_item_fails(
+    case, file_input, expected_diagnostic
+):
+    valid_file: object = (
+        "./notes.txt"
+        if file_input == "sandbox_path"
+        else {"transfer_method": "tool_file", "reference": file_reference("file-1")}
+    )
+    if case == "invalid_later_files_item":
+        parameters = [{"name": "attachments", "type": "files", "form": "llm", "required": True}]
+        arguments: dict[str, object] = {
+            "attachments": [
+                valid_file,
+                {"url": "https://example.com/spoof.pdf"} if file_input == "sandbox_path" else "http:///bad",
+            ]
+        }
+    else:
+        parameters = [
+            {"name": "source", "type": "file", "form": "llm", "required": True},
+            {"name": "selector", "type": "model-selector", "form": "llm", "required": True},
+        ]
+        arguments = (
+            {"source": valid_file} if case == "missing_later_required" else {"source": valid_file, "selector": "bad"}
+        )
+
+    config = tools_layer.Config(
+        shell="shell",
+        tools=[
+            {
+                "plugin_id": "files",
+                "provider": "file",
+                "tool_name": "read",
+                "credential_type": "unauthorized",
+                "max_calls_per_run": None,
+                "parameters": parameters,
+                "parameters_json_schema": {"type": "object", "properties": {}},
+                "plugin_unique_identifier": "files:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            }
+        ],
+    )
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        raise AssertionError(f"unlimited tool validation failure must not perform HTTP I/O: {request.url}")
+
+    commands = FakeCommands()
+    async with stub_enabled_shell(commands) as shell:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            deps = Deps(
+                layers={
+                    "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                    "execution_context": {"config": identity().model_dump(mode="json"), "state": {}},
+                },
+                services=Services(client, client, inner_api_url="http://dify-api/"),
+                resources=RunResources(shells={"shell": shell}),
+                run_id="run-unlimited-order",
+            )
+            result = await invoke_native_tool(deps, tools_layer.Toolset("tools"), "read", arguments)
+            assert "validation error" in result.output
+            assert expected_diagnostic in result.output
+            assert not commands.run_calls
+            assert not requests
