@@ -47,15 +47,19 @@ def compile_resolved_form(
 ) -> ResolvedForm:
     """Resolve workflow-owned presentation data exactly once at form creation."""
 
-    legacy_form_content = _resolve_legacy_form_content(node_data.form_content, variable_pool)
+    raw_form_content = node_data.form_content
     inputs_by_name = {input_config.output_variable_name: input_config for input_config in node_data.inputs}
     default_values = resolved_default_values or {}
     blocks: list[FormPart] = []
+    legacy_parts: list[str] = []
     cursor = 0
-    for match in OUTPUT_VARIABLE_PATTERN.finditer(legacy_form_content):
-        fragment = legacy_form_content[cursor : match.start()]
-        if fragment != "":
-            blocks.append(MarkdownFragment(text=fragment))
+    for match in OUTPUT_VARIABLE_PATTERN.finditer(raw_form_content):
+        raw_fragment = raw_form_content[cursor : match.start()]
+        if raw_fragment != "":
+            resolved_fragment = _resolve_legacy_form_content(raw_fragment, variable_pool)
+            legacy_parts.append(resolved_fragment)
+            if resolved_fragment != "":
+                blocks.append(MarkdownFragment(text=resolved_fragment))
         output_variable_name = match.group("field_name")
         input_config = inputs_by_name.get(output_variable_name)
         if input_config is None:
@@ -67,10 +71,15 @@ def compile_resolved_form(
                 resolved_default=default_values.get(output_variable_name),
             )
         )
+        legacy_parts.append(match.group(0))
         cursor = match.end()
-    trailing_fragment = legacy_form_content[cursor:]
-    if trailing_fragment != "":
-        blocks.append(MarkdownFragment(text=trailing_fragment))
+    raw_trailing = raw_form_content[cursor:]
+    if raw_trailing != "":
+        resolved_trailing = _resolve_legacy_form_content(raw_trailing, variable_pool)
+        legacy_parts.append(resolved_trailing)
+        if resolved_trailing != "":
+            blocks.append(MarkdownFragment(text=resolved_trailing))
+    legacy_form_content = "".join(legacy_parts)
 
     return ResolvedForm(
         title=node_data.title,
