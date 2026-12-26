@@ -8,8 +8,10 @@ import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
+import { apiError, installFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/navigation'
 import NormalForm from '../normal-form'
+import { setPostLoginRedirect } from '../utils/post-login-redirect'
 
 let search = ''
 let navigation: TestNavigation
@@ -99,6 +101,11 @@ const invitation: InvitationData = {
 
 beforeEach(() => {
   search = ''
+  setPostLoginRedirect(null)
+})
+
+afterEach(() => {
+  setPostLoginRedirect(null)
 })
 
 it('renders the native sign-in controls while the login probe is pending', async () => {
@@ -249,4 +256,49 @@ it('starts both sign-in methods with the email from the link', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'login.useVerificationCode' }))
   await expect.element(screen.getByLabelText('login.password')).not.toBeInTheDocument()
   await expect.element(screen.getByLabelText('login.email')).toHaveValue('linked@example.com')
+})
+
+it('redirects to the stored device path once after password sign-in refreshes the profile', async () => {
+  let signedIn = false
+  const fake = installFakeApi({
+    console: {
+      login: {
+        post: () => {
+          signedIn = true
+          return { result: 'success' }
+        },
+      },
+      account: {
+        profile: {
+          get: () => {
+            if (!signedIn)
+              throw apiError({ status: 403, code: 'forbidden', message: 'Not signed in' })
+            return {
+              id: 'account-id',
+              name: 'Device User',
+              email: 'device@example.com',
+              avatar: '',
+              avatar_url: null,
+              is_password_set: true,
+              timezone: 'UTC',
+            }
+          },
+        },
+      },
+    },
+  })
+  onTestFinished(fake)
+  setPostLoginRedirect('/device?user_code=ABCD-1234')
+
+  const screen = await renderForm()
+  await userEvent.fill(screen.getByLabelText('login.email'), 'device@example.com')
+  await userEvent.fill(screen.getByLabelText('login.password'), 'Password123!')
+  await userEvent.click(screen.getByRole('button', { name: 'login.signBtn' }))
+
+  await vi.waitFor(() => expect(fake.console.account.profile.get).toHaveBeenCalled())
+  await vi.waitFor(() =>
+    expect(navigation.router.replace).toHaveBeenCalledWith('/device?user_code=ABCD-1234'),
+  )
+  expect(navigation.router.replace).toHaveBeenCalledTimes(1)
+  expect(navigation.router.replace).not.toHaveBeenCalledWith('/')
 })
