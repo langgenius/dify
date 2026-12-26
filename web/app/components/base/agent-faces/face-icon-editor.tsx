@@ -1,5 +1,5 @@
 import type { Ref } from 'react'
-import type { AgentFaceEntry, AgentFaceIcon, AgentFaceId, FaceEyes, FaceTop } from './faces'
+import type { AgentFaceEntry, AgentFaceIcon, AgentFaceId } from './faces'
 import type { FacePaletteAccent } from './palette'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
@@ -17,7 +17,7 @@ export type FaceIconDraft = {
 
 export type FaceAccents = Readonly<Partial<Record<AgentFaceId, FacePaletteAccent>>>
 
-export type FaceIconEditorProps = {
+type FaceIconEditorProps = {
   value: FaceIconDraft
   /**
    * Session-stable face ID anchored on dialog open or "Try your luck".
@@ -32,22 +32,6 @@ export type FaceIconEditorProps = {
   firstItemRef?: Ref<HTMLElement>
 }
 
-const EYES_I18N_KEY = {
-  cyclops: 'iconPicker.agentFace.eyes.cyclops',
-  bar: 'iconPicker.agentFace.eyes.bar',
-  tall: 'iconPicker.agentFace.eyes.tall',
-  big: 'iconPicker.agentFace.eyes.big',
-  dots: 'iconPicker.agentFace.eyes.dots',
-} as const satisfies Record<FaceEyes, `iconPicker.agentFace.eyes.${FaceEyes}`>
-
-const TOP_I18N_KEY = {
-  i: 'iconPicker.agentFace.top.i',
-  twin: 'iconPicker.agentFace.top.twin',
-  dot: 'iconPicker.agentFace.top.dot',
-  hook: 'iconPicker.agentFace.top.hook',
-  none: 'iconPicker.agentFace.top.none',
-} as const satisfies Record<FaceTop, `iconPicker.agentFace.top.${FaceTop}`>
-
 export function FaceIconEditor({
   value,
   pinnedFaceId,
@@ -59,8 +43,8 @@ export function FaceIconEditor({
   const { t } = useTranslation(['app'])
   const styleLabelId = useId()
   const curatedFaces = getCuratedAgentFaces()
-  const selectedFace = getAgentFaceByIcon(value.icon) ?? curatedFaces[0]!
-  const activePalette = resolveFacePalette(selectedFace.defaultPaletteIndex, value.background)
+  const selectedFace = getAgentFaceByIcon(value.icon)!
+  const activePalette = resolveFacePalette(selectedFace.defaultPalette, value.background)
 
   // A pinned face outside the curated set takes the first slot, so the other tiles never move.
   const pinnedFace = pinnedFaceId ? getAgentFaceById(pinnedFaceId) : undefined
@@ -69,16 +53,11 @@ export function FaceIconEditor({
       ? [pinnedFace, ...curatedFaces.slice(1)]
       : curatedFaces
 
-  const selectedSlotIndex = orderedFaces.findIndex(
-    (face) => formatAgentFaceIcon(face.id) === value.icon,
-  )
-  const focusSlotIndex = selectedSlotIndex >= 0 ? selectedSlotIndex : 0
-
   const formatAccessibleName = (face: AgentFaceEntry, accentOverride?: FacePaletteAccent) => {
-    const palette = resolveFacePalette(face.defaultPaletteIndex, accentOverride)
+    const palette = resolveFacePalette(face.defaultPalette, accentOverride)
     return [
-      t(($) => $[EYES_I18N_KEY[face.attrs.eyes]], { ns: 'app' }),
-      t(($) => $[TOP_I18N_KEY[face.attrs.top]], { ns: 'app' }),
+      t(($) => $[`iconPicker.agentFace.eyes.${face.attrs.eyes}`], { ns: 'app' }),
+      t(($) => $[`iconPicker.agentFace.top.${face.attrs.top}`], { ns: 'app' }),
       t(($) => $[palette.colorKey], { ns: 'app' }),
     ].join(', ')
   }
@@ -104,14 +83,14 @@ export function FaceIconEditor({
           }}
           className="grid grid-cols-4 content-start justify-items-center gap-1"
         >
-          {orderedFaces.map((face, index) => {
+          {orderedFaces.map((face) => {
             const faceIcon = formatAgentFaceIcon(face.id)
             const isSelected = value.icon === faceIcon
-            const faceAccent = isSelected ? activePalette.accent : accentByFaceId[face.id]
+            const faceAccent = accentByFaceId[face.id]
             return (
               <RadioItem<AgentFaceIcon>
                 key={face.id}
-                ref={index === focusSlotIndex ? firstItemRef : undefined}
+                ref={isSelected ? firstItemRef : undefined}
                 value={faceIcon}
                 aria-label={formatAccessibleName(face, faceAccent)}
                 className={cn(
@@ -147,7 +126,7 @@ export function FaceIconEditor({
             const isSelected = activePalette.accent === pair.accent
             return (
               <RadioItem<FacePaletteAccent>
-                key={pair.id}
+                key={pair.accent}
                 value={pair.accent}
                 aria-label={t(($) => $[pair.colorKey], { ns: 'app' })}
                 className={cn(

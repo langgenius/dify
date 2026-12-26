@@ -1,6 +1,6 @@
-import type { FacePaletteIndex } from './palette'
+import type { FacePalettePair } from './palette'
 import { PACKED_FACE_GRIDS_B64, PACKED_FACE_META } from './faces-packed'
-import { toFacePaletteIndex } from './palette'
+import { FACE_PALETTES } from './palette'
 
 const CELL_GRID_SIZE = 20
 const CELL_GRID_COUNT = CELL_GRID_SIZE * CELL_GRID_SIZE
@@ -9,15 +9,11 @@ const BYTES_PER_FACE = (HALF_WIDTH * CELL_GRID_SIZE) / 4 // 50 bytes
 
 const EYES_BY_INDEX = ['cyclops', 'bar', 'tall', 'big', 'dots'] as const
 const TOP_BY_INDEX = ['i', 'twin', 'dot', 'hook', 'none'] as const
-const MODE_BY_INDEX = ['solid', 'frame'] as const
-const BODY_W_BY_INDEX = ['10', '12', '14', '16'] as const
 
 export type FaceEyes = (typeof EYES_BY_INDEX)[number]
 export type FaceTop = (typeof TOP_BY_INDEX)[number]
-type FaceMode = (typeof MODE_BY_INDEX)[number]
-type FaceBodyWidth = (typeof BODY_W_BY_INDEX)[number]
 
-export type AgentFaceId = (typeof PACKED_FACE_META)[number][0]
+export type AgentFaceId = `f${string}`
 
 const AGENT_FACE_PREFIX = 'face:' as const
 export type AgentFaceIcon = `${typeof AGENT_FACE_PREFIX}${AgentFaceId}`
@@ -25,23 +21,20 @@ export type AgentFaceIcon = `${typeof AGENT_FACE_PREFIX}${AgentFaceId}`
 type AgentFaceAttrs = {
   readonly eyes: FaceEyes
   readonly top: FaceTop
-  readonly mode: FaceMode
-  readonly bodyW: FaceBodyWidth
 }
 
 type CompiledFaceGeometry = {
   readonly headPath: string
   readonly bodyPath: string
   readonly dotsPath: string
-  readonly accentRectsPath: string
-  readonly accentDots: ReadonlyArray<readonly [cx: number, cy: number]>
+  readonly accentPath: string
   readonly tinyViewBox: string
 }
 
 export type AgentFaceEntry = {
   readonly id: AgentFaceId
   readonly attrs: AgentFaceAttrs
-  readonly defaultPaletteIndex: FacePaletteIndex
+  readonly defaultPalette: FacePalettePair
   readonly geometry: CompiledFaceGeometry
 }
 
@@ -68,63 +61,9 @@ function unpackSymmetricFaceGrid(packedBytes: Uint8Array, faceIndex: number): Ui
   return grid
 }
 
-function findAccentDotOrigins(grid: Uint8Array): Map<number, readonly [number, number]> {
-  const seen = new Uint8Array(CELL_GRID_COUNT)
-  const dotAt = new Map<number, readonly [number, number]>()
-
-  for (let i = 0; i < CELL_GRID_COUNT; i++) {
-    if (grid[i] !== 3 || seen[i]) continue
-    const comp: number[] = []
-    const stack = [i]
-    seen[i] = 1
-    while (stack.length) {
-      const c = stack.pop()
-      if (c === undefined) break
-      comp.push(c)
-      const y = Math.floor(c / CELL_GRID_SIZE)
-      const x = c % CELL_GRID_SIZE
-      if (y + 1 < CELL_GRID_SIZE && grid[c + CELL_GRID_SIZE] === 3 && !seen[c + CELL_GRID_SIZE]) {
-        seen[c + CELL_GRID_SIZE] = 1
-        stack.push(c + CELL_GRID_SIZE)
-      }
-      if (y > 0 && grid[c - CELL_GRID_SIZE] === 3 && !seen[c - CELL_GRID_SIZE]) {
-        seen[c - CELL_GRID_SIZE] = 1
-        stack.push(c - CELL_GRID_SIZE)
-      }
-      if (x + 1 < CELL_GRID_SIZE && grid[c + 1] === 3 && !seen[c + 1]) {
-        seen[c + 1] = 1
-        stack.push(c + 1)
-      }
-      if (x > 0 && grid[c - 1] === 3 && !seen[c - 1]) {
-        seen[c - 1] = 1
-        stack.push(c - 1)
-      }
-    }
-
-    if (comp.length !== 4) continue
-    let minY = CELL_GRID_SIZE
-    let maxY = 0
-    let minX = CELL_GRID_SIZE
-    let maxX = 0
-    for (const cell of comp) {
-      const y = Math.floor(cell / CELL_GRID_SIZE)
-      const x = cell % CELL_GRID_SIZE
-      if (y < minY) minY = y
-      if (y > maxY) maxY = y
-      if (x < minX) minX = x
-      if (x > maxX) maxX = x
-    }
-    if (maxY - minY === 1 && maxX - minX === 1) {
-      const origin = [minY, minX] as const
-      for (const cell of comp) dotAt.set(cell, origin)
-    }
-  }
-  return dotAt
-}
-
 /**
  * Compiles a 20×20 4-class grid into merged horizontal-run SVG `<path>` strings
- * plus circular 2×2 Dify `i`-dot coordinates, reducing each avatar to ≤5 SVG nodes.
+ * plus circles for the 2×2 Dify `i`-dots.
  */
 function compileFaceGeometry(grid: Uint8Array): CompiledFaceGeometry {
   let by0 = CELL_GRID_SIZE
@@ -149,12 +88,10 @@ function compileFaceGeometry(grid: Uint8Array): CompiledFaceGeometry {
     }
   }
 
-  const dotOrigins = findAccentDotOrigins(grid)
   const headRuns: string[] = []
   const bodyRuns: string[] = []
   const checkerDots: string[] = []
-  const accentRects: string[] = []
-  const accentDots: Array<readonly [number, number]> = []
+  const accentDots: string[] = []
 
   for (let y = 0; y < CELL_GRID_SIZE; y++) {
     const rowOffset = y * CELL_GRID_SIZE
@@ -175,14 +112,9 @@ function compileFaceGeometry(grid: Uint8Array): CompiledFaceGeometry {
         continue
       }
 
-      if (v === 3) {
-        const origin = dotOrigins.get(rowOffset + x)
-        if (origin) {
-          if (origin[0] === y && origin[1] === x) accentDots.push([x + 1, y + 1])
-        } else {
-          accentRects.push(`M${x} ${y}h1v1h-1z`)
-        }
-      }
+      // Accents are always separate 2×2 dots; draw each one from its top left cell.
+      if (v === 3 && grid[rowOffset + x - 1] !== 3 && grid[rowOffset + x - CELL_GRID_SIZE] !== 3)
+        accentDots.push(`M${x} ${y + 1}a1 1 0 1 0 2 0a1 1 0 1 0-2 0z`)
       x++
     }
   }
@@ -197,8 +129,7 @@ function compileFaceGeometry(grid: Uint8Array): CompiledFaceGeometry {
     headPath: headRuns.join(''),
     bodyPath: bodyRuns.join(''),
     dotsPath: checkerDots.join(''),
-    accentRectsPath: accentRects.join(''),
-    accentDots,
+    accentPath: accentDots.join(''),
     tinyViewBox: `${cx - size / 2} ${cy - size / 2} ${size} ${size}`,
   }
 }
@@ -217,17 +148,15 @@ let cachedRegistry: AgentFaceRegistry | null = null
 function getAgentFaceRegistry(): AgentFaceRegistry {
   if (cachedRegistry) return cachedRegistry
   const packedBytes = decodeBase64Bytes(PACKED_FACE_GRIDS_B64)
-  const list: AgentFaceEntry[] = PACKED_FACE_META.map(([id, packed], index) => {
+  const list: AgentFaceEntry[] = PACKED_FACE_META.map((packed, index) => {
     const grid = unpackSymmetricFaceGrid(packedBytes, index)
     return {
-      id,
+      id: `f${String(index).padStart(3, '0')}`,
       attrs: {
-        eyes: EYES_BY_INDEX[(packed >> 10) & 7] ?? 'cyclops',
-        top: TOP_BY_INDEX[(packed >> 7) & 7] ?? 'i',
-        mode: MODE_BY_INDEX[(packed >> 6) & 1] ?? 'solid',
-        bodyW: BODY_W_BY_INDEX[(packed >> 4) & 3] ?? '12',
+        eyes: EYES_BY_INDEX[packed >> 6]!,
+        top: TOP_BY_INDEX[(packed >> 3) & 7]!,
       },
-      defaultPaletteIndex: toFacePaletteIndex(packed & 7),
+      defaultPalette: FACE_PALETTES[packed & 7]!,
       geometry: compileFaceGeometry(grid),
     }
   })

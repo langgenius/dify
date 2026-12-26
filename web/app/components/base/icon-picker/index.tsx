@@ -347,7 +347,7 @@ function IconPickerSession({
   const faceDraft = face && {
     type: 'emoji' as const,
     icon: formatAgentFaceIcon(face.id),
-    background: resolveFacePalette(face.defaultPaletteIndex, faceSession.accents[face.id]).accent,
+    background: resolveFacePalette(face.defaultPalette, faceSession.accents[face.id]).accent,
   }
   const [emoji, setEmoji] = useState<EmojiIcon | undefined>(() =>
     defaultValue?.type === 'emoji' && !isAgentFaceIcon(defaultValue.icon)
@@ -608,9 +608,8 @@ function IconPickerSession({
                 if (!faceSession || !face || !faceDraft) return
                 const next = pickAntiCollisionAgentFace({
                   usedFaceIds,
-                  currentId: face.id,
-                  currentEyes: face.attrs.eyes,
-                  currentAccent: faceDraft.background,
+                  avoidAccents: [faceDraft.background],
+                  current: face,
                 })
                 setFaceSession({
                   id: next.face.id,

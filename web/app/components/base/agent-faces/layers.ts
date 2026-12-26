@@ -11,16 +11,13 @@ export function getAgentFaceLayers(
   accent: string | null | undefined,
   detail: AgentFaceDetail,
 ): AgentFaceLayer[] {
-  const palette = resolveFacePalette(face.defaultPaletteIndex, accent)
+  const palette = resolveFacePalette(face.defaultPalette, accent)
   const { geometry } = face
-  const dots = geometry.accentDots.map(
-    ([cx, cy]) => `M${cx - 1} ${cy}a1 1 0 1 0 2 0a1 1 0 1 0-2 0z`,
-  )
   return [
     { d: detail === 'tiny' ? '' : geometry.bodyPath, fill: palette.layer },
     { d: detail === 'full' ? geometry.dotsPath : '', fill: FACE_INK },
     { d: geometry.headPath, fill: FACE_INK },
-    { d: geometry.accentRectsPath + dots.join(''), fill: palette.accent },
+    { d: geometry.accentPath, fill: palette.accent },
   ].filter(({ d }) => d)
 }
 
