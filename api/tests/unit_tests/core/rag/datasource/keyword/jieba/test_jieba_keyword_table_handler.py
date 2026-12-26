@@ -1,5 +1,6 @@
 import sys
 import types
+import unicodedata
 from collections.abc import Callable
 from typing import override
 
@@ -126,3 +127,75 @@ def test_expand_tokens_with_subtokens_filters_stopwords_from_subtokens() -> None
     assert "alpha" in expanded
     assert "beta" in expanded
     assert "during" not in expanded
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "الذكاء الاصطناعي يغير طريقة عمل الشركات في العراق",
+            {"الذكاء", "الاصطناعي", "الشركات", "العراق"},
+        ),
+        (
+            "Искусственный интеллект меняет работу компаний",
+            {"Искусственный", "интеллект", "работу", "компаний"},
+        ),
+        ("Η τεχνητή νοημοσύνη αλλάζει την εργασία", {"τεχνητή", "νοημοσύνη", "εργασία"}),
+        ("Le café français est très célèbre à Paris", {"café", "français", "célèbre", "Paris"}),
+        (
+            "Trí tuệ nhân tạo thay đổi cách làm việc",
+            {"Trí", "tuệ", "nhân", "tạo", "thay", "đổi", "cách", "làm", "việc"},
+        ),
+    ],
+)
+def test_extract_keywords_keeps_non_han_words_whole(text: str, expected: set[str]) -> None:
+    keywords = JiebaKeywordTableHandler().extract_keywords(text, max_keywords_per_chunk=10)
+
+    assert expected <= keywords
+    assert "caf" not in keywords
+
+
+def test_extract_keywords_preserves_han_and_non_han_words_together() -> None:
+    handler = JiebaKeywordTableHandler()
+
+    keywords = handler.extract_keywords("人工智能 café 改变 世界", max_keywords_per_chunk=10)
+
+    assert {"人工智能", "café", "改变", "世界"} <= keywords
+    assert "caf" not in keywords
+
+
+@pytest.mark.parametrize("text", ["中文café", "café中文"])
+def test_extract_keywords_splits_adjacent_han_and_non_han_runs(text: str) -> None:
+    keywords = JiebaKeywordTableHandler().extract_keywords(text, max_keywords_per_chunk=10)
+
+    assert {"中文", "café"} <= keywords
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("OpenAI GPT-4 café C++ a@b.com", {"café", "C++"}),
+        ("Use GPT-4o-mini with café and C# in Paris", {"café", "C#"}),
+    ],
+)
+def test_extract_keywords_preserves_ascii_symbols_around_non_han_words(text: str, expected: set[str]) -> None:
+    keywords = JiebaKeywordTableHandler().extract_keywords(text, max_keywords_per_chunk=10)
+
+    assert expected <= keywords
+
+
+def test_extract_keywords_normalizes_decomposed_latin_words() -> None:
+    handler = JiebaKeywordTableHandler()
+    decomposed = unicodedata.normalize("NFD", "Le café français est célèbre")
+
+    keywords = handler.extract_keywords(decomposed, max_keywords_per_chunk=10)
+
+    assert {"café", "français", "célèbre"} <= keywords
+
+
+def test_extracted_non_han_keywords_match_query_terms() -> None:
+    handler = JiebaKeywordTableHandler()
+    indexed = handler.extract_keywords("Le café français est très célèbre à Paris", 10)
+    query = handler.extract_keywords("Où est le café français ?", 10)
+
+    assert {"café", "français"} <= indexed & query
