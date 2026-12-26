@@ -2,7 +2,6 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import ExitStack, closing
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import dify_vdb_analyticdb.analyticdb_vector_sql as sql_module
@@ -18,6 +17,7 @@ from psycopg2.pool import PoolError, SimpleConnectionPool
 from core.rag.models.document import Document
 
 type _SqlVectorAndCursor = tuple[AnalyticdbVectorBySql, MagicMock]
+type _SQLiteCollection = tuple[AnalyticdbVectorBySql, sqlite3.Connection]
 
 type _VectorResultRow = tuple[str, list[float], float, str, dict[str, str | float]]
 type _FullTextResultRow = tuple[str, list[float], str, dict[str, str | float], float]
@@ -78,29 +78,9 @@ def test_sql_config_rejects_min_connection_greater_than_max_connection() -> None
         AnalyticdbVectorBySqlConfig.model_validate(values)
 
 
-def test_initialize_skips_when_cache_exists(monkeypatch: pytest.MonkeyPatch) -> None:
-    lock = MagicMock()
-    lock.__enter__.return_value = None
-    lock.__exit__.return_value = None
-    monkeypatch.setattr(sql_module.redis_client, "lock", MagicMock(return_value=lock))
-    monkeypatch.setattr(sql_module.redis_client, "get", MagicMock(return_value=1))
-    monkeypatch.setattr(sql_module.redis_client, "set", MagicMock())
-
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
-    vector._initialize_vector_database = MagicMock()
-
-    vector._initialize()
-
-    vector._initialize_vector_database.assert_not_called()
-
-
-@pytest.mark.usefixtures("setup_mock_redis")
-def test_initialize_runs_when_cache_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A failed cold start stays uncached; a retry makes the collection usable.
-
-    SQLite supplies the bootstrap boundary; collection deletion runs the production SQL.
-    """
+@pytest.fixture
+def initialization_cache(monkeypatch: pytest.MonkeyPatch, setup_mock_redis: None) -> dict[str, int]:
+    """Start with no host markers and expose the ones published by successful initialization."""
     cache: dict[str, int] = {}
 
     def set_cached(key: str, value: int, *, ex: int) -> None:
@@ -110,6 +90,13 @@ def test_initialize_runs_when_cache_is_missing(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr(sql_module.redis_client, "get", cache.get)
     monkeypatch.setattr(sql_module.redis_client, "set", set_cached)
+    return cache
+
+
+def test_initialize_runs_when_cache_is_missing(
+    monkeypatch: pytest.MonkeyPatch, initialization_cache: dict[str, int]
+) -> None:
+    """A failed cold start stays uncached. A retry creates the collection and marks the host ready."""
     with closing(sqlite3.connect(":memory:")) as connection:
         pool = MagicMock()
         pool.getconn.return_value = connection
@@ -130,12 +117,12 @@ def test_initialize_runs_when_cache_is_missing(monkeypatch: pytest.MonkeyPatch) 
         connection.execute("PRAGMA query_only = ON")
         with pytest.raises(sqlite3.OperationalError, match="readonly"):
             AnalyticdbVectorBySql("collection", config)
-        assert cache == {}
+        assert initialization_cache == {}
 
         connection.execute("PRAGMA query_only = OFF")
         vector = AnalyticdbVectorBySql("collection", config)
         assert connection.execute(f"SELECT id FROM {vector.table_name}").fetchall() == [("initial-record",)]
-        assert cache["vector_initialize_localhost"] == 1
+        assert initialization_cache["vector_initialize_localhost"] == 1
 
         vector.delete()
 
@@ -143,9 +130,10 @@ def test_initialize_runs_when_cache_is_missing(monkeypatch: pytest.MonkeyPatch) 
             connection.execute(f"SELECT id FROM {vector.table_name}")
 
 
-@pytest.mark.usefixtures("setup_mock_redis")
-def test_create_connection_pool_uses_psycopg2_pool(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Given an initialized database, configured credentials and limits govern usable pool checkouts."""
+def test_cached_host_skips_bootstrap_and_opens_a_usable_pool(
+    monkeypatch: pytest.MonkeyPatch, initialization_cache: dict[str, int]
+) -> None:
+    """A warm start connects only to the prepared database and honors the configured pool limits."""
     config = AnalyticdbVectorBySqlConfig(
         host="analyticdb.internal",
         port=6432,
@@ -155,7 +143,7 @@ def test_create_connection_pool_uses_psycopg2_pool(monkeypatch: pytest.MonkeyPat
         max_connection=3,
     )
     connections: list[sqlite3.Connection] = []
-    monkeypatch.setattr(sql_module.redis_client, "get", lambda key: b"1")
+    initialization_cache["vector_initialize_analyticdb.internal"] = 1
 
     with ExitStack() as cleanup:
 
@@ -192,21 +180,47 @@ def test_create_connection_pool_uses_psycopg2_pool(monkeypatch: pytest.MonkeyPat
         pool.getconn()
 
 
-def test_get_cursor_context_manager_handles_connection_lifecycle() -> None:
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    cursor = MagicMock()
-    connection = MagicMock()
-    connection.cursor.return_value = cursor
-    pool = MagicMock()
-    pool.getconn.return_value = connection
-    vector.pool = pool
+@pytest.fixture
+def sqlite_collection(request: pytest.FixtureRequest) -> Iterator[_SQLiteCollection]:
+    """Keep one in-memory database alive per test so a separate reader can observe committed writes."""
+    database = f"file:{request.node.name}?mode=memory&cache=shared"
+    values = _config_values()
+    values["namespace"] = "main"
+    config = AnalyticdbVectorBySqlConfig.model_validate(values)
+    with closing(sqlite3.connect(database, uri=True)) as observer:
+        observer.execute("CREATE TABLE collection (id TEXT PRIMARY KEY)")
+        pool = SimpleConnectionPool(0, 1, connection_factory=lambda _dsn: sqlite3.connect(database, uri=True))
+        try:
+            yield AnalyticdbVectorBySql("collection", config, initialized_pool=pool), observer
+        finally:
+            pool.closeall()
 
-    with vector._get_cursor() as cur:
-        assert cur is cursor
 
-    cursor.close.assert_called_once()
-    connection.commit.assert_called_once()
-    pool.putconn.assert_called_once_with(connection)
+def test_cursor_commits_writes_and_releases_pool_slot(sqlite_collection: _SQLiteCollection) -> None:
+    """After a successful write the cursor closes, the row is visible and another checkout succeeds."""
+    vector, observer = sqlite_collection
+    with vector._get_cursor() as cursor:
+        cursor.execute("INSERT INTO collection VALUES ('doc-1')")
+
+    with pytest.raises(sqlite3.ProgrammingError, match="closed cursor"):
+        cursor.execute("SELECT 1")
+    assert observer.execute("SELECT id FROM collection").fetchall() == [("doc-1",)]
+    with vector._get_cursor() as reader:
+        reader.execute("SELECT id FROM collection")
+        assert reader.fetchall() == [("doc-1",)]
+
+
+def test_cursor_releases_pool_slot_after_statement_error(sqlite_collection: _SQLiteCollection) -> None:
+    """A failed statement propagates its error and leaves the only slot available for the next query."""
+    vector, _ = sqlite_collection
+    with pytest.raises(sqlite3.OperationalError, match="no such table"), vector._get_cursor() as cursor:
+        cursor.execute("SELECT id FROM missing_collection")
+
+    with pytest.raises(sqlite3.ProgrammingError, match="closed cursor"):
+        cursor.execute("SELECT 1")
+    with vector._get_cursor() as reader:
+        reader.execute("SELECT id FROM collection")
+        assert reader.fetchall() == []
 
 
 def test_add_texts_inserts_only_documents_with_metadata(
@@ -260,13 +274,23 @@ def test_delete_by_metadata_field_handles_missing_table_error(sql_vector_and_cur
     vector.delete_by_metadata_field("document_id", "doc-1")
 
 
-@pytest.mark.parametrize("invalid_top_k", [0, "x", -1])
-def test_search_by_vector_validates_top_k(invalid_top_k: str | int) -> None:
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.table_name = "dify.collection"
+@pytest.fixture
+def busy_sql_vector() -> Iterator[AnalyticdbVectorBySql]:
+    """Hold the sole connection until teardown so a premature checkout raises PoolError."""
+    config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
+    pool = SimpleConnectionPool(0, 1, connection_factory=lambda _dsn: sqlite3.connect(":memory:"))
+    try:
+        pool.getconn()
+        yield AnalyticdbVectorBySql("collection", config, initialized_pool=pool)
+    finally:
+        pool.closeall()
 
+
+@pytest.mark.parametrize("invalid_top_k", [0, "x", -1, "2"])
+def test_search_by_vector_validates_top_k(busy_sql_vector: AnalyticdbVectorBySql, invalid_top_k: str | int) -> None:
+    """Invalid vector search limits raise ValueError even when the pool is exhausted."""
     with pytest.raises(ValueError, match="top_k must be a positive integer"):
-        vector.search_by_vector([0.1, 0.2], top_k=invalid_top_k)
+        busy_sql_vector.search_by_vector([0.1, 0.2], top_k=invalid_top_k)
 
 
 @pytest.mark.parametrize(
@@ -314,13 +338,11 @@ def test_search_by_vector_returns_documents_above_threshold(
     assert ")ORDER BY" not in executed_sql
 
 
-@pytest.mark.parametrize("invalid_top_k", [0, "x", -1])
-def test_search_by_full_text_validates_top_k(invalid_top_k: str | int) -> None:
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.table_name = "dify.collection"
-
+@pytest.mark.parametrize("invalid_top_k", [0, "x", -1, "2"])
+def test_search_by_full_text_validates_top_k(busy_sql_vector: AnalyticdbVectorBySql, invalid_top_k: str | int) -> None:
+    """Invalid full-text search limits raise ValueError even when the pool is exhausted."""
     with pytest.raises(ValueError, match="top_k must be a positive integer"):
-        vector.search_by_full_text("query", top_k=invalid_top_k)
+        busy_sql_vector.search_by_full_text("query", top_k=invalid_top_k)
 
 
 def test_search_by_full_text_returns_documents(sql_vector_and_cursor: _SqlVectorAndCursor) -> None:
@@ -342,22 +364,12 @@ def test_search_by_full_text_returns_documents(sql_vector_and_cursor: _SqlVector
     assert "AND metadata_->>'document_id' IN ('doc-1') ORDER BY score DESC, id DESC LIMIT 1" in normalized_sql
 
 
-def test_delete_drops_table(tmp_path: Path) -> None:
+def test_delete_drops_table(sqlite_collection: _SQLiteCollection) -> None:
     """A provider borrowing a prepared pool drops the collection in that pool's database."""
-    database = tmp_path / "vectors.db"
-    values = _config_values()
-    values["namespace"] = "main"
-    config = AnalyticdbVectorBySqlConfig.model_validate(values)
-    with closing(sqlite3.connect(database)) as observer:
-        observer.execute("CREATE TABLE collection (id TEXT PRIMARY KEY)")
-        pool = SimpleConnectionPool(0, 1, connection_factory=lambda _dsn: sqlite3.connect(database))
-        try:
-            vector = AnalyticdbVectorBySql("collection", config, initialized_pool=pool)
-            vector.delete()
-            with pytest.raises(sqlite3.OperationalError, match="no such table"):
-                observer.execute("SELECT id FROM collection")
-        finally:
-            pool.closeall()
+    vector, observer = sqlite_collection
+    vector.delete()
+    with pytest.raises(sqlite3.OperationalError, match="no such table"):
+        observer.execute("SELECT id FROM collection")
 
 
 def test_init_normalizes_collection_name_and_creates_pool_when_missing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -375,22 +387,33 @@ def test_init_normalizes_collection_name_and_creates_pool_when_missing(monkeypat
     assert vector.pool is created_pool
 
 
-def test_initialize_vector_database_handles_existing_database_and_search_config(
-    monkeypatch: pytest.MonkeyPatch,
+def _route_bootstrap_connections(
+    monkeypatch: pytest.MonkeyPatch, bootstrap_connection: MagicMock, worker_connection: MagicMock
 ) -> None:
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
-    vector.databaseName = "knowledgebase"
+    """Keep PostgreSQL-specific DDL at the driver boundary while the provider builds its own pool."""
+    worker_connection.closed = False
+    worker_connection.info.transaction_status = TRANSACTION_STATUS_IDLE
+    worker_connection.cursor.return_value.connection = worker_connection
 
+    def connect(*, database: str, **_options: str | int) -> MagicMock:
+        """Resolve only the two configured databases, rejecting unexpected connection targets."""
+        return {"postgres": bootstrap_connection, "knowledgebase": worker_connection}[database]
+
+    monkeypatch.setattr(sql_module.psycopg2, "connect", connect)
+
+
+def test_initialize_vector_database_handles_existing_database_and_search_config(
+    monkeypatch: pytest.MonkeyPatch, initialization_cache: dict[str, int]
+) -> None:
+    """Existing database and search objects still allow schema creation and publishing the host marker."""
     bootstrap_cursor = MagicMock()
     bootstrap_connection = MagicMock()
     bootstrap_connection.cursor.return_value = bootstrap_cursor
     bootstrap_cursor.execute.side_effect = RuntimeError("database already exists")
-    monkeypatch.setattr(sql_module.psycopg2, "connect", MagicMock(return_value=bootstrap_connection))
 
     worker_cursor = MagicMock()
     worker_connection = MagicMock()
-    worker_cursor.connection = worker_connection
+    worker_connection.cursor.return_value = worker_cursor
 
     def _execute(sql: str) -> None:
         """Simulate an existing text search configuration and allow other DDL statements."""
@@ -398,17 +421,15 @@ def test_initialize_vector_database_handles_existing_database_and_search_config(
             raise RuntimeError("already exists")
 
     worker_cursor.execute.side_effect = _execute
-    pooled_connection = MagicMock()
-    pooled_connection.cursor.return_value = worker_cursor
-    pool = MagicMock()
-    pool.getconn.return_value = pooled_connection
-    vector._create_connection_pool = MagicMock(return_value=pool)
+    _route_bootstrap_connections(monkeypatch, bootstrap_connection, worker_connection)
+    config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
+    vector = AnalyticdbVectorBySql("collection", config)
 
-    vector._initialize_vector_database()
-
+    assert vector.pool is not None
+    vector.pool.closeall()
+    assert initialization_cache == {"vector_initialize_localhost": 1}
     bootstrap_cursor.close.assert_called_once()
     bootstrap_connection.close.assert_called_once()
-    vector._create_connection_pool.assert_called_once()
     assert any(
         "CREATE OR REPLACE FUNCTION public.to_tsquery_from_text" in call.args[0]
         for call in worker_cursor.execute.call_args_list
@@ -416,30 +437,22 @@ def test_initialize_vector_database_handles_existing_database_and_search_config(
     assert any("CREATE SCHEMA IF NOT EXISTS dify" in call.args[0] for call in worker_cursor.execute.call_args_list)
 
 
-def test_initialize_vector_database_raises_runtime_error_when_zhparser_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
-    vector.databaseName = "knowledgebase"
-
-    bootstrap_cursor = MagicMock()
+def test_initialize_vector_database_raises_runtime_error_when_zhparser_fails(
+    monkeypatch: pytest.MonkeyPatch, initialization_cache: dict[str, int]
+) -> None:
+    """A missing extension rolls back initialization, surfaces the error and leaves the host uncached."""
     bootstrap_connection = MagicMock()
-    bootstrap_connection.cursor.return_value = bootstrap_cursor
-    monkeypatch.setattr(sql_module.psycopg2, "connect", MagicMock(return_value=bootstrap_connection))
-
     worker_cursor = MagicMock()
     worker_connection = MagicMock()
-    worker_cursor.connection = worker_connection
+    worker_connection.cursor.return_value = worker_cursor
     worker_cursor.execute.side_effect = RuntimeError("zhparser unavailable")
-
-    pooled_connection = MagicMock()
-    pooled_connection.cursor.return_value = worker_cursor
-    pool = MagicMock()
-    pool.getconn.return_value = pooled_connection
-    vector._create_connection_pool = MagicMock(return_value=pool)
+    _route_bootstrap_connections(monkeypatch, bootstrap_connection, worker_connection)
+    config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
 
     with pytest.raises(RuntimeError, match="Failed to create zhparser extension"):
-        vector._initialize_vector_database()
+        AnalyticdbVectorBySql("collection", config)
 
+    assert initialization_cache == {}
     worker_connection.rollback.assert_called_once()
 
 
