@@ -148,6 +148,7 @@ def _plugin_inner_auth() -> Generator[None]:
 
 
 # spec: agent-v2-backend-composition/retrieve-more-passages-than-the-knowledge-base-default
+# spec: agent-v2-backend-composition/filter-a-stale-hit-before-limiting-results
 @pytest.mark.parametrize(("saved_top_k", "requested_top_k"), [(2, 8), (8, 2)])
 def test_multiple_retrieval_with_one_internal_dataset_honors_request_top_k(
     inner_api_app: Flask,
@@ -156,7 +157,7 @@ def test_multiple_retrieval_with_one_internal_dataset_honors_request_top_k(
     saved_top_k: int,
     requested_top_k: int,
 ) -> None:
-    """With eight eligible segments, both Agent query paths should receive the requested number."""
+    """Honor the requested count after discarding hits that no longer map to a segment."""
     dataset = make_dataset(
         provider="vendor",
         indexing_technique="high_quality",
@@ -186,13 +187,21 @@ def test_multiple_retrieval_with_one_internal_dataset_honors_request_top_k(
 
     def retrieve(*, top_k: int, **_kwargs: object) -> list[RetrievalDocument]:
         """Return at most the candidate limit supplied to the search provider."""
-        return [
+        hits = [
             RetrievalDocument(
                 page_content=f"passage {i}",
                 metadata={"document_id": "document-1", "doc_id": f"node-{i}", "score": 1 - i * 0.05},
             )
-            for i in range(1, min(top_k, 8) + 1)
+            for i in range(1, 9)
         ]
+        if saved_top_k > requested_top_k:
+            hits.insert(
+                0,
+                RetrievalDocument(
+                    page_content="stale", metadata={"document_id": "document-1", "doc_id": "missing", "score": 1.0}
+                ),
+            )
+        return hits[:top_k]
 
     monkeypatch.setattr(RetrievalService, "retrieve", retrieve)
     payload = _payload()

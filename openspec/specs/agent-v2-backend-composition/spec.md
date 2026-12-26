@@ -69,6 +69,12 @@ For eager and generated queries in multiple retrieval mode with one internal kno
 - **WHEN** the set requests eight results in multiple retrieval mode
 - **THEN** the search returns all eight passages
 
+#### Scenario: Filter a stale hit before limiting results
+
+- **GIVEN** a knowledge base searches eight candidates and its first hit refers to a missing segment
+- **WHEN** the set requests two results and the next two hits are eligible
+- **THEN** the search returns those two passages
+
 ### Requirement: Supply Eager Retrieval as User Context
 
 For standard knowledge retrieval, user-query sets SHALL supply results as user context before model invocation. The backend SHALL reuse restored eager results when set IDs, queries, dataset selections, retrieval options and metadata filters are unchanged, and refresh them when those inputs change.
