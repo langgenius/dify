@@ -751,7 +751,7 @@ class TestWorkflowService:
         assert result.app_id == app.id
         assert result.tenant_id == app.tenant_id
         assert result.unique_hash is not None  # Should have a hash generated
-        assert result.graph == json.dumps(graph)
+        assert json.loads(result.graph) == graph
         assert result.features == json.dumps(features)
         assert result.created_by == account.id
 
@@ -889,7 +889,7 @@ class TestWorkflowService:
         assert result.version == Workflow.VERSION_DRAFT
         # Hash should be updated to reflect new content
         assert result.unique_hash != original_hash  # Hash should change after update
-        assert result.graph == json.dumps(new_graph)
+        assert json.loads(result.graph) == new_graph
         assert result.features == json.dumps(new_features)
         assert result.updated_by == account.id
 
