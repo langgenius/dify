@@ -18,11 +18,13 @@ from core.workflow.file_reference import build_file_reference
 from enums.creator import CreatorUserRole
 from factories.variable_factory import build_segment
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from graphon.file import FileTransferMethod, FileType
 from graphon.variables import SegmentType
 from graphon.variables.utils import dumps_with_segments
 from models import WorkflowType
 from models.enums import ConversationFromSource, ExecutionOffLoadType, WorkflowRunTriggeredFrom
-from models.model import AppMode, IconType, UploadFile
+from models.model import AppMode, IconType, MessageFile, UploadFile
+from models.tools import ToolFile
 from models.workflow import (
     WorkflowDraftVariable,
     WorkflowDraftVariableFile,
@@ -1064,6 +1066,42 @@ def _standalone_reclaimer(sessions: sessionmaker[Session]) -> SQLAlchemyUploadFi
         files=UploadFileRepository(session_factory=sessions),
         reference_queries=(get_app_file_references,),
     )
+
+
+# spec: app-log-deletion/keep-a-file-used-elsewhere
+def test_legacy_tool_url_locks_only_the_attachment_in_postgres(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """Protect the surviving attachment without locking its message or app through the tenant joins."""
+    tool = ToolFile(
+        tenant_id="tenant-1", user_id="user", conversation_id=None, file_key="tools/a.png", mimetype="image/png"
+    )
+    conversation = make_conversation(from_source=ConversationFromSource.API)
+    message = make_message(query="", message=[], answer="", from_source=ConversationFromSource.API)
+    attachment = MessageFile(
+        message_id=message.id,
+        type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.TOOL_FILE,
+        created_by_role=CreatorUserRole.END_USER,
+        created_by=tool.user_id,
+        url=f"/files/tools/{tool.id}.png",
+    )
+    queries: list[str] = []
+    with sqlite_session_factory.begin() as session:
+        session.add_all([make_app(), conversation, message, tool, attachment])
+        session.flush()
+
+        @event.listens_for(session, "do_orm_execute")
+        def capture_attachment_query(state: ORMExecuteState) -> None:
+            stmt = state.statement
+            if isinstance(stmt, Select) and state.bind_mapper is not None and state.bind_mapper.class_ is MessageFile:
+                queries.append(str(stmt.compile(dialect=postgresql.dialect())))
+
+        deleted = _standalone_reclaimer(sqlite_session_factory).delete_unreferenced_files_in_session(
+            session, tenant_id=tool.tenant_id, file_ids=(), tool_file_ids=(tool.id,), delete_blob=lambda _key: None
+        )
+
+    assert deleted == ()
+    assert len(queries) == 1
+    assert queries[0].endswith("FOR SHARE OF message_files NOWAIT")
 
 
 def test_blob_deletion_follows_owner_and_file_commit(sqlite_session_factory: sessionmaker[Session]) -> None:

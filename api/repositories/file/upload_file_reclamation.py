@@ -253,7 +253,7 @@ def _lock_tool_file_candidates(
                 or_(MessageFile.upload_file_id.is_(None), MessageFile.transfer_method == FileTransferMethod.REMOTE_URL),
                 payload_reference_predicate((MessageFile.url,), batch),
             )
-            .with_for_update(read=True, nowait=True)
+            .with_for_update(read=True, nowait=True, of=MessageFile)
         )
         referenced.update(referenced_candidate_ids(urls, batch))
     return tuple(tool for tool in tools if tool.id not in referenced)
