@@ -132,6 +132,19 @@ def test_parse_metadata_map_accepts_markdown_wrapped_json_and_ignores_junk() -> 
         parse_metadata_map("[]")
 
 
+def test_chat_prompt_few_shot_answers_are_parseable() -> None:
+    chat_messages, _ = build_metadata_filter_prompt(
+        model_config=_ModelConfigEntity(stop=[]),  # type: ignore[arg-type]
+        mode="chat",
+        field_names=["year"],
+        query="q",
+    )
+    examples = [message.content for message in chat_messages if message.role == PromptMessageRole.ASSISTANT]
+
+    assert all(isinstance(example, str) for example in examples)
+    assert [len(parse_metadata_map(str(example))) for example in examples] == [1, 2]
+
+
 def test_llm_result_text_flattens_text_content_parts() -> None:
     usage = LLMUsage.empty_usage()
     plain = LLMResult(model="m", message=AssistantPromptMessage(content="plain"), usage=usage)
