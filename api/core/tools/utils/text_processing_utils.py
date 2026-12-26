@@ -23,8 +23,8 @@ def remove_leading_symbols(text: str) -> str:
         r"""
         ^
         (?:
-            [\u2000-\u2025]                # General Punctuation: spaces, quotes, dashes
-          | [\u2027-\u206F]                # General Punctuation: ellipsis, underscores, etc.
+            [\u2000-\u2025]                # General Punctuation before the ellipsis (…), which is kept
+          | [\u2027-\u206F]                # General Punctuation after the ellipsis
           | [\u2E00-\u2E7F]                # Supplemental Punctuation: medieval, ancient marks
           | [\u3000-\u300F]                # CJK Punctuation: 、。〃「」『》』 (excludes 【】)
           | [\u3012-\u303F]                # CJK Punctuation: 〖〗〔〕〘〙〚〛〜 etc.
@@ -33,4 +33,4 @@ def remove_leading_symbols(text: str) -> str:
         """,
         re.VERBOSE,
     )
-    return re.sub(pattern, "", text)
+    return pattern.sub("", text)
