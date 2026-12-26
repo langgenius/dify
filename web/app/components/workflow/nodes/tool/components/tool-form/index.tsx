@@ -2,8 +2,9 @@ import type { Tool } from '@/app/components/tools/types'
 import type { FormInputSchema } from '@/app/components/workflow/nodes/_base/components/form-input-item.helpers'
 import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { isToolSettingShowOnSatisfied } from '@/app/components/plugins/plugin-detail-panel/tool-selector/utils/show-on'
+import { applyResetOnChange } from '@/app/components/tools/utils/reset-on-change'
 import { resetToolSettingFieldValue } from '@/app/components/tools/utils/to-form-schema'
 import { ToolFormItem } from './item'
 
@@ -35,6 +36,20 @@ const ToolForm = ({
   onManageInputField,
   extraParams,
 }: Props) => {
+  const handleChange = useCallback(
+    (nextValue: ResourceVarInputs) => {
+      onChange(
+        applyResetOnChange({
+          schemas: schema,
+          previousValue: value,
+          nextValue,
+          getResetValue: resetToolSettingFieldValue,
+        }),
+      )
+    },
+    [onChange, schema, value],
+  )
+
   const visibleSchemas = schema.filter((s) => isToolSettingShowOnSatisfied(s.show_on, value))
 
   const schemaVarsKey = schema.map((s) => s.variable).join('\0')
@@ -50,11 +65,10 @@ const ToolForm = ({
       const variable = s.variable
       const wasVisible = previous.visible.has(variable)
       const nowVisible = currentVisible.has(variable)
-      if (wasVisible && !nowVisible)
-        patch[variable] = resetToolSettingFieldValue(s as { type: string; default?: string })
+      if (wasVisible && !nowVisible) patch[variable] = resetToolSettingFieldValue(s)
     }
-    if (Object.keys(patch).length > 0) onChange({ ...value, ...patch })
-  }, [visibleSchemas, schema, schemaVarsKey, value, onChange])
+    if (Object.keys(patch).length > 0) handleChange({ ...value, ...patch })
+  }, [visibleSchemas, schema, schemaVarsKey, value, handleChange])
 
   return (
     <div className="space-y-1">
@@ -66,7 +80,7 @@ const ToolForm = ({
           nodeId={nodeId}
           schema={formSchema}
           value={value}
-          onChange={onChange}
+          onChange={handleChange}
           currentTool={currentTool}
           currentProvider={currentProvider}
           showManageInputField={showManageInputField}

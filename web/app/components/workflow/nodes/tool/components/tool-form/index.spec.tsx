@@ -68,7 +68,7 @@ describe('ToolForm show_on visibility', () => {
     expect(document.querySelector('[data-testid="tool-field-extra"]')).not.toBeNull()
   })
 
-  it('should reset hidden dependent fields to schema defaults when conditions flip off', () => {
+  it('resets hidden fields and their dependents when conditions flip off', () => {
     const onChange = vi.fn()
     const schema: CredentialFormSchema[] = [
       textSchema({ name: 'mode', variable: 'mode', default: 'free' }),
@@ -78,10 +78,17 @@ describe('ToolForm show_on visibility', () => {
         show_on: [{ variable: 'mode', value: 'pro' }],
         default: 'reset-default',
       }),
+      textSchema({
+        name: 'dependent',
+        variable: 'dependent',
+        reset_on_change: ['extra'],
+        default: 'original',
+      }),
     ]
     const visibleValue: ResourceVarInputs = {
       mode: { type: VarKindType.constant, value: 'pro' },
       extra: { type: VarKindType.constant, value: 'edited' },
+      dependent: { type: VarKindType.mixed, value: 'custom' },
     }
 
     const { rerender } = render(
@@ -100,8 +107,8 @@ describe('ToolForm show_on visibility', () => {
         nodeId="n1"
         schema={schema}
         value={{
+          ...visibleValue,
           mode: { type: VarKindType.constant, value: 'free' },
-          extra: { type: VarKindType.constant, value: 'edited' },
         }}
         onChange={onChange}
       />,
@@ -113,5 +120,6 @@ describe('ToolForm show_on visibility', () => {
       type: VarKindType.mixed,
       value: 'reset-default',
     })
+    expect(patched.dependent).toEqual({ type: VarKindType.mixed, value: 'original' })
   })
 })

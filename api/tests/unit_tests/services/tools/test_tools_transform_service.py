@@ -370,6 +370,21 @@ def test_convert_tool_merges_runtime_parameters(
     assert [(p.name, p.label.en_US) for p in result.parameters] == expected
 
 
+def test_convert_tool_preserves_reset_on_change_from_declaration() -> None:
+    """Runtime overrides must retain declared reset dependencies without mutating the runtime parameter."""
+    base_parameter = _parameter("dependent", "Base Dependent", FORM)
+    base_parameter.reset_on_change = ["source"]
+    runtime_parameter = _parameter("dependent", "Runtime Dependent", FORM)
+    tool = make_runtime_tool(base_params=[base_parameter], runtime_params=[runtime_parameter])
+
+    result = ToolTransformService.convert_tool_entity_to_api_entity(tool, "test_tenant", None)
+
+    assert result.parameters is not None
+    assert result.parameters[0].label.en_US == "Runtime Dependent"
+    assert result.parameters[0].reset_on_change == ["source"]
+    assert runtime_parameter.reset_on_change == []
+
+
 class TestWorkflowProviderToUserProvider:
     @staticmethod
     def _controller(provider_id: str, prefix: str, icon_dark: dict[str, str] | None) -> WorkflowToolProviderController:

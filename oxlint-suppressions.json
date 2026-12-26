@@ -3217,11 +3217,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/_base/components/form-input-item.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/input-support-select-var.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 1

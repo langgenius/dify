@@ -16,7 +16,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useEffect, useId, useRef } from 'react'
+import { useCallback, useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -25,6 +25,7 @@ import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-se
 import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/model-selector'
 import { ToolDatePicker } from '@/app/components/tools/parameters/tool-date-picker'
 import { ToolDateRangePicker } from '@/app/components/tools/parameters/tool-date-range-picker'
+import { applyResetOnChange } from '@/app/components/tools/utils/reset-on-change'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import FormInputBoolean from '@/app/components/workflow/nodes/_base/components/form-input-boolean'
 import FormInputTypeSwitch from '@/app/components/workflow/nodes/_base/components/form-input-type-switch'
@@ -40,6 +41,7 @@ import {
   getFieldTitle,
   getVarKindType,
   mergeReasoningValue,
+  resetReasoningConfigEntry,
   resolveTargetVarType,
   updateInputAutoState,
   updateReasoningValue,
@@ -82,6 +84,24 @@ export function ReasoningConfigForm({
   const { t } = useTranslation(['plugin', 'tools', 'workflowAgent'])
   const language = useLanguage()
 
+  const handleChange = useCallback(
+    (nextValue: ReasoningConfigValue) => {
+      onChange(
+        applyResetOnChange({
+          schemas,
+          previousValue: value,
+          nextValue,
+          getResetValue: (schema, previousEntry) =>
+            resetReasoningConfigEntry(
+              schema,
+              previousEntry as ReasoningConfigValue[string] | undefined,
+            ),
+        }),
+      )
+    },
+    [onChange, schemas, value],
+  )
+
   const visibleSchemas = schemas.filter((s) => isReasoningConfigShowOnSatisfied(s.show_on, value))
 
   const schemasVarsKey = schemas.map((s) => s.variable).join('\0')
@@ -112,40 +132,40 @@ export function ReasoningConfigForm({
         }
       }
     }
-    if (patch) onChange(patch)
-  }, [visibleSchemas, schemas, schemasVarsKey, value, onChange])
+    if (patch) handleChange(patch)
+  }, [visibleSchemas, schemas, schemasVarsKey, value, handleChange])
 
   const handleAutomatic = (key: string, val: boolean, type: string) => {
-    onChange(updateInputAutoState(value, key, val, type))
+    handleChange(updateInputAutoState(value, key, val, type))
   }
 
   const handleTypeChange = (variable: string, defaultValue: unknown) => {
     return (newType: VarKindType) => {
-      onChange(updateVariableTypeValue(value, variable, newType, defaultValue))
+      handleChange(updateVariableTypeValue(value, variable, newType, defaultValue))
     }
   }
 
   const handleValueChange = (variable: string, varType: string) => {
     return (newValue: unknown) => {
-      onChange(updateReasoningValue(value, variable, varType, newValue))
+      handleChange(updateReasoningValue(value, variable, varType, newValue))
     }
   }
 
   const handleAppChange = (variable: string) => {
     return (app: { app_id: string; inputs: Record<string, unknown>; files?: unknown[] }) => {
-      onChange(updateReasoningValue(value, variable, FormTypeEnum.appSelector, app))
+      handleChange(updateReasoningValue(value, variable, FormTypeEnum.appSelector, app))
     }
   }
 
   const handleModelChange = (variable: string) => {
     return (model: Record<string, unknown>) => {
-      onChange(mergeReasoningValue(value, variable, model))
+      handleChange(mergeReasoningValue(value, variable, model))
     }
   }
 
   const handleVariableSelectorChange = (variable: string) => {
     return (newValue: ValueSelector | string) => {
-      onChange(updateVariableSelectorValue(value, variable, newValue))
+      handleChange(updateVariableSelectorValue(value, variable, newValue))
     }
   }
 

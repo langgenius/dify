@@ -5910,6 +5910,7 @@ Tool-specific parameter declaration and invocation-value normalization.
 | placeholder | [I18nObject](#i18nobject) | The placeholder presented to the user | No |
 | precision | integer |  | No |
 | required | boolean |  | No |
+| reset_on_change | [ string ] | Reset this parameter to its default value when any listed sibling parameter changes | No |
 | scope | string |  | No |
 | show_on | [ [PluginParameterShowOnCondition](#pluginparametershowoncondition) ] | If non-empty, this parameter is visible only when sibling values match every condition | No |
 | template | [PluginParameterTemplate](#pluginparametertemplate) |  | No |
