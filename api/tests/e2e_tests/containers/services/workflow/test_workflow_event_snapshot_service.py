@@ -19,11 +19,12 @@ from core.workflow.nodes.human_input.entities import (
     UserActionConfig,
 )
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus, ValueSourceType
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, PauseReason
-from graphon.entities.pause_reason import HitlRequired
+from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from enums.creator import CreatorUserRole
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.human_input import HumanInputForm
 from models.model import AppMode
 from models.workflow import WorkflowPauseReason, WorkflowRun, WorkflowType
@@ -48,12 +49,12 @@ class _FakePauseEntity(WorkflowPauseEntity):
         return self.workflow_run_id
 
     @override
-    def get_state(self) -> bytes:
-        raise AssertionError("state is not required for snapshot tests")
+    def get_pause_reasons(self) -> tuple[()]:
+        return ()
 
     @override
-    def get_pause_reasons(self) -> tuple[PauseReason, ...]:
-        return ()
+    def get_state(self) -> bytes:
+        raise AssertionError("state is not required for snapshot tests")
 
     @property
     @override
@@ -87,6 +88,7 @@ def _build_resumption_context(workflow_run_id: str, form_id: str) -> WorkflowRes
     )
     runtime_state = RuntimeState(workflow_id="test-workflow", variable_pool=VariablePool(), start_at=0.0)
     runtime_state.variable_pool.add(("start", "options"), ["approve", "reject"])
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     runtime_state.graph_execution.pause(HitlRequired(session_id=form_id, node_id="node-id", node_title="Human Input"))
     wrapper = _WorkflowGenerateEntityWrapper(entity=generate_entity)
     return WorkflowResumptionContext(

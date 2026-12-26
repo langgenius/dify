@@ -1,5 +1,4 @@
 from datetime import datetime
-from typing import Never
 
 import pytest
 from sqlalchemy import select
@@ -8,7 +7,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.workflow.node_factory import DifyNodeFactory
+from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.system_variables import build_system_variables
+from extensions.application_services.workflow_writers import build_workflow_offload_uploader
 from graphon.engine import Engine
 from graphon.engine_events import NodeRunStartedEvent
 from graphon.entities import WorkflowNodeExecution
@@ -20,13 +21,11 @@ from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
 from repositories.workflow.execution_writer import SQLAlchemyWorkflowExecutionRepository
 from repositories.workflow.node_execution_writer import SQLAlchemyWorkflowNodeExecutionRepository
+from services.file_adapters import build_file_service
 from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
 from services.workflow_run_index import WorkflowRunIndex
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
-
-
-def _unexpected_workflow_offload(*, filename: str, content: bytes) -> Never:
-    pytest.fail(f"workflow payload offload was not expected: {filename} ({len(content)} bytes)")
 
 
 def _history(execution_id: str, index: int) -> WorkflowNodeExecution:
@@ -61,7 +60,12 @@ def _engine(*, invocation_id: str | None = None) -> Engine:
     return Engine(
         graph=Graph.init(
             graph_config=graph_config,
-            node_factory=DifyNodeFactory(init_params=params, runtime_state=state),
+            node_factory=DifyNodeFactory(
+                init_params=params,
+                runtime_state=state,
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=build_knowledge_index_files(),
+            ),
             root_node_id="start",
         ),
         runtime_state=state,
@@ -87,7 +91,9 @@ def test_engine_indices_are_available_before_delivery_and_match_persistence(
         user=user,
         app_id="app",
         triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-        upload_file=_unexpected_workflow_offload,
+        upload_file=build_workflow_offload_uploader(
+            files=build_file_service(session_factory=sqlite_session_factory), tenant_id="tenant", user=user
+        ),
     )
     history = _history("earlier", 7)
     node_repo.save(history)

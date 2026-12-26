@@ -45,7 +45,7 @@
   "studio.accessControl.description": "Steuern Sie den Zugriff auf diese App durch Anwenden einer IP-Richtlinie.",
   "studio.accessControl.downgradeDescription": "Die Zugriffskontrolle ist in den Tarifen Professional und Team verfügbar.",
   "studio.accessControl.downgradeTitle": "Diese App ist nicht mehr geschützt",
-  "studio.accessControl.emptyPoliciesReadOnly": "Bitte einen Workspace-Inhaber oder Administrator, eine IP-Richtlinie zu erstellen.",
+  "studio.accessControl.emptyPoliciesReadOnly": "Bitte ein Workspace-Mitglied, das IP-Richtlinien verwalten darf, eine zu erstellen.",
   "studio.accessControl.emptyPoliciesTitle": "In diesem Arbeitsbereich gibt es noch keine IP-Richtlinien",
   "studio.accessControl.entryLabel": "Zugriffskontrolle",
   "studio.accessControl.ipPolicy": "IP-Richtlinie",

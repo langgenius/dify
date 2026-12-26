@@ -1,27 +1,46 @@
 """Backend behavior that permissive repository substitutes previously hid."""
 
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import event, select
-from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Mapper, Session, sessionmaker
 
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from extensions.application_services.rag_pipeline import build_pipeline_node_engine
 from extensions.ext_storage import storage as state_storage
 from graphon.entities.pause_reason import SchedulingPause
 from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.dataset import Pipeline
 from models.workflow import WorkflowDraftVariable, WorkflowNodeExecutionModel, WorkflowPause, WorkflowRun
 from repositories.workflow.logstore.schema import WORKFLOW_NODE_EXECUTION_LOGSTORE
-from services.rag_pipeline import rag_pipeline as pipeline_module
+from services.file_adapters import build_file_service
+from services.knowledge.entities.retrieval import (
+    KnowledgeRetrievalRequest,
+    KnowledgeRetrievalResult,
+    RetrievableDataset,
+)
+from services.rag_pipeline.adapters import node_engine as pipeline_module
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account
 from tests.unit_tests.repositories.workflow.storage_contracts.entities import START, node, run
 from tests.unit_tests.repositories.workflow.storage_contracts.harness import StorageContract
+
+
+class _UnusedKnowledgeRetriever:
+    def list_datasets(self, *, tenant_id: str, dataset_ids: Sequence[str]) -> list[RetrievableDataset]:
+        del tenant_id, dataset_ids
+        raise AssertionError("Datasource debugging should not list datasets")
+
+    def retrieve(
+        self, request: KnowledgeRetrievalRequest, *, request_metadata: Mapping[str, object] | None
+    ) -> KnowledgeRetrievalResult:
+        del request, request_metadata
+        raise AssertionError("Datasource debugging should not query knowledge")
 
 
 @dataclass(frozen=True)
@@ -34,11 +53,6 @@ class _DraftWorkflow:
 
     def get_enclosing_node_type_and_id(self, config: dict[str, object]) -> None:
         del config
-
-
-@dataclass(frozen=True)
-class _Database:
-    engine: Engine
 
 
 def _apply_mysql_datetime_precision(sessions: sessionmaker[Session], *, round_fraction: bool) -> None:
@@ -162,13 +176,20 @@ def test_datasource_debug_returns_result_and_saves_draft_before_async_delivery(
     actor = make_account(account_id="actor-1")
     execution = node().model_copy(update={"node_type": BuiltinNodeTypes.DATASOURCE})
     workflow = _DraftWorkflow(id="workflow-1")
-    engine = storage.sessions.kw["bind"]
-    assert isinstance(engine, Engine)
-    monkeypatch.setattr(pipeline_module, "db", _Database(engine=engine))
-    trace = Mock()
+    traces: list[dict[str, object]] = []
+
+    def trace(**kwargs: object) -> None:
+        traces.append(kwargs)
+
     monkeypatch.setattr(pipeline_module, "enqueue_draft_node_execution_trace", trace)
     with storage.sessions() as session:
-        service = pipeline_module.RagPipelineService(session, session_maker=storage.sessions)
+        service = build_pipeline_node_engine(
+            storage.sessions,
+            build_file_service(session_factory=storage.sessions),
+            storage.nodes(),
+            _UnusedKnowledgeRetriever(),
+            session,
+        )
         monkeypatch.setattr(service, "get_draft_workflow", lambda **_kwargs: workflow)
         monkeypatch.setattr(service, "_handle_node_run_result", lambda **_kwargs: execution)
 
@@ -188,7 +209,9 @@ def test_datasource_debug_returns_result_and_saves_draft_before_async_delivery(
         )
         assert variable is not None
         assert variable.get_value(session=session).value == [1, 2]
-    trace.assert_called_once()
+    assert len(traces) == 1
+    assert traces[0]["execution"] is response
+    assert traces[0]["user_id"] == actor.id
     storage.settle()
     assert storage.nodes().get_execution_by_id(execution.id, "tenant-1") is not None
 

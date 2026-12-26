@@ -20,15 +20,26 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import {
   createDebugConfigurationFixture,
   createModelConfigFixture,
 } from '@/test/fixtures/debug-configuration'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ModelModeType, TransferMethod } from '@/types/app'
 import { APP_CHAT_WITH_MULTIPLE_MODEL_RESTART } from '../../types'
 import DebugWithMultipleModel from '../index'
+
+const navigation = createTestNavigation({
+  url: '/app/app-1/configuration',
+  params: { appId: 'app-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   stream: vi.fn<import('@/test/stream-recorder').RecordedStreamCall>(),
@@ -70,11 +81,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  usePathname: () => '/app/app-1/configuration',
-}))
 
 const models = [
   { id: 'first', model: 'gpt-4', provider: 'openai', parameters: { temperature: 0.2 } },
@@ -137,8 +143,7 @@ function setup({
   })
   renderWithConsoleQuery(
     <NuqsTestingAdapter>
-      {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its own Provider. */}
-      <ConfigContext.Provider value={config}>
+      <ConfigContext value={config}>
         <FeaturesProvider features={{ ...createFeaturesStore().getState().features, ...features }}>
           <EventEmitterContextProvider>
             <Restart />
@@ -150,10 +155,10 @@ function setup({
               checkCanSend={checkCanSend}
             />
             <AppToaster />
-            <AppToaster manager={appConfigurationToastManager} />
+            <AppToaster toastManager={appConfigurationToastManager} />
           </EventEmitterContextProvider>
         </FeaturesProvider>
-      </ConfigContext.Provider>
+      </ConfigContext>
     </NuqsTestingAdapter>,
     { queryClient },
   )
@@ -312,7 +317,7 @@ it('uploads once and includes the attachment only for the model supporting visio
     },
   })
   const file = new File(['image'], 'diagram.png', { type: 'image/png' })
-  fireEvent.drop(screen.getByRole('textbox'), { dataTransfer: { files: [file] } })
+  fireEvent.drop(screen.getByRole('textbox'), { dataTransfer: { types: ['Files'], files: [file] } })
   await waitFor(() => expect(api.upload).toHaveBeenCalledTimes(1))
   expect(api.upload.mock.lastCall![0].body.file).toEqual(file)
   await send(user, 'Describe this diagram')

@@ -8,10 +8,11 @@ from faker import Faker
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.creator import CreatorUserRole
 from extensions.application_services import workflow_storage
 from graphon.enums import WorkflowNodeExecutionStatus
 from machinery.context import RequestContext
-from models.enums import ConversationFromSource, ConversationStatus, CreatorUserRole
+from models.enums import ConversationFromSource, ConversationStatus
 from models.model import (
     AppMode,
     Conversation,
@@ -37,10 +38,10 @@ class TestWorkflowRunService:
         workflow_runs = DifyAPISQLAlchemyWorkflowRunRepository(session_maker=session_factory)
         return WorkflowRunService(
             workflow_runs=workflow_runs,
+            session_factory=session_factory,
             node_executions=workflow_storage.create_api_workflow_node_execution_repository(
                 session_maker=session_factory
             ),
-            session_factory=session_factory,
         )
 
     @pytest.fixture

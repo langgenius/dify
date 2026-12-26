@@ -42,13 +42,13 @@ export function AdvancedActions({
 
   return (
     <div className="flex items-center gap-x-1">
-      <Button size="small" variant="secondary" onClick={onCancel}>
+      <Button size="sm" variant="secondary" onClick={onCancel}>
         {t(($) => $['operation.cancel'], { ns: 'common' })}
       </Button>
       <Button
         className="flex items-center"
         disabled={isConfirmDisabled}
-        size="small"
+        size="sm"
         variant="primary"
         onClick={onConfirm}
       >

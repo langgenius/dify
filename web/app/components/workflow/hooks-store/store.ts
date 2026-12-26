@@ -1,5 +1,9 @@
+import type {
+  WorkflowRunDetailResponse,
+  WorkflowRunNodeExecutionResponse,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { SchemaDefinitionItemResponse } from '@dify/contracts/api/console/spec/types.gen'
-import type { FileUpload } from '../../base/features/types'
+import type { FileUpload } from '@/app/components/base/features/types'
 import type {
   BlockEnum,
   Node,
@@ -11,10 +15,16 @@ import type { StreamCallbacks } from '@/service/event-stream'
 import type { EnvironmentVariablePatch } from '@/service/workflow'
 import type { VarInInspect } from '@/types/workflow'
 import { noop } from 'es-toolkit/function'
-import { use } from 'react'
+import { createContext, use } from 'react'
 import { useStore as useZustandStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
-import { HooksStoreContext } from './provider'
+
+export type WorkflowRunCallbacks = StreamCallbacks & {
+  onExternalWorkflowSnapshot?: (
+    run: WorkflowRunDetailResponse,
+    executions: WorkflowRunNodeExecutionResponse[],
+  ) => void
+}
 
 export type AvailableNodesMetaData = {
   nodes: NodeDefault[]
@@ -61,7 +71,7 @@ type CommonHooksFnMap = {
   handleBackupDraft: () => void
   handleLoadBackupDraft: () => void
   handleRestoreFromPublishedWorkflow: (...args: any[]) => void
-  handleRun: (params: any, callback?: StreamCallbacks, options?: any) => void
+  handleRun: (params: any, callback?: WorkflowRunCallbacks, options?: any) => void
   handleStopRun: (...args: any[]) => void
   handleStartWorkflowRun: () => void
   handleWorkflowStartRunInWorkflow: () => void
@@ -71,22 +81,12 @@ type CommonHooksFnMap = {
   handleWorkflowTriggerPluginRunInWorkflow: (nodeId?: string) => void
   handleWorkflowRunAllTriggersInWorkflow: (nodeIds: string[]) => void
   availableNodesMetaData?: AvailableNodesMetaData
-  exportCheck?: () => Promise<void>
-  handleExportDSL?: (include?: boolean, flowId?: string) => Promise<boolean>
-  isExporting: boolean
   fetchInspectVars: (params: {
     passInVars?: boolean
     vars?: VarInInspect[]
     passedInAllPluginInfoList?: WorkflowPluginCatalogs
     passedInSchemaTypeDefinitions?: SchemaDefinitionItemResponse[]
   }) => Promise<void>
-  hasNodeInspectVars: (nodeId: string) => boolean
-  hasSetInspectVar: (
-    nodeId: string,
-    name: string,
-    sysVars: VarInInspect[],
-    conversationVars: VarInInspect[],
-  ) => boolean
   fetchInspectVarValue: (
     selector: ValueSelector,
     schemaTypeDefinitions: SchemaDefinitionItemResponse[],
@@ -97,7 +97,6 @@ type CommonHooksFnMap = {
   deleteInspectVar: (nodeId: string, varId: string) => Promise<void>
   deleteNodeInspectorVars: (nodeId: string) => Promise<void>
   deleteAllInspectorVars: () => Promise<void>
-  isInspectVarEdited: (nodeId: string, name: string) => boolean
   resetToLastRunVar: (nodeId: string, varId: string) => Promise<void>
   invalidateSysVarValues: () => void
   resetConversationVar: (varId: string) => Promise<void>
@@ -129,12 +128,7 @@ export const createHooksStore = ({
   availableNodesMetaData = {
     nodes: [],
   },
-  exportCheck = async () => noop(),
-  handleExportDSL = async () => false,
-  isExporting = false,
   fetchInspectVars = async () => noop(),
-  hasNodeInspectVars = () => false,
-  hasSetInspectVar = () => false,
   fetchInspectVarValue = async () => noop(),
   editInspectVarValue = async () => noop(),
   renameInspectVarName = async () => noop(),
@@ -142,7 +136,6 @@ export const createHooksStore = ({
   deleteInspectVar = async () => noop(),
   deleteNodeInspectorVars = async () => noop(),
   deleteAllInspectorVars = async () => noop(),
-  isInspectVarEdited = () => false,
   resetToLastRunVar = async () => noop(),
   invalidateSysVarValues = noop,
   resetConversationVar = async () => noop(),
@@ -168,12 +161,7 @@ export const createHooksStore = ({
     handleWorkflowTriggerPluginRunInWorkflow,
     handleWorkflowRunAllTriggersInWorkflow,
     availableNodesMetaData,
-    exportCheck,
-    handleExportDSL,
-    isExporting,
     fetchInspectVars,
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -181,7 +169,6 @@ export const createHooksStore = ({
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,
@@ -190,6 +177,10 @@ export const createHooksStore = ({
     accessControl,
   }))
 }
+
+type HooksStore = ReturnType<typeof createHooksStore>
+
+export const HooksStoreContext = createContext<HooksStore | null | undefined>(null)
 
 export function useHooksStore<T>(selector: (state: Shape) => T): T {
   const store = use(HooksStoreContext)

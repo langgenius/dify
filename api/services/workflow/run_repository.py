@@ -7,10 +7,11 @@ from typing import Protocol
 from sqlalchemy.orm import Session
 
 from core.workflow.nodes.human_input.pause_reason import PauseReason as DifyPauseReason
+from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import PauseReason as GraphonPauseReason
 from graphon.enums import WorkflowType
 from libs.infinite_scroll_pagination import InfiniteScrollPagination
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowAppLog, WorkflowArchiveLog, WorkflowPause, WorkflowPauseReason, WorkflowRun
 from services.workflow.run_entities import (
     AppWorkflowRunStats,
@@ -19,6 +20,7 @@ from services.workflow.run_entities import (
     DailyTerminalsStats,
     DailyTokenCostStats,
     RunsWithRelatedCountsDict,
+    SentExternalCancellation,
     WorkflowPauseEntity,
     WorkflowRunCleanupRef,
     WorkflowRunMessageRef,
@@ -46,6 +48,12 @@ class APIWorkflowRunRepository(Protocol):
     that are specific to service-layer needs, including pagination, filtering,
     and bulk operations with data backup support.
     """
+
+    def get_sent_external_cancellations(
+        self, *, tenant_id: str, app_id: str, run_id: str
+    ) -> dict[str, SentExternalCancellation]:
+        """Return only sent cancellation requests for the scoped run."""
+        ...
 
     def get_message_refs(
         self, *, app_id: str, workflow_run_ids: Sequence[str]
@@ -569,17 +577,6 @@ class APIWorkflowRunRepository(Protocol):
         task_id: str,
     ) -> bool: ...
 
-    def has_active_workflow_pause(
-        self,
-        session: Session,
-        *,
-        tenant_id: str,
-        app_id: str,
-        run_id: str,
-    ) -> bool: ...
-
-    def get_legacy_pause_reasons(self, session: Session, pause_id: str) -> Sequence[DifyPauseReason]: ...
-
     def get_legacy_form_tokens(self, session: Session, *, form_ids: Sequence[str]) -> dict[str, str]: ...
 
     def stop_paused_workflow_task(
@@ -590,6 +587,41 @@ class APIWorkflowRunRepository(Protocol):
         task_id: str,
         owner: tuple[CreatorUserRole, str] | None,
     ) -> WorkflowRun | None: ...
+
+    def fail_workflow_pause(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        workflow_run_id: str,
+        pause_id: str,
+        error: str,
+    ) -> WorkflowRun | None:
+        """Fail the specified active pause; return None if another attempt already transitioned it."""
+        ...
+
+    def has_active_workflow_pause(
+        self,
+        session: Session,
+        *,
+        tenant_id: str,
+        app_id: str,
+        run_id: str,
+    ) -> bool:
+        """Check for an unresumed pause in the complete tenant/app scope.
+
+        Use the caller's Session without managing its transaction. Callers
+        coordinating writes must lock the run first in the same transaction.
+        """
+        ...
+
+    def get_legacy_pause_reasons(self, session: Session, pause_id: str) -> Sequence[DifyPauseReason]:
+        """Load V1 presentation for an already-authorized pause using the caller's Session.
+
+        Only call when the checkpoint contains V1 references. This method does
+        not create a Session or manage its transaction.
+        """
+        ...
 
     def resume_workflow_pause(
         self,

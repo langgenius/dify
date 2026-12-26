@@ -5,10 +5,14 @@ import pytest
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.workflow.file_reference import build_file_reference
+from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowExecution
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
-from models import Account, CreatorUserRole, EndUser, Tenant, WorkflowRun
+from models import Account, EndUser, Tenant, WorkflowRun
 from models.enums import EndUserType, WorkflowRunTriggeredFrom
+from models.tools import ToolFile
+from repositories.entities.workflow_execution import WorkflowExecution as TimedWorkflowExecution
 from repositories.workflow.execution_writer import SQLAlchemyWorkflowExecutionRepository
 
 TABLES = (WorkflowRun,)
@@ -72,7 +76,7 @@ def sample_workflow_execution() -> WorkflowExecution:
 
 
 class TestSQLAlchemyWorkflowExecutionRepository:
-    def test_init_with_sessionmaker(self, sqlite_session_factory: sessionmaker[Session], account: Account):
+    def test_init_with_sessionmaker(self, sqlite_session_factory: sessionmaker[Session], account: Account) -> None:
         app_id = "test_app_id"
         triggered_from = WorkflowRunTriggeredFrom.APP_RUN
 
@@ -91,7 +95,7 @@ class TestSQLAlchemyWorkflowExecutionRepository:
         assert repo._creator_user_id == account.id
         assert repo._creator_user_role == CreatorUserRole.ACCOUNT
 
-    def test_init_with_engine(self, sqlite_engine: Engine, account: Account):
+    def test_init_with_engine(self, sqlite_engine: Engine, account: Account) -> None:
         repo = SQLAlchemyWorkflowExecutionRepository(
             session_factory=sqlite_engine,
             tenant_id=RESOURCE_TENANT_ID,
@@ -103,17 +107,17 @@ class TestSQLAlchemyWorkflowExecutionRepository:
         assert isinstance(repo._session_factory, sessionmaker)
         assert repo._session_factory.kw["bind"] is sqlite_engine
 
-    def test_init_invalid_session_factory(self, account: Account):
+    def test_init_invalid_session_factory(self, account: Account) -> None:
         with pytest.raises(ValueError, match="Invalid session_factory type"):
             SQLAlchemyWorkflowExecutionRepository(
-                session_factory="invalid",
+                session_factory=object(),  # type: ignore[arg-type]
                 tenant_id=RESOURCE_TENANT_ID,
                 user=account,
                 app_id=None,
                 triggered_from=None,
             )
 
-    def test_init_no_tenant_id(self, sqlite_session_factory: sessionmaker[Session]):
+    def test_init_no_tenant_id(self, sqlite_session_factory: sessionmaker[Session]) -> None:
         user = _make_account()
 
         with pytest.raises(ValueError, match="tenant_id is required"):
@@ -127,7 +131,7 @@ class TestSQLAlchemyWorkflowExecutionRepository:
 
     def test_init_uses_resource_tenant_when_account_has_no_current_tenant(
         self, sqlite_session_factory: sessionmaker[Session]
-    ):
+    ) -> None:
         user = _make_account()
 
         repo = SQLAlchemyWorkflowExecutionRepository(
@@ -141,7 +145,7 @@ class TestSQLAlchemyWorkflowExecutionRepository:
         assert repo._tenant_id == RESOURCE_TENANT_ID
         assert repo._creator_user_id == user.id
 
-    def test_init_with_end_user(self, sqlite_session_factory: sessionmaker[Session], end_user: EndUser):
+    def test_init_with_end_user(self, sqlite_session_factory: sessionmaker[Session], end_user: EndUser) -> None:
         repo = SQLAlchemyWorkflowExecutionRepository(
             session_factory=sqlite_session_factory,
             tenant_id=RESOURCE_TENANT_ID,
@@ -157,7 +161,7 @@ class TestSQLAlchemyWorkflowExecutionRepository:
         sqlite_session_factory: sessionmaker[Session],
         account: Account,
         sample_workflow_execution: WorkflowExecution,
-    ):
+    ) -> None:
         repo = SQLAlchemyWorkflowExecutionRepository(
             session_factory=sqlite_session_factory,
             tenant_id=RESOURCE_TENANT_ID,
@@ -185,7 +189,7 @@ class TestSQLAlchemyWorkflowExecutionRepository:
         sqlite_session_factory: sessionmaker[Session],
         account: Account,
         sample_workflow_execution: WorkflowExecution,
-    ):
+    ) -> None:
         repo = SQLAlchemyWorkflowExecutionRepository(
             session_factory=sqlite_session_factory,
             tenant_id=RESOURCE_TENANT_ID,
@@ -194,10 +198,10 @@ class TestSQLAlchemyWorkflowExecutionRepository:
             triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
         )
         # Test with empty/None fields
-        sample_workflow_execution.graph = None
-        sample_workflow_execution.inputs = None
+        sample_workflow_execution.graph = {}
+        sample_workflow_execution.inputs = {}
         sample_workflow_execution.outputs = None
-        sample_workflow_execution.error_message = None
+        sample_workflow_execution.error_message = ""
         sample_workflow_execution.finished_at = None
 
         db_model = repo._to_db_model(sample_workflow_execution)
@@ -213,7 +217,7 @@ class TestSQLAlchemyWorkflowExecutionRepository:
         sqlite_session_factory: sessionmaker[Session],
         account: Account,
         sample_workflow_execution: WorkflowExecution,
-    ):
+    ) -> None:
         repo = SQLAlchemyWorkflowExecutionRepository(
             session_factory=sqlite_session_factory,
             tenant_id=RESOURCE_TENANT_ID,
@@ -228,10 +232,11 @@ class TestSQLAlchemyWorkflowExecutionRepository:
 
     def test_to_db_model_missing_context(
         self,
+        monkeypatch: pytest.MonkeyPatch,
         sqlite_session_factory: sessionmaker[Session],
         account: Account,
         sample_workflow_execution: WorkflowExecution,
-    ):
+    ) -> None:
         repo = SQLAlchemyWorkflowExecutionRepository(
             session_factory=sqlite_session_factory,
             tenant_id=RESOURCE_TENANT_ID,
@@ -245,12 +250,12 @@ class TestSQLAlchemyWorkflowExecutionRepository:
             repo._to_db_model(sample_workflow_execution)
 
         repo._triggered_from = WorkflowRunTriggeredFrom.APP_RUN
-        repo._creator_user_id = None
+        repo._creator_user_id = ""
         with pytest.raises(ValueError, match="created_by is required"):
             repo._to_db_model(sample_workflow_execution)
 
         repo._creator_user_id = "some_id"
-        repo._creator_user_role = None
+        monkeypatch.setattr(repo, "_creator_user_role", None)
         with pytest.raises(ValueError, match="created_by_role is required"):
             repo._to_db_model(sample_workflow_execution)
 
@@ -261,7 +266,7 @@ class TestSQLAlchemyWorkflowExecutionRepository:
         sqlite_session: Session,
         account: Account,
         sample_workflow_execution: WorkflowExecution,
-    ):
+    ) -> None:
         repo = SQLAlchemyWorkflowExecutionRepository(
             session_factory=sqlite_session_factory,
             tenant_id=RESOURCE_TENANT_ID,
@@ -285,7 +290,7 @@ class TestSQLAlchemyWorkflowExecutionRepository:
         sqlite_session: Session,
         account: Account,
         sample_workflow_execution: WorkflowExecution,
-    ):
+    ) -> None:
         repo = SQLAlchemyWorkflowExecutionRepository(
             session_factory=sqlite_session_factory,
             tenant_id=RESOURCE_TENANT_ID,
@@ -310,7 +315,7 @@ class TestSQLAlchemyWorkflowExecutionRepository:
         sqlite_session: Session,
         account: Account,
         sample_workflow_execution: WorkflowExecution,
-    ):
+    ) -> None:
         repo = SQLAlchemyWorkflowExecutionRepository(
             session_factory=sqlite_session_factory,
             tenant_id=RESOURCE_TENANT_ID,
@@ -339,7 +344,7 @@ class TestSQLAlchemyWorkflowExecutionRepository:
         sqlite_session: Session,
         account: Account,
         sample_workflow_execution: WorkflowExecution,
-    ):
+    ) -> None:
         other_tenant_id = str(uuid4())
         other_account = _make_account(tenant_id=str(uuid4()))
         other_repo = SQLAlchemyWorkflowExecutionRepository(
@@ -365,3 +370,72 @@ class TestSQLAlchemyWorkflowExecutionRepository:
         persisted_model = sqlite_session.get(WorkflowRun, sample_workflow_execution.id_)
         assert persisted_model is not None
         assert persisted_model.tenant_id == other_tenant_id
+
+    @staticmethod
+    def test_save_terminal_workflow_result_with_tool_reference_in_text(
+        sqlite_session_factory: sessionmaker[Session],
+        account: Account,
+        sample_workflow_execution: WorkflowExecution,
+    ) -> None:
+        repository = SQLAlchemyWorkflowExecutionRepository(
+            sqlite_session_factory, RESOURCE_TENANT_ID, account, "app-1", WorkflowRunTriggeredFrom.APP_RUN
+        )
+        repository.save_synchronously(
+            sample_workflow_execution.model_copy(
+                update={"status": WorkflowExecutionStatus.RUNNING, "finished_at": None, "outputs": {}}
+            )
+        )
+        tool_file = ToolFile(
+            tenant_id=RESOURCE_TENANT_ID,
+            user_id=account.id,
+            conversation_id=None,
+            file_key="tools/report.png",
+            mimetype="image/png",
+            name="report.png",
+        )
+        with sqlite_session_factory.begin() as session:
+            session.add(tool_file)
+        output = {"text": f"Generated report: {build_file_reference(record_id=tool_file.id)}"}
+
+        repository.save_synchronously(sample_workflow_execution.model_copy(update={"outputs": output}))
+
+        with sqlite_session_factory() as session:
+            stored = session.get(WorkflowRun, sample_workflow_execution.id_)
+            assert stored is not None
+            assert stored.status == WorkflowExecutionStatus.SUCCEEDED
+            assert stored.outputs_dict == output
+
+    @staticmethod
+    def test_save_preserves_accumulated_duration_without_double_counting(
+        sqlite_session_factory: sessionmaker[Session],
+        account: Account,
+        sample_workflow_execution: WorkflowExecution,
+    ) -> None:
+        repository = SQLAlchemyWorkflowExecutionRepository(
+            sqlite_session_factory, RESOURCE_TENANT_ID, account, "app-1", WorkflowRunTriggeredFrom.APP_RUN
+        )
+        execution = TimedWorkflowExecution(
+            **(
+                sample_workflow_execution.model_dump()
+                | {"finished_at": None, "status": WorkflowExecutionStatus.RUNNING}
+            ),
+            accumulated_elapsed_time=5.0,
+        )
+        original_started_at = execution.started_at
+
+        for status, duration in [
+            (WorkflowExecutionStatus.RUNNING, 5.0),
+            (WorkflowExecutionStatus.PAUSED, 7.0),
+            (WorkflowExecutionStatus.SUCCEEDED, 9.0),
+        ]:
+            execution.status = status
+            execution.accumulated_elapsed_time = duration
+            if status == WorkflowExecutionStatus.SUCCEEDED:
+                execution.finished_at = datetime(2027, 1, 1, tzinfo=UTC)
+            repository.save(execution)
+            repository.save(execution)
+            with sqlite_session_factory() as session:
+                stored = session.get(WorkflowRun, execution.id_)
+                assert stored is not None
+                assert stored.elapsed_time == duration
+                assert stored.created_at == original_started_at.replace(tzinfo=None)

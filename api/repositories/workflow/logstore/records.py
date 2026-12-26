@@ -7,10 +7,11 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from core.workflow.node_execution import WorkflowNodeExecution as DifyWorkflowNodeExecution
+from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowNodeExecution
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from libs.datetime_utils import ensure_naive_utc, naive_utc_now
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
 
 logger = logging.getLogger(__name__)
@@ -100,6 +101,7 @@ def workflow_run_from_log(data: dict[str, Any]) -> WorkflowRun:
     model.exceptions_count = safe_int(data.get("exceptions_count", 0))
 
     # Optional fields
+    model.connection_context = data.get("connection_context") or None
     model.graph = data.get("graph")
     model.inputs = data.get("inputs")
     model.outputs = data.get("outputs")

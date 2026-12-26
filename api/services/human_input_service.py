@@ -39,7 +39,7 @@ from libs.datetime_utils import ensure_naive_utc, naive_utc_now
 from libs.exception import BaseHTTPException
 from models.human_input import RecipientType
 from models.model import App, AppMode
-from repositories.human_input_errors import FormAlreadyHandledError
+from services.errors.human_input import FormAlreadyHandledError
 from tasks.app_generate.workflow_execute_task import resume_app_execution
 
 _file_access_controller = DatabaseFileAccessController()

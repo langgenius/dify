@@ -19,8 +19,7 @@ from services.app.web_workflow_service import WebAppNotWorkflowError, WebWorkflo
 from services.errors.app import (
     IsDraftWorkflowError,
     TriggerWorkflowServiceModeUnavailableError,
-    WorkflowIdFormatError,
-    WorkflowNotFoundError,
+    WorkflowNotPublishedError,
 )
 from services.workflow.run_entities import WebWorkflowTarget
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -275,18 +274,26 @@ def test_composed_web_workflow_closes_sessions_before_quota_and_lazy_dispatch(
     assert boundary.operations == ["reserve", "enter", "commit", "exit"]
 
 
-@pytest.mark.parametrize(
-    ("workflow_id", "error"),
-    [("invalid", WorkflowIdFormatError), ("00000000-0000-0000-0000-000000000002", WorkflowNotFoundError)],
-)
-def test_workflow_lookup_failure_refunds_and_releases(
-    app_services: AppServices, boundary: Boundaries, workflow_id: str, error: type[Exception]
+def test_missing_publication_refunds_and_releases(
+    app_services: AppServices, boundary: Boundaries, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
-    with pytest.raises(error):
-        app_services.web_workflows.run(CONTEXT, app_mode="workflow", args={"inputs": {}, "workflow_id": workflow_id})
+    with sqlite_session_factory.begin() as session:
+        workflow = session.get(Workflow, WORKFLOW_ID)
+        assert workflow is not None
+        session.delete(workflow)
+    with pytest.raises(WorkflowNotPublishedError):
+        app_services.web_workflows.run(CONTEXT, app_mode="workflow", args={"inputs": {}})
     assert boundary.operations == ["reserve", "enter", "commit", "refund", "exit"]
     assert boundary.queued == []
     assert boundary.connections == 0
+
+
+def test_web_run_ignores_client_selected_versions(app_services: AppServices, boundary: Boundaries) -> None:
+    stream = app_services.web_workflows.run(CONTEXT, app_mode="workflow", args={"inputs": {}, "workflow_id": "invalid"})
+    next(stream)
+    close_stream(stream)
+    assert boundary.queued[0]["workflow_id"] == WORKFLOW_ID
+    assert boundary.queued[0]["args"] == {"inputs": {}}
 
 
 def test_explicit_draft_is_rejected_before_dispatch(

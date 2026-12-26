@@ -4,26 +4,29 @@ SQLAlchemy implementation of the WorkflowExecutionRepository.
 
 import json
 import logging
-from typing import override
+from typing import TypeVar, override
 
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
-from core.app.workflow.persistence_ports import WorkflowExecutionRepository
+from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowExecution
 from graphon.enums import WorkflowExecutionStatus
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from models import (
     Account,
-    CreatorUserRole,
     EndUser,
     WorkflowRun,
 )
 from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.entities.workflow_execution import WorkflowExecution as TimedWorkflowExecution
+from repositories.entities.workflow_execution import serialize_connection_context
+from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from services.workflow.persistence import WorkflowExecutionRepository
 
 logger = logging.getLogger(__name__)
+_SaveResult = TypeVar("_SaveResult")
 
 
 class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
@@ -102,6 +105,15 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
         if self._app_id is not None:
             db_model.app_id = self._app_id
         db_model.workflow_id = domain_model.workflow_id
+        if isinstance(domain_model, TimedWorkflowExecution) and domain_model.connection_context is not None:
+            db_model.connection_context = serialize_connection_context(
+                domain_model.connection_context,
+                tenant_id=self._tenant_id,
+                app_id=self._app_id,
+                workflow_id=domain_model.workflow_id,
+                end_user_id=self._creator_user_id if self._creator_user_role == CreatorUserRole.END_USER else None,
+                account_id=self._creator_user_id if self._creator_user_role == CreatorUserRole.ACCOUNT else None,
+            )
         db_model.triggered_from = self._triggered_from
 
         # No sequence number generation needed anymore
@@ -168,18 +180,34 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
         with self._session_factory() as session:
             existing_model = session.get(WorkflowRun, db_model.id, with_for_update=True)
             if existing_model:
-                if (
-                    existing_model.tenant_id != self._tenant_id
-                    or (self._app_id is not None and existing_model.app_id != self._app_id)
-                    or existing_model.workflow_id != execution.workflow_id
+                if existing_model.tenant_id != self._tenant_id or (
+                    self._app_id is not None and existing_model.app_id != self._app_id
                 ):
                     raise ValueError("Unauthorized access to workflow run")
+                if existing_model.workflow_id != execution.workflow_id:
+                    raise ValueError("Unauthorized access to workflow run: workflow identity mismatch")
                 # A delayed persistence task must not resurrect a durably stopped run.
                 if (
                     existing_model.stop_requested_at is not None
                     and existing_model.status == WorkflowExecutionStatus.STOPPED
                 ):
                     return
+                if db_model.connection_context is not None:
+                    if (
+                        existing_model.workflow_id != db_model.workflow_id
+                        or existing_model.created_by_role != db_model.created_by_role
+                        or existing_model.created_by != db_model.created_by
+                    ):
+                        raise ValueError("Connection context does not match the workflow execution identity.")
+                    # Runs predating the column can initialize it from their validated
+                    # execution snapshot. The row lock serializes that first write.
+                    if (
+                        existing_model.connection_context is not None
+                        and existing_model.connection_context != db_model.connection_context
+                    ):
+                        raise ValueError("Workflow execution connection choices are immutable.")
+                else:
+                    db_model.connection_context = existing_model.connection_context
                 # Preserve the original start time for pause/resume flows.
                 db_model.created_at = existing_model.created_at
                 if not include_payload:
@@ -191,6 +219,18 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
                 # The control repository owns these fields. Snapshot defaults must not clear them.
                 db_model.task_id = existing_model.task_id
                 db_model.stop_requested_at = existing_model.stop_requested_at
+
+            lock_new_workflow_upload_file_references(
+                session,
+                tenant_id=self._tenant_id,
+                previous_payloads=(
+                    existing_model.graph if existing_model is not None else None,
+                    existing_model.inputs if existing_model is not None else None,
+                ),
+                current_payloads=(db_model.graph, db_model.inputs),
+                previous_result_payloads=(existing_model.outputs if existing_model is not None else None,),
+                current_result_payloads=(db_model.outputs,),
+            )
 
             # SQLAlchemy merge intelligently handles both insert and update operations
             # based on the presence of the primary key

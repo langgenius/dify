@@ -6,7 +6,6 @@ import pytest
 from sqlalchemy import event
 
 from configs.feature import WorkflowStorageBackend, WorkflowStorageConfig
-from core.app.workflow.persistence_ports import OrderConfig
 from domain.workflow.retry_history import RETRY_HISTORY_PROCESS_DATA_KEY
 from enums import DeploymentEdition
 from extensions.ext_application_services import build_application_services
@@ -15,6 +14,7 @@ from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from machinery.context import RequestContext
 from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowNodeExecutionModel
+from services.workflow.persistence import OrderConfig, OrderDirection
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.unit_tests.repositories.workflow.storage_contracts.entities import START, node, run
 from tests.unit_tests.repositories.workflow.storage_contracts.harness import BACKENDS, StorageContract
@@ -208,7 +208,7 @@ def test_node_updates_and_order_are_shared_by_fresh_readers(storage: StorageCont
     actual = storage.nodes().get_executions_by_workflow_run("tenant-1", "app-1", "run-1")
     assert [item.id for item in actual] == ["execution-1", "execution-2"]
     assert all(item.status == WorkflowNodeExecutionStatus.SUCCEEDED for item in actual)
-    domain = storage.node_writer().get_by_workflow_execution("run-1", OrderConfig(["index"], "asc"))
+    domain = storage.node_writer().get_by_workflow_execution("run-1", OrderConfig(["index"], OrderDirection.ASC))
     assert [item.id for item in domain] == ["execution-1", "execution-2"]
     latest = storage.nodes().get_node_last_execution("tenant-1", "app-1", "workflow-1", "node-1")
     assert latest is not None
@@ -404,7 +404,7 @@ def test_node_history_is_not_silently_truncated_at_remote_page_size(storage: Sto
     details = storage.nodes().get_executions_by_workflow_run("tenant-1", "app-1", "run-1")
     assert len(details) == 1001
     assert len({execution.id for execution in details}) == 1001
-    history = storage.node_writer().get_by_workflow_execution("run-1", OrderConfig(["index"], "asc"))
+    history = storage.node_writer().get_by_workflow_execution("run-1", OrderConfig(["index"], OrderDirection.ASC))
     assert [execution.index for execution in history] == list(range(1001))
 
 

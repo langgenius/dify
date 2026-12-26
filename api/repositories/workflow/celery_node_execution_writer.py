@@ -1,5 +1,5 @@
 """
-Celery-based implementation of the WorkflowNodeExecutionRepository.
+Celery-based implementation of the WorkflowNodeExecutionWriter.
 
 This implementation uses Celery tasks for asynchronous storage operations,
 providing improved performance by offloading database operations to background workers.
@@ -7,21 +7,23 @@ providing improved performance by offloading database operations to background w
 
 import logging
 from collections.abc import Sequence
+from operator import attrgetter
 from typing import Any, override
 
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
-from core.app.workflow.persistence_ports import OrderConfig, WorkflowNodeExecutionRepository
+from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowNodeExecution
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
-from models import Account, CreatorUserRole, EndUser
+from models import Account, EndUser
 from models.workflow import WorkflowNodeExecutionTriggeredFrom
 from repositories.workflow.node_execution_writer import (
     SQLAlchemyWorkflowNodeExecutionRepository,
 )
 from repositories.workflow.offload import WorkflowOffloadUploader
+from services.workflow.persistence import OrderConfig, WorkflowNodeExecutionWriter
 from tasks.workflow_node_execution_tasks import (
     save_workflow_node_execution_task,
     save_workflow_node_executions_task,
@@ -30,9 +32,9 @@ from tasks.workflow_node_execution_tasks import (
 logger = logging.getLogger(__name__)
 
 
-class CeleryWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
+class CeleryWorkflowNodeExecutionRepository(WorkflowNodeExecutionWriter):
     """
-    Celery-based implementation of the WorkflowNodeExecutionRepository interface.
+    Celery-based implementation of the WorkflowNodeExecutionWriter interface.
 
     This implementation provides asynchronous storage capabilities by using Celery tasks
     to handle database operations in background workers. This improves performance by
@@ -295,7 +297,8 @@ class CeleryWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
 
                 # Sort by multiple fields if specified
                 for field_name in reversed(order_config.order_by):
-                    result.sort(key=lambda x: getattr(x, field_name, 0), reverse=reverse)
+                    if field_name in WorkflowNodeExecution.model_fields:
+                        result.sort(key=attrgetter(field_name), reverse=reverse)
 
             logger.debug(
                 "Retrieved %d workflow node executions for execution %s from cache",

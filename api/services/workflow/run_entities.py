@@ -144,3 +144,9 @@ class DailyTokenCostStats(TypedDict):
 class AverageInteractionStats(TypedDict):
     date: str
     interactions: float
+
+
+class SentExternalCancellation(NamedTuple):
+    invocation_id: str
+    external_task_id: str | None
+    cancellation_state: str

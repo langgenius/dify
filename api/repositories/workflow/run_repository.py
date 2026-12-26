@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.workflow.nodes.human_input.pause_reason import (
     PauseReason as DifyPauseReason,
 )
+from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import (
     PauseReason as GraphonPauseReason,
 )
@@ -41,9 +42,11 @@ from libs.helper import convert_datetime_to_date
 from libs.infinite_scroll_pagination import InfiniteScrollPagination
 from libs.time_parser import get_time_threshold
 from models import Message
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
+from models.external_agent import ExternalAgentInvocation
 from models.workflow import WorkflowAppLog, WorkflowArchiveLog, WorkflowPause, WorkflowPauseReason, WorkflowRun
 from repositories.workflow.pause_repository import WorkflowPauseRepository
+from services.external_agents.runtime_contracts import LocalState
 from services.retention.workflow_run.tenant_prefix import tenant_prefix_condition
 from services.workflow.run_entities import (
     AppWorkflowRunStats,
@@ -52,6 +55,7 @@ from services.workflow.run_entities import (
     DailyTerminalsStats,
     DailyTokenCostStats,
     RunsWithRelatedCountsDict,
+    SentExternalCancellation,
     WorkflowPauseEntity,
     WorkflowRunCleanupRef,
     WorkflowRunMessageRef,
@@ -275,6 +279,40 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
         pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run.id).with_for_update())
         if pause is not None and pause.resumed_at is None:
             pause.resumed_at = finished_at
+
+    @override
+    def get_sent_external_cancellations(
+        self, *, tenant_id: str, app_id: str, run_id: str
+    ) -> dict[str, SentExternalCancellation]:
+        """Read actual cancellation requests sent for stopped External Agent nodes in this run."""
+        snapshot = ExternalAgentInvocation.runtime_snapshot
+        with self._session_maker() as session:
+            rows = session.execute(
+                select(
+                    ExternalAgentInvocation.node_execution_id,
+                    ExternalAgentInvocation.id,
+                    ExternalAgentInvocation.remote_task_id,
+                    ExternalAgentInvocation.cancel_state,
+                )
+                .where(
+                    ExternalAgentInvocation.tenant_id == tenant_id,
+                    ExternalAgentInvocation.app_id == app_id,
+                    ExternalAgentInvocation.workflow_run_id == run_id,
+                    ExternalAgentInvocation.deleted_at.is_(None),
+                    ExternalAgentInvocation.local_state == LocalState.STOPPED,
+                    snapshot["cancel_request_sent"].as_boolean().is_(True),
+                )
+                .order_by(ExternalAgentInvocation.sequence)
+            )
+            return {
+                node_id: SentExternalCancellation(
+                    invocation_id=invocation_id,
+                    external_task_id=remote_task_id,
+                    cancellation_state=cancel_state,
+                )
+                for node_id, invocation_id, remote_task_id, cancel_state in rows
+                if node_id is not None
+            }
 
     @override
     def get_workflow_run_by_id_without_tenant(
@@ -1184,6 +1222,14 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
         )
 
     @override
+    def fail_workflow_pause(
+        self, *, tenant_id: str, app_id: str, workflow_run_id: str, pause_id: str, error: str
+    ) -> WorkflowRun | None:
+        """Fail only the matching active pause and return the transitioned run, or None if it changed."""
+        return self._pauses.fail_workflow_pause(
+            tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id, pause_id=pause_id, error=error
+        )
+
     def resume_workflow_pause(
         self,
         workflow_run_id: str,

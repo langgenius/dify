@@ -2,8 +2,11 @@
 
 from typing import Protocol
 
-from models.model import UploadFile
+
+class UploadedPayload(Protocol):
+    @property
+    def id(self) -> str: ...
 
 
 class WorkflowOffloadUploader(Protocol):
-    def __call__(self, *, filename: str, content: bytes) -> UploadFile: ...
+    def __call__(self, *, filename: str, content: bytes) -> UploadedPayload: ...

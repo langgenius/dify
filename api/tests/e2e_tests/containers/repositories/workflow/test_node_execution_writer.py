@@ -14,7 +14,7 @@ from sqlalchemy import Engine, event, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Mapper, Session, sessionmaker
 
-from core.app.workflow.persistence_ports import OrderConfig
+from enums.creator import CreatorUserRole
 from extensions.application_services.workflow_writers import build_workflow_offload_uploader
 from graphon.entities import WorkflowNodeExecution
 from graphon.enums import (
@@ -24,10 +24,11 @@ from graphon.enums import (
 )
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from models.account import Account, Tenant
-from models.enums import CreatorUserRole
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
 from repositories.workflow.celery_node_execution_writer import CeleryWorkflowNodeExecutionRepository
 from repositories.workflow.node_execution_writer import SQLAlchemyWorkflowNodeExecutionRepository
+from services.file_adapters import build_file_service
+from services.workflow.persistence import OrderConfig, OrderDirection
 from tasks.workflow_node_execution_tasks import save_workflow_node_execution_task
 
 
@@ -56,7 +57,9 @@ def _make_repo(session: Session, account: Account, app_id: str) -> SQLAlchemyWor
         app_id=app_id,
         triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
         upload_file=build_workflow_offload_uploader(
-            session_factory=sessionmaker(bind=engine, expire_on_commit=False), tenant_id=tenant_id, user=account
+            files=build_file_service(session_factory=sessionmaker(bind=engine), expire_on_commit=False),
+            tenant_id=tenant_id,
+            user=account,
         ),
     )
 
@@ -210,7 +213,7 @@ class TestGetByWorkflowExecution:
         )
         db_session_with_containers.commit()
 
-        order_config = OrderConfig(order_by=["index"], order_direction="desc")
+        order_config = OrderConfig(order_by=["index"], order_direction=OrderDirection.DESC)
         result = repo.get_by_workflow_execution(
             workflow_execution_id=workflow_run_id,
             order_config=order_config,
@@ -471,7 +474,9 @@ def test_celery_and_sync_insert_race_updates_the_original_row(
         user=account,
         app_id=app_id,
         triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-        upload_file=build_workflow_offload_uploader(session_factory=sessions, tenant_id=tenant_id, user=account),
+        upload_file=build_workflow_offload_uploader(
+            files=build_file_service(session_factory=sessions), tenant_id=tenant_id, user=account
+        ),
     )
     execution_id = str(uuid4())
     started = WorkflowNodeExecution(

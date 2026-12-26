@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 
-from models.enums import CreatorUserRole
+from enums.creator import CreatorUserRole
 from services.workflow.run_repository import APIWorkflowRunRepository
 
 

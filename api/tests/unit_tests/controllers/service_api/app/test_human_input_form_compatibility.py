@@ -44,6 +44,7 @@ from core.human_input_v2.shared.values import TenantId
 from core.workflow.nodes.human_input.entities import FormDefinition
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus, ValueSourceType
 from core.workflow.nodes.human_input_v2.entities import Initiator
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_storage import Storage
 from extensions.storage.opendal_storage import OpenDALStorage
@@ -54,7 +55,7 @@ from graphon.variables.segments import ArrayFileSegment, FileSegment
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import ExternalApi
 from models.account import TenantAccountJoin, TenantAccountRole
-from models.enums import CreatorUserRole, EndUserType, WorkflowRunTriggeredFrom
+from models.enums import EndUserType, WorkflowRunTriggeredFrom
 from models.human_input import HumanInputForm as LegacyForm
 from models.human_input import HumanInputFormRecipient as LegacyRecipient
 from models.human_input import RecipientType
@@ -287,7 +288,6 @@ def approval(
     database = SQLAlchemy()
     monkeypatch.setattr(database, "session", database_sessions)
     monkeypatch.setattr(wraps, "db", database)
-    monkeypatch.setattr(controller, "db", database)
 
     def authenticate(_token_type: str) -> ApiToken:
         if flask_request.headers.get("Authorization") != _HEADERS["Authorization"]:
@@ -766,28 +766,27 @@ def test_stopping_a_paused_run_expires_its_form(approval: Approval, method: str)
 
 @pytest.mark.parametrize("approval", ["2"], indirect=True)
 @pytest.mark.parametrize("method", ["GET", "POST"])
-@pytest.mark.parametrize("inputs", [_INPUTS, {}], ids=["valid-inputs", "invalid-inputs"])
-def test_already_stopped_runs_cannot_expose_or_accept_waiting_forms(
-    approval: Approval, method: str, inputs: dict[str, JsonValue]
-) -> None:
+def test_already_stopped_runs_cannot_expose_or_accept_waiting_forms(approval: Approval, method: str) -> None:
     # A stopped run must not be overridden by a still-waiting form snapshot.
     with approval.sessions.begin() as session:
         run = session.get(WorkflowRun, approval.run_id)
         assert run is not None
         run.status = WorkflowExecutionStatus.STOPPED
-    response = approval.client.open(
-        _PATH,
-        method=method,
-        headers=_HEADERS,
-        json={"user": "reviewer", "action": "approve", "inputs": inputs},
-    )
-    assert response.status_code == 412, response.json
-    assert response.json is not None
-    assert response.json["code"] == "human_input_form_expired"
-    assert approval.submission() is None
-    assert approval.published == []
-    with approval.sessions() as session:
-        assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputAuditEvent)) == 0
+    input_cases: tuple[dict[str, JsonValue], ...] = (_INPUTS, {})
+    for inputs in input_cases:
+        response = approval.client.open(
+            _PATH,
+            method=method,
+            headers=_HEADERS,
+            json={"user": "reviewer", "action": "approve", "inputs": inputs},
+        )
+        assert response.status_code == 412, response.json
+        assert response.json is not None
+        assert response.json["code"] == "human_input_form_expired"
+        assert approval.submission() is None
+        assert approval.published == []
+        with approval.sessions() as session:
+            assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputAuditEvent)) == 0
 
 
 @pytest.mark.parametrize("approval", ["2"], indirect=True)
@@ -978,11 +977,9 @@ def test_submits_existing_upload_references_for_file_and_file_list_inputs(
 
 
 @pytest.mark.parametrize("approval", ["2"], indirect=True)
-@pytest.mark.parametrize("method", ["GET", "POST"])
 @pytest.mark.parametrize("auth_type", [SubmissionAuthType.CONSOLE, SubmissionAuthType.EMAIL_OTP, SubmissionAuthType.IM])
 def test_v2_rejects_tokens_from_other_authentication_surfaces(
     approval: Approval,
-    method: str,
     auth_type: SubmissionAuthType,
 ) -> None:
     with approval.sessions.begin() as session:
@@ -993,15 +990,16 @@ def test_v2_rejects_tokens_from_other_authentication_surfaces(
                 auth_type=auth_type,
             )
         )
-    response = approval.client.open(
-        _PATH,
-        method=method,
-        headers=_HEADERS,
-        json={"user": "reviewer", "action": "approve", "inputs": _INPUTS},
-    )
-    assert response.status_code == 404
-    assert approval.submission() is None
-    assert approval.published == []
+    for method in ("GET", "POST"):
+        response = approval.client.open(
+            _PATH,
+            method=method,
+            headers=_HEADERS,
+            json={"user": "reviewer", "action": "approve", "inputs": _INPUTS},
+        )
+        assert response.status_code == 404
+        assert approval.submission() is None
+        assert approval.published == []
 
 
 @pytest.mark.parametrize("approval", ["2"], indirect=True)

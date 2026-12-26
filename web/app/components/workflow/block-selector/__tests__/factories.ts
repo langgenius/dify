@@ -47,7 +47,7 @@ export const createToolProvider = (
   labels: [],
   plugin_id: 'plugin-1',
   tools: [createTool('tool-a', 'Tool A')],
-  meta: { version: '1.0.0' } as ToolWithProvider['meta'],
+  meta: { version: '1.0.0' },
   plugin_unique_identifier: 'plugin-1@1.0.0',
   ...overrides,
 })

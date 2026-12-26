@@ -24,6 +24,7 @@ from controllers.inner_api.app.app import (
     EnterpriseAppList,
     EnterpriseAppPaginationResponse,
 )
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from models import Account, App, Tenant
 from models.account import AccountStatus
@@ -41,7 +42,6 @@ from models.enums import (
     AppTriggerStatus,
     AppTriggerType,
     ConversationFromSource,
-    CreatorUserRole,
     CustomizeTokenStrategy,
     InvokeFrom,
     MessageStatus,
@@ -53,7 +53,8 @@ from models.workflow import Workflow, WorkflowRun, WorkflowType
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.workflow.run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services.app.enterprise_app_service import EnterpriseAppService
-from services.workflow.run_repository import APIWorkflowRunRepository, AppWorkflowRunStats
+from services.workflow.run_entities import AppWorkflowRunStats
+from services.workflow.run_repository import APIWorkflowRunRepository
 
 WS_A = "11111111-1111-1111-1111-111111111111"
 WS_B = "22222222-2222-2222-2222-222222222222"

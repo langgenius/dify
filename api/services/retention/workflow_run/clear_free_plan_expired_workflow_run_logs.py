@@ -22,6 +22,7 @@ from extensions.ext_database import db
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
 from services.billing_client.billing import SubscriptionPlanItem
 from services.billing_service import BillingService
+from services.external_agents.retention import ExternalDeletionKind
 from services.workflow.run_entities import RunsWithRelatedCountsDict, WorkflowRunCleanupRef
 from services.workflow.run_repository import APIWorkflowRunRepository
 
@@ -237,6 +238,9 @@ class WorkflowRunCleanup:
         if workflow_run_repo:
             self.workflow_run_repo = workflow_run_repo
         else:
+            # Lazy import to avoid circular dependencies during module import
+            from extensions.application_services import workflow_storage
+
             session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
             self.workflow_run_repo = workflow_storage.create_api_workflow_run_repository(session_maker)
 
@@ -385,6 +389,10 @@ class WorkflowRunCleanup:
                     continue
 
                 try:
+                    from extensions.application_services.external_agent_lifecycle import fence_external_parent
+
+                    for target_ref in target_refs:
+                        fence_external_parent(target_ref.tenant_id, ExternalDeletionKind.WORKFLOW_RUN, target_ref.id)
                     delete_start = time.monotonic()
                     counts = self.workflow_run_repo.delete_runs_with_related_by_ids(
                         target_run_ids,

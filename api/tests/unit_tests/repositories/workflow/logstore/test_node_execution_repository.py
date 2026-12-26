@@ -128,7 +128,7 @@ def test_writer_run_query_filters_by_configured_source(
 ) -> None:
     with patch("repositories.workflow.logstore.node_execution_writer.AliyunLogStore") as client:
         query = client.return_value.execute_sql
-        query.return_value = []
+        query.return_value = list[dict[str, object]]()
         writer = LogstoreWorkflowNodeExecutionWriter(
             session_factory=sqlite_session_factory,
             tenant_id="tenant-1",

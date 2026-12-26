@@ -2,8 +2,8 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
 import JsonImporter from '../json-importer'
-import { MittProvider, VisualEditorContext } from '../visual-editor/context'
-import { createVisualEditorStore } from '../visual-editor/store'
+import { MittProvider } from '../visual-editor/context'
+import { createVisualEditorStore, VisualEditorContext } from '../visual-editor/store'
 
 // Use the shared external Monaco shim, keeping Dify's code editor real.
 function setup() {
@@ -24,7 +24,7 @@ const submitButton = () => screen.getByRole('button', { name: /operation.submit/
 it.each(['[]', '42'])('rejects non-object JSON %s', async (value) => {
   const { user, onSubmit } = setup()
   await user.click(importButton())
-  await user.click(screen.getByTestId('monaco-editor'))
+  await user.click(await screen.findByTestId('monaco-editor'))
   await user.paste(value)
   await user.click(submitButton())
   expect(
@@ -39,7 +39,7 @@ it('rejects objects exceeding the real depth limit and accepts a corrected objec
   let nested: Record<string, unknown> = { leaf: 'value' }
   for (let level = 0; level < JSON_SCHEMA_MAX_DEPTH; level++) nested = { nested }
   await user.click(importButton())
-  const input = screen.getByTestId('monaco-editor')
+  const input = await screen.findByTestId('monaco-editor')
   await user.click(input)
   await user.paste(JSON.stringify(nested))
   await user.click(submitButton())
@@ -97,7 +97,7 @@ it('preserves empty arrays, primitive arrays and first-item schema inference', a
     objectFirst: [{ leaf: 'first' }, laterItem],
   }
   await user.click(importButton())
-  await user.click(screen.getByTestId('monaco-editor'))
+  await user.click(await screen.findByTestId('monaco-editor'))
   await user.paste(JSON.stringify(example))
   await user.click(submitButton())
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith(example)
@@ -107,7 +107,7 @@ it('preserves empty arrays, primitive arrays and first-item schema inference', a
 it('reports malformed JSON and allows correction without replacing JSON.parse', async () => {
   const { user, onSubmit } = setup()
   await user.click(importButton())
-  const input = screen.getByTestId('monaco-editor')
+  const input = await screen.findByTestId('monaco-editor')
   await user.clear(input)
   await user.paste('{bad')
   await user.click(submitButton())

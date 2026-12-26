@@ -285,7 +285,7 @@ class DatasetsApi(Resource):
     )
     def get(self, ctx: Context, workspace_id: str, *, query: DatasetListQuery):
         """List the workspace's knowledge bases, optionally filtered by name."""
-        page = application_services().knowledge.datasets.list_datasets(
+        page = application_services().knowledge.datasets.list_accessible_datasets(
             ctx.request_context,
             DatasetListFilter(page=query.page, limit=query.limit, keyword=query.query or None),
         )

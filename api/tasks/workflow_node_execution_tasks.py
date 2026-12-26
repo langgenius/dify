@@ -17,14 +17,16 @@ from core.db.session_factory import session_factory
 from core.workflow.node_execution import WorkflowNodeExecution as DifyWorkflowNodeExecution
 from core.workflow.node_execution_process_data import keep_agent_and_tool_ids
 from domain.workflow.retry_history import RETRY_HISTORY_PROCESS_DATA_KEY
+from enums.creator import CreatorUserRole
 from graphon.entities.workflow_node_execution import (
     WorkflowNodeExecution,
 )
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from libs.datetime_utils import ensure_naive_utc
-from models import CreatorUserRole, WorkflowNodeExecutionModel
+from models import WorkflowNodeExecutionModel
 from models.workflow import WorkflowNodeExecutionTriggeredFrom
+from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow_run_control import apply_workflow_stop_to_node, get_stopped_workflow_run
 
 logger = logging.getLogger(__name__)
@@ -73,22 +75,54 @@ def save_workflow_node_executions_task(
                     )
                 ),
             )
-            existing_models = {model.id: model for model in session.scalars(query)}
+            existing_models = {
+                model.id: model
+                for model in session.scalars(query.order_by(WorkflowNodeExecutionModel.id).with_for_update())
+            }
             for execution in executions:
                 existing = existing_models.get(execution.id)
                 if existing is None:
-                    session.add(
-                        _create_node_execution_from_domain(
-                            execution,
-                            tenant_id,
-                            app_id,
-                            WorkflowNodeExecutionTriggeredFrom(triggered_from),
-                            creator_user_id,
-                            CreatorUserRole(creator_user_role),
-                        )
+                    node_execution = _create_node_execution_from_domain(
+                        execution,
+                        tenant_id,
+                        app_id,
+                        WorkflowNodeExecutionTriggeredFrom(triggered_from),
+                        creator_user_id,
+                        CreatorUserRole(creator_user_role),
                     )
+                    lock_new_workflow_upload_file_references(
+                        session,
+                        tenant_id=tenant_id,
+                        current_payloads=(node_execution.inputs,),
+                        current_result_payloads=(
+                            node_execution.process_data,
+                            node_execution.outputs,
+                            node_execution.execution_metadata,
+                        ),
+                    )
+                    session.add(node_execution)
                     continue
+                inputs, process_data, outputs = existing.inputs, existing.process_data, existing.outputs
+                execution_metadata = existing.execution_metadata
                 _update_node_execution_from_domain(existing, execution)
+                if existing.inputs_truncated:
+                    existing.inputs = inputs
+                if existing.process_data_truncated:
+                    existing.process_data = process_data
+                if existing.outputs_truncated:
+                    existing.outputs = outputs
+                lock_new_workflow_upload_file_references(
+                    session,
+                    tenant_id=tenant_id,
+                    previous_payloads=(inputs,),
+                    current_payloads=(existing.inputs,),
+                    previous_result_payloads=(process_data, outputs, execution_metadata),
+                    current_result_payloads=(
+                        existing.process_data,
+                        existing.outputs,
+                        existing.execution_metadata,
+                    ),
+                )
         return True
     except Exception as error:
         logger.exception(
@@ -155,9 +189,27 @@ def save_workflow_node_execution_task(
                     raise ValueError("Unauthorized access to workflow node execution")
                 if not _advances_execution(existing_execution, execution):
                     return True
+                previous_payloads = (existing_execution.inputs,)
+                previous_result_payloads = (
+                    existing_execution.process_data,
+                    existing_execution.outputs,
+                    existing_execution.execution_metadata,
+                )
                 # Update existing node execution
                 existing_execution.created_at = execution.created_at
                 _update_node_execution_from_domain(existing_execution, execution)
+                lock_new_workflow_upload_file_references(
+                    session,
+                    tenant_id=tenant_id,
+                    previous_payloads=previous_payloads,
+                    current_payloads=(existing_execution.inputs,),
+                    previous_result_payloads=previous_result_payloads,
+                    current_result_payloads=(
+                        existing_execution.process_data,
+                        existing_execution.outputs,
+                        existing_execution.execution_metadata,
+                    ),
+                )
                 logger.debug("Updated existing workflow node execution: %s", execution.id)
             else:
                 # Create new node execution
@@ -168,6 +220,16 @@ def save_workflow_node_execution_task(
                     triggered_from=WorkflowNodeExecutionTriggeredFrom(triggered_from),
                     creator_user_id=creator_user_id,
                     creator_user_role=CreatorUserRole(creator_user_role),
+                )
+                lock_new_workflow_upload_file_references(
+                    session,
+                    tenant_id=tenant_id,
+                    current_payloads=(node_execution.inputs,),
+                    current_result_payloads=(
+                        node_execution.process_data,
+                        node_execution.outputs,
+                        node_execution.execution_metadata,
+                    ),
                 )
                 session.add(node_execution)
                 logger.debug("Created new workflow node execution: %s", execution.id)

@@ -1,13 +1,11 @@
-'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { Topic } from './types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useId, useMemo, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { v4 as uuid4 } from 'uuid'
@@ -28,7 +26,7 @@ import { getDefaultClassLabel, isDefaultClassLabel } from './class-label-utils'
 import { useInlineLabelHintDismissed } from './storage'
 
 const i18nPrefix = 'nodes.questionClassifiers'
-type Props = Readonly<{
+type Props = {
   nodeId: string
   list: Topic[]
   minItems?: number
@@ -47,9 +45,9 @@ type Props = Readonly<{
     defaultLabel: (index: number) => string
   }
   handleSortTopic?: (newTopics: (Topic & { id: string })[]) => void
-}>
+}
 
-const ClassList: FC<Props> = ({
+const ClassList = ({
   nodeId,
   list,
   minItems = 0,
@@ -61,27 +59,24 @@ const ClassList: FC<Props> = ({
   filterVar,
   labels,
   handleSortTopic = noop,
-}) => {
-  const labelIdPrefix = useId()
+}: Props) => {
+  const labelPrefixId = useId()
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const { handleEdgeDeleteByDeleteBranch } = useEdgesInteractions()
   const [collapsed, setCollapsed] = useState(false)
   const [storedRenameHintDismissed, setIsRenameHintDismissed] = useInlineLabelHintDismissed()
   const isRenameHintDismissed = storedRenameHintDismissed ?? false
 
-  const handleClassChange = useCallback(
-    (index: number) => {
-      return (value: Topic) => {
-        const newList = produce(list, (draft) => {
-          draft[index] = value
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleClassChange = (index: number) => {
+    return (value: Topic) => {
+      const newList = produce(list, (draft) => {
+        draft[index] = value
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleAddClass = useCallback(() => {
+  const handleAddClass = () => {
     const newList = produce(list, (draft) => {
       draft.push({
         id: uuid4(),
@@ -90,25 +85,22 @@ const ClassList: FC<Props> = ({
       })
     })
     onChange(newList)
-  }, [list, onChange, t, labels])
+  }
 
-  const handleRemoveClass = useCallback(
-    (index: number) => {
-      return () => {
-        if (list.length <= minItems) return
-        if (onRemove) {
-          onRemove(list[index]!.id)
-          return
-        }
-        const newList = produce(list, (draft) => {
-          draft.splice(index, 1)
-        })
-        onChange(newList)
-        handleEdgeDeleteByDeleteBranch(nodeId, list[index]!.id)
+  const handleRemoveClass = (index: number) => {
+    return () => {
+      if (list.length <= minItems) return
+      if (onRemove) {
+        onRemove(list[index]!.id)
+        return
       }
-    },
-    [list, minItems, onChange, onRemove, handleEdgeDeleteByDeleteBranch, nodeId],
-  )
+      const newList = produce(list, (draft) => {
+        draft.splice(index, 1)
+      })
+      onChange(newList)
+      handleEdgeDeleteByDeleteBranch(nodeId, list[index]!.id)
+    }
+  }
 
   const keyboardSort = useKeyboardSortable({
     items: list,
@@ -116,18 +108,15 @@ const ClassList: FC<Props> = ({
     disabled: readonly,
     getItemLabel: (item) => item.label || item.name,
   })
-  const sortableTopics = useMemo(
-    () => keyboardSort.items.map((item) => ({ ...item })),
-    [keyboardSort.items],
-  )
+  const sortableTopics = keyboardSort.items.map((item) => ({ ...item }))
 
   const topicCount = list.length
 
-  const dismissRenameHint = useCallback(() => {
+  const dismissRenameHint = () => {
     if (isRenameHintDismissed) return
 
     setIsRenameHintDismissed(true)
-  }, [isRenameHintDismissed, setIsRenameHintDismissed])
+  }
 
   const shouldShowRenameHint =
     !readonly &&
@@ -183,7 +172,7 @@ const ClassList: FC<Props> = ({
                     <div
                       key={item.id}
                       role="group"
-                      aria-labelledby={`${labelIdPrefix}-${item.id}`}
+                      aria-labelledby={`${labelPrefixId}-${item.id}`}
                       className={cn(
                         'group relative -ms-3 min-h-10 rounded-[10px] bg-components-panel-bg px-0 py-0',
                       )}
@@ -202,7 +191,7 @@ const ClassList: FC<Props> = ({
                           </IconButton>
                         )}
                         <Item
-                          labelId={`${labelIdPrefix}-${item.id}`}
+                          labelId={`${labelPrefixId}-${item.id}`}
                           className={cn(canDrag && 'handle')}
                           headerClassName={cn(
                             canDrag && 'cursor-grab group-focus-within:ps-5 group-hover:ps-5',
@@ -242,4 +231,4 @@ const ClassList: FC<Props> = ({
     </Collapse>
   )
 }
-export default React.memo(ClassList)
+export default ClassList

@@ -46,6 +46,9 @@ func TestConfigPaths(t *testing.T) {
 	if cfg.TmuxSocket() != "/tmp/shellctl-test/runtime/tmux.sock" {
 		t.Errorf("unexpected TmuxSocket: %s", cfg.TmuxSocket())
 	}
+	if cfg.ProxySocket() != "/tmp/shellctl-test/runtime/proxy.sock" {
+		t.Errorf("unexpected ProxySocket: %s", cfg.ProxySocket())
+	}
 	if cfg.RunnerPath() != "/tmp/shellctl-test/runtime/bin/shellctl-runner" {
 		t.Errorf("unexpected RunnerPath: %s", cfg.RunnerPath())
 	}

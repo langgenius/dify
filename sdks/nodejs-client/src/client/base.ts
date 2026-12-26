@@ -1,3 +1,4 @@
+import type { Buffer } from 'node:buffer'
 import type { HttpRequestBody } from '../http/client'
 import type { SdkFormData } from '../http/form-data'
 import type {

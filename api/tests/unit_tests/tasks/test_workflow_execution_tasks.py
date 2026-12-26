@@ -4,8 +4,9 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
-from models import Account, CreatorUserRole, WorkflowRun
+from models import Account, WorkflowRun
 from models.enums import WorkflowRunTriggeredFrom
 from repositories.entities.workflow_execution import WorkflowExecution
 from repositories.workflow.celery_execution_writer import CeleryWorkflowExecutionRepository

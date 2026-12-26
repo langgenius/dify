@@ -1,7 +1,7 @@
 import type { SnippetListItemResponse as Snippet } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
 import type { consoleClient } from '@/service/console'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { SnippetDetailTop } from '@/app/components/snippets/components/snippet-detail-top'
@@ -9,8 +9,11 @@ import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { runDebouncedUserInteraction } from '@/test/debounce'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer } from '@/test/navigation'
 import SnippetList from '..'
 import { SNIPPET_LIST_SEARCH_DEBOUNCE_MS } from '../constants'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 type SnippetListResponse = Awaited<
   ReturnType<typeof consoleClient.workspaces.current.customizedSnippets.get>
@@ -46,34 +49,10 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 let workspacePermissionKeys = ['snippets.create_and_modify']
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(''),
-}))
 
 let intersectionCallback: IntersectionObserverCallback | undefined
 const mockObserve = vi.fn()
 const mockDisconnect = vi.fn()
-
-beforeEach(() => {
-  intersectionCallback = undefined
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class MockIntersectionObserver {
-      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
-        if (options?.root) intersectionCallback = callback
-      }
-
-      observe = mockObserve
-      disconnect = mockDisconnect
-      unobserve = vi.fn()
-      root = null
-      rootMargin = ''
-      thresholds = []
-      takeRecords = () => []
-    } as unknown as typeof IntersectionObserver,
-  )
-})
 
 const snippet = (overrides: Partial<Snippet> = {}): Snippet => ({
   id: 'snippet-1',
@@ -146,13 +125,36 @@ const renderList = ({
     onUrlUpdate,
     rerenderList: () => rendered.rerender(createList()),
     showDetail: () =>
-      rendered.rerender(createRoute('/snippets/snippet-1/orchestrate', '', <SnippetDetailTop />)),
+      rendered.rerender(
+        createRoute(
+          '/snippets/snippet-1/orchestrate',
+          '',
+          <SnippetDetailTop expand onToggle={vi.fn()} />,
+        ),
+      ),
     showList: (href: string) =>
       rendered.rerender(createRoute('/snippets', href.split('?')[1] ?? '', <SnippetList />)),
   }
 }
 
 beforeEach(() => {
+  intersectionCallback = undefined
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class MockIntersectionObserver {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        if (options?.root) intersectionCallback = callback
+      }
+
+      observe = mockObserve
+      disconnect = mockDisconnect
+      unobserve = vi.fn()
+      root = null
+      rootMargin = ''
+      thresholds = []
+      takeRecords = () => []
+    },
+  )
   listSnippets.mockReset().mockResolvedValue(page())
   mockBindTags.mockReset().mockResolvedValue({ result: 'success' })
   workspacePermissionKeys = ['snippets.create_and_modify']

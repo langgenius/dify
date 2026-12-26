@@ -121,6 +121,17 @@ class DifyAPIWorkflowNodeExecutionRepository(Protocol):
     - Supports cleanup and maintenance operations
     """
 
+    def resolve_visible_node_ids(
+        self,
+        *,
+        tenant_id: str,
+        root_app_id: str,
+        workflow_run_id: str,
+        node_execution_ids: Sequence[str],
+    ) -> dict[str, str]:
+        """Map owned execution IDs to visible outer nodes, omitting invalid or unrelated chains."""
+        ...
+
     def load_full_process_data(self, execution: WorkflowNodeExecutionModel) -> Mapping[str, Any] | None:
         """Return full Process Data, loading offloaded content when necessary."""
         ...

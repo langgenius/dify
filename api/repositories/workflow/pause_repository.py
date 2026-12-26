@@ -26,9 +26,10 @@ from core.workflow.nodes.human_input.pause_reason import (
     PauseReason as DifyPauseReason,
 )
 from core.workflow.nodes.human_input.session_binding import default_session_binding
+from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.entities.pause_reason import (
-    HitlRequired,
+    HitlRequired,  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     PauseReasonType,
 )
 from graphon.entities.pause_reason import (
@@ -37,10 +38,11 @@ from graphon.entities.pause_reason import (
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus, WorkflowType
 from libs.datetime_utils import naive_utc_now
 from models import Message
-from models.enums import CreatorUserRole, MessageStatus
+from models.enums import MessageStatus
 from models.human_input import HumanInputForm, HumanInputFormRecipient
 from models.human_input_v2 import HumanInputForm as HumanInputV2Form
 from models.workflow import WorkflowNodeExecutionModel, WorkflowPause, WorkflowPauseReason, WorkflowRun
+from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.workflow.run_entities import (
     WorkflowPauseEntity,
     WorkflowRunPauseRecord,
@@ -138,27 +140,46 @@ class WorkflowPauseRepository:
             ValueError: If workflow_run_id is invalid or workflow run doesn't exist
             RuntimeError: If workflow is already paused or in invalid state
         """
+        # Do not hold a database transaction during object storage upload.
+        # The subsequent run lock checks durable stop intent before publishing pause.
         state_obj_key = f"workflow-state-{uuid.uuid4()}.json"
         storage.save(state_obj_key, state.encode())
+        previous_state_object_key: str | None = None
         try:
-            previous_pause_query = select(WorkflowPause).where(WorkflowPause.workflow_run_id == workflow_run_id)
+            previous_pause_model_query = select(WorkflowPause).where(WorkflowPause.workflow_run_id == workflow_run_id)
             with self._session_maker() as session, session.begin():
+                # Get the workflow run
                 workflow_run = session.scalar(
                     select(WorkflowRun).where(WorkflowRun.id == workflow_run_id).with_for_update()
                 )
                 if workflow_run is None:
                     raise ValueError(f"WorkflowRun not found: {workflow_run_id}")
+
                 if workflow_run.stop_requested_at is not None or workflow_run.status == WorkflowExecutionStatus.STOPPED:
                     raise WorkflowPauseStoppedError(f"Workflow stopped while persisting pause: {workflow_run_id}")
+
+                # Check if workflow is in RUNNING status
+                # TODO(QuantumGhost): It seems that the persistence of `WorkflowRun.status`
+                # happens before the execution of GraphLayer
                 if workflow_run.status not in {WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED}:
                     raise _WorkflowRunError(
                         f"Only WorkflowRun with RUNNING or PAUSED status can be paused, "
                         f"workflow_run_id={workflow_run_id}, current_status={workflow_run.status}"
                     )
-                previous_pause = session.scalars(previous_pause_query).first()
+                lock_new_workflow_upload_file_references(
+                    session,
+                    tenant_id=workflow_run.tenant_id,
+                    current_payloads=(state,),
+                )
+                #
+                previous_pause = session.scalars(previous_pause_model_query).first()
                 if previous_pause:
-                    self._delete_pause_model(session, previous_pause)
+                    previous_state_object_key = previous_pause.state_object_key
+                    self._stage_pause_model_deletion(session, previous_pause)
+                    # we need to flush here to ensure that the old one is actually deleted.
                     session.flush()
+
+                # Create the pause record
                 pause_model = WorkflowPause(
                     workflow_id=workflow_run.workflow_id,
                     workflow_run_id=workflow_run.id,
@@ -170,25 +191,90 @@ class WorkflowPauseRepository:
                     if (
                         isinstance(reason, HumanInputRequired)
                         and reason.form_version == "1"
+                        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
                         or isinstance(reason, HitlRequired)
                         and default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)[0]
                         == "1"
                     )
                 ]
+
+                # Update workflow run status
                 workflow_run.status = WorkflowExecutionStatus.PAUSED
+
+                # Save everything in a transaction
                 session.add(pause_model)
+                session.add(workflow_run)
                 session.add_all(pause_reason_models)
+
                 logger.info("Created workflow pause %s for workflow run %s", pause_model.id, workflow_run_id)
-                return _PrivateWorkflowPauseEntity(pause_model=pause_model)
+                pause_entity = _PrivateWorkflowPauseEntity(pause_model=pause_model)
         except Exception:
-            try:
-                storage.delete(state_obj_key)
-            except Exception:
-                logger.exception(
-                    "Failed to clean up unpublished workflow pause state, workflow_run_id=%s",
+            published = self._is_pause_state_published(workflow_run_id, state_obj_key)
+            if published is False:
+                self._delete_pause_state_object(
+                    state_obj_key,
+                    message="Failed to clean up unpublished workflow pause state",
+                    workflow_run_id=workflow_run_id,
+                )
+            elif published is True and previous_state_object_key is not None:
+                self._delete_pause_state_object(
+                    previous_state_object_key,
+                    message="Failed to clean up replaced workflow pause state",
+                    workflow_run_id=workflow_run_id,
+                )
+            elif published is None:
+                logger.warning(
+                    "Preserving workflow pause state after an uncertain database commit, "
+                    "workflow_run_id=%s, object_key=%s",
                     workflow_run_id,
+                    state_obj_key,
                 )
             raise
+
+        if previous_state_object_key is not None:
+            self._delete_pause_state_object(
+                previous_state_object_key,
+                message="Failed to clean up replaced workflow pause state",
+                workflow_run_id=workflow_run_id,
+            )
+        return pause_entity
+
+    def _is_pause_state_published(self, workflow_run_id: str, state_object_key: str) -> bool | None:
+        """Check a failed commit without treating an unavailable database as a rollback."""
+        try:
+            with self._session_maker() as session:
+                current_key = session.scalar(
+                    select(WorkflowPause.state_object_key).where(WorkflowPause.workflow_run_id == workflow_run_id)
+                )
+        except Exception:
+            logger.exception(
+                "Could not determine whether workflow pause state was published, workflow_run_id=%s",
+                workflow_run_id,
+            )
+            return None
+        return current_key == state_object_key
+
+    def _is_pause_state_still_referenced(self, pause_id: str, state_object_key: str) -> bool | None:
+        """Check a failed deletion without guessing whether its commit succeeded."""
+        try:
+            with self._session_maker() as session:
+                current_key = session.scalar(select(WorkflowPause.state_object_key).where(WorkflowPause.id == pause_id))
+        except Exception:
+            logger.exception("Could not determine whether workflow pause deletion committed, pause_id=%s", pause_id)
+            return None
+        return current_key == state_object_key
+
+    @staticmethod
+    def _delete_pause_state_object(state_object_key: str, *, message: str, workflow_run_id: str) -> None:
+        try:
+            storage.delete(state_object_key)
+        except Exception:
+            logger.exception(
+                "%s, workflow_run_id=%s, object_key=%s",
+                message,
+                workflow_run_id,
+                state_object_key,
+            )
 
     def _get_reasons_by_pause_id(self, session: Session, pause_id: str):
         reason_stmt = select(WorkflowPauseReason).where(WorkflowPauseReason.pause_id == pause_id)
@@ -424,7 +510,12 @@ class WorkflowPauseRepository:
         task_id: str,
         owner: tuple[CreatorUserRole, str] | None,
     ) -> WorkflowRun | None:
-        """Terminate an admitted app's paused task and invalidate its pending forms."""
+        """Terminate an admitted app's paused task and invalidate pending v1/v2 forms.
+
+        ``owner=None`` preserves app-scoped Workflow API cancellation. Chat
+        callers supply the initiating account or end user. The run lock is also
+        taken by resume, so a stopped run cannot be changed back to running.
+        """
         stmt = (
             select(WorkflowRun)
             .where(
@@ -440,18 +531,27 @@ class WorkflowPauseRepository:
                 return None
             if owner is not None and (workflow_run.created_by_role, workflow_run.created_by) != owner:
                 raise WorkflowTaskOwnerMismatchError()
-            if workflow_run.status == WorkflowExecutionStatus.STOPPED and workflow_run.stop_requested_at is not None:
-                return workflow_run
-            if workflow_run.status not in (WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED):
+            already_stopped = (
+                workflow_run.status == WorkflowExecutionStatus.STOPPED and workflow_run.stop_requested_at is not None
+            )
+            if not already_stopped and workflow_run.status not in (
+                WorkflowExecutionStatus.RUNNING,
+                WorkflowExecutionStatus.PAUSED,
+            ):
                 return None
-            workflow_run.stop_requested_at = naive_utc_now()
-            if workflow_run.status != WorkflowExecutionStatus.PAUSED:
+            if workflow_run.stop_requested_at is None:
+                workflow_run.stop_requested_at = naive_utc_now()
+            if workflow_run.status == WorkflowExecutionStatus.RUNNING:
+                # A resumed attempt may not have recreated its Redis ownership
+                # cache yet. Preserve this durable admission so stop can still
+                # arm its command channel during that handoff.
                 return workflow_run
             pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == workflow_run.id))
-            workflow_run.status = WorkflowExecutionStatus.STOPPED
-            workflow_run.error = "User requested stop"
-            finished_at = naive_utc_now()
-            workflow_run.finished_at = finished_at
+            if not already_stopped:
+                workflow_run.status = WorkflowExecutionStatus.STOPPED
+                workflow_run.error = "User requested stop"
+                workflow_run.finished_at = naive_utc_now()
+            finished_at = workflow_run.finished_at or naive_utc_now()
             session.execute(
                 update(Message)
                 .where(
@@ -461,6 +561,8 @@ class WorkflowPauseRepository:
                 )
                 .values(status=MessageStatus.NORMAL)
             )
+            # Nested Workflow Tool forms share their root run ID. The admitted
+            # run establishes ownership before these dependent rows are changed.
             session.execute(
                 update(HumanInputForm)
                 .where(
@@ -503,12 +605,43 @@ class WorkflowPauseRepository:
                 session.execute(delete(WorkflowPauseReason).where(WorkflowPauseReason.pause_id == pause.id))
                 session.delete(pause)
 
+        # Storage is external I/O; a cleanup failure must not undo cancellation.
         if state_object_key is not None:
             try:
                 storage.delete(state_object_key)
             except Exception:
                 logger.exception("Failed to delete stopped workflow state, workflow_run_id=%s", workflow_run.id)
         return workflow_run
+
+    def fail_workflow_pause(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        workflow_run_id: str,
+        pause_id: str,
+        error: str,
+    ) -> WorkflowRun | None:
+        with self._session_maker(expire_on_commit=False) as session, session.begin():
+            workflow_run = session.scalar(
+                select(WorkflowRun)
+                .options(selectinload(WorkflowRun.pause))
+                .where(
+                    WorkflowRun.tenant_id == tenant_id,
+                    WorkflowRun.app_id == app_id,
+                    WorkflowRun.id == workflow_run_id,
+                )
+                .with_for_update()
+            )
+            if workflow_run is None or workflow_run.status != WorkflowExecutionStatus.PAUSED:
+                return None
+            pause = workflow_run.pause
+            if pause is None or pause.id != pause_id or pause.resumed_at is not None:
+                return None
+            workflow_run.status = WorkflowExecutionStatus.FAILED
+            workflow_run.error = error
+            workflow_run.finished_at = naive_utc_now()
+            return workflow_run
 
     def resume_workflow_pause(
         self,
@@ -605,30 +738,39 @@ class WorkflowPauseRepository:
             Storage deletion is best-effort. If it fails, the pause record is
             still deleted and the orphaned object key is logged for cleanup.
         """
-        with self._session_maker() as session, session.begin():
-            # Get the pause model by ID
-            pause_model = session.get(WorkflowPause, pause_entity.id)
-            if pause_model is None:
-                raise _WorkflowRunError(f"WorkflowPause not found: {pause_entity.id}")
-            self._delete_pause_model(session, pause_model)
+        state_object_key: str | None = None
+        workflow_run_id: str | None = None
+        try:
+            with self._session_maker() as session, session.begin():
+                # Get the pause model by ID
+                pause_model = session.get(WorkflowPause, pause_entity.id)
+                if pause_model is None:
+                    raise _WorkflowRunError(f"WorkflowPause not found: {pause_entity.id}")
+                state_object_key = pause_model.state_object_key
+                workflow_run_id = pause_model.workflow_run_id
+                self._stage_pause_model_deletion(session, pause_model)
+        except Exception:
+            if state_object_key is not None and workflow_run_id is not None:
+                still_referenced = self._is_pause_state_still_referenced(pause_entity.id, state_object_key)
+                if still_referenced is False:
+                    self._delete_pause_state_object(
+                        state_object_key,
+                        message="Failed to clean up deleted workflow pause state",
+                        workflow_run_id=workflow_run_id,
+                    )
+            raise
+
+        assert state_object_key is not None
+        assert workflow_run_id is not None
+        self._delete_pause_state_object(
+            state_object_key,
+            message="Failed to clean up deleted workflow pause state",
+            workflow_run_id=workflow_run_id,
+        )
 
     @staticmethod
-    def _delete_pause_model(session: Session, pause_model: WorkflowPause) -> None:
-        try:
-            storage.delete(pause_model.state_object_key)
-        except Exception:
-            # Keeping the database row would block the next pause because workflow_run_id is unique.
-            logger.exception(
-                "Failed to delete state object for workflow pause; continuing with pause record deletion, "
-                "pause_id=%s, workflow_run_id=%s, object_key=%s",
-                pause_model.id,
-                pause_model.workflow_run_id,
-                pause_model.state_object_key,
-            )
-
-        # Delete the pause record
+    def _stage_pause_model_deletion(session: Session, pause_model: WorkflowPause) -> None:
         session.delete(pause_model)
-
         logger.info("Deleted workflow pause %s for workflow run %s", pause_model.id, pause_model.workflow_run_id)
 
     def prune_pauses(

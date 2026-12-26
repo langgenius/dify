@@ -1,37 +1,29 @@
 import type { GenRes } from '@/service/debug'
-import { useSessionStorageState } from 'ahooks'
-import { useCallback } from 'react'
+import { useSessionStorage } from 'foxact/use-session-storage'
 
 type Params = {
   storageKey: string
 }
 const keyPrefix = 'gen-data-'
+const EMPTY_VERSIONS: GenRes[] = []
+
 const useGenData = ({ storageKey }: Params) => {
-  const [versions, setVersions] = useSessionStorageState<GenRes[]>(
+  const [versions, setVersions] = useSessionStorage<GenRes[]>(
     `${keyPrefix}${storageKey}-versions`,
-    {
-      defaultValue: [],
-    },
+    EMPTY_VERSIONS,
   )
 
-  const [currentVersionIndex, setCurrentVersionIndex] = useSessionStorageState<number>(
+  const [currentVersionIndex, setCurrentVersionIndex] = useSessionStorage<number>(
     `${keyPrefix}${storageKey}-version-index`,
-    {
-      defaultValue: 0,
-    },
+    0,
   )
 
-  const current = versions?.[currentVersionIndex || 0]
+  const current = versions[currentVersionIndex || 0]
 
-  const addVersion = useCallback(
-    (version: GenRes) => {
-      setCurrentVersionIndex(() => versions?.length || 0)
-      setVersions((prev) => {
-        return [...prev!, version]
-      })
-    },
-    [setVersions, setCurrentVersionIndex, versions?.length],
-  )
+  const addVersion = (version: GenRes) => {
+    setCurrentVersionIndex(() => versions.length)
+    setVersions((prev) => [...(prev ?? []), version])
+  }
 
   return {
     versions,

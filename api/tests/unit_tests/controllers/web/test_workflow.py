@@ -197,6 +197,8 @@ def test_authentication_failure_precedes_payload_parsing(
         (InvokeRateLimitError("limit reached"), InvokeRateLimitHttpError),
         (TriggerWorkflowServiceModeUnavailableServiceError(), TriggerWorkflowServiceModeUnavailableError),
         (WebWorkflowUnavailableError(), NotFound),
+        (workflow.EndUserBusyError(), workflow.EndUserBusyHTTPError),
+        (workflow.WebExecutionResourcesChangedError(), workflow.WebExecutionResourcesChangedHTTPError),
         (RuntimeError("dispatch failed"), InternalServerError),
     ],
 )

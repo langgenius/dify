@@ -31,11 +31,9 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping as MappingABC
 from typing import Any, cast
 
 from opentelemetry.util.types import AttributeValue
-from sqlalchemy.orm import sessionmaker
 
 from enterprise.telemetry.entities import (
     EnterpriseTelemetryCounter,
@@ -45,9 +43,6 @@ from enterprise.telemetry.entities import (
     TokenMetricLabels,
 )
 from enterprise.telemetry.telemetry_log import emit_metric_only_event, emit_telemetry_log
-from extensions.application_services import workflow_storage
-from extensions.ext_database import db
-from graphon.enums import WorkflowNodeExecutionMetadataKey
 from services.tracing.records import (
     BaseTraceInfo,
     DatasetRetrievalTraceInfo,
@@ -152,6 +147,11 @@ class EnterpriseOtelTrace:
             return self._maybe_json(value)
         return ref
 
+    def _error_or_ref(self, error: str | None, ref: str) -> str | None:
+        if not error:
+            return error
+        return self._content_or_ref(error, ref)
+
     def _maybe_json(self, value: Any) -> str | None:
         if value is None:
             return None
@@ -169,6 +169,7 @@ class EnterpriseOtelTrace:
     def _workflow_trace(self, info: WorkflowTraceInfo) -> None:
         metadata = self._metadata(info)
         tenant_id, app_id, user_id = self._context_ids(info, metadata)
+        ref = f"ref:workflow_run_id={info.workflow_run_id}"
         # -- Span attrs: identity + structure + status + timing + gen_ai scalars --
         span_attrs: dict[str, Any] = {
             "dify.trace_id": info.resolved_trace_id,
@@ -177,7 +178,7 @@ class EnterpriseOtelTrace:
             "dify.workflow.id": info.workflow_id,
             "dify.workflow.run_id": info.workflow_run_id,
             "dify.workflow.status": info.workflow_run_status,
-            "dify.workflow.error": info.error,
+            "dify.workflow.error": self._error_or_ref(info.error, ref),
             "dify.workflow.elapsed_time": info.workflow_run_elapsed_time,
             "dify.invoke_from": metadata.get("triggered_from"),
             "dify.conversation.id": info.conversation_id,
@@ -220,7 +221,6 @@ class EnterpriseOtelTrace:
             }
         )
 
-        ref = f"ref:workflow_run_id={info.workflow_run_id}"
         log_attrs["dify.workflow.inputs"] = self._content_or_ref(info.workflow_run_inputs, ref)
         log_attrs["dify.workflow.outputs"] = self._content_or_ref(info.workflow_run_outputs, ref)
         log_attrs["dify.workflow.query"] = self._content_or_ref(info.query, ref)
@@ -298,6 +298,13 @@ class EnterpriseOtelTrace:
         trace_correlation_override: str | None = None,
     ) -> None:
         """Query node executions from the DB and emit child spans under the workflow run."""
+        from collections.abc import Mapping as MappingABC
+
+        from sqlalchemy.orm import sessionmaker
+
+        from extensions.application_services import workflow_storage
+        from extensions.ext_database import db
+        from graphon.enums import WorkflowNodeExecutionMetadataKey
 
         metadata = self._metadata(workflow_info)
         tenant_id, app_id, user_id = self._context_ids(workflow_info, metadata)
@@ -414,6 +421,7 @@ class EnterpriseOtelTrace:
     ) -> None:
         metadata = self._metadata(info)
         tenant_id, app_id, user_id = self._context_ids(info, metadata)
+        ref = f"ref:node_execution_id={info.node_execution_id}"
         # -- Span attrs: identity + structure + status + timing + gen_ai scalars --
         span_attrs: dict[str, Any] = {
             "dify.trace_id": info.resolved_trace_id,
@@ -428,7 +436,7 @@ class EnterpriseOtelTrace:
             "dify.node.type": info.node_type,
             "dify.node.title": info.title,
             "dify.node.status": info.status,
-            "dify.node.error": info.error,
+            "dify.node.error": self._error_or_ref(info.error, ref),
             "dify.node.elapsed_time": info.elapsed_time,
             "dify.node.index": info.index,
             "dify.node.predecessor_node_id": info.predecessor_node_id,
@@ -486,7 +494,6 @@ class EnterpriseOtelTrace:
             }
         )
 
-        ref = f"ref:node_execution_id={info.node_execution_id}"
         log_attrs["dify.node.inputs"] = self._content_or_ref(info.node_inputs, ref)
         log_attrs["dify.node.outputs"] = self._content_or_ref(info.node_outputs, ref)
         log_attrs["dify.node.process_data"] = self._content_or_ref(info.process_data, ref)
@@ -561,6 +568,7 @@ class EnterpriseOtelTrace:
     def _message_trace(self, info: MessageTraceInfo) -> None:
         metadata = self._metadata(info)
         tenant_id, app_id, user_id = self._context_ids(info, metadata)
+        ref = f"ref:message_id={info.message_id}"
         attrs = self._common_attrs(info)
         attrs.update(
             {
@@ -573,7 +581,7 @@ class EnterpriseOtelTrace:
                 "gen_ai.usage.output_tokens": info.answer_tokens,
                 "gen_ai.usage.total_tokens": info.total_tokens,
                 "dify.message.status": metadata.get("status"),
-                "dify.message.error": info.error,
+                "dify.message.error": self._error_or_ref(info.error, ref),
                 "dify.message.from_source": metadata.get("from_source"),
                 "dify.message.from_end_user_id": metadata.get("from_end_user_id"),
                 "dify.message.from_account_id": metadata.get("from_account_id"),
@@ -591,7 +599,6 @@ class EnterpriseOtelTrace:
         if node_execution_id:
             attrs["dify.node.execution_id"] = node_execution_id
 
-        ref = f"ref:message_id={info.message_id}"
         inputs = self._safe_payload_value(info.inputs)
         outputs = self._safe_payload_value(info.outputs)
         attrs["dify.message.inputs"] = self._content_or_ref(inputs, ref)
@@ -659,13 +666,14 @@ class EnterpriseOtelTrace:
     def _tool_trace(self, info: ToolTraceInfo) -> None:
         metadata = self._metadata(info)
         tenant_id, app_id, user_id = self._context_ids(info, metadata)
+        ref = f"ref:message_id={info.message_id}"
         attrs = self._common_attrs(info)
         attrs.update(
             {
                 "dify.tool.name": info.tool_name,
                 "dify.tool.duration": float(info.time_cost),
                 "dify.tool.status": "failed" if info.error else "succeeded",
-                "dify.tool.error": info.error,
+                "dify.tool.error": self._error_or_ref(info.error, ref),
                 "dify.workflow.run_id": metadata.get("workflow_run_id"),
             }
         )
@@ -673,7 +681,6 @@ class EnterpriseOtelTrace:
         if node_execution_id:
             attrs["dify.node.execution_id"] = node_execution_id
 
-        ref = f"ref:message_id={info.message_id}"
         attrs["dify.tool.inputs"] = self._content_or_ref(info.tool_inputs, ref)
         attrs["dify.tool.outputs"] = self._content_or_ref(info.tool_outputs, ref)
         attrs["dify.tool.parameters"] = self._content_or_ref(info.tool_parameters, ref)
@@ -761,6 +768,7 @@ class EnterpriseOtelTrace:
     def _suggested_question_trace(self, info: SuggestedQuestionTraceInfo) -> None:
         metadata = self._metadata(info)
         tenant_id, app_id, user_id = self._context_ids(info, metadata)
+        ref = f"ref:message_id={info.message_id}"
         attrs = self._common_attrs(info)
         duration: float | None = None
         if info.start_time is not None and info.end_time is not None:
@@ -771,7 +779,7 @@ class EnterpriseOtelTrace:
             {
                 "gen_ai.usage.total_tokens": info.total_tokens,
                 "dify.suggested_question.status": status,
-                "dify.suggested_question.error": error,
+                "dify.suggested_question.error": self._error_or_ref(error, ref),
                 "dify.suggested_question.duration": duration,
                 "gen_ai.provider.name": info.model_provider,
                 "gen_ai.request.model": info.model_id,
@@ -783,10 +791,7 @@ class EnterpriseOtelTrace:
         if node_execution_id:
             attrs["dify.node.execution_id"] = node_execution_id
 
-        attrs["dify.suggested_question.questions"] = self._content_or_ref(
-            info.suggested_question,
-            f"ref:message_id={info.message_id}",
-        )
+        attrs["dify.suggested_question.questions"] = self._content_or_ref(info.suggested_question, ref)
 
         emit_metric_only_event(
             event_name=EnterpriseTelemetryEvent.SUGGESTED_QUESTION_GENERATION,
@@ -815,8 +820,9 @@ class EnterpriseOtelTrace:
     def _dataset_retrieval_trace(self, info: DatasetRetrievalTraceInfo) -> None:
         metadata = self._metadata(info)
         tenant_id, app_id, user_id = self._context_ids(info, metadata)
+        ref = f"ref:message_id={info.message_id}"
         attrs = self._common_attrs(info)
-        attrs["dify.retrieval.error"] = info.error
+        attrs["dify.retrieval.error"] = self._error_or_ref(info.error, ref)
         attrs["dify.retrieval.status"] = "failed" if info.error else "succeeded"
         if info.start_time and info.end_time:
             attrs["dify.retrieval.duration"] = (info.end_time - info.start_time).total_seconds()
@@ -883,7 +889,6 @@ class EnterpriseOtelTrace:
             attrs["dify.retrieval.rerank_provider"] = rerank_provider
             attrs["dify.retrieval.rerank_model"] = rerank_model
 
-        ref = f"ref:message_id={info.message_id}"
         retrieval_inputs = self._safe_payload_value(info.inputs)
         attrs["dify.retrieval.query"] = self._content_or_ref(retrieval_inputs, ref)
         attrs["dify.dataset.documents"] = self._content_or_ref(structured_docs, ref)
@@ -936,6 +941,7 @@ class EnterpriseOtelTrace:
     def _generate_name_trace(self, info: GenerateNameTraceInfo) -> None:
         metadata = self._metadata(info)
         tenant_id, app_id, user_id = self._context_ids(info, metadata)
+        ref = f"ref:conversation_id={info.conversation_id}"
         attrs = self._common_attrs(info)
         attrs["dify.conversation.id"] = info.conversation_id
         node_execution_id = metadata.get("node_execution_id")
@@ -949,9 +955,8 @@ class EnterpriseOtelTrace:
         status = "failed" if error else "succeeded"
         attrs["dify.generate_name.duration"] = duration
         attrs["dify.generate_name.status"] = status
-        attrs["dify.generate_name.error"] = error
+        attrs["dify.generate_name.error"] = self._error_or_ref(error, ref)
 
-        ref = f"ref:conversation_id={info.conversation_id}"
         inputs = self._safe_payload_value(info.inputs)
         outputs = self._safe_payload_value(info.outputs)
         attrs["dify.generate_name.inputs"] = self._content_or_ref(inputs, ref)
@@ -982,6 +987,7 @@ class EnterpriseOtelTrace:
     def _prompt_generation_trace(self, info: PromptGenerationTraceInfo) -> None:
         metadata = self._metadata(info)
         tenant_id, app_id, user_id = self._context_ids(info, metadata)
+        ref = f"ref:trace_id={info.trace_id}"
         attrs = {
             "dify.trace_id": info.resolved_trace_id,
             "dify.tenant_id": tenant_id,
@@ -997,7 +1003,7 @@ class EnterpriseOtelTrace:
             "gen_ai.usage.total_tokens": info.total_tokens,
             "dify.prompt_generation.duration": info.latency,
             "dify.prompt_generation.status": "failed" if info.error else "succeeded",
-            "dify.prompt_generation.error": info.error,
+            "dify.prompt_generation.error": self._error_or_ref(info.error, ref),
         }
         node_execution_id = metadata.get("node_execution_id")
         if node_execution_id:
@@ -1007,7 +1013,6 @@ class EnterpriseOtelTrace:
             attrs["dify.prompt_generation.total_price"] = info.total_price
             attrs["dify.prompt_generation.currency"] = info.currency
 
-        ref = f"ref:trace_id={info.trace_id}"
         outputs = self._safe_payload_value(info.outputs)
         attrs["dify.prompt_generation.instruction"] = self._content_or_ref(info.instruction, ref)
         attrs["dify.prompt_generation.output"] = self._content_or_ref(outputs, ref)

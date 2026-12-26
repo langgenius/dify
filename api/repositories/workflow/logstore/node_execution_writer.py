@@ -1,5 +1,5 @@
 """
-LogStore implementation of the WorkflowNodeExecutionRepository.
+LogStore implementation of the WorkflowNodeExecutionWriter.
 
 This module provides a LogStore-based repository for WorkflowNodeExecution entities,
 using Aliyun SLS LogStore with append-only writes and version control.
@@ -15,19 +15,14 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
-from core.app.workflow.persistence_ports import OrderConfig, WorkflowNodeExecutionRepository
 from core.workflow.node_execution import WorkflowNodeExecution as DifyWorkflowNodeExecution
+from enums.creator import CreatorUserRole
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from graphon.entities import WorkflowNodeExecution
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
-from models import (
-    Account,
-    CreatorUserRole,
-    EndUser,
-    WorkflowNodeExecutionTriggeredFrom,
-)
+from models import Account, EndUser, WorkflowNodeExecutionTriggeredFrom
 from models.workflow import WorkflowNodeExecutionModel
 from repositories.workflow.logstore.queries import latest_records, node_execution_page
 from repositories.workflow.logstore.records import node_execution_from_log
@@ -35,13 +30,14 @@ from repositories.workflow.logstore.schema import WORKFLOW_NODE_EXECUTION_LOGSTO
 from repositories.workflow.node_execution_writer import SQLAlchemyWorkflowNodeExecutionRepository
 from repositories.workflow.offload import WorkflowOffloadUploader
 from repositories.workflow_run_control import apply_workflow_stop_to_node, get_stopped_workflow_run
+from services.workflow.persistence import OrderConfig, WorkflowNodeExecutionWriter
 
 logger = logging.getLogger(__name__)
 
 
-class LogstoreWorkflowNodeExecutionWriter(WorkflowNodeExecutionRepository):
+class LogstoreWorkflowNodeExecutionWriter(WorkflowNodeExecutionWriter):
     """
-    LogStore implementation of the WorkflowNodeExecutionRepository interface.
+    LogStore implementation of the WorkflowNodeExecutionWriter interface.
 
     This implementation uses Aliyun SLS LogStore with an append-only write strategy:
     - Each save() operation appends a new record with a version timestamp

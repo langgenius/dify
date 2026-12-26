@@ -39,6 +39,7 @@ class AccountInvitation:
     workspace_name: str | None
     role: str | None
     requires_setup: bool | None
+    membership_exists: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +64,7 @@ class ActivationCheckData:
     email: str
     account_status: str
     requires_setup: bool
+    is_current_account: bool = False
 
 
 @dataclass(frozen=True, slots=True)

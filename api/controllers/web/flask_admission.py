@@ -9,6 +9,7 @@ from werkzeug.exceptions import Unauthorized
 
 from configs import dify_config
 from controllers.console.wraps import (
+    email_code_login_enabled,
     email_password_login_enabled,
     enterprise_license_required,
     setup_required,
@@ -56,6 +57,7 @@ def web_anonymous_admission[T, **P, R](
     *,
     editions: frozenset[DeploymentEdition] | None = None,
     require_email_password_login: bool = False,
+    require_email_code_login: bool = False,
     require_valid_enterprise_license: bool = False,
 ) -> Callable[
     [Callable[Concatenate[T, RequestContext, P], R]],
@@ -82,6 +84,8 @@ def web_anonymous_admission[T, **P, R](
             admitted = enterprise_license_required(admitted)
         if require_email_password_login:
             admitted = email_password_login_enabled(admitted)
+        if require_email_code_login:
+            admitted = email_code_login_enabled(admitted)
         admitted = setup_required(admitted)
 
         if editions is None:

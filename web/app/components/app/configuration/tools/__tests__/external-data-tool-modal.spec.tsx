@@ -6,6 +6,8 @@ import { mockEmojiData, renderWithEmoji } from '@/test/emoji-picker'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import FormContent from '../external-data-tool-modal'
 
+vi.mock('@tanstack/react-virtual')
+
 function ExternalDataToolModal(props: Omit<ComponentProps<typeof FormContent>, 'isVariableUsed'>) {
   return (
     <Dialog defaultOpen>
@@ -150,7 +152,7 @@ describe('ExternalDataToolModal', () => {
       expect(screen.getByPlaceholderText('app.iconPicker.search')).toBeInTheDocument()
     })
     const emojiButton = await screen.findByRole('gridcell', { name: 'Grinning face' })
-    await user.click(emojiButton!)
+    await user.click(emojiButton)
     await user.click(screen.getByRole('radio', { name: 'app.iconPicker.color.green' }))
     await user.click(screen.getByRole('button', { name: /iconPicker\.ok/ }))
     await user.click(screen.getByText(/(?:^|\.)operation\.save(?=$|:)/))

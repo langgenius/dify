@@ -4,27 +4,27 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
-import {
-  createConsoleQueryClient,
-  createFeaturesFixture,
-  renderWithConsoleQuery,
-} from '@/test/console/query-data'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { mockEmojiData } from '@/test/emoji-picker'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createAppInfoDialogHandles } from '../app-info-dialog-handles'
 import { AppInfoDialogs } from '../app-info-dialogs'
 
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const service = vi.hoisted(() => ({
   request: vi.fn(),
-  replace: vi.fn(),
-  push: vi.fn(),
   emit: vi.fn(),
   exportWorkflow: vi.fn(),
   exportApp: vi.fn(),
   notify: vi.fn(),
-}))
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: service.replace, push: service.push }),
 }))
 vi.mock('@/app/notifications', () => ({
   toast: { error: service.notify, success: service.notify },
@@ -82,8 +82,8 @@ const render = (ui: React.ReactElement) =>
 
 beforeEach(() => {
   service.notify.mockReset()
-  service.replace.mockReset()
-  service.push.mockReset()
+  navigation.router.replace.mockReset()
+  navigation.router.push.mockReset()
   service.emit.mockReset()
   service.request.mockReset()
   service.exportApp.mockReset()
@@ -193,7 +193,7 @@ it('retains deletion confirmation after failure and prevents repeated submission
     expect(screen.getByRole('button', { name: 'common.operation.cancel' })).not.toBeDisabled(),
   )
   expect(screen.getByRole('textbox')).toHaveValue(app.name)
-  expect(service.replace).not.toHaveBeenCalled()
+  expect(navigation.router.replace).not.toHaveBeenCalled()
 })
 
 it('submits the secret choice and keeps the export confirmation open after a failed download', async () => {
@@ -344,39 +344,47 @@ it.each(['duplicate', 'delete'] as const)(
       }),
     )
     await waitFor(() =>
-      expect(service.replace).toHaveBeenCalledWith(
+      expect(navigation.router.replace).toHaveBeenCalledWith(
         operation === 'delete' ? '/apps' : `/app/${app.id}/workflow`,
       ),
     )
     // The quota and the app lists refresh; a copy's mounted quota refetches.
-    if (operation === 'duplicate')
-      await waitFor(() => expect(refetchFeatures).toHaveBeenCalledOnce())
     await waitFor(() => {
+      expect(refetchFeatures).toHaveBeenCalledTimes(operation === 'duplicate' ? 1 : 0)
       for (const queryKey of [...appListKeys(), consoleQuery.features.get.queryKey()])
         expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true)
     })
   },
 )
 
-it.each([0, 12, null])(
-  'submits the number field as a numeric value and omits an empty value: %s',
-  async (limit) => {
-    const user = userEvent.setup()
-    service.request.mockResolvedValueOnce(Response.json(app))
-    render(<OperationsEntry operation="edit" />)
-    await openOperation()
-    const input = await screen.findByRole('textbox', { name: 'app.maxActiveRequests' })
-    await user.clear(input)
-    if (limit !== null) await user.type(input, String(limit))
-    await user.click(screen.getByRole('button', { name: /common.operation.save/ }))
-    await waitFor(() => expect(service.request).toHaveBeenCalledOnce())
-    const request = service.request.mock.calls[0]?.[2]?.request
-    expect(request).toBeInstanceOf(Request)
-    const payload = await request.json()
-    if (limit === null) expect(payload).not.toHaveProperty('max_active_requests')
-    else expect(payload.max_active_requests).toBe(limit)
-  },
-)
+async function submitEditMaxActiveRequests(limit: number | null) {
+  const user = userEvent.setup()
+  service.request.mockResolvedValueOnce(Response.json(app))
+  render(<OperationsEntry operation="edit" />)
+  await openOperation()
+  const input = await screen.findByRole('textbox', { name: 'app.maxActiveRequests' })
+  await user.clear(input)
+  if (limit !== null) await user.type(input, String(limit))
+  await user.click(screen.getByRole('button', { name: /common.operation.save/ }))
+  await waitFor(() => {
+    if (service.request.mock.calls.length !== 1) throw new Error('Expected save request')
+  })
+  return service.request.mock.calls[0]?.[2]?.request
+}
+
+it.each([0, 12])('submits the number field as a numeric value: %s', async (limit) => {
+  const request = await submitEditMaxActiveRequests(limit)
+  expect(request).toBeInstanceOf(Request)
+  const payload = await request.json()
+  expect(payload.max_active_requests).toBe(limit)
+})
+
+it('omits max_active_requests when the number field is empty', async () => {
+  const request = await submitEditMaxActiveRequests(null)
+  expect(request).toBeInstanceOf(Request)
+  const payload = await request.json()
+  expect(payload).not.toHaveProperty('max_active_requests')
+})
 
 it('keeps the shared edit cache policy when closing after a successful save', async () => {
   const user = userEvent.setup()
@@ -419,5 +427,5 @@ it('closes the switch dialog and opens the converted app after a successful swit
   await user.click(await screen.findByRole('button', { name: 'app.switchStart' }))
 
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  expect(service.push).toHaveBeenCalledWith('/app/converted-app/workflow')
+  expect(navigation.router.push).toHaveBeenCalledWith('/app/converted-app/workflow')
 })

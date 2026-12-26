@@ -13,12 +13,14 @@ from celery import shared_task
 from sqlalchemy import select
 
 from core.db.session_factory import session_factory
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
-from models import CreatorUserRole, WorkflowRun
+from models import WorkflowRun
 from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowType as ModelWorkflowType
-from repositories.entities.workflow_execution import WorkflowExecution
+from repositories.entities.workflow_execution import WorkflowExecution, serialize_connection_context
+from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 
 logger = logging.getLogger(__name__)
 
@@ -66,8 +68,23 @@ def save_workflow_execution_task(
                 # pause repository. Delayed logs cannot undo pause/resume/finish.
                 if existing_run.status != execution.status:
                     return True
+                previous_payloads = (existing_run.graph, existing_run.inputs)
+                previous_outputs = existing_run.outputs
+                if execution.connection_context is not None and (
+                    existing_run.created_by != creator_user_id
+                    or existing_run.created_by_role != CreatorUserRole(creator_user_role)
+                ):
+                    raise ValueError("Connection context does not match the workflow execution identity.")
                 # Update existing workflow run
                 _update_workflow_run_from_execution(existing_run, execution)
+                lock_new_workflow_upload_file_references(
+                    session,
+                    tenant_id=tenant_id,
+                    previous_payloads=previous_payloads,
+                    current_payloads=(existing_run.graph, existing_run.inputs),
+                    previous_result_payloads=(previous_outputs,),
+                    current_result_payloads=(existing_run.outputs,),
+                )
                 logger.debug("Updated existing workflow run: %s", execution.id_)
             else:
                 # Create new workflow run
@@ -78,6 +95,12 @@ def save_workflow_execution_task(
                     triggered_from=WorkflowRunTriggeredFrom(triggered_from),
                     creator_user_id=creator_user_id,
                     creator_user_role=CreatorUserRole(creator_user_role),
+                )
+                lock_new_workflow_upload_file_references(
+                    session,
+                    tenant_id=tenant_id,
+                    current_payloads=(workflow_run.graph, workflow_run.inputs),
+                    current_result_payloads=(workflow_run.outputs,),
                 )
                 session.add(workflow_run)
                 logger.debug("Created new workflow run: %s", execution.id_)
@@ -107,6 +130,14 @@ def _create_workflow_run_from_execution(
     workflow_run.tenant_id = tenant_id
     workflow_run.app_id = app_id
     workflow_run.workflow_id = execution.workflow_id
+    workflow_run.connection_context = serialize_connection_context(
+        execution.connection_context,
+        tenant_id=tenant_id,
+        app_id=app_id,
+        workflow_id=execution.workflow_id,
+        end_user_id=creator_user_id if creator_user_role == CreatorUserRole.END_USER else None,
+        account_id=creator_user_id if creator_user_role == CreatorUserRole.ACCOUNT else None,
+    )
 
     workflow_run.type = ModelWorkflowType(execution.workflow_type.value)
     workflow_run.triggered_from = triggered_from
@@ -139,6 +170,20 @@ def _update_workflow_run_from_execution(workflow_run: WorkflowRun, execution: Wo
     """
     if workflow_run.stop_requested_at is not None and workflow_run.status == WorkflowExecutionStatus.STOPPED:
         return
+    if execution.connection_context is not None and execution.workflow_id != workflow_run.workflow_id:
+        raise ValueError("Connection context does not match the workflow execution identity.")
+    context = serialize_connection_context(
+        execution.connection_context,
+        tenant_id=workflow_run.tenant_id,
+        app_id=workflow_run.app_id,
+        workflow_id=workflow_run.workflow_id,
+        end_user_id=workflow_run.created_by if workflow_run.created_by_role == CreatorUserRole.END_USER else None,
+        account_id=workflow_run.created_by if workflow_run.created_by_role == CreatorUserRole.ACCOUNT else None,
+    )
+    if context is not None:
+        if workflow_run.connection_context is not None and context != workflow_run.connection_context:
+            raise ValueError("Workflow execution connection choices are immutable.")
+        workflow_run.connection_context = context
     json_converter = WorkflowRuntimeTypeConverter()
     workflow_run.graph = json.dumps(json_converter.to_json_encodable(execution.graph), ensure_ascii=False)
     workflow_run.inputs = json.dumps(json_converter.to_json_encodable(execution.inputs), ensure_ascii=False)

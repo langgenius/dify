@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
 from configs.feature import WorkflowStorageBackend
-from core.app.workflow.persistence_ports import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
+from enums.creator import CreatorUserRole
 from models import Account, EndUser
 from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowNodeExecutionTriggeredFrom
@@ -18,19 +18,22 @@ from repositories.workflow.logstore.execution_writer import LogstoreWorkflowExec
 from repositories.workflow.logstore.node_execution_writer import LogstoreWorkflowNodeExecutionWriter
 from repositories.workflow.node_execution_writer import SQLAlchemyWorkflowNodeExecutionRepository
 from repositories.workflow.offload import WorkflowOffloadUploader
+from services.entities.upload_file import FileUploadActor
+from services.file_service import UploadFileCreator
+from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionWriter
 
 
 def build_workflow_offload_uploader(
-    *, session_factory: sessionmaker | Engine, tenant_id: str, user: Account | EndUser
+    *, files: UploadFileCreator, tenant_id: str, user: Account | EndUser
 ) -> WorkflowOffloadUploader:
-    # File extraction still depends on tracing through the generation entities.
-    from services.file_service import FileService
-
-    files = FileService(session_factory)
+    """Bind the admitted creator and tenant to every execution payload upload."""
+    actor = FileUploadActor(
+        id=user.id, creator_role=CreatorUserRole.ACCOUNT if isinstance(user, Account) else CreatorUserRole.END_USER
+    )
 
     def upload(*, filename: str, content: bytes):
         return files.upload_file(
-            filename=filename, content=content, mimetype="application/json", user=user, tenant_id=tenant_id
+            filename=filename, content=content, mimetype="application/json", actor=actor, tenant_id=tenant_id
         )
 
     return upload
@@ -61,7 +64,9 @@ def create_workflow_node_execution_repository(
     user: Account | EndUser,
     app_id: str,
     triggered_from: WorkflowNodeExecutionTriggeredFrom,
-) -> WorkflowNodeExecutionRepository:
+    *,
+    files: UploadFileCreator,
+) -> WorkflowNodeExecutionWriter:
     match dify_config.WORKFLOW_NODE_EXECUTION_STORAGE_BACKEND:
         case WorkflowStorageBackend.LOGSTORE:
             repository_class = LogstoreWorkflowNodeExecutionWriter
@@ -75,5 +80,5 @@ def create_workflow_node_execution_repository(
         user=user,
         app_id=app_id,
         triggered_from=triggered_from,
-        upload_file=build_workflow_offload_uploader(session_factory=session_factory, tenant_id=tenant_id, user=user),
+        upload_file=build_workflow_offload_uploader(files=files, tenant_id=tenant_id, user=user),
     )

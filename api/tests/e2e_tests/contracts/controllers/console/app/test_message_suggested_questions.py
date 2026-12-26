@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 from http import HTTPStatus
+from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
@@ -17,11 +18,13 @@ from werkzeug.test import TestResponse
 import controllers.console.wraps as console_wraps
 from controllers.console.app import message as controller
 from enums import DeploymentEdition
+from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.application_services.app import AppServices, build_app_services
 from extensions.application_services.rbac import RBACServices
-from extensions.ext_application_services import _build_oauth_server_service
+from extensions.ext_application_services import _build_oauth_server_service, build_webapp_access
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
+from extensions.ext_storage import storage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs import login
 from libs.external_api import ExternalApi
@@ -42,22 +45,28 @@ from models.enums import ConversationFromSource
 from models.model import App, AppMode, AppModelConfig, Conversation, DifySetup, Message
 from models.provider import Provider, TenantDefaultModel
 from repositories.agent.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
+from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.message_repository import MessageRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
+from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from services.agent.agent_app_service import AgentAppAccessService
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
+from services.agent.roster_package import RosterAgentPackageExporter
+from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskControlService
 from services.app_tracing_config_service import AppTracingConfigService
 from services.entities.message_entities import MessageAccount
 from services.evaluation_service import EvaluationService
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
 from services.message_suggested_questions_queries import SuggestedQuestionsQuery
 from services.message_suggested_questions_service import (
     MessageSuggestedQuestions,
     MessageSuggestedQuestionsService,
 )
+from services.rbac.agent_list_gateway import AgentListVisibilityGateway
 from services.recommended_app_package_service import RecommendedAppPackageService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_message
@@ -184,19 +193,37 @@ def harness(
         monkeypatch, LOGIN_DISABLED=True, RBAC_ENABLED=False, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY
     )
     redis = RedisClientWrapper()
+    workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
+    agent_package_exporter = RosterAgentPackageExporter(
+        workspace_skills=workspace_skills,
+        storage_backend=storage,
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+    )
     app_services = build_app_services(
+        agent_packages=agent_package_exporter,
+        webapp_access=build_webapp_access(
+            webapp_access_repository=WebAppAccessQueryRepository(session_factory=sqlite_session_factory),
+            webapp_auth_enabled=False,
+        ),
+        definitions=AppDefinitionQueryRepository(session_factory=sqlite_session_factory),
+        workspace_skills=workspace_skills,
         database_client=sqlite_session_factory,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
+        agent_repository=build_agent_app_repository(database_client=sqlite_session_factory),
         rbac_members=rbac_domain.rbac.members,
+        rbac_resources=rbac_domain.rbac.queries,
         tracing_configs=AppTracingConfigService(
             configs=SQLAlchemyAppTracingConfigRepository(session_factory=sqlite_session_factory),
             provider=deployment_provider_configs(RecordingEgress([], grpc_target=None)),
         ),
         oauth=_build_oauth_server_service(database_client=sqlite_session_factory, redis=redis),
+        generation=AppGenerateService(
+            knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
+        ),
         tasks=AppTaskControlService(redis_client=redis),
         recommended_packages=RecommendedAppPackageService(
             sources=DatabaseRecommendedAppCatalogRepository(sqlite_session_factory, redis=redis),
-            exporter=RosterAgentPackageExporter(),
+            exporter=agent_package_exporter,
         ),
     )
     flask_app = Flask(__name__)
@@ -209,10 +236,11 @@ def harness(
         app_services,
         _Agents(
             AgentAppAccessService(
+                visibility=AgentListVisibilityGateway(members=rbac_domain.rbac.members),
                 store=AgentAppRepository(
                     session_factory=sqlite_session_factory,
                     stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
-                )
+                ),
             )
         ),
         MessageSuggestedQuestionsService(
