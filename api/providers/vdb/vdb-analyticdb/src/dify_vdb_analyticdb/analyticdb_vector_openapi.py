@@ -1,11 +1,14 @@
 import json
-from typing import Any, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from pydantic import BaseModel, model_validator
 
 from core.rag.datasource.vdb.field import parse_metadata_json
 from core.rag.models.document import Document
 from extensions.ext_redis import redis_client
+
+if TYPE_CHECKING:
+    from alibabacloud_gpdb20160503.models import QueryCollectionDataRequest
 
 _import_err_msg = (
     "`alibabacloud_gpdb20160503` and `alibabacloud_tea_openapi` packages not found, "
@@ -236,6 +239,7 @@ class AnalyticdbVectorOpenAPI:
         self._client.delete_collection_data(request)
 
     def search_by_vector(self, query_vector: list[float], **kwargs: Any) -> list[Document]:
+        """Query by embedding and return matches at or above the score threshold, highest score first."""
         from alibabacloud_gpdb20160503 import models as gpdb_20160503_models
 
         document_ids_filter = kwargs.get("document_ids_filter")
@@ -257,22 +261,10 @@ class AnalyticdbVectorOpenAPI:
             top_k=kwargs.get("top_k", 4),
             filter=where_clause,
         )
-        response = self._client.query_collection_data(request)
-        documents = []
-        for match in response.body.matches.match:
-            if match.score >= score_threshold:
-                metadata = parse_metadata_json(match.metadata.get("metadata_"))
-                metadata["score"] = match.score
-                doc = Document(
-                    page_content=match.metadata["page_content"],
-                    vector=match.values.value,
-                    metadata=metadata,
-                )
-                documents.append(doc)
-        documents = sorted(documents, key=lambda x: x.metadata["score"] if x.metadata else 0, reverse=True)
-        return documents
+        return self._query_documents(request, score_threshold)
 
     def search_by_full_text(self, query: str, **kwargs: Any) -> list[Document]:
+        """Query by text and return matches at or above the score threshold, highest score first."""
         from alibabacloud_gpdb20160503 import models as gpdb_20160503_models
 
         document_ids_filter = kwargs.get("document_ids_filter")
@@ -293,6 +285,13 @@ class AnalyticdbVectorOpenAPI:
             top_k=kwargs.get("top_k", 4),
             filter=where_clause,
         )
+        return self._query_documents(request, score_threshold)
+
+    def _query_documents(self, request: "QueryCollectionDataRequest", score_threshold: float) -> list[Document]:
+        """Run a prepared search and return qualifying documents in descending score order.
+
+        Scores equal to the threshold qualify. SDK and document conversion errors propagate.
+        """
         response = self._client.query_collection_data(request)
         documents = []
         for match in response.body.matches.match:
@@ -305,7 +304,7 @@ class AnalyticdbVectorOpenAPI:
                     metadata=metadata,
                 )
                 documents.append(doc)
-        documents = sorted(documents, key=lambda x: x.metadata["score"] if x.metadata else 0, reverse=True)
+        documents.sort(key=lambda document: document.metadata["score"], reverse=True)
         return documents
 
     def delete(self):
