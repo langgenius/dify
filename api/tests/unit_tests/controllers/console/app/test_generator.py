@@ -7,7 +7,7 @@ from inspect import unwrap as _generator_api_unwrap
 from unittest.mock import MagicMock
 
 import pytest
-from flask import Flask, request
+from flask import Flask, Response, request
 from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.console.app import generator as generator_module
@@ -48,25 +48,36 @@ def _persist_app(session: Session, *, tenant_id: str = "t1") -> App:
     return app_model
 
 
-def _generator_api_model_config_payload():
-    return {"provider": "openai", "name": "gpt-4o", "mode": "chat", "completion_params": {}}
+def _generator_api_model_config_payload() -> dict[str, object]:
+    return {
+        "provider": "openai",
+        "name": "gpt-4o",
+        "mode": "chat",
+        "completion_params": dict[str, object](),
+    }
 
 
 def _workflow(graph_dict: dict[str, object]) -> Workflow:
     return make_workflow(workflow_id="workflow-1", tenant_id="t1", graph=graph_dict)
 
 
-def _install_workflow_service(monkeypatch: pytest.MonkeyPatch, workflow):
-    class _Service:
-        app_model = None
-        session = None
+class _StubWorkflowService:
+    """Stand-in for WorkflowService that records the arguments it receives."""
 
-        def get_draft_workflow(self, app_model, session=None):
-            self.app_model = app_model
-            self.session = session
-            return workflow
+    app_model: App | None = None
+    session: Session | None = None
 
-    service = _Service()
+    def __init__(self, workflow: Workflow | None) -> None:
+        self._workflow = workflow
+
+    def get_draft_workflow(self, app_model: App, *, session: Session) -> Workflow | None:
+        self.app_model = app_model
+        self.session = session
+        return self._workflow
+
+
+def _install_workflow_service(monkeypatch: pytest.MonkeyPatch, workflow: Workflow | None) -> _StubWorkflowService:
+    service = _StubWorkflowService(workflow)
     monkeypatch.setattr(generator_module, "WorkflowService", lambda: service)
     return service
 
@@ -216,9 +227,9 @@ def test_instruction_generate_legacy_modify(
 ) -> None:
     api = generator_module.InstructionGenerateApi()
     method = _generator_api_unwrap(api.post)
-    captured: dict = {}
+    captured: dict[str, object] = {}
 
-    def _capture(**kwargs):
+    def _capture(**kwargs: object) -> dict[str, object]:
         captured.update(kwargs)
         return {"instruction": "ok"}
 
@@ -294,7 +305,7 @@ def test_instruction_template_invalid_type(app: Flask) -> None:
 # ─ /workflow-generate ─────────────────────────────────────────────────────────
 
 
-def _workflow_generate_payload() -> dict:
+def _workflow_generate_payload() -> dict[str, object]:
     return {
         "mode": "workflow",
         "instruction": "Summarize a URL",
@@ -303,7 +314,7 @@ def _workflow_generate_payload() -> dict:
     }
 
 
-def _workflow_graph(*, node_id: str | None = None) -> dict:
+def _workflow_graph(*, node_id: str | None = None) -> dict[str, object]:
     nodes = []
     if node_id:
         nodes.append(
@@ -317,12 +328,18 @@ def _workflow_graph(*, node_id: str | None = None) -> dict:
     return {"nodes": nodes, "edges": [], "viewport": {"x": 0, "y": 0, "zoom": 0.7}}
 
 
-def _stub_workflow_service(monkeypatch: pytest.MonkeyPatch, returns=None, raises: Exception | None = None):
-    def _call(**_kwargs):
+def _empty_graph() -> dict[str, object]:
+    return {"nodes": list[object](), "edges": list[object](), "viewport": {"x": 0, "y": 0, "zoom": 0.7}}
+
+
+def _stub_workflow_service(
+    monkeypatch: pytest.MonkeyPatch, returns: dict[str, object] | None = None, raises: Exception | None = None
+) -> None:
+    def _call(**_kwargs: object) -> dict[str, object]:
         if raises is not None:
             raise raises
         return returns or {
-            "graph": {"nodes": [], "edges": [], "viewport": {"x": 0, "y": 0, "zoom": 0.7}},
+            "graph": _empty_graph(),
             "message": "",
             "error": "",
         }
@@ -334,16 +351,21 @@ def test_workflow_generate_returns_service_result(app: Flask, monkeypatch: pytes
     api = generator_module.WorkflowGenerateApi()
     method = _generator_api_unwrap(api.post)
 
-    expected = {
-        "graph": _workflow_graph(node_id="node-1"),
+    graph = _workflow_graph(node_id="node-1")
+    nodes = graph["nodes"]
+    assert isinstance(nodes, list)
+    first_node = nodes[0]
+    assert isinstance(first_node, dict)
+    first_node["parentId"] = "container-1"
+    expected: dict[str, object] = {
+        "graph": graph,
         "message": "Summarize",
         "app_name": "",
         "icon": "",
         "error": "",
-        "errors": [],
+        "errors": list[object](),
         "mode": None,
     }
-    expected["graph"]["nodes"][0]["parentId"] = "container-1"
     _stub_workflow_service(monkeypatch, returns=expected)
 
     with app.test_request_context(
@@ -387,12 +409,12 @@ def test_workflow_generate_forwards_current_graph_for_refine(app: Flask, monkeyp
     api = generator_module.WorkflowGenerateApi()
     method = _generator_api_unwrap(api.post)
 
-    captured: dict = {}
+    captured: dict[str, object] = {}
 
-    def _capture(**kwargs):
+    def _capture(**kwargs: object) -> dict[str, object]:
         captured.update(kwargs)
         return {
-            "graph": {"nodes": [], "edges": [], "viewport": {"x": 0, "y": 0, "zoom": 0.7}},
+            "graph": _empty_graph(),
             "message": "",
             "error": "",
         }
@@ -502,10 +524,10 @@ def test_workflow_instruction_suggestions_route_returns_list(
 # ─ /workflow-generate/stream ──────────────────────────────────────────────────
 
 
-def _read_sse_frames(response) -> list[dict]:
+def _read_sse_frames(response: Response) -> list[dict[str, object]]:
     """Decode an SSE Response body into its parsed ``data:`` JSON frames."""
     body = response.get_data(as_text=True)
-    frames = []
+    frames: list[dict[str, object]] = []
     for chunk in body.strip().split("\n\n"):
         chunk = chunk.strip()
         if chunk.startswith("data: "):
@@ -563,7 +585,7 @@ def test_fragment_stream_rejects_when_point_and_talk_disabled(app: Flask, monkey
     api = generator_module.WorkflowFragmentApi()
     with app.test_request_context("/apps/00000000-0000-0000-0000-000000000001/workflow-fragment", method="POST"):
         with pytest.raises(NotFound):
-            api.post()
+            api.post(app_model=App(tenant_id="tenant", mode=AppMode.WORKFLOW))
     assert not called
 
 
@@ -668,8 +690,8 @@ def test_workflow_generate_stream_emits_plan_then_result(app: Flask, monkeypatch
     api = generator_module.WorkflowGenerateStreamApi()
     method = _generator_api_unwrap(api.post)
 
-    def _stream(**_kwargs):
-        yield ("plan", {"title": "Summarizer", "mode": "workflow", "nodes": []})
+    def _stream(**_kwargs: object) -> Iterator[tuple[str, dict[str, object]]]:
+        yield ("plan", {"title": "Summarizer", "mode": "workflow", "nodes": list[object]()})
         yield ("result", {"graph": _workflow_graph(), "error": "", "mode": "workflow"})
 
     monkeypatch.setattr(generator_module.WorkflowGeneratorService, "generate_workflow_graph_stream", _stream)
@@ -695,7 +717,7 @@ def test_workflow_generate_stream_provider_error_emits_result_event(
     api = generator_module.WorkflowGenerateStreamApi()
     method = _generator_api_unwrap(api.post)
 
-    def _stream(**_kwargs):
+    def _stream(**_kwargs: object) -> Iterator[tuple[str, dict[str, object]]]:
         raise ProviderTokenNotInitError("missing token")
         yield  # pragma: no cover - marks this a generator
 
@@ -710,9 +732,11 @@ def test_workflow_generate_stream_provider_error_emits_result_event(
         frames = _read_sse_frames(response)
 
     assert len(frames) == 1
-    assert frames[0]["event"] == "result"
-    assert frames[0]["errors"][0]["code"] == "MODEL_ERROR"
-    assert frames[0]["graph"]["nodes"] == []
+    result = generator_module.WorkflowGenerateStreamEventResponse.model_validate(frames[0]).root
+    assert isinstance(result, generator_module.WorkflowGenerateResultEventResponse)
+    assert result.event == "result"
+    assert [error.code for error in result.errors] == ["MODEL_ERROR"]
+    assert result.graph.nodes == []
 
 
 def test_workflow_generate_stream_rejects_empty_instruction(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -729,25 +753,18 @@ def test_workflow_generate_stream_rejects_empty_instruction(app: Flask, monkeypa
     assert response["errors"][0]["code"] == "EMPTY_INSTRUCTION"
 
 
-def _generator_api_missing_unwrap(func):
-    """Unwrap a decorated function to test it directly."""
-    while hasattr(func, "__wrapped__"):
-        func = func.__wrapped__
-    return func
-
-
-def _generator_api_missing_model_config_payload():
+def _generator_api_missing_model_config_payload() -> dict[str, object]:
     return {
         "provider": "test_provider",
         "name": "test_model",
         "mode": "chat",
-        "completion_params": {},
+        "completion_params": dict[str, object](),
     }
 
 
 def test_rule_generate_exceptions(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     api = generator_module.RuleGenerateApi()
-    method = _generator_api_missing_unwrap(api.post)
+    method = _generator_api_unwrap(api.post)
 
     exceptions_to_test = [
         (ProviderTokenNotInitError("token error"), generator_module.ProviderNotInitializeError),
@@ -758,7 +775,7 @@ def test_rule_generate_exceptions(app: Flask, monkeypatch: pytest.MonkeyPatch) -
 
     for err_to_raise, expected_exception in exceptions_to_test:
 
-        def _raise(*_args, _err=err_to_raise, **_kwargs):
+        def _raise(*_args: object, _err: Exception = err_to_raise, **_kwargs: object) -> None:
             raise _err
 
         monkeypatch.setattr(generator_module.LLMGenerator, "generate_rule_config", _raise)
@@ -774,7 +791,7 @@ def test_rule_generate_exceptions(app: Flask, monkeypatch: pytest.MonkeyPatch) -
 
 def test_rule_code_generate_exceptions(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     api = generator_module.RuleCodeGenerateApi()
-    method = _generator_api_missing_unwrap(api.post)
+    method = _generator_api_unwrap(api.post)
 
     exceptions_to_test = [
         (ProviderTokenNotInitError("token error"), generator_module.ProviderNotInitializeError),
@@ -785,7 +802,7 @@ def test_rule_code_generate_exceptions(app: Flask, monkeypatch: pytest.MonkeyPat
 
     for err_to_raise, expected_exception in exceptions_to_test:
 
-        def _raise(*_args, _err=err_to_raise, **_kwargs):
+        def _raise(*_args: object, _err: Exception = err_to_raise, **_kwargs: object) -> None:
             raise _err
 
         monkeypatch.setattr(generator_module.LLMGenerator, "generate_code", _raise)
@@ -801,7 +818,7 @@ def test_rule_code_generate_exceptions(app: Flask, monkeypatch: pytest.MonkeyPat
 
 def test_structured_output_generate_exceptions(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     api = generator_module.RuleStructuredOutputGenerateApi()
-    method = _generator_api_missing_unwrap(api.post)
+    method = _generator_api_unwrap(api.post)
 
     exceptions_to_test = [
         (ProviderTokenNotInitError("token error"), generator_module.ProviderNotInitializeError),
@@ -812,7 +829,7 @@ def test_structured_output_generate_exceptions(app: Flask, monkeypatch: pytest.M
 
     for err_to_raise, expected_exception in exceptions_to_test:
 
-        def _raise(*_args, _err=err_to_raise, **_kwargs):
+        def _raise(*_args: object, _err: Exception = err_to_raise, **_kwargs: object) -> None:
             raise _err
 
         monkeypatch.setattr(generator_module.LLMGenerator, "generate_structured_output", _raise)
@@ -833,7 +850,7 @@ def test_instruction_generate_exceptions(
     sqlite_session: Session,
 ) -> None:
     api = generator_module.InstructionGenerateApi()
-    method = _generator_api_missing_unwrap(api.post)
+    method = _generator_api_unwrap(api.post)
 
     exceptions_to_test = [
         (ProviderTokenNotInitError("token error"), generator_module.ProviderNotInitializeError),
@@ -844,7 +861,7 @@ def test_instruction_generate_exceptions(
 
     for err_to_raise, expected_exception in exceptions_to_test:
 
-        def _raise(*_args, _err=err_to_raise, **_kwargs):
+        def _raise(*_args: object, _err: Exception = err_to_raise, **_kwargs: object) -> None:
             raise _err
 
         monkeypatch.setattr(generator_module.LLMGenerator, "instruction_modify_legacy", _raise)
