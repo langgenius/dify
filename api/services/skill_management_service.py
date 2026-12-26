@@ -4728,15 +4728,22 @@ class SkillManagementService:
 
     @staticmethod
     def _extract_xlsx_text(payload: bytes, *, max_chars: int) -> str:
+        """Read workbook bytes with a nonnegative character limit, resolving shared strings by item index.
+
+        Return bounded cell text or an empty string for an unreadable ZIP or malformed XML.
+        """
         parts: list[str] = []
         try:
             with zipfile.ZipFile(io.BytesIO(payload)) as archive:
                 shared_strings: list[str] = []
                 if "xl/sharedStrings.xml" in archive.namelist():
-                    shared_strings = SkillManagementService._xml_text_content(
-                        archive.read("xl/sharedStrings.xml"),
-                        text_tags={"t"},
-                    )
+                    shared_strings_root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
+                    # Cell indices reference shared-string items, not individual rich-text runs.
+                    shared_strings = [
+                        "".join(node.text or "" for node in item.findall("{*}t") + item.findall("{*}r/{*}t"))
+                        for item in shared_strings_root
+                        if item.tag.rsplit("}", 1)[-1] == "si"
+                    ]
                 worksheet_names = sorted(
                     name
                     for name in archive.namelist()
