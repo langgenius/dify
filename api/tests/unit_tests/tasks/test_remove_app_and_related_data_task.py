@@ -418,12 +418,6 @@ def test_independent_binding_cleanup_task_retries_with_exponential_backoff(
         retry_calls.append((exc, countdown))
         raise retry_error
 
-    monkeypatch.setattr(
-        remove_app_task_module.cleanup_app_network_access_group_binding_task,
-        "retry",
-        retry,
-    )
-
     with (
         patch.dict(
             sys.modules,
@@ -434,12 +428,50 @@ def test_independent_binding_cleanup_task_retries_with_exponential_backoff(
         remove_app_task_module.cleanup_app_network_access_group_binding_task.run(
             tenant_id="tenant-1",
             app_id="app-1",
+            retry=retry,
         )
 
     assert retry_calls == [(upstream_error, 15)]
     assert remove_app_task_module._network_access_binding_cleanup_retry_delay(5) == 480
     assert remove_app_task_module._network_access_binding_cleanup_retry_delay(6) == 600
     assert remove_app_task_module._network_access_binding_cleanup_retry_delay(24) == 600
+
+
+def test_binding_cleanup_uses_celery_retry_when_no_stand_in_is_passed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Omitting retry leaves Celery's self.retry to reschedule the binding cleanup."""
+    upstream_error = NetworkAccessGroupUpstreamError(unavailable=False)
+    network_access_groups = _NetworkAccessGroups(failure=upstream_error)
+    application_services = _ApplicationServices(network_access_groups=network_access_groups)
+    application_services_module = ModuleType("extensions.ext_application_services")
+    setattr(application_services_module, "application_services", lambda: application_services)  # noqa: B010
+    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+
+    with (
+        patch.dict(sys.modules, {"extensions.ext_application_services": application_services_module}),
+        pytest.raises(NetworkAccessGroupUpstreamError, match="control plane request failed"),
+    ):
+        remove_app_task_module.cleanup_app_network_access_group_binding_task.run(tenant_id="tenant-1", app_id="app-1")
+
+
+def test_retry_stand_in_that_returns_is_a_programming_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stand-in that returns normally must not be treated as a finished cleanup."""
+    upstream_error = NetworkAccessGroupUpstreamError(unavailable=False)
+    network_access_groups = _NetworkAccessGroups(failure=upstream_error)
+    application_services = _ApplicationServices(network_access_groups=network_access_groups)
+    application_services_module = ModuleType("extensions.ext_application_services")
+    setattr(application_services_module, "application_services", lambda: application_services)  # noqa: B010
+    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+
+    def retry(*, exc: Exception, countdown: int) -> None:
+        del exc, countdown
+
+    with (
+        patch.dict(sys.modules, {"extensions.ext_application_services": application_services_module}),
+        pytest.raises(RuntimeError, match="retry stand-in must raise"),
+    ):
+        remove_app_task_module.cleanup_app_network_access_group_binding_task.run(
+            tenant_id="tenant-1", app_id="app-1", retry=retry
+        )
 
 
 @pytest.mark.parametrize("failed_delete_number", [1, 2])
@@ -600,10 +632,12 @@ def test_app_cleanup_retries_through_celery_with_the_failure_summary(monkeypatch
         retry_calls.append((exc, countdown))
         raise retry_error
 
-    monkeypatch.setattr(remove_app_task_module.remove_app_and_related_data_task, "retry", retry)
-
     with pytest.raises(RuntimeError, match="retry scheduled"):
-        remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+        remove_app_task_module.remove_app_and_related_data_task.run(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            retry=retry,
+        )
 
     assert len(retry_calls) == 1
     error, countdown = retry_calls[0]
@@ -645,24 +679,42 @@ def test_parent_retries_without_cleanup_when_external_fence_fails(monkeypatch: p
         assert (tenant_id, kind, owner_id) == ("tenant-1", ExternalDeletionKind.APP, "app-1")
         raise fence_error
 
-    def schedule_binding_cleanup(*_args: str) -> None:
+    def schedule_binding_cleanup(tenant_id: str, app_id: str) -> None:
+        del tenant_id, app_id
         events.append("network access cleanup")
 
     def retry(*, exc: Exception, countdown: int) -> None:
         retry_calls.append((exc, countdown))
         raise retry_error
 
-    monkeypatch.setattr(external_agent_lifecycle, "fence_external_parent", fail_fence)
-    monkeypatch.setattr(
-        remove_app_task_module, "_schedule_app_network_access_group_binding_cleanup", schedule_binding_cleanup
-    )
-    monkeypatch.setattr(remove_app_task_module.remove_app_and_related_data_task, "retry", retry)
-
     with pytest.raises(RuntimeError, match="parent retry scheduled"):
-        remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+        remove_app_task_module.remove_app_and_related_data_task.run(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            retry=retry,
+            schedule_binding_cleanup=schedule_binding_cleanup,
+            fence_external_parent=fail_fence,
+        )
 
     assert retry_calls == [(fence_error, 60)]
     assert events == []
+
+
+def test_parent_uses_celery_retry_when_no_stand_in_is_passed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Omitting retry leaves Celery's self.retry to reschedule a failed fence."""
+    _isolate_cleanup_steps(monkeypatch, [])
+    fence_error = RuntimeError("external fence unavailable")
+
+    def fail_fence(tenant_id: str, kind: ExternalDeletionKind, owner_id: str) -> None:
+        del tenant_id, kind, owner_id
+        raise fence_error
+
+    with pytest.raises(RuntimeError, match="external fence unavailable"):
+        remove_app_task_module.remove_app_and_related_data_task.run(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            fence_external_parent=fail_fence,
+        )
 
 
 @pytest.mark.parametrize("sqlite_session", [(AppStar,)], indirect=True)
