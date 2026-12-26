@@ -6,7 +6,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitClock, RateLimitGenerator
+from core.app.features.rate_limiting.rate_limit import (
+    RateLimit,
+    RateLimitClock,
+    RateLimitGenerator,
+    RateLimitLease,
+    RateLimitLeaseGenerator,
+)
 from core.errors.error import AppInvokeQuotaExceededError, AppInvokeQuotaWaitTimeoutError
 
 
@@ -42,6 +48,11 @@ def _store_active_requests(redis_patch: MagicMock) -> None:
         with lock:
             return len(hashes.get(key, {}))
 
+    def mock_hgetall(key: str) -> dict[str, bytes]:
+        """Return a snapshot of the active request IDs and timestamps for this key."""
+        with lock:
+            return hashes.get(key, {}).copy()
+
     def mock_hset(key: str, field: str, value: str) -> bool:
         with lock:
             if key not in hashes:
@@ -61,6 +72,7 @@ def _store_active_requests(redis_patch: MagicMock) -> None:
             return 0
 
     redis_patch.hlen.side_effect = mock_hlen
+    redis_patch.hgetall.side_effect = mock_hgetall
     redis_patch.hset.side_effect = mock_hset
     redis_patch.hdel.side_effect = mock_hdel
 
@@ -340,6 +352,66 @@ class TestRateLimitGenerator:
 
         wrapped_gen.close()
         redis_patch.hdel.assert_called_once_with("dify:rate_limit:test_client:active_requests", request_id)
+
+
+class TestRateLimitLease:
+    """Tests for combined rate limit cleanup."""
+
+    def test_should_release_all_entries_when_mapping_returned(self, redis_patch: MagicMock) -> None:
+        """Test immediate cleanup for non-streaming mapping results."""
+        _store_active_requests(redis_patch)
+        app_rate_limit = RateLimit("lease_app", 1)
+        workspace_rate_limit = RateLimit("lease_workspace", 1)
+
+        lease = RateLimitLease()
+        lease.add(workspace_rate_limit, workspace_rate_limit.enter("workspace-request"))
+        lease.add(app_rate_limit, app_rate_limit.enter("app-request"))
+
+        result = lease.generate({"answer": "ok"})
+
+        assert result == {"answer": "ok"}
+        assert redis_patch.hlen(workspace_rate_limit.active_requests_key) == 0
+        assert redis_patch.hlen(app_rate_limit.active_requests_key) == 0
+
+    def test_should_release_all_entries_when_stream_closed(self, redis_patch: MagicMock) -> None:
+        """Test cleanup for streaming results."""
+        _store_active_requests(redis_patch)
+        app_rate_limit = RateLimit("lease_app_stream", 1)
+        workspace_rate_limit = RateLimit("lease_workspace_stream", 1)
+
+        def stream() -> Generator[str]:
+            yield "chunk"
+
+        lease = RateLimitLease()
+        lease.add(workspace_rate_limit, workspace_rate_limit.enter("workspace-request"))
+        lease.add(app_rate_limit, app_rate_limit.enter("app-request"))
+        wrapped = lease.generate(stream())
+
+        assert isinstance(wrapped, RateLimitLeaseGenerator)
+        assert next(wrapped) == "chunk"
+        assert redis_patch.hlen(workspace_rate_limit.active_requests_key) == 1
+        assert redis_patch.hlen(app_rate_limit.active_requests_key) == 1
+        wrapped.close()
+
+        assert redis_patch.hlen(workspace_rate_limit.active_requests_key) == 0
+        assert redis_patch.hlen(app_rate_limit.active_requests_key) == 0
+
+    def test_should_release_workspace_entry_when_app_entry_fails(self, redis_patch: MagicMock) -> None:
+        """Test cleanup after workspace entry succeeds but app entry fails."""
+        _store_active_requests(redis_patch)
+        workspace_rate_limit = RateLimit("lease_workspace_partial", 1)
+        app_rate_limit = RateLimit("lease_app_partial", 1)
+        app_rate_limit.enter("existing-app-request")
+
+        lease = RateLimitLease()
+        lease.add(workspace_rate_limit, workspace_rate_limit.enter("workspace-request"))
+
+        with pytest.raises(AppInvokeQuotaExceededError):
+            app_rate_limit.enter("app-request")
+
+        lease.close()
+        assert redis_patch.hlen(workspace_rate_limit.active_requests_key) == 0
+        assert redis_patch.hgetall(app_rate_limit.active_requests_key).keys() == {"existing-app-request"}
 
 
 class TestRateLimitConcurrency:

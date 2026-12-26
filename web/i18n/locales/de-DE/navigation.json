@@ -45,6 +45,7 @@
   "settings.settings": "Einstellungen",
   "settings.swaggerAPIAsTool": "Swagger-API als Tool",
   "settings.trigger": "Trigger",
+  "settings.usageLimits": "Nutzung und Limits",
   "settings.workspace": "ARBEITSBEREICH",
   "toolsPage.description": "Alle in deinem Arbeitsbereich verfügbaren Tools — integrierte Tools und aus dem Marketplace installierte Integrationen.",
   "toolsPage.toolPlugin": "Tool-Plugin"

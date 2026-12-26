@@ -45,6 +45,7 @@
   "settings.settings": "Ayarlar",
   "settings.swaggerAPIAsTool": "Araç Olarak Swagger API",
   "settings.trigger": "Tetikleyici",
+  "settings.usageLimits": "Kullanım ve sınırlar",
   "settings.workspace": "ÇALIŞMA ALANI",
   "toolsPage.description": "Çalışma alanınızda kullanılabilen tüm araçlar — yerleşik araçlar ve Pazar Yeri'nden yüklenen entegrasyonlar.",
   "toolsPage.toolPlugin": "Araç Eklentisi"

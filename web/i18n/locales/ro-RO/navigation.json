@@ -45,6 +45,7 @@
   "settings.settings": "Setări",
   "settings.swaggerAPIAsTool": "API Swagger ca instrument",
   "settings.trigger": "Trigger",
+  "settings.usageLimits": "Utilizare și limite",
   "settings.workspace": "SPAȚIU DE LUCRU",
   "toolsPage.description": "Toate instrumentele disponibile în workspace — instrumente integrate și integrări instalate din Marketplace.",
   "toolsPage.toolPlugin": "Plugin de instrument"

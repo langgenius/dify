@@ -36,6 +36,7 @@ export async function renderRecipients(
                 role: 'editor',
                 plan: null,
                 credits: null,
+                max_active_requests: 0,
               }),
             },
             humanInput: {

@@ -45,6 +45,7 @@
   "settings.settings": "การตั้งค่า",
   "settings.swaggerAPIAsTool": "Swagger API ในฐานะเครื่องมือ",
   "settings.trigger": "ทริกเกอร์",
+  "settings.usageLimits": "การใช้งานและขีดจำกัด",
   "settings.workspace": "พื้นที่ทำงาน",
   "toolsPage.description": "เครื่องมือทั้งหมดที่มีใน workspace ของคุณ — เครื่องมือในตัวและ integration ที่ติดตั้งจาก Marketplace",
   "toolsPage.toolPlugin": "ปลั๊กอินเครื่องมือ"

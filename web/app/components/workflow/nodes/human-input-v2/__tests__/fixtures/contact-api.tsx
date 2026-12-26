@@ -102,6 +102,7 @@ export function renderContactOwner(
     role,
     plan: null,
     credits: null,
+    max_active_requests: 0,
   } satisfies CurrentWorkspaceSummaryResponse)
   client.setQueryData(
     testConsoleQuery.workspaces.current.rbac.myPermissions.get.queryKey(),
