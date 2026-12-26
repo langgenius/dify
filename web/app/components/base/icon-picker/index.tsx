@@ -13,6 +13,7 @@ import {
 import { mergeProps } from '@langgenius/dify-ui/merge-props'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useMutation } from '@tanstack/react-query'
+import { cva } from 'class-variance-authority'
 import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
@@ -89,16 +90,131 @@ export function IconPicker({ value, onValueChange, children }: IconPickerProps) 
   )
 }
 
-/** Opens the picker. The caller owns its appearance. */
-export function IconPickerTrigger(props: DialogTriggerProps) {
+export type IconPickerTriggerSize = 'md' | 'lg' | 'xl' | '2xl' | '3xl'
+export type IconPickerTriggerShape = 'square' | 'circle'
+
+export type IconPickerTriggerProps = Omit<DialogTriggerProps, 'render'> & {
+  /**
+   * Size of the trigger, its default icon, and its corner edit badge.
+   * Aligns with `@langgenius/dify-ui` T-shirt sizes (`md` 32px, `lg` 36px, `xl` 40px, `2xl` 56px, `3xl` 64px).
+   * @default 'xl'
+   */
+  size?: IconPickerTriggerSize
+  /**
+   * Corner shape of the trigger and its default icon.
+   * @default 'square'
+   */
+  shape?: IconPickerTriggerShape
+}
+
+const iconPickerTriggerVariants = cva(
+  [
+    'group/icon-picker-trigger relative inline-flex shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0 align-middle select-none',
+    'motion-safe:transition-[transform,box-shadow] motion-safe:duration-150',
+    'not-disabled:not-data-disabled:hover:shadow-sm',
+    'motion-safe:not-disabled:not-data-disabled:active:scale-[0.97]',
+    'disabled:cursor-not-allowed disabled:opacity-60 data-disabled:cursor-not-allowed data-disabled:opacity-60',
+  ],
+  {
+    variants: {
+      size: {
+        md: 'size-8 rounded-lg',
+        lg: 'size-9 rounded-[10px]',
+        xl: 'size-10 rounded-[10px]',
+        '2xl': 'size-14 rounded-2xl',
+        '3xl': 'size-16 rounded-2xl',
+      },
+      shape: {
+        square: '',
+        circle: 'rounded-full',
+      },
+    },
+    defaultVariants: {
+      size: 'xl',
+      shape: 'square',
+    },
+  },
+)
+
+const iconPickerTriggerBadgeVariants = cva(
+  [
+    'pointer-events-none absolute inline-flex items-center justify-center rounded-full border-[0.5px] border-components-button-secondary-border bg-components-panel-on-panel-item-bg text-text-tertiary shadow-xs',
+    'motion-safe:transition motion-safe:duration-150',
+    'group-hover/icon-picker-trigger:border-components-button-secondary-border-hover group-hover/icon-picker-trigger:bg-components-panel-on-panel-item-bg-hover group-hover/icon-picker-trigger:text-text-primary motion-safe:group-hover/icon-picker-trigger:scale-105',
+    'group-focus-visible/icon-picker-trigger:border-state-accent-solid group-focus-visible/icon-picker-trigger:text-text-accent',
+    'group-disabled/icon-picker-trigger:hidden group-data-disabled/icon-picker-trigger:hidden',
+  ],
+  {
+    variants: {
+      size: {
+        md: '-inset-e-1 -bottom-1 size-4',
+        lg: '-inset-e-1 -bottom-1 size-4',
+        xl: '-inset-e-1 -bottom-1 size-4.5',
+        '2xl': '-inset-e-0.5 -bottom-0.5 size-5.5',
+        '3xl': '-inset-e-0.5 -bottom-0.5 size-5.5',
+      },
+    },
+    defaultVariants: {
+      size: 'xl',
+    },
+  },
+)
+
+const iconPickerTriggerBadgeIconSize: Record<IconPickerTriggerSize, string> = {
+  md: 'size-2.5',
+  lg: 'size-2.5',
+  xl: 'size-2.5',
+  '2xl': 'size-3',
+  '3xl': 'size-3',
+}
+
+type IconPickerIconProps = Pick<ComponentProps<typeof AppIcon>, 'size' | 'shape' | 'className'>
+
+const iconPickerIconByTriggerSize: Record<
+  IconPickerTriggerSize,
+  { size: NonNullable<IconPickerIconProps['size']>; className?: string }
+> = {
+  md: { size: 'small' },
+  lg: { size: 'medium' },
+  xl: { size: 'large' },
+  '2xl': { size: 'xxl' },
+  '3xl': { size: 'xxl', className: 'size-16' },
+}
+
+/** Opens the picker with unified trigger semantics, sizing, focus indicator, and corner edit affordance. */
+export function IconPickerTrigger({
+  size = 'xl',
+  shape = 'square',
+  className,
+  children,
+  ...props
+}: IconPickerTriggerProps) {
   const prefetchHandlers = usePrefetchOnIntent({
     enabled: !props.disabled,
     getQueries: () => [emojiCatalogOptions],
   })
-  return <DialogTrigger {...mergeProps<typeof DialogTrigger>(prefetchHandlers, props)} />
+  const defaultIcon = iconPickerIconByTriggerSize[size]
+  return (
+    <DialogTrigger
+      {...mergeProps<typeof DialogTrigger>(prefetchHandlers, props)}
+      className={(state) =>
+        cn(
+          iconPickerTriggerVariants({ size, shape }),
+          typeof className === 'function' ? className(state) : className,
+        )
+      }
+    >
+      {children ?? (
+        <IconPickerIcon size={defaultIcon.size} shape={shape} className={defaultIcon.className} />
+      )}
+      {!props.disabled && (
+        <span aria-hidden="true" className={iconPickerTriggerBadgeVariants({ size })}>
+          <span className={cn('i-ri-pencil-line', iconPickerTriggerBadgeIconSize[size])} />
+        </span>
+      )}
+    </DialogTrigger>
+  )
 }
-
-type IconPickerIconProps = Pick<ComponentProps<typeof AppIcon>, 'size' | 'shape' | 'className'>
 
 /** Shows the committed icon, usually inside `IconPickerTrigger`. */
 export function IconPickerIcon(props: IconPickerIconProps) {

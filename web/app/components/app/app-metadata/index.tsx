@@ -30,12 +30,7 @@ import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotke
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { consoleQuery } from '@/service/console'
@@ -171,12 +166,10 @@ export function AppMetadataForm({
           </FieldsetLegend>
           <IconPicker value={icon} onValueChange={setSelectedIcon}>
             <IconPickerTrigger
+              size="xl"
               disabled={isPending}
               aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-              className="flex shrink-0 rounded-[10px]"
-            >
-              <IconPickerIcon size="large" />
-            </IconPickerTrigger>
+            />
             <IconPickerContent />
           </IconPicker>
           <Field
