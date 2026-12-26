@@ -39,13 +39,10 @@ export function stripBasePath(pathname: string, basePath: string): string {
 /** The pathname the client router matches: decoded, and without the base path in any case. */
 export function getRouterPathname(pathname: string, basePath: string): string {
   const decoded = decodePathname(pathname)
+  if (!basePath) return decoded
   const start = decoded.slice(0, basePath.length)
-  return stripBasePath(
-    start.toLowerCase() === basePath.toLowerCase()
-      ? `${basePath}${decoded.slice(basePath.length)}`
-      : decoded,
-    basePath,
-  )
+  if (start.toLowerCase() !== basePath.toLowerCase()) return decoded
+  return tryStripBasePath(`${basePath}${decoded.slice(basePath.length)}`, basePath) ?? decoded
 }
 
 /** Splits the `*` param of a splat route into its path segments. */
