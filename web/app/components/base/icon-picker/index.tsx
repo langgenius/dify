@@ -522,7 +522,7 @@ function IconPickerSession({
                 className="flex h-7 flex-1 items-center justify-center gap-1 rounded-lg border-0 px-1.5 py-1 system-sm-medium whitespace-nowrap data-active:bg-components-segmented-control-item-active-bg data-active:text-text-accent-light-mode-only data-active:shadow-xs"
               >
                 {kind === 'face' ? (
-                  <span aria-hidden="true" className="i-ri-robot-2-line size-4 shrink-0" />
+                  <span aria-hidden="true" className="i-ri-user-smile-line size-4 shrink-0" />
                 ) : (
                   <span
                     aria-hidden="true"
