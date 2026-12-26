@@ -1,5 +1,3 @@
-'use client'
-
 import type { InstalledAppConnectionsState } from './provider'
 import { createContext, use } from 'react'
 

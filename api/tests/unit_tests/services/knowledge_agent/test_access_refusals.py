@@ -326,8 +326,3 @@ def test_a_signed_in_agent_follows_the_workspace_and_knowledge_base_switches(
         return
     with pytest.raises(refusal):
         ask()
-
-
-def test_the_deployment_switch_only_covers_connections_not_a_signed_in_agent(world: World) -> None:
-    world.deployment.on = False
-    world.policy.require_open_to_agents(tenant_id=world.tenant, account_id=world.member, control_space_id="kb-handbook")

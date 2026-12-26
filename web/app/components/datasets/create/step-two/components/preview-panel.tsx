@@ -1,5 +1,3 @@
-'use client'
-
 import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { SheetContentProps } from '@langgenius/dify-ui/sheet'
 import type { ParentChildConfig } from '../hooks/use-segmentation-state'
@@ -155,8 +153,7 @@ export const PreviewPanel = ({
                         key={`C-${childIndexForLabel}-${child}`}
                         label={`C-${childIndexForLabel}`}
                         text={child}
-                        tooltip={`Child-chunk-${childIndexForLabel} · ${child.length} Characters`}
-                        labelInnerClassName="text-[10px] font-semibold align-bottom leading-7"
+                        labelInnerClassName="text-2xs font-semibold align-bottom leading-7"
                         dividerClassName="leading-7"
                       />
                     )

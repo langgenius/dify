@@ -1,8 +1,6 @@
-'use client'
 import type { CheckboxProps } from '@langgenius/dify-ui/checkbox'
 import type { Plugin, VersionProps } from '../../../types'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import { memo } from 'react'
 import Card from '../../../card'
 import useGetIcon from '../../base/use-get-icon'
 import Version from '../../base/version'
@@ -49,4 +47,4 @@ const LoadedItem = ({
   )
 }
 
-export default memo(LoadedItem)
+export default LoadedItem

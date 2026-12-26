@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsSpaceListItemResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
@@ -11,8 +9,8 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { ResourceCardActions } from '@/app/components/base/resource-card'
-import Link from '@/next/link'
 import { newKnowledgeSettingsPath } from '../routes'
 
 export function KnowledgeSpaceActions({
@@ -46,7 +44,7 @@ export function KnowledgeSpaceActions({
         <MenuContent align="end" className="min-w-46.5">
           {canEdit && (
             <MenuLinkItem
-              render={<Link href={newKnowledgeSettingsPath(knowledgeSpace.control_space_id)} />}
+              render={<Link to={newKnowledgeSettingsPath(knowledgeSpace.control_space_id)} />}
             >
               <span aria-hidden className="me-1 i-ri-edit-line size-4 text-text-tertiary" />
               {tCommon(($) => $['operation.edit'])}

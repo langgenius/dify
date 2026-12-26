@@ -1,22 +1,30 @@
 import type { LoaderFunctionArgs, ShouldRevalidateFunctionArgs } from 'react-router'
 import { createMemoryRouter, matchRoutes } from 'react-router'
 import { getStudioRouteQueries } from '@/app/components/apps/queries'
+import { learnDifyQueryOptions } from '@/app/components/explore/learn-dify/queries'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { getRosterRouteQueries } from '@/features/agent-v2/roster/queries'
+import {
+  homeExploreAppsQueryOptions,
+  homeExploreBannersQueryOptions,
+  homeRecentAppsQueryOptions,
+} from '@/features/home/queries'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getRootI18n } from '@/i18n/instance'
 import { consoleQuery } from '@/service/console'
 import { prefetchQuery } from '@/service/prefetch-query'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { getQueryClient } from '../get-query-client'
-import { appRoutes } from '../router'
+import { appRoutes } from '../routes/router'
 import {
   accountLoader,
   consoleLoader,
   namespacesLoader,
   pageDataLoader,
   systemFeaturesLoader,
-} from '../startup-data'
+} from '../routes/startup-loaders'
+
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 
 vi.mock('@/features/agent-v2/feature-flag', () => ({ isAgentV2Enabled: () => true }))
 
@@ -193,6 +201,12 @@ describe('startup data loaders', () => {
         '/workspaces/current/model-providers/credits',
       ],
     ],
+    [
+      '/integrations/*',
+      '/integrations/data-source',
+      { '*': 'data-source' },
+      ['/auth/plugin/datasource/list'],
+    ],
     ['/integrations/*', '/integrations/tools/mcp', { '*': 'tools/mcp' }, []],
   ] as const)('starts only the requests of %s for %s', async (route, path, params, expected) => {
     getQueryClient().setQueryData(
@@ -243,43 +257,73 @@ describe('startup data loaders', () => {
     expect(revalidate({ appId: 'a1' }, { appId: 'a1' })).toBe(false)
   })
 
-  describe('pages that wait for their main content', () => {
-    const loader = pageDataLoader('/apps', { wait: true })
+  describe('pages that keep the startup screen for their main content', () => {
+    const loader = pageDataLoader('/apps', { waitAtStartup: true })
     const [list, starred] = getStudioRouteQueries(new URLSearchParams())
     const listPage = { data: [], page: 1, limit: 30, total: 0, has_more: false }
     const isStarred = (input: Parameters<typeof fetch>[0]) =>
       (input as Request).url.includes('/starred')
+    const startUp = () => {
+      document.body.innerHTML = '<div id="root"></div>'
+      onTestFinished(() => document.body.replaceChildren())
+    }
     const getStatus = (query = list) => getQueryClient().getQueryState(query!.queryKey)?.status
 
     it.each([
       { path: '/apps', getQueries: getStudioRouteQueries },
       { path: '/agents', getQueries: getRosterRouteQueries },
-    ])('has the content of $path ready before it renders', async ({ path, getQueries }) => {
-      fetchMock.mockImplementation(async () => json(listPage))
-      const route = matchRoutes(appRoutes, path)!.at(-1)!.route
+      {
+        path: '/integrations/model-provider',
+        params: { '*': 'model-provider' },
+        getQueries: () => [
+          consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions(),
+        ],
+      },
+    ])(
+      'has the content of $path ready before the app renders',
+      async ({ path, params, getQueries }) => {
+        startUp()
+        fetchMock.mockImplementation(async () => json(listPage))
+        const route = matchRoutes(appRoutes, path)!.at(-1)!.route
 
-      await runLoader(route as typeof accountLoader, path)
+        await runLoader(route as typeof accountLoader, path, params)
 
-      const queries = getQueries(new URLSearchParams())
-      expect(queries).not.toHaveLength(0)
-      for (const query of queries) expect(getStatus(query)).toBe('success')
+        const queries = getQueries(new URLSearchParams())
+        expect(queries).not.toHaveLength(0)
+        for (const query of queries) expect(getStatus(query)).toBe('success')
+      },
+    )
+
+    it('has the content of Home ready before the app renders, without waiting for the lessons', async () => {
+      startUp()
+      fetchMock.mockImplementation(async (input) => {
+        const { pathname } = new URL((input as Request).url)
+        if (pathname.endsWith('/learn-dify')) return new Promise<Response>(() => {})
+        return json(
+          pathname.endsWith('/system-features')
+            ? createSystemFeaturesFixture({ enable_explore_banner: true, enable_learn_app: true })
+            : {},
+        )
+      })
+      const route = matchRoutes(appRoutes, '/')!.at(-1)!.route
+
+      await runLoader(route as typeof accountLoader, '/')
+
+      const status = (queryKey: readonly unknown[]) =>
+        getQueryClient().getQueryState(queryKey)?.status
+      expect(status(homeExploreAppsQueryOptions('en-US').queryKey)).toBe('success')
+      expect(status(homeRecentAppsQueryOptions().queryKey)).toBe('success')
+      expect(status(homeExploreBannersQueryOptions('en-US').queryKey)).toBe('success')
+      expect(status(learnDifyQueryOptions('en-US').queryKey)).toBe('pending')
     })
 
     it.each([
-      { name: 'one second inside the app', markup: '', waits: 900, opens: 1100 },
+      { name: 'before the app renders', markup: '<div id="root"></div>' },
       {
-        name: 'three seconds before the app renders',
-        markup: '<div id="root"></div>',
-        waits: 2900,
-        opens: 3100,
-      },
-      {
-        name: 'three seconds while the app starts',
+        name: 'while the app starts',
         markup: '<div id="root"><div data-app-loading></div></div>',
-        waits: 2900,
-        opens: 3100,
       },
-    ])('waits at most $name', async ({ markup, waits, opens }) => {
+    ])('waits at most three seconds $name', async ({ markup }) => {
       await import('@/app/components/main-nav/route-prefetch')
       vi.useFakeTimers()
       document.body.innerHTML = markup
@@ -290,23 +334,30 @@ describe('startup data loaders', () => {
         finished = true
       })
 
-      await vi.advanceTimersByTimeAsync(waits)
+      await vi.advanceTimersByTimeAsync(2900)
       expect(finished).toBe(false)
-      await vi.advanceTimersByTimeAsync(opens - waits)
+      await vi.advanceTimersByTimeAsync(200)
       await loading
       expect(getStatus()).toBe('pending')
     })
 
-    it('opens at once with content that is already loaded, however old', async () => {
-      for (const { queryKey } of [list!, starred!])
-        getQueryClient().setQueryData(queryKey, listPage, { updatedAt: 1 })
+    it('opens the page inside the app once the requests have started, without their data', async () => {
+      await import('@/app/components/main-nav/route-prefetch')
+      vi.useFakeTimers()
+      document.body.innerHTML = '<div id="root"><main></main></div>'
+      onTestFinished(() => document.body.replaceChildren())
+      fetchMock.mockImplementation(() => new Promise(() => {}))
+      const statusesOnOpen: unknown[] = []
+      void runLoader(loader).then(() => statusesOnOpen.push(getStatus(), getStatus(starred)))
 
-      await runLoader(loader)
+      await vi.advanceTimersByTimeAsync(10)
 
-      expect(fetchMock).not.toHaveBeenCalled()
+      // A page that renders before the request starts throws an old error from the cache.
+      expect(statusesOnOpen).toEqual(['pending', 'pending'])
     })
 
     it('keeps waiting for the other content when one request fails', async () => {
+      startUp()
       fetchMock.mockImplementation(async (input) => {
         if (isStarred(input)) return json({ message: 'Forbidden' }, 403)
         await new Promise((resolve) => setTimeout(resolve, 100))
@@ -326,20 +377,21 @@ describe('startup data loaders', () => {
       })
       onTestFinished(() => router.dispose())
       await vi.waitFor(() => expect(router.state.initialized).toBe(true))
-      expect(getStatus()).toBe('error')
+      await vi.waitFor(() => expect(getStatus()).toBe('error'))
       fetchMock.mockImplementation(async () => json(listPage))
 
       await router.navigate('/apps')
-      expect(getStatus()).toBe('success')
+      await vi.waitFor(() => expect(getStatus()).toBe('success'))
 
       // Filters change the address without the router, so the link's address can differ from its own.
       const [filtered] = getStudioRouteQueries(new URLSearchParams('category=chat'))
       await router.navigate('/apps?category=chat')
-      expect(getStatus(filtered)).toBe('success')
+      await vi.waitFor(() => expect(getStatus(filtered)).toBe('success'))
     })
 
     it('retries content that a link already started to request', async () => {
       await import('@/app/components/main-nav/route-prefetch')
+      startUp()
       vi.useFakeTimers()
       fetchMock.mockImplementation(async () => json(listPage))
       fetchMock.mockImplementationOnce(async () => json({ message: 'Unavailable' }, 503))

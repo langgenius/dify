@@ -87,7 +87,7 @@
   "nodes.questionClassifiers.addClass": "Agregar clase",
   "nodes.questionClassifiers.advancedSetting": "Configuración avanzada",
   "nodes.questionClassifiers.instruction": "Instrucción",
-  "nodes.questionClassifiers.instructionTip": "Input additional instructions to help the question classifier better understand how to categorize questions.",
+  "nodes.questionClassifiers.instructionTip": "Introduce instrucciones adicionales para ayudar al clasificador de preguntas a entender mejor cómo categorizar las preguntas.",
   "nodes.questionClassifiers.labelEditorAriaLabel": "Editor de etiqueta de clase",
   "nodes.questionClassifiers.outputVars.classLabel": "Etiqueta de clase",
   "nodes.questionClassifiers.outputVars.className": "Nombre de la clase",

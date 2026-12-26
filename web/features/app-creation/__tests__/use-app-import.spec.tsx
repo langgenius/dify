@@ -6,18 +6,28 @@ import {
   zPostAppsImportsResponse,
 } from '@dify/contracts/api/console/apps/zod.gen'
 import { ORPCError } from '@orpc/client'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { consoleQuery } from '@/service/console'
 import { httpErrorFromResponse } from '@/service/http-error'
-import { renderHookWithConsoleQuery, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  renderHookWithConsoleQuery,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import DSLConfirmModal from '../dsl-version-confirm-dialog'
 import { useAppImport } from '../use-app-import'
 
-const mockPush = vi.hoisted(() => vi.fn())
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const mockImportDSL = vi.hoisted(() => vi.fn<typeof consoleClient.apps.imports.post>())
 const mockImportDSLConfirm = vi.hoisted(() =>
   vi.fn<typeof consoleClient.apps.imports.byImportId.confirm.post>(),
@@ -36,7 +46,8 @@ const consoleOptions = {
   workspacePermissionKeys: ['app.create_and_management'],
   systemFeatures: { rbac_enabled: true },
 }
-const renderImport = () => renderHookWithConsoleQuery(useAppImport, consoleOptions)
+const hookOptions = { ...consoleOptions, wrapper: navigation.NavigationProvider }
+const renderImport = () => renderHookWithConsoleQuery(useAppImport, hookOptions)
 const renderImportWithConfirm = (callbacks: AppImportCallbacks) => {
   function ImportWithConfirm() {
     const appImport = useAppImport()
@@ -60,7 +71,7 @@ const renderImportWithConfirm = (callbacks: AppImportCallbacks) => {
   return renderWithConsoleQuery(<ImportWithConfirm />, consoleOptions)
 }
 const renderScopedImport = (listMode: 'all' | 'agent') =>
-  renderHookWithConsoleQuery(() => useAppImport({ listMode }), consoleOptions)
+  renderHookWithConsoleQuery(() => useAppImport({ listMode }), hookOptions)
 const listModeMismatch = (listMode: 'all' | 'agent', appMode: 'agent' | 'workflow') => {
   const message = `An app of type '${appMode}' is not listed in mode '${listMode}'.`
   return new ORPCError('app_import_list_mode_mismatch', {
@@ -83,10 +94,6 @@ const toastMocks = vi.hoisted(() => ({
 
 vi.mock('@/app/notifications', () => ({
   toast: toastMocks,
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mockPush }),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -287,7 +294,7 @@ describe('useAppImport', () => {
     expect(screen.getByText("Agent tool 'jina_search' requires authorization.")).toBeInTheDocument()
     expect(screen.queryByText('app.newApp.appCreateDSLWarning')).not.toBeInTheDocument()
     expect(checkDependencies).toHaveBeenCalledWith({ params: { app_id: 'app-1' } })
-    expect(mockPush).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
   })
 
   it('completes a confirmed import with the callbacks given when it started', async () => {
@@ -325,12 +332,12 @@ describe('useAppImport', () => {
       expect(checkDependencies).toHaveBeenCalledWith({ params: { app_id: 'app-1' } })
     })
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(mockPush).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
 
     await act(async () => {
       pluginCheck.resolve({ leaked_dependencies: [] })
     })
-    await waitFor(() => expect(mockPush).toHaveBeenCalledOnce())
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledOnce())
 
     expect(mockImportDSLConfirm).toHaveBeenCalledExactlyOnceWith({
       params: { import_id: 'import-1' },
@@ -341,7 +348,7 @@ describe('useAppImport', () => {
     render(<>{warningDescription}</>)
     expect(screen.getByText('Agent file was not included.')).toBeInTheDocument()
     expect(getImportedApp).toHaveBeenCalledWith({ params: { app_id: 'app-1' } })
-    expect(mockPush).toHaveBeenCalledExactlyOnceWith('/agents/agent-1/configure')
+    expect(navigation.router.push).toHaveBeenCalledExactlyOnceWith('/agents/agent-1/configure')
   })
 
   it('abandons the import when the version confirmation is cancelled', async () => {
@@ -380,7 +387,7 @@ describe('useAppImport', () => {
     expect(onAbandoned).toHaveBeenCalledOnce()
     expect(onCompleted).not.toHaveBeenCalled()
     expect(checkDependencies).not.toHaveBeenCalled()
-    expect(mockPush).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
   })
 
   it('toasts the backend error when import status is failed', async () => {

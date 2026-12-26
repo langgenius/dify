@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "エージェントの管理者に連絡してください。",
+  "nodes.agent.checklist.incomplete": "エージェントの参照チェックを完了できませんでした。公開前に再試行してください。",
   "nodes.agent.clickToViewParameterSchema": "パラメータースキーマを見るにはクリックしてください",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> は全{{original}}文字で、変数ごとの上限（{{limit}}文字）を超えています。Agent に渡されたのは先頭の{{sent}}文字のみです。",
   "nodes.agent.installPlugin.cancel": "キャンセル",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "このノード内にのみ存在する一度きりのセットアップ",
   "nodes.agent.roster.inlineSetup.name": "インラインセットアップ",
   "nodes.agent.roster.inlineSetup.type": "このノード内のみ",
+  "nodes.agent.roster.loadFailed": "エージェントの詳細を読み込めませんでした",
   "nodes.agent.roster.makeCopy": "コピーを作成",
   "nodes.agent.roster.openPanel": "{{name}} の詳細を開く",
   "nodes.agent.roster.panelLabel": "{{name}} の詳細",
+  "nodes.agent.roster.unavailable": "エージェントを利用できません",
   "nodes.agent.sessionContinuity.description": "オンの場合、Agent はこのチャット内の履歴を保持します。オフの場合、ユーザーのメッセージごとに新しいセッションを開始します。",
   "nodes.agent.sessionContinuity.title": "Agent のセッションを継続",
   "nodes.agent.strategy.configureTip": "エージェンティック戦略を設定してください。",

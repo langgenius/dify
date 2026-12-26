@@ -1,20 +1,23 @@
 import type { ReactNode } from 'react'
 import type { AgentV2NodeType } from '../types'
 import { screen } from '@testing-library/react'
-import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowFlowComponent as renderWorkflowFlowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ErrorHandleTypeEnum } from '../../_base/components/error-handle/types'
 import BaseNode from '../../_base/node'
 import { AgentV2Node } from '../node'
 
+const navigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const renderWorkflowFlowComponent = createRouterTestRenderer(
+  renderWorkflowFlowComponentWithoutRouter,
+  navigation,
+)
+
 const { mockUseAgentRosterDetail } = vi.hoisted(() => ({
   mockUseAgentRosterDetail: vi.fn(),
-}))
-
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
 }))
 
 vi.mock('../../_base/components/setting-item', () => ({
@@ -118,6 +121,23 @@ describe('agent/node', () => {
     mockUseAgentRosterDetail.mockReturnValue({ isPending: false, data: undefined })
     rerender(<AgentV2Node id="agent-node" data={createData()} />)
     expect(container.querySelector('[data-dify-skeleton]')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { status: 403, label: 'unavailable', cached: true },
+    { status: 404, label: 'unavailable', cached: false },
+    { status: 503, label: 'loadFailed', cached: false },
+  ])('shows $label after a $status roster lookup', ({ status, label, cached }) => {
+    mockUseAgentRosterDetail.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: createHttpError(new Response(null, { status })),
+      data: cached ? { name: 'Private agent' } : undefined,
+    })
+    render(<AgentV2Node id="agent-node" data={createData()} />)
+
+    expect(screen.getByText(`workflowAgent.nodes.agent.roster.${label}`)).toBeVisible()
+    expect(screen.queryByText('Private agent')).not.toBeInTheDocument()
   })
 
   it('renders an error state when no roster agent is selected', () => {

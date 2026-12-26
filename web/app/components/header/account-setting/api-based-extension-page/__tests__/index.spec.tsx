@@ -40,6 +40,17 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
+const page = (
+  <ApiBasedExtensionPage
+    layout={({ body, toolbar }) => (
+      <>
+        <div data-testid="toolbar">{toolbar}</div>
+        <div>{body}</div>
+      </>
+    )}
+  />
+)
+
 describe('ApiBasedExtensionPage', () => {
   beforeEach(() => {
     vi.resetAllMocks()
@@ -51,9 +62,28 @@ describe('ApiBasedExtensionPage', () => {
     it('should render empty state when no data exists', async () => {
       listExtensions.mockResolvedValue([])
 
-      render(<ApiBasedExtensionPage />)
+      render(page)
 
       expect(await screen.findByText('common.apiBasedExtension.title')).toBeInTheDocument()
+    })
+
+    it('offers a retry instead of the empty state when the list fails', async () => {
+      const user = userEvent.setup()
+      listExtensions
+        .mockRejectedValueOnce(new Error('Unavailable'))
+        .mockResolvedValue([
+          { id: '1', name: 'Extension 1', api_endpoint: 'url1', api_key: 'key1' },
+        ])
+
+      render(page)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+      expect(screen.queryByText('common.apiBasedExtension.title')).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+      expect(await screen.findByText('Extension 1')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
     it('should render list of extensions when data exists', async () => {
@@ -64,7 +94,7 @@ describe('ApiBasedExtensionPage', () => {
 
       listExtensions.mockResolvedValue(mockData)
 
-      render(<ApiBasedExtensionPage />)
+      render(page)
 
       expect(await screen.findByText('Extension 1')).toBeInTheDocument()
       expect(await screen.findByText('url1')).toBeInTheDocument()
@@ -78,16 +108,7 @@ describe('ApiBasedExtensionPage', () => {
       ]
       listExtensions.mockResolvedValue(mockData)
 
-      render(
-        <ApiBasedExtensionPage
-          layout={({ body, toolbar }) => (
-            <>
-              <div data-testid="toolbar">{toolbar}</div>
-              <div>{body}</div>
-            </>
-          )}
-        />,
-      )
+      render(page)
 
       expect(screen.getByTestId('toolbar')).toContainElement(
         screen.getByPlaceholderText('common.operation.search'),
@@ -113,7 +134,7 @@ describe('ApiBasedExtensionPage', () => {
       ]
       listExtensions.mockResolvedValue(mockData)
 
-      render(<ApiBasedExtensionPage />)
+      render(page)
       fireEvent.change(screen.getByPlaceholderText('common.operation.search'), {
         target: { value: 'alpha' },
       })
@@ -133,7 +154,7 @@ describe('ApiBasedExtensionPage', () => {
       ]
       listExtensions.mockResolvedValue(mockData)
 
-      render(<ApiBasedExtensionPage />)
+      render(page)
       const user = userEvent.setup()
       await user.type(screen.getByPlaceholderText('common.operation.search'), 'missing')
 
@@ -147,7 +168,7 @@ describe('ApiBasedExtensionPage', () => {
     it('should handle loading state', () => {
       listExtensions.mockImplementation(() => new Promise(() => {}))
 
-      render(<ApiBasedExtensionPage />)
+      render(page)
 
       expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
       expect(screen.queryByText('common.apiBasedExtension.title')).not.toBeInTheDocument()
@@ -164,7 +185,7 @@ describe('ApiBasedExtensionPage', () => {
       }
       listExtensions.mockResolvedValue([extension])
 
-      render(<ApiBasedExtensionPage />)
+      render(page)
 
       expect(screen.getByRole('button', { name: 'common.apiBasedExtension.add' })).toBeDisabled()
       expect(
@@ -187,7 +208,7 @@ describe('ApiBasedExtensionPage', () => {
       })
       listExtensions.mockResolvedValue([])
 
-      render(<ApiBasedExtensionPage />)
+      render(page)
       await user.click(screen.getByText('common.apiBasedExtension.add'))
       fireEvent.change(
         screen.getByPlaceholderText('common.apiBasedExtension.modal.name.placeholder'),
@@ -228,7 +249,7 @@ describe('ApiBasedExtensionPage', () => {
       mockUpdateApiBasedExtension.mockResolvedValue({ ...extension, name: 'Updated' })
       listExtensions.mockResolvedValue([extension])
 
-      render(<ApiBasedExtensionPage />)
+      render(page)
 
       await user.click(await screen.findByText('common.operation.edit'))
       const name = screen.getByPlaceholderText('common.apiBasedExtension.modal.name.placeholder')

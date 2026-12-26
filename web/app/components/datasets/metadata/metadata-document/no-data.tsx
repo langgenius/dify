@@ -1,6 +1,4 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -24,4 +22,4 @@ const NoData = ({ onStart }: Props) => {
     </div>
   )
 }
-export default memo(NoData)
+export default NoData

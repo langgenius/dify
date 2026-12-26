@@ -7,27 +7,34 @@ import json
 from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
+from unittest.mock import create_autospec
 
 import httpx
 import pytest
 from dify_agent.layers.config import DifyConfigLayerConfig, DifyConfigSkillConfig
 from dify_agent.layers.dify_core_tools import DifyCoreToolConfig, DifyCoreToolsLayerConfig
-from dify_agent.layers.dify_plugin import DifyPluginLLMLayerConfig, DifyPluginToolConfig, DifyPluginToolsLayerConfig
+from dify_agent.layers.dify_plugin import (
+    DifyModelModality,
+    DifyPluginLLMLayerConfig,
+    DifyPluginToolConfig,
+    DifyPluginToolsLayerConfig,
+)
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.layers.knowledge import DifyKnowledgeBaseLayerConfig
 from dify_agent.layers.knowledge_fs import DifyKnowledgeFsLayerConfig
 from dify_agent.layers.prompt import Config as PromptConfig
 from dify_agent.layers.user_prompt import DifyUserPromptLayerConfig
 from dify_agent.layers.user_prompt import layer as user_prompt_layer
-from dify_agent.protocol import CreateRunRequest
+from dify_agent.protocol import CreateRunRequest, RunLayerSpec
 from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_agent.runtime.context import Deps, LayerData, Services
 from dify_trace_sdk.events import TraceEvent
 from flask import Flask
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 from pydantic_ai.messages import BinaryContent, ImageUrl
 from pytest_mock import MockerFixture
 
+from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
 from clients.agent_backend import (
     DIFY_CONFIG_LAYER_ID,
     DIFY_CORE_TOOLS_LAYER_ID,
@@ -66,6 +73,8 @@ from models.agent_config_entities import (
     AppVariableConfig,
 )
 from services.agent.knowledge_runtime_config import KnowledgeModelFactoryProvider
+from services.agent_calls.contracts import ParentScope, ParentSurface, PrincipalKind
+from services.agent_calls.service import AgentCallService
 from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill, make_test_agent
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
@@ -108,6 +117,7 @@ def _default_model_profile(
 def _builder(
     *,
     request_builder: AgentBackendRunRequestBuilder | None = None,
+    call_launch: AgentCallLaunchGateway | None = None,
     dify_tools_builder: WorkflowAgentDifyToolLayersBuilder | None = None,
     model_profile_resolver: ModelRuntimeProfileResolver | None = None,
     prompt_message_content_builder: FilePromptMessageContentBuilder | None = None,
@@ -116,7 +126,8 @@ def _builder(
 ) -> AgentAppRuntimeRequestBuilder:
     return AgentAppRuntimeRequestBuilder(
         request_builder=request_builder,
-        dify_tools_builder=dify_tools_builder,
+        call_launch=call_launch,
+        dify_tools_builder=dify_tools_builder or _NoToolsBuilder(),
         skill_configs_loader=_empty_skill_configs,
         model_profile_resolver=model_profile_resolver or _default_model_profile,
         prompt_message_content_builder=prompt_message_content_builder,
@@ -178,7 +189,8 @@ class TestBuildForAgentApp:
         assert [layer.name for layer in request.composition.layers][0] == "agent_app_user_prompt"
 
 
-def test_builder_carries_application_trace_context_but_redacts_it_from_request_logs() -> None:
+@pytest.mark.parametrize("source", ["app", "child_inherited", "child_disabled"])
+def test_builder_carries_only_authorized_application_trace_context(source: str) -> None:
     from uuid import uuid4
 
     from dify_agent.layers.execution_context import ApplicationTracingContext
@@ -191,8 +203,16 @@ def test_builder_carries_application_trace_context_but_redacts_it_from_request_l
         session_id="private-session",
         capture_content=False,
     )
-    context = _ctx(_soul_with_model())
     hooks = RecordingTracingHooks(tracing)
+    inherited = tracing.model_copy(update={"invocation_id": uuid4()})
+    context = _ctx(_soul_with_model())
+    if source != "app":
+        context = replace(
+            context,
+            prepare_child_delegation=lambda _capture: None,
+            child_tracing=inherited if source == "child_inherited" else None,
+        )
+    expected = tracing if source == "app" else context.child_tracing
     app = Flask(__name__)
     bind_tracing(
         app,
@@ -203,12 +223,12 @@ def test_builder_carries_application_trace_context_but_redacts_it_from_request_l
     with app.app_context():
         result = _builder(dify_tools_builder=WorkflowAgentDifyToolsBuilder()).build(context)
     layer = next(item for item in result.request.composition.layers if item.name == "execution_context")
-    assert DifyExecutionContextLayerConfig.model_validate(layer.config).tracing == tracing
+    assert DifyExecutionContextLayerConfig.model_validate(layer.config).tracing == expected
     redacted = next(
         item for item in result.redacted_request["composition"]["layers"] if item["name"] == "execution_context"
     )
-    assert redacted["config"]["tracing"] == "[REDACTED]"
-    assert hooks.agent_apps == [context]
+    assert redacted["config"].get("tracing") == ("[REDACTED]" if expected else None)
+    assert hooks.agent_apps == ([context] if source == "app" else [])
 
 
 class _NoToolsBuilder:
@@ -316,7 +336,7 @@ def _ctx(
     )
 
 
-def _soul_with_model() -> AgentSoulConfig:
+def _soul(**fields: JsonValue) -> AgentSoulConfig:
     return AgentSoulConfig.model_validate(
         {
             "model": {
@@ -324,9 +344,57 @@ def _soul_with_model() -> AgentSoulConfig:
                 "model_provider": "langgenius/openai/openai",
                 "model": "gpt-4o-mini",
             },
-            "prompt": {"system_prompt": "You are Iris."},
+            **fields,
         }
     )
+
+
+def _soul_with_model() -> AgentSoulConfig:
+    return _soul(prompt={"system_prompt": "You are Iris."})
+
+
+def _soul_with_dify_tool(provider_type: ToolProviderType, provider_id: str, tool_name: str) -> AgentSoulConfig:
+    soul = _soul_with_model()
+    soul.tools.dify_tools = [
+        AgentSoulDifyToolConfig(
+            provider_type=provider_type,
+            provider_id=provider_id,
+            tool_name=tool_name,
+            credential_type="unauthorized",
+        )
+    ]
+    return soul
+
+
+def test_parent_call_layer_uses_saved_identity_and_keeps_capability_out_of_request_logs() -> None:
+    target_id = "11111111-1111-1111-1111-111111111111"
+    soul = _soul_with_model()
+    soul.prompt.system_prompt = f"Delegate to [§agent:{target_id}:old name§]."
+    upload_id = "22222222-2222-2222-2222-222222222222"
+    uploaded = _document_file().model_copy(update={"reference": build_file_reference(record_id=upload_id)})
+    context = _ctx(soul, files=(uploaded,))
+    gateway = create_autospec(AgentCallLaunchGateway, instance=True)
+    launch = AgentCallLaunch(
+        ParentScope(
+            "tenant-1", "app-1", "root", "run", "agent-1", PrincipalKind.END_USER, "user-1", ParentSurface.AGENT_APP
+        ),
+        create_autospec(AgentCallService, instance=True),
+        RunLayerSpec(name="agent_call", config={"capability": "private-fixture-value"}),
+        {target_id: "Authorized target"},
+    )
+    gateway.agent_app.return_value = launch
+
+    result = _builder(call_launch=gateway, dify_tools_builder=_NoToolsBuilder()).build(context)
+
+    gateway.agent_app.assert_called_once_with(
+        context, granted_upload_ids=frozenset({upload_id}), temporary_configuration=None
+    )
+    assert result.delegation is launch
+    assert result.request.composition.layers[-1] == launch.layer
+    prompt = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")
+    assert prompt.config["prefix"] == f"Delegate to Authorized target (call_agent selector={target_id})."
+    assert "private-fixture-value" not in json.dumps(result.redacted_request)
+    assert all(layer["name"] != "agent_call" for layer in result.redacted_request["composition"]["layers"])
 
 
 def _image_file() -> File:
@@ -355,6 +423,51 @@ def _document_file() -> File:
     )
 
 
+def _layer_config(request: CreateRunRequest, name: str) -> dict[str, JsonValue]:
+    """Return the config of the first layer with the given name; fail when the request has none."""
+    return next(layer.config for layer in request.composition.layers if layer.name == name)
+
+
+def _user_prompt(request: CreateRunRequest) -> DifyUserPromptLayerConfig:
+    return DifyUserPromptLayerConfig.model_validate(_layer_config(request, "agent_app_user_prompt"))
+
+
+def _llm(request: CreateRunRequest) -> DifyPluginLLMLayerConfig:
+    return DifyPluginLLMLayerConfig.model_validate(_layer_config(request, "llm"))
+
+
+def _soul_prompt_prefix(request: CreateRunRequest) -> str | list[str]:
+    return PromptConfig.model_validate(_layer_config(request, "agent_soul_prompt")).prefix
+
+
+def _dify_config(request: CreateRunRequest) -> DifyConfigLayerConfig:
+    return DifyConfigLayerConfig.model_validate(_layer_config(request, DIFY_CONFIG_LAYER_ID))
+
+
+def _model_profile(*modalities: DifyModelModality) -> ModelRuntimeProfileResolver:
+    def resolve(*, run_context: DifyRunContext, provider_name: str, model_name: str) -> ModelRuntimeProfile:
+        del run_context, provider_name, model_name
+        return ModelRuntimeProfile(32_768, list(modalities))
+
+    return resolve
+
+
+def _image_content(*, url: str = "", base64_data: str = "") -> FilePromptMessageContentBuilder:
+    def build(
+        _file: File, /, *, image_detail_config: ImagePromptMessageContent.DETAIL | None = None
+    ) -> ImagePromptMessageContent:
+        return ImagePromptMessageContent(
+            format="png",
+            url=url,
+            base64_data=base64_data,
+            mime_type="image/png",
+            filename="earth.png",
+            detail=image_detail_config or ImagePromptMessageContent.DETAIL.LOW,
+        )
+
+    return build
+
+
 def _snapshot_for_layer_names(layer_names: list[str]) -> SessionSnapshot:
     return SessionSnapshot(layers={name: {} for name in layer_names})
 
@@ -363,7 +476,7 @@ class TestAgentAppRuntimeRequestBuilder:
     def test_redaction_reads_current_request_without_changing_it(self, mocker: MockerFixture) -> None:
         """Skip serialization during preparation and mask credentials when diagnostics are requested."""
         serialize = mocker.spy(CreateRunRequest, "model_dump")
-        result = _builder().build(_ctx(_soul_with_model()))
+        result = _builder(dify_tools_builder=WorkflowAgentDifyToolsBuilder()).build(_ctx(_soul_with_model()))
         serialize.assert_not_called()
         result.request.metadata["access_token"] = "private"
 
@@ -383,10 +496,7 @@ class TestAgentAppRuntimeRequestBuilder:
             model_context_window_calls.append((run_context, provider_name, model_name))
             return ModelRuntimeProfile(32_768, ["vision", "audio", "video", "document"])
 
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-            model_profile_resolver=resolve_profile,
-        )
+        builder = _builder(model_profile_resolver=resolve_profile)
         context = _ctx(_soul_with_model())
         result = builder.build(context)
 
@@ -404,27 +514,21 @@ class TestAgentAppRuntimeRequestBuilder:
             "read_media",
         ]
         # plugin_id / provider normalized for plugin-daemon transport.
-        llm = next(layer for layer in req.composition.layers if layer.name == "llm")
-        assert DifyPluginLLMLayerConfig.model_validate(llm.config).plugin_id == "langgenius/openai"
-        assert DifyPluginLLMLayerConfig.model_validate(llm.config).model_provider == "openai"
-        assert DifyPluginLLMLayerConfig.model_validate(llm.config).context_window_tokens == 32_768
-        assert DifyPluginLLMLayerConfig.model_validate(llm.config).supported_modalities == [
-            "vision",
-            "audio",
-            "video",
-            "document",
-        ]
-        media = next(layer for layer in req.composition.layers if layer.name == "read_media")
-        assert media.config["shell"] == "shell"
+        llm = _llm(req)
+        assert llm.plugin_id == "langgenius/openai"
+        assert llm.model_provider == "openai"
+        assert llm.context_window_tokens == 32_768
+        assert llm.supported_modalities == ["vision", "audio", "video", "document"]
+        assert _layer_config(req, "read_media")["shell"] == "shell"
         assert model_context_window_calls == [(context.dify_context, "langgenius/openai/openai", "gpt-4o-mini")]
         # execution context carries conversation + agent_app invoke source.
-        exec_ctx = next(layer for layer in req.composition.layers if layer.name == "execution_context")
-        assert DifyExecutionContextLayerConfig.model_validate(exec_ctx.config).conversation_id == "conv-1"
+        exec_ctx = DifyExecutionContextLayerConfig.model_validate(_layer_config(req, "execution_context"))
+        assert exec_ctx.conversation_id == "conv-1"
         # Real Dify access context forwarded; agent run mode in agent_mode.
-        assert DifyExecutionContextLayerConfig.model_validate(exec_ctx.config).user_from == "end-user"
-        assert DifyExecutionContextLayerConfig.model_validate(exec_ctx.config).invoke_from == "web-app"
-        assert DifyExecutionContextLayerConfig.model_validate(exec_ctx.config).agent_mode == "agent_app"
-        assert DifyExecutionContextLayerConfig.model_validate(exec_ctx.config).trace_id == "trace-session-1"
+        assert exec_ctx.user_from == "end-user"
+        assert exec_ctx.invoke_from == "web-app"
+        assert exec_ctx.agent_mode == "agent_app"
+        assert exec_ctx.trace_id == "trace-session-1"
         # LLM credentials are resolved by API and never enter the Agent request.
         redacted_llm = next(
             layer for layer in result.redacted_request["composition"]["layers"] if layer["name"] == "llm"
@@ -460,7 +564,6 @@ class TestAgentAppRuntimeRequestBuilder:
             )
 
         builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
             model_profile_resolver=resolve_profile,
             prompt_message_content_builder=to_prompt_message_content,
         )
@@ -473,8 +576,7 @@ class TestAgentAppRuntimeRequestBuilder:
         )
         result = builder.build(context)
         assert model_context_window_calls == [(context.dify_context, "langgenius/openai/openai", "gpt-4o-mini")]
-        layer = next(item for item in result.request.composition.layers if item.name == "agent_app_user_prompt")
-        config = DifyUserPromptLayerConfig.model_validate(layer.config)
+        config = _user_prompt(result.request)
 
         assert config.text == "Describe this image."
         assert len(config.files) == 1
@@ -486,23 +588,10 @@ class TestAgentAppRuntimeRequestBuilder:
         assert prompt_content_calls == [(_image_file(), ImagePromptMessageContent.DETAIL.HIGH)]
 
     def test_build_keeps_image_locator_for_non_vision_model(self) -> None:
-        def resolve_non_vision(
-            *,
-            run_context: DifyRunContext,
-            provider_name: str,
-            model_name: str,
-        ) -> ModelRuntimeProfile:
-            del run_context, provider_name, model_name
-            return ModelRuntimeProfile(32_768, [])
-
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-            model_profile_resolver=resolve_non_vision,
-        )
+        builder = _builder(model_profile_resolver=_model_profile())
 
         result = builder.build(_ctx(_soul_with_model(), query="Inspect the attachment.", files=(_image_file(),)))
-        layer = next(item for item in result.request.composition.layers if item.name == "agent_app_user_prompt")
-        config = DifyUserPromptLayerConfig.model_validate(layer.config)
+        config = _user_prompt(result.request)
 
         assert config.text == "Inspect the attachment."
         assert [file.model_dump(exclude_none=True) for file in config.files] == [
@@ -517,20 +606,13 @@ class TestAgentAppRuntimeRequestBuilder:
 
     @pytest.mark.parametrize("vision", [False, True])
     @pytest.mark.parametrize("transport", ["url", "base64"])
-    def test_knowledge_image_search_retains_named_upload_references(
-        self, monkeypatch: pytest.MonkeyPatch, vision: bool, transport: str
+    @pytest.mark.parametrize("consumer", ["knowledge", "temporary", "native", "both"])
+    # spec: agent-v2-conversation-runtime/offer-vision-uploads-to-a-delegating-parent
+    def test_named_uploads_are_selectable_without_losing_vision_content(
+        self, monkeypatch: pytest.MonkeyPatch, vision: bool, transport: str, consumer: str
     ) -> None:
+        """Verify the actual model-facing content and avoid duplicate references when both features are active."""
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
-
-        def resolve_profile(
-            *,
-            run_context: DifyRunContext,
-            provider_name: str,
-            model_name: str,
-        ) -> ModelRuntimeProfile:
-            del run_context, provider_name, model_name
-            return ModelRuntimeProfile(32_768, ["vision"] if vision else [])
-
         model_factory = RecordingModelFactory(schema=llm_schema(features=[ModelFeature.VISION] if vision else []))
 
         def image_content(
@@ -549,19 +631,27 @@ class TestAgentAppRuntimeRequestBuilder:
             )
 
         soul = _soul_with_model()
-        soul.knowledge = AgentSoulConfig.model_validate(
-            {
-                "knowledge": {
-                    "spaces": [
-                        {
-                            "id": "docs",
-                            "control_space_id": "00000000-0000-4000-8000-000000000001",
-                            "name": "Docs",
-                        }
-                    ]
+        knowledge_enabled = consumer in ("knowledge", "both")
+        if knowledge_enabled:
+            soul.knowledge = AgentSoulConfig.model_validate(
+                {
+                    "knowledge": {
+                        "spaces": [
+                            {
+                                "id": "docs",
+                                "control_space_id": "00000000-0000-4000-8000-000000000001",
+                                "name": "Docs",
+                            }
+                        ]
+                    }
                 }
-            }
-        ).knowledge
+            ).knowledge
+        if consumer in ("temporary", "both"):
+            soul.allow_temporary_agents = True
+        if consumer == "native":
+            soul.call_agents = AgentSoulConfig.model_validate(
+                {"call_agents": [{"kind": "dify", "agent_id": "11111111-1111-4111-8111-111111111111"}]}
+            ).call_agents
         upload_ids = ["a013fb44-3e12-4f5d-8de2-000000000001", "a013fb44-3e12-4f5d-8de2-000000000002"]
         references = [build_file_reference(record_id=upload_id) for upload_id in upload_ids]
         # Cover both raw upload IDs and already-canonical references, with distinct filenames.
@@ -581,13 +671,12 @@ class TestAgentAppRuntimeRequestBuilder:
             )
         )
         result = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-            model_profile_resolver=resolve_profile,
+            model_profile_resolver=_model_profile("vision") if vision else _model_profile(),
             prompt_message_content_builder=image_content,
             knowledge_model_factory=model_factory,
-        ).build(_ctx(soul, query="Search knowledge using these images.", files=files))
+        ).build(_ctx(soul, query="Use the first image for this task.", files=files))
         layers = {layer.name: layer for layer in result.request.composition.layers}
-        assert "knowledge_fs" in layers
+        assert ("knowledge_fs" in layers) is knowledge_enabled
         config = DifyUserPromptLayerConfig.model_validate(layers["agent_app_user_prompt"].config)
         # Render the serialized request through the actual runtime module, not just the API DTO.
         http_client = httpx.AsyncClient()
@@ -613,37 +702,13 @@ class TestAgentAppRuntimeRequestBuilder:
             assert content.vendor_metadata == {"filename": file.filename, "detail": "low"}
 
     def test_build_preserves_inline_base64_transport_for_vision_model(self) -> None:
-        def resolve_vision(
-            *,
-            run_context: DifyRunContext,
-            provider_name: str,
-            model_name: str,
-        ) -> ModelRuntimeProfile:
-            del run_context, provider_name, model_name
-            return ModelRuntimeProfile(32_768, ["vision"])
-
-        def base64_image(
-            _file: File,
-            *,
-            image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
-        ) -> ImagePromptMessageContent:
-            return ImagePromptMessageContent(
-                format="png",
-                base64_data="aW1hZ2UtYnl0ZXM=",
-                mime_type="image/png",
-                filename="earth.png",
-                detail=image_detail_config or ImagePromptMessageContent.DETAIL.LOW,
-            )
-
         builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-            model_profile_resolver=resolve_vision,
-            prompt_message_content_builder=base64_image,
+            model_profile_resolver=_model_profile("vision"),
+            prompt_message_content_builder=_image_content(base64_data="aW1hZ2UtYnl0ZXM="),
         )
 
         result = builder.build(_ctx(_soul_with_model(), query="Describe this image.", files=(_image_file(),)))
-        layer = next(item for item in result.request.composition.layers if item.name == "agent_app_user_prompt")
-        config = DifyUserPromptLayerConfig.model_validate(layer.config)
+        config = _user_prompt(result.request)
 
         image = config.files[0]
         assert image.delivery == "multimodal"
@@ -651,39 +716,15 @@ class TestAgentAppRuntimeRequestBuilder:
         assert image.base64_data == "aW1hZ2UtYnl0ZXM="
 
     def test_build_keeps_non_image_locator_when_vision_image_is_direct(self) -> None:
-        def resolve_vision(
-            *,
-            run_context: DifyRunContext,
-            provider_name: str,
-            model_name: str,
-        ) -> ModelRuntimeProfile:
-            del run_context, provider_name, model_name
-            return ModelRuntimeProfile(32_768, ["vision"])
-
-        def url_image(
-            _file: File,
-            *,
-            image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
-        ) -> ImagePromptMessageContent:
-            return ImagePromptMessageContent(
-                format="png",
-                url="https://files.example.com/earth.png",
-                mime_type="image/png",
-                filename="earth.png",
-                detail=image_detail_config or ImagePromptMessageContent.DETAIL.LOW,
-            )
-
         builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-            model_profile_resolver=resolve_vision,
-            prompt_message_content_builder=url_image,
+            model_profile_resolver=_model_profile("vision"),
+            prompt_message_content_builder=_image_content(url="https://files.example.com/earth.png"),
         )
 
         result = builder.build(
             _ctx(_soul_with_model(), files=(_image_file(), _document_file()), query="Compare the attachments.")
         )
-        layer = next(item for item in result.request.composition.layers if item.name == "agent_app_user_prompt")
-        config = DifyUserPromptLayerConfig.model_validate(layer.config)
+        config = _user_prompt(result.request)
 
         assert config.text == "Compare the attachments."
         assert len(config.files) == 2
@@ -700,24 +741,17 @@ class TestAgentAppRuntimeRequestBuilder:
 
     @pytest.mark.parametrize(
         ("previous_prompt", "current_prompt"),
-        [("", "You are Iris."), ("You are Iris.", "")],
+        [("", "You are Iris."), ("You are Iris.", ""), ("You are Iris.", "You are Ada.")],
+        ids=["prompt-added", "prompt-removed", "prompt-changed"],
     )
-    def test_build_preserves_snapshot_when_optional_prompt_modules_change(
-        self,
-        previous_prompt: str,
-        current_prompt: str,
-    ) -> None:
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-        )
-        previous_soul = _soul_with_model()
-        previous_soul.prompt.system_prompt = previous_prompt
+    def test_build_preserves_snapshot_when_prompt_changes(self, previous_prompt: str, current_prompt: str) -> None:
+        builder = _builder()
+        previous_soul = _soul(prompt={"system_prompt": previous_prompt})
         previous_request = builder.build(
             _ctx(previous_soul, agent_config_version_kind=AgentConfigVersionKind.DRAFT)
         ).request
         snapshot = _snapshot_for_layer_names([layer.name for layer in previous_request.composition.layers])
-        current_soul = _soul_with_model()
-        current_soul.prompt.system_prompt = current_prompt
+        current_soul = _soul(prompt={"system_prompt": current_prompt})
 
         result = builder.build(
             _ctx(current_soul, agent_config_version_kind=AgentConfigVersionKind.DRAFT, session_snapshot=snapshot)
@@ -725,77 +759,32 @@ class TestAgentAppRuntimeRequestBuilder:
         assert result.request.session_snapshot is snapshot
         assert ("agent_soul_prompt" in {s.name for s in result.request.composition.layers}) == bool(current_prompt)
 
-    def test_build_reuses_session_snapshot_when_config_changes_without_changing_layers(self) -> None:
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-        )
-        previous_request = builder.build(
-            _ctx(_soul_with_model(), agent_config_version_kind=AgentConfigVersionKind.DRAFT)
-        ).request
-        snapshot = _snapshot_for_layer_names([layer.name for layer in previous_request.composition.layers])
-        current_soul = _soul_with_model()
-        current_soul.prompt.system_prompt = "You are Ada."
-
-        result = builder.build(
-            _ctx(
-                current_soul,
-                agent_config_version_kind=AgentConfigVersionKind.DRAFT,
-                session_snapshot=snapshot,
-            )
-        )
-
-        assert result.request.session_snapshot is snapshot
-
     def test_build_wraps_agent_soul_prompt_for_build_draft(self) -> None:
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
+        result = _builder().build(
+            _ctx(_soul_with_model(), agent_config_version_kind=AgentConfigVersionKind.BUILD_DRAFT)
         )
 
-        result = builder.build(_ctx(_soul_with_model(), agent_config_version_kind=AgentConfigVersionKind.BUILD_DRAFT))
-
-        prompt_layer = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")
-        prefix = PromptConfig.model_validate(prompt_layer.config).prefix
+        prefix = _soul_prompt_prefix(result.request)
         assert isinstance(prefix, str)
-        assert prefix != _soul_with_model().prompt
         assert prefix.startswith("You are running in build mode.")
         assert "```text\nYou are Iris.\n```" in prefix
 
     def test_build_propagates_draft_version_kind_without_wrapping_prompt(self) -> None:
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-        )
+        result = _builder().build(_ctx(_soul_with_model(), agent_config_version_kind=AgentConfigVersionKind.DRAFT))
 
-        result = builder.build(_ctx(_soul_with_model(), agent_config_version_kind=AgentConfigVersionKind.DRAFT))
-
-        prompt_layer = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")
-        execution_context = next(
-            layer for layer in result.request.composition.layers if layer.name == "execution_context"
+        assert _soul_prompt_prefix(result.request) == "You are Iris."
+        execution_context = DifyExecutionContextLayerConfig.model_validate(
+            _layer_config(result.request, "execution_context")
         )
-        config_layer = next(layer for layer in result.request.composition.layers if layer.name == DIFY_CONFIG_LAYER_ID)
-
-        assert PromptConfig.model_validate(prompt_layer.config).prefix == "You are Iris."
-        assert (
-            DifyExecutionContextLayerConfig.model_validate(execution_context.config).agent_config_version_kind
-            == "draft"
-        )
-        config_version = DifyConfigLayerConfig.model_validate(config_layer.config).config_version
+        assert execution_context.agent_config_version_kind == "draft"
+        config_version = _dify_config(result.request).config_version
         assert config_version is not None
         assert config_version.kind == "draft"
 
     def test_build_includes_plugin_tools_layer_returned_by_injected_builder_for_draft(self) -> None:
-        soul = _soul_with_model()
-        soul.tools.dify_tools = [
-            AgentSoulDifyToolConfig(
-                provider_type=ToolProviderType.PLUGIN,
-                provider_id="langgenius/time/time",
-                tool_name="current_time",
-                credential_type="unauthorized",
-            )
-        ]
+        soul = _soul_with_dify_tool(ToolProviderType.PLUGIN, "langgenius/time/time", "current_time")
         tools_builder = _PluginLayerBuilder()
-        builder = _builder(
-            dify_tools_builder=tools_builder,
-        )
+        builder = _builder(dify_tools_builder=tools_builder)
 
         result = builder.build(
             _ctx(soul, agent_config_version_kind=AgentConfigVersionKind.DRAFT, capture_available_tools=True)
@@ -817,19 +806,9 @@ class TestAgentAppRuntimeRequestBuilder:
         assert "tool_labels" not in result.request.model_dump_json()
 
     def test_build_includes_plugin_tools_layer_returned_by_injected_builder_for_snapshot(self) -> None:
-        soul = _soul_with_model()
-        soul.tools.dify_tools = [
-            AgentSoulDifyToolConfig(
-                provider_type=ToolProviderType.PLUGIN,
-                provider_id="langgenius/time/time",
-                tool_name="current_time",
-                credential_type="unauthorized",
-            )
-        ]
+        soul = _soul_with_dify_tool(ToolProviderType.PLUGIN, "langgenius/time/time", "current_time")
         tools_builder = _PluginLayerBuilder()
-        builder = _builder(
-            dify_tools_builder=tools_builder,
-        )
+        builder = _builder(dify_tools_builder=tools_builder)
 
         result = builder.build(_ctx(soul, agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT))
 
@@ -840,18 +819,8 @@ class TestAgentAppRuntimeRequestBuilder:
         assert result.tool_labels["current_time"]["en_US"] == "Current Time"
 
     def test_build_includes_core_tools_layer_returned_by_injected_builder(self) -> None:
-        soul = _soul_with_model()
-        soul.tools.dify_tools = [
-            AgentSoulDifyToolConfig(
-                provider_type=ToolProviderType.BUILT_IN,
-                provider_id="audio",
-                tool_name="transcribe",
-                credential_type="unauthorized",
-            )
-        ]
-        builder = _builder(
-            dify_tools_builder=_CoreLayerBuilder(),
-        )
+        soul = _soul_with_dify_tool(ToolProviderType.BUILT_IN, "audio", "transcribe")
+        builder = _builder(dify_tools_builder=_CoreLayerBuilder())
 
         result = builder.build(_ctx(soul, capture_available_tools=True))
 
@@ -863,68 +832,45 @@ class TestAgentAppRuntimeRequestBuilder:
         assert result.available_tools[0].display_name == "Speech To Text"
         assert result.tool_labels["transcribe"]["zh_Hans"] == "语音转文字"
 
-    def test_build_normalizes_marketplace_model_plugin_id(self) -> None:
+    @pytest.mark.parametrize(
+        "plugin_id",
+        [
+            "langgenius/openai:0.4.2@21195ee1321849e0a7d4b3f6b2fd8c2be23ea6c7182e1b444ecc4c1711b52468",
+            "langgenius/openai/openai",
+        ],
+        ids=["marketplace", "legacy-three-segment"],
+    )
+    def test_build_normalizes_model_plugin_id(self, plugin_id: str) -> None:
         soul = _soul_with_model()
         assert soul.model is not None
-        soul.model.plugin_id = (
-            "langgenius/openai:0.4.2@21195ee1321849e0a7d4b3f6b2fd8c2be23ea6c7182e1b444ecc4c1711b52468"
-        )
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-        )
+        soul.model.plugin_id = plugin_id
 
-        result = builder.build(_ctx(soul))
+        result = _builder().build(_ctx(soul))
 
-        llm = next(layer for layer in result.request.composition.layers if layer.name == "llm")
-        assert DifyPluginLLMLayerConfig.model_validate(llm.config).plugin_id == "langgenius/openai"
-        assert DifyPluginLLMLayerConfig.model_validate(llm.config).model_provider == "openai"
+        assert _llm(result.request).plugin_id == "langgenius/openai"
+        assert _llm(result.request).model_provider == "openai"
         assert result.available_tools == ()
-
-    def test_build_normalizes_legacy_three_segment_model_plugin_id(self) -> None:
-        soul = _soul_with_model()
-        assert soul.model is not None
-        soul.model.plugin_id = "langgenius/openai/openai"
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-        )
-
-        result = builder.build(_ctx(soul))
-
-        llm = next(layer for layer in result.request.composition.layers if layer.name == "llm")
-        assert DifyPluginLLMLayerConfig.model_validate(llm.config).plugin_id == "langgenius/openai"
-        assert DifyPluginLLMLayerConfig.model_validate(llm.config).model_provider == "openai"
 
     def test_build_runs_legacy_knowledge_without_shell(self, monkeypatch: pytest.MonkeyPatch) -> None:
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=False)
-        soul = AgentSoulConfig.model_validate(
-            {
-                "model": {
-                    "plugin_id": "langgenius/openai",
-                    "model_provider": "langgenius/openai/openai",
-                    "model": "gpt-4o-mini",
-                },
-                "knowledge": {
-                    "sets": [
-                        {
-                            "id": "support",
-                            "name": "Support KB",
-                            "datasets": [{"id": "dataset-1"}, {"id": "dataset-2"}],
-                            "query": {"mode": "generated_query"},
-                            "retrieval": {
-                                "mode": "multiple",
-                                "top_k": 3,
-                                "score_threshold": None,
-                            },
-                        }
-                    ],
-                },
-            }
+        soul = _soul(
+            knowledge={
+                "sets": [
+                    {
+                        "id": "support",
+                        "name": "Support KB",
+                        "datasets": [{"id": "dataset-1"}, {"id": "dataset-2"}],
+                        "query": {"mode": "generated_query"},
+                        "retrieval": {
+                            "mode": "multiple",
+                            "top_k": 3,
+                            "score_threshold": None,
+                        },
+                    }
+                ],
+            },
         )
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-        )
-
-        result = builder.build(_ctx(soul))
+        result = _builder().build(_ctx(soul))
         layers = {layer.name: layer for layer in result.request.composition.layers}
         assert "knowledge" in layers
         assert "knowledge_fs" not in layers
@@ -970,43 +916,30 @@ class TestAgentAppRuntimeRequestBuilder:
         assert [space.id for space in tool_builder.knowledge_fs_spaces] == ["new", "other"]
 
     def test_build_raises_when_model_missing(self) -> None:
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-        )
+        builder = _builder()
         with pytest.raises(AgentAppRuntimeRequestBuildError) as exc:
             builder.build(_ctx(AgentSoulConfig()))
         assert exc.value.error_code == "agent_model_not_configured"
 
     def test_build_maps_agent_soul_shell_settings_to_shell_layer(self, monkeypatch: pytest.MonkeyPatch) -> None:
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
-        soul = AgentSoulConfig.model_validate(
-            {
-                "model": {
-                    "plugin_id": "langgenius/openai",
-                    "model_provider": "langgenius/openai/openai",
-                    "model": "gpt-4o-mini",
-                },
-                "tools": {
-                    "cli_tools": [
-                        {
-                            "name": "ripgrep",
-                            "install_command": "apt-get install -y ripgrep",
-                            "env": {"secret_refs": [{"name": "RG_AUTH", "value": "tool-inline-secret"}]},
-                        }
-                    ]
-                },
-                "env": {
-                    "variables": [{"name": "PROJECT_NAME", "value": "demo"}],
-                    "secret_refs": [{"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"}],
-                },
-                "sandbox": {"provider": "independent", "config": {"cpu": 2}},
-            }
+        soul = _soul(
+            tools={
+                "cli_tools": [
+                    {
+                        "name": "ripgrep",
+                        "install_command": "apt-get install -y ripgrep",
+                        "env": {"secret_refs": [{"name": "RG_AUTH", "value": "tool-inline-secret"}]},
+                    }
+                ]
+            },
+            env={
+                "variables": [{"name": "PROJECT_NAME", "value": "demo"}],
+                "secret_refs": [{"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"}],
+            },
+            sandbox={"provider": "independent", "config": {"cpu": 2}},
         )
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-        )
-
-        result = builder.build(_ctx(soul, capture_available_tools=True))
+        result = _builder().build(_ctx(soul, capture_available_tools=True))
 
         dumped = result.request.model_dump(mode="json")
         shell_config = {layer["name"]: layer for layer in dumped["composition"]["layers"]}[DIFY_SHELL_LAYER_ID][
@@ -1065,11 +998,8 @@ class TestAgentAppRuntimeRequestBuilder:
         ]
         query = "  original\n用户消息  "
         context = replace(_ctx(soul, query=query), inputs=inputs)
-        builder = _builder(dify_tools_builder=_NoToolsBuilder())
+        result = _builder().build(context)
 
-        result = builder.build(context)
-
-        layer = next(layer for layer in result.request.composition.layers if layer.name == "agent_app_user_prompt")
         expected = (
             query
             if expected_block is None
@@ -1080,14 +1010,14 @@ class TestAgentAppRuntimeRequestBuilder:
                 + query
             )
         )
-        assert DifyUserPromptLayerConfig.model_validate(layer.config).text == expected
+        assert _user_prompt(result.request).text == expected
 
     @pytest.mark.parametrize("query", ["", "  \n\t"])
     def test_build_rejects_blank_query_with_inputs(self, query: str) -> None:
         soul = _soul_with_model()
         soul.app_variables = [AppVariableConfig(name="name", type="text-input")]
         context = replace(_ctx(soul, query=query), inputs={"name": "value"})
-        builder = _builder(dify_tools_builder=_NoToolsBuilder())
+        builder = _builder()
 
         with pytest.raises(ValidationError, match="prompt must not be blank"):
             builder.build(context)
@@ -1096,7 +1026,7 @@ class TestAgentAppRuntimeRequestBuilder:
         soul = _soul_with_model()
         soul.app_variables = [AppVariableConfig(name="name", type="text-input")]
         context = replace(_ctx(soul), inputs={"name": object()})
-        builder = _builder(dify_tools_builder=_NoToolsBuilder())
+        builder = _builder()
 
         with pytest.raises(TypeError, match="not JSON serializable"):
             builder.build(context)
@@ -1106,32 +1036,20 @@ class TestAgentAppRuntimeRequestBuilder:
 
 
 def _soul_with_model_and_skill() -> AgentSoulConfig:
-    return AgentSoulConfig.model_validate(
-        {
-            "model": {
-                "plugin_id": "langgenius/openai",
-                "model_provider": "langgenius/openai/openai",
-                "model": "gpt-4o-mini",
-            },
-            "prompt": {"system_prompt": "Use [§skill:tender-analyzer:Tender Analyzer§]"},
-            "config_skills": [{"name": "tender-analyzer", "description": "Parses RFPs.", "file_id": "tool-file-1"}],
-            "config_files": [{"name": "sample.pdf", "file_kind": "upload_file", "file_id": "upload-file-1"}],
-            "config_note": "Read the proposal first.",
-        }
+    return _soul(
+        prompt={"system_prompt": "Use [§skill:tender-analyzer:Tender Analyzer§]"},
+        config_skills=[{"name": "tender-analyzer", "description": "Parses RFPs.", "file_id": "tool-file-1"}],
+        config_files=[{"name": "sample.pdf", "file_kind": "upload_file", "file_id": "upload-file-1"}],
+        config_note="Read the proposal first.",
     )
 
 
 class TestAgentAppConfigLayer:
     def test_config_layer_injected(self) -> None:
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-        )
+        result = _builder().build(_ctx(_soul_with_model_and_skill()))
 
-        result = builder.build(_ctx(_soul_with_model_and_skill()))
-
-        config = next(layer for layer in result.request.composition.layers if layer.name == DIFY_CONFIG_LAYER_ID)
-        assert config.config["shell"] == DIFY_SHELL_LAYER_ID
-        validated_config = DifyConfigLayerConfig.model_validate(config.config)
+        assert _layer_config(result.request, DIFY_CONFIG_LAYER_ID)["shell"] == DIFY_SHELL_LAYER_ID
+        validated_config = _dify_config(result.request)
         assert validated_config.agent_id == "agent-1"
         assert validated_config.config_version is not None
         assert validated_config.config_version.id == "snap-1"
@@ -1149,14 +1067,9 @@ class TestAgentAppConfigLayer:
 
     def test_config_layer_present_when_agent_soul_has_no_config_assets(self, monkeypatch: pytest.MonkeyPatch) -> None:
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-        )
+        result = _builder().build(_ctx(_soul_with_model()))
 
-        result = builder.build(_ctx(_soul_with_model()))
-
-        layers = {layer.name: layer for layer in result.request.composition.layers}
-        assert DifyConfigLayerConfig.model_validate(layers[DIFY_CONFIG_LAYER_ID].config).model_dump(mode="json") == {
+        assert _dify_config(result.request).model_dump(mode="json") == {
             "shell": "shell",
             "agent_id": "agent-1",
             "config_version": {"id": "snap-1", "kind": "snapshot", "writable": False},
@@ -1167,20 +1080,16 @@ class TestAgentAppConfigLayer:
             "mentioned_skill_names": [],
             "mentioned_file_names": [],
         }
-        assert layers[DIFY_SHELL_LAYER_ID].config["execution_context"] == "execution_context"
-        assert layers[DIFY_SHELL_LAYER_ID].config["runtime"] == "runtime"
+        shell_config = _layer_config(result.request, DIFY_SHELL_LAYER_ID)
+        assert shell_config["execution_context"] == "execution_context"
+        assert shell_config["runtime"] == "runtime"
 
     def test_config_layer_for_build_draft_marks_config_writable(self) -> None:
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-        )
-
-        result = builder.build(
+        result = _builder().build(
             _ctx(_soul_with_model_and_skill(), agent_config_version_kind=AgentConfigVersionKind.BUILD_DRAFT)
         )
 
-        config = next(layer for layer in result.request.composition.layers if layer.name == DIFY_CONFIG_LAYER_ID)
-        assert DifyConfigLayerConfig.model_validate(config.config).model_dump(mode="json") == {
+        assert _dify_config(result.request).model_dump(mode="json") == {
             "shell": "shell",
             "agent_id": "agent-1",
             "config_version": {"id": "snap-1", "kind": "build_draft", "writable": True},
@@ -1224,14 +1133,12 @@ class TestAgentAppConfigLayer:
             _ctx(soul, agent_config_version_kind=kind)
         )
 
-        config = next(layer for layer in result.request.composition.layers if layer.name == DIFY_CONFIG_LAYER_ID)
-        layer = DifyConfigLayerConfig.model_validate(config.config)
+        layer = _dify_config(result.request)
         assert [(skill.name, skill.description) for skill in layer.skills] == [
             ("workspace-skill", "Published description")
         ]
         assert layer.mentioned_skill_names == ["workspace-skill"]
-        prompt_layer = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")
-        prefix = PromptConfig.model_validate(prompt_layer.config).prefix
+        prefix = _soul_prompt_prefix(result.request)
         assert isinstance(prefix, str)
         assert "Use workspace-skill." in prefix.splitlines()
 
@@ -1255,15 +1162,9 @@ class TestAgentAppConfigLayer:
     ) -> None:
         soul = _soul_with_model_and_skill()
         soul.prompt.system_prompt = system_prompt
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-        )
+        result = _builder().build(_ctx(soul))
 
-        result = builder.build(_ctx(soul))
-
-        prompt_layer = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")
-        assert PromptConfig.model_validate(prompt_layer.config).prefix == expected_prefix
-        assert "[§" not in PromptConfig.model_validate(prompt_layer.config).prefix
+        assert _soul_prompt_prefix(result.request) == expected_prefix
 
     def test_agent_app_runtime_missing_config_mentions_fall_back_without_marker_leak(
         self,
@@ -1272,17 +1173,9 @@ class TestAgentAppConfigLayer:
         soul.prompt.system_prompt = (
             "Use [§skill:ghost-skill:Ghost Skill§], [§file:ghost.txt:Ghost File§], and [§file:no-label.txt§]."
         )
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-        )
+        result = _builder().build(_ctx(soul))
 
-        result = builder.build(_ctx(soul))
-
-        prompt_layer = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")
-        assert (
-            PromptConfig.model_validate(prompt_layer.config).prefix == "Use Ghost Skill, Ghost File, and no-label.txt."
-        )
-        assert "[§" not in PromptConfig.model_validate(prompt_layer.config).prefix
+        assert _soul_prompt_prefix(result.request) == "Use Ghost Skill, Ghost File, and no-label.txt."
         assert [warning["code"] for warning in result.metadata["runtime_support"]["unsupported_runtime_warnings"]] == [
             "mention_target_missing",
             "mention_target_missing",
@@ -1296,23 +1189,15 @@ class TestAgentAppConfigLayer:
             decrypt_calls.append((tenant_id, ciphertext))
             return "dpat_agent_app_decrypted_secret"
 
-        builder = _builder(
-            dify_tools_builder=_NoToolsBuilder(),
-            token_decryptor=fake_decrypt,
-        )
+        builder = _builder(token_decryptor=fake_decrypt)
 
         without_pat = builder.build(_ctx(_soul_with_model(), difyctl_pat_encrypted=None))
-        shell_without = next(
-            layer.config for layer in without_pat.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
-        )
-        assert "difyctl_token" not in shell_without
+        assert "difyctl_token" not in _layer_config(without_pat.request, DIFY_SHELL_LAYER_ID)
         assert decrypt_calls == []
 
         with_pat = builder.build(_ctx(_soul_with_model(), difyctl_pat_encrypted="enc:agent-app-pat"))
-        shell_with = next(
-            layer.config for layer in with_pat.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
-        )
         assert decrypt_calls == [("tenant-1", "enc:agent-app-pat")]
+        shell_with = _layer_config(with_pat.request, DIFY_SHELL_LAYER_ID)
         assert shell_with["difyctl_token"] == "dpat_agent_app_decrypted_secret"
         redacted_shell = next(
             layer["config"]

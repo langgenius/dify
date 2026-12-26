@@ -1,4 +1,3 @@
-'use client'
 import type { TagResponse as Tag, TagType } from '@dify/contracts/api/console/tags/types.gen'
 import {
   AlertDialog,

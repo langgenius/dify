@@ -499,3 +499,23 @@ it('excludes restricted plugins when selecting all and prevents selecting them i
     body: { plugin_unique_identifiers: ['test/finished:1.0.0'] },
   })
 })
+
+it.each([
+  { name: 'the marketplace is off', marketplaceEnabled: false, keys: ['plugin.install'] },
+  { name: 'the member may not install', marketplaceEnabled: true, keys: [] },
+])('keeps installation disabled when $name', async ({ marketplaceEnabled, keys }) => {
+  renderInstall([packageDependency], {
+    workspacePermissionKeys: keys,
+    systemFeatures: {
+      enable_marketplace: marketplaceEnabled,
+      rbac_enabled: true,
+      plugin_installation_permission: {
+        plugin_installation_scope: 'all',
+        restrict_to_marketplace_only: false,
+      },
+    },
+  })
+  // Everything else the button waits for is ready.
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'local' })).toBeChecked())
+  expect(screen.getByRole('button', { name: 'plugin.installModal.install' })).toBeDisabled()
+})

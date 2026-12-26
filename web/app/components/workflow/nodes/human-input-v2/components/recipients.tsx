@@ -1,5 +1,3 @@
-'use client'
-
 import type { ContactOption } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { HumanInputV2Recipient } from '../types'
 import type { Node, Var } from '@/app/components/workflow/types'
@@ -650,7 +648,7 @@ const RecipientsContent = ({
             </p>
           )}
           {!readonly && (
-            <div className="-ms-1.25 me-0.25 mt-auto flex items-center gap-1 pt-1.5">
+            <div className="-ms-1.25 me-px mt-auto flex items-center gap-1 pt-1.5">
               <Button
                 variant="ghost"
                 size="sm"

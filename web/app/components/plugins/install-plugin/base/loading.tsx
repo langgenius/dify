@@ -1,6 +1,4 @@
-'use client'
 import { CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
-import { memo } from 'react'
 import Placeholder from '../../card/base/placeholder'
 
 const Loading = () => {
@@ -12,4 +10,4 @@ const Loading = () => {
   )
 }
 
-export default memo(Loading)
+export default Loading

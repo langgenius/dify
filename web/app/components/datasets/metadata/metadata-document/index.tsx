@@ -1,9 +1,7 @@
-'use client'
 import type { DocumentDetailResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import useMetadataDocument from '../hooks/use-metadata-document'
 import InfoGroup from './info-group'
@@ -121,4 +119,4 @@ const MetadataDocument = ({
   )
 }
 
-export default memo(MetadataDocument)
+export default MetadataDocument

@@ -1,10 +1,9 @@
-'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { FileScanSetting } from '@/features/file-scan/file-scan-setting'
 import { useFileScanPolicyController } from '@/features/file-scan/use-file-scan-policy'
 import BasicInfoSection from './components/basic-info-section'
@@ -169,7 +168,7 @@ const DatasetSettingsForm = ({
 }
 
 const Form = () => {
-  const currentDataset = useDatasetDetailContextWithSelector((state) => state.dataset)
+  const { dataset: currentDataset } = useDatasetDetailContext()
   if (!currentDataset) return null
   return <DatasetSettingsForm key={currentDataset.id} currentDataset={currentDataset} />
 }

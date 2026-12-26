@@ -8,21 +8,23 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import { DEFAULT_FOCUS_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { consoleQuery } from '@/service/console'
 import { TEST_DATASET_ID } from '@/test/console/ids'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { DatasetACLPermission } from '@/utils/permission'
 import DatasetCard from '../index'
 
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
+
 const api = vi.hoisted(() => ({
-  push: vi.fn(),
   bindTags: vi.fn<typeof consoleClient.tagBindings.post>(),
   datasetDetail: vi.fn<typeof consoleClient.datasets.byDatasetId.get>(),
   documents: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.get>(),
   queries: vi.fn<typeof consoleClient.datasets.byDatasetId.queries.get>(),
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: api.push }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -43,7 +45,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 beforeEach(() => {
-  api.push.mockReset()
+  testNavigation.router.push.mockReset()
   api.bindTags.mockReset().mockResolvedValue({ result: 'success' })
   api.datasetDetail
     .mockReset()
@@ -150,7 +152,7 @@ it('explains preview-only access while keeping tags visible and editing unavaila
   ).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Preview Only Dataset' }))
   expect(await screen.findByText('app.noAccessResourcePermission')).toBeInTheDocument()
-  expect(api.push).not.toHaveBeenCalled()
+  expect(testNavigation.router.push).not.toHaveBeenCalled()
 })
 
 it.each([
@@ -174,7 +176,7 @@ it.each([
       }),
     )
     await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
-    expect(api.push).not.toHaveBeenCalled()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
     expect(screen.getByRole('link', { name: 'Test Dataset' })).not.toContainElement(trigger)
   },
 )
@@ -194,7 +196,9 @@ it('opens access configuration from the real card menu', async () => {
   await user.click(
     await screen.findByRole('menuitem', { name: 'navigation.settings.resourceAccess' }),
   )
-  expect(api.push).toHaveBeenCalledExactlyOnceWith(`/datasets/${TEST_DATASET_ID}/access-config`)
+  expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(
+    `/datasets/${TEST_DATASET_ID}/access-config`,
+  )
 })
 
 describe('Intent prefetching', () => {

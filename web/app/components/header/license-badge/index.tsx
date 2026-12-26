@@ -1,5 +1,3 @@
-'use client'
-
 import { zLicenseStatus } from '@dify/contracts/api/console/system-features/zod.gen'
 import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'

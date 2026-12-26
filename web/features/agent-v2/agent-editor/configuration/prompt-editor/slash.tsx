@@ -1,5 +1,3 @@
-'use client'
-
 import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 import type { AgentOrchestrateAddAction, AgentOrchestrateAddedItem } from '../add-actions-context'
@@ -403,10 +401,7 @@ function AgentPromptToolRows({
   const configuredCliTools = ENABLE_AGENT_CLI_TOOLS
     ? configuredTools.filter((tool) => tool.kind === 'cli')
     : []
-  const selectedTools = useMemo(
-    () => configuredTools.flatMap(toSelectedToolValue),
-    [configuredTools],
-  )
+  const selectedTools = configuredTools.flatMap(toSelectedToolValue)
   const availableProviders = useMemo(() => {
     let providers: ToolWithProvider[] = []
     if (activeTab === 'all')

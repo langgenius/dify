@@ -1,9 +1,8 @@
-'use client'
 import type { PopoverActions } from '@langgenius/dify-ui/popover'
 import type { ComponentProps, ReactElement } from 'react'
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo, useRef } from 'react'
+import { useRef } from 'react'
 import SettingContent from './setting-content'
 
 type FileUploadSettingsProps = {
@@ -56,4 +55,4 @@ const FileUploadSettings = ({
     </Popover>
   )
 }
-export default memo(FileUploadSettings)
+export default FileUploadSettings

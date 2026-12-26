@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentProps, Dispatch, ReactElement, SetStateAction } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'

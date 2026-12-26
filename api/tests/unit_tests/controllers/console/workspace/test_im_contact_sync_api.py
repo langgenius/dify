@@ -324,34 +324,6 @@ def test_sync_command_and_queries_map_transport_neutral_results(
     }
 
 
-def test_sync_dispatch_unavailable_has_stable_retryable_http_mapping(
-    application: IMContactSyncApplication,
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    error = IMSyncDispatchUnavailableError("IM synchronization dispatch is temporarily unavailable")
-
-    monkeypatch.setattr(
-        application.sync_service,
-        "create_or_get_active_run",
-        create_autospec(application.sync_service.create_or_get_active_run, side_effect=error),
-    )
-
-    with app.test_request_context(method="POST"):
-        response, status = unwrap(WorkspaceIMSyncRunsApi.post)(
-            WorkspaceIMSyncRunsApi(),
-            "workspace-1",
-            make_account(account_id="account-1", name="Editor", email="editor@example.com"),
-        )
-
-    assert status == 503
-    assert response == {
-        "code": "im_sync_dispatch_unavailable",
-        "message": str(error),
-        "status": 503,
-    }
-
-
 @pytest.mark.parametrize("command", ["sync_create", "organization_binding", "workspace_override"])
 def test_write_unavailable_has_stable_retryable_http_mapping(
     application: IMContactSyncApplication,
@@ -665,6 +637,7 @@ def test_enterprise_override_and_identity_search_use_the_deployment_directory(
         (IMChannelNotConfiguredError("missing"), 404, "im_integration_not_configured"),
         (IMSyncRunNotFoundError("missing run"), 404, "im_sync_run_not_found"),
         (IMSyncRevisionChangedError("stale revision"), 409, "im_sync_revision_changed"),
+        (IMSyncDispatchUnavailableError("dispatch unavailable"), 503, "im_sync_dispatch_unavailable"),
         (
             IMBindingCommandError(IMBindingCommandErrorCode.BINDING_CONFLICT, "conflict"),
             409,
@@ -699,7 +672,7 @@ def test_expected_application_errors_have_stable_http_mapping(
             make_account(account_id="account-1", name="Editor", email="editor@example.com"),
             "00000000-0000-0000-0000-000000000001",
         )
-    elif isinstance(error, IMSyncRevisionChangedError):
+    elif isinstance(error, (IMSyncRevisionChangedError, IMSyncDispatchUnavailableError)):
         monkeypatch.setattr(
             application.sync_service,
             "create_or_get_active_run",

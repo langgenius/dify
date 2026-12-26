@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const EmptyFolder = () => {
@@ -13,4 +12,4 @@ const EmptyFolder = () => {
   )
 }
 
-export default memo(EmptyFolder)
+export default EmptyFolder

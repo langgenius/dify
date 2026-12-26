@@ -1,4 +1,3 @@
-'use client'
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { QueryKey } from '@tanstack/react-query'
 import type { Dayjs } from 'dayjs'

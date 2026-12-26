@@ -1,5 +1,3 @@
-'use client'
-
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { EndNodeType } from '@/app/components/workflow/nodes/end/types'
 import type {
@@ -9,7 +7,7 @@ import type {
   Node,
   ValueSelector,
 } from '@/app/components/workflow/types'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import ReactFlow, { ReactFlowProvider } from 'reactflow'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
 import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store/store'
@@ -70,11 +68,9 @@ const PublishedGraphVariablePicker = ({
     return store
   }, [conversationVariables, environmentVariables])
 
-  const hooksStore = useMemo(() => createHooksStore({}), [])
+  const [hooksStore] = useState(() => createHooksStore({}))
 
-  const pickerNodes = useMemo(() => {
-    return [...nodes, createPickerNode()]
-  }, [nodes])
+  const pickerNodes = [...nodes, createPickerNode()]
 
   const pickerValue = useMemo<ValueSelector>(() => {
     if (!value) return []

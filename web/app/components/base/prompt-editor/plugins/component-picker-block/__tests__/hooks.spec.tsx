@@ -87,7 +87,7 @@ describe('prompt picker options', () => {
         COMMAND_PRIORITY_EDITOR,
       ),
     )
-    act(() => result.current.options.forEach((option) => option.onSelectMenuOption()))
+    act(() => result.current.options.forEach((option) => option.onSelect()))
     expect(received).toEqual(['context', 'query', 'url', 'history'])
     unregister.forEach((remove) => remove())
   })
@@ -108,7 +108,7 @@ describe('prompt picker options', () => {
       onQuery,
       COMMAND_PRIORITY_EDITOR,
     )
-    act(() => result.current.options[0]!.onSelectMenuOption())
+    act(() => result.current.options[0]!.onSelect())
     expect(onQuery).not.toHaveBeenCalled()
     remove()
   })
@@ -144,8 +144,8 @@ describe('prompt picker options', () => {
       COMMAND_PRIORITY_EDITOR,
     )
     act(() => {
-      result.current.options.variables[0]!.onSelectMenuOption()
-      result.current.options.tools[0]!.onSelectMenuOption()
+      result.current.options.variables[0]!.onSelect()
+      result.current.options.tools[0]!.onSelect()
     })
     expect(values).toEqual(['{{alpha}}', '{{weather}}'])
     remove()
@@ -153,7 +153,7 @@ describe('prompt picker options', () => {
 
   it('adds an editable variable placeholder with the cursor between its braces', async () => {
     const { result } = renderOptions(() => useVariableOptions({ show: true, variables: [] }))
-    await act(async () => result.current.options[0]!.onSelectMenuOption())
+    await act(async () => result.current.options[0]!.onSelect())
     result.current.editor.getEditorState().read(() => {
       expect($getRoot().getTextContent()).toBe('{{}}')
       const selection = $getSelection()
@@ -179,7 +179,7 @@ describe('prompt picker options', () => {
         ...expected,
         'common.promptEditor.variable.modal.addTool',
       ])
-      act(() => result.current.options.at(-1)!.onSelectMenuOption())
+      act(() => result.current.options.at(-1)!.onSelect())
       expect(onAddExternalTool).toHaveBeenCalledTimes(1)
       const dispatch = vi.spyOn(result.current.editor, 'dispatchCommand')
       act(() => onAddExternalTool.mock.calls[0]![0]('search'))

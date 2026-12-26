@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsSpaceListItemResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { TagResponse as Tag } from '@dify/contracts/api/console/tags/types.gen'
 import { useMutation } from '@tanstack/react-query'

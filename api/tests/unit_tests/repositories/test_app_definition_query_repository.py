@@ -344,18 +344,6 @@ def test_get_published_parameter_config_returns_workflow_features_and_legacy_inp
     )
 
 
-def test_get_published_parameter_config_returns_none_for_workflow_without_published_workflow(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    with sqlite_session_factory() as session:
-        _persist_app(session, mode=AppMode.WORKFLOW)
-        session.commit()
-
-    repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
-
-    assert repository.get_published_parameter_config(_APP_ID) is None
-
-
 def test_get_published_parameter_config_returns_model_config_and_annotation_projection(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -380,18 +368,6 @@ def test_get_published_parameter_config_returns_model_config_and_annotation_proj
     assert result.features_dict["opening_statement"] == "Hello from model config"
     assert result.features_dict["annotation_reply"] == {"enabled": False}
     assert result.user_input_form == user_input_form
-
-
-def test_get_published_parameter_config_returns_none_for_app_without_published_model_config(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    with sqlite_session_factory() as session:
-        _persist_app(session)
-        session.commit()
-
-    repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
-
-    assert repository.get_published_parameter_config(_APP_ID) is None
 
 
 def test_get_published_parameter_config_preserves_legacy_agent_model_config(

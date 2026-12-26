@@ -1,4 +1,5 @@
 import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
+import type { ReactNode } from 'react'
 import type { ModelAndParameter } from '../configuration/debug/types'
 import type { WorkflowToolOutputVariable } from '@/app/components/tools/types'
 import type { InputVar } from '@/app/components/workflow/types'
@@ -22,6 +23,7 @@ export type AppPublisherProps = Pick<PopoverContentProps, 'alignOffset'> & {
   appId: string
   disabled?: boolean
   publishDisabled?: boolean
+  publishNotice?: ReactNode
   publishedAt?: number
   /** only needed in workflow / chatflow mode */
   draftUpdatedAt?: number

@@ -1,7 +1,7 @@
 import type { KnowledgeRetrievalNodeType } from '../types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { produce } from 'immer'
-import { useCallback, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { RETRIEVE_TYPE } from '@/types/app'
 
 type Params = {
@@ -23,34 +23,25 @@ const useKnowledgeInputManager = ({ inputs, doSetInputs }: Params) => {
     inputRef.current = inputs
   }, [inputs])
 
-  const setInputs = useCallback(
-    (nextInputs: KnowledgeRetrievalNodeType) => {
-      const normalizedInputs = normalizeInputs(nextInputs)
-      doSetInputs(normalizedInputs)
-      inputRef.current = normalizedInputs
-    },
-    [doSetInputs],
-  )
+  const setInputs = (nextInputs: KnowledgeRetrievalNodeType) => {
+    const normalizedInputs = normalizeInputs(nextInputs)
+    doSetInputs(normalizedInputs)
+    inputRef.current = normalizedInputs
+  }
 
-  const handleQueryVarChange = useCallback(
-    (newVar: ValueSelector | string) => {
-      const nextInputs = produce(inputRef.current, (draft) => {
-        draft.query_variable_selector = newVar as ValueSelector
-      })
-      setInputs(nextInputs)
-    },
-    [setInputs],
-  )
+  const handleQueryVarChange = (newVar: ValueSelector | string) => {
+    const nextInputs = produce(inputRef.current, (draft) => {
+      draft.query_variable_selector = newVar as ValueSelector
+    })
+    setInputs(nextInputs)
+  }
 
-  const handleQueryAttachmentChange = useCallback(
-    (newVar: ValueSelector | string) => {
-      const nextInputs = produce(inputRef.current, (draft) => {
-        draft.query_attachment_selector = newVar as ValueSelector
-      })
-      setInputs(nextInputs)
-    },
-    [setInputs],
-  )
+  const handleQueryAttachmentChange = (newVar: ValueSelector | string) => {
+    const nextInputs = produce(inputRef.current, (draft) => {
+      draft.query_attachment_selector = newVar as ValueSelector
+    })
+    setInputs(nextInputs)
+  }
 
   return {
     inputRef,

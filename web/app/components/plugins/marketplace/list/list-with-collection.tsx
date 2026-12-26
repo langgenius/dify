@@ -1,5 +1,3 @@
-'use client'
-
 import type { MarketplaceCollection, SearchParamsFromCollection } from '@dify/contracts/marketplace'
 import type { Plugin } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -93,7 +91,7 @@ const CollectionPlaceholder = ({
     {Array.from({ length: count }, (_, index) => (
       <div
         key={index}
-        className="h-[148px] min-w-0 rounded-xl border border-components-panel-border-subtle bg-background-default-subtle"
+        className="h-37 min-w-0 rounded-xl border border-components-panel-border-subtle bg-background-default-subtle"
       />
     ))}
   </div>
@@ -126,7 +124,7 @@ const CollectionSection = ({
     getServerMissingObserverSnapshot,
   )
   const isMounted = !deferMount || isMissingObserver || intersected
-  const pages = useMemo(() => buildCarouselPages(plugins, itemsPerPage), [itemsPerPage, plugins])
+  const pages = buildCarouselPages(plugins, itemsPerPage)
   const hasMultiplePages = pages.length > 1
   const isPartnersCollection = PARTNER_COLLECTION_NAMES.has(collection.name)
 

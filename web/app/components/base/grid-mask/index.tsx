@@ -1,5 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import Style from './style.module.css'
+import gridBgUrl from './Grid.svg'
 
 type GridMaskProps = {
   children: React.ReactNode
@@ -16,7 +16,11 @@ const GridMask = ({
   return (
     <div className={cn('relative bg-saas-background', wrapperClassName)}>
       <div
-        className={cn('absolute inset-0 z-0 size-full opacity-70', canvasClassName, Style.gridBg)}
+        className={cn(
+          'absolute inset-0 z-0 size-full bg-position-[0_0] bg-repeat opacity-70',
+          canvasClassName,
+        )}
+        style={{ backgroundImage: `url(${gridBgUrl})` }}
       />
       <div
         className={cn(

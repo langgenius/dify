@@ -5,7 +5,6 @@ import type {
   TenantListItemResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
-import type { Mock } from 'vite-plus/test'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
 import type { ConsoleStateFixture } from '@/test/console/state-fixture'
 import { act, screen, waitFor, within } from '@testing-library/react'
@@ -25,15 +24,21 @@ import {
 } from '@/app/components/step-by-step-tour/state'
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { usePathname, useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutPricing,
+  renderWithConsoleQuery as renderWithoutPricingWithoutRouter,
 } from '@/test/console/query-data'
 import { createStepByStepTourService } from '@/test/fixtures/onboarding'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { MainNav } from '../index'
+
+const testNavigation = createTestNavigation()
+const renderWithoutPricing = createRouterTestRenderer(
+  renderWithoutPricingWithoutRouter,
+  testNavigation,
+)
 
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
 
@@ -67,16 +72,6 @@ vi.mock('@/features/agent-v2/feature-flag', () => ({
 vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: mockTrackEvent,
 }))
-
-vi.mock('@/next/navigation', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/next/navigation')>()
-  return {
-    ...actual,
-    usePathname: vi.fn(),
-    useRouter: vi.fn(),
-    useParams: () => ({}),
-  }
-})
 
 vi.mock('react-i18next', async () => {
   const actual = await vi.importActual<typeof import('react-i18next')>('react-i18next')
@@ -140,9 +135,6 @@ vi.mock('@/config', async (importOriginal) => {
   }
 })
 
-const mockPush = vi.fn()
-
-let mockPathname = '/apps'
 let mockWorkspaces: TenantListItemResponse[] = []
 
 const ownerWorkspacePermissionKeys = [
@@ -309,7 +301,7 @@ describe('MainNav', () => {
     mockSwitchWorkspace.mockReset()
     localStorage.clear()
     Cookies.remove(DETAIL_SIDEBAR_COOKIE_NAME)
-    mockPathname = '/apps'
+    testNavigation.navigate('/apps')
     mockWorkspaces = [
       {
         id: TEST_WORKSPACE_ID,
@@ -331,15 +323,6 @@ describe('MainNav', () => {
     mockStepByStepTour.reset()
     mockIsAgentV2Enabled.mockReturnValue(true)
 
-    ;(usePathname as Mock).mockImplementation(() => mockPathname)
-    ;(useRouter as Mock).mockReturnValue({
-      push: mockPush,
-      replace: vi.fn(),
-      prefetch: vi.fn(),
-      back: vi.fn(),
-      forward: vi.fn(),
-      refresh: vi.fn(),
-    })
     mockConsoleState.current = consoleState
     skillEnabled = true
     educationEnabled = false
@@ -506,7 +489,7 @@ describe('MainNav', () => {
 
   it('keeps the global navigation account section expanded on home routes', () => {
     Cookies.set(DETAIL_SIDEBAR_COOKIE_NAME, 'collapse')
-    mockPathname = '/'
+    testNavigation.navigate('/')
 
     renderMainNav()
 
@@ -601,7 +584,7 @@ describe('MainNav', () => {
   })
 
   it('marks the matching primary route active', () => {
-    mockPathname = '/datasets'
+    testNavigation.navigate('/datasets')
 
     renderMainNav()
 
@@ -613,7 +596,7 @@ describe('MainNav', () => {
   })
 
   it('keeps Studio active on snippets routes', () => {
-    mockPathname = '/snippets'
+    testNavigation.navigate('/snippets')
 
     renderMainNav()
 
@@ -625,7 +608,7 @@ describe('MainNav', () => {
   })
 
   it('keeps Agents active on external agent detail routes', () => {
-    mockPathname = '/external-agent/contract-review/overview'
+    testNavigation.navigate('/external-agent/contract-review/overview')
 
     renderMainNav()
 
@@ -636,7 +619,7 @@ describe('MainNav', () => {
     'keeps roster detail navigation hidden on %s when Agent v2 is disabled',
     (pathname) => {
       mockIsAgentV2Enabled.mockReturnValue(false)
-      mockPathname = pathname
+      testNavigation.navigate(pathname)
 
       renderMainNav()
 
@@ -645,7 +628,7 @@ describe('MainNav', () => {
   )
 
   it('keeps MainNav on primary navigation when it is mounted on a detail route', () => {
-    mockPathname = '/app/app-1/overview'
+    testNavigation.navigate('/app/app-1/overview')
 
     renderMainNav()
 
@@ -659,7 +642,7 @@ describe('MainNav', () => {
   it.each(['/datasets/create', '/datasets/create-from-pipeline', '/datasets/connect'])(
     'keeps global navigation on dataset creation route %s',
     (pathname) => {
-      mockPathname = pathname
+      testNavigation.navigate(pathname)
 
       renderMainNav()
 
@@ -674,7 +657,7 @@ describe('MainNav', () => {
   it.each(['/marketplace', '/plugins', '/templates', '/templates/marketing'])(
     'marks marketplace active on route %s',
     (pathname) => {
-      mockPathname = pathname
+      testNavigation.navigate(pathname)
 
       renderMainNav()
 
@@ -684,7 +667,7 @@ describe('MainNav', () => {
   )
 
   it('marks roster active on roster routes', () => {
-    mockPathname = '/agents'
+    testNavigation.navigate('/agents')
 
     renderMainNav()
 
@@ -693,7 +676,7 @@ describe('MainNav', () => {
   })
 
   it('marks Home active at the root route', () => {
-    mockPathname = '/'
+    testNavigation.navigate('/')
 
     renderMainNav()
 
@@ -738,7 +721,7 @@ describe('MainNav', () => {
       expect(localStorage.getItem(LEARN_DIFY_HIDDEN_STORAGE_KEY)).toBe('false')
     })
     expect(screen.getByRole('menu')).toBeInTheDocument()
-    expect(mockPush).not.toHaveBeenCalled()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
   })
 
   it('keeps focus in the help menu when it dismisses the recovery prompt', async () => {
@@ -780,7 +763,7 @@ describe('MainNav', () => {
     })
     expect(screen.queryByRole('dialog', { name: 'Get to know Dify' })).not.toBeInTheDocument()
     expect(screen.getByRole('menu')).toBeInTheDocument()
-    expect(mockPush).not.toHaveBeenCalled()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
     expect(mockTrackEvent).toHaveBeenCalledWith('step_tour', { action: 'tour_disabled' })
   })
 

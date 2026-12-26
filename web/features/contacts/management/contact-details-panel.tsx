@@ -1,5 +1,3 @@
-'use client'
-
 import type { ImBinding, ImIdentity } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Ref } from 'react'
 import type { ContactView } from './types'

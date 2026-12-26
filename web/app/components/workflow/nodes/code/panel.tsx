@@ -1,7 +1,6 @@
 import type { CodeNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
@@ -165,4 +164,4 @@ const Panel = ({ id, data }: NodePanelProps<CodeNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

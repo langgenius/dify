@@ -1,6 +1,5 @@
 import type { WebhookTriggerNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 
 const Node = ({ data }: NodeProps<WebhookTriggerNodeType>) => {
   return (
@@ -19,4 +18,4 @@ const Node = ({ data }: NodeProps<WebhookTriggerNodeType>) => {
   )
 }
 
-export default memo(Node)
+export default Node

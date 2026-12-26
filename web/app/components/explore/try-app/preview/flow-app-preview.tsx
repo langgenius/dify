@@ -1,9 +1,7 @@
-'use client'
 import type { JsonObject } from '@dify/contracts/api/console/trial-apps/types.gen'
 import type { Edge, Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
-import { memo } from 'react'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { BlockEnum } from '@/app/components/workflow/types'
 import WorkflowPreview from '@/app/components/workflow/workflow-preview'
@@ -175,4 +173,4 @@ const FlowAppPreview = ({ appId, className }: Props) => {
     </div>
   )
 }
-export default memo(FlowAppPreview)
+export default FlowAppPreview

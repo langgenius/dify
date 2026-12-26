@@ -2,7 +2,7 @@ import type { Field } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { memo, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
 import { Type } from '../../../types'
 import { getFieldType, getHasChildren } from '../../../utils'
@@ -24,30 +24,30 @@ type SchemaNodeProps = {
 // Support 10 levels of indentation
 const indentPadding: Record<number, string> = {
   0: 'ps-0',
-  1: 'ps-[20px]',
-  2: 'ps-[40px]',
-  3: 'ps-[60px]',
-  4: 'ps-[80px]',
-  5: 'ps-[100px]',
-  6: 'ps-[120px]',
-  7: 'ps-[140px]',
-  8: 'ps-[160px]',
-  9: 'ps-[180px]',
-  10: 'ps-[200px]',
+  1: 'ps-5',
+  2: 'ps-10',
+  3: 'ps-15',
+  4: 'ps-20',
+  5: 'ps-25',
+  6: 'ps-30',
+  7: 'ps-35',
+  8: 'ps-40',
+  9: 'ps-45',
+  10: 'ps-50',
 }
 
 const indentLeft: Record<number, string> = {
   0: 'inset-s-0',
-  1: 'inset-s-[20px]',
-  2: 'inset-s-[40px]',
-  3: 'inset-s-[60px]',
-  4: 'inset-s-[80px]',
-  5: 'inset-s-[100px]',
-  6: 'inset-s-[120px]',
-  7: 'inset-s-[140px]',
-  8: 'inset-s-[160px]',
-  9: 'inset-s-[180px]',
-  10: 'inset-s-[200px]',
+  1: 'inset-s-5',
+  2: 'inset-s-10',
+  3: 'inset-s-15',
+  4: 'inset-s-20',
+  5: 'inset-s-25',
+  6: 'inset-s-30',
+  7: 'inset-s-35',
+  8: 'inset-s-40',
+  9: 'inset-s-45',
+  10: 'inset-s-50',
 }
 
 const SchemaNode = ({
@@ -67,8 +67,8 @@ const SchemaNode = ({
 
   const hoverTimeout = useTimeout()
 
-  const hasChildren = useMemo(() => getHasChildren(schema), [schema])
-  const type = useMemo(() => getFieldType(schema), [schema])
+  const hasChildren = getHasChildren(schema)
+  const type = getFieldType(schema)
   const isHovering = !readOnly && hoveringProperty === path.join('.')
 
   const handleExpand = () => {
@@ -195,4 +195,4 @@ const SchemaNode = ({
   )
 }
 
-export default memo(SchemaNode)
+export default SchemaNode

@@ -2,14 +2,15 @@ import type { AgentLogListResponse } from '@dify/contracts/api/console/agent/typ
 import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { initialWorkspaceSummary } from '@/context/app-context-defaults'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
-  expectedAutoLogExportDownload,
+  expectedLogExportDownload,
   logExportAccountId,
   logExportResultDismissHandlers,
+  mockLogExportDownloadHref,
+  mockLogExportDownloadUrlResponse,
 } from '@/features/log-export/__tests__/test-helpers'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import { consoleQuery } from '@/service/console'
@@ -21,6 +22,7 @@ import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { render } from '@/test/render-with-router'
 import { AgentLogsPage } from '../page'
 import { createLogsI18n, emptyLogs, emptySources, endUserId } from './log-fixtures'
 
@@ -66,6 +68,10 @@ const fake = setupFakeApi({
           preview: { get: () => ({ counts: { log_count: 1, row_count: 3 } }) },
           byTaskId: {
             get: () => ({ task_id: exportTaskId, status: 'ready', estimated_rows: 3 }),
+            downloadUrl: {
+              post: ({ params }) =>
+                mockLogExportDownloadUrlResponse('agent', params.agent_id, params.task_id),
+            },
           },
           post: () => ({ task_id: exportTaskId, status: 'pending', estimated_rows: 3 }),
         },
@@ -80,6 +86,7 @@ it('preserves both identity types when editing log sources in the list and expor
       id: 'account-log',
       conversation_id: 'account-log',
       account_id: accountId,
+      is_sub_agent: false,
       message_count: 1,
       unread: false,
       status: 'success',
@@ -89,6 +96,7 @@ it('preserves both identity types when editing log sources in the list and expor
       conversation_id: 'end-user-log',
       end_user_id: endUserId,
       end_user_session_id: 'customer-001',
+      is_sub_agent: false,
       message_count: 1,
       unread: false,
       status: 'success',
@@ -235,21 +243,14 @@ it('preserves both identity types when editing log sources in the list and expor
         ...identities,
         estimated_rows: 3,
       })
-    const download = dialog.getByRole('link', { name: 'try downloading it again' })
+    const download = dialog.getByRole('button', { name: 'try downloading it again' })
     await expect.element(download).toBeVisible()
-    await expect
-      .poll(() => downloadRequests)
-      .toEqual([
-        expectedAutoLogExportDownload(
-          `/log-exports/${TEST_WORKSPACE_ID}/agent/${TEST_AGENT_ID}/${exportTaskId}`,
-        ),
-      ])
-    await expect
-      .element(download)
-      .toHaveAttribute(
-        'href',
-        `/log-exports/${TEST_WORKSPACE_ID}/agent/${TEST_AGENT_ID}/${exportTaskId}`,
-      )
+    const expectedDownload = expectedLogExportDownload(
+      mockLogExportDownloadHref('agent', TEST_AGENT_ID, exportTaskId),
+    )
+    await expect.poll(() => downloadRequests).toEqual([expectedDownload])
+    await download.click()
+    await expect.poll(() => downloadRequests).toEqual([expectedDownload, expectedDownload])
     expect(exportApi.byTaskId.get.mock.lastCall?.[0].params).toEqual({
       agent_id: TEST_AGENT_ID,
       task_id: exportTaskId,

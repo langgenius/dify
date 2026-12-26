@@ -1,10 +1,8 @@
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { EditorState, LexicalEditor } from 'lexical'
 import type { AriaAttributes, ComponentType, CSSProperties, ReactNode } from 'react'
-import type {
-  ShortcutPopupDisplayMode,
-  ShortcutPopupInsertHandler,
-} from './plugins/shortcuts-popup-plugin'
+import type { PromptEditorMenuAria } from './plugins/inline-trigger-menu/types'
+import type { ShortcutPopupInsertHandler } from './plugins/shortcuts-popup-plugin'
 import type {
   AgentOutputBlockType,
   ContextBlockType,
@@ -26,6 +24,7 @@ import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
+import { useState } from 'react'
 import { AgentOutputBlock, AgentOutputBlockReplacementBlock } from './plugins/agent-output-block'
 import ComponentPickerBlock from './plugins/component-picker-block'
 import { ContextBlock } from './plugins/context-block'
@@ -39,6 +38,7 @@ import { HistoryBlock } from './plugins/history-block'
 import HistoryBlockReplacementBlock from './plugins/history-block/history-block-replacement-block'
 import { HITLInputBlock } from './plugins/hitl-input-block'
 import HITLInputBlockReplacementBlock from './plugins/hitl-input-block/hitl-input-block-replacement-block'
+import { PromptEditorMenuAriaContext } from './plugins/inline-trigger-menu/context'
 import { LastRunBlock } from './plugins/last-run-block'
 import LastRunReplacementBlock from './plugins/last-run-block/last-run-block-replacement-block'
 import OnBlurBlock from './plugins/on-blur-or-focus-block'
@@ -57,7 +57,6 @@ import WorkflowVariableBlockReplacementBlock from './plugins/workflow-variable-b
 
 type ShortcutPopup = {
   hotkey: HotkeyChord
-  displayMode?: ShortcutPopupDisplayMode
   Popup: ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>
 }
 
@@ -106,12 +105,11 @@ type PromptEditorContentProps = PromptEditorContentAriaProps & {
 
 const getShortcutPopupKey = (
   hotkey: HotkeyChord,
-  displayMode: ShortcutPopupDisplayMode | undefined,
   Popup: ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>,
 ) => {
   const popupKey = Popup.displayName ?? Popup.name ?? 'Popup'
 
-  return `${popupKey}:${displayMode ?? 'default'}:${hotkey}`
+  return `${popupKey}:${hotkey}`
 }
 
 const PromptEditorContent = ({
@@ -152,15 +150,20 @@ const PromptEditorContent = ({
   floatingAnchorElem,
   onEditorChange,
 }: PromptEditorContentProps) => {
+  const [menuAria, setMenuAria] = useState<PromptEditorMenuAria>({})
+  const menuAriaContextValue = { setMenuAria }
+  const resolvedAriaControls = ariaControls ?? menuAria.controls
+
   return (
-    <>
+    <PromptEditorMenuAriaContext value={menuAriaContextValue}>
       <RichTextPlugin
         contentEditable={
           <ContentEditable
             id={id}
             role="textbox"
-            aria-controls={ariaControls}
-            aria-haspopup={ariaHasPopup}
+            aria-controls={resolvedAriaControls}
+            aria-activedescendant={menuAria.activeDescendant}
+            aria-haspopup={ariaHasPopup ?? menuAria.hasPopup}
             aria-label={ariaLabel}
             aria-labelledby={ariaLabelledBy}
             aria-describedby={ariaDescribedBy}
@@ -180,35 +183,15 @@ const PromptEditorContent = ({
         }
         ErrorBoundary={LexicalErrorBoundary}
       />
-      {shortcutPopups.map(({ hotkey, displayMode, Popup }) => (
-        <ShortcutsPopupPlugin
-          key={getShortcutPopupKey(hotkey, displayMode, Popup)}
-          hotkey={hotkey}
-          displayMode={displayMode}
-        >
+      {shortcutPopups.map(({ hotkey, Popup }) => (
+        <ShortcutsPopupPlugin key={getShortcutPopupKey(hotkey, Popup)} hotkey={hotkey}>
           {(closePortal, onInsert) => <Popup onClose={closePortal} onInsert={onInsert} />}
         </ShortcutsPopupPlugin>
       ))}
-      {!disableSlashPicker && (
+      {!(disableSlashPicker && disableBracePicker) && (
         <ComponentPickerBlock
-          triggerString="/"
-          contextBlock={contextBlock}
-          historyBlock={historyBlock}
-          queryBlock={queryBlock}
-          requestURLBlock={requestURLBlock}
-          variableBlock={variableBlock}
-          externalToolBlock={externalToolBlock}
-          workflowVariableBlock={workflowVariableBlock}
-          agentOutputBlock={agentOutputBlock}
-          currentBlock={currentBlock}
-          errorMessageBlock={errorMessageBlock}
-          lastRunBlock={lastRunBlock}
-          isSupportFileVar={isSupportFileVar}
-        />
-      )}
-      {!disableBracePicker && (
-        <ComponentPickerBlock
-          triggerString="{"
+          disableSlashPicker={disableSlashPicker}
+          disableBracePicker={disableBracePicker}
           contextBlock={contextBlock}
           historyBlock={historyBlock}
           queryBlock={queryBlock}
@@ -296,7 +279,7 @@ const PromptEditorContent = ({
       <UpdateBlock instanceId={instanceId} />
       <HistoryPlugin />
       {floatingAnchorElem && <DraggableBlockPlugin anchorElem={floatingAnchorElem} />}
-    </>
+    </PromptEditorMenuAriaContext>
   )
 }
 

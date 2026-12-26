@@ -1,15 +1,14 @@
 import { useMutation } from '@tanstack/react-query'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 
 const CreateCard = () => {
   const { t } = useTranslation(['datasetPipeline'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
 
   const { mutateAsync: createEmptyDataset } = useMutation(
     consoleQuery.rag.pipeline.emptyDataset.post.mutationOptions({
@@ -17,7 +16,7 @@ const CreateCard = () => {
     }),
   )
 
-  const handleCreate = useCallback(async () => {
+  const handleCreate = async () => {
     await createEmptyDataset(undefined, {
       onSuccess: (data) => {
         if (data) {
@@ -26,7 +25,7 @@ const CreateCard = () => {
           trackEvent('create_datasets_from_scratch', {
             dataset_id: id,
           })
-          push(`/datasets/${id}/pipeline`)
+          void navigate(`/datasets/${id}/pipeline`)
         }
       },
       onError: (error) => {
@@ -35,7 +34,7 @@ const CreateCard = () => {
         )
       },
     })
-  }, [createEmptyDataset, push, t])
+  }
 
   return (
     <button
@@ -61,4 +60,4 @@ const CreateCard = () => {
   )
 }
 
-export default memo(CreateCard)
+export default CreateCard

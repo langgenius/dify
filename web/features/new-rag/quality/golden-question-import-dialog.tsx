@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsGoldenQuestionBulkImportRowPayload } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { ChangeEvent } from 'react'
 import type { GoldenQuestionCsvError } from './golden-question-csv'

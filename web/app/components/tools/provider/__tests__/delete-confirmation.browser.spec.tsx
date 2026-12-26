@@ -5,7 +5,6 @@ import {
 } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
@@ -106,14 +105,13 @@ it.each([
       kind === 'custom'
         ? hold(toolProvider().api.delete.post)
         : hold(toolProvider().workflow.delete.post)
-    const { wrapper: Wrapper, queryClient } = createConsoleQueryWrapper({
+    const { wrapper: Wrapper } = createConsoleQueryWrapper({
       workspacePermissionKeys: ['tool.manage'],
     })
-    seedModelProviderQueries(queryClient)
-    const onRefreshData = vi.fn()
+    const onHide = vi.fn()
     await render(
       <Wrapper>
-        <ProviderDetail collection={collection} onHide={vi.fn()} onRefreshData={onRefreshData} />
+        <ProviderDetail collection={collection} onHide={onHide} />
       </Wrapper>,
     )
     await page.getByRole('button', { name: 'tools.createTool.editAction' }).click()
@@ -138,7 +136,7 @@ it.each([
     await expect
       .element(confirm.getByRole('button', { name: 'common.operation.cancel' }))
       .toBeDisabled()
-    expect(onRefreshData).not.toHaveBeenCalled()
+    expect(onHide).not.toHaveBeenCalled()
     pending.reject(apiError({ status: 500, message: 'Deletion failed' }))
     await expect.element(submit).not.toHaveAttribute('aria-disabled', 'true')
     await confirm.getByRole('button', { name: 'common.operation.cancel' }).click()
@@ -155,6 +153,6 @@ it.each([
       .element(page.getByRole('button', { name: 'tools.createTool.editAction' }))
       .toHaveFocus()
     expect(operation).toHaveBeenCalledTimes(2)
-    expect(onRefreshData).toHaveBeenCalledOnce()
+    expect(onHide).toHaveBeenCalledOnce()
   },
 )

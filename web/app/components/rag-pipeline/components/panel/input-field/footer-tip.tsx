@@ -1,5 +1,3 @@
-import { memo } from 'react'
-
 const FooterTip = () => {
   return (
     <div className="flex shrink-0 items-center justify-center gap-x-2 py-4 text-text-quaternary">
@@ -9,4 +7,4 @@ const FooterTip = () => {
   )
 }
 
-export default memo(FooterTip)
+export default FooterTip

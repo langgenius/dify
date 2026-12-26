@@ -1,4 +1,3 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
@@ -51,6 +50,7 @@ const StatusPanel = ({
     'workflowHumanInput',
     'share',
     'agentRoster',
+    'agentV2',
   ])
   const { displayStatus, staticExternalWait, showPendingMetrics } = getRunStatusPresentation({
     status,
@@ -190,6 +190,12 @@ const StatusPanel = ({
               <>
                 <StatusDot status="warning" />
                 <span>{t(($) => $['status.stopped'], { ns: 'appLog' })}</span>
+              </>
+            )}
+            {displayStatus === 'stop_unconfirmed' && (
+              <>
+                <StatusDot status="warning" />
+                <span>{t(($) => $['toolCalls.stopUnconfirmed'], { ns: 'agentV2' })}</span>
               </>
             )}
             {displayStatus === 'paused' && (

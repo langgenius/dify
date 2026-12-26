@@ -1,7 +1,6 @@
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -9,7 +8,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { RETRIEVE_METHOD } from '@/types/app'
 import HitTestingPage from '../index'
 
@@ -65,11 +64,11 @@ it('keeps the retrieval settings on screen throughout the exit transition', asyn
   await render(
     <NavigationProvider>
       <Wrapper>
-        <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
+        <DatasetDetailContext value={{ dataset }}>
           <div className="isolate h-screen">
             <HitTestingPage datasetId={TEST_DATASET_ID} />
           </div>
-        </ContextSelectorProvider>
+        </DatasetDetailContext>
       </Wrapper>
     </NavigationProvider>,
   )

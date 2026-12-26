@@ -1,5 +1,3 @@
-'use client'
-
 import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { useAtom } from 'jotai'
 import { documentTaskDrawerOpenAtom } from './state/workflow'

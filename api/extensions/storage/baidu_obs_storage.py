@@ -5,7 +5,7 @@ from typing import override
 
 from baidubce.auth.bce_credentials import BceCredentials
 from baidubce.bce_client_configuration import BceClientConfiguration
-from baidubce.exception import BceError, BceServerError
+from baidubce.exception import BceError, BceHttpClientError, BceServerError
 from baidubce.services.bos.bos_client import BosClient
 
 from configs import dify_config
@@ -79,6 +79,20 @@ class BaiduObsStorage(BaseStorage):
     def exists(self, filename):
         res = self.client.get_object_meta_data(bucket_name=self.bucket_name, key=filename)
         return res is not None
+
+    @override
+    def exists_for_read(self, filename: str) -> bool:
+        """Return False for a missing object and propagate all other BOS metadata failures."""
+        if not self.bucket_name:
+            raise ValueError("BAIDU_OBS_BUCKET_NAME is not set")
+        try:
+            return self.exists(filename)
+        except (BceHttpClientError, BceServerError) as exc:
+            # The SDK wraps the last server error after retries. A bodyless HEAD has no code.
+            error = exc.last_error if isinstance(exc, BceHttpClientError) else exc
+            if isinstance(error, BceServerError) and error.status_code == 404 and error.code in (None, "NoSuchKey"):
+                return False
+            raise
 
     @override
     def delete(self, filename: str):
