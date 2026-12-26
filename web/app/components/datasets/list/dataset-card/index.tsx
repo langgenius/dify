@@ -82,7 +82,6 @@ const DatasetCard = ({
 
   const intentHandlers = usePrefetchOnIntent({
     href,
-    enabled: !isPreviewOnly && Boolean(dataset.id),
     getQueries: () => [
       consoleQuery.datasets.byDatasetId.get.queryOptions({
         input: { params: { dataset_id: dataset.id } },
