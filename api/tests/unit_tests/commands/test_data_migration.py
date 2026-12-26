@@ -20,12 +20,14 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
+from sqlalchemy.pool import QueuePool
 
 from commands import data_migration
 from commands.data_migration import (
     CONFLICT_STRATEGY_CHOICES,
     ID_STRATEGY_CHOICES,
     WizardToolMap,
+    WizardToolSelection,
     _confirm_wizard_summary,
     _print_auto_tools,
     _print_final_tool_selection,
@@ -34,6 +36,7 @@ from commands.data_migration import (
     _prompt_output_file,
     _prompt_tool_category,
     _resolve_auto_tool_names,
+    _selected_tool_labels_for_tenant,
     export_migration_data,
     export_migration_data_template,
     import_migration_data,
@@ -406,10 +409,11 @@ class TestDataMigrationWizardCases:
         )
 
     @staticmethod
-    def test_resolve_auto_tool_names_uses_only_the_supplied_tenant_and_session(
-        sqlite_session: Session, wizard_api_provider: ApiToolProvider
-    ) -> None:
-        """Resolve uncommitted providers for their tenant and preserve the original references for another."""
+    @pytest.fixture
+    def wizard_providers(
+        wizard_api_provider: ApiToolProvider,
+    ) -> tuple[ApiToolProvider, WorkflowToolProvider, MCPToolProvider]:
+        """Build one unsaved provider per tool category in the same tenant."""
         api = wizard_api_provider
         tenant_id = api.tenant_id
         user_id = api.user_id
@@ -432,6 +436,15 @@ class TestDataMigrationWizardCases:
             tenant_id=tenant_id,
             user_id=user_id,
         )
+        return api, workflow, mcp
+
+    @staticmethod
+    def test_resolve_auto_tool_names_uses_only_the_supplied_tenant_and_session(
+        sqlite_session: Session, wizard_providers: tuple[ApiToolProvider, WorkflowToolProvider, MCPToolProvider]
+    ) -> None:
+        """Resolve uncommitted providers for their tenant and preserve the original references for another."""
+        api, workflow, mcp = wizard_providers
+        tenant_id = api.tenant_id
         sqlite_session.add_all([api, workflow, mcp])
         sqlite_session.flush()
         by_name: WizardToolMap = {
@@ -492,32 +505,84 @@ class TestDataMigrationWizardCases:
         assert "Export additional tools manually?" in result.output
 
     @staticmethod
-    def test_prompt_additional_tools_prints_final_selection_when_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
-        output_lines: list[str] = []
-        confirm_prompts: list[tuple[str, dict[str, object]]] = []
+    def test_manual_tool_selection_releases_connections_before_input(
+        sqlite_session: Session,
+        sqlite_engine: Engine,
+        wizard_providers: tuple[ApiToolProvider, WorkflowToolProvider, MCPToolProvider],
+    ) -> None:
+        """Choose all three categories, preserving their selection keys and refreshing labels for confirmation."""
+        api, workflow, mcp = wizard_providers
+        sqlite_session.add_all(wizard_providers)
+        sqlite_session.commit()
+        pool = sqlite_engine.pool
+        assert isinstance(pool, QueuePool)
 
-        def capture_confirm(prompt: str, **kwargs: object) -> bool:
-            confirm_prompts.append((prompt, kwargs))
-            return False
+        class WizardInput(io.BytesIO):
+            @override
+            def read1(self, size: int | None = -1, /) -> bytes:
+                """Supply one answer at a time so each prompt must release its database connection."""
+                assert pool.checkedout() == 0
+                return self.readline(size)
 
-        monkeypatch.setattr("commands.data_migration.click.confirm", capture_confirm)
-        monkeypatch.setattr("commands.data_migration.click.echo", output_lines.append)
+        auto_tools: WizardToolMap = {"api_tools": {}, "workflow_tools": {}, "mcp_tools": {}}
+        with CliRunner().isolation(input=WizardInput(b"y\n1\n1\n1\n")) as (stdout, _, _):
+            selected = _prompt_additional_tools(api.tenant_id, auto_tools)
+            output = stdout.getvalue().decode()
 
-        selected = _prompt_additional_tools(
-            "tenant-id",
-            {
-                "api_tools": {"weather": "3bac3aa9-dd87-4351-9459-a7099137b028"},
-                "workflow_tools": {},
-                "mcp_tools": {},
-            },
-        )
+        assert selected == {"api_tools": [api.name], "workflow_tools": [workflow.id], "mcp_tools": [mcp.id]}
+        assert f"- [manual] {api.name}: {api.id}" in output
+        assert f"- [manual] {workflow.name}: {workflow.id}" in output
+        assert f"- [manual] {mcp.name}: {mcp.server_identifier}" in output
+
+        workflow.name = "updated-forecast"
+        sqlite_session.commit()
+        workflow_only: WizardToolSelection = {"api_tools": [], "workflow_tools": [workflow.id], "mcp_tools": []}
+        assert _selected_tool_labels_for_tenant(api.tenant_id, workflow_only) == {
+            workflow.id: f"updated-forecast: {workflow.id}"
+        }
+        assert _selected_tool_labels_for_tenant(api.tenant_id, selected) == {
+            api.name: f"{api.name}: {api.id}",
+            workflow.id: f"updated-forecast: {workflow.id}",
+            mcp.id: f"{mcp.name}: {mcp.server_identifier}",
+        }
+        assert pool.checkedout() == 0
+
+    @staticmethod
+    def test_manual_tool_selection_excludes_another_tenants_providers(
+        sqlite_session: Session,
+        wizard_providers: tuple[ApiToolProvider, WorkflowToolProvider, MCPToolProvider],
+    ) -> None:
+        """Keep both prompts and summary labels empty when providers belong to another tenant."""
+        api, workflow, mcp = wizard_providers
+        sqlite_session.add_all(wizard_providers)
+        sqlite_session.commit()
+        other_tenant = "01212d9d-bfd7-48bd-8b7a-1f136728898b"
+        with CliRunner().isolation(input="y\n"):
+            selected = _prompt_additional_tools(other_tenant, {"api_tools": {}, "workflow_tools": {}, "mcp_tools": {}})
 
         assert selected == {"api_tools": [], "workflow_tools": [], "mcp_tools": []}
-        assert confirm_prompts == [
-            ("Export additional tools manually? [y/n, default: n]", {"default": False, "show_default": False})
-        ]
-        assert "Final tools to export:" in output_lines
-        assert "- [auto] weather: 3bac3aa9-dd87-4351-9459-a7099137b028" in output_lines
+        assert _selected_tool_labels_for_tenant(other_tenant, selected) == {}
+        foreign: WizardToolSelection = {"api_tools": [api.name], "workflow_tools": [workflow.id], "mcp_tools": [mcp.id]}
+        assert _selected_tool_labels_for_tenant(other_tenant, foreign) == {}
+
+    @staticmethod
+    @pytest.mark.usefixtures("unbound_session_factory")
+    def test_prompt_additional_tools_prints_final_selection_when_skipped() -> None:
+        """Accepting the default needs no database and keeps the automatically discovered tools."""
+        auto_tools: WizardToolMap = {
+            "api_tools": {"weather": "3bac3aa9-dd87-4351-9459-a7099137b028"},
+            "workflow_tools": {},
+            "mcp_tools": {},
+        }
+        with CliRunner().isolation(input="\n") as (stdout, _, _):
+            selected = _prompt_additional_tools("tenant-id", auto_tools)
+            output = stdout.getvalue().decode()
+
+        assert selected == {"api_tools": [], "workflow_tools": [], "mcp_tools": []}
+        assert _selected_tool_labels_for_tenant("tenant-id", selected) == {}
+        assert "Export additional tools manually? [y/n, default: n]" in output
+        assert "Final tools to export:" in output
+        assert "- [auto] weather: 3bac3aa9-dd87-4351-9459-a7099137b028" in output
 
     @staticmethod
     def test_final_tool_selection_deduplicates_manual_tool_already_auto(monkeypatch: pytest.MonkeyPatch) -> None:
