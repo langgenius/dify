@@ -1,0 +1,53 @@
+---
+title: CSP Provider
+description: Applies a Content Security Policy nonce to, or disables, inline style and script elements rendered by components.
+---
+
+## Usage guidelines
+
+- **Wrap the app once**: Mount one `CSPProvider` near the root when a strict `Content-Security-Policy` blocks inline `<style>` or `<script>` elements. The provider renders no element.
+- **Pass the request `nonce` to keep built-in inline tags**: Forward the same nonce emitted in `style-src-elem` and `script-src`. Components attach it to injected `<style>` elements ([`ScrollArea`](/components/scroll-area), [`Select`](/components/select) with `alignItemWithTrigger`, and [`PasswordField`](/components/password-field)) and to opt-in SSR pre-hydration `<script>` elements ([`TabsIndicator`](/components/tabs) and [`Slider`](/components/slider)).
+- **Use `disableStyleElements` only when your stylesheet replaces them**: Disabling inline `<style>` elements removes the scrollbar-hiding rules for `ScrollArea` and `Select` and the Edge native-reveal rule for `PasswordField`, so add equivalent rules to your external stylesheet. It does not suppress opt-in pre-hydration `<script>` elements; those still require `nonce`.
+- **Inline `style` attributes are separate**: `CSPProvider` covers `<style>` and `<script>` elements, not `style="..."` attributes governed by `style-src-attr`.
+
+## Anatomy
+
+```tsx
+import { CSPProvider } from '@langgenius/dify-ui/csp-provider'
+```
+
+```tsx
+<CSPProvider nonce={nonce}>{children}</CSPProvider>
+```
+
+## Examples
+
+### Supplying a nonce
+
+Pass the per-request nonce from your server or runtime HTML so injected inline `<style>` and `<script>` elements pass a strict CSP.
+
+```tsx
+import type * as React from 'react'
+import { CSPProvider } from '@langgenius/dify-ui/csp-provider'
+
+export function AppProviders({ nonce, children }: { nonce?: string; children: React.ReactNode }) {
+  return <CSPProvider nonce={nonce}>{children}</CSPProvider>
+}
+```
+
+### Disabling inline style elements
+
+Omit inline `<style>` elements when you disallow them altogether and supply the `.base-ui-disable-scrollbar`, `.base-ui-scroll-area-content`, and `.base-ui-hide-native-reveal` rules in an external stylesheet.
+
+```tsx
+import type * as React from 'react'
+import { CSPProvider } from '@langgenius/dify-ui/csp-provider'
+
+export function AppProviders({ children }: { children: React.ReactNode }) {
+  return <CSPProvider disableStyleElements>{children}</CSPProvider>
+}
+```
+
+## API reference
+
+<ApiReference module="csp-provider" />

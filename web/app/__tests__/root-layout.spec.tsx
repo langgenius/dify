@@ -1,6 +1,12 @@
+import type { CSPProviderProps } from '@langgenius/dify-ui/csp-provider'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { RouteHandle } from '../routes/handle'
+import {
+  PasswordField,
+  PasswordFieldGroup,
+  PasswordFieldInput,
+} from '@langgenius/dify-ui/password-field'
 import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -14,6 +20,30 @@ import { resolveRootBranding } from '../routes/root-branding'
 vi.mock('../components/base/analytics-consent/cloud-analytics', () => ({
   CloudAnalytics: () => null,
 }))
+
+let mockIsProd = false
+const cspProviderPropsSpy = vi.fn()
+
+vi.mock('@langgenius/dify-ui/csp-provider', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@langgenius/dify-ui/csp-provider')>()
+  return {
+    ...actual,
+    CSPProvider: (props: CSPProviderProps) => {
+      cspProviderPropsSpy({ nonce: props.nonce })
+      return <actual.CSPProvider {...props} />
+    },
+  }
+})
+
+vi.mock('@/config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/config')>()
+  return {
+    ...actual,
+    get IS_PROD() {
+      return mockIsProd
+    },
+  }
+})
 
 let queryClient: QueryClient
 
@@ -39,9 +69,48 @@ const renderRootLayout = (url: string, page: ReactNode) =>
 describe('RootLayout and branding resolution (SPA)', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    cspProviderPropsSpy.mockClear()
+    mockIsProd = false
     delete document.documentElement.dataset.appUnavailable
+    delete document.documentElement.dataset.cspNonce
     queryClient = createTestQueryClient()
     queryClient.setQueryData(systemFeaturesQueryOptions().queryKey, createSystemFeaturesFixture())
+  })
+
+  it.each([
+    { production: false, runtimeNonce: 'dev-csp-nonce', expectedNonce: undefined },
+    { production: true, runtimeNonce: 'prod-csp-nonce', expectedNonce: 'prod-csp-nonce' },
+    { production: true, runtimeNonce: undefined, expectedNonce: undefined },
+  ])(
+    'passes the runtime CSP nonce to CSPProvider when production=$production and runtimeNonce=$runtimeNonce',
+    ({ production, runtimeNonce, expectedNonce }) => {
+      mockIsProd = production
+      if (runtimeNonce) document.documentElement.dataset.cspNonce = runtimeNonce
+
+      renderRootLayout('/', <main>Studio</main>)
+
+      expect(cspProviderPropsSpy).toHaveBeenCalledWith({ nonce: expectedNonce })
+    },
+  )
+
+  it('applies the production CSP nonce to inline style elements rendered by Dify UI components', () => {
+    mockIsProd = true
+    document.documentElement.dataset.cspNonce = 'prod-csp-nonce'
+
+    renderRootLayout(
+      '/',
+      <PasswordField>
+        <PasswordFieldGroup>
+          <PasswordFieldInput aria-label="Password" autoComplete="current-password" />
+        </PasswordFieldGroup>
+      </PasswordField>,
+    )
+
+    const injectedStyle = Array.from(document.querySelectorAll<HTMLStyleElement>('style')).find(
+      (style) => style.textContent?.includes('base-ui-hide-native-reveal'),
+    )
+    expect(injectedStyle).toBeDefined()
+    expect(injectedStyle?.nonce || injectedStyle?.getAttribute('nonce')).toBe('prod-csp-nonce')
   })
 
   it('skips console bootstrap when rendering the terminal error document route', () => {
