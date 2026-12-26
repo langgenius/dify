@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 const interactivePrimitiveMockPattern =
   /vi\.mock\(\s*['"]@langgenius\/dify-ui\/(?:alert-dialog|avatar|button|dialog|menu|pagination|popover|select|slider|switch|textarea|tooltip)['"]/
 const interactiveWrapperMockPattern =

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { AgentStrategyParameter } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AgentNodeType } from '../types'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'

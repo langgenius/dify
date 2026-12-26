@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { FileEntity } from '../types'
 import type { ConsoleClient } from '@/service/console'
 import type { FileResponse } from '@/types/workflow'

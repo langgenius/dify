@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { Mock } from 'vite-plus/test'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { resolveZendeskLocale } from '../locale'

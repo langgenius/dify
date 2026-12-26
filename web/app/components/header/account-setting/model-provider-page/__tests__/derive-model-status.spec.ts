@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { CredentialPanelState } from '../provider-added-card/use-credential-panel-state'
 import { ModelStatusEnum } from '../declarations'
 import { deriveModelStatus } from '../derive-model-status'

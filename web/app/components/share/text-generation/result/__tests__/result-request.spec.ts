@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { TextGenerationTranslate } from '../../types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { PromptConfig } from '@/models/debug'

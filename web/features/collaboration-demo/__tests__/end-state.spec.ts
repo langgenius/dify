@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { getDemoEndState } from '../end-state'
 
 const enabled = { status: 'success', collaborationEnabled: true, upgradeAvailable: false } as const

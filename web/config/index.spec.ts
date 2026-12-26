@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { resetReg, validPassword, VAR_REGEX } from './index'
 
 it.each([

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import i18next from 'i18next'
 import { loadI18nResource } from '@/i18n/load-resource'
 import { supportedLocales } from '@/i18n/locale'

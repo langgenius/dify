@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ChatItem } from '../../types'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { snapshotResponseItem } from '../snapshot-response-item'

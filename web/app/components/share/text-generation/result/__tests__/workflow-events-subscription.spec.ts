@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { WorkflowEventsHandlers } from '../workflow-events-subscription'
 import type { WorkflowFinishedResponse, WorkflowPausedResponse } from '@/types/workflow'
 import { createWorkflowEventsSubscription } from '../workflow-events-subscription'

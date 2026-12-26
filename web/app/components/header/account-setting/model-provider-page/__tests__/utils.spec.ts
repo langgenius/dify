@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
 import { createProviderResponseFixture } from '@/test/console/model-provider'
 import { FormTypeEnum, ModelTypeEnum } from '../declarations'

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { readHistoryAgentCalls } from '../agent-call-history'
 
 const call = {

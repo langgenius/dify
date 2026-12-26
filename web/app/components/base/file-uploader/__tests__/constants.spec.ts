@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { FILE_URL_REGEX } from '../constants'
 
 describe('upload URL protocol prefix', () => {

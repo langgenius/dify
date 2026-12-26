@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { SourceConnection } from '../../source-models'
 import { findSourceProviderConnection, sourceConnectionMatchesDatasource } from '../model'
 

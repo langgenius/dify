@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { isValidServerID, isValidUrl } from '../use-mcp-modal-form'
 
 describe('MCP connection validation', () => {

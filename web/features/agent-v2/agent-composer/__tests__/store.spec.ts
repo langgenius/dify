@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import { createStore } from 'jotai'
 import { describe, expect, it } from 'vite-plus/test'

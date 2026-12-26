@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { knowledgeFsMetadataFieldsQueryOptions } from '../metadata'
 
 const metadataGet = vi.hoisted(() => vi.fn())

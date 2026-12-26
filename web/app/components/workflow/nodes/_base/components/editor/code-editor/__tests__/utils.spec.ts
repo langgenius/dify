@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { serializeCodeEditorValue } from '../utils'
 
 describe('serializeCodeEditorValue', () => {
