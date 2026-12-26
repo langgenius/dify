@@ -37,14 +37,14 @@ class TestAttachmentService:
         db_session_with_containers.commit()
         return upload_file
 
-    def test_should_initialize_with_sessionmaker(self):
+    def test_should_initialize_with_sessionmaker(self) -> None:
         session_factory = sessionmaker()
 
         service = AttachmentService(session_factory=session_factory)
 
         assert service._session_maker is session_factory
 
-    def test_should_initialize_with_engine(self):
+    def test_should_initialize_with_engine(self) -> None:
         engine = create_engine("sqlite:///:memory:")
 
         service = AttachmentService(session_factory=engine)
@@ -56,11 +56,13 @@ class TestAttachmentService:
             engine.dispose()
 
     @pytest.mark.parametrize("invalid_session_factory", [None, "not-a-session-factory", 1])
-    def test_should_raise_assertion_error_for_invalid_session_factory(self, invalid_session_factory):
+    def test_should_raise_assertion_error_for_invalid_session_factory(
+        self, invalid_session_factory: str | int | None
+    ) -> None:
         with pytest.raises(AssertionError, match="must be a sessionmaker or an Engine."):
-            AttachmentService(session_factory=invalid_session_factory)
+            AttachmentService(session_factory=invalid_session_factory)  # type: ignore[arg-type]
 
-    def test_should_return_base64_when_file_exists(self, db_session_with_containers: Session):
+    def test_should_return_base64_when_file_exists(self, db_session_with_containers: Session) -> None:
         upload_file = self._create_upload_file(db_session_with_containers)
         service = AttachmentService(session_factory=sessionmaker(bind=db.engine))
 
@@ -70,7 +72,7 @@ class TestAttachmentService:
         assert result == base64.b64encode(b"binary-content").decode()
         mock_load.assert_called_once_with(upload_file.key)
 
-    def test_should_raise_not_found_when_file_missing(self, db_session_with_containers: Session):
+    def test_should_raise_not_found_when_file_missing(self, db_session_with_containers: Session) -> None:
         service = AttachmentService(session_factory=sessionmaker(bind=db.engine))
 
         with patch.object(attachment_service_module.storage, "load_once") as mock_load:
