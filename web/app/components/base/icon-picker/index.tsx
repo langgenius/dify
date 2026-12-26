@@ -91,7 +91,10 @@ export function IconPicker({ value, onValueChange, children }: IconPickerProps) 
 
 /** Opens the picker. The caller owns its appearance. */
 export function IconPickerTrigger(props: DialogTriggerProps) {
-  const prefetchHandlers = usePrefetchOnIntent({ getQueries: () => [emojiCatalogOptions] })
+  const prefetchHandlers = usePrefetchOnIntent({
+    enabled: !props.disabled,
+    getQueries: () => [emojiCatalogOptions],
+  })
   return <DialogTrigger {...mergeProps<typeof DialogTrigger>(prefetchHandlers, props)} />
 }
 

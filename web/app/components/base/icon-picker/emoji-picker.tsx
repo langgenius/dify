@@ -141,7 +141,7 @@ function EmojiRowsSkeleton({ count }: { count: number }) {
   ))
 }
 
-/** Recent and recommended emojis are known before the catalog loads, so their sections keep their size. */
+/** Recent and recommended emojis are stored outside the catalog, so their sections can already take their size. */
 function EmojiGroupsSkeleton({ recentCount }: { recentCount: number }) {
   const { t } = useTranslation(['app'])
   return (

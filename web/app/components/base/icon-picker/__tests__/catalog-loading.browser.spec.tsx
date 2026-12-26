@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { hold, route, setupFakeApi } from '@/test/fake-api'
+import { hold, networkError, route, setupFakeApi } from '@/test/fake-api'
 import { defaultIcon } from '@/test/icon-picker'
 import { basePath } from '@/utils/var'
 import { recommendedEmojis } from '../emoji-styles'
@@ -45,6 +45,35 @@ it('requests the emoji catalog when the pointer rests on the trigger', async () 
   await trigger.click()
   await expect.element(grid.getByRole('gridcell').first()).toBeVisible()
   expect(fake.route('GET', 'origin', `${catalogPath}/data.json`)).toHaveBeenCalledOnce()
+})
+
+it('requests the emoji catalog when keyboard focus rests on the trigger', async () => {
+  const catalog = hold(fake.route('GET', 'origin', `${catalogPath}/data.json`))
+  await renderPicker()
+
+  await userEvent.tab()
+  await expect.element(trigger).toHaveFocus()
+  await catalog.arrived
+  await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+  catalog.release()
+})
+
+it('offers a retry while the browser is offline', async () => {
+  const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  onTestFinished(() => {
+    onLine.mockRestore()
+    window.dispatchEvent(new Event('online'))
+  })
+  fake.route('GET', 'origin', `${catalogPath}/data.json`).mockRejectedValueOnce(networkError())
+  await renderPicker()
+  window.dispatchEvent(new Event('offline'))
+
+  await trigger.click()
+  const retry = page.getByRole('button', { name: 'common.errorBoundary.tryAgain' })
+  await expect.element(retry).toBeVisible()
+
+  await retry.click()
+  await expect.element(grid.getByRole('gridcell').first()).toBeVisible()
 })
 
 it('keeps the sections in place when the emoji catalog arrives', async () => {
