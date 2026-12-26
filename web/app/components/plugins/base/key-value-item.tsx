@@ -3,7 +3,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import copy from 'copy-to-clipboard'
-import { useCallback, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -25,13 +25,13 @@ function KeyValueItem({
   const [isCopied, setIsCopied] = useState(false)
   const copyResetTimeout = useTimeout()
   const labelId = useId()
-  const handleCopy = useCallback(() => {
+  const handleCopy = () => {
     copy(value)
     setIsCopied(true)
     copyResetTimeout.start(2000, () => {
       setIsCopied(false)
     })
-  }, [copyResetTimeout, value])
+  }
 
   const copiedLabel = t(($) => $['operation.copied'], { ns: 'common' })
   const copyLabel = t(($) => $['operation.copy'], { ns: 'common' })

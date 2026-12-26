@@ -2,7 +2,7 @@ import type { ComponentType, ReactNode } from 'react'
 import type { SimplePluginInfo, StreamdownWrapperProps } from './streamdown-wrapper'
 import { cn } from '@langgenius/dify-ui/cn'
 import { noop } from '@tanstack/react-query'
-import { flow } from 'es-toolkit/compat'
+import flow from 'es-toolkit/compat/flow'
 import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react'
 import { preprocessLaTeX, preprocessThinkTag } from './markdown-utils'
 

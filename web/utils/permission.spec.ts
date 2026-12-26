@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 /**
  * Test suite for permission utility functions
  */

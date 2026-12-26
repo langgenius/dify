@@ -724,11 +724,14 @@ export const zLogExportTaskNotCancelableError = zErrorResponse.and(
 )
 
 /**
- * BinaryFileResponse
+ * LogExportDownloadUrlResponse
+ *
+ * Short-lived URL for downloading a completed CSV export.
  */
-export const zBinaryFileResponse = z.custom<Blob | File>(
-  (value) => value instanceof Blob || value instanceof File,
-)
+export const zLogExportDownloadUrlResponse = z.object({
+  download_url: z.string(),
+  expires_at: z.iso.datetime(),
+})
 
 /**
  * ConversationLogExportFileNotFoundError
@@ -1337,6 +1340,13 @@ export const zWebappAccessUnavailableError = zErrorResponse.and(
     code: z.literal('webapp_access_unavailable'),
     status: z.literal(503),
   }),
+)
+
+/**
+ * BinaryFileResponse
+ */
+export const zBinaryFileResponse = z.custom<Blob | File>(
+  (value) => value instanceof Blob || value instanceof File,
 )
 
 /**
@@ -9468,19 +9478,20 @@ export const zPostAppsByAppIdConversationLogExportsByTaskIdCancelPath = z.object
 export const zPostAppsByAppIdConversationLogExportsByTaskIdCancelResponse =
   zConversationLogExportStatusResponse
 
-export const zGetAppsByAppIdConversationLogExportsByTaskIdFilePath = z.object({
+export const zPostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlPath = z.object({
   app_id: z.uuid(),
   task_id: z.uuid(),
 })
 
-export const zGetAppsByAppIdConversationLogExportsByTaskIdFileQuery = z.object({
+export const zPostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlQuery = z.object({
   workspace_id: z.uuid().optional(),
 })
 
 /**
- * CSV attachment
+ * Short-lived CSV download URL
  */
-export const zGetAppsByAppIdConversationLogExportsByTaskIdFileResponse = zBinaryFileResponse
+export const zPostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlResponse =
+  zLogExportDownloadUrlResponse
 
 export const zGetAppsByAppIdConversationVariablesPath = z.object({
   app_id: z.uuid(),
@@ -10210,19 +10221,20 @@ export const zPostAppsByAppIdWorkflowLogExportsByTaskIdCancelPath = z.object({
 export const zPostAppsByAppIdWorkflowLogExportsByTaskIdCancelResponse =
   zWorkflowLogExportStatusResponse
 
-export const zGetAppsByAppIdWorkflowLogExportsByTaskIdFilePath = z.object({
+export const zPostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlPath = z.object({
   app_id: z.uuid(),
   task_id: z.uuid(),
 })
 
-export const zGetAppsByAppIdWorkflowLogExportsByTaskIdFileQuery = z.object({
+export const zPostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlQuery = z.object({
   workspace_id: z.uuid().optional(),
 })
 
 /**
- * CSV attachment
+ * Short-lived CSV download URL
  */
-export const zGetAppsByAppIdWorkflowLogExportsByTaskIdFileResponse = zBinaryFileResponse
+export const zPostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlResponse =
+  zLogExportDownloadUrlResponse
 
 export const zGetAppsByAppIdWorkflowRunsPath = z.object({
   app_id: z.uuid(),

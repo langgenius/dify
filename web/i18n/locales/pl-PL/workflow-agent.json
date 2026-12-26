@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Skontaktuj się z opiekunem agenta.",
+  "nodes.agent.checklist.incomplete": "Nie udało się zakończyć sprawdzania odwołań do agentów. Spróbuj ponownie przed opublikowaniem.",
   "nodes.agent.clickToViewParameterSchema": "Kliknij, aby zobaczyć schemat parametrów",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> zawiera {{original}} znaków i przekracza limit {{limit}} znaków na zmienną. Agent otrzymał tylko pierwsze {{sent}} znaków.",
   "nodes.agent.installPlugin.cancel": "Anuluj",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "Jednorazowa konfiguracja istniejąca tylko w tym węźle",
   "nodes.agent.roster.inlineSetup.name": "Konfiguracja inline",
   "nodes.agent.roster.inlineSetup.type": "Tylko w tym węźle",
+  "nodes.agent.roster.loadFailed": "Nie udało się załadować szczegółów agenta",
   "nodes.agent.roster.makeCopy": "Utwórz kopię",
   "nodes.agent.roster.openPanel": "Otwórz szczegóły {{name}}",
   "nodes.agent.roster.panelLabel": "Szczegóły {{name}}",
+  "nodes.agent.roster.unavailable": "Agent niedostępny",
   "nodes.agent.sessionContinuity.description": "Gdy włączone, agent zachowuje historię w ramach tego czatu. Gdy wyłączone, rozpoczyna nową sesję dla każdej wiadomości użytkownika.",
   "nodes.agent.sessionContinuity.title": "Kontynuuj sesję agenta",
   "nodes.agent.strategy.configureTip": "Skonfiguruj strategię agentyczną.",

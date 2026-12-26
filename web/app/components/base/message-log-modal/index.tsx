@@ -1,4 +1,4 @@
-import type { IChatItem } from '@/app/components/base/chat/chat/type'
+import type { ChatItem } from '@/app/components/base/chat/types'
 import {
   Dialog,
   DialogBackdrop,
@@ -16,15 +16,17 @@ const isRunActiveTab = (tab: string): tab is RunActiveTab =>
   tab === 'RESULT' || tab === 'DETAIL' || tab === 'TRACING'
 
 type MessageLogModalProps = {
+  source: 'published' | 'preview'
   open?: boolean
   appId: string
-  currentLogItem?: IChatItem
+  currentLogItem?: ChatItem
   defaultTab?: string
   width: number
   fixedWidth?: boolean
   onCancel: () => void
 }
 const MessageLogModal = ({
+  source,
   open,
   appId,
   currentLogItem,
@@ -37,7 +39,7 @@ const MessageLogModal = ({
   const portalContainerRef = useRef<HTMLDivElement>(null)
   const hasLog = Boolean(currentLogItem?.workflow_run_id)
   const isDialogOpen = (open ?? true) && hasLog
-  const [retainedLogItem, setRetainedLogItem] = useState<IChatItem | undefined>(() =>
+  const [retainedLogItem, setRetainedLogItem] = useState<ChatItem | undefined>(() =>
     isDialogOpen ? currentLogItem : undefined,
   )
 
@@ -46,6 +48,7 @@ const MessageLogModal = ({
   }
 
   const activeLogItem = retainedLogItem?.workflow_run_id ? retainedLogItem : undefined
+  const subagentCalls = source === 'published' ? 'published' : activeLogItem?.workflowProcess
   const activeTab = isRunActiveTab(defaultTab) ? defaultTab : 'DETAIL'
 
   if (!fixedWidth) {
@@ -81,6 +84,7 @@ const MessageLogModal = ({
                   activeTab={activeTab}
                   runOwner={{ kind: 'app', appId }}
                   runId={activeLogItem.workflow_run_id}
+                  subagentCalls={subagentCalls}
                 />
               </>
             )}
@@ -129,6 +133,7 @@ const MessageLogModal = ({
                   activeTab={activeTab}
                   runOwner={{ kind: 'app', appId }}
                   runId={activeLogItem.workflow_run_id}
+                  subagentCalls={subagentCalls}
                 />
               </>
             )}

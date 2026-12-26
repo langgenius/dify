@@ -8,7 +8,7 @@ import { useWebAppStore } from '@/context/web-app-context'
 import WebAppStoreProvider from '@/context/web-app-provider'
 import { AccessMode } from '@/models/access-control'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer } from '@/test/navigation'
 import InstalledApp from '../index'
 

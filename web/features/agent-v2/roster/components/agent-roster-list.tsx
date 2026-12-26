@@ -386,8 +386,6 @@ export function AgentRosterList({
   const [duplicateDialog] = useState(() => createDialogHandle<AgentAppPartial>())
   const agentUpdate = useMutation(consoleQuery.agent.byAgentId.put.mutationOptions())
   const agentCopy = useMutation(consoleQuery.agent.byAgentId.copy.post.mutationOptions())
-  const editPreparingRef = useRef(false)
-  const duplicatePreparingRef = useRef(false)
   const regionRef = useRef<HTMLDivElement>(null)
   const deletion = useMutation(
     consoleQuery.agent.byAgentId.delete.mutationOptions({
@@ -471,11 +469,7 @@ export function AgentRosterList({
         handle={editDialog}
         disablePointerDismissal
         onOpenChange={(open, details) => {
-          if (
-            !open &&
-            (agentUpdate.isPending || editPreparingRef.current) &&
-            details.reason !== 'imperative-action'
-          )
+          if (!open && agentUpdate.isPending && details.reason !== 'imperative-action')
             details.cancel()
         }}
         onOpenChangeComplete={(open) => {
@@ -487,9 +481,6 @@ export function AgentRosterList({
             <EditAgentDialogContent
               agent={payload}
               pending={agentUpdate.isPending}
-              onPreparingChange={(preparing) => {
-                editPreparingRef.current = preparing
-              }}
               onSubmit={(body) => {
                 if (agentUpdate.isPending) return
                 agentUpdate.mutate(
@@ -505,11 +496,7 @@ export function AgentRosterList({
         handle={duplicateDialog}
         disablePointerDismissal
         onOpenChange={(open, details) => {
-          if (
-            !open &&
-            (agentCopy.isPending || duplicatePreparingRef.current) &&
-            details.reason !== 'imperative-action'
-          )
+          if (!open && agentCopy.isPending && details.reason !== 'imperative-action')
             details.cancel()
         }}
         onOpenChangeComplete={(open) => {
@@ -521,9 +508,6 @@ export function AgentRosterList({
             <DuplicateAgentDialogContent
               agent={payload}
               pending={agentCopy.isPending}
-              onPreparingChange={(preparing) => {
-                duplicatePreparingRef.current = preparing
-              }}
               onSubmit={(body) => {
                 if (agentCopy.isPending) return
                 agentCopy.mutate(

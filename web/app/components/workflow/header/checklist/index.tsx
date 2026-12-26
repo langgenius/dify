@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 import type { ChecklistItem } from '../../hooks/use-checklist'
+import type { Node } from '../../types'
+import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
@@ -21,6 +23,11 @@ import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { consoleQuery } from '@/service/console'
 import { pluginCredentialInfoQueryOptions } from '@/service/plugin-credential-queries'
 import { editorResourceKindAtom } from '../../editor-resource/state'
+import {
+  useCallAgentChecklist,
+  useRefreshOnAgentBindingChange,
+  withCallAgentFindings,
+} from '../../hooks/use-call-agent-checklist'
 import { hasWorkflowError, useChecklist, useWorkflowConnections } from '../../hooks/use-checklist'
 import { useNodesInteractions } from '../../hooks/use-nodes-interactions'
 import { useStore } from '../../store/workflow'
@@ -79,15 +86,21 @@ const ChecklistView = ({
   disabled,
   showGoTo = true,
   onItemClick,
-  displayItems,
+  displayItems: localItems,
   testConnections,
   maxDepth,
   renderActions,
+  nodes,
 }: WorkflowChecklistProps &
   ReturnType<typeof useChecklist> & {
+    nodes: Node[]
     renderActions?: (close: () => void) => ReactNode
   }) => {
-  const { t } = useTranslation(['common', 'workflow'])
+  const { t } = useTranslation(['common', 'workflow', 'workflowAgent', 'agentV2'])
+  // Only merge publication issues for display. Builder fixes and test runs use local errors.
+  useRefreshOnAgentBindingChange()
+  const agentCheck = useCallAgentChecklist(nodes)
+  const displayItems = withCallAgentFindings(localItems, nodes, agentCheck.findings)
   const triggerId = useId()
   const open = useStore((state) => state.checklistOpen)
   const setOpen = useStore((state) => state.setChecklistOpen)
@@ -124,7 +137,10 @@ const ChecklistView = ({
     }
     return { pluginItems: plugins, nodeItems: regular }
   }, [displayItems, missingIds, showTestConnections, t])
-  const issueCount = pluginItems.length + nodeItems.length + (depthIssue ? 1 : 0)
+  const checkingAgents = agentCheck.status === 'checking'
+  const incomplete = agentCheck.status === 'incomplete'
+  const issueCount =
+    pluginItems.length + nodeItems.length + (depthIssue ? 1 : 0) + (incomplete ? 1 : 0)
   const handleItemClick = (item: ChecklistItem) => {
     if (onItemClick) onItemClick(item)
     else {
@@ -135,7 +151,14 @@ const ChecklistView = ({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen} triggerId={triggerId}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next && agentCheck.status === 'valid') void agentCheck.recheck()
+      }}
+      triggerId={triggerId}
+    >
       <Tooltip>
         <TooltipTrigger
           render={
@@ -204,8 +227,24 @@ const ChecklistView = ({
             )}
           </div>
 
-          {issueCount > 0 ? (
+          {issueCount > 0 || checkingAgents ? (
             <div className="flex flex-col gap-1 px-4 pt-1 pb-4">
+              {agentCheck.status !== 'valid' && (
+                <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-text-secondary">
+                  <span role="status">
+                    {checkingAgents
+                      ? t(($) => $.loading, { ns: 'common' })
+                      : incomplete
+                        ? t(($) => $['nodes.agent.checklist.incomplete'], { ns: 'workflowAgent' })
+                        : t(($) => $['agentDetail.configure.callAgents.title'], { ns: 'agentV2' })}
+                  </span>
+                  {!checkingAgents && (
+                    <Button size="sm" onClick={() => void agentCheck.recheck()}>
+                      {t(($) => $['operation.retry'], { ns: 'common' })}
+                    </Button>
+                  )}
+                </div>
+              )}
               {depthIssue && (
                 <div className="rounded-[10px] bg-components-panel-on-panel-item-bg p-2">
                   <p className="text-sm/5 font-medium text-text-primary">
@@ -250,7 +289,7 @@ const WorkflowChecklist = (props: WorkflowChecklistProps) => {
   const nodes = useNodes()
   const connections = useWorkflowConnections()
   const checklist = useChecklist(nodes, connections)
-  return <ChecklistView {...props} {...checklist} />
+  return <ChecklistView {...props} {...checklist} nodes={nodes} />
 }
 
 export default memo(WorkflowChecklist)

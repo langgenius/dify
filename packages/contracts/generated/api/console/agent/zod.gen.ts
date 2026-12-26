@@ -605,11 +605,14 @@ export const zLogExportTaskNotCancelableError = zErrorResponse.and(
 )
 
 /**
- * BinaryFileResponse
+ * LogExportDownloadUrlResponse
+ *
+ * Short-lived URL for downloading a completed CSV export.
  */
-export const zBinaryFileResponse = z.custom<Blob | File>(
-  (value) => value instanceof Blob || value instanceof File,
-)
+export const zLogExportDownloadUrlResponse = z.object({
+  download_url: z.string(),
+  expires_at: z.iso.datetime(),
+})
 
 /**
  * AgentLogExportFileNotFoundError
@@ -633,6 +636,13 @@ export const zAgentLogExportTaskNotReadyError = zErrorResponse.and(
     code: z.literal('agent_log_export_task_not_ready'),
     status: z.literal(409),
   }),
+)
+
+/**
+ * BinaryFileResponse
+ */
+export const zBinaryFileResponse = z.custom<Blob | File>(
+  (value) => value instanceof Blob || value instanceof File,
 )
 
 /**
@@ -5625,19 +5635,20 @@ export const zPostAgentByAgentIdLogExportsByTaskIdCancelPath = z.object({
  */
 export const zPostAgentByAgentIdLogExportsByTaskIdCancelResponse = zAgentLogExportStatusResponse
 
-export const zGetAgentByAgentIdLogExportsByTaskIdFilePath = z.object({
+export const zPostAgentByAgentIdLogExportsByTaskIdDownloadUrlPath = z.object({
   agent_id: z.uuid(),
   task_id: z.uuid(),
 })
 
-export const zGetAgentByAgentIdLogExportsByTaskIdFileQuery = z.object({
+export const zPostAgentByAgentIdLogExportsByTaskIdDownloadUrlQuery = z.object({
   workspace_id: z.uuid().optional(),
 })
 
 /**
- * CSV attachment
+ * Short-lived CSV download URL
  */
-export const zGetAgentByAgentIdLogExportsByTaskIdFileResponse = zBinaryFileResponse
+export const zPostAgentByAgentIdLogExportsByTaskIdDownloadUrlResponse =
+  zLogExportDownloadUrlResponse
 
 export const zGetAgentByAgentIdLogSourcesPath = z.object({
   agent_id: z.uuid(),

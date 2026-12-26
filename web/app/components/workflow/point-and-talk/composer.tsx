@@ -5,7 +5,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useId, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import TextareaAutosize from 'react-textarea-autosize'
 import { isImeComposing } from '@/utils/ime'
 import EffortSelect from './effort-select'
 import Signal from './signal'
@@ -150,14 +149,13 @@ export default function Composer({
                 <Signal inline phase={phase} recorderRef={recorderRef} />
               </div>
             ) : (
-              <TextareaAutosize
+              <textarea
                 id={textareaId}
                 ref={inputRef}
-                minRows={1}
-                maxRows={5}
+                rows={2}
                 aria-invalid={!!error || undefined}
                 aria-describedby={error ? `${descriptionId} ${errorId}` : descriptionId}
-                className="max-h-32 min-h-8 w-full min-w-0 flex-1 resize-none self-center bg-transparent py-2 system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder"
+                className="block field-sizing-content max-h-32 min-h-8 w-full min-w-0 flex-1 resize-none self-center bg-transparent py-2 system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder"
                 placeholder={
                   followingUp
                     ? replyLabel

@@ -11,7 +11,6 @@ import { assert } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DataSourceProvider } from '@/models/common'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
@@ -22,10 +21,8 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createRouterTestRenderer } from '@/test/navigation'
@@ -127,7 +124,7 @@ async function setup(
   const onSave = vi.fn()
   const onCancel = vi.fn()
   const tree = (
-    <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
+    <DatasetDetailContext value={{ dataset }}>
       <AppToaster timeout={0} />
       <StepTwo
         dataSourceType={DataSourceType.FILE}
@@ -140,7 +137,7 @@ async function setup(
         datasetId={dataset?.id}
         {...props}
       />
-    </ContextSelectorProvider>
+    </DatasetDetailContext>
   )
   const root = strictMode ? <StrictMode>{tree}</StrictMode> : tree
   const view = await act(async () =>

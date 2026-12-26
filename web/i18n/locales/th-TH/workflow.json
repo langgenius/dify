@@ -270,7 +270,7 @@
   "env.export.export": "ส่งออก DSL ด้วยค่าลับ",
   "env.export.ignore": "ส่งออก DSL",
   "env.export.name": "ชื่อ",
-  "env.export.secret": "Secret",
+  "env.export.secret": "ข้อมูลลับ",
   "env.export.title": "ส่งออกตัวแปรสภาพแวดล้อม Secret หรือไม่",
   "env.export.value": "ค่า",
   "env.modal.description": "คำอธิบาย",

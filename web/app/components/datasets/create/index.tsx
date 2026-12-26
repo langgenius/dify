@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
@@ -17,7 +17,7 @@ import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { DataSourceProvider } from '@/models/common'
 import { DataSourceType } from '@/models/datasets'
@@ -46,7 +46,7 @@ const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
   const { t } = useTranslation(['datasetCreation'])
   const navigate = useNavigate()
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
-  const datasetDetail = useDatasetDetailContextWithSelector((state) => state.dataset)
+  const { dataset: datasetDetail } = useDatasetDetailContext()
   const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
   const permissionContext = useAtomValue(permissionContextAtom)
   const { data: embeddingsDefaultModel } = useDefaultModel(ModelTypeEnum.textEmbedding)
@@ -76,19 +76,19 @@ const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
     isError: fetchingAuthedDataSourceListError,
   } = useQuery(consoleQuery.auth.plugin.datasource.defaultList.get.queryOptions())
 
-  const updateNotionPages = useCallback((value: NotionPage[]) => {
+  const updateNotionPages = (value: NotionPage[]) => {
     setNotionPages(value)
-  }, [])
+  }
 
-  const updateNotionCredentialId = useCallback((credentialId: string) => {
+  const updateNotionCredentialId = (credentialId: string) => {
     setNotionCredentialId(credentialId)
-  }, [])
+  }
 
-  const updateFileList = useCallback((preparedFiles: FileItem[]) => {
+  const updateFileList = (preparedFiles: FileItem[]) => {
     setFiles(preparedFiles)
-  }, [])
+  }
 
-  const updateFile = useCallback((fileItem: FileItem, progress: number, list: FileItem[]) => {
+  const updateFile = (fileItem: FileItem, progress: number, list: FileItem[]) => {
     const targetIndex = list.findIndex((file) => file.fileID === fileItem.fileID)
     const newList = produce(list, (draft) => {
       draft[targetIndex] = {
@@ -97,30 +97,27 @@ const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
       }
     })
     setFiles(newList)
-  }, [])
+  }
 
-  const updateIndexingTypeCache = useCallback((type: string) => {
+  const updateIndexingTypeCache = (type: string) => {
     setIndexTypeCache(type)
-  }, [])
+  }
 
-  const updateResultCache = useCallback((res?: DatasetAndDocumentResponse) => {
+  const updateResultCache = (res?: DatasetAndDocumentResponse) => {
     setResult(res)
-  }, [])
+  }
 
-  const updateRetrievalMethodCache = useCallback((method: RETRIEVE_METHOD | '') => {
+  const updateRetrievalMethodCache = (method: RETRIEVE_METHOD | '') => {
     setRetrievalMethodCache(method)
-  }, [])
+  }
 
-  const nextStep = useCallback(() => {
+  const nextStep = () => {
     setStep(step + 1)
-  }, [step, setStep])
+  }
 
-  const changeStep = useCallback(
-    (delta: number) => {
-      setStep(step + delta)
-    },
-    [step, setStep],
-  )
+  const changeStep = (delta: number) => {
+    setStep(step + delta)
+  }
 
   useEffect(() => {
     if (shouldRedirectToDocuments && datasetId)

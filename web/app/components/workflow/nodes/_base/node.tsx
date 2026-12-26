@@ -3,7 +3,7 @@ import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { cloneElement, memo, useMemo, useRef } from 'react'
+import { cloneElement, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { ToolType } from '@/app/components/workflow/block-selector/types'
@@ -274,4 +274,4 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
   )
 }
 
-export default memo(BaseNode)
+export default BaseNode

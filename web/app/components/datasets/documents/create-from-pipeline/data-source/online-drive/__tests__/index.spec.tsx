@@ -7,7 +7,8 @@ import { StrictMode } from 'react'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { DatasourceType, OnlineDriveFileType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { createDataSourceStore, DataSourceContext } from '../../store'
 import OnlineDrive from '../index'
@@ -38,9 +39,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 vi.mock('@/app/notifications', () => ({ toast: { error: toastError } }))
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    select: (state: { dataset: { pipeline_id: string } }) => unknown,
-  ) => select({ dataset: { pipeline_id: 'pipeline-123' } }),
+  useDatasetDetailContext: () => ({ dataset: { pipeline_id: 'pipeline-123' } }),
 }))
 const onUrlUpdate = vi.fn()
 const render = createNuqsTestRenderer(renderWithConsoleQuery, () => ({ onUrlUpdate }))

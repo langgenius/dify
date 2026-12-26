@@ -774,6 +774,7 @@
   "tabs.unconfiguredStartDisabledTip": "Se ha añadido al lienzo un nodo de inicio sin configurar. Completa la configuración antes de continuar.",
   "tabs.utilities": "Utilidades",
   "tabs.workflowTool": "Flujo de trabajo",
+  "tracing.errorCount_many": "{{count}} de errores",
   "tracing.errorCount_one": "{{count}} error",
   "tracing.errorCount_other": "{{count}} errores",
   "tracing.status.exception": "Excepción",

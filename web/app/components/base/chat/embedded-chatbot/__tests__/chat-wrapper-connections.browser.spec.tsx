@@ -1,7 +1,6 @@
 import type { ConnectionsState } from '@/app/components/share/connections/use-connections'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { render } from 'vitest-browser-react'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import { createEmbeddedChatbotContextFixture } from '@/test/fixtures/embedded-chatbot'
 import { createTestNavigation } from '@/test/navigation'
@@ -37,9 +36,9 @@ it('shows neutral loading before opening required connection setup in an embedde
         {withChatConnections({
           state,
           children: (
-            <ContextSelectorProvider context={EmbeddedChatbotContext} value={context}>
+            <EmbeddedChatbotContext value={context}>
               <ChatWrapper />
-            </ContextSelectorProvider>
+            </EmbeddedChatbotContext>
           ),
         })}
       </NavigationProvider>

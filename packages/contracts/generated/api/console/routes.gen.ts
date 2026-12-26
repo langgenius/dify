@@ -297,7 +297,7 @@ export const consoleRoutes: ConsoleRoutes = {
           get: 'GET /agent/{agent_id}/log-exports/{task_id}',
           put: 'PUT /agent/{agent_id}/log-exports/{task_id}',
           cancel: { post: 'POST /agent/{agent_id}/log-exports/{task_id}/cancel' },
-          file: { get: 'GET /agent/{agent_id}/log-exports/{task_id}/file' },
+          downloadUrl: { post: 'POST /agent/{agent_id}/log-exports/{task_id}/download-url' },
         },
       },
       logSources: { get: 'GET /agent/{agent_id}/log-sources' },
@@ -562,7 +562,9 @@ export const consoleRoutes: ConsoleRoutes = {
           get: 'GET /apps/{app_id}/conversation-log-exports/{task_id}',
           put: 'PUT /apps/{app_id}/conversation-log-exports/{task_id}',
           cancel: { post: 'POST /apps/{app_id}/conversation-log-exports/{task_id}/cancel' },
-          file: { get: 'GET /apps/{app_id}/conversation-log-exports/{task_id}/file' },
+          downloadUrl: {
+            post: 'POST /apps/{app_id}/conversation-log-exports/{task_id}/download-url',
+          },
         },
       },
       conversationVariables: { get: 'GET /apps/{app_id}/conversation-variables' },
@@ -672,7 +674,7 @@ export const consoleRoutes: ConsoleRoutes = {
           get: 'GET /apps/{app_id}/workflow-log-exports/{task_id}',
           put: 'PUT /apps/{app_id}/workflow-log-exports/{task_id}',
           cancel: { post: 'POST /apps/{app_id}/workflow-log-exports/{task_id}/cancel' },
-          file: { get: 'GET /apps/{app_id}/workflow-log-exports/{task_id}/file' },
+          downloadUrl: { post: 'POST /apps/{app_id}/workflow-log-exports/{task_id}/download-url' },
         },
       },
       workflowRuns: {

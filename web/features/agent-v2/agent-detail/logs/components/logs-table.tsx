@@ -90,6 +90,23 @@ function AgentLogsTableBody({
   const { t } = useTranslation(['agentV2', 'appLog'])
   const { formatTime } = useTimestamp()
   const unreadLabel = t(($) => $['table.unread'], { ns: 'appLog' })
+  const getDelegation = (log: AgentLogConversationItemResponse) => {
+    if (!log.is_sub_agent) return undefined
+    const label = log.caller_agent_name
+      ? t(($) => $['agentDetail.logs.table.calledBy'], { name: log.caller_agent_name })
+      : t(($) => $['agentDetail.logs.table.subagent'])
+    return {
+      label,
+      icon: (
+        <span
+          role="img"
+          aria-hidden={!log.title?.trim()}
+          aria-label={label}
+          className="i-ri-node-tree size-3.5 shrink-0 text-text-quaternary"
+        />
+      ),
+    }
+  }
   const dateTimeFormat = t(($) => $.dateTimeFormat, { ns: 'appLog' })
   const formatLogTime = (value?: number | null) =>
     value == null ? <LogCellPlaceholder /> : formatTime(value, dateTimeFormat)
@@ -110,6 +127,7 @@ function AgentLogsTableBody({
           <td>
             <LogTitleButton
               value={getAgentLogTitle(log, t)}
+              indicator={getDelegation(log)}
               fallbackId={log.conversation_id}
               render={<SheetTrigger handle={logSheet} payload={log} />}
             />

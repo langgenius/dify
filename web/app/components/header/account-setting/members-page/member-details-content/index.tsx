@@ -16,7 +16,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -95,22 +95,16 @@ export const MemberDetailsContent = memo(
       [selectedRoles],
     )
 
-    const handleAssignSubmit = useCallback(
-      (roles: Role[]) => {
-        setPendingRoles(allowMultipleRoles ? roles : roles.slice(0, 1))
-        setAssignOpen(false)
-      },
-      [allowMultipleRoles],
-    )
+    const handleAssignSubmit = (roles: Role[]) => {
+      setPendingRoles(allowMultipleRoles ? roles : roles.slice(0, 1))
+      setAssignOpen(false)
+    }
 
-    const handleRemove = useCallback(
-      (roleId: string) => {
-        if (!allowMultipleRoles && selectedRoles.length <= 1) return
+    const handleRemove = (roleId: string) => {
+      if (!allowMultipleRoles && selectedRoles.length <= 1) return
 
-        setPendingRoles(selectedRoles.filter((selectedRole) => selectedRole.id !== roleId))
-      },
-      [allowMultipleRoles, selectedRoles],
-    )
+      setPendingRoles(selectedRoles.filter((selectedRole) => selectedRole.id !== roleId))
+    }
 
     return (
       <>

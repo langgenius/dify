@@ -1,6 +1,6 @@
 import type { PluginDetail } from '../types'
 import { waitFor } from '@testing-library/react'
-import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { usePluginsWithLatestVersion } from '../hooks'
 import { PluginSource } from '../types'
 const getVersions = vi.hoisted(() => vi.fn())

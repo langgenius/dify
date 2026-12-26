@@ -247,8 +247,9 @@ def dify_sandbox_container(testcontainers_network: Network) -> Generator[DockerC
     sandbox = DockerContainer(image=sandbox_image).with_network(testcontainers_network)
     sandbox.with_exposed_ports(8194)
     sandbox.waiting_for(HttpWaitStrategy(8194, "/health").with_startup_timeout(180))
-    # The 30-second limit has killed a worker rendering a simple template in CI.
-    worker_timeout = 60
+    # Even a simple JavaScript worker hit 60s in CI. Leave room for the client
+    # to receive the Sandbox error before the integration job's 180s pytest timeout.
+    worker_timeout = 120
     sandbox.env = {
         "API_KEY": "test_api_key",
         "WORKER_TIMEOUT": str(worker_timeout),

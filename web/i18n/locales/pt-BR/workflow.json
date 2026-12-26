@@ -774,6 +774,7 @@
   "tabs.unconfiguredStartDisabledTip": "Um nó inicial não configurado foi adicionado à tela. Conclua a configuração antes de continuar.",
   "tabs.utilities": "Utilitários",
   "tabs.workflowTool": "Fluxo de trabalho",
+  "tracing.errorCount_many": "{{count}} de erros",
   "tracing.errorCount_one": "{{count}} erro",
   "tracing.errorCount_other": "{{count}} erros",
   "tracing.status.exception": "Exceção",

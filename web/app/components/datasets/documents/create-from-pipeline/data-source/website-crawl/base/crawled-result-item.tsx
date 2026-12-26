@@ -4,7 +4,7 @@ import { Checkbox, CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Radio, RadioSkeleton } from '@langgenius/dify-ui/radio-group'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type CrawledResultItemProps = {
@@ -81,4 +81,4 @@ export function CrawledResultItemSkeleton({
   )
 }
 
-export default memo(CrawledResultItem)
+export default CrawledResultItem

@@ -34,11 +34,12 @@ const SnippetEvaluationPage = ({ snippetId }: SnippetEvaluationPageProps) => {
     return buildSnippetDetailPayload(data).snippet
   }, [data])
 
+  // The route keys this page by snippet, so a snippet change remounts it.
   useEffect(() => {
     reset()
 
     return () => reset()
-  }, [reset, snippetId])
+  }, [reset])
 
   useEffect(() => {
     if (!snippet) return

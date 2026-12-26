@@ -96,7 +96,7 @@ it('keeps the billing deep link usable when storage usage fails and retries', as
     visibility.mockReturnValue('visible')
     window.dispatchEvent(new Event('visibilitychange'))
     await retry.arrived
-    await new Promise<void>(notifyManager.schedule)
+    await new Promise<void>((resolve) => notifyManager.batchCalls(() => resolve())())
   })
 
   await expect.element(dialog.getByRole('heading', { name: 'Team' })).toBeVisible()

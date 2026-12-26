@@ -353,7 +353,18 @@ class AppListApi(AppResource):
     @console_account_admission(require_valid_enterprise_license=True)
     def get(self, context: RequestContext):
         args = query_params_from_request(AppListQuery, list_fields=APP_LIST_QUERY_ARRAY_FIELDS)
-        params = AppListParams.model_validate(args.model_dump())
+        params = AppListParams(
+            page=args.page,
+            limit=args.limit,
+            mode=args.mode,
+            sort_by=args.sort_by,
+            name=args.name,
+            openapi_visible=args.openapi_visible,
+            tag_ids=args.tag_ids,
+            creator_ids=args.creator_ids,
+            is_created_by_me=args.is_created_by_me,
+            published=args.published,
+        )
         return dump_response(
             AppPagination, application_services().apps.console.list_apps(context, params)
         ), HTTPStatus.OK
@@ -371,7 +382,14 @@ class AppListApi(AppResource):
     )
     def post(self, context: RequestContext):
         payload = validate_request(CreateAppPayload)
-        params = CreateAppParams.model_validate(payload.model_dump())
+        params = CreateAppParams(
+            name=payload.name,
+            description=payload.description,
+            mode=payload.mode,
+            icon_type=payload.icon_type,
+            icon=payload.icon,
+            icon_background=payload.icon_background,
+        )
         response = app_detail_response(application_services().apps.console.create(context, params))
         return dump_response(AppDetailWithSite, response), HTTPStatus.CREATED
 
@@ -399,7 +417,17 @@ class StarredAppListApi(AppResource):
     @console_account_admission(require_valid_enterprise_license=True)
     def get(self, context: RequestContext):
         args = query_params_from_request(StarredAppListQuery, list_fields=APP_LIST_QUERY_ARRAY_FIELDS)
-        params = StarredAppListParams.model_validate(args.model_dump())
+        params = StarredAppListParams(
+            page=args.page,
+            limit=args.limit,
+            mode=args.mode,
+            sort_by=args.sort_by,
+            name=args.name,
+            tag_ids=args.tag_ids,
+            creator_ids=args.creator_ids,
+            is_created_by_me=args.is_created_by_me,
+            published=args.published,
+        )
         return dump_response(
             AppPagination, application_services().apps.console.list_apps(context, params)
         ), HTTPStatus.OK
@@ -507,9 +535,14 @@ class AppCopyApi(AppResource):
     )
     def post(self, context: RequestContext, app_id: uuid.UUID):
         payload = validate_request(CopyAppPayload)
-        result, copied = application_services().apps.console.copy(
-            context, str(app_id), CopyAppParams.model_validate(payload.model_dump())
+        params = CopyAppParams(
+            name=payload.name,
+            description=payload.description,
+            icon_type=payload.icon_type,
+            icon=payload.icon,
+            icon_background=payload.icon_background,
         )
+        result, copied = application_services().apps.console.copy(context, str(app_id), params)
         if result.status == ImportStatus.FAILED:
             return dump_response(AppImportResponse, result), HTTPStatus.BAD_REQUEST
         if result.status == ImportStatus.PENDING:

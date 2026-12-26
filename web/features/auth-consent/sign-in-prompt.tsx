@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Link } from 'react-router'
-import { setPostLoginRedirect } from '@/app/(auth)/signin/_utils/post-login-redirect'
+import { setPostLoginRedirect } from '@/app/routes/auth/signin/utils/post-login-redirect'
 
 type Props = {
   returnUrl: string

@@ -1,5 +1,11 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import * as React from 'react'
+import { focusRingClassName } from '../focus'
+
+const stateMessageActionClassName = cn(
+  'rounded-xs text-text-accent underline decoration-text-accent/70 decoration-1 underline-offset-[0.2em] hover:decoration-current hover:decoration-2 focus-visible:decoration-current active:opacity-80',
+  focusRingClassName,
+)
 
 type StateMessageProps = {
   icon: string
@@ -31,4 +37,4 @@ function StateMessage({ icon, title, compact = false, children }: StateMessagePr
   )
 }
 
-export { StateMessage }
+export { StateMessage, stateMessageActionClassName }

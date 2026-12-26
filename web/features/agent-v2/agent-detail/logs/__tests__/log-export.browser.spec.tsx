@@ -6,9 +6,11 @@ import { initialWorkspaceSummary } from '@/context/app-context-defaults'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
-  expectedAutoLogExportDownload,
+  expectedLogExportDownload,
   logExportAccountId,
   logExportResultDismissHandlers,
+  mockLogExportDownloadHref,
+  mockLogExportDownloadUrlResponse,
 } from '@/features/log-export/__tests__/test-helpers'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import { consoleQuery } from '@/service/console'
@@ -66,6 +68,10 @@ const fake = setupFakeApi({
           preview: { get: () => ({ counts: { log_count: 1, row_count: 3 } }) },
           byTaskId: {
             get: () => ({ task_id: exportTaskId, status: 'ready', estimated_rows: 3 }),
+            downloadUrl: {
+              post: ({ params }) =>
+                mockLogExportDownloadUrlResponse('agent', params.agent_id, params.task_id),
+            },
           },
           post: () => ({ task_id: exportTaskId, status: 'pending', estimated_rows: 3 }),
         },
@@ -237,21 +243,14 @@ it('preserves both identity types when editing log sources in the list and expor
         ...identities,
         estimated_rows: 3,
       })
-    const download = dialog.getByRole('link', { name: 'try downloading it again' })
+    const download = dialog.getByRole('button', { name: 'try downloading it again' })
     await expect.element(download).toBeVisible()
-    await expect
-      .poll(() => downloadRequests)
-      .toEqual([
-        expectedAutoLogExportDownload(
-          `/log-exports/${TEST_WORKSPACE_ID}/agent/${TEST_AGENT_ID}/${exportTaskId}`,
-        ),
-      ])
-    await expect
-      .element(download)
-      .toHaveAttribute(
-        'href',
-        `/log-exports/${TEST_WORKSPACE_ID}/agent/${TEST_AGENT_ID}/${exportTaskId}`,
-      )
+    const expectedDownload = expectedLogExportDownload(
+      mockLogExportDownloadHref('agent', TEST_AGENT_ID, exportTaskId),
+    )
+    await expect.poll(() => downloadRequests).toEqual([expectedDownload])
+    await download.click()
+    await expect.poll(() => downloadRequests).toEqual([expectedDownload, expectedDownload])
     expect(exportApi.byTaskId.get.mock.lastCall?.[0].params).toEqual({
       agent_id: TEST_AGENT_ID,
       task_id: exportTaskId,

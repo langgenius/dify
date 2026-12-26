@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { CollectionType } from '@/app/components/tools/types'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { basePath } from '@/utils/var'
 import { BlockSelectorRow } from '../block-selector-row'
 import TriggerPluginActionItem from './action-item'
@@ -75,21 +75,17 @@ const TriggerPluginItem = ({
 
     return payload.author || ''
   }, [payload.author, payload.type, t])
-  const normalizedIcon = useMemo<TriggerWithProvider['icon']>(() => {
-    return normalizeProviderIcon(payload.icon) ?? payload.icon
-  }, [payload.icon])
+  const normalizedIcon: TriggerWithProvider['icon'] =
+    normalizeProviderIcon(payload.icon) ?? payload.icon
   const normalizedIconDark = useMemo(() => {
     if (!payload.icon_dark) return undefined
     return normalizeProviderIcon(payload.icon_dark) ?? payload.icon_dark
   }, [payload.icon_dark])
-  const providerWithResolvedIcon = useMemo(
-    () => ({
-      ...payload,
-      icon: normalizedIcon,
-      icon_dark: normalizedIconDark,
-    }),
-    [payload, normalizedIcon, normalizedIconDark],
-  )
+  const providerWithResolvedIcon = {
+    ...payload,
+    icon: normalizedIcon,
+    icon_dark: normalizedIconDark,
+  }
 
   return (
     <div key={payload.id} className={cn('mb-1 last-of-type:mb-0')} ref={ref}>

@@ -32,7 +32,7 @@ import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { parseAsString, useQueryState } from 'nuqs'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -113,12 +113,9 @@ function SourcesPageContent({
   const knowledgeSpaceId = useAtomValue(sourcesKnowledgeSpaceIdAtom)
   const { configureModelSetup, dialogHandle, ensureModelReady } =
     useKnowledgeModelSetupGuard(knowledgeSpaceId)
-  const ensureSourceSyncReady = useCallback(
-    async () =>
-      (await ensureModelReady({ capability: 'source_sync', intent: 'source-sync' })).status ===
-      'ready',
-    [ensureModelReady],
-  )
+  const ensureSourceSyncReady = async () =>
+    (await ensureModelReady({ capability: 'source_sync', intent: 'source-sync' })).status ===
+    'ready'
   const canManageSources = useKnowledgeSpacePermission('knowledge_space_document_write')
   const filter = useAtomValue(sourcesFilterAtom)
   const search = useAtomValue(sourcesSearchAtom)

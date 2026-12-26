@@ -4,10 +4,10 @@ import type { CrawlResultItem, CustomFile, DocumentItem } from '@/models/dataset
 import type { OnlineDriveFile } from '@/models/pipeline'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import SummaryLabel from '@/app/components/datasets/documents/detail/completed/common/summary-label'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { ChunkingMode } from '@/models/datasets'
 import { DatasourceType } from '@/models/pipeline'
 import { ChunkContainer, ChunkListSkeleton, QAPreview } from '../../../chunk'
@@ -50,7 +50,8 @@ const ChunkPreview = ({
   handlePreviewOnlineDriveFileChange,
 }: ChunkPreviewProps) => {
   const { t } = useTranslation(['common', 'datasetCreation', 'datasetPipeline'])
-  const currentDocForm = useDatasetDetailContextWithSelector((s) => s.dataset?.doc_form)
+  const { dataset } = useDatasetDetailContext()
+  const currentDocForm = dataset?.doc_form
 
   const [previewFile, setPreviewFile] = useState<DocumentItem>(localFiles[0] as DocumentItem)
   const [previewOnlineDocument, setPreviewOnlineDocument] = useState<NotionPage>(
@@ -191,7 +192,6 @@ const ChunkPreview = ({
                       key={child}
                       label={`C-${indexForLabel}`}
                       text={child}
-                      tooltip={`Child-chunk-${indexForLabel} · ${child.length} Characters`}
                       labelInnerClassName="text-2xs font-semibold align-bottom leading-7"
                       dividerClassName="leading-7"
                     />
@@ -225,4 +225,4 @@ const ChunkPreview = ({
   )
 }
 
-export default memo(ChunkPreview)
+export default ChunkPreview

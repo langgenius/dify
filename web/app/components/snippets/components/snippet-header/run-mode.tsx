@@ -1,5 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
 import { useWorkflowStartRun } from '@/app/components/workflow/hooks/use-workflow-start-run'
@@ -22,9 +22,9 @@ const RunMode = ({ text }: RunModeProps) => {
 
   const isRunning = workflowRunningData?.result.status === WorkflowRunningStatus.Running
 
-  const handleStop = useCallback(() => {
+  const handleStop = () => {
     handleStopRun(workflowRunningData?.task_id || '')
-  }, [handleStopRun, workflowRunningData?.task_id])
+  }
 
   useEventEmitterSubscription((v) => {
     if (typeof v !== 'string' && v.type === EVENT_WORKFLOW_STOP) handleStop()

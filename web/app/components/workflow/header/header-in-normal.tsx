@@ -2,7 +2,6 @@ import type { Node } from '../types'
 import type { RunAndHistoryProps } from './run-and-history'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useAtomValue } from 'jotai'
-import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { useInputFieldPanel } from '@/app/components/rag-pipeline/hooks/use-input-field-panel'
 import { editorResourceKindAtom } from '../editor-resource/state'
@@ -55,7 +54,7 @@ const HeaderInNormal = ({ components, controls, runAndHistoryProps }: HeaderInNo
   const showContextButtons =
     !!components?.chatVariableTrigger || showEnvButton || showGlobalVariableButton
 
-  const onStartRestoring = useCallback(() => {
+  const onStartRestoring = () => {
     const selectedNode = (canvasStore.getState().getNodes() as Node[]).find(
       (node) => node.data.selected,
     )
@@ -71,21 +70,7 @@ const HeaderInNormal = ({ components, controls, runAndHistoryProps }: HeaderInNo
     setShowChatVariablePanel(false)
     setShowGlobalVariablePanel(false)
     closeAllInputFieldPanels()
-  }, [
-    workflowStore,
-    canvasStore,
-    isApp,
-    handleCancelDebugAndPreviewPanel,
-    handleBackupDraft,
-    handleNodeSelect,
-    setShowWorkflowVersionHistoryPanel,
-    setShowEnvPanel,
-    setShowDebugAndPreviewPanel,
-    setShowVariableInspectPanel,
-    setShowChatVariablePanel,
-    setShowGlobalVariablePanel,
-    closeAllInputFieldPanels,
-  ])
+  }
 
   // Keep navigation independent of status text while reserving space for the actions.
   return (

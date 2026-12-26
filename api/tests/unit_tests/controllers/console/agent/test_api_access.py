@@ -72,7 +72,7 @@ from controllers.console.agent.composer import (
 from controllers.console.agent.log_export import (
     AgentLogExportApi,
     AgentLogExportCancelApi,
-    AgentLogExportFileApi,
+    AgentLogExportDownloadUrlApi,
     AgentLogExportLatestApi,
     AgentLogExportPreviewApi,
     AgentLogExportTaskApi,
@@ -126,6 +126,7 @@ from controllers.console.app.workflow import PublishedWorkflowApi
 from controllers.console.app.workflow_app_log import WorkflowAppLogAgentCallNodesApi
 from controllers.console.app.workflow_run import WorkflowRunNodeExecutionListApi
 from controllers.console.wraps import _is_setup_completed
+from controllers.files.log_export_files import LogExportFileDownloadApi
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
 from enums import DeploymentEdition
@@ -353,7 +354,7 @@ def _agent_console_app() -> Flask:
     api.add_resource(AgentLogExportLatestApi, "/agent/<uuid:agent_id>/log-exports/latest")
     api.add_resource(AgentLogExportTaskApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>")
     api.add_resource(AgentLogExportCancelApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/cancel")
-    api.add_resource(AgentLogExportFileApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/file")
+    api.add_resource(AgentLogExportDownloadUrlApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/download-url")
     api.add_resource(AgentLogMessagesApi, "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
     call_log_routes = {
         AgentLogCallFileApi,
@@ -385,6 +386,8 @@ def _agent_console_app() -> Flask:
     api.add_resource(AgentRosterVersionDetailApi, "/agent/<uuid:agent_id>/versions/<uuid:version_id>")
     api.add_resource(AgentRosterVersionRestoreApi, "/agent/<uuid:agent_id>/versions/<uuid:version_id>/restore")
     app.register_blueprint(blueprint)
+    files_api = ExternalApi(app)
+    files_api.add_resource(LogExportFileDownloadApi, "/files/log-exports/<string:export_kind>/<uuid:task_id>")
     return app
 
 
@@ -845,7 +848,7 @@ def test_agent_log_export_status_scopes_tasks_and_restores_the_callers_latest_fi
 
 
 @pytest.mark.parametrize("edition", [DeploymentEdition.CLOUD, DeploymentEdition.COMMUNITY])
-def test_agent_log_export_file_downloads_from_a_browser_session(
+def test_agent_log_export_download_url_from_a_browser_session(
     harness: Harness,
     monkeypatch: pytest.MonkeyPatch,
     edition: DeploymentEdition,
@@ -867,16 +870,17 @@ def test_agent_log_export_file_downloads_from_a_browser_session(
     monkeypatch.setattr(log_export_storage_module, "get_export_storage", lambda: archive_storage)
     payload = b"\xef\xbb\xbfagent_id,message_id\r\nagent,message\r\n"
     storage.load.return_value = (chunk for chunk in (payload[:16], payload[16:]))
-    path = f"/console/api/agent/{agent_id}/log-exports/{task.task_id}/file"
+    path = f"/console/api/agent/{agent_id}/log-exports/{task.task_id}/download-url"
     browser = harness.client.application.test_client()
 
-    with config_overrides_context(DEPLOYMENT_EDITION=edition, STORAGE_TYPE=StorageType.S3):
-        assert browser.get(path).status_code == HTTPStatus.UNAUTHORIZED
+    with config_overrides_context(DEPLOYMENT_EDITION=edition, STORAGE_TYPE=StorageType.S3, FILES_URL=""):
+        assert browser.post(path).status_code == HTTPStatus.UNAUTHORIZED
         browser.set_cookie(
             _real_cookie_name(COOKIE_NAME_ACCESS_TOKEN), harness.headers["Authorization"].removeprefix("Bearer ")
         )
-        assert browser.get(path.removesuffix("/file")).status_code == HTTPStatus.UNAUTHORIZED
-        pending = browser.get(path)
+        # Standard CSRF protection applies to the download-url POST endpoint.
+        assert browser.post(path).status_code == HTTPStatus.UNAUTHORIZED
+        pending = harness.client.post(path, headers=harness.headers)
         assert (pending.status_code, pending.get_json()["code"]) == (
             HTTPStatus.CONFLICT,
             "agent_log_export_task_not_ready",
@@ -894,46 +898,64 @@ def test_agent_log_export_file_downloads_from_a_browser_session(
             }
         ).model_dump_json()
         filename = f"agent-logs-{task.task_id}.csv"
-        with browser.get(path) as response:
-            assert response.headers["Cache-Control"] == "no-store"
-            if edition == DeploymentEdition.CLOUD:
-                assert response.status_code == HTTPStatus.FOUND
-                assert (
-                    response.headers["Location"]
-                    == f"https://storage.example.test/archive-exports/{storage_key}?signature=signed"
-                )
-                assert len(archive_storage.signing_requests) == 1
-                signed_key, expires_in, signed_filename, content_type = archive_storage.signing_requests[0]
-                assert 0 < expires_in <= 120
-                assert (signed_key, signed_filename, content_type) == (
-                    storage_key,
-                    filename,
-                    "text/csv; charset=utf-8",
-                )
-                storage.generate_presigned_url.assert_not_called()
-                storage.load.assert_not_called()
-            else:
-                assert response.status_code == HTTPStatus.OK
-                assert response.mimetype == "text/csv"
-                assert response.headers["Content-Disposition"] == f"attachment; filename={filename}"
-                assert response.data == payload
-                storage.load.assert_called_once_with(storage_key, stream=True)
-                assert archive_storage.signing_requests == []
-                storage.generate_presigned_url.assert_not_called()
+        response = harness.client.post(path, headers=harness.headers)
+        assert response.status_code == HTTPStatus.OK
+        assert response.headers["Cache-Control"] == "no-store"
+        body = response.get_json()
+        assert body is not None
+        if edition == DeploymentEdition.CLOUD:
+            assert (
+                body["download_url"] == f"https://storage.example.test/archive-exports/{storage_key}?signature=signed"
+            )
+            assert len(archive_storage.signing_requests) == 1
+            signed_key, expires_in, signed_filename, content_type = archive_storage.signing_requests[0]
+            assert 0 < expires_in <= 120
+            assert (signed_key, signed_filename, content_type) == (
+                storage_key,
+                filename,
+                "text/csv; charset=utf-8",
+            )
+            storage.generate_presigned_url.assert_not_called()
+            storage.load.assert_not_called()
+        else:
+            download_url = body["download_url"]
+            assert download_url.startswith(f"/files/log-exports/agent/{task.task_id}?")
+            assert storage_key not in download_url
+            storage.exists_for_read.assert_called_once_with(storage_key)
+            anonymous = harness.client.application.test_client()
+            with anonymous.get(download_url) as file_response:
+                assert file_response.status_code == HTTPStatus.OK
+                assert file_response.mimetype == "text/csv"
+                assert file_response.headers["Content-Disposition"] == f"attachment; filename={filename}"
+                assert file_response.headers["Cache-Control"] == "no-store"
+                assert file_response.headers["X-Content-Type-Options"] == "nosniff"
+                assert file_response.headers["Referrer-Policy"] == "no-referrer"
+                assert file_response.data == payload
+            storage.load.assert_called_once_with(storage_key, stream=True)
+            assert archive_storage.signing_requests == []
+            storage.generate_presigned_url.assert_not_called()
 
         if edition == DeploymentEdition.COMMUNITY:
-            storage.load.side_effect = FileNotFoundError
-            missing = browser.get(path)
+            storage.exists_for_read.return_value = False
+            missing = harness.client.post(path, headers=harness.headers)
             assert (missing.status_code, missing.get_json()["code"]) == (
                 HTTPStatus.NOT_FOUND,
                 "agent_log_export_file_not_found",
             )
+        else:
+            archive_storage.missing_keys.add(storage_key)
+            missing = harness.client.post(path, headers=harness.headers)
+            assert (missing.status_code, missing.get_json()["code"]) == (
+                HTTPStatus.NOT_FOUND,
+                "agent_log_export_file_not_found",
+            )
+            assert len(archive_storage.signing_requests) == 1
 
 
 @pytest.mark.parametrize(
     ("role", "archived", "paid", "status", "error_code"),
     [
-        (TenantAccountRole.ADMIN, False, True, HTTPStatus.FOUND, None),
+        (TenantAccountRole.ADMIN, False, True, HTTPStatus.OK, None),
         (None, False, True, HTTPStatus.FORBIDDEN, "forbidden"),
         (TenantAccountRole.EDITOR, False, True, HTTPStatus.FORBIDDEN, "forbidden"),
         (TenantAccountRole.ADMIN, True, True, HTTPStatus.FORBIDDEN, "forbidden"),
@@ -941,7 +963,7 @@ def test_agent_log_export_file_downloads_from_a_browser_session(
     ],
     ids=["other-workspace-admin", "nonmember", "editor", "archived-workspace", "unpaid-workspace"],
 )
-def test_agent_log_export_file_checks_the_requested_workspace_without_switching(
+def test_agent_log_export_download_url_checks_the_requested_workspace_without_switching(
     harness: Harness,
     monkeypatch: pytest.MonkeyPatch,
     log_export_storage: LogExportStorageIo,
@@ -956,7 +978,7 @@ def test_agent_log_export_file_checks_the_requested_workspace_without_switching(
         session.add(target)
         if role is not None:
             session.add(TenantAccountJoin(tenant_id=target.id, account_id=harness.account_id, role=role))
-        if status is HTTPStatus.FOUND:
+        if status is HTTPStatus.OK:
             current = session.scalar(
                 select(TenantAccountJoin).where(
                     TenantAccountJoin.account_id == harness.account_id, TenantAccountJoin.tenant_id == harness.tenant_id
@@ -986,22 +1008,18 @@ def test_agent_log_export_file_checks_the_requested_workspace_without_switching(
     archive_storage = LogExportArchiveStorageIo()
     monkeypatch.setattr(log_export_storage_module, "get_export_storage", lambda: archive_storage)
     url = f"https://storage.example.test/archive-exports/{storage_key}?signature=signed"
-    browser = harness.client.application.test_client()
-    browser.set_cookie(
-        _real_cookie_name(COOKIE_NAME_ACCESS_TOKEN), harness.headers["Authorization"].removeprefix("Bearer ")
-    )
-    path = f"/console/api/agent/{agent_id}/log-exports/{task.task_id}/file"
+    path = f"/console/api/agent/{agent_id}/log-exports/{task.task_id}/download-url"
     with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, STORAGE_TYPE=StorageType.S3):
-        response = browser.get(f"{path}?workspace_id={target.id}")
+        response = harness.client.post(f"{path}?workspace_id={target.id}", headers=harness.headers)
         assert response.status_code == status
         if error_code is None:
-            assert response.headers["Location"] == url
-            assert browser.get(path).status_code == HTTPStatus.FORBIDDEN
+            assert response.get_json()["download_url"] == url
+            assert harness.client.post(path, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
         else:
             assert response.get_json()["code"] == error_code
             assert archive_storage.signing_requests == []
         log_export_storage.generate_presigned_url.assert_not_called()
-        invalid = browser.get(f"{path}?workspace_id=invalid")
+        invalid = harness.client.post(f"{path}?workspace_id=invalid", headers=harness.headers)
         assert (invalid.status_code, invalid.get_json()["code"]) == (HTTPStatus.BAD_REQUEST, "invalid_param")
 
     with harness.sessions() as session:
@@ -1015,7 +1033,7 @@ def test_agent_log_export_file_checks_the_requested_workspace_without_switching(
         )
 
 
-def test_agent_log_export_file_checks_rbac_in_the_requested_workspace(
+def test_agent_log_export_download_url_checks_rbac_in_the_requested_workspace(
     harness: Harness, rbac_domain: RBACDomain
 ) -> None:
     target = Tenant(name="Export workspace")
@@ -1032,8 +1050,8 @@ def test_agent_log_export_file_checks_rbac_in_the_requested_workspace(
         agent.created_by = str(uuid4())
     rbac_domain.transport.response = {"allowed": False}
     with config_overrides_context(RBAC_ENABLED=True):
-        response = harness.client.get(
-            f"/console/api/agent/{agent_id}/log-exports/{uuid4()}/file?workspace_id={target.id}",
+        response = harness.client.post(
+            f"/console/api/agent/{agent_id}/log-exports/{uuid4()}/download-url?workspace_id={target.id}",
             headers=harness.headers,
         )
 

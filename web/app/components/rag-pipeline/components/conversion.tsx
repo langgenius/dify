@@ -11,11 +11,11 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
@@ -25,7 +25,7 @@ import PipelineScreenShot from './screenshot'
 const Conversion = () => {
   const { t } = useTranslation(['common', 'datasetPipeline'])
   const { datasetId } = useParams<{ datasetId: string }>()
-  const dataset = useDatasetDetailContextWithSelector((state) => state.dataset)
+  const { dataset } = useDatasetDetailContext()
   const permissionContext = useAtomValue(permissionContextAtom)
   const [showConfirmModal, setShowConfirmModal] = useState(false)
   const { mutate: convert, isPending } = useMutation(
@@ -33,12 +33,9 @@ const Conversion = () => {
       meta: { errorToast: false },
     }),
   )
-  const datasetACLCapabilities = useMemo(
-    () => getDatasetACLCapabilities(dataset, permissionContext),
-    [dataset, permissionContext],
-  )
+  const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
   const canConvertDataset = datasetACLCapabilities.canEdit
-  const handleConvert = useCallback(() => {
+  const handleConvert = () => {
     if (!canConvertDataset || !datasetId) return
 
     convert(
@@ -60,15 +57,15 @@ const Conversion = () => {
         },
       },
     )
-  }, [canConvertDataset, convert, datasetId, t])
-  const handleShowConfirmModal = useCallback(() => {
+  }
+  const handleShowConfirmModal = () => {
     if (!canConvertDataset) return
 
     setShowConfirmModal(true)
-  }, [canConvertDataset])
-  const handleCancelConversion = useCallback(() => {
+  }
+  const handleCancelConversion = () => {
     setShowConfirmModal(false)
-  }, [])
+  }
   const confirmTitle = t(($) => $['conversion.confirm.title'], { ns: 'datasetPipeline' })
   const confirmContent = t(($) => $['conversion.confirm.content'], { ns: 'datasetPipeline' })
   return (
@@ -136,4 +133,4 @@ const Conversion = () => {
     </div>
   )
 }
-export default memo(Conversion)
+export default Conversion

@@ -7,6 +7,8 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, TypedDict
 from uuid import uuid4
 
+from pydantic import ValidationError
+
 from configs import dify_config
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import (
@@ -28,7 +30,9 @@ from core.workflow.node_factory import (
     resolve_workflow_node_class,
 )
 from core.workflow.node_runtime import build_knowledge_index_files
+from core.workflow.node_validation_error import format_node_validation_error, raw_node_data_from_graph
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingResolver
+from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
 from core.workflow.system_variables import (
     default_system_variables,
@@ -352,6 +356,15 @@ class WorkflowEntry:
             )
         except NotImplementedError:
             variable_mapping = {}
+        except (ValidationError, HumanInputInvalidConfigError) as exc:
+            adapted_data = node_config_data.model_dump(mode="python")
+            raw_data = raw_node_data_from_graph(workflow.graph_dict, node_id, adapted_data)
+            raise format_node_validation_error(
+                node_id=node_id,
+                raw_data=raw_data,
+                adapted_data=adapted_data,
+                error=exc,
+            ) from exc
         is_dify_agent = is_dify_agent_node_data(node_config_data)
         if is_dify_agent:
             # Agent Soul lives in its owned snapshot, outside graph node data.
@@ -541,7 +554,10 @@ class WorkflowEntry:
         )
 
         # init workflow run state
-        node_config = NodeConfigDictAdapter.validate_python({"id": node_id, "data": node_data})
+        try:
+            node_config = NodeConfigDictAdapter.validate_python({"id": node_id, "data": node_data})
+        except ValidationError as exc:
+            raise format_node_validation_error(node_id=node_id, raw_data=node_data, error=exc) from exc
         node_factory = DifyNodeFactory.from_graph_init_context(
             graph_init_context=graph_init_context,
             runtime_state=graph_runtime_state,
@@ -556,6 +572,13 @@ class WorkflowEntry:
                 )
             except NotImplementedError:
                 variable_mapping = {}
+            except (ValidationError, HumanInputInvalidConfigError) as exc:
+                raise format_node_validation_error(
+                    node_id=node_id,
+                    raw_data=node_data,
+                    adapted_data=node_config["data"].model_dump(mode="python"),
+                    error=exc,
+                ) from exc
             variable_mapping = inject_default_system_variable_mappings(
                 node_id=node_id,
                 node_type=node_type,

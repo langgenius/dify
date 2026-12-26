@@ -233,8 +233,8 @@ jobs:
       - name: Setup web environment
         uses: ./.github/actions/setup-web
 
-      - name: Check generated i18n types
-        run: vp run i18n:check-types
+      - name: Check translations and generated i18n types
+        run: vp run i18n:check
 
       - name: Check documentation paths for release version bumps
         env:

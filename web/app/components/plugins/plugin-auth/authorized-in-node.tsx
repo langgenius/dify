@@ -4,7 +4,7 @@ import type { Credential, PluginPayload } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { memo, useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Authorized from './authorized'
 import { usePluginAuth } from './hooks/use-plugin-auth'
@@ -37,73 +37,70 @@ const AuthorizedInNode = ({
     onDefaultCredentialChange?.(defaultCredentialId)
   }, [defaultCredentialId, onDefaultCredentialChange])
 
-  const renderTrigger = useCallback(
-    (open: boolean, triggerProps: ComponentProps<'button'>) => {
-      let label = ''
-      let removed = false
-      let unavailable = false
-      let color: StatusDotStatus = 'success'
-      let defaultUnavailable = false
-      if (!credentialId) {
-        label = t(($) => $['auth.workspaceDefault'], { ns: 'plugin' })
+  const renderTrigger = (open: boolean, triggerProps: ComponentProps<'button'>) => {
+    let label = ''
+    let removed = false
+    let unavailable = false
+    let color: StatusDotStatus = 'success'
+    let defaultUnavailable = false
+    if (!credentialId) {
+      label = t(($) => $['auth.workspaceDefault'], { ns: 'plugin' })
 
-        const defaultCredential = credentials.find((c) => c.is_default)
+      const defaultCredential = credentials.find((c) => c.is_default)
 
-        if (isLoading) {
-          color = 'disabled'
-        } else if (!defaultCredential) {
-          color = 'error'
-          defaultUnavailable = true
-        } else if (defaultCredential.not_allowed_to_use) {
-          color = 'disabled'
-          defaultUnavailable = true
-        }
-      } else {
-        const credential = credentials.find((c) => c.id === credentialId)
-        if (credential) label = credential.name
-        else if (isLoading) {
-          label = t(($) => $.loading, { ns: 'common' })
-          color = 'disabled'
-        } else {
-          label = t(($) => $['auth.authRemoved'], { ns: 'plugin' })
-          removed = true
-        }
-        unavailable = !!credential?.not_allowed_to_use && !credential?.from_enterprise
-
-        if (removed) color = 'error'
-        else if (unavailable) color = 'disabled'
+      if (isLoading) {
+        color = 'disabled'
+      } else if (!defaultCredential) {
+        color = 'error'
+        defaultUnavailable = true
+      } else if (defaultCredential.not_allowed_to_use) {
+        color = 'disabled'
+        defaultUnavailable = true
       }
-      return (
-        <Button
-          {...triggerProps}
-          size="sm"
+    } else {
+      const credential = credentials.find((c) => c.id === credentialId)
+      if (credential) label = credential.name
+      else if (isLoading) {
+        label = t(($) => $.loading, { ns: 'common' })
+        color = 'disabled'
+      } else {
+        label = t(($) => $['auth.authRemoved'], { ns: 'plugin' })
+        removed = true
+      }
+      unavailable = !!credential?.not_allowed_to_use && !credential?.from_enterprise
+
+      if (removed) color = 'error'
+      else if (unavailable) color = 'disabled'
+    }
+    return (
+      <Button
+        {...triggerProps}
+        size="sm"
+        className={cn(
+          triggerProps.className,
+          open && !removed && 'bg-components-button-ghost-bg-hover',
+          removed && 'bg-transparent text-text-destructive',
+        )}
+        variant={defaultUnavailable || unavailable ? 'ghost' : 'secondary'}
+      >
+        <StatusDot status={color} />
+        {label}
+        {(unavailable || defaultUnavailable) && (
+          <>
+            &nbsp;
+            {t(($) => $['auth.unavailable'], { ns: 'plugin' })}
+          </>
+        )}
+        <span
+          aria-hidden="true"
           className={cn(
-            triggerProps.className,
-            open && !removed && 'bg-components-button-ghost-bg-hover',
-            removed && 'bg-transparent text-text-destructive',
+            'i-ri-arrow-down-s-line size-3.5 text-components-button-ghost-text',
+            removed && 'text-text-destructive',
           )}
-          variant={defaultUnavailable || unavailable ? 'ghost' : 'secondary'}
-        >
-          <StatusDot status={color} />
-          {label}
-          {(unavailable || defaultUnavailable) && (
-            <>
-              &nbsp;
-              {t(($) => $['auth.unavailable'], { ns: 'plugin' })}
-            </>
-          )}
-          <span
-            aria-hidden="true"
-            className={cn(
-              'i-ri-arrow-down-s-line size-3.5 text-components-button-ghost-text',
-              removed && 'text-text-destructive',
-            )}
-          />
-        </Button>
-      )
-    },
-    [credentialId, credentials, isLoading, t],
-  )
+        />
+      </Button>
+    )
+  }
   const defaultUnavailable = credentials.find((c) => c.is_default)?.not_allowed_to_use
   const extraAuthorizationItems: Credential[] = [
     {
@@ -115,17 +112,12 @@ const AuthorizedInNode = ({
       not_allowed_to_use: defaultUnavailable,
     },
   ]
-  const handleAuthorizationItemClick = useCallback(
-    (id: string) => {
-      onAuthorizationItemClick(
-        id === '__workspace_default__' && onDefaultCredentialChange
-          ? defaultCredentialId || id
-          : id,
-      )
-      setIsOpen(false)
-    },
-    [defaultCredentialId, onDefaultCredentialChange, onAuthorizationItemClick, setIsOpen],
-  )
+  const handleAuthorizationItemClick = (id: string) => {
+    onAuthorizationItemClick(
+      id === '__workspace_default__' && onDefaultCredentialChange ? defaultCredentialId || id : id,
+    )
+    setIsOpen(false)
+  }
 
   return (
     <Authorized
@@ -151,4 +143,4 @@ const AuthorizedInNode = ({
   )
 }
 
-export default memo(AuthorizedInNode)
+export default AuthorizedInNode

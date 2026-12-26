@@ -9,9 +9,6 @@ vi.mock('@/utils/var', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/utils/var')>()),
   basePath: '/dify',
 }))
-vi.mock('next-themes', () => ({
-  useTheme: () => ({ theme: 'system', setTheme: vi.fn() }),
-}))
 
 function renderFooter(webappUrl: string, accountLoginEnabled: boolean) {
   onTestFinished(guardUnexpectedFetch())

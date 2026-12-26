@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { toWorkflowLogFilters } from '../log-filters'
 
 describe('toWorkflowLogFilters', () => {

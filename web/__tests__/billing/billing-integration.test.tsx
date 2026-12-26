@@ -70,7 +70,7 @@ const renderWithoutPricing = (
   return renderUI(ui, { ...options, wrapper })
 }
 
-vi.mock('@/context/i18n', () => ({
+vi.mock('@/context/language', () => ({
   useGetLanguage: () => 'en-US',
 }))
 

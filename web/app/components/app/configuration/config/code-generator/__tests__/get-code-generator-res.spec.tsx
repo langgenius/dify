@@ -14,7 +14,7 @@ import {
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
-import GetCodeGeneratorResModal from '../get-code-generator-res'
+import { GetCodeGeneratorResModal } from '../get-code-generator-res'
 
 const mockGenerateRule = vi.fn()
 const mockToastError = vi.fn()

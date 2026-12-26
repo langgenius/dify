@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import {
   FILTERABLE_STATUSES,
   FINDING_KINDS,

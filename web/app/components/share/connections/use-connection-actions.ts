@@ -109,11 +109,11 @@ export default function useConnectionActions({
     }),
   )
   const [isMutating, setIsMutating] = useState(false)
-  const operationRef = useRef<AbortController | null>(null)
+  const operationRef = useRef<{ controller: AbortController; session: object } | null>(null)
 
   useEffect(
     () => () => {
-      operationRef.current?.abort()
+      if (operationRef.current?.session === session) operationRef.current.controller.abort()
     },
     [session],
   )
@@ -135,7 +135,7 @@ export default function useConnectionActions({
       )
         throw new DOMException('The connection session changed.', 'AbortError')
     }
-    operationRef.current = controller
+    operationRef.current = { controller, session }
     setIsMutating(true)
     try {
       assertCurrent()

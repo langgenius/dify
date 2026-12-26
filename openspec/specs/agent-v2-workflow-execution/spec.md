@@ -263,6 +263,22 @@ An editor allowed to run an app SHALL be able to recheck the direct child calls 
 - **THEN** the check does not disclose any calls or confirm the run's existence
 - **AND** the caller's access to run the app is checked again on each request
 
+### Requirement: Show Agent activity on Chatflow answers
+
+Chatflow conversation logs SHALL show the recorded Agent activity for each answer in a collapsible Thinking section above the answer. Only activity belonging to that message's retained run in the authorized app and workspace may be shown. The section SHALL preserve available thoughts and tool results and allow individual delegated calls to be inspected.
+
+#### Scenario: Inspect a Chatflow answer with a delegated call
+
+- **WHEN** an authorized reader expands Thinking on a Chatflow answer and opens a delegated call
+- **THEN** the recorded task and reply are shown separately from the final answer
+- **AND** the reader can open the called Agent's logs only when the corresponding execution is accessible to them
+
+#### Scenario: Keep Chatflow answers readable without call access
+
+- **WHEN** the reader can read an answer but no Agent activity is available
+- **THEN** the answer remains readable without an empty Thinking section
+- **AND** a missing, deleted, or unrelated conversation cannot be used to inspect delegated calls or their files
+
 ## Verification References
 
 - [Workflow publication service tests](../../../api/tests/unit_tests/services/agent/test_workflow_publish_service.py) cover ownership across published versions.
