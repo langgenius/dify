@@ -1,20 +1,20 @@
 import type { Ref } from 'react'
 import type { AgentFormValues, AgentIconSelection } from './agent-form'
-import type { AgentFaceId } from '@/app/components/base/agent-faces/faces'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import { DialogBody } from '@langgenius/dify-ui/dialog'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useRef } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
+import { readUsedAgentFaces } from './used-agent-faces'
 
 type AgentFormFieldsProps = {
   defaultValues: AgentFormValues
   icon: AgentIconSelection
   iconAriaLabel: string
-  usedFaceIds?: readonly AgentFaceId[]
   onIconChange: (value: IconPickerValue) => void
   ref: Ref<HTMLInputElement>
 }
@@ -23,41 +23,20 @@ export function AgentFormFields({
   defaultValues,
   icon,
   iconAriaLabel,
-  usedFaceIds,
   onIconChange,
   ref,
 }: AgentFormFieldsProps) {
   const { t } = useTranslation(['agentRoster'])
   const { t: tCommon } = useTranslation(['common'])
-  const bodyRef = useRef<HTMLDivElement>(null)
-
-  const readFormSeedText = () => {
-    const form = bodyRef.current?.closest('form')
-    if (!form) {
-      return {
-        name: defaultValues.name,
-        role: defaultValues.role,
-        description: defaultValues.description,
-      }
-    }
-    const formData = new FormData(form)
-    const readText = (key: string) => {
-      const val = formData.get(key)
-      return typeof val === 'string' ? val : ''
-    }
-    return {
-      name: readText('name'),
-      role: readText('role'),
-      description: readText('description'),
-    }
-  }
+  const queryClient = useQueryClient()
+  const [{ usedFaceIds }] = useState(() => readUsedAgentFaces(queryClient))
 
   return (
-    <DialogBody ref={bodyRef} className="space-y-5">
+    <DialogBody className="space-y-5">
       <div className="flex items-start gap-4">
-        <IconPicker enableAgentFaces value={icon} onValueChange={onIconChange}>
+        <IconPicker value={icon} onValueChange={onIconChange}>
           <IconPickerTrigger size="3xl" shape="circle" aria-label={iconAriaLabel} />
-          <IconPickerContent usedFaceIds={usedFaceIds} getSeedText={readFormSeedText} />
+          <IconPickerContent enableAgentFaces usedFaceIds={usedFaceIds} />
         </IconPicker>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-3 pb-1 sm:flex-row">
           <Field

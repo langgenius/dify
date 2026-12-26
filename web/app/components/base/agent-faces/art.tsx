@@ -1,7 +1,6 @@
 import type { AgentFaceEntry } from './faces'
-import { FACE_INK, resolveFacePalette } from './palette'
-
-type AgentFaceDetail = 'full' | 'compact' | 'tiny'
+import type { AgentFaceDetail } from './layers'
+import { getAgentFaceLayers } from './layers'
 
 export type AgentFaceArtProps = {
   face: AgentFaceEntry
@@ -25,7 +24,6 @@ export function AgentFaceArt({
   detail = 'full',
   shape = 'circle',
 }: AgentFaceArtProps) {
-  const palette = resolveFacePalette(face.defaultPaletteIndex, accent)
   const { geometry } = face
   const viewBox =
     detail === 'tiny'
@@ -46,14 +44,8 @@ export function AgentFaceArt({
         aria-hidden="true"
       >
         <rect x="-4" y="-4" width="28" height="28" className="fill-[#F4F1EA] dark:fill-[#EAE6DC]" />
-        {detail !== 'tiny' && geometry.bodyPath && (
-          <path d={geometry.bodyPath} fill={palette.layer} />
-        )}
-        {detail === 'full' && geometry.dotsPath && <path d={geometry.dotsPath} fill={FACE_INK} />}
-        <path d={geometry.headPath} fill={FACE_INK} />
-        {geometry.accentRectsPath && <path d={geometry.accentRectsPath} fill={palette.accent} />}
-        {geometry.accentDots.map(([cx, cy]) => (
-          <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={1} fill={palette.accent} />
+        {getAgentFaceLayers(face, accent, detail).map(({ d, fill }) => (
+          <path key={d} d={d} fill={fill} />
         ))}
       </svg>
     </span>

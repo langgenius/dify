@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { parseAgentFaceId } from '@/app/components/base/agent-faces/faces'
 import { FACE_PALETTES } from '@/app/components/base/agent-faces/palette'
 import { AgentScope } from '@/features/agent-v2/analytics'
+import { consoleQuery } from '@/service/console'
+import { createConsoleQueryClient } from '@/test/console/query-data'
 import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { CreateAgentDialog } from '../create-agent-dialog'
@@ -110,6 +112,34 @@ describe('CreateAgentDialog', () => {
     })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(toastMock.success).not.toHaveBeenCalled()
+  })
+
+  it('gives a new agent a face that no loaded agent uses', async () => {
+    const user = userEvent.setup()
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0)
+    onTestFinished(() => random.mockRestore())
+    const queryClient = createConsoleQueryClient()
+    queryClient.setQueryData([...consoleQuery.agent.get.key(), 'loaded'], {
+      pageParams: [1],
+      pages: [{ data: [{ icon: 'face:f000', icon_background: '#F37200' }] }],
+    })
+    render(<Owner />, { queryClient })
+
+    await user.click(screen.getByRole('button', { name: 'Create agent' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'agentRoster.roster.createDialog.title',
+    })
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'agentRoster.roster.createForm.nameLabel' }),
+      'Research Agent',
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.create' }))
+
+    await waitFor(() => expect(mutateRequest).toHaveBeenCalledOnce())
+    expect(mutateRequest.mock.calls[0]?.[0]?.body).toMatchObject({
+      icon: 'face:f001',
+      icon_background: '#E59B00',
+    })
   })
 
   it('shows a field error when creating with an empty name', async () => {

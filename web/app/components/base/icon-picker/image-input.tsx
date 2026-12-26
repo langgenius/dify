@@ -45,6 +45,9 @@ export function ImageIconInput({
   const [crop, setCrop] = useState({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(1)
   const selectionRef = useRef(0)
+  // The cropper also reports a crop when it is only resized. Report the ones an edit causes:
+  // `once` covers loading and zooming, `interaction` lasts from its start to its end.
+  const cropEditRef = useRef<'none' | 'once' | 'interaction'>('none')
   const hintId = useId()
   const errorId = useId()
   const emptyDescribedBy = error ? `${hintId} ${errorId}` : hintId
@@ -81,6 +84,7 @@ export function ImageIconInput({
       if (selection !== selectionRef.current) return
       setCrop({ x: 0, y: 0 })
       setZoom(1)
+      cropEditRef.current = 'once'
       setInputImage({ file, url: URL.createObjectURL(file), animated })
       if (animated) onChange?.({ type: 'file', file })
     } catch {
@@ -89,6 +93,10 @@ export function ImageIconInput({
     } finally {
       if (selection === selectionRef.current) setPending(false)
     }
+  }
+  const handleZoomChange = (value: number) => {
+    if (cropEditRef.current === 'none') cropEditRef.current = 'once'
+    setZoom(value)
   }
   const showPreview = !inputImage && !!previewUrl
   const handleImageError = () => {
@@ -154,7 +162,13 @@ export function ImageIconInput({
                 aspect={1}
                 cropShape={cropShape}
                 onCropChange={setCrop}
-                onZoomChange={setZoom}
+                onZoomChange={handleZoomChange}
+                onInteractionStart={() => {
+                  cropEditRef.current = 'interaction'
+                }}
+                onInteractionEnd={() => {
+                  cropEditRef.current = 'none'
+                }}
                 mediaProps={{ onError: handleImageError }}
                 cropperProps={{
                   role: 'group',
@@ -164,14 +178,16 @@ export function ImageIconInput({
                   cropAreaClassName:
                     'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid',
                 }}
-                onCropComplete={(_, area) =>
+                onCropComplete={(_, area) => {
+                  if (cropEditRef.current === 'none') return
+                  if (cropEditRef.current === 'once') cropEditRef.current = 'none'
                   onChange?.({
                     type: 'crop',
                     url: inputImage.url,
                     area,
                     fileName: inputImage.file.name,
                   })
-                }
+                }}
               />
             </div>
           )
@@ -209,7 +225,7 @@ export function ImageIconInput({
               max={3}
               step={0.1}
               value={zoom}
-              onValueChange={setZoom}
+              onValueChange={handleZoomChange}
               className="min-w-0 flex-1 items-center gap-2"
             >
               <SliderLabel className="shrink-0 system-xs-regular">

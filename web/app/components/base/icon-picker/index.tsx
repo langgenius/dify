@@ -1,10 +1,9 @@
 import type { DialogActions, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, ReactNode, RefCallback } from 'react'
 import type { ImageIconInputValue } from './image-input'
-import type { FaceIconDraft } from '@/app/components/base/agent-faces/face-icon-editor'
+import type { FaceAccents, FaceIconDraft } from '@/app/components/base/agent-faces/face-icon-editor'
 import type { AgentFaceIcon, AgentFaceId } from '@/app/components/base/agent-faces/faces'
 import type { FacePaletteAccent } from '@/app/components/base/agent-faces/palette'
-import type { AgentFaceSeedText } from '@/app/components/base/agent-faces/semantic-match'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -20,11 +19,11 @@ import { useMutation } from '@tanstack/react-query'
 import { cva } from 'class-variance-authority'
 import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { agentFaceClassifierOptions } from '@/app/components/base/agent-faces/classifier'
 import { FaceIconEditor } from '@/app/components/base/agent-faces/face-icon-editor'
 import {
   formatAgentFaceIcon,
   getAgentFaceByIcon,
+  isAgentFaceIcon,
   parseAgentFaceId,
 } from '@/app/components/base/agent-faces/faces'
 import { resolveFacePalette } from '@/app/components/base/agent-faces/palette'
@@ -67,13 +66,10 @@ type IconPickerProps = {
   value?: IconPickerInputValue
   /** Receives the confirmed value after any image upload; does not await consumer persistence. */
   onValueChange: (value: IconPickerValue) => void
-  /** Enable the Dify Agent Faces tab and intent-prefetch its classifier data (scoped to Dify native Agents). */
-  enableAgentFaces?: boolean
   children: ReactNode
 }
 
-type IconPickerContextValue = Omit<IconPickerProps, 'children' | 'enableAgentFaces'> & {
-  enableAgentFaces: boolean
+type IconPickerContextValue = Omit<IconPickerProps, 'children'> & {
   open: boolean
   close: () => void
 }
@@ -87,20 +83,15 @@ function useIconPicker(part: string) {
 }
 
 /** Owns the committed icon and the open state for `IconPickerTrigger`, `IconPickerIcon` and `IconPickerContent`. */
-export function IconPicker({
-  value,
-  onValueChange,
-  enableAgentFaces = false,
-  children,
-}: IconPickerProps) {
+export function IconPicker({ value, onValueChange, children }: IconPickerProps) {
   const [open, setOpen] = useState(false)
   const actionsRef = useRef<DialogActions>(null)
   const close = useCallback(() => {
     actionsRef.current?.close()
   }, [])
   const contextValue = useMemo(
-    () => ({ value, onValueChange, enableAgentFaces, open, close }),
-    [value, onValueChange, enableAgentFaces, open, close],
+    () => ({ value, onValueChange, open, close }),
+    [value, onValueChange, open, close],
   )
   return (
     <IconPickerContext value={contextValue}>
@@ -208,11 +199,9 @@ export function IconPickerTrigger({
   children,
   ...props
 }: IconPickerTriggerProps) {
-  const { enableAgentFaces } = useIconPicker('IconPickerTrigger')
   const prefetchHandlers = usePrefetchOnIntent({
     enabled: !props.disabled,
-    getQueries: () =>
-      enableAgentFaces ? [emojiCatalogOptions, agentFaceClassifierOptions] : [emojiCatalogOptions],
+    getQueries: () => [emojiCatalogOptions],
   })
   const defaultIcon = iconPickerIconByTriggerSize[size]
   return (
@@ -254,19 +243,19 @@ export function IconPickerIcon(props: IconPickerIconProps) {
 
 type IconPickerContentProps = {
   enableImageUpload?: boolean
-  /** Face IDs already used in the workspace to prefer unused faces when shuffling. */
+  /** Offers the Agent Faces tab, for icons that belong to a native Agent. */
+  enableAgentFaces?: boolean
+  /** Faces to avoid when shuffling. Only applies with `enableAgentFaces`. */
   usedFaceIds?: readonly AgentFaceId[]
-  /** Lazy snapshot getter for current agent text, invoked only when the picker opens. */
-  getSeedText?: () => AgentFaceSeedText
 }
 
 export function IconPickerContent({
   enableImageUpload,
+  enableAgentFaces,
   usedFaceIds,
-  getSeedText,
 }: IconPickerContentProps) {
   const { t } = useTranslation(['app'])
-  const { value, onValueChange, enableAgentFaces, open, close } = useIconPicker('IconPickerContent')
+  const { value, onValueChange, open, close } = useIconPicker('IconPickerContent')
   const popupRef = useRef<HTMLDivElement>(null)
   const focusTargetRef = useRef<HTMLElement | null>(null)
   const setFocusTarget = (element: HTMLElement | null) => {
@@ -289,7 +278,6 @@ export function IconPickerContent({
         enableImageUpload={enableImageUpload}
         enableAgentFaces={enableAgentFaces}
         usedFaceIds={usedFaceIds}
-        getSeedText={getSeedText}
         open={open}
         onClose={close}
         initialFocusRef={setFocusTarget}
@@ -309,10 +297,8 @@ function IconPickerSession({
   enableImageUpload = true,
   enableAgentFaces = false,
   usedFaceIds,
-  getSeedText,
   initialFocusRef,
 }: IconPickerContentProps & {
-  enableAgentFaces?: boolean
   /** Initial draft for each mounted dialog session; changes while open do not replace edits. */
   defaultValue?: Exclude<IconPickerInputValue, { type: 'link' }>
   onConfirm: (value: IconPickerValue) => void
@@ -323,9 +309,6 @@ function IconPickerSession({
   const { t } = useTranslation(['app', 'common'])
   const describeRequestError = useRequestErrorDescriber()
   const imageEnabled = enableImageUpload && !DISABLE_UPLOAD_IMAGE_AS_ICON
-  const [seedSnapshot] = useState<AgentFaceSeedText | undefined>(() =>
-    enableAgentFaces ? getSeedText?.() : undefined,
-  )
   const initialFace =
     enableAgentFaces && defaultValue?.type === 'emoji'
       ? getAgentFaceByIcon(defaultValue.icon)
@@ -353,7 +336,7 @@ function IconPickerSession({
     faceDraft ? parseAgentFaceId(faceDraft.icon) : undefined,
   )
   const [emoji, setEmoji] = useState<EmojiIcon | undefined>(() =>
-    defaultValue?.type === 'emoji' && !getAgentFaceByIcon(defaultValue.icon)
+    defaultValue?.type === 'emoji' && !isAgentFaceIcon(defaultValue.icon)
       ? {
           ...defaultValue,
           icon: resolveEmoji(defaultValue.icon),
@@ -361,18 +344,16 @@ function IconPickerSession({
         }
       : undefined,
   )
-  const handleFaceChange = useCallback((icon: AgentFaceIcon, accent: FacePaletteAccent) => {
-    setFaceDraft((current) =>
-      current && current.icon === icon && current.background === accent
-        ? current
-        : { type: 'emoji', icon, background: accent },
-    )
-  }, [])
-  const handleFaceBackgroundChange = useCallback((background: FacePaletteAccent) => {
-    setFaceDraft((current) =>
-      !current || current.background === background ? current : { ...current, background },
-    )
-  }, [])
+  const [faceAccents, setFaceAccents] = useState<FaceAccents>(() => {
+    const faceId = parseAgentFaceId(faceDraft?.icon)
+    return faceId && faceDraft ? { [faceId]: faceDraft.background } : {}
+  })
+  const updateFace = (icon: AgentFaceIcon, background: FacePaletteAccent) => {
+    const faceId = parseAgentFaceId(icon)
+    if (!faceId) return
+    setFaceDraft({ type: 'emoji', icon, background })
+    setFaceAccents((current) => ({ ...current, [faceId]: background }))
+  }
   const handleEmojiChange = useCallback((icon: string) => {
     setEmoji((current) =>
       current?.icon === icon
@@ -552,10 +533,9 @@ function IconPickerSession({
             firstItemRef={activeTab === 'face' ? initialFocusRef : undefined}
             value={faceDraft}
             pinnedFaceId={pinnedFaceId}
-            seedText={seedSnapshot}
-            usedFaceIds={usedFaceIds}
-            onFaceChange={handleFaceChange}
-            onBackgroundChange={handleFaceBackgroundChange}
+            accentByFaceId={faceAccents}
+            onFaceChange={updateFace}
+            onBackgroundChange={(background) => updateFace(faceDraft.icon, background)}
           />
         </TabsPanel>
       )}
@@ -618,11 +598,7 @@ function IconPickerSession({
                   currentEyes: current?.attrs.eyes,
                   currentAccent: faceDraft.background,
                 })
-                setFaceDraft({
-                  type: 'emoji',
-                  icon: next.icon,
-                  background: next.background,
-                })
+                updateFace(next.icon, next.background)
                 setPinnedFaceId(next.face.id)
                 return
               }

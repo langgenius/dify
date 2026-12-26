@@ -1,23 +1,21 @@
 import type { Ref } from 'react'
 import type { AgentFaceEntry, AgentFaceIcon, AgentFaceId, FaceEyes, FaceTop } from './faces'
 import type { FacePaletteAccent } from './palette'
-import type { AgentFaceSeedText } from './semantic-match'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
-import { useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentFaceArt } from './art'
-import { agentFaceClassifierOptions } from './classifier'
 import { formatAgentFaceIcon, getAgentFaceByIcon, getAgentFaceById } from './faces'
 import { FACE_PALETTES, resolveFacePalette } from './palette'
 import { getCuratedAgentFaces } from './selection'
-import { matchAgentFaceCandidates } from './semantic-match'
 
 export type FaceIconDraft = {
   readonly icon: AgentFaceIcon
   readonly background: FacePaletteAccent
 }
+
+export type FaceAccents = Readonly<Partial<Record<AgentFaceId, FacePaletteAccent>>>
 
 export type FaceIconEditorProps = {
   value: FaceIconDraft
@@ -27,8 +25,8 @@ export type FaceIconEditorProps = {
    * 4×5 gallery from shifting when the user clicks between grid tiles.
    */
   pinnedFaceId?: AgentFaceId
-  seedText?: AgentFaceSeedText
-  usedFaceIds?: readonly AgentFaceId[]
+  /** Accents set in this session. Other faces show, and select with, their default accent. */
+  accentByFaceId: FaceAccents
   onFaceChange: (icon: AgentFaceIcon, accent: FacePaletteAccent) => void
   onBackgroundChange: (accent: FacePaletteAccent) => void
   firstItemRef?: Ref<HTMLElement>
@@ -50,72 +48,26 @@ const TOP_I18N_KEY = {
   none: 'iconPicker.agentFace.top.none',
 } as const satisfies Record<FaceTop, `iconPicker.agentFace.top.${FaceTop}`>
 
-const GALLERY_SLOT_COUNT = 20
-
 export function FaceIconEditor({
   value,
   pinnedFaceId,
-  seedText,
-  usedFaceIds,
+  accentByFaceId,
   onFaceChange,
   onBackgroundChange,
   firstItemRef,
 }: FaceIconEditorProps) {
   const { t } = useTranslation(['app'])
   const styleLabelId = useId()
-  // If the user already picks a tile before a cold classifier chunk arrives,
-  // freeze the grid so late-arriving semantic matches never shift tiles under their cursor.
-  const [allowLateMatch, setAllowLateMatch] = useState(true)
-
   const curatedFaces = getCuratedAgentFaces()
-  const trimmedName = seedText?.name?.trim() ?? ''
-  const trimmedRole = seedText?.role?.trim() ?? ''
-  const trimmedDescription = seedText?.description?.trim() ?? ''
-  const hasSeedText = Boolean(trimmedName || trimmedRole || trimmedDescription)
-
-  const { data: classifierModel } = useQuery({
-    ...agentFaceClassifierOptions,
-    enabled: hasSeedText,
-  })
-  const activeClassifier = allowLateMatch ? classifierModel : undefined
-
   const selectedFace = getAgentFaceByIcon(value.icon) ?? curatedFaces[0]!
   const activePalette = resolveFacePalette(selectedFace.defaultPaletteIndex, value.background)
 
-  // Silently surface up to 4 semantically matched variants for the agent's text in Row 1
-  // inside the single-screen 4×5 gallery.
-  const matchedEntries =
-    hasSeedText && activeClassifier
-      ? matchAgentFaceCandidates(
-          activeClassifier,
-          { name: trimmedName, role: trimmedRole, description: trimmedDescription, usedFaceIds },
-          4,
-        )
-      : []
-
-  const matchedAccentById = new Map<AgentFaceId, FacePaletteAccent>(
-    matchedEntries.map((entry) => [entry.face.id, entry.palette.accent] as const),
-  )
-
-  const baseFaces: AgentFaceEntry[] = []
-  const baseIds = new Set<AgentFaceId>()
-  const pushBase = (face: AgentFaceEntry) => {
-    if (baseIds.has(face.id) || baseFaces.length >= GALLERY_SLOT_COUNT) return
-    baseIds.add(face.id)
-    baseFaces.push(face)
-  }
-
-  for (const entry of matchedEntries) pushBase(entry.face)
-  for (const face of curatedFaces) pushBase(face)
-
-  // If the session-pinned face (initial avatar or "Try your luck" roll) is outside `baseFaces`,
-  // swap it in-place at `pinIndex` rather than inserting and shifting the rest of the grid.
+  // A pinned face outside the curated set takes the first slot, so the other tiles never move.
   const pinnedFace = pinnedFaceId ? getAgentFaceById(pinnedFaceId) : undefined
-  const pinIndex = Math.min(matchedEntries.length, Math.max(baseFaces.length - 1, 0))
   const orderedFaces =
-    pinnedFace && !baseIds.has(pinnedFace.id)
-      ? baseFaces.map((face, index) => (index === pinIndex ? pinnedFace : face))
-      : baseFaces
+    pinnedFace && !curatedFaces.includes(pinnedFace)
+      ? [pinnedFace, ...curatedFaces.slice(1)]
+      : curatedFaces
 
   const selectedSlotIndex = orderedFaces.findIndex(
     (face) => formatAgentFaceIcon(face.id) === value.icon,
@@ -147,20 +99,19 @@ export function FaceIconEditor({
           aria-label={t(($) => $['iconPicker.agentFace.chooseFace'], { ns: 'app' })}
           value={value.icon}
           onValueChange={(nextIcon) => {
-            if (!classifierModel) setAllowLateMatch(false)
             const nextFace = getAgentFaceByIcon(nextIcon)
             if (!nextFace) return
-            const preferredAccent =
-              matchedAccentById.get(nextFace.id) ??
-              resolveFacePalette(nextFace.defaultPaletteIndex).accent
-            onFaceChange(formatAgentFaceIcon(nextFace.id), preferredAccent)
+            onFaceChange(
+              formatAgentFaceIcon(nextFace.id),
+              resolveFacePalette(nextFace.defaultPaletteIndex, accentByFaceId[nextFace.id]).accent,
+            )
           }}
           className="grid grid-cols-4 content-start justify-items-center gap-1"
         >
           {orderedFaces.map((face, index) => {
             const faceIcon = formatAgentFaceIcon(face.id)
             const isSelected = value.icon === faceIcon
-            const faceAccent = isSelected ? activePalette.accent : matchedAccentById.get(face.id)
+            const faceAccent = isSelected ? activePalette.accent : accentByFaceId[face.id]
             return (
               <RadioItem<AgentFaceIcon>
                 key={face.id}

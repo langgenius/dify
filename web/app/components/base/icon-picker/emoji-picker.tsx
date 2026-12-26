@@ -1,4 +1,4 @@
-import type { ReactNode, Ref, RefObject } from 'react'
+import type { ComponentProps, ReactNode, Ref, RefObject } from 'react'
 import type { Emoji, EmojiGroup } from './emoji-data'
 import {
   Autocomplete,
@@ -16,7 +16,12 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
-import { defaultRangeExtractor, measureElement, useVirtualizer } from '@tanstack/react-virtual'
+import {
+  defaultRangeExtractor,
+  measureElement,
+  observeElementOffset,
+  useVirtualizer,
+} from '@tanstack/react-virtual'
 import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { emojiCatalogOptions } from './emoji-data'
@@ -78,6 +83,7 @@ const EmojiGridRow = memo(
     rowIndex,
     top,
     currentEmoji,
+    onItemPointerLeave,
     onValueChange,
   }: {
     ref: Ref<HTMLDivElement>
@@ -87,6 +93,7 @@ const EmojiGridRow = memo(
     rowIndex: number
     top: number
     currentEmoji?: string
+    onItemPointerLeave: ComponentProps<typeof AutocompleteItem>['onPointerLeave']
     onValueChange: (emoji: string) => void
   }) => (
     <AutocompleteRow
@@ -103,6 +110,7 @@ const EmojiGridRow = memo(
           value={item}
           aria-label={item.label}
           onClick={() => onValueChange(item.emoji)}
+          onPointerLeave={onItemPointerLeave}
           className={cn(
             currentEmoji === item.emoji &&
               'ring-[1.5px] ring-components-option-card-option-selected-border ring-inset',
@@ -166,10 +174,18 @@ function EmojiList({
     getScrollElement: () => ref.current,
     estimateSize: (index) => (rows[index]?.type === 'label' ? labelHeight : rowHeight),
     getItemKey,
-    // Rows in a hidden tab panel report a zero size; keep the last known one.
+    // A hidden tab panel has no layout, so sizes and the scroll offset read as zero. Keep the last
+    // known ones: showing the panel again restores them without a scroll event.
     measureElement: (element, entry, instance) =>
       measureElement(element, entry, instance) ||
       instance.measurementsCache[instance.indexFromElement(element)]!.size,
+    observeElementOffset: (instance, onChange) =>
+      observeElementOffset(instance, (offset, isScrolling) =>
+        onChange(
+          instance.scrollElement?.offsetHeight ? offset : (instance.scrollOffset ?? 0),
+          isScrolling,
+        ),
+      ),
     overscan: 3,
     paddingEnd: 8,
     // Arrow keys and Enter act on mounted cells, so the highlighted row stays mounted with the rows
@@ -184,12 +200,29 @@ function EmojiList({
     },
   })
   const virtualRows = virtualizer.getVirtualItems()
+  const pointerRef = useRef({ x: 0, y: 0 })
+  // A fast scroll moves rows that are not mounted yet under a still pointer. The pointer has not left
+  // the list, so the highlight stays.
+  const handleItemPointerLeave = useCallback<
+    NonNullable<ComponentProps<typeof AutocompleteItem>['onPointerLeave']>
+  >(
+    (event) => {
+      const { clientX, clientY, relatedTarget } = event
+      const moved = clientX !== pointerRef.current.x || clientY !== pointerRef.current.y
+      if (!moved && relatedTarget instanceof Node && ref.current?.contains(relatedTarget))
+        event.preventBaseUIHandler()
+    },
+    [ref],
+  )
 
   return (
     <AutocompleteList
       ref={ref}
       aria-label={t(($) => $['iconPicker.emoji'], { ns: 'app' })}
       aria-rowcount={skeleton ? undefined : rowCount}
+      onPointerMove={(event) => {
+        pointerRef.current = { x: event.clientX, y: event.clientY }
+      }}
       className="max-h-none min-h-0 flex-1 scroll-py-8 p-0"
     >
       {skeleton ?? (
@@ -228,6 +261,7 @@ function EmojiList({
                       currentEmoji={
                         row.items.some((item) => item.emoji === value) ? value : undefined
                       }
+                      onItemPointerLeave={handleItemPointerLeave}
                       onValueChange={onValueChange}
                     />
                   )
@@ -351,8 +385,6 @@ export const EmojiPicker = ({ value, onValueChange, className, ref }: EmojiPicke
       grid
       virtualized
       autoHighlight
-      // A fast scroll leaves the pointer over unmounted rows, which would otherwise reset the highlight.
-      keepHighlight
       items={groups}
       value={search}
       onValueChange={(next, details) => {

@@ -7,11 +7,9 @@ import AppIcon from '@/app/components/base/app-icon'
 import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { installFakeApi } from '@/test/fake-api'
-import { agentFaceClassifierOptions, loadAgentFaceClassifier } from '../classifier'
 import { formatAgentFaceIcon, getAgentFaces, parseAgentFaceId } from '../faces'
 import { FACE_PALETTES } from '../palette'
 import { getCuratedAgentFaces } from '../selection'
-import { matchAgentFaceCandidates } from '../semantic-match'
 
 beforeEach(() => onTestFinished(installFakeApi({})))
 
@@ -30,21 +28,16 @@ function createClient() {
 function AgentFacePickerHarness({
   initialValue,
   enableAgentFaces = true,
-  seedText,
 }: {
   initialValue: EmojiIcon
   enableAgentFaces?: boolean
-  seedText?: { name?: string; role?: string; description?: string }
 }) {
   const [value, setValue] = useState<IconPickerValue>(initialValue)
   return (
     <>
-      <IconPicker enableAgentFaces={enableAgentFaces} value={value} onValueChange={setValue}>
+      <IconPicker value={value} onValueChange={setValue}>
         <IconPickerTrigger size="3xl" shape="circle" aria-label="Change agent icon" />
-        <IconPickerContent
-          enableImageUpload={false}
-          getSeedText={seedText ? () => seedText : undefined}
-        />
+        <IconPickerContent enableImageUpload={false} enableAgentFaces={enableAgentFaces} />
       </IconPicker>
       <output aria-label="Committed agent icon">{JSON.stringify(value)}</output>
     </>
@@ -57,112 +50,89 @@ function readFaceSlotValues(group: Element) {
   )
 }
 
-it('surfaces matched faces silently in the 4x5 grid, switches 8-color palette, and commits a face icon', async () => {
+const faceTiles = page
+  .getByRole('radiogroup', { name: 'app.iconPicker.agentFace.chooseFace', exact: true })
+  .getByRole('radio')
+const color = (name: string) =>
+  page
+    .getByRole('radiogroup', { name: 'app.iconPicker.chooseStyle', exact: true })
+    .getByRole('radio', { name: `app.iconPicker.color.${name}`, exact: true })
+const committedIcon = page.getByRole('status', { name: 'Committed agent icon', exact: true })
+const confirm = page.getByRole('button', { name: 'app.iconPicker.ok', exact: true })
+
+async function openPicker(initialValue: EmojiIcon) {
   const client = createClient()
-  const classifier = await loadAgentFaceClassifier()
-  client.setQueryData(agentFaceClassifierOptions.queryKey, classifier)
-
-  const seedText = {
-    name: 'Study Buddy',
-    description: 'A friendly tutor that explains maths step by step',
-  }
-  const expectedMatched = matchAgentFaceCandidates(classifier, seedText, 4)
-  const initialFace = getAgentFaces()[0]!
-
+  onTestFinished(() => client.clear())
   await render(
     <QueryClientProvider client={client}>
-      <AgentFacePickerHarness
-        initialValue={{
-          type: 'emoji',
-          icon: formatAgentFaceIcon(initialFace.id),
-          background: FACE_PALETTES[0].accent,
-        }}
-        seedText={seedText}
-      />
+      <AgentFacePickerHarness initialValue={initialValue} />
     </QueryClientProvider>,
   )
-
   await page.getByRole('button', { name: 'Change agent icon', exact: true }).click()
+}
 
-  // Faces tab is active by default when editing an existing face icon.
-  await expect
-    .element(page.getByRole('tab', { name: 'app.iconPicker.faces', exact: true }))
-    .toHaveAttribute('aria-selected', 'true')
+it('keeps the color set on a face after comparing it with another one', async () => {
+  const face = getCuratedAgentFaces()[1]!
+  await openPicker({ type: 'emoji', icon: formatAgentFaceIcon(face.id), background: '#F37200' })
+  await expect.element(faceTiles.nth(1)).toBeChecked()
 
-  // Gallery renders synchronously with 20 faces; Row 1 starts with the semantically matched face.
-  const faceGroup = page.getByRole('radiogroup', {
-    name: 'app.iconPicker.agentFace.chooseFace',
-    exact: true,
-  })
-  await expect.element(faceGroup).toBeVisible()
-  const faceRadios = faceGroup.getByRole('radio')
-  await expect
-    .element(faceRadios.nth(0))
-    .toHaveAttribute('aria-label', expect.stringContaining('app.iconPicker.agentFace.eyes.dots'))
-  await faceRadios.nth(0).click()
+  await color('teal').click()
+  await faceTiles.nth(5).click()
+  await expect.element(color('teal')).not.toBeChecked()
+  await faceTiles.nth(1).click()
+  await expect.element(color('teal')).toBeChecked()
 
-  // Switch dot & halftone body palette to teal (index 4, #41C4AF).
-  const styleGroup = page.getByRole('radiogroup', {
-    name: 'app.iconPicker.chooseStyle',
-    exact: true,
-  })
-  await styleGroup.getByRole('radio', { name: 'app.iconPicker.color.teal', exact: true }).click()
-
-  // Confirm commits the matched face with the selected teal accent.
-  await page.getByRole('button', { name: 'app.iconPicker.ok', exact: true }).click()
-  await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
-
-  const committed = JSON.parse(
-    page.getByRole('status', { name: 'Committed agent icon', exact: true }).element().textContent ??
-      '{}',
-  ) as EmojiIcon
-  expect(committed).toEqual({
-    type: 'emoji',
-    icon: formatAgentFaceIcon(expectedMatched[0]!.face.id),
-    background: '#41C4AF',
-  })
-
-  client.clear()
+  await confirm.click()
+  await expect.element(committedIcon).toHaveTextContent(
+    JSON.stringify({
+      type: 'emoji',
+      icon: formatAgentFaceIcon(face.id),
+      background: '#41C4AF',
+    }),
+  )
 })
 
-it('prefetches the classifier on trigger hover when enableAgentFaces is enabled and skips it when disabled', async () => {
-  const enabledClient = createClient()
-  const initialFace = getAgentFaces()[0]!
-  const { unmount } = await render(
-    <QueryClientProvider client={enabledClient}>
-      <AgentFacePickerHarness
-        enableAgentFaces
-        initialValue={{
-          type: 'emoji',
-          icon: formatAgentFaceIcon(initialFace.id),
-          background: FACE_PALETTES[0].accent,
-        }}
-      />
-    </QueryClientProvider>,
-  )
-
-  expect(enabledClient.getQueryData(agentFaceClassifierOptions.queryKey)).toBeUndefined()
-  await page.getByRole('button', { name: 'Change agent icon', exact: true }).hover()
+it('replaces an emoji with a face', async () => {
+  await openPicker({ type: 'emoji', icon: '🧸', background: '#F5F3FF' })
+  await page.getByRole('tab', { name: 'app.iconPicker.faces', exact: true }).click()
+  await faceTiles.nth(3).click()
+  await confirm.click()
   await expect
-    .poll(() => enabledClient.getQueryData(agentFaceClassifierOptions.queryKey))
-    .toBeDefined()
-  await unmount()
-  enabledClient.clear()
+    .element(committedIcon)
+    .toMatchTextContent(`"icon":"${formatAgentFaceIcon(getCuratedAgentFaces()[3]!.id)}"`)
+})
 
-  const disabledClient = createClient()
-  await render(
-    <QueryClientProvider client={disabledClient}>
-      <AgentFacePickerHarness
-        enableAgentFaces={false}
-        initialValue={{ type: 'emoji', icon: '🤖', background: '#FFEAD5' }}
-      />
-    </QueryClientProvider>,
-  )
+it('replaces a face with an emoji', async () => {
+  await openPicker({
+    type: 'emoji',
+    icon: formatAgentFaceIcon(getCuratedAgentFaces()[0]!.id),
+    background: '#F37200',
+  })
+  await page.getByRole('tab', { name: 'app.iconPicker.emoji', exact: true }).click()
+  await expect.element(confirm).toBeDisabled()
+  await page.getByRole('gridcell', { name: 'Robot', exact: true }).click()
+  await confirm.click()
+  await expect.element(committedIcon).toMatchTextContent('"icon":"🤖"')
+})
 
-  await page.getByRole('button', { name: 'Change agent icon', exact: true }).hover()
-  await new Promise((resolve) => setTimeout(resolve, 250))
-  expect(disabledClient.getQueryData(agentFaceClassifierOptions.queryKey)).toBeUndefined()
-  disabledClient.clear()
+it('shows the shuffled face selected in the gallery', async () => {
+  await openPicker({
+    type: 'emoji',
+    icon: formatAgentFaceIcon(getCuratedAgentFaces()[0]!.id),
+    background: '#F37200',
+  })
+  await expect.element(faceTiles.nth(0)).toBeChecked()
+  const random = vi.spyOn(Math, 'random').mockReturnValue(0.99)
+  onTestFinished(() => random.mockRestore())
+
+  await page.getByRole('button', { name: 'app.iconPicker.tryYourLuck', exact: true }).click()
+  await expect.element(faceTiles.nth(0)).toBeChecked()
+  const group = faceTiles.nth(0).element().closest('[role="radiogroup"]')!
+  const shuffled = readFaceSlotValues(group)[0]!
+  expect(getCuratedAgentFaces().map((face) => formatAgentFaceIcon(face.id))).not.toContain(shuffled)
+
+  await confirm.click()
+  await expect.element(committedIcon).toMatchTextContent(`"icon":"${shuffled}"`)
 })
 
 it('keeps all 20 gallery slots stationary when selecting another face after opening with an off-grid face', async () => {

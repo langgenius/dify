@@ -207,3 +207,40 @@ it('rejects several dropped images with the single-file count error', async () =
     .not.toBeInTheDocument()
   await expect.element(page.getByRole('button', { name: 'app.iconPicker.ok' })).toBeDisabled()
 })
+
+it('reports a crop when the user changes it, not when the crop area is resized', async () => {
+  const onChange = vi.fn()
+  const view = (height: number) => (
+    <div style={{ width: 320, height, display: 'flex' }}>
+      <ImageIconInput className="flex-1" onChange={onChange} />
+    </div>
+  )
+  const { rerender } = await render(view(420))
+  await uploadImage(await createImageFile())
+  const crop = page.getByRole('group', { name: 'app.iconPicker.crop' })
+  await expect.element(crop).toBeVisible()
+  await expect
+    .poll(() => onChange.mock.lastCall?.[0])
+    .toEqual(expect.objectContaining({ type: 'crop' }))
+  onChange.mockClear()
+
+  // The cropper reports a resize after a delay, so run that delay instead of waiting for it.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const area = page.getByTestId('image-drop').element()
+  const before = area.clientHeight
+  await rerender(view(360))
+  await new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  expect(area.clientHeight).toBeLessThan(before)
+  vi.runAllTimers()
+  vi.useRealTimers()
+  expect(onChange).not.toHaveBeenCalled()
+
+  ;(crop.element() as HTMLElement).focus()
+  await userEvent.keyboard('{ArrowRight}')
+  await expect.poll(() => onChange.mock.calls.length).toBe(1)
+})

@@ -22,17 +22,6 @@ export type AgentFaceId = (typeof PACKED_FACE_META)[number][0]
 const AGENT_FACE_PREFIX = 'face:' as const
 export type AgentFaceIcon = `${typeof AGENT_FACE_PREFIX}${AgentFaceId}`
 
-const EYES_SET: ReadonlySet<string> = new Set(EYES_BY_INDEX)
-const TOP_SET: ReadonlySet<string> = new Set(TOP_BY_INDEX)
-
-export function isFaceEyes(value: string): value is FaceEyes {
-  return EYES_SET.has(value)
-}
-
-export function isFaceTop(value: string): value is FaceTop {
-  return TOP_SET.has(value)
-}
-
 type AgentFaceAttrs = {
   readonly eyes: FaceEyes
   readonly top: FaceTop
@@ -245,6 +234,10 @@ function getAgentFaceRegistry(): AgentFaceRegistry {
   const byId = new Map<string, AgentFaceEntry>(list.map((face) => [face.id, face] as const))
   cachedRegistry = { list, byId }
   return cachedRegistry
+}
+
+export function isAgentFaceIcon(icon?: string | null): boolean {
+  return !!icon?.startsWith(AGENT_FACE_PREFIX)
 }
 
 export function getAgentFaces(): readonly AgentFaceEntry[] {

@@ -46,7 +46,6 @@ export type PickedAgentFace = {
 /**
  * Anti-collision picker across the 300-face library for default new-agent faces and "Try your luck".
  * Prefers unused faces, and avoids repeating the current face, eye family, or accent color back-to-back.
- * Has zero dependency on the text classifier so non-editor consumers stay <6 KB gzipped.
  */
 export function pickAntiCollisionAgentFace(
   options: {

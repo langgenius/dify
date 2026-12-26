@@ -5,7 +5,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackWebAppEvent } from '@/app/components/base/amplitude/web-app-event'
-import AnswerIcon from '@/app/components/base/answer-icon'
 import AppIcon from '@/app/components/base/app-icon'
 import SuggestedQuestions from '@/app/components/base/chat/chat/answer/suggested-questions'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -15,6 +14,7 @@ import ConnectionLoadState from '@/app/components/share/connections/connection-l
 import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
 import WebAppConnectionSetup from '@/app/components/share/connections/webapp-connection-setup'
 import { InputVarType } from '@/app/components/workflow/types'
+import { appDefaultIconBackground } from '@/config'
 import {
   AppSourceType,
   chatMessagesSender,
@@ -431,11 +431,12 @@ const ChatWrapper = () => {
   const answerIcon = isDify() ? (
     <LogoAvatar className="relative shrink-0" />
   ) : appData?.site && appData.site.use_icon_as_answer_icon ? (
-    <AnswerIcon
-      iconType={appData.site.icon_type}
-      icon={appData.site.icon}
-      background={appData.site.icon_background}
-      imageUrl={appData.site.icon_url}
+    <AppIcon
+      icon={appData.site}
+      size="large"
+      shape="circle"
+      className="text-xl"
+      fallback={{ content: '🤖', background: appDefaultIconBackground }}
     />
   ) : null
   const speechToTextTarget =

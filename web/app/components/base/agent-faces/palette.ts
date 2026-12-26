@@ -1,5 +1,3 @@
-export type FaceTemp = 'warm' | 'cool'
-
 type FacePaletteColorKey =
   | 'iconPicker.color.orange'
   | 'iconPicker.color.yellow'
@@ -14,7 +12,6 @@ type FacePaletteEntryShape = {
   readonly id: string
   readonly accent: `#${string}`
   readonly layer: `#${string}`
-  readonly temp: FaceTemp
   readonly colorKey: FacePaletteColorKey
 }
 
@@ -29,56 +26,48 @@ export const FACE_PALETTES = [
     id: 'orange',
     accent: '#F37200',
     layer: '#F4B881',
-    temp: 'warm',
     colorKey: 'iconPicker.color.orange',
   },
   {
     id: 'yellow',
     accent: '#E59B00',
     layer: '#EDCA81',
-    temp: 'warm',
     colorKey: 'iconPicker.color.yellow',
   },
   {
     id: 'pink',
     accent: '#FF74BD',
     layer: '#F9B9D6',
-    temp: 'warm',
     colorKey: 'iconPicker.color.pink',
   },
   {
     id: 'red',
     accent: '#FE4648',
     layer: '#F8A4A1',
-    temp: 'warm',
     colorKey: 'iconPicker.color.red',
   },
   {
     id: 'teal',
     accent: '#41C4AF',
     layer: '#A3DDCF',
-    temp: 'cool',
     colorKey: 'iconPicker.color.teal',
   },
   {
     id: 'green',
     accent: '#8CB800',
     layer: '#C5D781',
-    temp: 'cool',
     colorKey: 'iconPicker.color.green',
   },
   {
     id: 'lightBlue',
     accent: '#33B9FA',
     layer: '#9DD8F1',
-    temp: 'cool',
     colorKey: 'iconPicker.color.lightBlue',
   },
   {
     id: 'violet',
     accent: '#B498FF',
     layer: '#D7C9F3',
-    temp: 'cool',
     colorKey: 'iconPicker.color.violet',
   },
 ] as const satisfies readonly FacePaletteEntryShape[]
@@ -91,10 +80,6 @@ export type FacePaletteIndex = (typeof FACE_PALETTE_INDICES)[number]
 
 export function toFacePaletteIndex(index: number): FacePaletteIndex {
   return FACE_PALETTE_INDICES[index] ?? 0
-}
-
-export function isFaceTemp(value: string): value is FaceTemp {
-  return value === 'warm' || value === 'cool'
 }
 
 const paletteByAccent: ReadonlyMap<string, FacePalettePair> = new Map(

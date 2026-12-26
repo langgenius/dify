@@ -319,6 +319,20 @@ it('continues from the hovered emoji after a fast scroll', async () => {
   await expect.element(cell(306)).toHaveAttribute('data-highlighted')
 })
 
+it('keeps the chosen emoji when Enter follows the pointer leaving the list', async () => {
+  onTestFinished(() => localStorage.removeItem('dify-icon-picker-recent-emojis'))
+  const { cell } = await openLargeCatalog()
+  await cell(2).click()
+  await cell(12).hover()
+  await expect.element(cell(12)).toHaveAttribute('data-highlighted')
+  await page.getByRole('button', { name: 'app.iconPicker.ok' }).hover()
+  await expect.element(cell(12)).not.toHaveAttribute('data-highlighted')
+
+  await userEvent.keyboard('{Enter}')
+  await page.getByRole('button', { name: 'app.iconPicker.ok' }).click()
+  await expect.element(page.getByRole('status', { name: 'Saved icon' })).toHaveTextContent('f2')
+})
+
 it('does not overlap rows when the browser font size is larger', async () => {
   document.documentElement.style.fontSize = '20px'
   onTestFinished(() => {
@@ -343,4 +357,26 @@ it('returns to the same emojis after visiting another tab', async () => {
     await expect.element(cell(297)).toBeInViewport()
   }
   expect(cell(297).element().getBoundingClientRect().top).toBe(top)
+})
+
+it('returns to the same emojis after leaving the tab in the middle of a scroll', async () => {
+  const { grid, cell } = await openLargeCatalog()
+  const nextFrames = () =>
+    new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  const imageTab = page.getByRole('tab', { name: 'app.iconPicker.image' }).element() as HTMLElement
+  // The end of a scroll is detected after a delay. Let that delay run out while the tab is hidden.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  grid.element().scrollTo({ top: 1000 })
+  await nextFrames()
+  imageTab.click()
+  await nextFrames()
+  vi.advanceTimersByTime(1000)
+  vi.useRealTimers()
+  await expect.element(cell(297)).not.toBeInTheDocument()
+
+  await page.getByRole('tab', { name: 'app.iconPicker.emoji' }).click()
+  await expect.element(cell(297)).toBeInViewport()
 })
