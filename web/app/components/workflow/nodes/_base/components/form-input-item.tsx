@@ -17,21 +17,27 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { CheckboxList } from '@/app/components/base/checkbox-list'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-selector'
 import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/model-selector'
+import { isToolSettingShowOnSatisfied } from '@/app/components/plugins/plugin-detail-panel/tool-selector/utils/show-on'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { ToolDatePicker } from '@/app/components/tools/parameters/tool-date-picker'
 import { ToolDateRangePicker } from '@/app/components/tools/parameters/tool-date-range-picker'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import MixedVariableTextInput from '@/app/components/workflow/nodes/tool/components/mixed-variable-text-input'
 import { VarType } from '@/app/components/workflow/types'
-import { pluginDynamicOptionsMutationOptions } from '@/service/plugin-list-queries'
+import {
+  pluginDynamicOptionsMutationOptions,
+  pluginDynamicTreeOptionsMutationOptions,
+} from '@/service/plugin-list-queries'
 import { triggerPluginDynamicOptionsQueryOptions } from '@/service/trigger-queries'
 import { VarKindType } from '../types'
 import FormInputBoolean from './form-input-boolean'
+import FormInputDynamicTreeSelect from './form-input-dynamic-tree-select'
 import {
   filterVisibleOptions,
   getCheckboxListOptions,
@@ -43,6 +49,7 @@ import {
   getVarKindType,
   mapSelectItems,
   normalizeVariableSelectorValue,
+  serializeResourceVarInputsForDynamicOptions,
 } from './form-input-item.helpers'
 import { JsonEditorField, MultiSelectField } from './form-input-item.sections'
 import FormInputTypeSwitch from './form-input-type-switch'
@@ -74,6 +81,29 @@ type FormInputValue =
   | null
   | undefined
 
+const normalizeDynamicTreeSelectValue = (rawValue: unknown): string[] => {
+  if (Array.isArray(rawValue)) return rawValue.filter((item) => typeof item === 'string')
+
+  if (typeof rawValue === 'string' && rawValue) return [rawValue]
+
+  return []
+}
+
+const filterVisibleTreeOptions = (
+  options: FormOption[],
+  values: ResourceVarInputs,
+): FormOption[] => {
+  return options.reduce<FormOption[]>((acc, option) => {
+    if (!isToolSettingShowOnSatisfied(option.show_on, values)) return acc
+
+    const children = option.children?.length
+      ? filterVisibleTreeOptions(option.children, values)
+      : undefined
+    acc.push({ ...option, children })
+    return acc
+  }, [])
+}
+
 const FormInputItem = ({
   readOnly,
   labelId,
@@ -91,8 +121,8 @@ const FormInputItem = ({
   disableVariableInsertion = false,
 }: Props) => {
   const language = useLanguage()
+  const { t } = useTranslation(['common'])
   const [toolsOptions, setToolsOptions] = useState<FormOption[] | null>(null)
-  const [isLoadingToolsOptions, setIsLoadingToolsOptions] = useState(false)
 
   const formState = getFormInputState(schema, value[schema.variable])
 
@@ -105,6 +135,7 @@ const FormInputItem = ({
     isDate,
     isDateRange,
     isDynamicSelect,
+    isDynamicTreeSelect,
     isModelSelector,
     isMultipleSelect,
     isNumber,
@@ -120,6 +151,43 @@ const FormInputItem = ({
   } = formState
   const varInput = value[variable]
 
+  const siblingValues = useMemo(() => serializeResourceVarInputsForDynamicOptions(value), [value])
+  const parameterValuesForDynamicOptions = useMemo(
+    () => ({ ...siblingValues, ...extraParams }),
+    [siblingValues, extraParams],
+  )
+
+  const isToolDynamicSelect = Boolean(isDynamicSelect && providerType === PluginCategoryEnum.tool)
+  const isToolDynamicTreeSelect = Boolean(
+    isDynamicTreeSelect && providerType === PluginCategoryEnum.tool,
+  )
+  const toolDynamicSelectLazy = Boolean(
+    isDynamicSelect &&
+    providerType === PluginCategoryEnum.tool &&
+    schema.dynamic_select_lazy_load === true,
+  )
+  const toolDynamicTreeLazy = Boolean(
+    isDynamicTreeSelect &&
+    providerType === PluginCategoryEnum.tool &&
+    schema.dynamic_select_lazy_load === true,
+  )
+
+  const toolsOptionsLazyResetKey = useMemo(
+    () => `${currentTool?.name ?? ''}|${currentProvider?.name ?? ''}|${variable}`,
+    [currentTool?.name, currentProvider?.name, variable],
+  )
+  const [toolsOptionsLazyKeyTracker, setToolsOptionsLazyKeyTracker] =
+    useState(toolsOptionsLazyResetKey)
+  const shouldResetToolsOptionsForLazyLoad =
+    providerType === PluginCategoryEnum.tool && (isToolDynamicSelect || isToolDynamicTreeSelect)
+  if (
+    shouldResetToolsOptionsForLazyLoad &&
+    toolsOptionsLazyResetKey !== toolsOptionsLazyKeyTracker
+  ) {
+    setToolsOptionsLazyKeyTracker(toolsOptionsLazyResetKey)
+    setToolsOptions(null)
+  }
+
   const { availableVars, availableNodesWithParent } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,
     filterVar: (varPayload: Var) => {
@@ -130,7 +198,13 @@ const FormInputItem = ({
   })
 
   // Fetch dynamic options hook for tools
-  const { mutateAsync: fetchDynamicOptions } = useMutation(pluginDynamicOptionsMutationOptions())
+  const { mutate: fetchDynamicOptions, isPending: flatPending } = useMutation(
+    pluginDynamicOptionsMutationOptions(),
+  )
+
+  const { mutate: fetchDynamicTreeOptions, isPending: treePending } = useMutation(
+    pluginDynamicTreeOptionsMutationOptions(),
+  )
 
   // Fetch dynamic options hook for triggers
   const { data: triggerDynamicOptions, isLoading: isTriggerOptionsLoading } = useQuery({
@@ -158,6 +232,14 @@ const FormInputItem = ({
   const triggerOptions = triggerDynamicOptions?.options
   const dynamicOptions =
     providerType === PluginCategoryEnum.trigger ? (triggerOptions ?? toolsOptions) : toolsOptions
+  const shouldLoadToolOptions = Boolean(
+    currentTool &&
+    currentProvider &&
+    (isToolDynamicTreeSelect || (isToolDynamicSelect && !staticSchema)),
+  )
+  const isLoadingToolsOptions =
+    shouldLoadToolOptions &&
+    (toolsOptions === null || (isDynamicTreeSelect ? treePending : flatPending))
   const isLoadingOptions =
     providerType === PluginCategoryEnum.trigger
       ? isTriggerOptionsLoading || isLoadingToolsOptions
@@ -166,53 +248,58 @@ const FormInputItem = ({
   const pluginId = currentProvider?.plugin_id || ''
   const providerName = currentProvider?.name || ''
   const toolName = currentTool?.name || ''
-  const hasCurrentTool = Boolean(currentTool)
-  const hasCurrentProvider = Boolean(currentProvider)
 
-  // Fetch dynamic options for tools only (triggers use hook directly)
-  useEffect(() => {
-    const fetchPanelDynamicOptions = async () => {
-      if (
-        !staticSchema &&
-        isDynamicSelect &&
-        hasCurrentTool &&
-        hasCurrentProvider &&
-        providerType === PluginCategoryEnum.tool
-      ) {
-        setIsLoadingToolsOptions(true)
-        try {
-          const data = await fetchDynamicOptions({
-            plugin_id: pluginId,
-            provider: providerName,
-            action: toolName,
-            parameter: variable || '',
-            provider_type: providerType,
-            extra: extraParams,
-          })
-          setToolsOptions(data?.options || [])
-        } catch (error) {
+  const providerCredentialId = currentProvider?.credential_id
+  const loadToolOptions = useCallback(
+    (parameters: Record<string, unknown>) => {
+      if (!shouldLoadToolOptions) return
+
+      const input = {
+        plugin_id: pluginId,
+        provider: providerName,
+        action: toolName,
+        parameter: variable || '',
+        credential_id: providerCredentialId,
+        parameter_values: { ...parameters, ...extraParams },
+      }
+      const handlers = {
+        onSuccess: (data: { options: FormOption[] }) => setToolsOptions(data.options),
+        onError: (error: unknown) => {
           console.error('Failed to fetch dynamic options:', error)
           setToolsOptions([])
-        } finally {
-          setIsLoadingToolsOptions(false)
-        }
+        },
       }
-    }
+      if (isDynamicTreeSelect) fetchDynamicTreeOptions(input, handlers)
+      else fetchDynamicOptions(input, handlers)
+    },
+    [
+      shouldLoadToolOptions,
+      isDynamicTreeSelect,
+      pluginId,
+      providerName,
+      toolName,
+      providerCredentialId,
+      variable,
+      extraParams,
+      fetchDynamicOptions,
+      fetchDynamicTreeOptions,
+    ],
+  )
 
-    fetchPanelDynamicOptions()
-  }, [
-    staticSchema,
-    isDynamicSelect,
-    hasCurrentTool,
-    hasCurrentProvider,
-    pluginId,
-    providerName,
-    toolName,
-    variable,
-    extraParams,
-    providerType,
-    fetchDynamicOptions,
-  ])
+  // Read sibling inputs at request time without refetching on every keystroke.
+  const readSiblingValues = useEffectEvent(() => siblingValues)
+  useEffect(() => {
+    loadToolOptions(readSiblingValues())
+  }, [loadToolOptions])
+
+  const handleToolOptionsOpen = (open: boolean) => {
+    if (open) loadToolOptions(siblingValues)
+  }
+  const toolDynamicSelectOnOpenChange = toolDynamicSelectLazy ? handleToolOptionsOpen : undefined
+  const toolDynamicTreeOnOpenChange = toolDynamicTreeLazy ? handleToolOptionsOpen : undefined
+
+  /** Keep non-lazy dynamic fields disabled while their initial options are loading. */
+  const lockDynamicSelectWhileLoading = isLoadingOptions && !toolDynamicSelectLazy
 
   const handleTypeChange = (newType: string) => {
     if (newType === VarKindType.variable) {
@@ -288,6 +375,10 @@ const FormInputItem = ({
   const visibleDynamicOptions = useMemo(
     () => filterVisibleOptions(dynamicOptions || options || [], value),
     [dynamicOptions, options, value],
+  )
+  const visibleDynamicTreeOptions = useMemo(
+    () => filterVisibleTreeOptions(toolsOptions || options || [], value),
+    [toolsOptions, options, value],
   )
   const staticSelectItems = useMemo(
     () => mapSelectItems(visibleSelectOptions, language),
@@ -437,14 +528,15 @@ const FormInputItem = ({
       {isDynamicSelect && !isMultipleSelect && (
         <Select
           value={selectedDynamicOption?.value ?? null}
-          disabled={readOnly || isLoadingOptions}
+          disabled={readOnly || lockDynamicSelectWhileLoading}
           onValueChange={(value) => value && handleValueChange(value)}
+          onOpenChange={toolDynamicSelectOnOpenChange}
         >
           <SelectTrigger className="min-w-0 grow">
             <SelectValue>
               {selectedDynamicOption?.name ??
                 (isLoadingOptions
-                  ? 'Loading...'
+                  ? t(($) => $['dynamicSelect.loading'])
                   : (placeholder?.[language] ?? placeholder?.en_US ?? ''))}
             </SelectValue>
             <SelectIcon />
@@ -462,13 +554,29 @@ const FormInputItem = ({
       )}
       {isDynamicSelect && isMultipleSelect && (
         <MultiSelectField
-          disabled={readOnly || isLoadingOptions}
+          disabled={readOnly || lockDynamicSelectWhileLoading}
           isLoading={isLoadingOptions}
           value={(varInput?.value as string[] | undefined) || []}
           items={dynamicSelectItems}
           onChange={handleValueChange}
+          onOpenChange={toolDynamicSelectOnOpenChange}
           placeholder={placeholder?.[language] || placeholder?.en_US}
           selectedLabel={selectedLabels}
+        />
+      )}
+      {isDynamicTreeSelect && isConstant && (
+        <FormInputDynamicTreeSelect
+          disabled={readOnly}
+          isLoading={isLoadingOptions}
+          multiple={isMultipleSelect}
+          value={normalizeDynamicTreeSelectValue(varInput?.value)}
+          options={visibleDynamicTreeOptions}
+          onChange={handleValueChange}
+          onPanelOpenChange={toolDynamicTreeOnOpenChange}
+          placeholder={
+            placeholder?.[language] || placeholder?.en_US || t(($) => $['placeholder.select'])
+          }
+          language={language}
         />
       )}
       {isShowJSONEditor && isConstant && (
@@ -513,6 +621,12 @@ const FormInputItem = ({
           currentTool={currentTool}
           currentProvider={currentProvider}
           isFilterFileVar={isBoolean}
+          {...((isDynamicSelect || isDynamicTreeSelect) && providerType === PluginCategoryEnum.tool
+            ? {
+                dynamicSelectParameterValues: parameterValuesForDynamicOptions,
+                dynamicSelectLazy: schema.dynamic_select_lazy_load === true,
+              }
+            : {})}
         />
       )}
     </div>

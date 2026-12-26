@@ -59,9 +59,8 @@ export function marketplaceCollectionPluginsQueryOptions({
   })
 }
 
-// Untranslated labels fall back to en_US, matching renderI18nObject. Dynamic options have no
-// display conditions.
-const toDynamicOption = ({ value, label, icon }: PluginParameterOption): FormOption => ({
+// Untranslated labels fall back to en_US, matching renderI18nObject.
+const toDynamicOption = ({ value, label, icon, show_on }: PluginParameterOption): FormOption => ({
   value,
   label: {
     en_US: label.en_US,
@@ -70,27 +69,59 @@ const toDynamicOption = ({ value, label, icon }: PluginParameterOption): FormOpt
     ...(label.pt_BR != null && { pt_BR: label.pt_BR }),
   },
   icon: icon ?? undefined,
-  show_on: [],
+  show_on: show_on ?? [],
+})
+
+type PluginDynamicParameterInput = {
+  plugin_id: string
+  provider: string
+  action: string
+  parameter: string
+  credential_id?: string | null
+  parameter_values?: Record<string, unknown>
+}
+
+export const dynamicParameterQuery = ({
+  credential_id,
+  parameter_values,
+  ...query
+}: PluginDynamicParameterInput) => ({
+  ...query,
+  ...(credential_id ? { credential_id } : {}),
+  ...(parameter_values && Object.keys(parameter_values).length > 0
+    ? { parameter_values: JSON.stringify(parameter_values) }
+    : {}),
 })
 
 export const selectDynamicOptions = ({ options }: { options: PluginParameterOption[] }) =>
   options.map(toDynamicOption)
 
-type PluginDynamicOptionsInput = {
-  plugin_id: string
-  provider: string
-  action: string
-  parameter: string
-  provider_type: 'tool' | 'trigger'
-  extra?: Record<string, unknown>
-}
-
 export function pluginDynamicOptionsMutationOptions() {
   return mutationOptions({
-    mutationFn: ({ extra, ...query }: PluginDynamicOptionsInput) =>
+    mutationFn: ({
+      provider_type = 'tool',
+      ...input
+    }: PluginDynamicParameterInput & { provider_type?: 'tool' | 'trigger' }) =>
       consoleClient.workspaces.current.plugin.parameters.dynamicOptions
-        .get({ query: { ...query, ...extra } })
-        .then(({ options }) => ({ options: options.map(toDynamicOption) })),
+        .get({ query: { ...dynamicParameterQuery(input), provider_type } })
+        .then(({ options }) => ({ options: selectDynamicOptions({ options }) })),
+  })
+}
+
+const toTreeFormOption = (option: PluginParameterOption): FormOption => ({
+  ...toDynamicOption(option),
+  children: option.children?.map(toTreeFormOption),
+})
+
+export const selectDynamicTreeOptions = ({ options }: { options: PluginParameterOption[] }) =>
+  options.map(toTreeFormOption)
+
+export function pluginDynamicTreeOptionsMutationOptions() {
+  return mutationOptions({
+    mutationFn: (input: PluginDynamicParameterInput) =>
+      consoleClient.workspaces.current.plugin.parameters.dynamicTreeOptions
+        .get({ query: dynamicParameterQuery(input) })
+        .then(({ options }) => ({ options: selectDynamicTreeOptions({ options }) })),
   })
 }
 

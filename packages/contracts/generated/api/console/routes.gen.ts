@@ -2443,6 +2443,9 @@ export const consoleRoutes: ConsoleRoutes = {
           dynamicOptionsWithCredentials: {
             post: 'POST /workspaces/current/plugin/parameters/dynamic-options-with-credentials',
           },
+          dynamicTreeOptions: {
+            get: 'GET /workspaces/current/plugin/parameters/dynamic-tree-options',
+          },
         },
         permission: {
           change: { post: 'POST /workspaces/current/plugin/permission/change' },

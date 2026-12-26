@@ -1,5 +1,5 @@
 import type { SelectProps } from '@langgenius/dify-ui/select'
-import type { ChangeEvent } from 'react'
+import type { ChangeEvent, ComponentProps } from 'react'
 import type {
   CredentialFormSchema,
   CredentialFormSchemaNumberInput,
@@ -19,17 +19,38 @@ import {
 import { memo, useMemo } from 'react'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import FormInputDynamicTreeSelect from '@/app/components/workflow/nodes/_base/components/form-input-dynamic-tree-select'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 
 type Props = Pick<SelectProps<string>, 'onOpenChange'> & {
   schema: Partial<CredentialFormSchema>
   readonly: boolean
-  value: string
-  onChange: (value: string | number, varKindType: VarKindType, varInfo?: Var) => void
+  value: string | string[]
+  onChange: (value: string | number | string[], varKindType: VarKindType, varInfo?: Var) => void
+  onPanelOpenChange?: ComponentProps<typeof FormInputDynamicTreeSelect>['onPanelOpenChange']
   isLoading?: boolean
 }
 
 const DEFAULT_SCHEMA = {} as CredentialFormSchema
+
+const normalizeDynamicTreeConstantValue = (raw: string | string[]): string[] => {
+  if (Array.isArray(raw)) return raw.filter((item) => typeof item === 'string')
+
+  if (typeof raw === 'string' && raw) return [raw]
+
+  return []
+}
+
+const normalizeTreeMultipleFlag = (schema: Partial<CredentialFormSchema>): boolean => {
+  const m = (schema as CredentialFormSchemaSelect & { multiple?: boolean | string | number })
+    .multiple
+  if (typeof m === 'string') {
+    const normalized = m.trim().toLowerCase()
+    if (normalized === 'true') return true
+    if (normalized === 'false') return false
+  }
+  return m === true || m === 1
+}
 
 const ConstantField = ({
   schema = DEFAULT_SCHEMA,
@@ -37,6 +58,7 @@ const ConstantField = ({
   value,
   onChange,
   onOpenChange,
+  onPanelOpenChange,
   isLoading,
 }: Props) => {
   const language = useLanguage()
@@ -58,6 +80,8 @@ const ConstantField = ({
     value = value === null ? '' : value
     onChange(value, VarKindType.constant)
   }
+
+  const treeMultiple = normalizeTreeMultipleFlag(schema)
 
   return (
     <>
@@ -87,11 +111,27 @@ const ConstantField = ({
           </SelectContent>
         </Select>
       )}
+      {schema.type === FormTypeEnum.dynamicTreeSelect && (
+        <FormInputDynamicTreeSelect
+          disabled={readonly}
+          isLoading={isLoading}
+          multiple={treeMultiple}
+          value={normalizeDynamicTreeConstantValue(value)}
+          options={(schema as CredentialFormSchemaSelect).options}
+          onChange={(vals) => {
+            if (treeMultiple) onChange(vals, VarKindType.constant)
+            else onChange(vals[0] ?? '', VarKindType.constant)
+          }}
+          onPanelOpenChange={onPanelOpenChange}
+          placeholder={placeholder?.[language] || placeholder?.en_US}
+          language={language}
+        />
+      )}
       {schema.type === FormTypeEnum.textNumber && (
         <input
           type="number"
           className="h-8 w-full overflow-hidden rounded-lg bg-workflow-block-parma-bg p-2 text-[13px] leading-8 font-normal text-text-secondary placeholder:text-components-input-text-placeholder focus:outline-hidden"
-          value={value}
+          value={typeof value === 'string' || typeof value === 'number' ? String(value) : ''}
           onChange={handleStaticChange}
           readOnly={readonly}
           placeholder={placeholder?.[language] || placeholder?.en_US}
