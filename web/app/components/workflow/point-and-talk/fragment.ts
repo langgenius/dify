@@ -35,11 +35,8 @@ import {
   NODE_WIDTH_X_OFFSET,
   X_OFFSET,
 } from '../constants'
-import {
-  getNodeUsedVars,
-  toNodeOutputVars,
-  updateNodeVars,
-} from '../nodes/_base/components/variable/utils'
+import { getNodeUsedVars, updateNodeVars } from '../nodes/_base/components/variable/node-used-vars'
+import { toNodeOutputVars } from '../nodes/_base/components/variable/utils'
 import { HUMAN_INPUT_TIMEOUT_HANDLE } from '../nodes/human-input/shared/constants'
 import { BlockEnum, InputVarType, PromptRole, VarType } from '../types'
 import {

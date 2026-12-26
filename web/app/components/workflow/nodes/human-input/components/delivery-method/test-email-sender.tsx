@@ -1,6 +1,6 @@
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { EmailConfig, FormInputItem } from '../../types'
-import type { Node, NodeOutPutVar, Var } from '@/app/components/workflow/types'
+import type { BlockEnum, Node, NodeOutPutVar, Var } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -23,7 +23,7 @@ import { getInputVars as doGetInputVars } from '@/app/components/base/prompt-edi
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import FormItem from '@/app/components/workflow/nodes/_base/components/before-run-form/form-item'
 import { formatValue } from '@/app/components/workflow/nodes/_base/components/before-run-form/helpers'
-import { getNodeInfoById } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { getNodeInfoById } from '@/app/components/workflow/nodes/_base/components/variable/node-used-vars'
 import {
   isConversationVar,
   isENV,
@@ -172,7 +172,7 @@ const EmailSenderContent = ({
 
       return {
         label: {
-          nodeType: varInfo?.type,
+          nodeType: varInfo?.type as BlockEnum,
           nodeName: varInfo?.title || availableNodes[0]?.data.title || '',
           variable: isSystemVar(item) ? item.join('.') : item[item.length - 1]!,
           isChatVar: isConversationVar(item),

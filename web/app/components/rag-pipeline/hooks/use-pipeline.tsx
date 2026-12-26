@@ -5,7 +5,7 @@ import { getOutgoers, useStoreApi } from 'reactflow'
 import {
   findUsedVarNodes,
   updateNodeVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+} from '@/app/components/workflow/nodes/_base/components/variable/node-used-vars'
 import { BlockEnum } from '@/app/components/workflow/types'
 
 export const usePipeline = () => {
