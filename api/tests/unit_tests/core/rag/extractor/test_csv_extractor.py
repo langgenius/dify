@@ -57,6 +57,24 @@ class TestCSVExtractor:
         assert len(docs) == 1
         assert docs[0].page_content == "10: a;20: b"
 
+    @pytest.mark.parametrize("extra_field", ["", "extra"])
+    def test_extract_rejects_rows_that_cause_implicit_index_inference(self, tmp_path: Path, extra_field: str) -> None:
+        file_path = tmp_path / "data.csv"
+        file_path.write_text(f"sku,description\n00123,Blue pen,{extra_field}\n00456,Black pen\n", encoding="utf-8")
+
+        with pytest.raises(ValueError, match="more fields than the CSV header"):
+            CSVExtractor(str(file_path), encoding="utf-8").extract()
+
+    def test_extract_honors_explicit_index_column(self, tmp_path: Path) -> None:
+        file_path = tmp_path / "data.csv"
+        file_path.write_text("sku,description\n00123,Blue pen\n", encoding="utf-8")
+
+        docs = CSVExtractor(str(file_path), encoding="utf-8", csv_args={"index_col": "sku"}).extract()
+
+        assert len(docs) == 1
+        assert docs[0].page_content == "description: Blue pen"
+        assert docs[0].metadata["row"] == "00123"
+
     def test_extract_honors_explicit_csv_args(self, tmp_path: Path) -> None:
         file_path = tmp_path / "data.csv"
         file_path.write_text("value;body\n00123;NA\n", encoding="utf-8")

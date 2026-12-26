@@ -57,10 +57,19 @@ class CSVExtractor(BaseExtractor):
         return docs
 
     def _read_from_file(self, csvfile) -> list[Document]:
+        """Read an open CSV stream into documents with values under their declared columns.
+
+        Raise ValueError before producing documents if the parser infers an undeclared row index.
+        """
         docs = []
         try:
             # load csv file into pandas dataframe
             df = pd.read_csv(csvfile, on_bad_lines="skip", **self.csv_args)
+            if self.csv_args.get("index_col") is None and not isinstance(df.index, pd.RangeIndex):
+                raise ValueError(
+                    "The first data row has more fields than the CSV header. "
+                    "Check for extra delimiters or missing column names."
+                )
 
             # check source column exists
             if self.source_column and self.source_column not in df.columns:
