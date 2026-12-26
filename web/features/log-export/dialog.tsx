@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import { useLogCountSummary } from '@/features/logs/log-counts'
+import { LogPreviewSummary } from '@/features/logs/log-preview-summary'
 import { describeRequestError } from '@/service/request-error-message'
 import { LogExportProgressBar } from './progress-bar'
 import { useLogExportProgressDisplay } from './use-log-export'
@@ -261,14 +262,10 @@ export function LogExportFiltersForm({
         <div className="min-w-0 space-y-4">{children}</div>
         {requiresUpgrade && <LogUpgradeNotice action="export" />}
         {!requiresUpgrade && !taskInProgress && !retryMode && (
-          <div className="min-h-14 space-y-0.5 rounded-xl bg-background-section p-3">
-            <p role="status" className="system-sm-semibold text-text-secondary">
-              {summary}
-            </p>
-            {showDescription && (
-              <p className="system-xs-regular text-text-tertiary">{description}</p>
-            )}
-          </div>
+          <LogPreviewSummary
+            summary={summary}
+            description={showDescription ? description : undefined}
+          />
         )}
         {lastExport && <LastLogExport {...lastExport} timezone={timezone} />}
       </DialogBody>

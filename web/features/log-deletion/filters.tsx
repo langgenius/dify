@@ -24,6 +24,7 @@ import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { LogSelectField } from '@/features/logs/filters/log-select-field'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { useLogCountSummary } from '@/features/logs/log-counts'
+import { LogPreviewSummary } from '@/features/logs/log-preview-summary'
 import { isTimeoutError, isUnansweredRequest } from '@/service/client-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { LogDeletionConfirmation } from './confirmation'
@@ -94,6 +95,11 @@ export function LogDeletionPanel<TParams extends DeletionTarget, TError>({
   function changeSelection(changes: Partial<DeletionSelection>) {
     create.reset()
     setSelection((previous) => ({ ...previous, ...changes }))
+  }
+
+  function retryPreview() {
+    create.reset()
+    void preview.refetch()
   }
 
   if (create.isSuccess) {
@@ -196,27 +202,11 @@ export function LogDeletionPanel<TParams extends DeletionTarget, TError>({
             onValueChange={(identities) => changeSelection({ identities })}
           />
         </Field>
-        <div className="flex items-center gap-2 rounded-xl bg-background-section p-3">
-          <p
-            role={message ? 'alert' : 'status'}
-            className="flex-1 system-sm-semibold text-text-secondary"
-          >
-            {message ?? summary}
-          </p>
-          {message && filters && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                create.reset()
-                void preview.refetch()
-              }}
-            >
-              {t(($) => $['operation.retry'], { ns: 'common' })}
-            </Button>
-          )}
-        </div>
+        <LogPreviewSummary
+          summary={summary}
+          error={message}
+          onRetry={filters ? retryPreview : undefined}
+        />
       </DialogBody>
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="secondary" />}>
