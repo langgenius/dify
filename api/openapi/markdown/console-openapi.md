@@ -1502,6 +1502,135 @@ Create or update Agent App message feedback
 | 404 | Agent or message not found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /agent/{agent_id}/log-deletions
+**List deletion history for this target, newest first**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path | Agent ID | Yes | string (uuid) |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | List deletion history for this target, newest first | **application/json**: [LogDeletionTaskListResponse](#logdeletiontasklistresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /agent/{agent_id}/log-deletions
+**Submit the exact selection returned by the latest nonempty preview**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path | Agent ID | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [LogDeletionCreatePayload](#logdeletioncreatepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 202 | Submit the exact selection returned by the latest nonempty preview | **application/json**: [LogDeletionTaskResponse](#logdeletiontaskresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [LogDeletionPreviewRequiredError](#logdeletionpreviewrequirederror)<br>[LogDeletionTaskInProgressError](#logdeletiontaskinprogresserror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/log-deletions/latest
+**Find the latest deletion for this target**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path | Agent ID | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Find the latest deletion for this target | **application/json**: [LogDeletionLatestResponse](#logdeletionlatestresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /agent/{agent_id}/log-deletions/preview
+**Count eligible live logs within the inclusive time range**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path | Agent ID | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [AgentLogDeletionPreviewPayload](#agentlogdeletionpreviewpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Count eligible live logs within the inclusive time range | **application/json**: [LogDeletionPreviewResponse](#logdeletionpreviewresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [LogDeletionPreviewRequiredError](#logdeletionpreviewrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/log-deletions/{task_id}
+**Inspect a deletion and its committed counts**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path | Agent ID | Yes | string (uuid) |
+| task_id | path | Deletion task ID | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Inspect a deletion and its committed counts | **application/json**: [LogDeletionTaskResponse](#logdeletiontaskresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[LogDeletionTaskNotFoundError](#logdeletiontasknotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /agent/{agent_id}/log-deletions/{task_id}/cancel
+**Cancel a pending deletion or request a stop after the current batch**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path | Agent ID | Yes | string (uuid) |
+| task_id | path | Deletion task ID | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Cancel a pending deletion or request a stop after the current batch | **application/json**: [LogDeletionTaskResponse](#logdeletiontaskresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[LogDeletionTaskNotFoundError](#logdeletiontasknotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [LogDeletionTaskNotCancelableError](#logdeletiontasknotcancelableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /agent/{agent_id}/log-exports
 **Admit the caller and return the Agent's task ID after the normalized filters are saved**
 
@@ -4197,6 +4326,135 @@ Update application icon
 | ---- | ----------- | ------ |
 | 200 | Icon updated successfully | **application/json**: [AppDetail](#appdetail)<br> |
 | 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/log-deletions
+**List deletion history for this target, newest first**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path | Application ID | Yes | string (uuid) |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | List deletion history for this target, newest first | **application/json**: [LogDeletionTaskListResponse](#logdeletiontasklistresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /apps/{app_id}/log-deletions
+**Submit the exact selection returned by the latest nonempty preview**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path | Application ID | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [LogDeletionCreatePayload](#logdeletioncreatepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 202 | Submit the exact selection returned by the latest nonempty preview | **application/json**: [LogDeletionTaskResponse](#logdeletiontaskresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [LogDeletionPreviewRequiredError](#logdeletionpreviewrequirederror)<br>[LogDeletionTaskInProgressError](#logdeletiontaskinprogresserror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/log-deletions/latest
+**Find the latest deletion for this target**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path | Application ID | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Find the latest deletion for this target | **application/json**: [LogDeletionLatestResponse](#logdeletionlatestresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /apps/{app_id}/log-deletions/preview
+**Count eligible live logs within the inclusive time range**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path | Application ID | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [AppLogDeletionPreviewPayload](#applogdeletionpreviewpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Count eligible live logs within the inclusive time range | **application/json**: [LogDeletionPreviewResponse](#logdeletionpreviewresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [LogDeletionPreviewRequiredError](#logdeletionpreviewrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/log-deletions/{task_id}
+**Inspect a deletion and its committed counts**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path | Application ID | Yes | string (uuid) |
+| task_id | path | Deletion task ID | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Inspect a deletion and its committed counts | **application/json**: [LogDeletionTaskResponse](#logdeletiontaskresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[LogDeletionTaskNotFoundError](#logdeletiontasknotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /apps/{app_id}/log-deletions/{task_id}/cancel
+**Cancel a pending deletion or request a stop after the current batch**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path | Application ID | Yes | string (uuid) |
+| task_id | path | Deletion task ID | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Cancel a pending deletion or request a stop after the current batch | **application/json**: [LogDeletionTaskResponse](#logdeletiontaskresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[LogDeletionTaskNotFoundError](#logdeletiontasknotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [LogDeletionTaskNotCancelableError](#logdeletiontasknotcancelableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/messages/{message_id}
@@ -23986,6 +24244,22 @@ authorizes execution. Names/descriptions are author guidance, not authority.
 | updated_at | integer |  | No |
 | user_rate | number |  | No |
 
+#### AgentLogDeletionPreviewPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| filters | [AgentLogDeletionSelection](#agentlogdeletionselection) |  | Yes |
+
+#### AgentLogDeletionSelection
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_ids | [ string (uuid) ] |  | Yes |
+| end | dateTime |  | Yes |
+| end_user_ids | [ string (uuid) ] |  | Yes |
+| log_kind | string |  | Yes |
+| start | dateTime |  | Yes |
+
 #### AgentLogExportCountsResponse
 
 | Name | Type | Description | Required |
@@ -26052,6 +26326,12 @@ The app is deployed, or being deployed, to one or more environments. Undeploy it
 | published | boolean | Filter workflow and advanced-chat apps by whether they have a published version | No |
 | sort_by | string, <br>**Available values:** "earliest_created", "last_modified", "recently_created", <br>**Default:** last_modified | Sort apps by last modified, recently created, or earliest created<br>*Enum:* `"earliest_created"`, `"last_modified"`, `"recently_created"` | No |
 | tag_ids | [ string ] | Filter by tag IDs | No |
+
+#### AppLogDeletionPreviewPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| filters | [ConversationLogDeletionSelection](#conversationlogdeletionselection)<br>[WorkflowLogDeletionSelection](#workflowlogdeletionselection) |  | Yes |
 
 #### AppMCPServerResponse
 
@@ -28365,6 +28645,12 @@ Query params for selecting contacts in workflow editors.
 | id | string |  | Yes |
 | question | string |  | No |
 
+#### ConversationAnnotationFilter
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ConversationAnnotationFilter | string, <br>**Available values:** "all", "annotated", "not_annotated" |  |  |
+
 #### ConversationAnnotationHitHistory
 
 | Name | Type | Description | Required |
@@ -28435,6 +28721,17 @@ The conversation has no message from which to generate a name.
 | last_id | string |  | No |
 | limit | integer, <br>**Default:** 20 |  | No |
 | pinned | boolean |  | No |
+
+#### ConversationLogDeletionSelection
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_ids | [ string (uuid) ] |  | Yes |
+| annotation_status | [ConversationAnnotationFilter](#conversationannotationfilter) |  | Yes |
+| end | dateTime |  | Yes |
+| end_user_ids | [ string (uuid) ] |  | Yes |
+| log_kind | string |  | Yes |
+| start | dateTime |  | Yes |
 
 #### ConversationLogExportCountsResponse
 
@@ -37448,6 +37745,97 @@ Paginated response body for organization candidate search.
 | configs | [ object ] |  | No |
 | enabled | boolean |  | No |
 
+#### LogDeletionCreatePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| confirmation_name | string |  | Yes |
+| preview_id | string (uuid) |  | Yes |
+
+#### LogDeletionLatestResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| task | [LogDeletionTaskResponse](#logdeletiontaskresponse) | Latest task for this target, including terminal tasks. | Yes |
+
+#### LogDeletionPreviewRequiredError
+
+Preview this selection again before deleting logs.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogDeletionPreviewRequiredError |  | Preview this selection again before deleting logs. |  |
+
+#### LogDeletionPreviewResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| log_count | integer | Eligible conversations or workflow runs. Null if counting timed out. | Yes |
+| preview_id | string | Single-use confirmation for this selection. Null for a timeout or no eligible logs. | Yes |
+| row_count | integer | Eligible messages or workflow runs. Null if counting timed out. | Yes |
+| target_name | string | Type this exact application or Agent name to confirm deletion. | Yes |
+
+#### LogDeletionStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogDeletionStatus | string, <br>**Available values:** "canceled", "completed", "failed", "pending", "processing" |  |  |
+
+#### LogDeletionTaskInProgressError
+
+This application already has an active deletion task.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogDeletionTaskInProgressError |  | This application already has an active deletion task. |  |
+
+#### LogDeletionTaskListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| has_more | boolean |  | Yes |
+| items | [ [LogDeletionTaskResponse](#logdeletiontaskresponse) ] |  | Yes |
+| limit | integer |  | Yes |
+| page | integer |  | Yes |
+| total | integer |  | Yes |
+
+#### LogDeletionTaskNotCancelableError
+
+Only pending or processing deletions can be stopped.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogDeletionTaskNotCancelableError |  | Only pending or processing deletions can be stopped. |  |
+
+#### LogDeletionTaskNotFoundError
+
+Log deletion task not found.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogDeletionTaskNotFoundError |  | Log deletion task not found. |  |
+
+#### LogDeletionTaskResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| cancel_requested | boolean |  | Yes |
+| completed_at | string |  | Yes |
+| created_at | dateTime |  | Yes |
+| cutoff_at | dateTime |  | Yes |
+| deleted_log_count | integer |  | Yes |
+| deleted_row_count | integer |  | Yes |
+| error_code | string |  | Yes |
+| error_message | string |  | Yes |
+| estimated_count | integer |  | Yes |
+| filters | [ConversationLogDeletionSelection](#conversationlogdeletionselection)<br>[WorkflowLogDeletionSelection](#workflowlogdeletionselection)<br>[AgentLogDeletionSelection](#agentlogdeletionselection) |  | Yes |
+| requested_by | string (uuid) | Workspace account that submitted the deletion. | Yes |
+| skipped_count | integer |  | Yes |
+| started_at | string |  | Yes |
+| status | [LogDeletionStatus](#logdeletionstatus) |  | Yes |
+| task_id | string (uuid) |  | Yes |
+| updated_at | dateTime |  | Yes |
+
 #### LogExportDownloadUrlResponse
 
 Short-lived URL for downloading a completed CSV export.
@@ -41885,6 +42273,14 @@ Counts refer to data records. Headers and file-level diagnostics are not records
 | output_variable_name | string |  | Yes |
 | type | string |  | No |
 
+#### ServiceUnavailableError
+
+The service is temporarily unavailable. Please retry later.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ServiceUnavailableError |  | The service is temporarily unavailable. Please retry later. |  |
+
 #### SetContactIMOverrideRequest
 
 Request body for setting one workspace-scoped IM override.
@@ -45315,6 +45711,17 @@ tenant's default model. The underlying generator never raises — an empty
 | page | integer, <br>**Default:** 1 |  | No |
 | user_id | string |  | No |
 
+#### WorkflowLogDeletionSelection
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_ids | [ string (uuid) ] |  | Yes |
+| created_at__after | dateTime |  | Yes |
+| created_at__before | dateTime |  | Yes |
+| end_user_ids | [ string (uuid) ] |  | Yes |
+| log_kind | string |  | Yes |
+| status | [WorkflowTerminalStatus](#workflowterminalstatus) | Null selects all terminal statuses. | Yes |
+
 #### WorkflowLogExportCreatePayload
 
 Submit unpaginated preview filters and their display labels for the export.
@@ -45846,6 +46253,14 @@ Workflow run not found.
 | enabled | boolean |  | No |
 | model | object |  | No |
 | prompt | string |  | No |
+
+#### WorkflowTerminalStatus
+
+Terminal workflow execution statuses eligible for deletion filters.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| WorkflowTerminalStatus | string, <br>**Available values:** "failed", "partial-succeeded", "stopped", "succeeded" | Terminal workflow execution statuses eligible for deletion filters. |  |
 
 #### WorkflowTextToSpeechPayload
 

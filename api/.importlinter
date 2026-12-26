@@ -3702,6 +3702,7 @@ forbidden_modules =
 name = Log deletion application use cases, contracts, ports, and errors are framework and persistence neutral
 type = forbidden
 source_modules =
+    services.log_deletion.confirmation
     services.log_deletion.contracts
     services.log_deletion.errors
     services.log_deletion.ports
@@ -3720,3 +3721,18 @@ forbidden_modules =
     sqlalchemy
     tasks
     werkzeug
+
+[importlinter:contract:console-log-deletion-controller-boundary]
+name = Console log deletion endpoints reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.console.app.log_deletion
+forbidden_modules =
+    extensions.ext_database
+    extensions.ext_redis
+    extensions.ext_storage
+    models
+    repositories
+    services.log_deletion.preview_adapters
+    sqlalchemy
+allow_indirect_imports = True

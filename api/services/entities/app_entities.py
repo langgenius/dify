@@ -218,14 +218,6 @@ class AppAgentBinding:
 
 
 @dataclass(frozen=True, slots=True)
-class AppReference:
-    id: str
-    name: str
-    mode: str
-    bound_agent_id: str | None
-
-
-@dataclass(frozen=True, slots=True)
 class AppCreationSettings:
     app: dict[str, Any]
     model_config: dict[str, Any] | None

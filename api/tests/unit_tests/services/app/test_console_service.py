@@ -70,7 +70,6 @@ from services.entities.app_entities import (
     AppListParams,
     AppPage,
     AppRecord,
-    AppReference,
     CopyAppParams,
     CreateAppParams,
     ImportedAppPackage,
@@ -78,6 +77,7 @@ from services.entities.app_entities import (
     StarredAppListParams,
     UpdateAppParams,
 )
+from services.entities.app_reference import AppReference
 from services.entities.dsl_entities import (
     AppImportPackage,
     AppImportParams,

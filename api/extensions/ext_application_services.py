@@ -292,6 +292,8 @@ from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import Knowled
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.workflow_runtime import build_knowledge_fs_node_dependencies
 from services.log_deletion import LogDeletionTaskService
+from services.log_deletion.confirmation import LogDeletionConfirmationService
+from services.log_deletion.preview_adapters import RedisLogDeletionPreviews
 from services.log_deletion.queue_adapters import RedisLogDeletionWorkspaceQueue
 from services.message_feedback_service import MessageFeedbackService
 from services.message_file_preview_service import MessageFilePreviewService
@@ -544,6 +546,7 @@ class ApplicationServices:
     conversation_queries: ConversationQueryService
     conversation_log_exports: LogExportTaskService[ConsoleConversationLogFilters]
     log_deletion_tasks: LogDeletionTaskService
+    log_deletion_confirmation: LogDeletionConfirmationService
     log_export_command: LogExportCommandService
     log_export_email_notifications: LogExportEmailNotifications
     log_export_email_repository: LogExportEmailRepository
@@ -1169,6 +1172,25 @@ def build_application_services(
         enqueue_agent_resource_collection=enqueue_agent_resource_collection,
     )
 
+    log_deletion_tasks = LogDeletionTaskService(
+        store=log_deletion_task_repo,
+        reclaim_files=build_log_deletion_file_cleanup(session_factory=database_client, delete_blob=delete_upload_blob),
+        queue=RedisLogDeletionWorkspaceQueue(redis=redis),
+        dispatcher=CeleryLogDeletionDispatcher(),
+        deleters={
+            LogDeletionKind.AGENT: agent_log_deleter,
+            LogDeletionKind.CONVERSATION: conversation_log_deleter,
+            LogDeletionKind.WORKFLOW: workflow_log_deleter,
+        },
+        previewers={
+            LogDeletionKind.AGENT: agent_log_deleter,
+            LogDeletionKind.CONVERSATION: conversation_log_deleter,
+            LogDeletionKind.WORKFLOW: workflow_log_deleter,
+        },
+        clock=naive_utc_now,
+        pace_between_batches=partial(time.sleep, 0.1),
+    )
+
     return ApplicationServices(
         consumer=build_consumer_service(
             database_client=database_client,
@@ -1216,25 +1238,9 @@ def build_application_services(
         conversation_commands=conversation_commands,
         conversation_queries=conversation_queries,
         conversation_log_exports=conversation_log_exports,
-        log_deletion_tasks=LogDeletionTaskService(
-            store=log_deletion_task_repo,
-            reclaim_files=build_log_deletion_file_cleanup(
-                session_factory=database_client, delete_blob=delete_upload_blob
-            ),
-            queue=RedisLogDeletionWorkspaceQueue(redis=redis),
-            dispatcher=CeleryLogDeletionDispatcher(),
-            deleters={
-                LogDeletionKind.AGENT: agent_log_deleter,
-                LogDeletionKind.CONVERSATION: conversation_log_deleter,
-                LogDeletionKind.WORKFLOW: workflow_log_deleter,
-            },
-            previewers={
-                LogDeletionKind.AGENT: agent_log_deleter,
-                LogDeletionKind.CONVERSATION: conversation_log_deleter,
-                LogDeletionKind.WORKFLOW: workflow_log_deleter,
-            },
-            clock=naive_utc_now,
-            pace_between_batches=partial(time.sleep, 0.1),
+        log_deletion_tasks=log_deletion_tasks,
+        log_deletion_confirmation=LogDeletionConfirmationService(
+            tasks=log_deletion_tasks, previews=RedisLogDeletionPreviews(redis=redis)
         ),
         log_export_command=LogExportCommandService(
             apps=console_apps,
