@@ -1,4 +1,5 @@
-import { readAgentFaceText } from '../classifier'
+import type { AgentFaceClassifierModel } from '../classifier'
+import { loadAgentFaceClassifier, readAgentFaceText } from '../classifier'
 import { formatAgentFaceIcon, getAgentFaceByIcon, getAgentFaces, parseAgentFaceId } from '../faces'
 import { FACE_PALETTES, resolveFacePalette } from '../palette'
 import {
@@ -36,6 +37,12 @@ describe('agent-faces packed dataset and geometry', () => {
 })
 
 describe('agent-faces semantic text readout', () => {
+  let classifier: AgentFaceClassifierModel
+
+  beforeAll(async () => {
+    classifier = await loadAgentFaceClassifier()
+  })
+
   it.each([
     {
       name: 'Deep Research',
@@ -68,14 +75,14 @@ describe('agent-faces semantic text readout', () => {
       expected: { eyes: 'cyclops', top: 'none', temp: 'cool' },
     },
   ])('matches designer readout for $name', ({ name, desc, expected }) => {
-    const readout = readAgentFaceText(name, desc)
+    const readout = readAgentFaceText(classifier, name, desc)
     for (const [key, value] of Object.entries(expected)) {
       expect(readout[key as keyof typeof readout]).toBe(value)
     }
   })
 
   it('matches library faces with predicted traits and warm/cool palette bands', () => {
-    const warm = matchAgentFaceForText({
+    const warm = matchAgentFaceForText(classifier, {
       name: 'Study Buddy',
       description: 'A friendly tutor that explains maths step by step',
       variant: 0,
@@ -84,7 +91,7 @@ describe('agent-faces semantic text readout', () => {
     expect(warm.face.attrs.top).toBe('i')
     expect(warm.palette.temp).toBe('warm')
 
-    const cool = matchAgentFaceForText({
+    const cool = matchAgentFaceForText(classifier, {
       name: 'Data Analyst',
       description: 'Turns spreadsheets into charts and plain answers',
       variant: 0,
@@ -93,13 +100,14 @@ describe('agent-faces semantic text readout', () => {
     expect(cool.face.attrs.top).toBe('none')
     expect(cool.palette.temp).toBe('cool')
 
-    const variant0 = matchAgentFaceForText({ name: 'Study Buddy', variant: 0 })
-    const variant1 = matchAgentFaceForText({ name: 'Study Buddy', variant: 1 })
+    const variant0 = matchAgentFaceForText(classifier, { name: 'Study Buddy', variant: 0 })
+    const variant1 = matchAgentFaceForText(classifier, { name: 'Study Buddy', variant: 1 })
     expect(`${variant1.face.id}:${variant1.palette.accent}`).not.toBe(
       `${variant0.face.id}:${variant0.palette.accent}`,
     )
 
     const candidates = matchAgentFaceCandidates(
+      classifier,
       {
         name: 'Study Buddy',
         description: 'A friendly tutor that explains maths step by step',

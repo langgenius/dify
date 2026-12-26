@@ -55,13 +55,9 @@ export function AgentFormFields({
   return (
     <DialogBody ref={bodyRef} className="space-y-5">
       <div className="flex items-start gap-4">
-        <IconPicker value={icon} onValueChange={onIconChange}>
+        <IconPicker enableAgentFaces value={icon} onValueChange={onIconChange}>
           <IconPickerTrigger size="3xl" shape="circle" aria-label={iconAriaLabel} />
-          <IconPickerContent
-            enableAgentFaces
-            usedFaceIds={usedFaceIds}
-            getSeedText={readFormSeedText}
-          />
+          <IconPickerContent usedFaceIds={usedFaceIds} getSeedText={readFormSeedText} />
         </IconPicker>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-3 pb-1 sm:flex-row">
           <Field

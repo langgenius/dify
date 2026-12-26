@@ -1,4 +1,4 @@
-import type { AgentFaceTextReadout } from './classifier'
+import type { AgentFaceClassifierModel, AgentFaceTextReadout } from './classifier'
 import type { AgentFaceEntry, AgentFaceId } from './faces'
 import type { FacePalettePair } from './palette'
 import { fnv1a, readAgentFaceText } from './classifier'
@@ -30,21 +30,23 @@ function normalizeSeedKey(name: string, variant = 0): string {
 /**
  * Match a real model-generated face from the 300-face library using the semantic text readout
  * + deterministic FNV-1a seed + variant cycling ("same name, try another").
- * Kept separate from `selection.ts` so `text-attrs.json` is only bundled into the lazy editor chunk.
  */
-export function matchAgentFaceForText({
-  name = '',
-  role,
-  description,
-  variant = 0,
-  usedFaceIds = [],
-}: AgentFaceSeedText & {
-  variant?: number
-  usedFaceIds?: readonly AgentFaceId[]
-}): MatchedAgentFace {
+export function matchAgentFaceForText(
+  model: AgentFaceClassifierModel,
+  {
+    name = '',
+    role,
+    description,
+    variant = 0,
+    usedFaceIds = [],
+  }: AgentFaceSeedText & {
+    variant?: number
+    usedFaceIds?: readonly AgentFaceId[]
+  },
+): MatchedAgentFace {
   const allFaces = getAgentFaces()
   const desc = [role?.trim(), description?.trim()].filter(Boolean).join(' ')
-  const readout = readAgentFaceText(name, desc)
+  const readout = readAgentFaceText(model, name, desc)
   const key = normalizeSeedKey(name || desc || 'agent', variant)
 
   const wantEyes = readout.eyes && readout.eyes !== 'unk' ? readout.eyes : null
@@ -97,13 +99,14 @@ export function matchAgentFaceForText({
  * placing them silently at the top of the picker grid without adding text clutter.
  */
 export function matchAgentFaceCandidates(
+  model: AgentFaceClassifierModel,
   seed: AgentFaceSeedText & { usedFaceIds?: readonly AgentFaceId[] },
   count = 4,
 ): MatchedAgentFace[] {
   const results: MatchedAgentFace[] = []
   const seen = new Set<AgentFaceId>()
   for (let variant = 0; variant < count * 4 && results.length < count; variant++) {
-    const candidate = matchAgentFaceForText({ ...seed, variant })
+    const candidate = matchAgentFaceForText(model, { ...seed, variant })
     if (seen.has(candidate.face.id)) continue
     seen.add(candidate.face.id)
     results.push(candidate)

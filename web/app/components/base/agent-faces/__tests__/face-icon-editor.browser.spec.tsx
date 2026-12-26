@@ -7,6 +7,7 @@ import AppIcon from '@/app/components/base/app-icon'
 import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { installFakeApi } from '@/test/fake-api'
+import { agentFaceClassifierOptions, loadAgentFaceClassifier } from '../classifier'
 import { formatAgentFaceIcon, getAgentFaces, parseAgentFaceId } from '../faces'
 import { FACE_PALETTES } from '../palette'
 import { getCuratedAgentFaces } from '../selection'
@@ -38,10 +39,9 @@ function AgentFacePickerHarness({
   const [value, setValue] = useState<IconPickerValue>(initialValue)
   return (
     <>
-      <IconPicker value={value} onValueChange={setValue}>
+      <IconPicker enableAgentFaces={enableAgentFaces} value={value} onValueChange={setValue}>
         <IconPickerTrigger size="3xl" shape="circle" aria-label="Change agent icon" />
         <IconPickerContent
-          enableAgentFaces={enableAgentFaces}
           enableImageUpload={false}
           getSeedText={seedText ? () => seedText : undefined}
         />
@@ -59,11 +59,14 @@ function readFaceSlotValues(group: Element) {
 
 it('surfaces matched faces silently in the 4x5 grid, switches 8-color palette, and commits a face icon', async () => {
   const client = createClient()
+  const classifier = await loadAgentFaceClassifier()
+  client.setQueryData(agentFaceClassifierOptions.queryKey, classifier)
+
   const seedText = {
     name: 'Study Buddy',
     description: 'A friendly tutor that explains maths step by step',
   }
-  const expectedMatched = matchAgentFaceCandidates(seedText, 4)
+  const expectedMatched = matchAgentFaceCandidates(classifier, seedText, 4)
   const initialFace = getAgentFaces()[0]!
 
   await render(
@@ -86,7 +89,7 @@ it('surfaces matched faces silently in the 4x5 grid, switches 8-color palette, a
     .element(page.getByRole('tab', { name: 'app.iconPicker.faces', exact: true }))
     .toHaveAttribute('aria-selected', 'true')
 
-  // Gallery loads lazily with 20 faces; Row 1 starts with the semantically matched face.
+  // Gallery renders synchronously with 20 faces; Row 1 starts with the semantically matched face.
   const faceGroup = page.getByRole('radiogroup', {
     name: 'app.iconPicker.agentFace.chooseFace',
     exact: true,
@@ -120,6 +123,46 @@ it('surfaces matched faces silently in the 4x5 grid, switches 8-color palette, a
   })
 
   client.clear()
+})
+
+it('prefetches the classifier on trigger hover when enableAgentFaces is enabled and skips it when disabled', async () => {
+  const enabledClient = createClient()
+  const initialFace = getAgentFaces()[0]!
+  const { unmount } = await render(
+    <QueryClientProvider client={enabledClient}>
+      <AgentFacePickerHarness
+        enableAgentFaces
+        initialValue={{
+          type: 'emoji',
+          icon: formatAgentFaceIcon(initialFace.id),
+          background: FACE_PALETTES[0].accent,
+        }}
+      />
+    </QueryClientProvider>,
+  )
+
+  expect(enabledClient.getQueryData(agentFaceClassifierOptions.queryKey)).toBeUndefined()
+  await page.getByRole('button', { name: 'Change agent icon', exact: true }).hover()
+  await expect
+    .poll(() => enabledClient.getQueryData(agentFaceClassifierOptions.queryKey))
+    .toBeDefined()
+  await unmount()
+  enabledClient.clear()
+
+  const disabledClient = createClient()
+  await render(
+    <QueryClientProvider client={disabledClient}>
+      <AgentFacePickerHarness
+        enableAgentFaces={false}
+        initialValue={{ type: 'emoji', icon: '🤖', background: '#FFEAD5' }}
+      />
+    </QueryClientProvider>,
+  )
+
+  await page.getByRole('button', { name: 'Change agent icon', exact: true }).hover()
+  await new Promise((resolve) => setTimeout(resolve, 250))
+  expect(disabledClient.getQueryData(agentFaceClassifierOptions.queryKey)).toBeUndefined()
+  disabledClient.clear()
 })
 
 it('keeps all 20 gallery slots stationary when selecting another face after opening with an off-grid face', async () => {

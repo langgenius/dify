@@ -4,9 +4,11 @@ import type { FacePaletteAccent } from './palette'
 import type { AgentFaceSeedText } from './semantic-match'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
-import { useId } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentFaceArt } from './art'
+import { agentFaceClassifierOptions } from './classifier'
 import { formatAgentFaceIcon, getAgentFaceByIcon, getAgentFaceById } from './faces'
 import { FACE_PALETTES, resolveFacePalette } from './palette'
 import { getCuratedAgentFaces } from './selection'
@@ -50,7 +52,7 @@ const TOP_I18N_KEY = {
 
 const GALLERY_SLOT_COUNT = 20
 
-export default function FaceIconEditor({
+export function FaceIconEditor({
   value,
   pinnedFaceId,
   seedText,
@@ -61,6 +63,9 @@ export default function FaceIconEditor({
 }: FaceIconEditorProps) {
   const { t } = useTranslation(['app'])
   const styleLabelId = useId()
+  // If the user already picks a tile before a cold classifier chunk arrives,
+  // freeze the grid so late-arriving semantic matches never shift tiles under their cursor.
+  const [allowLateMatch, setAllowLateMatch] = useState(true)
 
   const curatedFaces = getCuratedAgentFaces()
   const trimmedName = seedText?.name?.trim() ?? ''
@@ -68,17 +73,25 @@ export default function FaceIconEditor({
   const trimmedDescription = seedText?.description?.trim() ?? ''
   const hasSeedText = Boolean(trimmedName || trimmedRole || trimmedDescription)
 
+  const { data: classifierModel } = useQuery({
+    ...agentFaceClassifierOptions,
+    enabled: hasSeedText,
+  })
+  const activeClassifier = allowLateMatch ? classifierModel : undefined
+
   const selectedFace = getAgentFaceByIcon(value.icon) ?? curatedFaces[0]!
   const activePalette = resolveFacePalette(selectedFace.defaultPaletteIndex, value.background)
 
   // Silently surface up to 4 semantically matched variants for the agent's text in Row 1
   // inside the single-screen 4×5 gallery.
-  const matchedEntries = hasSeedText
-    ? matchAgentFaceCandidates(
-        { name: trimmedName, role: trimmedRole, description: trimmedDescription, usedFaceIds },
-        4,
-      )
-    : []
+  const matchedEntries =
+    hasSeedText && activeClassifier
+      ? matchAgentFaceCandidates(
+          activeClassifier,
+          { name: trimmedName, role: trimmedRole, description: trimmedDescription, usedFaceIds },
+          4,
+        )
+      : []
 
   const matchedAccentById = new Map<AgentFaceId, FacePaletteAccent>(
     matchedEntries.map((entry) => [entry.face.id, entry.palette.accent] as const),
@@ -134,6 +147,7 @@ export default function FaceIconEditor({
           aria-label={t(($) => $['iconPicker.agentFace.chooseFace'], { ns: 'app' })}
           value={value.icon}
           onValueChange={(nextIcon) => {
+            if (!classifierModel) setAllowLateMatch(false)
             const nextFace = getAgentFaceByIcon(nextIcon)
             if (!nextFace) return
             const preferredAccent =

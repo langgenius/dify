@@ -18,19 +18,10 @@ import { mergeProps } from '@langgenius/dify-ui/merge-props'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useMutation } from '@tanstack/react-query'
 import { cva } from 'class-variance-authority'
-import {
-  createContext,
-  lazy,
-  Suspense,
-  use,
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FaceIconEditorSkeleton } from '@/app/components/base/agent-faces/face-icon-editor-skeleton'
+import { agentFaceClassifierOptions } from '@/app/components/base/agent-faces/classifier'
+import { FaceIconEditor } from '@/app/components/base/agent-faces/face-icon-editor'
 import {
   formatAgentFaceIcon,
   getAgentFaceByIcon,
@@ -76,10 +67,13 @@ type IconPickerProps = {
   value?: IconPickerInputValue
   /** Receives the confirmed value after any image upload; does not await consumer persistence. */
   onValueChange: (value: IconPickerValue) => void
+  /** Enable the Dify Agent Faces tab and intent-prefetch its classifier data (scoped to Dify native Agents). */
+  enableAgentFaces?: boolean
   children: ReactNode
 }
 
-type IconPickerContextValue = Omit<IconPickerProps, 'children'> & {
+type IconPickerContextValue = Omit<IconPickerProps, 'children' | 'enableAgentFaces'> & {
+  enableAgentFaces: boolean
   open: boolean
   close: () => void
 }
@@ -93,15 +87,20 @@ function useIconPicker(part: string) {
 }
 
 /** Owns the committed icon and the open state for `IconPickerTrigger`, `IconPickerIcon` and `IconPickerContent`. */
-export function IconPicker({ value, onValueChange, children }: IconPickerProps) {
+export function IconPicker({
+  value,
+  onValueChange,
+  enableAgentFaces = false,
+  children,
+}: IconPickerProps) {
   const [open, setOpen] = useState(false)
   const actionsRef = useRef<DialogActions>(null)
   const close = useCallback(() => {
     actionsRef.current?.close()
   }, [])
   const contextValue = useMemo(
-    () => ({ value, onValueChange, open, close }),
-    [value, onValueChange, open, close],
+    () => ({ value, onValueChange, enableAgentFaces, open, close }),
+    [value, onValueChange, enableAgentFaces, open, close],
   )
   return (
     <IconPickerContext value={contextValue}>
@@ -209,9 +208,11 @@ export function IconPickerTrigger({
   children,
   ...props
 }: IconPickerTriggerProps) {
+  const { enableAgentFaces } = useIconPicker('IconPickerTrigger')
   const prefetchHandlers = usePrefetchOnIntent({
     enabled: !props.disabled,
-    getQueries: () => [emojiCatalogOptions],
+    getQueries: () =>
+      enableAgentFaces ? [emojiCatalogOptions, agentFaceClassifierOptions] : [emojiCatalogOptions],
   })
   const defaultIcon = iconPickerIconByTriggerSize[size]
   return (
@@ -251,12 +252,8 @@ export function IconPickerIcon(props: IconPickerIconProps) {
   )
 }
 
-const LazyFaceIconEditor = lazy(() => import('@/app/components/base/agent-faces/face-icon-editor'))
-
 type IconPickerContentProps = {
   enableImageUpload?: boolean
-  /** Enable the Dify Agent Faces tab (scoped to Dify native Agents). */
-  enableAgentFaces?: boolean
   /** Face IDs already used in the workspace to prefer unused faces when shuffling. */
   usedFaceIds?: readonly AgentFaceId[]
   /** Lazy snapshot getter for current agent text, invoked only when the picker opens. */
@@ -265,12 +262,11 @@ type IconPickerContentProps = {
 
 export function IconPickerContent({
   enableImageUpload,
-  enableAgentFaces = false,
   usedFaceIds,
   getSeedText,
 }: IconPickerContentProps) {
   const { t } = useTranslation(['app'])
-  const { value, onValueChange, open, close } = useIconPicker('IconPickerContent')
+  const { value, onValueChange, enableAgentFaces, open, close } = useIconPicker('IconPickerContent')
   const popupRef = useRef<HTMLDivElement>(null)
   const focusTargetRef = useRef<HTMLElement | null>(null)
   const setFocusTarget = (element: HTMLElement | null) => {
@@ -316,6 +312,7 @@ function IconPickerSession({
   getSeedText,
   initialFocusRef,
 }: IconPickerContentProps & {
+  enableAgentFaces?: boolean
   /** Initial draft for each mounted dialog session; changes while open do not replace edits. */
   defaultValue?: Exclude<IconPickerInputValue, { type: 'link' }>
   onConfirm: (value: IconPickerValue) => void
@@ -551,17 +548,15 @@ function IconPickerSession({
           tabIndex={-1}
           className="flex min-h-0 flex-1 flex-col data-hidden:hidden"
         >
-          <Suspense fallback={<FaceIconEditorSkeleton />}>
-            <LazyFaceIconEditor
-              firstItemRef={activeTab === 'face' ? initialFocusRef : undefined}
-              value={faceDraft}
-              pinnedFaceId={pinnedFaceId}
-              seedText={seedSnapshot}
-              usedFaceIds={usedFaceIds}
-              onFaceChange={handleFaceChange}
-              onBackgroundChange={handleFaceBackgroundChange}
-            />
-          </Suspense>
+          <FaceIconEditor
+            firstItemRef={activeTab === 'face' ? initialFocusRef : undefined}
+            value={faceDraft}
+            pinnedFaceId={pinnedFaceId}
+            seedText={seedSnapshot}
+            usedFaceIds={usedFaceIds}
+            onFaceChange={handleFaceChange}
+            onBackgroundChange={handleFaceBackgroundChange}
+          />
         </TabsPanel>
       )}
       {showTabs ? (

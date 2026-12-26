@@ -1,8 +1,8 @@
 import type { FaceEyes, FaceTop } from './faces'
 import type { FaceTemp } from './palette'
+import { queryOptions } from '@tanstack/react-query'
 import { isFaceEyes, isFaceTop } from './faces'
 import { isFaceTemp } from './palette'
-import textAttrsRaw from './text-attrs.json'
 
 type AgentFaceWeight = 'heavy' | 'light'
 
@@ -17,6 +17,28 @@ export type AgentFaceTextReadout = {
   temp?: FaceTemp | 'unk'
 }
 
+type AgentFaceClassifierHead = {
+  readonly key: string
+  readonly offset: number
+  readonly classes: readonly string[]
+}
+
+type RawAgentFaceClassifier = {
+  readonly buckets: number
+  readonly bias: readonly number[]
+  readonly margin: readonly number[]
+  readonly heads: readonly AgentFaceClassifierHead[]
+  readonly weights_int8_b64: string
+}
+
+export type AgentFaceClassifierModel = {
+  readonly buckets: number
+  readonly bias: readonly number[]
+  readonly margin: readonly number[]
+  readonly heads: readonly AgentFaceClassifierHead[]
+  readonly weights: Int8Array
+}
+
 const TEXT_ENCODER = new TextEncoder()
 const TEXT_PUNCT = new Set(' \t\n\r\f\v\u00A0\u3000，。、；：？！“”‘’（）《》【】—…·「」～')
 
@@ -29,16 +51,36 @@ export function fnv1a(str: string): number {
   return h >>> 0
 }
 
-let cachedWeights: Int8Array | null = null
-
-function getDecodedWeights(): Int8Array {
-  if (cachedWeights) return cachedWeights
-  const binary = atob(textAttrsRaw.weights_int8_b64)
+function decodeAgentFaceClassifier(raw: RawAgentFaceClassifier): AgentFaceClassifierModel {
+  const binary = atob(raw.weights_int8_b64)
   const weights = new Int8Array(binary.length)
   for (let i = 0; i < binary.length; i++) weights[i] = (binary.charCodeAt(i) << 24) >> 24
-  cachedWeights = weights
-  return weights
+  return {
+    buckets: raw.buckets,
+    bias: raw.bias,
+    margin: raw.margin,
+    heads: raw.heads,
+    weights,
+  }
 }
+
+export async function loadAgentFaceClassifier(): Promise<AgentFaceClassifierModel> {
+  const module = await import('./text-attrs.json')
+  return decodeAgentFaceClassifier(module.default)
+}
+
+/**
+ * Lazy-loaded TanStack Query resource for the ~101 KB gzip int8 text-attribute classifier.
+ * Keeps `text-attrs.json` in an isolated async chunk that is prefetched on trigger intent
+ * only for Dify native Agents and cached synchronously once loaded.
+ */
+export const agentFaceClassifierOptions = queryOptions({
+  queryKey: ['agent-faces', 'text-classifier'] as const,
+  staleTime: Infinity,
+  gcTime: Infinity,
+  networkMode: 'always',
+  queryFn: loadAgentFaceClassifier,
+})
 
 function textRuns(text: string): Array<['a' | 'o', string]> {
   const out: Array<['a' | 'o', string]> = []
@@ -69,7 +111,11 @@ function textRuns(text: string): Array<['a' | 'o', string]> {
  * Pure-JS hashed n-gram int8 classifier from the Agent Faces v5.2 dev kit.
  * Predicts semantic traits (`eyes`, `top`, `weight`, `temp`) from agent name and description in <0.3ms.
  */
-export function readAgentFaceText(name: string, desc = ''): AgentFaceTextReadout {
+export function readAgentFaceText(
+  model: AgentFaceClassifierModel,
+  name: string,
+  desc = '',
+): AgentFaceTextReadout {
   const features: string[] = []
   for (const [prefix, text] of [
     ['n', name],
@@ -88,21 +134,20 @@ export function readAgentFaceText(name: string, desc = ''): AgentFaceTextReadout
     }
   }
 
-  const decodedWeights = getDecodedWeights()
-  const mask = textAttrsRaw.buckets - 1
+  const mask = model.buckets - 1
   const buckets = [...new Set(features.map((feat) => fnv1a(feat) & mask))]
-  const numClasses = textAttrsRaw.bias.length
-  const logits = textAttrsRaw.bias.slice()
+  const numClasses = model.bias.length
+  const logits = model.bias.slice()
 
   for (const bucket of buckets) {
     const base = bucket * numClasses
     for (let j = 0; j < numClasses; j++) {
-      logits[j] = (logits[j] ?? 0) + (decodedWeights[base + j] ?? 0)
+      logits[j] = (logits[j] ?? 0) + (model.weights[base + j] ?? 0)
     }
   }
 
   const readout: AgentFaceTextReadout = {}
-  textAttrsRaw.heads.forEach((head, headIndex) => {
+  model.heads.forEach((head, headIndex) => {
     const segment = logits.slice(head.offset, head.offset + head.classes.length)
     let best = 0
     for (let j = 1; j < segment.length - 1; j++) {
@@ -113,7 +158,7 @@ export function readAgentFaceText(name: string, desc = ''): AgentFaceTextReadout
       if (j !== best && score > runnerUp) runnerUp = score
     })
     const predicted =
-      (segment[best] ?? -Infinity) - runnerUp >= (textAttrsRaw.margin[headIndex] ?? Infinity)
+      (segment[best] ?? -Infinity) - runnerUp >= (model.margin[headIndex] ?? Infinity)
         ? (head.classes[best] ?? 'unk')
         : 'unk'
     if (head.key === 'eyes') {
