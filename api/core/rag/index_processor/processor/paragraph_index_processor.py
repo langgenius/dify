@@ -5,6 +5,8 @@ import logging
 import re
 import uuid
 from collections.abc import Callable, Mapping
+from threading import BoundedSemaphore
+from time import monotonic
 from typing import Any, TypedDict, cast, override
 
 from sqlalchemy import select
@@ -54,6 +56,9 @@ logger = logging.getLogger(__name__)
 
 
 _file_access_controller = DatabaseFileAccessController()
+_SUMMARY_PREVIEW_MAX_WORKERS = 10
+# Timed-out requests still occupy capacity while their provider calls finish.
+_summary_preview_slots = BoundedSemaphore(100)
 
 
 class ParagraphFormatPreviewDict(TypedDict):
@@ -308,15 +313,19 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         *,
         session: Session,
     ) -> list[PreviewDetail]:
-        """
-        For each segment, concurrently call generate_summary to generate a summary
-        and write it to the summary attribute of PreviewDetail.
-        In preview mode, failures raise rather than returning partial previews.
-        Moderation failures retain their original type for the HTTP error mapping.
+        """Generate summaries for prepared preview items within the request budget.
+
+        Workers use their own sessions and return summary values. Publish those
+        values only after every worker succeeds. On timeout or failure, cancel
+        queued work and let running calls keep their capacity slots until they
+        exit. Moderation errors retain their original type for HTTP error mapping.
         """
         import concurrent.futures
 
         from flask import current_app
+
+        if not preview_texts:
+            return preview_texts
 
         # Capture Flask app context for worker threads
         flask_app = None
@@ -325,62 +334,60 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         except RuntimeError:
             logger.warning("No Flask application context available, summary generation may fail")
 
-        def process(preview: PreviewDetail) -> None:
-            """Generate summary for a single preview item."""
-            if flask_app:
-                # Ensure Flask app context in worker thread
-                with flask_app.app_context():
-                    with session_factory.create_session() as worker_session:
-                        summary, _ = self.generate_summary(
-                            tenant_id,
-                            preview.content,
-                            summary_index_setting,
-                            document_language=doc_language,
-                            session=worker_session,
-                        )
-                    preview.summary = summary
-            else:
-                # Fallback: try without app context (may fail)
-                with session_factory.create_session() as worker_session:
-                    summary, _ = self.generate_summary(
-                        tenant_id,
-                        preview.content,
-                        summary_index_setting,
-                        document_language=doc_language,
-                        session=worker_session,
-                    )
-                preview.summary = summary
-
-        # Generate summaries concurrently using ThreadPoolExecutor
-        # Set a reasonable timeout to prevent hanging (60 seconds per chunk, max 5 minutes total)
         timeout_seconds = min(300, 60 * len(preview_texts))
-        errors: list[Exception] = []
+        deadline = monotonic() + timeout_seconds
+        settings = summary_index_setting.copy()
+        slots = _summary_preview_slots
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(preview_texts))) as executor:
-            futures = [executor.submit(process, preview) for preview in preview_texts]
-            # Wait for all tasks to complete with timeout
-            done, not_done = concurrent.futures.wait(futures, timeout=timeout_seconds)
-
-            # Cancel tasks that didn't complete in time
-            if not_done:
-                timeout_error_msg = (
-                    f"Summary generation timeout: {len(not_done)} chunks did not complete within {timeout_seconds}s"
+        def process(content: str) -> str:
+            """Return a summary using a worker session if the budget still allows a call."""
+            if monotonic() >= deadline:
+                raise TimeoutError("Summary generation budget expired before the model call started")
+            app_context = flask_app.app_context() if flask_app else contextlib.nullcontext()
+            with app_context, session_factory.create_session() as worker_session:
+                summary, _ = self.generate_summary(
+                    tenant_id, content, settings, document_language=doc_language, session=worker_session
                 )
-                logger.warning("%s. Cancelling remaining tasks...", timeout_error_msg)
-                # In preview mode, timeout is also an error
-                errors.append(TimeoutError(timeout_error_msg))
-                for future in not_done:
-                    future.cancel()
-                # Wait a bit for cancellation to take effect
-                concurrent.futures.wait(not_done, timeout=5)
+            return summary
 
-            # Collect exceptions from completed futures
-            for future in done:
+        def release_slot(_future: concurrent.futures.Future[str]) -> None:
+            """Release capacity when a submitted task finishes or is cancelled."""
+            slots.release()
+
+        errors: list[Exception] = []
+        futures: list[concurrent.futures.Future[str]] = []
+        executor = concurrent.futures.ThreadPoolExecutor(
+            max_workers=min(_SUMMARY_PREVIEW_MAX_WORKERS, len(preview_texts))
+        )
+        try:
+            for preview in preview_texts:
+                if not slots.acquire(blocking=False):
+                    raise ValueError("Summary preview capacity is busy. Try again later.")
                 try:
-                    future.result()  # This will raise any exception that occurred
-                except Exception as e:
-                    logger.exception("Error in summary generation future")
-                    errors.append(e)
+                    future = executor.submit(process, preview.content)
+                except BaseException:
+                    slots.release()
+                    raise
+                futures.append(future)
+                future.add_done_callback(release_slot)
+
+            done, not_done = concurrent.futures.wait(futures, timeout=max(0, deadline - monotonic()))
+        finally:
+            # The executor context manager always waits for active provider calls.
+            executor.shutdown(wait=False, cancel_futures=True)
+
+        if not_done:
+            message = f"Summary generation timeout: {len(not_done)} chunks did not complete within {timeout_seconds}s"
+            logger.warning("%s", message)
+            errors.append(TimeoutError(message))
+
+        summaries: dict[concurrent.futures.Future[str], str] = {}
+        for future in done:
+            try:
+                summaries[future] = future.result()
+            except Exception as error:
+                logger.exception("Error in summary generation future")
+                errors.append(error)
 
         # In preview mode (indexing-estimate), if there are any errors, fail the request
         if errors:
@@ -397,6 +404,8 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
             logger.error("Summary generation failed in preview mode: %s", error_summary)
             raise ValueError(error_summary)
 
+        for preview, future in zip(preview_texts, futures, strict=True):
+            preview.summary = summaries[future]
         return preview_texts
 
     @staticmethod

@@ -2,8 +2,10 @@
 
 import re
 from collections.abc import Iterable
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from contextvars import Context
+from threading import BoundedSemaphore, Event, current_thread
 from unittest.mock import patch
 
 import pytest
@@ -27,31 +29,6 @@ from tests.helpers.unit.core.model_moderation_fixtures import make_failing_moder
 
 def _ignore_created_file(file_id: str) -> None:
     del file_id
-
-
-class _PendingFuture:
-    """A summary job that never finishes."""
-
-    def __init__(self) -> None:
-        self.cancel_count = 0
-
-    def cancel(self) -> bool:
-        self.cancel_count += 1
-        return True
-
-
-class _PendingExecutor:
-    def __init__(self, future: _PendingFuture) -> None:
-        self._future = future
-
-    def __enter__(self) -> "_PendingExecutor":
-        return self
-
-    def __exit__(self, *_exc_info: object) -> None:
-        pass
-
-    def submit(self, *_args: object) -> _PendingFuture:
-        return self._future
 
 
 class _SummaryGenerator:
@@ -182,26 +159,108 @@ def test_summary_preview_works_without_flask_context(
 def test_summary_preview_cancels_jobs_after_timeout(
     sqlite_session: Session, processor_class: type[ParagraphIndexProcessor] | type[ParentChildIndexProcessor]
 ) -> None:
-    future = _PendingFuture()
+    preview_items = [PreviewDetail(content="chunk-1")]
+    started = Event()
+    release = Event()
+    finished = Event()
+    slots = BoundedSemaphore(1)
 
-    def wait(futures: Iterable[_PendingFuture], timeout: float) -> tuple[set[_PendingFuture], set[_PendingFuture]]:
-        assert timeout == (5 if future.cancel_count else 60)
-        return set(), set(futures)
+    def generate_summary(*_args: object, **_kwargs: object) -> tuple[str, LLMUsage]:
+        started.set()
+        try:
+            assert release.wait(timeout=10)
+            return "late summary", LLMUsage.empty_usage()
+        finally:
+            finished.set()
+
+    def expire_budget(
+        futures: Iterable[Future[str]], timeout: float | None = None
+    ) -> tuple[set[Future[str]], set[Future[str]]]:
+        assert timeout is not None
+        assert timeout <= 60
+        assert started.wait(timeout=5)
+        return wait(futures, timeout=0)
 
     with (
-        patch("concurrent.futures.ThreadPoolExecutor", return_value=_PendingExecutor(future)),
-        patch("concurrent.futures.wait", wait),
-        pytest.raises(
-            ValueError,
-            match=r"^Failed to generate summaries for 1 chunk\(s\)\. "
-            r"Errors: Summary generation timeout: 1 chunks did not complete within 60s$",
-        ),
+        patch.object(ParagraphIndexProcessor, "generate_summary", new=staticmethod(generate_summary)),
+        patch("core.rag.index_processor.processor.paragraph_index_processor._summary_preview_slots", new=slots),
+        patch("concurrent.futures.wait", new=expire_budget),
+        ThreadPoolExecutor(max_workers=1) as requests,
     ):
-        processor_class().generate_summary_preview(
-            "tenant-1", [PreviewDetail(content="chunk-1")], {"enable": True}, session=sqlite_session
+        request = requests.submit(
+            processor_class().generate_summary_preview,
+            "tenant-1",
+            preview_items,
+            {"enable": True},
+            session=sqlite_session,
+        )
+        try:
+            assert started.wait(timeout=5)
+            with pytest.raises(
+                ValueError,
+                match=r"^Failed to generate summaries for 1 chunk\(s\)\. "
+                r"Errors: Summary generation timeout: 1 chunks did not complete within 60s$",
+            ):
+                request.result(timeout=2)
+            assert preview_items[0].summary is None
+            with pytest.raises(ValueError, match="Summary preview capacity is busy"):
+                processor_class().generate_summary_preview(
+                    "tenant-1", preview_items, {"enable": True}, session=sqlite_session
+                )
+        finally:
+            release.set()
+            assert finished.wait(timeout=5)
+
+    assert slots.acquire(timeout=5)
+    slots.release()
+    assert preview_items[0].summary is None
+
+
+def test_summary_preview_returns_empty_list(sqlite_session: Session) -> None:
+    with patch("concurrent.futures.ThreadPoolExecutor") as executor_cls:
+        result = ParagraphIndexProcessor().generate_summary_preview(
+            "tenant-1", [], {"enable": True}, session=sqlite_session
         )
 
-    assert future.cancel_count == 1
+    assert result == []
+    executor_cls.assert_not_called()
+
+
+def test_summary_preview_skips_worker_when_budget_expired(sqlite_session: Session) -> None:
+    preview_items = [PreviewDetail(content="chunk-1")]
+    main_thread = current_thread()
+
+    def fake_monotonic() -> float:
+        return 0.0 if current_thread() is main_thread else 100.0
+
+    with (
+        patch("core.rag.index_processor.processor.paragraph_index_processor.monotonic", new=fake_monotonic),
+        patch.object(ParagraphIndexProcessor, "generate_summary") as mock_generate_summary,
+        pytest.raises(ValueError, match="Summary generation budget expired before the model call started"),
+    ):
+        ParagraphIndexProcessor().generate_summary_preview(
+            "tenant-1", preview_items, {"enable": True}, session=sqlite_session
+        )
+
+    mock_generate_summary.assert_not_called()
+    assert preview_items[0].summary is None
+
+
+def test_summary_preview_releases_slot_when_submit_fails(sqlite_session: Session) -> None:
+    slots = BoundedSemaphore(1)
+    preview_items = [PreviewDetail(content="chunk-1")]
+
+    with (
+        patch("core.rag.index_processor.processor.paragraph_index_processor._summary_preview_slots", new=slots),
+        patch.object(ThreadPoolExecutor, "submit", side_effect=RuntimeError("submit failed")),
+        pytest.raises(RuntimeError, match="submit failed"),
+    ):
+        ParagraphIndexProcessor().generate_summary_preview(
+            "tenant-1", preview_items, {"enable": True}, session=sqlite_session
+        )
+
+    assert slots.acquire(blocking=False)
+    slots.release()
 
 
 @pytest.mark.parametrize("processor_class", [ParagraphIndexProcessor, ParentChildIndexProcessor])
