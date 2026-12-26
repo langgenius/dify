@@ -47,9 +47,6 @@ const strictZodSchemaNames = new Set([
   'AppNumberInputPayload',
   'AppCheckboxInputPayload',
   'AppExternalDataInputPayload',
-  'ServiceAgentLogDeletionRequest',
-  'ServiceConversationLogDeletionRequest',
-  'ServiceWorkflowLogDeletionRequest',
 ])
 const pydanticDecimalStringPattern = '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 const codegenSafeDecimalStringPattern = '^(?![-+.]*$)[+-]?0*\\d*\\.?\\d*$'

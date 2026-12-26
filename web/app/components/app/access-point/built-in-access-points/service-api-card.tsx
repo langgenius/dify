@@ -9,15 +9,13 @@ import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { ServiceApiCardView } from '../shared/service-api-card-view'
-import { ServiceApiLogDeletionSetting } from '../shared/service-api-log-deletion-setting'
-import { getBuiltInAccessUrls, supportsApiLogDeletion } from '../shared/utils'
+import { getBuiltInAccessUrls } from '../shared/utils'
 import { ApiSecretKeyButton } from './api-secret-key-button'
 
 type ServiceApiAccessPointCardProps = {
   appInfo: AppDetailWithSite
   availability: AccessPointAvailability
   canManage: boolean
-  canManageLogDeletion?: boolean
   highlighted?: boolean
 }
 
@@ -25,7 +23,6 @@ export function ServiceApiAccessPointCard({
   appInfo,
   availability,
   canManage,
-  canManageLogDeletion = false,
   highlighted,
 }: ServiceApiAccessPointCardProps) {
   const { t } = useTranslation(['common'])
@@ -77,11 +74,6 @@ export function ServiceApiAccessPointCard({
       apiUrl={apiUrl}
       appMode={appInfo.mode}
       available={availability === 'available'}
-      extraContent={
-        canManageLogDeletion && supportsApiLogDeletion(appInfo.mode) ? (
-          <ServiceApiLogDeletionSetting appId={appInfo.id} canManage={canManageLogDeletion} />
-        ) : undefined
-      }
       status={status}
       highlighted={highlighted}
       switchDisabled={!canManage}

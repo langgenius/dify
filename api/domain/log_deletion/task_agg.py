@@ -27,12 +27,6 @@ class LogDeletionKind(StrEnum):
     AGENT = "agent"
 
 
-class LogDeletionActorType(StrEnum):
-    CONSOLE_ACCOUNT = "console_account"
-    SERVICE_API_TOKEN = "service_api_token"
-    RESOURCE_ACCESS_TOKEN = "resource_access_token"
-
-
 class LogDeletionStatus(StrEnum):
     PENDING = "pending"
     PROCESSING = "processing"
@@ -130,20 +124,6 @@ def _validate_uuid_tuple(values: tuple[str, ...], *, field_name: str) -> None:
         seen.add(canonical)
 
 
-def _validate_session_id_tuple(values: tuple[str, ...], *, field_name: str) -> None:
-    if len(values) > MAX_LOG_DELETION_FILTER_IDS:
-        raise InvalidLogDeletionFilterError(
-            f"'{field_name}' cannot contain more than {MAX_LOG_DELETION_FILTER_IDS} items."
-        )
-    seen: set[str] = set()
-    for raw in values:
-        if raw == "":
-            raise InvalidLogDeletionFilterError(f"'{field_name}' cannot contain empty identifiers.")
-        if raw in seen:
-            raise InvalidLogDeletionFilterError(f"'{field_name}' contains duplicate identifier: '{raw}'.")
-        seen.add(raw)
-
-
 def _normalize_uuid_tuple(values: Sequence[str], *, field_name: str) -> tuple[str, ...]:
     if len(values) > MAX_LOG_DELETION_FILTER_IDS:
         raise InvalidLogDeletionFilterError(
@@ -160,22 +140,6 @@ def _normalize_uuid_tuple(values: Sequence[str], *, field_name: str) -> tuple[st
         if canonical not in seen:
             seen.add(canonical)
             normalized.append(canonical)
-    return tuple(normalized)
-
-
-def _normalize_session_id_tuple(values: Sequence[str], *, field_name: str) -> tuple[str, ...]:
-    if len(values) > MAX_LOG_DELETION_FILTER_IDS:
-        raise InvalidLogDeletionFilterError(
-            f"'{field_name}' cannot contain more than {MAX_LOG_DELETION_FILTER_IDS} items."
-        )
-    normalized: list[str] = []
-    seen: set[str] = set()
-    for raw in values:
-        if raw == "":
-            raise InvalidLogDeletionFilterError(f"'{field_name}' cannot contain empty identifiers.")
-        if raw not in seen:
-            seen.add(raw)
-            normalized.append(raw)
     return tuple(normalized)
 
 
@@ -214,13 +178,11 @@ class ConversationLogDeletionFilters:
     end: datetime
     annotation_status: ConversationAnnotationFilter
     end_user_ids: tuple[str, ...] = ()
-    end_user_session_ids: tuple[str, ...] = ()
     account_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _validate_time_range(self.start, self.end, start_field="start", end_field="end")
         _validate_uuid_tuple(self.end_user_ids, field_name="end_user_ids")
-        _validate_session_id_tuple(self.end_user_session_ids, field_name="end_user_session_ids")
         _validate_uuid_tuple(self.account_ids, field_name="account_ids")
 
     @classmethod
@@ -231,7 +193,6 @@ class ConversationLogDeletionFilters:
         end: datetime,
         annotation_status: ConversationAnnotationFilter,
         end_user_ids: Sequence[str] = (),
-        end_user_session_ids: Sequence[str] = (),
         account_ids: Sequence[str] = (),
     ) -> Self:
         """Normalize and deduplicate raw inputs before building the immutable value object."""
@@ -240,7 +201,6 @@ class ConversationLogDeletionFilters:
             end=end,
             annotation_status=annotation_status,
             end_user_ids=_normalize_uuid_tuple(end_user_ids, field_name="end_user_ids"),
-            end_user_session_ids=_normalize_session_id_tuple(end_user_session_ids, field_name="end_user_session_ids"),
             account_ids=_normalize_uuid_tuple(account_ids, field_name="account_ids"),
         )
 
@@ -258,7 +218,6 @@ class ConversationLogDeletionFilters:
             "end": _format_utc_iso(self.end),
             "annotation_status": self.annotation_status.value,
             "end_user_ids": list(self.end_user_ids),
-            "end_user_session_ids": list(self.end_user_session_ids),
             "account_ids": list(self.account_ids),
         }
 
@@ -276,7 +235,6 @@ class ConversationLogDeletionFilters:
             end=_parse_snapshot_utc(snapshot, "end"),
             annotation_status=annotation_status,
             end_user_ids=_parse_snapshot_str_list(snapshot, "end_user_ids"),
-            end_user_session_ids=_parse_snapshot_str_list(snapshot, "end_user_session_ids"),
             account_ids=_parse_snapshot_str_list(snapshot, "account_ids"),
         )
 
@@ -289,7 +247,6 @@ class WorkflowLogDeletionFilters:
     created_at_before: datetime
     status: WorkflowTerminalStatus | None
     end_user_ids: tuple[str, ...] = ()
-    end_user_session_ids: tuple[str, ...] = ()
     account_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -302,7 +259,6 @@ class WorkflowLogDeletionFilters:
         if self.status is not None and not isinstance(self.status, WorkflowTerminalStatus):
             raise InvalidLogDeletionFilterError(f"Workflow status '{self.status}' is not eligible for deletion.")
         _validate_uuid_tuple(self.end_user_ids, field_name="end_user_ids")
-        _validate_session_id_tuple(self.end_user_session_ids, field_name="end_user_session_ids")
         _validate_uuid_tuple(self.account_ids, field_name="account_ids")
 
     @classmethod
@@ -313,7 +269,6 @@ class WorkflowLogDeletionFilters:
         created_at_before: datetime,
         status: WorkflowTerminalStatus | None,
         end_user_ids: Sequence[str] = (),
-        end_user_session_ids: Sequence[str] = (),
         account_ids: Sequence[str] = (),
     ) -> Self:
         """Normalize and deduplicate raw inputs before building the immutable value object."""
@@ -322,7 +277,6 @@ class WorkflowLogDeletionFilters:
             created_at_before=created_at_before,
             status=status,
             end_user_ids=_normalize_uuid_tuple(end_user_ids, field_name="end_user_ids"),
-            end_user_session_ids=_normalize_session_id_tuple(end_user_session_ids, field_name="end_user_session_ids"),
             account_ids=_normalize_uuid_tuple(account_ids, field_name="account_ids"),
         )
 
@@ -340,7 +294,6 @@ class WorkflowLogDeletionFilters:
             "created_at__before": _format_utc_iso(self.created_at_before),
             "status": self.status.value if self.status is not None else None,
             "end_user_ids": list(self.end_user_ids),
-            "end_user_session_ids": list(self.end_user_session_ids),
             "account_ids": list(self.account_ids),
         }
 
@@ -364,7 +317,6 @@ class WorkflowLogDeletionFilters:
             created_at_before=_parse_snapshot_utc(snapshot, "created_at__before"),
             status=status,
             end_user_ids=_parse_snapshot_str_list(snapshot, "end_user_ids"),
-            end_user_session_ids=_parse_snapshot_str_list(snapshot, "end_user_session_ids"),
             account_ids=_parse_snapshot_str_list(snapshot, "account_ids"),
         )
 
@@ -376,13 +328,11 @@ class AgentLogDeletionFilters:
     start: datetime
     end: datetime
     end_user_ids: tuple[str, ...] = ()
-    end_user_session_ids: tuple[str, ...] = ()
     account_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _validate_time_range(self.start, self.end, start_field="start", end_field="end")
         _validate_uuid_tuple(self.end_user_ids, field_name="end_user_ids")
-        _validate_session_id_tuple(self.end_user_session_ids, field_name="end_user_session_ids")
         _validate_uuid_tuple(self.account_ids, field_name="account_ids")
 
     @classmethod
@@ -392,7 +342,6 @@ class AgentLogDeletionFilters:
         start: datetime,
         end: datetime,
         end_user_ids: Sequence[str] = (),
-        end_user_session_ids: Sequence[str] = (),
         account_ids: Sequence[str] = (),
     ) -> Self:
         """Normalize and deduplicate raw inputs before building the immutable value object."""
@@ -400,7 +349,6 @@ class AgentLogDeletionFilters:
             start=start,
             end=end,
             end_user_ids=_normalize_uuid_tuple(end_user_ids, field_name="end_user_ids"),
-            end_user_session_ids=_normalize_session_id_tuple(end_user_session_ids, field_name="end_user_session_ids"),
             account_ids=_normalize_uuid_tuple(account_ids, field_name="account_ids"),
         )
 
@@ -417,7 +365,6 @@ class AgentLogDeletionFilters:
             "start": _format_utc_iso(self.start),
             "end": _format_utc_iso(self.end),
             "end_user_ids": list(self.end_user_ids),
-            "end_user_session_ids": list(self.end_user_session_ids),
             "account_ids": list(self.account_ids),
         }
 
@@ -427,7 +374,6 @@ class AgentLogDeletionFilters:
             start=_parse_snapshot_utc(snapshot, "start"),
             end=_parse_snapshot_utc(snapshot, "end"),
             end_user_ids=_parse_snapshot_str_list(snapshot, "end_user_ids"),
-            end_user_session_ids=_parse_snapshot_str_list(snapshot, "end_user_session_ids"),
             account_ids=_parse_snapshot_str_list(snapshot, "account_ids"),
         )
 
@@ -461,7 +407,6 @@ class LogDeletionTaskAgg:
     tenant_id: str
     app_id: str
     log_kind: LogDeletionKind
-    actor_type: LogDeletionActorType
     requested_by: str
     filters: LogDeletionFilters
     cutoff_at: datetime
@@ -495,7 +440,6 @@ class LogDeletionTaskAgg:
         task_id: str,
         tenant_id: str,
         app_id: str,
-        actor_type: LogDeletionActorType,
         requested_by: str,
         filters: LogDeletionFilters,
         now: datetime,
@@ -511,7 +455,6 @@ class LogDeletionTaskAgg:
             tenant_id=tenant_id,
             app_id=app_id,
             log_kind=filters.log_kind,
-            actor_type=actor_type,
             requested_by=requested_by,
             filters=filters,
             cutoff_at=cutoff,

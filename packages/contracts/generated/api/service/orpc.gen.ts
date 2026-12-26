@@ -5,7 +5,6 @@ import * as z from 'zod'
 import {
   zAgentNotPublishedError,
   zAgentVersionNotFoundError,
-  zApiLogDeletionDisabledError,
   zAppAbnormalStatusError,
   zAppApiDisabledError,
   zAppNotFoundError,
@@ -44,23 +43,17 @@ import {
   zKnowledgeFsRequestTooLargeError,
   zKnowledgeFsResourceNotFoundError,
   zKnowledgeFsUpstreamUnavailableError,
-  zLogDeletionTaskInProgressError,
-  zLogDeletionTaskNotCancelableError,
-  zLogDeletionTaskNotFoundError,
-  zLogDeletionUnsupportedAppModeError,
   zMessageFeedbackRatingRequiredError,
   zModelCurrentlyNotSupportError,
   zNoAudioUploadedError,
   zNoFileUploadedError,
   zNotChatAppError,
   zNotWorkflowAppError,
-  zPaidPlanRequiredError,
   zPipelineRunError,
   zProviderNotInitializeError,
   zProviderNotSupportSpeechToTextError,
   zProviderQuotaExceededError,
   zRateLimitError,
-  zServiceUnavailableError,
   zSpeechToTextDisabledError,
   zTooManyFilesError,
   zTriggerWorkflowServiceModeUnavailableError,
@@ -109,20 +102,12 @@ import {
   zDeleteKnowledgeFsSpacesByControlSpaceIdSourcesBySourceIdPath,
   zDeleteKnowledgeFsSpacesByControlSpaceIdSourcesBySourceIdQuery,
   zDeleteKnowledgeFsSpacesByControlSpaceIdSourcesBySourceIdResponse,
-  zGetAgentLogDeletionsByTaskIdPath,
-  zGetAgentLogDeletionsByTaskIdResponse,
-  zGetAgentLogDeletionsQuery,
-  zGetAgentLogDeletionsResponse,
   zGetAppFeedbacksQuery,
   zGetAppFeedbacksResponse,
   zGetAppsAnnotationReplyByActionStatusByJobIdPath,
   zGetAppsAnnotationReplyByActionStatusByJobIdResponse,
   zGetAppsAnnotationsQuery,
   zGetAppsAnnotationsResponse,
-  zGetConversationLogDeletionsByTaskIdPath,
-  zGetConversationLogDeletionsByTaskIdResponse,
-  zGetConversationLogDeletionsQuery,
-  zGetConversationLogDeletionsResponse,
   zGetConversationsByConversationIdVariablesPath,
   zGetConversationsByConversationIdVariablesQuery,
   zGetConversationsByConversationIdVariablesResponse,
@@ -271,10 +256,6 @@ import {
   zGetWorkflowByWorkflowRunIdEventsPath,
   zGetWorkflowByWorkflowRunIdEventsQuery,
   zGetWorkflowByWorkflowRunIdEventsResponse,
-  zGetWorkflowLogDeletionsByTaskIdPath,
-  zGetWorkflowLogDeletionsByTaskIdResponse,
-  zGetWorkflowLogDeletionsQuery,
-  zGetWorkflowLogDeletionsResponse,
   zGetWorkflowsLogsQuery,
   zGetWorkflowsLogsResponse,
   zGetWorkflowsRunByWorkflowRunIdPath,
@@ -307,12 +288,6 @@ import {
   zPatchKnowledgeFsSpacesByControlSpaceIdSourcesBySourceIdBody,
   zPatchKnowledgeFsSpacesByControlSpaceIdSourcesBySourceIdPath,
   zPatchKnowledgeFsSpacesByControlSpaceIdSourcesBySourceIdResponse,
-  zPostAgentLogDeletionsBody,
-  zPostAgentLogDeletionsByTaskIdCancelPath,
-  zPostAgentLogDeletionsByTaskIdCancelResponse,
-  zPostAgentLogDeletionsPreviewBody,
-  zPostAgentLogDeletionsPreviewResponse,
-  zPostAgentLogDeletionsResponse,
   zPostAppsAnnotationReplyByActionBody,
   zPostAppsAnnotationReplyByActionPath,
   zPostAppsAnnotationReplyByActionResponse,
@@ -330,12 +305,6 @@ import {
   zPostCompletionMessagesByTaskIdStopPath,
   zPostCompletionMessagesByTaskIdStopResponse,
   zPostCompletionMessagesResponse,
-  zPostConversationLogDeletionsBody,
-  zPostConversationLogDeletionsByTaskIdCancelPath,
-  zPostConversationLogDeletionsByTaskIdCancelResponse,
-  zPostConversationLogDeletionsPreviewBody,
-  zPostConversationLogDeletionsPreviewResponse,
-  zPostConversationLogDeletionsResponse,
   zPostConversationsByConversationIdNameBody,
   zPostConversationsByConversationIdNamePath,
   zPostConversationsByConversationIdNameResponse,
@@ -486,12 +455,6 @@ import {
   zPostMessagesByMessageIdFeedbacksResponse,
   zPostTextToAudioBody,
   zPostTextToAudioResponse,
-  zPostWorkflowLogDeletionsBody,
-  zPostWorkflowLogDeletionsByTaskIdCancelPath,
-  zPostWorkflowLogDeletionsByTaskIdCancelResponse,
-  zPostWorkflowLogDeletionsPreviewBody,
-  zPostWorkflowLogDeletionsPreviewResponse,
-  zPostWorkflowLogDeletionsResponse,
   zPostWorkflowsByWorkflowIdRunBody,
   zPostWorkflowsByWorkflowIdRunPath,
   zPostWorkflowsByWorkflowIdRunResponse,
@@ -530,190 +493,11 @@ export const root = {
 }
 
 /**
- * Preview Agent Log Deletion
- *
- * Count matching conversations and messages. This includes the Agent's own live conversations from the Web App, Service API, and Explore. Studio debug sessions and runs of workflows that call this Agent are excluded.
- */
-export const post = oc
-  .route({
-    description:
-      "Count matching conversations and messages. This includes the Agent's own live conversations from the Web App, Service API, and Explore. Studio debug sessions and runs of workflows that call this Agent are excluded.",
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAgentLogDeletionsPreview',
-    path: '/agent-log-deletions/preview',
-    summary: 'Preview Agent Log Deletion',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ body: zPostAgentLogDeletionsPreviewBody }))
-  .output(zPostAgentLogDeletionsPreviewResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-export const preview = {
-  post,
-}
-
-/**
- * Cancel Agent Log Deletion Task
- *
- * Cancel a pending task immediately or request early stop before the next batch.
- */
-export const post2 = oc
-  .route({
-    description: 'Cancel a pending task immediately or request early stop before the next batch.',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAgentLogDeletionsByTaskIdCancel',
-    path: '/agent-log-deletions/{task_id}/cancel',
-    summary: 'Cancel Agent Log Deletion Task',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ params: zPostAgentLogDeletionsByTaskIdCancelPath }))
-  .output(zPostAgentLogDeletionsByTaskIdCancelResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_task_not_cancelable: { status: 409, data: zLogDeletionTaskNotCancelableError },
-    log_deletion_task_not_found: { status: 404, data: zLogDeletionTaskNotFoundError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-export const cancel = {
-  post: post2,
-}
-
-/**
- * Get Agent Log Deletion Task
- *
- * Retrieve status and audit counters for one Agent log deletion task.
- */
-export const get2 = oc
-  .route({
-    description: 'Retrieve status and audit counters for one Agent log deletion task.',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAgentLogDeletionsByTaskId',
-    path: '/agent-log-deletions/{task_id}',
-    summary: 'Get Agent Log Deletion Task',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ params: zGetAgentLogDeletionsByTaskIdPath }))
-  .output(zGetAgentLogDeletionsByTaskIdResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_task_not_found: { status: 404, data: zLogDeletionTaskNotFoundError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-export const byTaskId = {
-  get: get2,
-  cancel,
-}
-
-/**
- * List Agent Log Deletion Tasks
- *
- * List durable Agent log deletion task history for this application.
- */
-export const get3 = oc
-  .route({
-    description: 'List durable Agent log deletion task history for this application.',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAgentLogDeletions',
-    path: '/agent-log-deletions',
-    summary: 'List Agent Log Deletion Tasks',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ query: zGetAgentLogDeletionsQuery.optional() }).optional())
-  .output(zGetAgentLogDeletionsResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-/**
- * Create Agent Log Deletion Task
- *
- * Schedule deletion of matching conversations and their messages. This includes the Agent's own live conversations from the Web App, Service API, and Explore. Studio debug sessions and runs of workflows that call this Agent are excluded.
- *
- * Download any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.
- */
-export const post3 = oc
-  .route({
-    description:
-      "Schedule deletion of matching conversations and their messages. This includes the Agent's own live conversations from the Web App, Service API, and Explore. Studio debug sessions and runs of workflows that call this Agent are excluded.\n\nDownload any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.",
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAgentLogDeletions',
-    path: '/agent-log-deletions',
-    successStatus: 202,
-    summary: 'Create Agent Log Deletion Task',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ body: zPostAgentLogDeletionsBody }))
-  .output(zPostAgentLogDeletionsResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_task_in_progress: { status: 409, data: zLogDeletionTaskInProgressError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-export const agentLogDeletions = {
-  get: get3,
-  post: post3,
-  preview,
-  byTaskId,
-}
-
-/**
  * List App Feedbacks
  *
  * Retrieve a paginated list of all feedback submitted for messages in this application, including both end-user and admin feedback.
  */
-export const get4 = oc
+export const get2 = oc
   .route({
     description:
       'Retrieve a paginated list of all feedback submitted for messages in this application, including both end-user and admin feedback.',
@@ -737,7 +521,7 @@ export const get4 = oc
   })
 
 export const feedbacks = {
-  get: get4,
+  get: get2,
 }
 
 export const app = {
@@ -749,7 +533,7 @@ export const app = {
  *
  * Retrieves the status of an asynchronous annotation reply configuration job started by [Configure Annotation Reply](/api-reference/annotations/configure-annotation-reply).
  */
-export const get5 = oc
+export const get3 = oc
   .route({
     description:
       'Retrieves the status of an asynchronous annotation reply configuration job started by [Configure Annotation Reply](/api-reference/annotations/configure-annotation-reply).',
@@ -772,7 +556,7 @@ export const get5 = oc
   })
 
 export const byJobId = {
-  get: get5,
+  get: get3,
 }
 
 export const status = {
@@ -784,7 +568,7 @@ export const status = {
  *
  * Enables or disables the annotation reply feature. Requires embedding model configuration when enabling. Executes asynchronously — use [Get Annotation Reply Job Status](/api-reference/annotations/get-annotation-reply-job-status) to track progress.
  */
-export const post4 = oc
+export const post = oc
   .route({
     description:
       'Enables or disables the annotation reply feature. Requires embedding model configuration when enabling. Executes asynchronously — use [Get Annotation Reply Job Status](/api-reference/annotations/get-annotation-reply-job-status) to track progress.',
@@ -812,7 +596,7 @@ export const post4 = oc
   })
 
 export const byAction = {
-  post: post4,
+  post,
   status,
 }
 
@@ -888,7 +672,7 @@ export const byAnnotationId = {
  *
  * Retrieves a paginated list of annotations for the application. Supports keyword search filtering.
  */
-export const get6 = oc
+export const get4 = oc
   .route({
     description:
       'Retrieves a paginated list of annotations for the application. Supports keyword search filtering.',
@@ -915,7 +699,7 @@ export const get6 = oc
  *
  * Creates a new annotation. Annotations provide predefined question-answer pairs that the app can match and return directly instead of generating a response.
  */
-export const post5 = oc
+export const post2 = oc
   .route({
     description:
       'Creates a new annotation. Annotations provide predefined question-answer pairs that the app can match and return directly instead of generating a response.',
@@ -939,8 +723,8 @@ export const post5 = oc
   })
 
 export const annotations = {
-  get: get6,
-  post: post5,
+  get: get4,
+  post: post2,
   byAnnotationId,
 }
 
@@ -954,7 +738,7 @@ export const apps = {
  *
  * Convert audio file to text. Supported MIME types: `audio/mp3`, `audio/mpga`, `audio/m4a`, `audio/x-m4a`, `audio/wav`, and `audio/amr`. File size limit is `30 MB`.
  */
-export const post6 = oc
+export const post3 = oc
   .route({
     description:
       'Convert audio file to text. Supported MIME types: `audio/mp3`, `audio/mpga`, `audio/m4a`, `audio/x-m4a`, `audio/wav`, and `audio/amr`. File size limit is `30 MB`.',
@@ -984,7 +768,7 @@ export const post6 = oc
   })
 
 export const audioToText = {
-  post: post6,
+  post: post3,
 }
 
 /**
@@ -992,7 +776,7 @@ export const audioToText = {
  *
  * Stops a chat message generation task. Only supported in `streaming` mode.
  */
-export const post7 = oc
+export const post4 = oc
   .route({
     description: 'Stops a chat message generation task. Only supported in `streaming` mode.',
     inputStructure: 'detailed',
@@ -1012,10 +796,10 @@ export const post7 = oc
   .errors({ not_chat_app: { status: 400, data: zNotChatAppError } })
 
 export const stop = {
-  post: post7,
+  post: post4,
 }
 
-export const byTaskId2 = {
+export const byTaskId = {
   stop,
 }
 
@@ -1024,7 +808,7 @@ export const byTaskId2 = {
  *
  * Send a request to the chat application.
  */
-export const post8 = oc
+export const post5 = oc
   .route({
     description: 'Send a request to the chat application.',
     inputStructure: 'detailed',
@@ -1052,8 +836,8 @@ export const post8 = oc
   })
 
 export const chatMessages = {
-  post: post8,
-  byTaskId: byTaskId2,
+  post: post5,
+  byTaskId,
 }
 
 /**
@@ -1061,7 +845,7 @@ export const chatMessages = {
  *
  * Stops a completion message generation task. Only supported in `streaming` mode.
  */
-export const post9 = oc
+export const post6 = oc
   .route({
     description: 'Stops a completion message generation task. Only supported in `streaming` mode.',
     inputStructure: 'detailed',
@@ -1081,10 +865,10 @@ export const post9 = oc
   .errors({ app_unavailable: { status: 400, data: zAppUnavailableError } })
 
 export const stop2 = {
-  post: post9,
+  post: post6,
 }
 
-export const byTaskId3 = {
+export const byTaskId2 = {
   stop: stop2,
 }
 
@@ -1093,7 +877,7 @@ export const byTaskId3 = {
  *
  * Send a request to the text generation application.
  */
-export const post10 = oc
+export const post7 = oc
   .route({
     description: 'Send a request to the text generation application.',
     inputStructure: 'detailed',
@@ -1115,187 +899,8 @@ export const post10 = oc
   })
 
 export const completionMessages = {
-  post: post10,
-  byTaskId: byTaskId3,
-}
-
-/**
- * Preview Conversation Log Deletion
- *
- * Count eligible live conversations and messages matching explicit deletion filters.
- */
-export const post11 = oc
-  .route({
-    description:
-      'Count eligible live conversations and messages matching explicit deletion filters.',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postConversationLogDeletionsPreview',
-    path: '/conversation-log-deletions/preview',
-    summary: 'Preview Conversation Log Deletion',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ body: zPostConversationLogDeletionsPreviewBody }))
-  .output(zPostConversationLogDeletionsPreviewResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-export const preview2 = {
-  post: post11,
-}
-
-/**
- * Cancel Conversation Log Deletion Task
- *
- * Cancel a pending task immediately or request early stop before the next batch.
- */
-export const post12 = oc
-  .route({
-    description: 'Cancel a pending task immediately or request early stop before the next batch.',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postConversationLogDeletionsByTaskIdCancel',
-    path: '/conversation-log-deletions/{task_id}/cancel',
-    summary: 'Cancel Conversation Log Deletion Task',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ params: zPostConversationLogDeletionsByTaskIdCancelPath }))
-  .output(zPostConversationLogDeletionsByTaskIdCancelResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_task_not_cancelable: { status: 409, data: zLogDeletionTaskNotCancelableError },
-    log_deletion_task_not_found: { status: 404, data: zLogDeletionTaskNotFoundError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-export const cancel2 = {
-  post: post12,
-}
-
-/**
- * Get Conversation Log Deletion Task
- *
- * Retrieve status and audit counters for one conversation log deletion task.
- */
-export const get7 = oc
-  .route({
-    description: 'Retrieve status and audit counters for one conversation log deletion task.',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getConversationLogDeletionsByTaskId',
-    path: '/conversation-log-deletions/{task_id}',
-    summary: 'Get Conversation Log Deletion Task',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ params: zGetConversationLogDeletionsByTaskIdPath }))
-  .output(zGetConversationLogDeletionsByTaskIdResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_task_not_found: { status: 404, data: zLogDeletionTaskNotFoundError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-export const byTaskId4 = {
-  get: get7,
-  cancel: cancel2,
-}
-
-/**
- * List Conversation Log Deletion Tasks
- *
- * List durable conversation log deletion task history for this application.
- */
-export const get8 = oc
-  .route({
-    description: 'List durable conversation log deletion task history for this application.',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getConversationLogDeletions',
-    path: '/conversation-log-deletions',
-    summary: 'List Conversation Log Deletion Tasks',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ query: zGetConversationLogDeletionsQuery.optional() }).optional())
-  .output(zGetConversationLogDeletionsResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-/**
- * Create Conversation Log Deletion Task
- *
- * Submit an asynchronous task to delete live conversation logs.
- *
- * Download any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.
- */
-export const post13 = oc
-  .route({
-    description:
-      'Submit an asynchronous task to delete live conversation logs.\n\nDownload any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postConversationLogDeletions',
-    path: '/conversation-log-deletions',
-    successStatus: 202,
-    summary: 'Create Conversation Log Deletion Task',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ body: zPostConversationLogDeletionsBody }))
-  .output(zPostConversationLogDeletionsResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_task_in_progress: { status: 409, data: zLogDeletionTaskInProgressError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-export const conversationLogDeletions = {
-  get: get8,
-  post: post13,
-  preview: preview2,
-  byTaskId: byTaskId4,
+  post: post7,
+  byTaskId: byTaskId2,
 }
 
 /**
@@ -1303,7 +908,7 @@ export const conversationLogDeletions = {
  *
  * Rename a conversation or auto-generate a name. The conversation name is used for display on clients that support multiple conversations.
  */
-export const post14 = oc
+export const post8 = oc
   .route({
     description:
       'Rename a conversation or auto-generate a name. The conversation name is used for display on clients that support multiple conversations.',
@@ -1337,7 +942,7 @@ export const post14 = oc
   })
 
 export const name = {
-  post: post14,
+  post: post8,
 }
 
 /**
@@ -1388,7 +993,7 @@ export const byVariableId = {
  *
  * Retrieve variables from a specific conversation.
  */
-export const get9 = oc
+export const get5 = oc
   .route({
     description: 'Retrieve variables from a specific conversation.',
     inputStructure: 'detailed',
@@ -1418,7 +1023,7 @@ export const get9 = oc
   })
 
 export const variables = {
-  get: get9,
+  get: get5,
   byVariableId,
 }
 
@@ -1467,7 +1072,7 @@ export const byConversationId = {
  *
  * Retrieve the conversation list for the current user, ordered by most recently active.
  */
-export const get10 = oc
+export const get6 = oc
   .route({
     description:
       'Retrieve the conversation list for the current user, ordered by most recently active.',
@@ -1493,7 +1098,7 @@ export const get10 = oc
   })
 
 export const conversations = {
-  get: get10,
+  get: get6,
   byConversationId,
 }
 
@@ -1502,7 +1107,7 @@ export const conversations = {
  *
  * Upload a file for use in a knowledge pipeline. Accepts a single file via `multipart/form-data`.
  */
-export const post15 = oc
+export const post9 = oc
   .route({
     description:
       'Upload a file for use in a knowledge pipeline. Accepts a single file via `multipart/form-data`.',
@@ -1525,7 +1130,7 @@ export const post15 = oc
   })
 
 export const fileUpload = {
-  post: post15,
+  post: post9,
 }
 
 export const pipeline = {
@@ -1537,7 +1142,7 @@ export const pipeline = {
  *
  * Bind one or more tags to a knowledge base. A knowledge base can have multiple tags.
  */
-export const post16 = oc
+export const post10 = oc
   .route({
     description:
       'Bind one or more tags to a knowledge base. A knowledge base can have multiple tags.',
@@ -1553,7 +1158,7 @@ export const post16 = oc
   .output(zPostDatasetsTagsBindingResponse)
 
 export const binding = {
-  post: post16,
+  post: post10,
 }
 
 /**
@@ -1561,7 +1166,7 @@ export const binding = {
  *
  * Remove one or more tags from a knowledge base.
  */
-export const post17 = oc
+export const post11 = oc
   .route({
     description: 'Remove one or more tags from a knowledge base.',
     inputStructure: 'detailed',
@@ -1576,7 +1181,7 @@ export const post17 = oc
   .output(zPostDatasetsTagsUnbindingResponse)
 
 export const unbinding = {
-  post: post17,
+  post: post11,
 }
 
 /**
@@ -1604,7 +1209,7 @@ export const delete3 = oc
  *
  * Returns the list of all knowledge base tags in the workspace.
  */
-export const get11 = oc
+export const get7 = oc
   .route({
     description: 'Returns the list of all knowledge base tags in the workspace.',
     inputStructure: 'detailed',
@@ -1639,7 +1244,7 @@ export const patch = oc
  *
  * Create a new tag for organizing knowledge bases.
  */
-export const post18 = oc
+export const post12 = oc
   .route({
     description: 'Create a new tag for organizing knowledge bases.',
     inputStructure: 'detailed',
@@ -1654,9 +1259,9 @@ export const post18 = oc
 
 export const tags = {
   delete: delete3,
-  get: get11,
+  get: get7,
   patch,
-  post: post18,
+  post: post12,
   binding,
   unbinding,
 }
@@ -1666,7 +1271,7 @@ export const tags = {
  *
  * Create a document by uploading a file. Supports common document formats (PDF, TXT, DOCX, etc.). Processing is asynchronous — use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.
  */
-export const post19 = oc
+export const post13 = oc
   .route({
     description:
       'Create a document by uploading a file. Supports common document formats (PDF, TXT, DOCX, etc.). Processing is asynchronous — use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.',
@@ -1701,7 +1306,7 @@ export const post19 = oc
  *
  * @deprecated
  */
-export const post20 = oc
+export const post14 = oc
   .route({
     deprecated: true,
     description:
@@ -1731,7 +1336,7 @@ export const post20 = oc
   })
 
 export const createByFile = {
-  post: post20,
+  post: post14,
 }
 
 /**
@@ -1739,7 +1344,7 @@ export const createByFile = {
  *
  * Create a document from raw text content. The document is processed asynchronously — use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.
  */
-export const post21 = oc
+export const post15 = oc
   .route({
     description:
       'Create a document from raw text content. The document is processed asynchronously — use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.',
@@ -1770,7 +1375,7 @@ export const post21 = oc
  *
  * @deprecated
  */
-export const post22 = oc
+export const post16 = oc
   .route({
     deprecated: true,
     description:
@@ -1796,7 +1401,7 @@ export const post22 = oc
   })
 
 export const createByText = {
-  post: post22,
+  post: post16,
 }
 
 export const document_ = {
@@ -1809,7 +1414,7 @@ export const document_ = {
  *
  * Download multiple uploaded-file documents as a single ZIP archive. Accepts up to `100` document IDs.
  */
-export const post23 = oc
+export const post17 = oc
   .route({
     description:
       'Download multiple uploaded-file documents as a single ZIP archive. Accepts up to `100` document IDs.',
@@ -1829,7 +1434,7 @@ export const post23 = oc
   .output(zPostDatasetsByDatasetIdDocumentsDownloadZipResponse)
 
 export const downloadZip = {
-  post: post23,
+  post: post17,
 }
 
 /**
@@ -1837,7 +1442,7 @@ export const downloadZip = {
  *
  * Update metadata values for multiple documents at once. Each document in the request receives the specified metadata key-value pairs.
  */
-export const post24 = oc
+export const post18 = oc
   .route({
     description:
       'Update metadata values for multiple documents at once. Each document in the request receives the specified metadata key-value pairs.',
@@ -1857,7 +1462,7 @@ export const post24 = oc
   .output(zPostDatasetsByDatasetIdDocumentsMetadataResponse)
 
 export const metadata = {
-  post: post24,
+  post: post18,
 }
 
 /**
@@ -1897,7 +1502,7 @@ export const status2 = {
  *
  * Check the indexing progress of documents in a batch. Returns the current processing stage and chunk completion counts for each document. Poll this endpoint until `indexing_status` reaches `completed` or `error`. The status progresses through: `waiting` → `parsing` → `cleaning` → `splitting` → `indexing` → `completed`.
  */
-export const get12 = oc
+export const get8 = oc
   .route({
     description:
       'Check the indexing progress of documents in a batch. Returns the current processing stage and chunk completion counts for each document. Poll this endpoint until `indexing_status` reaches `completed` or `error`. The status progresses through: `waiting` → `parsing` → `cleaning` → `splitting` → `indexing` → `completed`.',
@@ -1912,7 +1517,7 @@ export const get12 = oc
   .output(zGetDatasetsByDatasetIdDocumentsByBatchIndexingStatusResponse)
 
 export const indexingStatus = {
-  get: get12,
+  get: get8,
 }
 
 export const byBatch = {
@@ -1924,7 +1529,7 @@ export const byBatch = {
  *
  * Get a signed download URL for a document's original uploaded file.
  */
-export const get13 = oc
+export const get9 = oc
   .route({
     description: "Get a signed download URL for a document's original uploaded file.",
     inputStructure: 'detailed',
@@ -1938,7 +1543,7 @@ export const get13 = oc
   .output(zGetDatasetsByDatasetIdDocumentsByDocumentIdDownloadResponse)
 
 export const download = {
-  get: get13,
+  get: get9,
 }
 
 /**
@@ -2005,7 +1610,7 @@ export const byChildChunkId = {
  *
  * Returns a paginated list of child chunks under a specific parent chunk.
  */
-export const get14 = oc
+export const get10 = oc
   .route({
     description: 'Returns a paginated list of child chunks under a specific parent chunk.',
     inputStructure: 'detailed',
@@ -2029,7 +1634,7 @@ export const get14 = oc
  *
  * Create a child chunk under the specified segment.
  */
-export const post25 = oc
+export const post19 = oc
   .route({
     description: 'Create a child chunk under the specified segment.',
     inputStructure: 'detailed',
@@ -2049,8 +1654,8 @@ export const post25 = oc
   .errors({ provider_not_initialize: { status: 400, data: zProviderNotInitializeError } })
 
 export const childChunks = {
-  get: get14,
-  post: post25,
+  get: get10,
+  post: post19,
   byChildChunkId,
 }
 
@@ -2080,7 +1685,7 @@ export const delete5 = oc
  *
  * Retrieve detailed information about a specific chunk, including its content, keywords, and indexing status.
  */
-export const get15 = oc
+export const get11 = oc
   .route({
     description:
       'Retrieve detailed information about a specific chunk, including its content, keywords, and indexing status.',
@@ -2099,7 +1704,7 @@ export const get15 = oc
  *
  * Update a chunk's content, keywords, or answer. Re-triggers indexing for the modified chunk.
  */
-export const post26 = oc
+export const post20 = oc
   .route({
     description:
       "Update a chunk's content, keywords, or answer. Re-triggers indexing for the modified chunk.",
@@ -2124,8 +1729,8 @@ export const post26 = oc
 
 export const bySegmentId = {
   delete: delete5,
-  get: get15,
-  post: post26,
+  get: get11,
+  post: post20,
   childChunks,
 }
 
@@ -2134,7 +1739,7 @@ export const bySegmentId = {
  *
  * Returns a paginated list of chunks within a document. Supports filtering by keyword and status.
  */
-export const get16 = oc
+export const get12 = oc
   .route({
     description:
       'Returns a paginated list of chunks within a document. Supports filtering by keyword and status.',
@@ -2159,7 +1764,7 @@ export const get16 = oc
  *
  * Create one or more chunks within a document. Each chunk can include optional keywords and an answer field (for QA-mode documents).
  */
-export const post27 = oc
+export const post21 = oc
   .route({
     description:
       'Create one or more chunks within a document. Each chunk can include optional keywords and an answer field (for QA-mode documents).',
@@ -2180,8 +1785,8 @@ export const post27 = oc
   .errors({ provider_not_initialize: { status: 400, data: zProviderNotInitializeError } })
 
 export const segments = {
-  get: get16,
-  post: post27,
+  get: get12,
+  post: post21,
   bySegmentId,
 }
 
@@ -2192,7 +1797,7 @@ export const segments = {
  *
  * @deprecated
  */
-export const post28 = oc
+export const post22 = oc
   .route({
     deprecated: true,
     description:
@@ -2228,7 +1833,7 @@ export const post28 = oc
  *
  * @deprecated
  */
-export const post29 = oc
+export const post23 = oc
   .route({
     deprecated: true,
     description:
@@ -2258,7 +1863,7 @@ export const post29 = oc
   })
 
 export const updateByFile = {
-  post: post29,
+  post: post23,
 }
 
 /**
@@ -2266,7 +1871,7 @@ export const updateByFile = {
  *
  * Update an existing document's text content, name, or processing configuration. Changing only the name updates document metadata without reindexing. Providing text, including an empty string, or a processing rule re-triggers indexing; use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.
  */
-export const post30 = oc
+export const post24 = oc
   .route({
     description:
       "Update an existing document's text content, name, or processing configuration. Changing only the name updates document metadata without reindexing. Providing text, including an empty string, or a processing rule re-triggers indexing; use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.",
@@ -2297,7 +1902,7 @@ export const post30 = oc
  *
  * @deprecated
  */
-export const post31 = oc
+export const post25 = oc
   .route({
     deprecated: true,
     description:
@@ -2323,7 +1928,7 @@ export const post31 = oc
   })
 
 export const updateByText = {
-  post: post31,
+  post: post25,
 }
 
 /**
@@ -2351,7 +1956,7 @@ export const delete6 = oc
  *
  * Retrieve detailed information about a specific document, including its indexing status, metadata, and processing statistics.
  */
-export const get17 = oc
+export const get13 = oc
   .route({
     description:
       'Retrieve detailed information about a specific document, including its indexing status, metadata, and processing statistics.',
@@ -2406,7 +2011,7 @@ export const patch4 = oc
 
 export const byDocumentId = {
   delete: delete6,
-  get: get17,
+  get: get13,
   patch: patch4,
   download,
   segments,
@@ -2419,7 +2024,7 @@ export const byDocumentId = {
  *
  * Returns a paginated list of documents in the knowledge base. Supports filtering by keyword and indexing status.
  */
-export const get18 = oc
+export const get14 = oc
   .route({
     description:
       'Returns a paginated list of documents in the knowledge base. Supports filtering by keyword and indexing status.',
@@ -2439,7 +2044,7 @@ export const get18 = oc
   .output(zGetDatasetsByDatasetIdDocumentsResponse)
 
 export const documents = {
-  get: get18,
+  get: get14,
   downloadZip,
   metadata,
   status: status2,
@@ -2454,7 +2059,7 @@ export const documents = {
  *
  * @deprecated
  */
-export const post32 = oc
+export const post26 = oc
   .route({
     deprecated: true,
     description:
@@ -2482,7 +2087,7 @@ export const post32 = oc
   })
 
 export const hitTesting = {
-  post: post32,
+  post: post26,
 }
 
 /**
@@ -2490,7 +2095,7 @@ export const hitTesting = {
  *
  * Enable or disable built-in metadata fields for the knowledge base.
  */
-export const post33 = oc
+export const post27 = oc
   .route({
     description: 'Enable or disable built-in metadata fields for the knowledge base.',
     inputStructure: 'detailed',
@@ -2504,7 +2109,7 @@ export const post33 = oc
   .output(zPostDatasetsByDatasetIdMetadataBuiltInByActionResponse)
 
 export const byAction3 = {
-  post: post33,
+  post: post27,
 }
 
 /**
@@ -2512,7 +2117,7 @@ export const byAction3 = {
  *
  * Returns the list of built-in metadata fields provided by the system (e.g., document type, source URL).
  */
-export const get19 = oc
+export const get15 = oc
   .route({
     description:
       'Returns the list of built-in metadata fields provided by the system (e.g., document type, source URL).',
@@ -2527,7 +2132,7 @@ export const get19 = oc
   .output(zGetDatasetsByDatasetIdMetadataBuiltInResponse)
 
 export const builtIn = {
-  get: get19,
+  get: get15,
   byAction: byAction3,
 }
 
@@ -2584,7 +2189,7 @@ export const byMetadataId = {
  *
  * Returns the list of all metadata fields (both custom and built-in) for the knowledge base, along with the count of documents using each field.
  */
-export const get20 = oc
+export const get16 = oc
   .route({
     description:
       'Returns the list of all metadata fields (both custom and built-in) for the knowledge base, along with the count of documents using each field.',
@@ -2603,7 +2208,7 @@ export const get20 = oc
  *
  * Create a custom metadata field for the knowledge base. Metadata fields can be used to annotate documents with structured information.
  */
-export const post34 = oc
+export const post28 = oc
   .route({
     description:
       'Create a custom metadata field for the knowledge base. Metadata fields can be used to annotate documents with structured information.',
@@ -2624,8 +2229,8 @@ export const post34 = oc
   .output(zPostDatasetsByDatasetIdMetadataResponse)
 
 export const metadata2 = {
-  get: get20,
-  post: post34,
+  get: get16,
+  post: post28,
   builtIn,
   byMetadataId,
 }
@@ -2635,7 +2240,7 @@ export const metadata2 = {
  *
  * List the datasource nodes configured in the knowledge pipeline. Each node includes the plugin it uses plus the metadata needed to run it.
  */
-export const get21 = oc
+export const get17 = oc
   .route({
     description:
       'List the datasource nodes configured in the knowledge pipeline. Each node includes the plugin it uses plus the metadata needed to run it.',
@@ -2655,7 +2260,7 @@ export const get21 = oc
   .output(zGetDatasetsByDatasetIdPipelineDatasourcePluginsResponse)
 
 export const datasourcePlugins = {
-  get: get21,
+  get: get17,
 }
 
 /**
@@ -2663,7 +2268,7 @@ export const datasourcePlugins = {
  *
  * Execute a single datasource node within the knowledge pipeline. Returns a streaming response with the node execution results.
  */
-export const post35 = oc
+export const post29 = oc
   .route({
     description:
       'Execute a single datasource node within the knowledge pipeline. Returns a streaming response with the node execution results.',
@@ -2683,7 +2288,7 @@ export const post35 = oc
   .output(zPostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunResponse)
 
 export const run = {
-  post: post35,
+  post: post29,
 }
 
 export const byNodeId = {
@@ -2703,7 +2308,7 @@ export const datasource = {
  *
  * Execute the full knowledge pipeline for a knowledge base. Published runs are queued and return batch metadata as JSON. Draft runs support blocking JSON and streaming Server-Sent Events.
  */
-export const post36 = oc
+export const post30 = oc
   .route({
     description:
       'Execute the full knowledge pipeline for a knowledge base. Published runs are queued and return batch metadata as JSON. Draft runs support blocking JSON and streaming Server-Sent Events.',
@@ -2724,7 +2329,7 @@ export const post36 = oc
   .errors({ pipeline_run_error: { status: 500, data: zPipelineRunError } })
 
 export const run2 = {
-  post: post36,
+  post: post30,
 }
 
 export const pipeline2 = {
@@ -2738,7 +2343,7 @@ export const pipeline2 = {
  *
  * Performs a search query against a knowledge base to retrieve the most relevant chunks. This endpoint can be used for both production retrieval and test retrieval.
  */
-export const post37 = oc
+export const post31 = oc
   .route({
     description:
       'Performs a search query against a knowledge base to retrieve the most relevant chunks. This endpoint can be used for both production retrieval and test retrieval.',
@@ -2765,7 +2370,7 @@ export const post37 = oc
   })
 
 export const retrieve = {
-  post: post37,
+  post: post31,
 }
 
 /**
@@ -2773,7 +2378,7 @@ export const retrieve = {
  *
  * Returns the list of tags bound to a specific knowledge base.
  */
-export const get22 = oc
+export const get18 = oc
   .route({
     description: 'Returns the list of tags bound to a specific knowledge base.',
     inputStructure: 'detailed',
@@ -2787,7 +2392,7 @@ export const get22 = oc
   .output(zGetDatasetsByDatasetIdTagsResponse)
 
 export const tags2 = {
-  get: get22,
+  get: get18,
 }
 
 /**
@@ -2814,7 +2419,7 @@ export const delete8 = oc
  *
  * Retrieve detailed information about a specific knowledge base, including its embedding model, retrieval configuration, and document statistics.
  */
-export const get23 = oc
+export const get19 = oc
   .route({
     description:
       'Retrieve detailed information about a specific knowledge base, including its embedding model, retrieval configuration, and document statistics.',
@@ -2850,7 +2455,7 @@ export const patch6 = oc
 
 export const byDatasetId = {
   delete: delete8,
-  get: get23,
+  get: get19,
   patch: patch6,
   document: document_,
   documents,
@@ -2866,7 +2471,7 @@ export const byDatasetId = {
  *
  * Returns a paginated list of knowledge bases. Supports filtering by keyword and tags.
  */
-export const get24 = oc
+export const get20 = oc
   .route({
     description:
       'Returns a paginated list of knowledge bases. Supports filtering by keyword and tags.',
@@ -2885,7 +2490,7 @@ export const get24 = oc
  *
  * Create a new empty knowledge base. After creation, use [Create Document by Text](/api-reference/documents/create-document-by-text) or [Create Document by File](/api-reference/documents/create-document-by-file) to add documents.
  */
-export const post38 = oc
+export const post32 = oc
   .route({
     description:
       'Create a new empty knowledge base. After creation, use [Create Document by Text](/api-reference/documents/create-document-by-text) or [Create Document by File](/api-reference/documents/create-document-by-file) to add documents.',
@@ -2901,8 +2506,8 @@ export const post38 = oc
   .errors({ dataset_name_duplicate: { status: 409, data: zDatasetNameDuplicateError } })
 
 export const datasets = {
-  get: get24,
-  post: post38,
+  get: get20,
+  post: post32,
   pipeline,
   tags,
   byDatasetId,
@@ -2913,7 +2518,7 @@ export const datasets = {
  *
  * Retrieve an end user by ID. Useful when other APIs return an end-user ID (e.g., `created_by` from [Upload File](/api-reference/files/upload-file)).
  */
-export const get25 = oc
+export const get21 = oc
   .route({
     description:
       'Retrieve an end user by ID. Useful when other APIs return an end-user ID (e.g., `created_by` from [Upload File](/api-reference/files/upload-file)).',
@@ -2929,7 +2534,7 @@ export const get25 = oc
   .errors({ end_user_not_found: { status: 404, data: zEndUserNotFoundError } })
 
 export const byEndUserId = {
-  get: get25,
+  get: get21,
 }
 
 export const endUsers = {
@@ -2941,7 +2546,7 @@ export const endUsers = {
  *
  * Upload a file for use when sending messages, enabling multimodal understanding of images, documents, audio, and video. Uploaded files are for use by the current end-user only.
  */
-export const post39 = oc
+export const post33 = oc
   .route({
     description:
       'Upload a file for use when sending messages, enabling multimodal understanding of images, documents, audio, and video. Uploaded files are for use by the current end-user only.',
@@ -2965,7 +2570,7 @@ export const post39 = oc
   })
 
 export const upload = {
-  post: post39,
+  post: post33,
 }
 
 /**
@@ -2973,7 +2578,7 @@ export const upload = {
  *
  * Preview or download uploaded files previously uploaded via the [Upload File](/api-reference/files/upload-file) API. Files can only be accessed if they belong to messages within the requesting application.
  */
-export const get26 = oc
+export const get22 = oc
   .route({
     description:
       'Preview or download uploaded files previously uploaded via the [Upload File](/api-reference/files/upload-file) API. Files can only be accessed if they belong to messages within the requesting application.',
@@ -2996,12 +2601,12 @@ export const get26 = oc
     file_not_found: { status: 404, data: zFileNotFoundError },
   })
 
-export const preview3 = {
-  get: get26,
+export const preview = {
+  get: get22,
 }
 
 export const byFileId = {
-  preview: preview3,
+  preview,
 }
 
 export const files = {
@@ -3014,7 +2619,7 @@ export const files = {
  *
  * Retrieve a paused Human Input form's contents using the `form_token` from a `human_input_required` event. Requires **WebApp** delivery.
  */
-export const get27 = oc
+export const get23 = oc
   .route({
     description:
       "Retrieve a paused Human Input form's contents using the `form_token` from a `human_input_required` event. Requires **WebApp** delivery.",
@@ -3037,7 +2642,7 @@ export const get27 = oc
  *
  * Submit the recipient's response to a paused Human Input form. The workflow resumes on acceptance; use [Stream Workflow Events](/api-reference/chatflows/stream-workflow-events) to follow subsequent events. Requires **WebApp** delivery.
  */
-export const post40 = oc
+export const post34 = oc
   .route({
     description:
       "Submit the recipient's response to a paused Human Input form. The workflow resumes on acceptance; use [Stream Workflow Events](/api-reference/chatflows/stream-workflow-events) to follow subsequent events. Requires **WebApp** delivery.",
@@ -3062,8 +2667,8 @@ export const post40 = oc
   })
 
 export const byFormToken = {
-  get: get27,
-  post: post40,
+  get: get23,
+  post: post34,
 }
 
 export const humanInput = {
@@ -3079,7 +2684,7 @@ export const form = {
  *
  * Retrieve basic information about this application, including name, description, tags, and mode.
  */
-export const get28 = oc
+export const get24 = oc
   .route({
     description:
       'Retrieve basic information about this application, including name, description, tags, and mode.',
@@ -3094,10 +2699,10 @@ export const get28 = oc
   .errors({ app_unavailable: { status: 400, data: zAppUnavailableError } })
 
 export const info = {
-  get: get28,
+  get: get24,
 }
 
-export const post41 = oc
+export const post35 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3118,10 +2723,10 @@ export const post41 = oc
   })
 
 export const queryStream = {
-  post: post41,
+  post: post35,
 }
 
-export const get29 = oc
+export const get25 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3150,10 +2755,10 @@ export const get29 = oc
   })
 
 export const backgroundTasks = {
-  get: get29,
+  get: get25,
 }
 
-export const get30 = oc
+export const get26 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3176,14 +2781,14 @@ export const get30 = oc
   })
 
 export const byJobId2 = {
-  get: get30,
+  get: get26,
 }
 
 export const bulkJobs = {
   byJobId: byJobId2,
 }
 
-export const get31 = oc
+export const get27 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3206,14 +2811,14 @@ export const get31 = oc
   })
 
 export const byBatchId = {
-  get: get31,
+  get: get27,
 }
 
 export const deletionBatches = {
   byBatchId,
 }
 
-export const post42 = oc
+export const post36 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3242,10 +2847,10 @@ export const post42 = oc
   })
 
 export const retry = {
-  post: post42,
+  post: post36,
 }
 
-export const get32 = oc
+export const get28 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3268,7 +2873,7 @@ export const get32 = oc
   })
 
 export const byJobId3 = {
-  get: get32,
+  get: get28,
   retry,
 }
 
@@ -3276,7 +2881,7 @@ export const deletionJobs = {
   byJobId: byJobId3,
 }
 
-export const get33 = oc
+export const get29 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3304,7 +2909,7 @@ export const get33 = oc
   })
 
 export const resolve = {
-  get: get33,
+  get: get29,
 }
 
 export const documentReferences = {
@@ -3345,7 +2950,7 @@ export const bulk = {
   delete: delete9,
 }
 
-export const post43 = oc
+export const post37 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3377,10 +2982,10 @@ export const post43 = oc
   })
 
 export const reindex = {
-  post: post43,
+  post: post37,
 }
 
-export const get34 = oc
+export const get30 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3405,10 +3010,10 @@ export const get34 = oc
   })
 
 export const outline = {
-  get: get34,
+  get: get30,
 }
 
-export const get35 = oc
+export const get31 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3439,10 +3044,10 @@ export const get35 = oc
   })
 
 export const byChunkId = {
-  get: get35,
+  get: get31,
 }
 
-export const get36 = oc
+export const get32 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3475,7 +3080,7 @@ export const get36 = oc
   })
 
 export const chunks = {
-  get: get36,
+  get: get32,
   byChunkId,
 }
 
@@ -3483,7 +3088,7 @@ export const byRevision = {
   chunks,
 }
 
-export const get37 = oc
+export const get33 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3511,7 +3116,7 @@ export const get37 = oc
   })
 
 export const revisions = {
-  get: get37,
+  get: get33,
   byRevision,
 }
 
@@ -3545,7 +3150,7 @@ export const delete10 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const get38 = oc
+export const get34 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3597,13 +3202,13 @@ export const patch7 = oc
 
 export const byDocumentId2 = {
   delete: delete10,
-  get: get38,
+  get: get34,
   patch: patch7,
   outline,
   revisions,
 }
 
-export const get39 = oc
+export const get35 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3631,13 +3236,13 @@ export const get39 = oc
   })
 
 export const documents2 = {
-  get: get39,
+  get: get35,
   bulk,
   reindex,
   byDocumentId: byDocumentId2,
 }
 
-export const post44 = oc
+export const post38 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3661,7 +3266,7 @@ export const post44 = oc
   })
 
 export const retry2 = {
-  post: post44,
+  post: post38,
 }
 
 export const delete11 = oc
@@ -3687,7 +3292,7 @@ export const delete11 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const get40 = oc
+export const get36 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3711,7 +3316,7 @@ export const get40 = oc
 
 export const byJobId4 = {
   delete: delete11,
-  get: get40,
+  get: get36,
   retry: retry2,
 }
 
@@ -3719,7 +3324,7 @@ export const jobs = {
   byJobId: byJobId4,
 }
 
-export const get41 = oc
+export const get37 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3749,11 +3354,11 @@ export const get41 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const byTaskId5 = {
-  get: get41,
+export const byTaskId3 = {
+  get: get37,
 }
 
-export const get42 = oc
+export const get38 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3782,8 +3387,8 @@ export const get42 = oc
   })
 
 export const processingTasks = {
-  get: get42,
-  byTaskId: byTaskId5,
+  get: get38,
+  byTaskId: byTaskId3,
 }
 
 /**
@@ -3821,7 +3426,7 @@ export const delete12 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const get43 = oc
+export const get39 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3847,11 +3452,11 @@ export const get43 = oc
 
 export const byDocumentId3 = {
   delete: delete12,
-  get: get43,
+  get: get39,
   processingTasks,
 }
 
-export const get44 = oc
+export const get40 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3879,11 +3484,11 @@ export const get44 = oc
   })
 
 export const logicalDocuments = {
-  get: get44,
+  get: get40,
   byDocumentId: byDocumentId3,
 }
 
-export const post45 = oc
+export const post39 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3912,14 +3517,14 @@ export const post45 = oc
   })
 
 export const admission = {
-  post: post45,
+  post: post39,
 }
 
 export const queries = {
   admission,
 }
 
-export const post46 = oc
+export const post40 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3948,10 +3553,10 @@ export const post46 = oc
   })
 
 export const queryImages = {
-  post: post46,
+  post: post40,
 }
 
-export const post47 = oc
+export const post41 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3981,10 +3586,10 @@ export const post47 = oc
   })
 
 export const plan = {
-  post: post47,
+  post: post41,
 }
 
-export const get45 = oc
+export const get41 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4012,10 +3617,10 @@ export const get45 = oc
   })
 
 export const partials = {
-  get: get45,
+  get: get41,
 }
 
-export const post48 = oc
+export const post42 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4041,7 +3646,7 @@ export const post48 = oc
   })
 
 export const resume = {
-  post: post48,
+  post: post42,
 }
 
 export const delete13 = oc
@@ -4067,7 +3672,7 @@ export const delete13 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const get46 = oc
+export const get42 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4089,14 +3694,14 @@ export const get46 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const byTaskId6 = {
+export const byTaskId4 = {
   delete: delete13,
-  get: get46,
+  get: get42,
   partials,
   resume,
 }
 
-export const get47 = oc
+export const get43 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4123,7 +3728,7 @@ export const get47 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const post49 = oc
+export const post43 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4156,13 +3761,13 @@ export const post49 = oc
   })
 
 export const researchTasks = {
-  get: get47,
-  post: post49,
+  get: get43,
+  post: post43,
   plan,
-  byTaskId: byTaskId6,
+  byTaskId: byTaskId4,
 }
 
-export const get48 = oc
+export const get44 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4187,14 +3792,14 @@ export const get48 = oc
   })
 
 export const byMigrationId = {
-  get: get48,
+  get: get44,
 }
 
 export const migrations = {
   byMigrationId,
 }
 
-export const get49 = oc
+export const get45 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4246,12 +3851,12 @@ export const patch8 = oc
   })
 
 export const settings = {
-  get: get49,
+  get: get45,
   patch: patch8,
   migrations,
 }
 
-export const post50 = oc
+export const post44 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4280,14 +3885,14 @@ export const post50 = oc
   })
 
 export const refresh = {
-  post: post50,
+  post: post44,
 }
 
 export const byConnectionId = {
   refresh,
 }
 
-export const get50 = oc
+export const get46 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4313,7 +3918,7 @@ export const get50 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const post51 = oc
+export const post45 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4343,12 +3948,12 @@ export const post51 = oc
   })
 
 export const sourceConnections = {
-  get: get50,
-  post: post51,
+  get: get46,
+  post: post45,
   byConnectionId,
 }
 
-export const get51 = oc
+export const get47 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4370,10 +3975,10 @@ export const get51 = oc
   })
 
 export const sourceProviders = {
-  get: get51,
+  get: get47,
 }
 
-export const post52 = oc
+export const post46 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4401,11 +4006,11 @@ export const post52 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const cancel3 = {
-  post: post52,
+export const cancel = {
+  post: post46,
 }
 
-export const get52 = oc
+export const get48 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4433,10 +4038,10 @@ export const get52 = oc
   })
 
 export const pages = {
-  get: get52,
+  get: get48,
 }
 
-export const post53 = oc
+export const post47 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4462,10 +4067,10 @@ export const post53 = oc
   })
 
 export const retry3 = {
-  post: post53,
+  post: post47,
 }
 
-export const post54 = oc
+export const post48 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4496,10 +4101,10 @@ export const post54 = oc
   })
 
 export const selection = {
-  post: post54,
+  post: post48,
 }
 
-export const get53 = oc
+export const get49 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4522,14 +4127,14 @@ export const get53 = oc
   })
 
 export const byRunId = {
-  get: get53,
-  cancel: cancel3,
+  get: get49,
+  cancel,
   pages,
   retry: retry3,
   selection,
 }
 
-export const get54 = oc
+export const get50 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4556,14 +4161,14 @@ export const get54 = oc
   })
 
 export const sourceWorkflows = {
-  get: get54,
+  get: get50,
   byRunId,
 }
 
 /**
  * @deprecated
  */
-export const post55 = oc
+export const post49 = oc
   .route({
     deprecated: true,
     inputStructure: 'detailed',
@@ -4594,10 +4199,10 @@ export const post55 = oc
   })
 
 export const crawl = {
-  post: post55,
+  post: post49,
 }
 
-export const post56 = oc
+export const post50 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4628,10 +4233,10 @@ export const post56 = oc
   })
 
 export const crawlImport = {
-  post: post56,
+  post: post50,
 }
 
-export const post57 = oc
+export const post51 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4661,10 +4266,10 @@ export const post57 = oc
   })
 
 export const crawlPreview = {
-  post: post57,
+  post: post51,
 }
 
-export const get55 = oc
+export const get51 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4692,13 +4297,13 @@ export const get55 = oc
   })
 
 export const files2 = {
-  get: get55,
+  get: get51,
 }
 
 /**
  * @deprecated
  */
-export const post58 = oc
+export const post52 = oc
   .route({
     deprecated: true,
     inputStructure: 'detailed',
@@ -4730,13 +4335,13 @@ export const post58 = oc
   })
 
 export const import_ = {
-  post: post58,
+  post: post52,
 }
 
 /**
  * @deprecated
  */
-export const post59 = oc
+export const post53 = oc
   .route({
     deprecated: true,
     inputStructure: 'detailed',
@@ -4768,10 +4373,10 @@ export const post59 = oc
   })
 
 export const importFiles = {
-  post: post59,
+  post: post53,
 }
 
-export const get56 = oc
+export const get52 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4799,10 +4404,10 @@ export const get56 = oc
   })
 
 export const pages2 = {
-  get: get56,
+  get: get52,
 }
 
-export const post60 = oc
+export const post54 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4832,10 +4437,10 @@ export const post60 = oc
   })
 
 export const sync = {
-  post: post60,
+  post: post54,
 }
 
-export const get57 = oc
+export const get53 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4886,11 +4491,11 @@ export const put3 = oc
   })
 
 export const syncPolicy = {
-  get: get57,
+  get: get53,
   put: put3,
 }
 
-export const post61 = oc
+export const post55 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4913,10 +4518,10 @@ export const post61 = oc
   })
 
 export const test = {
-  post: post61,
+  post: post55,
 }
 
-export const post62 = oc
+export const post56 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4947,7 +4552,7 @@ export const post62 = oc
   })
 
 export const workflowImports = {
-  post: post62,
+  post: post56,
 }
 
 export const delete14 = oc
@@ -4981,7 +4586,7 @@ export const delete14 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const get58 = oc
+export const get54 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5033,7 +4638,7 @@ export const patch9 = oc
 
 export const bySourceId = {
   delete: delete14,
-  get: get58,
+  get: get54,
   patch: patch9,
   crawl,
   crawlImport,
@@ -5048,7 +4653,7 @@ export const bySourceId = {
   workflowImports,
 }
 
-export const get59 = oc
+export const get55 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5075,7 +4680,7 @@ export const get59 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const post63 = oc
+export const post57 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5106,12 +4711,12 @@ export const post63 = oc
   })
 
 export const sources = {
-  get: get59,
-  post: post63,
+  get: get55,
+  post: post57,
   bySourceId,
 }
 
-export const get60 = oc
+export const get56 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5139,10 +4744,10 @@ export const get60 = oc
   })
 
 export const conflicts = {
-  get: get60,
+  get: get56,
 }
 
-export const get61 = oc
+export const get57 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5170,10 +4775,10 @@ export const get61 = oc
   })
 
 export const evidence = {
-  get: get61,
+  get: get57,
 }
 
-export const get62 = oc
+export const get58 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5201,10 +4806,10 @@ export const get62 = oc
   })
 
 export const missing = {
-  get: get62,
+  get: get58,
 }
 
-export const get63 = oc
+export const get59 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5227,13 +4832,13 @@ export const get63 = oc
   })
 
 export const byTraceId = {
-  get: get63,
+  get: get59,
   conflicts,
   evidence,
   missing,
 }
 
-export const get64 = oc
+export const get60 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5262,7 +4867,7 @@ export const get64 = oc
   })
 
 export const traces = {
-  get: get64,
+  get: get60,
   byTraceId,
 }
 
@@ -5300,7 +4905,7 @@ export const knowledgeFs = {
  *
  * Submit feedback for a message. End users can rate messages as `like` or `dislike`, and optionally provide text feedback. Pass `null` for `rating` to revoke previously submitted feedback.
  */
-export const post64 = oc
+export const post58 = oc
   .route({
     description:
       'Submit feedback for a message. End users can rate messages as `like` or `dislike`, and optionally provide text feedback. Pass `null` for `rating` to revoke previously submitted feedback.',
@@ -5330,7 +4935,7 @@ export const post64 = oc
   })
 
 export const feedbacks2 = {
-  post: post64,
+  post: post58,
 }
 
 /**
@@ -5338,7 +4943,7 @@ export const feedbacks2 = {
  *
  * Get next question suggestions for the current message. If no usable model can be resolved or the model call to generate questions fails, the response is HTTP 200 with an empty data list. Model invocation failures during history token counting instead return HTTP 400 with `completion_request_error`.
  */
-export const get65 = oc
+export const get61 = oc
   .route({
     description:
       'Get next question suggestions for the current message. If no usable model can be resolved or the model call to generate questions fails, the response is HTTP 200 with an empty data list. Model invocation failures during history token counting instead return HTTP 400 with `completion_request_error`.',
@@ -5377,7 +4982,7 @@ export const get65 = oc
   })
 
 export const suggested = {
-  get: get65,
+  get: get61,
 }
 
 export const byMessageId = {
@@ -5390,7 +4995,7 @@ export const byMessageId = {
  *
  * Returns historical chat records in a scrolling load format, with the first page returning the latest `limit` messages, i.e., in reverse order.
  */
-export const get66 = oc
+export const get62 = oc
   .route({
     description:
       'Returns historical chat records in a scrolling load format, with the first page returning the latest `limit` messages, i.e., in reverse order.',
@@ -5415,7 +5020,7 @@ export const get66 = oc
   })
 
 export const messages = {
-  get: get66,
+  get: get62,
   byMessageId,
 }
 
@@ -5424,7 +5029,7 @@ export const messages = {
  *
  * Retrieve metadata about this application, including tool icons and other configuration details.
  */
-export const get67 = oc
+export const get63 = oc
   .route({
     description:
       'Retrieve metadata about this application, including tool icons and other configuration details.',
@@ -5439,7 +5044,7 @@ export const get67 = oc
   .errors({ app_unavailable: { status: 400, data: zAppUnavailableError } })
 
 export const meta = {
-  get: get67,
+  get: get63,
 }
 
 /**
@@ -5447,7 +5052,7 @@ export const meta = {
  *
  * Retrieve the application's input form configuration, including feature switches, input parameter names, types, and default values.
  */
-export const get68 = oc
+export const get64 = oc
   .route({
     description:
       "Retrieve the application's input form configuration, including feature switches, input parameter names, types, and default values.",
@@ -5465,7 +5070,7 @@ export const get68 = oc
   })
 
 export const parameters = {
-  get: get68,
+  get: get64,
 }
 
 /**
@@ -5473,7 +5078,7 @@ export const parameters = {
  *
  * Retrieve the WebApp settings of this application, including site configuration, theme, and customization options.
  */
-export const get69 = oc
+export const get65 = oc
   .route({
     description:
       'Retrieve the WebApp settings of this application, including site configuration, theme, and customization options.',
@@ -5487,7 +5092,7 @@ export const get69 = oc
   .output(zGetSiteResponse)
 
 export const site = {
-  get: get69,
+  get: get65,
 }
 
 /**
@@ -5495,7 +5100,7 @@ export const site = {
  *
  * Convert text to speech.
  */
-export const post65 = oc
+export const post59 = oc
   .route({
     description: 'Convert text to speech.',
     inputStructure: 'detailed',
@@ -5516,185 +5121,7 @@ export const post65 = oc
   })
 
 export const textToAudio = {
-  post: post65,
-}
-
-/**
- * Preview Workflow Log Deletion
- *
- * Count eligible live workflow runs matching explicit deletion filters.
- */
-export const post66 = oc
-  .route({
-    description: 'Count eligible live workflow runs matching explicit deletion filters.',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postWorkflowLogDeletionsPreview',
-    path: '/workflow-log-deletions/preview',
-    summary: 'Preview Workflow Log Deletion',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ body: zPostWorkflowLogDeletionsPreviewBody }))
-  .output(zPostWorkflowLogDeletionsPreviewResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-export const preview4 = {
-  post: post66,
-}
-
-/**
- * Cancel Workflow Log Deletion Task
- *
- * Cancel a pending task immediately or request early stop before the next batch.
- */
-export const post67 = oc
-  .route({
-    description: 'Cancel a pending task immediately or request early stop before the next batch.',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postWorkflowLogDeletionsByTaskIdCancel',
-    path: '/workflow-log-deletions/{task_id}/cancel',
-    summary: 'Cancel Workflow Log Deletion Task',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ params: zPostWorkflowLogDeletionsByTaskIdCancelPath }))
-  .output(zPostWorkflowLogDeletionsByTaskIdCancelResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_task_not_cancelable: { status: 409, data: zLogDeletionTaskNotCancelableError },
-    log_deletion_task_not_found: { status: 404, data: zLogDeletionTaskNotFoundError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-export const cancel4 = {
-  post: post67,
-}
-
-/**
- * Get Workflow Log Deletion Task
- *
- * Retrieve status and audit counters for one workflow log deletion task.
- */
-export const get70 = oc
-  .route({
-    description: 'Retrieve status and audit counters for one workflow log deletion task.',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getWorkflowLogDeletionsByTaskId',
-    path: '/workflow-log-deletions/{task_id}',
-    summary: 'Get Workflow Log Deletion Task',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ params: zGetWorkflowLogDeletionsByTaskIdPath }))
-  .output(zGetWorkflowLogDeletionsByTaskIdResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_task_not_found: { status: 404, data: zLogDeletionTaskNotFoundError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-export const byTaskId7 = {
-  get: get70,
-  cancel: cancel4,
-}
-
-/**
- * List Workflow Log Deletion Tasks
- *
- * List durable workflow log deletion task history for this application.
- */
-export const get71 = oc
-  .route({
-    description: 'List durable workflow log deletion task history for this application.',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getWorkflowLogDeletions',
-    path: '/workflow-log-deletions',
-    summary: 'List Workflow Log Deletion Tasks',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ query: zGetWorkflowLogDeletionsQuery.optional() }).optional())
-  .output(zGetWorkflowLogDeletionsResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-/**
- * Create Workflow Log Deletion Task
- *
- * Submit an asynchronous task to delete live workflow logs.
- *
- * Download any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.
- */
-export const post68 = oc
-  .route({
-    description:
-      'Submit an asynchronous task to delete live workflow logs.\n\nDownload any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postWorkflowLogDeletions',
-    path: '/workflow-log-deletions',
-    successStatus: 202,
-    summary: 'Create Workflow Log Deletion Task',
-    tags: ['Log Deletions'],
-  })
-  .input(z.object({ body: zPostWorkflowLogDeletionsBody }))
-  .output(zPostWorkflowLogDeletionsResponse)
-  .errors({
-    api_log_deletion_disabled: { status: 403, data: zApiLogDeletionDisabledError },
-    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
-    app_api_disabled: { status: 403, data: zAppApiDisabledError },
-    app_not_found: { status: 403, data: zAppNotFoundError },
-    forbidden: { status: 403, data: zForbiddenError },
-    log_deletion_task_in_progress: { status: 409, data: zLogDeletionTaskInProgressError },
-    log_deletion_unsupported_app_mode: { status: 400, data: zLogDeletionUnsupportedAppModeError },
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_unavailable: { status: 503, data: zServiceUnavailableError },
-    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
-    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
-  })
-
-export const workflowLogDeletions = {
-  get: get71,
-  post: post68,
-  preview: preview4,
-  byTaskId: byTaskId7,
+  post: post59,
 }
 
 /**
@@ -5702,7 +5129,7 @@ export const workflowLogDeletions = {
  *
  * Resume the Server-Sent Events stream for a workflow run after a pause or a dropped SSE connection. For runs that have already finished, the stream emits a single `workflow_finished` event and closes.
  */
-export const get72 = oc
+export const get66 = oc
   .route({
     description:
       'Resume the Server-Sent Events stream for a workflow run after a pause or a dropped SSE connection. For runs that have already finished, the stream emits a single `workflow_finished` event and closes.',
@@ -5723,7 +5150,7 @@ export const get72 = oc
   .errors({ not_workflow_app: { status: 400, data: zNotWorkflowAppError } })
 
 export const events = {
-  get: get72,
+  get: get66,
 }
 
 export const byWorkflowRunId = {
@@ -5739,7 +5166,7 @@ export const workflow = {
  *
  * Retrieve paginated workflow execution logs with filtering options.
  */
-export const get73 = oc
+export const get67 = oc
   .route({
     description: 'Retrieve paginated workflow execution logs with filtering options.',
     inputStructure: 'detailed',
@@ -5753,7 +5180,7 @@ export const get73 = oc
   .output(zGetWorkflowsLogsResponse)
 
 export const logs = {
-  get: get73,
+  get: get67,
 }
 
 /**
@@ -5761,7 +5188,7 @@ export const logs = {
  *
  * Retrieve the current execution results of a workflow task based on the workflow execution ID.
  */
-export const get74 = oc
+export const get68 = oc
   .route({
     description:
       'Retrieve the current execution results of a workflow task based on the workflow execution ID.',
@@ -5777,7 +5204,7 @@ export const get74 = oc
   .errors({ not_workflow_app: { status: 400, data: zNotWorkflowAppError } })
 
 export const byWorkflowRunId2 = {
-  get: get74,
+  get: get68,
 }
 
 /**
@@ -5785,7 +5212,7 @@ export const byWorkflowRunId2 = {
  *
  * Execute a workflow. Cannot be executed without a published workflow.
  */
-export const post69 = oc
+export const post60 = oc
   .route({
     description: 'Execute a workflow. Cannot be executed without a published workflow.',
     inputStructure: 'detailed',
@@ -5811,7 +5238,7 @@ export const post69 = oc
   })
 
 export const run3 = {
-  post: post69,
+  post: post60,
   byWorkflowRunId: byWorkflowRunId2,
 }
 
@@ -5820,7 +5247,7 @@ export const run3 = {
  *
  * Stop a running workflow task. Only supported in `streaming` mode.
  */
-export const post70 = oc
+export const post61 = oc
   .route({
     description: 'Stop a running workflow task. Only supported in `streaming` mode.',
     inputStructure: 'detailed',
@@ -5840,15 +5267,15 @@ export const post70 = oc
   .errors({ not_workflow_app: { status: 400, data: zNotWorkflowAppError } })
 
 export const stop3 = {
-  post: post70,
+  post: post61,
 }
 
-export const byTaskId8 = {
+export const byTaskId5 = {
   stop: stop3,
 }
 
 export const tasks = {
-  byTaskId: byTaskId8,
+  byTaskId: byTaskId5,
 }
 
 /**
@@ -5856,7 +5283,7 @@ export const tasks = {
  *
  * Execute a specific workflow version identified by its ID. Useful for running a particular published version of the workflow.
  */
-export const post71 = oc
+export const post62 = oc
   .route({
     description:
       'Execute a specific workflow version identified by its ID. Useful for running a particular published version of the workflow.',
@@ -5892,7 +5319,7 @@ export const post71 = oc
   })
 
 export const run4 = {
-  post: post71,
+  post: post62,
 }
 
 export const byWorkflowId = {
@@ -5911,7 +5338,7 @@ export const workflows = {
  *
  * Retrieve the list of available models by type. Primarily used to query `text-embedding` and `rerank` models for knowledge base configuration.
  */
-export const get75 = oc
+export const get69 = oc
   .route({
     description:
       'Retrieve the list of available models by type. Primarily used to query `text-embedding` and `rerank` models for knowledge base configuration.',
@@ -5926,7 +5353,7 @@ export const get75 = oc
   .output(zGetWorkspacesCurrentModelsModelTypesByModelTypeResponse)
 
 export const byModelType = {
-  get: get75,
+  get: get69,
 }
 
 export const modelTypes = {
@@ -5947,13 +5374,11 @@ export const workspaces = {
 
 export const contract = {
   root,
-  agentLogDeletions,
   app,
   apps,
   audioToText,
   chatMessages,
   completionMessages,
-  conversationLogDeletions,
   conversations,
   datasets,
   endUsers,
@@ -5966,7 +5391,6 @@ export const contract = {
   parameters,
   site,
   textToAudio,
-  workflowLogDeletions,
   workflow,
   workflows,
   workspaces,

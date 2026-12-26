@@ -42,7 +42,6 @@ from models.model import (
     AppMode,
     Conversation,
     DatasetRetrieverResource,
-    EndUser,
     Message,
     MessageAgentThought,
     MessageAnnotation,
@@ -98,10 +97,7 @@ class ConversationBatchCleanupResult:
 
 def build_conversation_identity_predicate(
     *,
-    tenant_id: str,
-    app_id: str,
     end_user_ids: Sequence[str],
-    end_user_session_ids: Sequence[str],
     account_ids: Sequence[str],
 ) -> ColumnElement[bool] | None:
     """Build the OR-combined identity filter predicate for ``Conversation`` queries."""
@@ -111,18 +107,6 @@ def build_conversation_identity_predicate(
             and_(
                 Conversation.from_source == ConversationFromSource.API,
                 Conversation.from_end_user_id.in_(end_user_ids),
-            )
-        )
-    if end_user_session_ids:
-        matched_end_users = select(EndUser.id).where(
-            EndUser.tenant_id == tenant_id,
-            EndUser.app_id == app_id,
-            EndUser.session_id.in_(end_user_session_ids),
-        )
-        identity_clauses.append(
-            and_(
-                Conversation.from_source == ConversationFromSource.API,
-                Conversation.from_end_user_id.in_(matched_end_users),
             )
         )
     if account_ids:
@@ -208,7 +192,6 @@ def build_active_conversation_exclusion_predicates(
 
 def _build_conversation_predicates(
     *,
-    tenant_id: str,
     app_id: str,
     app_mode: AppMode,
     filters: ConversationLogDeletionFilters,
@@ -227,10 +210,7 @@ def _build_conversation_predicates(
         predicates.append(Conversation.invoke_from != InvokeFrom.DEBUGGER)
 
     identity_predicate = build_conversation_identity_predicate(
-        tenant_id=tenant_id,
-        app_id=app_id,
         end_user_ids=filters.end_user_ids,
-        end_user_session_ids=filters.end_user_session_ids,
         account_ids=filters.account_ids,
     )
     if identity_predicate is not None:
@@ -690,7 +670,6 @@ class SQLAlchemyConversationLogDeleter(LogDeletionBatchDeleter, LogDeletionPrevi
                 submitted_at=normalized_now,
             )
             predicates = _build_conversation_predicates(
-                tenant_id=tenant_id,
                 app_id=app_id,
                 app_mode=app_mode,
                 filters=filters,
@@ -751,7 +730,6 @@ class SQLAlchemyConversationLogDeleter(LogDeletionBatchDeleter, LogDeletionPrevi
                     submitted_at=submitted_at,
                 )
                 predicates = _build_conversation_predicates(
-                    tenant_id=tenant_id,
                     app_id=app_id,
                     app_mode=app_mode,
                     filters=filters,

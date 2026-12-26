@@ -18,7 +18,6 @@ type ServiceApiCardViewProps = {
   apiUrl: string
   appMode?: AppDetailWithSite['mode']
   available: boolean
-  extraContent?: ReactNode
   status: AccessPointStatus
   switchDisabled: boolean
   highlighted?: boolean
@@ -31,7 +30,6 @@ export function ServiceApiCardView({
   apiUrl,
   appMode,
   available,
-  extraContent,
   highlighted,
   onEnabledChange,
   status,
@@ -94,7 +92,6 @@ export function ServiceApiCardView({
           ns: 'deployments',
         })}
       />
-      {extraContent}
     </AccessPointCard>
   )
 }

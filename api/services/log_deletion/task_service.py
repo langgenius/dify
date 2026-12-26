@@ -122,7 +122,6 @@ class LogDeletionTaskService:
                 task_id=self._id_generator(),
                 tenant_id=command.tenant_id,
                 app_id=command.app_id,
-                actor_type=command.actor_type,
                 requested_by=command.requested_by,
                 filters=command.filters,
                 now=self._clock(),

@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from domain.log_deletion import (
-    LogDeletionActorType,
     LogDeletionFilters,
     LogDeletionKind,
     LogDeletionStatus,
@@ -181,7 +180,6 @@ def _workflow_command(*, app_id: str = _APP_1, app_mode: str = "workflow") -> Cr
         app_id=app_id,
         app_mode=app_mode,
         log_kind=LogDeletionKind.WORKFLOW,
-        actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
         requested_by=_ACCOUNT_ID,
         filters=WorkflowLogDeletionFilters(
             created_at_after=datetime(2026, 1, 1, 0, 0, 0),

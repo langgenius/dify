@@ -47,7 +47,6 @@ class AppLogDeletionTask(TypeBase):
     tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     log_kind: Mapped[str] = mapped_column(sa.String(32), nullable=False)
-    actor_type: Mapped[str] = mapped_column(sa.String(32), nullable=False)
     requested_by: Mapped[str] = mapped_column(StringUUID, nullable=False)
     filters_snapshot: Mapped[dict[str, Any]] = mapped_column(AdjustedJSON(), nullable=False)
     cutoff_at: Mapped[datetime] = mapped_column(_PRECISE_DATETIME, nullable=False)

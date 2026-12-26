@@ -1,4 +1,4 @@
-"""Add per-app API log-deletion toggle and durable app_log_deletion_tasks table.
+"""Add the app_log_deletion_tasks table.
 
 Revision ID: 9f4e2c1a7b38
 Revises: b7e4c9a21f58
@@ -29,18 +29,6 @@ def upgrade():
     is_pg = _is_pg(conn)
     inspector = sa.inspect(conn) if not op.get_context().as_sql else None
 
-    existing_app_columns = {col["name"] for col in inspector.get_columns("apps")} if inspector is not None else set()
-    if inspector is None or "enable_api_log_deletion" not in existing_app_columns:
-        with op.batch_alter_table("apps", schema=None) as batch_op:
-            batch_op.add_column(
-                sa.Column(
-                    "enable_api_log_deletion",
-                    sa.Boolean(),
-                    nullable=False,
-                    server_default=sa.false(),
-                )
-            )
-
     existing_tables = set(inspector.get_table_names()) if inspector is not None else set()
     table_already_existed = inspector is not None and "app_log_deletion_tasks" in existing_tables
     if not table_already_existed:
@@ -56,7 +44,6 @@ def upgrade():
             sa.Column("tenant_id", models.types.StringUUID(), nullable=False),
             sa.Column("app_id", models.types.StringUUID(), nullable=False),
             sa.Column("log_kind", sa.String(length=32), nullable=False),
-            sa.Column("actor_type", sa.String(length=32), nullable=False),
             sa.Column("requested_by", models.types.StringUUID(), nullable=False),
             sa.Column("status", sa.String(length=32), nullable=False, server_default=status_default),
             sa.Column("cancel_requested", sa.Boolean(), nullable=False, server_default=sa.false()),
@@ -125,8 +112,3 @@ def downgrade():
         if existing_indexes is None or "app_log_deletion_task_tenant_app_created_idx" in existing_indexes:
             op.drop_index("app_log_deletion_task_tenant_app_created_idx", table_name="app_log_deletion_tasks")
         op.drop_table("app_log_deletion_tasks")
-
-    existing_app_columns = {col["name"] for col in inspector.get_columns("apps")} if inspector is not None else set()
-    if inspector is None or "enable_api_log_deletion" in existing_app_columns:
-        with op.batch_alter_table("apps", schema=None) as batch_op:
-            batch_op.drop_column("enable_api_log_deletion")

@@ -13,7 +13,6 @@ from domain.log_deletion import (
     ConversationLogDeletionFilters,
     InvalidLogDeletionFilterError,
     InvalidLogDeletionStateTransitionError,
-    LogDeletionActorType,
     LogDeletionKind,
     LogDeletionStatus,
     LogDeletionTaskAgg,
@@ -51,6 +50,7 @@ def test_app_mode_mapping_and_matching(app_mode: str, expected_kind: LogDeletion
     ensure_app_mode_matches_log_kind(app_mode, expected_kind)
 
 
+# spec: app-log-deletion/reject-an-unsupported-mode-or-mismatched-log-kind
 def test_app_mode_mapping_rejects_unsupported_and_mismatched_kinds() -> None:
     with pytest.raises(LogDeletionUnsupportedAppModeError):
         log_deletion_kind_for_app_mode("rag-pipeline")
@@ -68,18 +68,16 @@ def test_normalize_aware_utc_to_naive_rejects_naive_timestamps() -> None:
     assert normalize_aware_utc_to_naive(aware, field_name="start") == datetime(2026, 6, 1, 12, 0, 0)
 
 
+# spec: app-log-deletion/reject-an-ambiguous-scope
 def test_filter_value_objects_round_trip_and_validate_invariants() -> None:
     conv = ConversationLogDeletionFilters.parse(
         start=datetime(2026, 1, 1, 0, 0, 0),
         end=datetime(2026, 6, 1, 0, 0, 0),
         annotation_status=ConversationAnnotationFilter.ANNOTATED,
         end_user_ids=[_USER_UUID.upper(), _USER_UUID],
-        end_user_session_ids=[" demo-user", "demo-user", "demo-user", "sess-2"],
         account_ids=[_ACCOUNT_ID],
     )
     assert conv.end_user_ids == (_USER_UUID,)
-    # Whitespace-significant session IDs are distinct end users and must stay verbatim.
-    assert conv.end_user_session_ids == (" demo-user", "demo-user", "sess-2")
     assert deserialize_log_deletion_filters(LogDeletionKind.CONVERSATION, conv.to_snapshot()) == conv
 
     # Direct construction rejects unnormalized UUIDs / exact duplicates without mutating frozen state.
@@ -90,25 +88,12 @@ def test_filter_value_objects_round_trip_and_validate_invariants() -> None:
             annotation_status=ConversationAnnotationFilter.ALL,
             end_user_ids=(_USER_UUID, _USER_UUID),
         )
-    # Direct construction accepts leading/trailing spaces verbatim and rejects exact duplicates.
-    raw_agent = AgentLogDeletionFilters(
-        start=datetime(2026, 1, 1, 0, 0, 0),
-        end=datetime(2026, 6, 1, 0, 0, 0),
-        end_user_session_ids=(" demo-user", "demo-user"),
-    )
-    assert raw_agent.end_user_session_ids == (" demo-user", "demo-user")
-    with pytest.raises(InvalidLogDeletionFilterError):
-        AgentLogDeletionFilters(
-            start=datetime(2026, 1, 1, 0, 0, 0),
-            end=datetime(2026, 6, 1, 0, 0, 0),
-            end_user_session_ids=(" demo-user", " demo-user"),
-        )
 
     wf = WorkflowLogDeletionFilters(
         created_at_after=datetime(2026, 2, 1, 0, 0, 0),
         created_at_before=datetime(2026, 3, 1, 0, 0, 0),
         status=WorkflowTerminalStatus.SUCCEEDED,
-        end_user_session_ids=("ext-user",),
+        end_user_ids=(_USER_UUID,),
     )
     assert deserialize_log_deletion_filters(LogDeletionKind.WORKFLOW, wf.to_snapshot()) == wf
 
@@ -132,7 +117,7 @@ def test_filter_value_objects_round_trip_and_validate_invariants() -> None:
         with pytest.raises(InvalidLogDeletionFilterError):
             WorkflowLogDeletionFilters.from_snapshot(bad_snapshot)
 
-    # Invalid UUID, blank session ID, and excess IDs rejected.
+    # Reject invalid and excessive identity lists.
     with pytest.raises(InvalidLogDeletionFilterError):
         ConversationLogDeletionFilters(
             start=datetime(2026, 1, 1),
@@ -144,13 +129,13 @@ def test_filter_value_objects_round_trip_and_validate_invariants() -> None:
         AgentLogDeletionFilters(
             start=datetime(2026, 1, 1),
             end=datetime(2026, 1, 2),
-            end_user_session_ids=("",),
+            end_user_ids=("",),
         )
-    with pytest.raises(InvalidLogDeletionFilterError):
+    with pytest.raises(InvalidLogDeletionFilterError, match="cannot contain more than"):
         AgentLogDeletionFilters(
             start=datetime(2026, 1, 1),
             end=datetime(2026, 1, 2),
-            end_user_session_ids=tuple(f"u-{i}" for i in range(MAX_LOG_DELETION_FILTER_IDS + 1)),
+            end_user_ids=(_USER_UUID,) * (MAX_LOG_DELETION_FILTER_IDS + 1),
         )
 
 
@@ -172,7 +157,6 @@ def _make_pending_task(*, now: datetime, filter_end: datetime | None = None) -> 
         task_id=_TASK_ID,
         tenant_id=_TENANT_ID,
         app_id=_APP_ID,
-        actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
         requested_by=_ACCOUNT_ID,
         filters=filters,
         now=now,

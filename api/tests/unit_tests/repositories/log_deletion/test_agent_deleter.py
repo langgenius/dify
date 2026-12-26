@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from domain.log_deletion import (
     AgentLogDeletionFilters,
-    LogDeletionActorType,
     LogDeletionKind,
     LogDeletionStatus,
 )
@@ -516,7 +515,6 @@ def test_agent_log_deletion_covers_direct_conversations_and_preserves_host_workf
             app_id=_AGENT_APP_ID,
             app_mode="agent",
             log_kind=LogDeletionKind.AGENT,
-            actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
             requested_by=_ACCOUNT_ID,
             filters=filters,
             estimated_count=preview.log_count,
@@ -579,22 +577,22 @@ def test_agent_log_deletion_identity_filters_post_cutoff_skip_non_agent_guard_an
         _seed_app(session, app_id=_AGENT_APP_ID, mode=AppMode.AGENT)
         _seed_app(session, app_id=_HOST_WORKFLOW_APP_ID, mode=AppMode.WORKFLOW)
 
-        eu_padded = _seed_end_user(session, session_id=" ext-user")
-        eu_trimmed = _seed_end_user(session, session_id="ext-user")
+        end_user_id = _seed_end_user(session, session_id="selected").id
+        other_user_id = _seed_end_user(session, session_id="other").id
 
-        # 1. Eligible webapp conversation for padded session ID.
-        conv_ok = _seed_conversation(session, created_at=t0, from_end_user_id=eu_padded.id)
+        # 1. Eligible webapp conversation for the selected user.
+        conv_ok = _seed_conversation(session, created_at=t0, from_end_user_id=end_user_id)
         _seed_message(
-            session, conversation_id=conv_ok.id, created_at=t0 + timedelta(seconds=1), from_end_user_id=eu_padded.id
+            session, conversation_id=conv_ok.id, created_at=t0 + timedelta(seconds=1), from_end_user_id=end_user_id
         )
 
-        # 2. Trimmed sibling session ID must NOT match padded filter.
-        conv_trimmed = _seed_conversation(session, created_at=t0, from_end_user_id=eu_trimmed.id)
+        # 2. The other user is outside the selected scope.
+        conv_other_user = _seed_conversation(session, created_at=t0, from_end_user_id=other_user_id)
         _seed_message(
             session,
-            conversation_id=conv_trimmed.id,
+            conversation_id=conv_other_user.id,
             created_at=t0 + timedelta(seconds=1),
-            from_end_user_id=eu_trimmed.id,
+            from_end_user_id=other_user_id,
         )
 
         # 3. Explore conversation for _ACCOUNT_ID with a PAUSED message -> skipped.
@@ -633,7 +631,7 @@ def test_agent_log_deletion_identity_filters_post_cutoff_skip_non_agent_guard_an
         )
 
         ok_id = conv_ok.id
-        trimmed_id = conv_trimmed.id
+        other_conversation_id = conv_other_user.id
         paused_id = conv_paused.id
         continued_id = conv_continued.id
 
@@ -655,7 +653,7 @@ def test_agent_log_deletion_identity_filters_post_cutoff_skip_non_agent_guard_an
     filters = AgentLogDeletionFilters(
         start=t0 - timedelta(minutes=5),
         end=submitted_at + timedelta(hours=1),
-        end_user_session_ids=(" ext-user",),
+        end_user_ids=(end_user_id,),
         account_ids=(_ACCOUNT_ID,),
     )
 
@@ -674,7 +672,7 @@ def test_agent_log_deletion_identity_filters_post_cutoff_skip_non_agent_guard_an
     assert (timed_out.log_count, timed_out.row_count) == (None, None)
     monkeypatch.undo()
 
-    # Real preview excludes conv_trimmed (different session_id) and conv_paused -> sees conv_ok + conv_continued (2, 2).
+    # Real preview excludes conv_other_user (different user) and conv_paused -> sees conv_ok + conv_continued (2, 2).
     preview = service.preview_logs(
         tenant_id=_TENANT_ID,
         app_id=_AGENT_APP_ID,
@@ -690,7 +688,6 @@ def test_agent_log_deletion_identity_filters_post_cutoff_skip_non_agent_guard_an
             app_id=_AGENT_APP_ID,
             app_mode="agent",
             log_kind=LogDeletionKind.AGENT,
-            actor_type=LogDeletionActorType.CONSOLE_ACCOUNT,
             requested_by=_ACCOUNT_ID,
             filters=filters,
         )
@@ -714,6 +711,6 @@ def test_agent_log_deletion_identity_filters_post_cutoff_skip_non_agent_guard_an
 
     with sqlite_session_factory() as session:
         assert session.get(Conversation, ok_id) is None
-        assert session.get(Conversation, trimmed_id) is not None
+        assert session.get(Conversation, other_conversation_id) is not None
         assert session.get(Conversation, paused_id) is not None
         assert session.get(Conversation, continued_id) is not None

@@ -19,7 +19,6 @@ from core.human_input_v2.resolved_form import ResolvedForm
 from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from domain.log_deletion import (
-    LogDeletionActorType,
     LogDeletionKind,
     LogDeletionStatus,
     WorkflowLogDeletionFilters,
@@ -28,7 +27,7 @@ from domain.log_deletion import (
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
-from models import AppMode, Conversation, EndUser, Message, UploadFile
+from models import AppMode, Conversation, Message, UploadFile
 from models.agent import (
     AgentWorkingResourceStatus,
     AgentWorkspace,
@@ -38,7 +37,6 @@ from models.enums import (
     AppTriggerType,
     ConversationFromSource,
     ConversationStatus,
-    EndUserType,
     ExecutionOffLoadType,
     WorkflowRunTriggeredFrom,
     WorkflowTriggerStatus,
@@ -665,7 +663,6 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
             app_id=_APP_ID,
             app_mode="workflow",
             log_kind=LogDeletionKind.WORKFLOW,
-            actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
             requested_by=_ACCOUNT_ID,
             filters=filters,
             estimated_count=preview.log_count,
@@ -736,7 +733,7 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
 # spec: app-log-deletion/a-paused-workflow-is-skipped
 # spec: app-log-deletion/preserve-a-workflow-run-used-by-an-evaluation
 @pytest.mark.parametrize("message_app_id", [_APP_ID, _OTHER_APP_ID])
-def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_ids(
+def test_workflow_filters_cutoff_active_skipping_shared_runs_and_user_ids(
     sqlite_session_factory: sessionmaker[Session],
     message_app_id: str,
 ) -> None:
@@ -746,28 +743,13 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
     with sqlite_session_factory.begin() as session:
         session.add(make_app(app_id=_APP_ID, tenant_id=_TENANT_ID, mode=AppMode.WORKFLOW))
         session.add(make_app(app_id=_OTHER_APP_ID, tenant_id=_TENANT_ID, mode=AppMode.ADVANCED_CHAT))
-        # Distinct end users whose session_ids differ only by leading whitespace.
-        eu_spaced = EndUser(
-            tenant_id=_TENANT_ID,
-            app_id=_APP_ID,
-            type=EndUserType.SERVICE_API,
-            session_id=" demo-user",
-        )
-        eu_plain = EndUser(
-            tenant_id=_TENANT_ID,
-            app_id=_APP_ID,
-            type=EndUserType.SERVICE_API,
-            session_id="demo-user",
-        )
-        session.add_all([eu_spaced, eu_plain])
-        session.flush()
-
-        # 1. Eligible runs: APP_RUN for spaced user, WEBHOOK for account, SCHEDULE for spaced user.
-        r_spaced_1 = _seed_workflow_run(
+        end_user_id = str(uuid4())
+        # 1. Eligible runs: APP_RUN and SCHEDULE for the selected user, WEBHOOK for the account.
+        r_app_run = _seed_workflow_run(
             session,
             created_at=t0,
             created_by_role=CreatorUserRole.END_USER,
-            created_by=eu_spaced.id,
+            created_by=end_user_id,
         )
         r_webhook = _seed_workflow_run(
             session,
@@ -781,15 +763,15 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
             created_at=t0 + timedelta(seconds=2),
             triggered_from=WorkflowRunTriggeredFrom.SCHEDULE,
             created_by_role=CreatorUserRole.END_USER,
-            created_by=eu_spaced.id,
+            created_by=end_user_id,
         )
 
-        # 2. Must NOT be deleted because session_id does NOT match " demo-user".
-        r_plain_user = _seed_workflow_run(
+        # 2. The other end user is outside the selected scope.
+        r_other_user = _seed_workflow_run(
             session,
             created_at=t0 + timedelta(seconds=3),
             created_by_role=CreatorUserRole.END_USER,
-            created_by=eu_plain.id,
+            created_by=str(uuid4()),
         )
 
         # 3. Active runs (running, paused, scheduled) must be skipped and counted in skipped_count.
@@ -798,14 +780,14 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
             status=WorkflowExecutionStatus.RUNNING,
             created_at=t0 + timedelta(seconds=4),
             created_by_role=CreatorUserRole.END_USER,
-            created_by=eu_spaced.id,
+            created_by=end_user_id,
         )
         r_paused = _seed_workflow_run(
             session,
             status=WorkflowExecutionStatus.PAUSED,
             created_at=t0 + timedelta(seconds=5),
             created_by_role=CreatorUserRole.END_USER,
-            created_by=eu_spaced.id,
+            created_by=end_user_id,
         )
         paused_key = "workflow_pauses/active-paused.bin"
         blob_store.blobs.add(paused_key)
@@ -822,7 +804,7 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
             status=WorkflowExecutionStatus.SCHEDULED,
             created_at=t0 + timedelta(seconds=6),
             created_by_role=CreatorUserRole.END_USER,
-            created_by=eu_spaced.id,
+            created_by=end_user_id,
         )
 
         # 4. Shared runs (EvaluationRunItem and Message references) must be preserved and counted as skipped.
@@ -830,7 +812,7 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
             session,
             created_at=t0 + timedelta(seconds=7),
             created_by_role=CreatorUserRole.END_USER,
-            created_by=eu_spaced.id,
+            created_by=end_user_id,
         )
         session.add(
             EvaluationRunItem(
@@ -844,7 +826,7 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
             session,
             created_at=t0 + timedelta(seconds=8),
             created_by_role=CreatorUserRole.END_USER,
-            created_by=eu_spaced.id,
+            created_by=end_user_id,
         )
         conv = Conversation(
             app_id=message_app_id,
@@ -855,7 +837,7 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
             name="chat",
             status=ConversationStatus.NORMAL,
             from_source=ConversationFromSource.API,
-            from_end_user_id=eu_spaced.id,
+            from_end_user_id=end_user_id,
             from_account_id=None,
         )
         session.add(conv)
@@ -878,7 +860,7 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
             total_price=Decimal(0),
             currency="USD",
             from_source=ConversationFromSource.API,
-            from_end_user_id=eu_spaced.id,
+            from_end_user_id=end_user_id,
             from_account_id=None,
             workflow_run_id=r_msg_shared.id,
         )
@@ -895,9 +877,9 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
         r_other_tenant = _seed_workflow_run(session, tenant_id=_OTHER_TENANT_ID, created_at=t0 + timedelta(seconds=9))
 
         ids = {
-            "deleted": (r_spaced_1.id, r_webhook.id, r_schedule.id),
+            "deleted": (r_app_run.id, r_webhook.id, r_schedule.id),
             "kept": (
-                r_plain_user.id,
+                r_other_user.id,
                 r_running.id,
                 r_paused.id,
                 r_scheduled.id,
@@ -931,7 +913,7 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
         created_at_after=t0 - timedelta(seconds=10),
         created_at_before=t0 + timedelta(hours=1),
         status=None,
-        end_user_session_ids=(" demo-user",),
+        end_user_ids=(end_user_id,),
         account_ids=(_ACCOUNT_ID,),
     )
     preview = service.preview_logs(
@@ -949,7 +931,6 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
             app_id=_APP_ID,
             app_mode="workflow",
             log_kind=LogDeletionKind.WORKFLOW,
-            actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
             requested_by=_ACCOUNT_ID,
             filters=filters,
         )
@@ -1059,7 +1040,6 @@ def test_workflow_deletion_handles_post_commit_cleanup_errors_and_protects_blobs
             app_id=_APP_ID,
             app_mode="workflow",
             log_kind=LogDeletionKind.WORKFLOW,
-            actor_type=LogDeletionActorType.CONSOLE_ACCOUNT,
             requested_by=_ACCOUNT_ID,
             filters=filters,
         )
@@ -1106,7 +1086,6 @@ def test_workflow_deletion_handles_post_commit_cleanup_errors_and_protects_blobs
             app_id=_APP_ID,
             app_mode="workflow",
             log_kind=LogDeletionKind.WORKFLOW,
-            actor_type=LogDeletionActorType.CONSOLE_ACCOUNT,
             requested_by=_ACCOUNT_ID,
             filters=filters,
         )
@@ -1272,7 +1251,6 @@ def test_mysql_upper_bound_conservatively_excludes_submission_second_in_preview_
             app_id=_APP_ID,
             app_mode="workflow",
             log_kind=LogDeletionKind.WORKFLOW,
-            actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
             requested_by=_ACCOUNT_ID,
             filters=filters,
         )
@@ -1317,7 +1295,6 @@ def test_workflow_timeout_rolls_back_only_the_failed_batch_and_retries_only_lock
             app_id=_APP_ID,
             app_mode="workflow",
             log_kind=LogDeletionKind.WORKFLOW,
-            actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
             requested_by=_ACCOUNT_ID,
             filters=WorkflowLogDeletionFilters(
                 created_at_after=t0 - timedelta(hours=1),
@@ -1407,7 +1384,6 @@ def test_workflow_deletion_handles_tied_timestamps_and_halts_on_mid_run_cancel(
             app_id=_APP_ID,
             app_mode="workflow",
             log_kind=LogDeletionKind.WORKFLOW,
-            actor_type=LogDeletionActorType.CONSOLE_ACCOUNT,
             requested_by=_ACCOUNT_ID,
             filters=filters,
         )

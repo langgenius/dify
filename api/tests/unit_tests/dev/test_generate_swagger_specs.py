@@ -1019,21 +1019,7 @@ def test_service_api_knowledge_availability_responses(generated_specs: list[Path
         ("post", "/datasets/{dataset_id}/hit-testing"),
         ("post", "/datasets/{dataset_id}/retrieve"),
     }
-    # Log deletion also reports 503 when the Cloud entitlement check is unavailable.
-    log_deletion_operations = {
-        (method, f"/{kind}-log-deletions{suffix}")
-        for kind in ("conversation", "workflow", "agent")
-        for method, suffix in (
-            ("post", "/preview"),
-            ("post", ""),
-            ("get", ""),
-            ("get", "/{task_id}"),
-            ("post", "/{task_id}/cancel"),
-        )
-    }
-    assert (
-        unavailable_operations == vector_space_operations | retrieval_unavailable_operations | log_deletion_operations
-    )
+    assert unavailable_operations == vector_space_operations | retrieval_unavailable_operations
     for method, path in retrieval_unavailable_operations:
         assert "knowledge index" in payload["paths"][path][method]["responses"]["503"]["description"]
 

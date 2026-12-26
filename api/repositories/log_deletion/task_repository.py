@@ -17,7 +17,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from domain.log_deletion import (
     InvalidLogDeletionStateTransitionError,
-    LogDeletionActorType,
     LogDeletionKind,
     LogDeletionStatus,
     LogDeletionTaskAgg,
@@ -74,7 +73,6 @@ def _row_to_agg(row: AppLogDeletionTask) -> LogDeletionTaskAgg:
         tenant_id=row.tenant_id,
         app_id=row.app_id,
         log_kind=log_kind,
-        actor_type=LogDeletionActorType(row.actor_type),
         requested_by=row.requested_by,
         filters=deserialize_log_deletion_filters(log_kind, row.filters_snapshot),
         cutoff_at=ensure_naive_utc_datetime(row.cutoff_at),
@@ -219,7 +217,6 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
                     tenant_id=task.tenant_id,
                     app_id=task.app_id,
                     log_kind=task.log_kind.value,
-                    actor_type=task.actor_type.value,
                     requested_by=task.requested_by,
                     filters_snapshot=task.filters.to_snapshot(),
                     cutoff_at=task.cutoff_at,

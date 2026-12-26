@@ -119,7 +119,6 @@ from repositories.file_transfer_repository import SQLAlchemyFileTransferReposito
 from repositories.installation_state_repository import InstallationStateRepository
 from repositories.log_deletion import (
     SQLAlchemyAgentLogDeleter,
-    SQLAlchemyAppApiLogDeletionSettingsRepository,
     SQLAlchemyConversationLogDeleter,
     SQLAlchemyLogDeletionTaskRepository,
     SQLAlchemyWorkflowLogDeleter,
@@ -248,9 +247,8 @@ from services.knowledge.api_key_service import DatasetApiKeyService
 from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import KnowledgeFSProvider
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.workflow_runtime import build_knowledge_fs_node_dependencies
-from services.log_deletion import AppApiLogDeletionSettingsService, LogDeletionTaskService
+from services.log_deletion import LogDeletionTaskService
 from services.log_deletion.queue_adapters import RedisLogDeletionWorkspaceQueue
-from services.log_deletion.settings_adapters import CloudLogDeletionEntitlementAdapter
 from services.message_feedback_service import MessageFeedbackService
 from services.message_file_preview_service import MessageFilePreviewService
 from services.message_more_like_this_generator import MessageMoreLikeThisGenerator
@@ -483,7 +481,6 @@ class ApplicationServices:
     conversation_commands: ConversationCommandService
     conversation_queries: ConversationQueryService
     conversation_log_exports: LogExportTaskService[ConsoleConversationLogFilters]
-    log_deletion_settings: AppApiLogDeletionSettingsService
     log_deletion_tasks: LogDeletionTaskService
     log_export_command: LogExportCommandService
     log_export_email_notifications: LogExportEmailNotifications
@@ -946,7 +943,6 @@ def build_application_services(
     workflow_composer_store, workflow_composer = build_workflow_composer(
         database_client=database_client, retirement=workflow_agent_retirement
     )
-    log_deletion_settings_repo = SQLAlchemyAppApiLogDeletionSettingsRepository(session_factory=database_client)
     log_deletion_task_repo = SQLAlchemyLogDeletionTaskRepository(session_factory=database_client)
     agent_log_deleter = SQLAlchemyAgentLogDeleter(
         session_factory=database_client,
@@ -1005,11 +1001,6 @@ def build_application_services(
         conversation_commands=conversation_commands,
         conversation_queries=conversation_queries,
         conversation_log_exports=conversation_log_exports,
-        log_deletion_settings=AppApiLogDeletionSettingsService(
-            store=log_deletion_settings_repo,
-            member_roles=log_deletion_settings_repo,
-            entitlement=CloudLogDeletionEntitlementAdapter(),
-        ),
         log_deletion_tasks=LogDeletionTaskService(
             store=log_deletion_task_repo,
             reclaim_files=build_log_deletion_file_cleanup(

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Let operators clean up historical conversations and workflow runs for one application through the Service API. History here means logs in the live application log store within a caller-selected time range. Cleanup uses recorded timestamps and visible execution state. It provides no guarantee of erasure across other systems or of isolation from concurrent writers.
+Let authorized workspace members clean up historical conversations and workflow runs for one application in Console. History here means logs in the live application log store within a caller-selected time range. Cleanup uses recorded timestamps and visible execution state. It provides no guarantee of erasure across other systems or of isolation from concurrent writers.
 
 ## Requirements
 
@@ -28,48 +28,14 @@ Dify SHALL support cleanup for completion, chat, legacy agent chat, chatflow, wo
 - **THEN** only the Agent's own matching live conversations are eligible
 - **AND** the debug sessions, Agent configuration, and host workflow runs and node executions remain intact
 
-### Requirement: Require explicit Service API access
-
-Service API log deletion SHALL be disabled by default. All operations SHALL require both the application's Service API and its log-deletion setting to be enabled. Only the workspace Owner with the applicable permissions SHALL be allowed to view or change the setting in Console.
-
-#### Scenario: An Admin with log permissions cannot manage the setting
-
-- **GIVEN** a workspace Admin who can manage logs for an application or Agent
-- **WHEN** the Admin opens the Service API access card
-- **THEN** Console hides the log-deletion setting
-- **AND** Dify rejects direct attempts to read, enable or disable the setting and leaves its value unchanged
-
-#### Scenario: A valid credential alone cannot authorize cleanup
-
-- **GIVEN** a valid application credential and either the default log-deletion setting or a disabled application Service API
-- **WHEN** the caller requests a preview or submits a task
-- **THEN** Dify denies the request and creates no task
-
-#### Scenario: EE - Application permissions restrict the setting
-
-- **GIVEN** a workspace Owner without the required application or Agent log permission
-- **WHEN** the Owner tries to view or change the setting
-- **THEN** Dify denies access and leaves the setting unchanged
-
-### Requirement: Check the Cloud entitlement when enabling and using cleanup
-
-On Cloud, Dify SHALL require an active paid plan to enable the setting or invoke any Service API log-deletion operation. The workspace Owner with the applicable permissions SHALL be able to disable it after a downgrade. Other deployments SHALL use the same access controls without a Cloud billing check.
-
-#### Scenario: Free and downgraded workspaces cannot use cleanup
-
-- **GIVEN** a Cloud workspace on a free plan
-- **WHEN** an Owner attempts to enable cleanup or a caller uses a setting enabled before a downgrade
-- **THEN** Dify rejects the operation with a paid-plan error
-- **AND** the Owner can still turn off a previously enabled setting
-
 ### Requirement: Require explicit filters for preview and submission
 
-Dify SHALL require inclusive UTC start and end times, external end-user session IDs, workspace account IDs, and the applicable annotation or workflow status filter. Callers SHALL explicitly specify unrestricted dimensions. Dify SHALL reject missing or undeclared fields, invalid time ranges, and explicit non-terminal workflow statuses.
+Preview and deletion SHALL use the same inclusive UTC time bounds, end-user and workspace account filters, and applicable annotation or workflow status filter. Empty identity lists include all users. Dify SHALL reject invalid time ranges, invalid identities, and explicit non-terminal workflow statuses.
 
 #### Scenario: Reject an ambiguous scope
 
-- **WHEN** a caller omits a filter, adds an unknown field, supplies a timestamp without a timezone, or places the start after the end
-- **THEN** Dify rejects the request without applying defaults or creating a task
+- **WHEN** a caller selects an invalid user identifier or places the start after the end
+- **THEN** Dify rejects the scope without creating a task or deleting logs
 
 #### Scenario: Select historical workflow runs
 
@@ -172,7 +138,7 @@ Dify SHOULD reclaim uploads and tool files from deleted logs. It SHALL keep file
 
 #### Scenario: Warn operators to download files before deletion
 
-- **WHEN** an operator reads the Service API log deletion instructions
+- **WHEN** an operator reviews the deletion scope in Console before submitting a task
 - **THEN** a brief notice advises them to download files they need before permanently deleting logs
 - **AND** it warns that uploads and generated files may be removed, breaking links and images in saved annotations or other completed workflow runs
 

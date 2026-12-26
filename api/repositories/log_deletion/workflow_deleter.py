@@ -22,7 +22,7 @@ from models.enums import WorkflowRunTriggeredFrom
 from models.evaluation import EvaluationRunItem
 from models.human_input import HumanInputForm
 from models.human_input_v2 import HumanInputForm as HitlV2Form
-from models.model import EndUser, Message
+from models.model import Message
 from models.workflow import WorkflowAppLog, WorkflowPause, WorkflowRun
 from repositories.log_deletion.task_repository import (
     lock_active_log_deletion_task_in_session,
@@ -85,22 +85,6 @@ def _matching_workflow_app_logs_subquery(
             and_(
                 WorkflowAppLog.created_by_role == CreatorUserRole.END_USER,
                 WorkflowAppLog.created_by.in_(filters.end_user_ids),
-            )
-        )
-    if filters.end_user_session_ids:
-        identity_predicates.append(
-            and_(
-                WorkflowAppLog.created_by_role == CreatorUserRole.END_USER,
-                select(1)
-                .select_from(EndUser)
-                .where(
-                    EndUser.id == WorkflowAppLog.created_by,
-                    EndUser.tenant_id == tenant_id,
-                    or_(EndUser.app_id == app_id, EndUser.app_id.is_(None)),
-                    EndUser.session_id.in_(filters.end_user_session_ids),
-                )
-                .correlate(WorkflowAppLog)
-                .exists(),
             )
         )
     if filters.account_ids:

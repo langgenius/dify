@@ -41,7 +41,6 @@ type AccessPointProps = {
 }
 
 type AccessPointContentProps = AccessPointProps & {
-  canAccessLogAndAnnotation: boolean
   canViewLayout: boolean
   canDeploy: boolean
   canManageAccessPoint: boolean
@@ -51,7 +50,6 @@ type AccessPointContentProps = AccessPointProps & {
 
 function AccessPointContent({
   appId,
-  canAccessLogAndAnnotation,
   canViewLayout,
   canDeploy,
   canManageAccessPoint,
@@ -89,7 +87,6 @@ function AccessPointContent({
           {selectedEnvironment === BUILT_IN_ENVIRONMENT_ID ? (
             <BuiltInAccessPoints
               appId={appId}
-              canAccessLogAndAnnotation={canAccessLogAndAnnotation}
               canViewLayout={canViewLayout}
               canDeploy={canDeploy}
               canManageAccessPoint={canManageAccessPoint}
@@ -206,7 +203,6 @@ export default function AccessPoint({ appId }: AccessPointProps) {
     <AccessPointStateBoundary appId={appId} environmentQueryEnabled={showEnvironmentTabs}>
       <AccessPointContent
         appId={appId}
-        canAccessLogAndAnnotation={capabilities.canAccessLogAndAnnotation}
         canViewLayout={capabilities.canViewLayout}
         canDeploy={capabilities.canDeploy}
         canManageAccessPoint={capabilities.canManageAccessPoint}

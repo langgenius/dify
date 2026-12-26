@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from domain.log_deletion import (
-    LogDeletionActorType,
     LogDeletionFilters,
     LogDeletionKind,
     LogDeletionStatus,
@@ -22,7 +21,6 @@ class CreateLogDeletionTaskCommand:
     app_id: str
     app_mode: str
     log_kind: LogDeletionKind
-    actor_type: LogDeletionActorType
     requested_by: str
     filters: LogDeletionFilters
     estimated_count: int | None = None
@@ -59,7 +57,6 @@ class LogDeletionTaskRecord:
     tenant_id: str
     app_id: str
     log_kind: LogDeletionKind
-    actor_type: LogDeletionActorType
     requested_by: str
     status: LogDeletionStatus
     cancel_requested: bool
@@ -96,7 +93,6 @@ def task_record_from_agg(task: LogDeletionTaskAgg) -> LogDeletionTaskRecord:
         tenant_id=task.tenant_id,
         app_id=task.app_id,
         log_kind=task.log_kind,
-        actor_type=task.actor_type,
         requested_by=task.requested_by,
         status=task.status,
         cancel_requested=task.cancel_requested,

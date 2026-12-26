@@ -16,7 +16,6 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from domain.log_deletion import (
     ConversationAnnotationFilter,
     ConversationLogDeletionFilters,
-    LogDeletionActorType,
     LogDeletionKind,
     LogDeletionStatus,
     LogDeletionTaskAgg,
@@ -47,13 +46,12 @@ def _make_workflow_task(*, app_id: str = _APP_ID, now: datetime, tenant_id: str 
         task_id=str(uuid4()),
         tenant_id=tenant_id,
         app_id=app_id,
-        actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
         requested_by=_ACCOUNT_ID,
         filters=WorkflowLogDeletionFilters(
             created_at_after=datetime(2026, 1, 1, 0, 0, 0),
             created_at_before=datetime(2026, 6, 1, 0, 0, 0),
             status=WorkflowTerminalStatus.SUCCEEDED,
-            end_user_session_ids=("user-1",),
+            end_user_ids=(str(uuid4()),),
         ),
         now=now,
         estimated_count=42,
@@ -106,6 +104,7 @@ def test_create_enforces_single_active_task_per_app_and_preserves_history(
     loaded = repo.get(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=first.id)
     assert loaded is not None
     assert loaded.id == first.id
+    assert loaded.requested_by == _ACCOUNT_ID
     assert loaded.filters == first.filters
     assert loaded.estimated_count == 42
 
@@ -156,7 +155,6 @@ def test_claim_progress_cancel_and_max_attempts_exhaustion(
         task_id=str(uuid4()),
         tenant_id=_TENANT_ID,
         app_id=_APP_ID,
-        actor_type=LogDeletionActorType.CONSOLE_ACCOUNT,
         requested_by=_ACCOUNT_ID,
         filters=ConversationLogDeletionFilters(
             start=datetime(2026, 1, 1),

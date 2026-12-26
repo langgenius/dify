@@ -19,7 +19,6 @@ from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInput
 from domain.log_deletion import (
     ConversationAnnotationFilter,
     ConversationLogDeletionFilters,
-    LogDeletionActorType,
     LogDeletionKind,
     LogDeletionStatus,
 )
@@ -988,7 +987,6 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
             app_id=_APP_ID,
             app_mode="advanced-chat",
             log_kind=LogDeletionKind.CONVERSATION,
-            actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
             requested_by=_ACCOUNT_ID,
             filters=filters,
             estimated_count=preview.log_count,
@@ -1306,7 +1304,6 @@ def test_conversation_deletion_preserves_tool_files_reused_without_a_direct_mess
             app_id=_APP_ID,
             app_mode="advanced-chat",
             log_kind=LogDeletionKind.CONVERSATION,
-            actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
             requested_by=_ACCOUNT_ID,
             filters=ConversationLogDeletionFilters(
                 start=start, end=start + timedelta(days=1), annotation_status=ConversationAnnotationFilter.ALL
@@ -1341,15 +1338,12 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
         _seed_app(session, app_id=_APP_ID, tenant_id=_TENANT_ID, mode=AppMode.CHAT)
         _seed_app(session, app_id=_OTHER_APP_ID, tenant_id=_TENANT_ID, mode=AppMode.COMPLETION)
 
-        # Verbatim session ID with leading space must NOT match trimmed sibling.
-        eu_padded = _seed_end_user(session, session_id=" session-a")
-        eu_trimmed = _seed_end_user(session, session_id="session-a")
+        end_user_id = _seed_end_user(session, session_id="selected").id
+        other_user_id = _seed_end_user(session, session_id="other").id
 
-        # 1. Terminal annotated conversation for padded end user (1 msg).
-        conv_annotated = _seed_conversation(session, created_at=t0, mode=AppMode.CHAT, from_end_user_id=eu_padded.id)
-        msg_ann = _seed_message(
-            session, conversation_id=conv_annotated.id, created_at=t0, from_end_user_id=eu_padded.id
-        )
+        # 1. Terminal annotated conversation for the selected end user (1 msg).
+        conv_annotated = _seed_conversation(session, created_at=t0, mode=AppMode.CHAT, from_end_user_id=end_user_id)
+        msg_ann = _seed_message(session, conversation_id=conv_annotated.id, created_at=t0, from_end_user_id=end_user_id)
         session.add(
             MessageAnnotation(
                 app_id=_APP_ID,
@@ -1361,11 +1355,11 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
             )
         )
 
-        # 2. Terminal unannotated conversation for trimmed end user (should NOT match padded filter).
-        conv_trimmed = _seed_conversation(
-            session, created_at=t0 + timedelta(seconds=1), mode=AppMode.CHAT, from_end_user_id=eu_trimmed.id
+        # 2. Terminal unannotated conversation for another end user.
+        conv_other_user = _seed_conversation(
+            session, created_at=t0 + timedelta(seconds=1), mode=AppMode.CHAT, from_end_user_id=other_user_id
         )
-        _seed_message(session, conversation_id=conv_trimmed.id, created_at=t0, from_end_user_id=eu_trimmed.id)
+        _seed_message(session, conversation_id=conv_other_user.id, created_at=t0, from_end_user_id=other_user_id)
 
         # 3. Empty console conversation (0 messages) for _ACCOUNT_ID -> eligible when account_ids matches.
         conv_empty_console = _seed_conversation(
@@ -1379,25 +1373,25 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
         # 4–8. Five active conversations (RUNNING, SCHEDULED, open pause, WAITING legacy HITL, WAITING HITL v2).
         run_running = _seed_workflow_run(session, created_at=t0, status=WorkflowExecutionStatus.RUNNING)
         conv_running = _seed_conversation(
-            session, created_at=t0 + timedelta(seconds=3), mode=AppMode.CHAT, from_end_user_id=eu_padded.id
+            session, created_at=t0 + timedelta(seconds=3), mode=AppMode.CHAT, from_end_user_id=end_user_id
         )
         _seed_message(
             session,
             conversation_id=conv_running.id,
             created_at=t0,
-            from_end_user_id=eu_padded.id,
+            from_end_user_id=end_user_id,
             workflow_run_id=run_running.id,
         )
 
         run_scheduled = _seed_workflow_run(session, created_at=t0, status=WorkflowExecutionStatus.SCHEDULED)
         conv_scheduled = _seed_conversation(
-            session, created_at=t0 + timedelta(seconds=4), mode=AppMode.CHAT, from_end_user_id=eu_padded.id
+            session, created_at=t0 + timedelta(seconds=4), mode=AppMode.CHAT, from_end_user_id=end_user_id
         )
         _seed_message(
             session,
             conversation_id=conv_scheduled.id,
             created_at=t0,
-            from_end_user_id=eu_padded.id,
+            from_end_user_id=end_user_id,
             workflow_run_id=run_scheduled.id,
         )
 
@@ -1413,18 +1407,18 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
             )
         )
         conv_paused = _seed_conversation(
-            session, created_at=t0 + timedelta(seconds=5), mode=AppMode.CHAT, from_end_user_id=eu_padded.id
+            session, created_at=t0 + timedelta(seconds=5), mode=AppMode.CHAT, from_end_user_id=end_user_id
         )
         _seed_message(
             session,
             conversation_id=conv_paused.id,
             created_at=t0,
-            from_end_user_id=eu_padded.id,
+            from_end_user_id=end_user_id,
             workflow_run_id=run_paused.id,
         )
 
         conv_waiting_legacy = _seed_conversation(
-            session, created_at=t0 + timedelta(seconds=6), mode=AppMode.CHAT, from_end_user_id=eu_padded.id
+            session, created_at=t0 + timedelta(seconds=6), mode=AppMode.CHAT, from_end_user_id=end_user_id
         )
         session.add(
             HumanInputForm(
@@ -1460,13 +1454,13 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
             )
         )
         conv_waiting_v2 = _seed_conversation(
-            session, created_at=t0 + timedelta(seconds=7), mode=AppMode.CHAT, from_end_user_id=eu_padded.id
+            session, created_at=t0 + timedelta(seconds=7), mode=AppMode.CHAT, from_end_user_id=end_user_id
         )
         _seed_message(
             session,
             conversation_id=conv_waiting_v2.id,
             created_at=t0,
-            from_end_user_id=eu_padded.id,
+            from_end_user_id=end_user_id,
             workflow_run_id=run_v2.id,
         )
 
@@ -1498,7 +1492,7 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
 
         ids = {
             "annotated": conv_annotated.id,
-            "trimmed": conv_trimmed.id,
+            "other_user": conv_other_user.id,
             "empty_console": conv_empty_console.id,
             "active": (
                 conv_running.id,
@@ -1527,13 +1521,13 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
         clock=clock,
     )
 
-    # Filter: padded session_id OR _ACCOUNT_ID, annotation_status=ALL.
+    # Filter: end_user_id OR _ACCOUNT_ID, annotation_status=ALL.
     # Preview excludes the 5 active conversations -> sees conv_annotated (1 msg) + conv_empty_console (0 msgs) = (2, 1).
     filters_all = ConversationLogDeletionFilters(
         start=t0 - timedelta(minutes=1),
         end=t0 + timedelta(minutes=10),
         annotation_status=ConversationAnnotationFilter.ALL,
-        end_user_session_ids=(" session-a",),
+        end_user_ids=(end_user_id,),
         account_ids=(_ACCOUNT_ID,),
     )
     preview_all = service.preview_logs(
@@ -1555,7 +1549,7 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
             start=t0 - timedelta(minutes=1),
             end=t0 + timedelta(minutes=10),
             annotation_status=ConversationAnnotationFilter.ANNOTATED,
-            end_user_session_ids=(" session-a",),
+            end_user_ids=(end_user_id,),
             account_ids=(_ACCOUNT_ID,),
         ),
     )
@@ -1571,7 +1565,7 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
             start=t0 - timedelta(minutes=1),
             end=t0 + timedelta(minutes=10),
             annotation_status=ConversationAnnotationFilter.NOT_ANNOTATED,
-            end_user_session_ids=(" session-a",),
+            end_user_ids=(end_user_id,),
             account_ids=(_ACCOUNT_ID,),
         ),
     )
@@ -1584,7 +1578,6 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
             app_id=_APP_ID,
             app_mode="chat",
             log_kind=LogDeletionKind.CONVERSATION,
-            actor_type=LogDeletionActorType.CONSOLE_ACCOUNT,
             requested_by=_ACCOUNT_ID,
             filters=filters_all,
         )
@@ -1598,7 +1591,7 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
     with sqlite_session_factory() as session:
         assert session.get(Conversation, ids["annotated"]) is None
         assert session.get(Conversation, ids["empty_console"]) is None
-        assert session.get(Conversation, ids["trimmed"]) is not None
+        assert session.get(Conversation, ids["other_user"]) is not None
         for active_id in ids["active"]:
             assert session.get(Conversation, active_id) is not None
 
@@ -1622,7 +1615,6 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
             app_id=_OTHER_APP_ID,
             app_mode="completion",
             log_kind=LogDeletionKind.CONVERSATION,
-            actor_type=LogDeletionActorType.CONSOLE_ACCOUNT,
             requested_by=_ACCOUNT_ID,
             filters=comp_filters,
         )
@@ -1715,7 +1707,6 @@ def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob
             app_id=_APP_ID,
             app_mode="agent-chat",
             log_kind=LogDeletionKind.CONVERSATION,
-            actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
             requested_by=_ACCOUNT_ID,
             filters=filters,
         )
@@ -1767,7 +1758,6 @@ def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob
             app_id=_APP_ID,
             app_mode="agent-chat",
             log_kind=LogDeletionKind.CONVERSATION,
-            actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
             requested_by=_ACCOUNT_ID,
             filters=filters,
         )
@@ -1912,7 +1902,6 @@ def test_conversation_preview_timeout_unknown_app_and_mysql_same_second_cutoff(
             app_id=_APP_ID,
             app_mode="chat",
             log_kind=LogDeletionKind.CONVERSATION,
-            actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
             requested_by=_ACCOUNT_ID,
             filters=filters,
         )
@@ -2044,7 +2033,6 @@ def test_conversation_deletion_skips_conversations_with_post_cutoff_or_paused_me
             app_id=_APP_ID,
             app_mode="chat",
             log_kind=LogDeletionKind.CONVERSATION,
-            actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
             requested_by=_ACCOUNT_ID,
             filters=filters,
         )

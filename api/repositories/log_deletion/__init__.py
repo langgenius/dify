@@ -9,7 +9,6 @@ from .conversation_deleter import (
     build_conversation_identity_predicate,
     delete_conversations_batch_in_session,
 )
-from .settings_repository import SQLAlchemyAppApiLogDeletionSettingsRepository
 from .task_repository import (
     SQLAlchemyLogDeletionTaskRepository,
     lock_active_log_deletion_task_in_session,
@@ -46,7 +45,6 @@ __all__ = [
     "AgentResourceCollectorPort",
     "ConversationBatchCleanupResult",
     "SQLAlchemyAgentLogDeleter",
-    "SQLAlchemyAppApiLogDeletionSettingsRepository",
     "SQLAlchemyConversationLogDeleter",
     "SQLAlchemyLogDeletionTaskRepository",
     "SQLAlchemyWorkflowLogDeleter",

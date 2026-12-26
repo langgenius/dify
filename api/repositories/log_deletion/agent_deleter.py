@@ -85,10 +85,7 @@ def _build_agent_conversation_predicates(
         ),
     ]
     identity_predicate = build_conversation_identity_predicate(
-        tenant_id=tenant_id,
-        app_id=app_id,
         end_user_ids=filters.end_user_ids,
-        end_user_session_ids=filters.end_user_session_ids,
         account_ids=filters.account_ids,
     )
     if identity_predicate is not None:
