@@ -1,8 +1,8 @@
 """SQLAlchemy repository for tenant-owned dataset state."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import fields
-from typing import Protocol
+from typing import Any, Protocol
 
 from sqlalchemy import and_, delete, exists, literal, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -24,6 +24,7 @@ from models.dataset import (
     RateLimitLog,
 )
 from models.enums import DatasetQuerySource, DatasetRuntimeMode
+from models.model import UploadFile
 from repositories.file.upload_file_repository import (
     lock_and_validate_owned_upload_files_in_session,
 )
@@ -130,6 +131,26 @@ def sync_app_dataset_joins(
     for dataset_id in sorted(dataset_ids - old_dataset_ids):
         if lock_dataset_row_for_child_write(session, tenant_id=tenant_id, dataset_id=dataset_id) is not None:
             session.add(AppDatasetJoin(app_id=app_id, dataset_id=dataset_id))
+
+
+def _durable_icon_info_for_update(
+    session: Session,
+    dataset: Dataset,
+    icon_info: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Keep an uploaded icon's durable file id without persisting its preview URL."""
+    sanitized = dict(icon_info)
+    if sanitized.get("icon_type") != "image":
+        return sanitized
+    file_id = sanitized.get("icon")
+    if not isinstance(file_id, str) or not file_id:
+        return sanitized
+    upload_id = session.scalar(
+        select(UploadFile.id).where(UploadFile.id == file_id, UploadFile.tenant_id == dataset.tenant_id)
+    )
+    if upload_id is not None:
+        sanitized["icon_url"] = None
+    return sanitized
 
 
 def _dataset_update_snapshot(dataset: Dataset) -> DatasetUpdateSnapshot:
@@ -681,6 +702,8 @@ class SQLAlchemyDatasetRepository:
                     value = values[key]
                     if key in {"retrieval_model", "summary_index_setting", "icon_info"} and value is not None:
                         value = dict(value)
+                    if key == "icon_info" and value is not None:
+                        value = _durable_icon_info_for_update(session, dataset, value)
                     setattr(dataset, key, value)
                 if "collection_binding_id" in values:
                     dataset.collection_binding_id = values["collection_binding_id"]

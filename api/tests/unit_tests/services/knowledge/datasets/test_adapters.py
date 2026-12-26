@@ -72,6 +72,7 @@ from services.knowledge_fs.product_dto import KnowledgeFSUpgradeModelChoice
 from services.rbac import contracts as rbac_contracts
 from services.tag_application_service import CreateTagInput, TagApplicationService, TagBindingInput, TagKind
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.model_factories import make_upload_file
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
 CONTEXT = RequestContext("request", None, "actor", "tenant")
@@ -651,6 +652,100 @@ def test_create_update_and_api_status_commit_owned_changes(
         assert row.name == "Renamed"
         assert row.enable_api is True
         assert session.get(Dataset, created["id"]) is not None
+
+
+def test_update_dataset_keeps_owned_icon_file_id_durable_across_saves(
+    service: DatasetApplicationService, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    upload = make_upload_file(
+        tenant_id=REF.tenant_id,
+        created_by=CONTEXT.account_id,
+        extension=".png",
+        mime_type="image/png",
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add(upload)
+
+    service.update_dataset(
+        CONTEXT,
+        dataset_id=REF.dataset_id,
+        values={
+            "icon_info": {
+                "icon_type": "image",
+                "icon": upload.id,
+                "icon_url": "data:image/png;base64,new-preview",
+            }
+        },
+    )
+    with sqlite_session_factory() as session:
+        row = session.get_one(Dataset, REF.dataset_id)
+        assert row.icon_info == {"icon_type": "image", "icon": upload.id, "icon_url": None}
+
+    service.update_dataset(
+        CONTEXT,
+        dataset_id=REF.dataset_id,
+        values={
+            "name": "After",
+            "icon_info": {
+                "icon_type": "image",
+                "icon": upload.id,
+                "icon_url": "https://files.example/expiring-signature",
+            },
+        },
+    )
+    with sqlite_session_factory() as session:
+        row = session.get_one(Dataset, REF.dataset_id)
+        assert row.name == "After"
+        assert row.icon_info == {"icon_type": "image", "icon": upload.id, "icon_url": None}
+
+
+def test_update_dataset_preserves_unresolved_legacy_icon_data(
+    service: DatasetApplicationService, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    foreign_upload = make_upload_file(
+        tenant_id="tenant-2",
+        created_by=CONTEXT.account_id,
+        extension=".png",
+        mime_type="image/png",
+    )
+    legacy_icon = {
+        "icon_type": "image",
+        "icon": foreign_upload.id,
+        "icon_url": "data:image/png;base64,legacy-only-copy",
+    }
+    with sqlite_session_factory.begin() as session:
+        session.add(foreign_upload)
+        session.get_one(Dataset, REF.dataset_id).icon_info = legacy_icon
+
+    service.update_dataset(
+        CONTEXT,
+        dataset_id=REF.dataset_id,
+        values={"name": "Renamed", "icon_info": legacy_icon},
+    )
+
+    with sqlite_session_factory() as session:
+        row = session.get_one(Dataset, REF.dataset_id)
+        assert row.name == "Renamed"
+        assert row.icon_info == legacy_icon
+
+
+@pytest.mark.parametrize(
+    "icon_info",
+    [
+        {"icon_type": "emoji", "icon": "📙", "icon_url": None},
+        {"icon_type": "image", "icon": "", "icon_url": "data:image/png;base64,legacy-only-copy"},
+        {"icon_type": "image", "icon": None, "icon_url": "data:image/png;base64,legacy-only-copy"},
+    ],
+)
+def test_update_dataset_preserves_non_file_icon_payloads(
+    service: DatasetApplicationService,
+    sqlite_session_factory: sessionmaker[Session],
+    icon_info: dict[str, object],
+) -> None:
+    service.update_dataset(CONTEXT, dataset_id=REF.dataset_id, values={"icon_info": icon_info})
+
+    with sqlite_session_factory() as session:
+        assert session.get_one(Dataset, REF.dataset_id).icon_info == icon_info
 
 
 def test_economy_update_accepts_console_empty_embedding_configuration(

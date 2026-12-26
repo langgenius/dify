@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any, cast
 
@@ -13,6 +13,7 @@ from core.rag.index_processor.constant.built_in_field import BuiltInField, Metad
 from core.rag.index_processor.constant.query_type import QueryType
 from core.tools.signature import sign_upload_file_preview_url
 from models.dataset import Dataset, DatasetQuery, DocMetadataDetailItem, Document
+from models.model import UploadFile
 from repositories.knowledge.dataset_read_repository import (
     DatasetDetailPrefetch,
     build_dataset_detail_prefetch,
@@ -45,6 +46,26 @@ def load_dataset_details(datasets: Sequence[Dataset], *, session: Session) -> li
     """Read a page in one batch and return values with no ORM or session references."""
     prefetch = build_dataset_detail_prefetch(datasets, session=session)
     return [_dataset_detail_values(dataset, prefetch) for dataset in datasets]
+
+
+def _materialize_dataset_icon_info(dataset: Dataset, icon_files: Mapping[tuple[str, str], UploadFile]) -> Any:
+    """Return icon metadata with a short URL only for a tenant-owned upload.
+
+    Precondition: ``icon_files`` was fetched in one batch using each dataset's
+    tenant and file id. Postcondition: valid file-backed images carry a fresh
+    preview URL; all other payloads, including unresolved legacy data URLs, are
+    returned unchanged. This function performs no database or storage I/O.
+    """
+    icon_info = dataset.icon_info
+    if not isinstance(icon_info, Mapping) or icon_info.get("icon_type") != "image":
+        return icon_info
+    file_id = icon_info.get("icon")
+    if not isinstance(file_id, str) or not file_id:
+        return icon_info
+    upload = icon_files.get((dataset.tenant_id, file_id))
+    if upload is None:
+        return icon_info
+    return {**icon_info, "icon_url": sign_upload_file_preview_url(upload.id, upload.extension)}
 
 
 def _dataset_detail_values(dataset: Dataset, prefetch: DatasetDetailPrefetch) -> DatasetDetailRecord:
@@ -83,7 +104,7 @@ def _dataset_detail_values(dataset: Dataset, prefetch: DatasetDetailPrefetch) ->
         "pipeline_id": dataset.pipeline_id,
         "runtime_mode": dataset.runtime_mode,
         "chunk_structure": dataset.chunk_structure,
-        "icon_info": dataset.icon_info,
+        "icon_info": _materialize_dataset_icon_info(dataset, prefetch.icon_files),
         "is_published": prefetch.pipeline_published.get(dataset.pipeline_id, False) if dataset.pipeline_id else False,
         "total_documents": prefetch.document_counts.get(dataset.id, 0),
         "total_available_documents": prefetch.available_document_counts.get(dataset.id, 0),
