@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
@@ -30,6 +31,7 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
+from models.agent_call import AgentCall, AgentCallParentRun
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.enums import (
     ConversationFromSource,
@@ -49,6 +51,7 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
+from repositories.agent_calls.runtime_registration import agent_app_call_root_id
 from repositories.log_deletion import (
     SQLAlchemyAgentLogDeleter,
     SQLAlchemyLogDeletionTaskRepository,
@@ -196,7 +199,7 @@ def _seed_conversation(
     from_source: ConversationFromSource = ConversationFromSource.API,
     from_end_user_id: str | None = None,
     from_account_id: str | None = None,
-    invoke_from: InvokeFrom = InvokeFrom.WEB_APP,
+    invoke_from: InvokeFrom | None = InvokeFrom.WEB_APP,
 ) -> Conversation:
     conv = Conversation(
         app_id=app_id,
@@ -224,7 +227,7 @@ def _seed_message(
     from_source: ConversationFromSource = ConversationFromSource.API,
     from_end_user_id: str | None = None,
     from_account_id: str | None = None,
-    invoke_from: InvokeFrom = InvokeFrom.WEB_APP,
+    invoke_from: InvokeFrom | None = InvokeFrom.WEB_APP,
     status: MessageStatus = MessageStatus.NORMAL,
 ) -> Message:
     msg = Message(
@@ -250,7 +253,7 @@ def _seed_message(
 def test_agent_log_deletion_covers_direct_conversations_and_preserves_host_workflow_runs_and_debug_sessions(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    """Preview and delete the same direct conversations while retaining debug sessions and host runs."""
+    """Delete only direct conversations and preserve delegated turns, debug sessions and host runs."""
     t0 = datetime(2026, 5, 15, 12, 0, 0)
     blob_store = _InMemoryBlobStore()
     collector = _RecordingWorkspaceCollector()
@@ -406,6 +409,25 @@ def test_agent_log_deletion_covers_direct_conversations_and_preserves_host_workf
             )
             direct_ids.append((conversation.id, message.id))
 
+        # Native delegation writes a conversation and message without a direct invocation source.
+        child = _seed_conversation(session, created_at=t0, invoke_from=None)
+        child_message = _seed_message(session, conversation_id=child.id, created_at=t0, invoke_from=None)
+        parent_id = str(uuid4())
+        session.add(
+            AgentCall(
+                id=child_message.id,
+                tenant_id=_TENANT_ID,
+                parent_run_id=parent_id,
+                root_run_id=parent_id,
+                target_kind="dify",
+                target_id=agent.id,
+                context_id=child.id,
+                idempotency_digest="digest",
+                request_fingerprint="fingerprint",
+                status="succeeded",
+            )
+        )
+
         # Studio debug conversation (DEBUGGER + AgentDebugConversation + active workspace) -> MUST stay intact.
         debug_conv = _seed_conversation(
             session,
@@ -546,6 +568,10 @@ def test_agent_log_deletion_covers_direct_conversations_and_preserves_host_workf
         host_ws_row = session.get(AgentWorkspace, ids["host_ws"])
         assert host_ws_row is not None
         assert host_ws_row.status is AgentWorkingResourceStatus.ACTIVE
+
+        assert session.get(Conversation, child.id) is not None
+        assert session.get(Message, child_message.id) is not None
+        assert session.get(AgentCall, child_message.id) is not None
 
         # Studio debug sessions stay untouched.
         assert session.get(Conversation, ids["debug_conv"]) is not None
@@ -714,3 +740,79 @@ def test_agent_log_deletion_identity_filters_post_cutoff_skip_non_agent_guard_an
         assert session.get(Conversation, other_conversation_id) is not None
         assert session.get(Conversation, paused_id) is not None
         assert session.get(Conversation, continued_id) is not None
+
+
+# spec: app-log-deletion/protect-an-agent-conversation-during-delegation
+def test_agent_deletion_rechecks_open_delegations_before_removing_messages(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """A turn can register its parent after preview, even if its message predates the cutoff."""
+    now = datetime(2026, 6, 3, 12)
+    start = now - timedelta(minutes=5)
+    with sqlite_session_factory.begin() as session:
+        _seed_app(session, app_id=_AGENT_APP_ID, mode=AppMode.AGENT)
+        user = _seed_end_user(session, session_id="delegation")
+        agent_id = str(uuid4())
+
+        def turn() -> AgentCallParentRun:
+            conversation = _seed_conversation(session, created_at=start, from_end_user_id=user.id)
+            message = _seed_message(
+                session, conversation_id=conversation.id, created_at=start, from_end_user_id=user.id
+            )
+            root_id = agent_app_call_root_id(_AGENT_APP_ID, message.id)
+            return AgentCallParentRun(
+                id=root_id,
+                root_run_id=root_id,
+                tenant_id=_TENANT_ID,
+                app_id=_AGENT_APP_ID,
+                parent_agent_id=agent_id,
+                principal_kind="end_user",
+                principal_id=user.id,
+                surface="agent_app",
+                conversation_id=conversation.id,
+                source_message_id=message.id,
+                deadline_at=now + timedelta(minutes=10),
+            )
+
+        running, late, closed, expired = turn(), turn(), turn(), turn()
+        closed.closed_at = now - timedelta(seconds=1)
+        expired.deadline_at = now
+        session.add_all([running, closed, expired])
+
+    deleter = SQLAlchemyAgentLogDeleter(session_factory=sqlite_session_factory, delete_blob=lambda _key: None)
+    service = LogDeletionTaskService(
+        store=SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory),
+        queue=_InMemoryWorkspaceQueue(),
+        dispatcher=_RecordingDispatcher(),
+        deleters={LogDeletionKind.AGENT: deleter},
+        previewers={LogDeletionKind.AGENT: deleter},
+        clock=_SteppingClock(now),
+    )
+    filters = AgentLogDeletionFilters(start=start, end=now - timedelta(minutes=1))
+    preview = deleter.preview(tenant_id=_TENANT_ID, app_id=_AGENT_APP_ID, filters=filters, now=now)
+    assert (preview.log_count, preview.row_count) == (3, 3)
+
+    task = service.create_task(
+        CreateLogDeletionTaskCommand(
+            tenant_id=_TENANT_ID,
+            app_id=_AGENT_APP_ID,
+            app_mode="agent",
+            log_kind=LogDeletionKind.AGENT,
+            requested_by=_ACCOUNT_ID,
+            filters=filters,
+        )
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add(late)
+
+    completed = service.execute_task(tenant_id=_TENANT_ID, app_id=_AGENT_APP_ID, task_id=task.task_id)
+    assert completed is not None
+    assert completed.status is LogDeletionStatus.COMPLETED
+    assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (2, 2, 2)
+    with sqlite_session_factory() as session:
+        for parent in (running, late):
+            assert session.get(Conversation, parent.conversation_id) is not None
+            assert session.get(Message, parent.source_message_id) is not None
+        for parent in (closed, expired):
+            assert session.get(Conversation, parent.conversation_id) is None
+            assert session.get(Message, parent.source_message_id) is None

@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
@@ -25,8 +26,11 @@ from domain.log_deletion import (
     WorkflowTerminalStatus,
 )
 from enums.creator import CreatorUserRole
+from extensions.ext_application_services import ApplicationServices
+from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from graphon.file.helpers import get_signed_file_url
 from models import AppMode, Conversation, Message, UploadFile
 from models.agent import (
     AgentWorkingResourceStatus,
@@ -112,6 +116,7 @@ from services.log_deletion import (
     CreateLogDeletionTaskCommand,
     LogDeletionTaskService,
 )
+from services.upload_file_delivery_service import UploadFileDeliveryNotFoundError
 from tests.helpers.unit.model_factories import make_app
 
 _TENANT_ID = "11111111-1111-1111-1111-111111111111"
@@ -280,6 +285,8 @@ def _seed_upload_file(
 # spec: app-log-deletion/reuse-an-upload-in-two-finished-runs
 def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
     sqlite_session_factory: sessionmaker[Session],
+    application_service_graph: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     t0 = datetime(2026, 5, 10, 12, 0, 0)
     blob_store = _InMemoryBlobStore()
@@ -289,7 +296,9 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
         # Files used only by finished runs and one shared with an active run.
         exclusive_offload_file = _seed_upload_file(session, blob_store, key="upload_files/exclusive-offload.json")
         exclusive_hitl_file = _seed_upload_file(session, blob_store, key="upload_files/exclusive-hitl.txt")
-        reused_file = _seed_upload_file(session, blob_store, key="upload_files/reused-input.txt")
+        reused_file = _seed_upload_file(session, blob_store, key="upload_files/reused-input.pdf")
+        reused_file.extension = "pdf"
+        reused_file.mime_type = "application/pdf"
         exclusive_lease_file = _seed_upload_file(session, blob_store, key="upload_files/exclusive-lease.txt")
         shared_file = _seed_upload_file(session, blob_store, key="upload_files/shared-across-runs.txt")
 
@@ -679,6 +688,8 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
         surviving = session.get(WorkflowRun, surviving_run_id)
         assert surviving is not None
         assert surviving.inputs == run_inputs
+        assert session.scalar(select(WorkflowAppLog.id).where(WorkflowAppLog.workflow_run_id == surviving_run_id))
+        surviving_inputs = json.loads(surviving.inputs)
         target_app_logs = session.scalar(
             select(func.count(WorkflowAppLog.id)).where(WorkflowAppLog.workflow_run_id == target_run_id)
         )
@@ -724,9 +735,25 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
     assert temp_lease_key in blob_store.deleted
     assert "upload_files/exclusive-offload.json" in blob_store.deleted
     assert "upload_files/exclusive-hitl.txt" in blob_store.deleted
-    assert "upload_files/reused-input.txt" in blob_store.deleted
+    assert "upload_files/reused-input.pdf" in blob_store.deleted
     assert "upload_files/exclusive-lease.txt" in blob_store.deleted
     assert "upload_files/shared-across-runs.txt" in blob_store.blobs
+
+    # Preview and attachment downloads share the same signed file delivery path.
+    monkeypatch.setattr(storage, "load_stream", lambda key: iter([key.encode()]))
+
+    def read_input(name: str) -> bytes:
+        file_id = surviving_inputs[name]["upload_file_id"]
+        query = parse_qs(urlsplit(get_signed_file_url(file_id)).query)
+        delivery = application_service_graph.upload_file_delivery.get_signed_file_preview(
+            file_id=file_id, timestamp=query["timestamp"][0], nonce=query["nonce"][0], sign=query["sign"][0]
+        )
+        assert not isinstance(delivery.content, bytes)
+        return b"".join(delivery.content)
+
+    assert read_input("shared") == b"upload_files/shared-across-runs.txt"
+    with pytest.raises(UploadFileDeliveryNotFoundError):
+        read_input("reused")
 
 
 # spec: app-log-deletion/select-historical-workflow-runs

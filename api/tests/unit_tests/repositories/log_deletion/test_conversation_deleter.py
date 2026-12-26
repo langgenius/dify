@@ -1000,6 +1000,7 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
     # Verify DB state thoroughly.
     with sqlite_session_factory() as session:
         assert session.get(Conversation, ids["target_conv"]) is None
+        assert session.scalar(select(Message.id).where(Message.conversation_id == ids["target_conv"])) is None
         assert session.get(Conversation, ids["survivor_conv"]) is not None
         assert session.get(Conversation, ids["debug_conv"]) is not None
         assert session.get(Conversation, ids["other_app_conv"]) is not None
@@ -1035,6 +1036,14 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
 
         # Exclusive workflow run deleted; all 3 shared runs (eval, app_log, other conv) + shared HITL/extra preserved.
         assert session.get(WorkflowRun, ids["exclusive_run"]) is None
+        assert (
+            session.scalar(
+                select(WorkflowNodeExecutionModel.id).where(
+                    WorkflowNodeExecutionModel.workflow_run_id == ids["exclusive_run"]
+                )
+            )
+            is None
+        )
         assert session.get(WorkflowRun, ids["eval_shared_run"]) is not None
         assert session.get(WorkflowRun, ids["app_log_shared_run"]) is not None
         assert session.get(WorkflowRun, ids["conv_shared_run"]) is not None
@@ -1119,6 +1128,7 @@ def test_conversation_deletion_checks_form_ownership_after_run_removal(
             app_id=_APP_ID,
             conversation_ids=[target.id],
             upper_bound=start + timedelta(days=1),
+            now=start + timedelta(days=1),
         )
         assert result.deleted_conversations == 1
     with sqlite_session_factory() as session:
@@ -1190,7 +1200,7 @@ def test_conversation_deletion_reclaims_only_exclusive_model_images(
         session.flush()
 
         result = delete_conversations_batch_in_session(
-            session, tenant_id=_TENANT_ID, app_id=_APP_ID, conversation_ids=[origin.id], upper_bound=start
+            session, tenant_id=_TENANT_ID, app_id=_APP_ID, conversation_ids=[origin.id], upper_bound=start, now=start
         )
         assert result.deleted_conversations == 1
         assert not result.candidate_upload_file_ids
@@ -1941,7 +1951,7 @@ def test_conversation_deletion_skips_conversations_with_post_cutoff_or_paused_me
             from_account_id=_ACCOUNT_ID,
         )
 
-        # 2. Old conversation that already has a message past filters.end -> excluded in preview AND skipped on execute.
+        # 2. A message past the cutoff excludes the conversation from both preview and deletion.
         conv_after_end = _seed_conversation(
             session,
             created_at=t0,
@@ -1949,7 +1959,7 @@ def test_conversation_deletion_skips_conversations_with_post_cutoff_or_paused_me
             from_source=ConversationFromSource.CONSOLE,
             from_account_id=_ACCOUNT_ID,
         )
-        _seed_message(
+        after_end_message = _seed_message(
             session,
             conversation_id=conv_after_end.id,
             created_at=submitted_at + timedelta(seconds=5),
@@ -1965,7 +1975,7 @@ def test_conversation_deletion_skips_conversations_with_post_cutoff_or_paused_me
             from_source=ConversationFromSource.CONSOLE,
             from_account_id=_ACCOUNT_ID,
         )
-        _seed_message(
+        original_message = _seed_message(
             session,
             conversation_id=conv_continued_after_submit.id,
             created_at=t0 + timedelta(seconds=10),
@@ -2040,7 +2050,7 @@ def test_conversation_deletion_skips_conversations_with_post_cutoff_or_paused_me
 
     # Before worker executes, end user sends a new message in conv_continued_after_submit at submitted_at + 1s.
     with sqlite_session_factory.begin() as session:
-        _seed_message(
+        new_message = _seed_message(
             session,
             conversation_id=continued_id,
             created_at=submitted_at + timedelta(seconds=1),
@@ -2058,3 +2068,9 @@ def test_conversation_deletion_skips_conversations_with_post_cutoff_or_paused_me
         assert session.get(Conversation, after_end_id) is not None
         assert session.get(Conversation, continued_id) is not None
         assert session.get(Conversation, paused_id) is not None
+        assert set(session.scalars(select(Message.id))) == {
+            after_end_message.id,
+            original_message.id,
+            new_message.id,
+            paused_msg.id,
+        }

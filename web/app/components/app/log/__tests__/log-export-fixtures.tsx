@@ -42,7 +42,7 @@ export async function renderConversationLogExport({
   timezone?: string
   isEmailSetup?: boolean
 } = {}) {
-  const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
+  const { wrapper: ConsoleProvider, queryClient } = createConsoleQueryWrapper({
     accountProfile: { id: logExportAccountId, timezone },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role },
     systemFeatures: { deployment_edition: 'COMMUNITY', is_email_setup: isEmailSetup },
@@ -67,5 +67,5 @@ export async function renderConversationLogExport({
   const lastExport = dialog.getByRole('group', { name: 'appLog.export.last' })
   const activeExport = dialog.getByRole('group', { name: 'appLog.export.inProgress' })
   await expect.element(trigger).toBeEnabled()
-  return { screen, trigger, dialog, lastExport, activeExport }
+  return { screen, trigger, dialog, lastExport, activeExport, queryClient }
 }

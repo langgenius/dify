@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, override
 
-from sqlalchemy import String, and_, delete, exists, func, or_, select, update
+from sqlalchemy import Select, String, and_, delete, exists, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -25,6 +25,7 @@ from domain.log_deletion import (
 )
 from graphon.file import FileTransferMethod, FileType
 from models.agent import AgentDebugConversation
+from models.agent_call import AgentCallParentRun
 from models.enums import ConversationFromSource, MessageFileBelongsTo, MessageStatus
 from models.execution_extra_content import ExecutionExtraContent
 from models.external_agent import ExternalAgentContextSlot
@@ -53,6 +54,7 @@ from models.tools import ToolConversationVariables, ToolFile
 from models.web import PinnedConversation, SavedMessage
 from models.workflow import ConversationVariable, WorkflowPause, WorkflowRun
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.agent_calls.runtime_registration import agent_app_call_root_id
 from repositories.log_deletion.task_repository import (
     lock_active_log_deletion_task_in_session,
     record_log_deletion_batch_progress_in_session,
@@ -75,6 +77,7 @@ from repositories.log_deletion.workflow_run_cleanup import (
     run_post_commit_log_deletion_cleanup,
 )
 from repositories.log_export_queries import execute_log_export_count
+from services.agent_calls.contracts import ParentSurface
 from services.log_deletion.contracts import LogDeletionBatchResult, LogDeletionPreviewResult
 from services.log_deletion.errors import LogDeletionInvalidFilterAppError
 from services.log_deletion.ports import LogDeletionBatchDeleter, LogDeletionPreviewer
@@ -119,6 +122,20 @@ def build_conversation_identity_predicate(
     if not identity_clauses:
         return None
     return or_(*identity_clauses)
+
+
+def active_agent_conversation_ids(*, tenant_id: str, app_id: str, now: datetime) -> Select[tuple[str | None]]:
+    """Select non-null conversation IDs with open Agent App turns at the supplied UTC time."""
+    parent = AgentCallParentRun
+    return select(parent.conversation_id).where(
+        parent.tenant_id == tenant_id,
+        parent.app_id == app_id,
+        parent.surface == ParentSurface.AGENT_APP,
+        parent.parent_call_id.is_(None),
+        parent.conversation_id.is_not(None),
+        parent.closed_at.is_(None),
+        parent.deadline_at > now,
+    )
 
 
 def build_active_conversation_exclusion_predicates(
@@ -236,12 +253,14 @@ def delete_conversations_batch_in_session(
     app_id: str,
     conversation_ids: Sequence[str],
     upper_bound: datetime,
+    now: datetime,
 ) -> ConversationBatchCleanupResult:
     """Hard-delete one bounded batch of conversations, skipping active executions and preserving shared assets.
 
-    Caller owns the enclosing transaction and must have verified task lease
-    ownership beforehand. Return counts and file candidates for post-commit
-    checks against surviving owners. A rollback leaves files untouched.
+    Caller owns the transaction and must have verified task lease ownership.
+    Use the UTC batch time for open Agent turns and the historical cutoff for messages.
+    Return counts and file candidates for post-commit checks against surviving owners.
+    A rollback leaves files untouched.
     """
     if not conversation_ids:
         return ConversationBatchCleanupResult(
@@ -318,9 +337,22 @@ def delete_conversations_batch_in_session(
             )
         )
 
-    # 3. Skip any conversation with post-cutoff/paused messages, an active workflow run, open pause, or WAITING HITL.
+    # 3. Skip the entire conversation if a message, execution or pending form still needs it.
     active_run_ids = find_active_workflow_run_ids(session, tenant_id=tenant_id, run_ids=sorted(all_linked_run_ids_set))
     active_conversation_ids: set[str] = set(skipped_by_message_guard)
+    # Resolve only this batch's Agent turns by primary key, without rescanning the app's call history.
+    root_ids = [
+        agent_app_call_root_id(app_id, message_id)
+        for cid, ids in message_ids_by_conv.items()
+        if conversation_modes[cid] == AppMode.AGENT and cid not in skipped_by_message_guard
+        for message_id in ids
+    ]
+    if root_ids:
+        active_turns = active_agent_conversation_ids(tenant_id=tenant_id, app_id=app_id, now=now).where(
+            AgentCallParentRun.id.in_(root_ids),
+            AgentCallParentRun.conversation_id.in_(existing_conversation_ids),
+        )
+        active_conversation_ids.update(cid for cid in session.scalars(active_turns) if cid is not None)
     active_conversation_ids.update(
         conv_id for conv_id, rids in run_ids_by_conv.items() if rids.intersection(active_run_ids)
     )
@@ -786,6 +818,7 @@ class SQLAlchemyConversationLogDeleter(LogDeletionBatchDeleter, LogDeletionPrevi
                     app_id=app_id,
                     conversation_ids=page_conversation_ids,
                     upper_bound=upper_bound,
+                    now=now,
                 )
 
             updated_task = record_log_deletion_batch_progress_in_session(

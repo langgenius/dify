@@ -26,6 +26,7 @@ from models.model import App, AppMode, Conversation, Message
 from repositories.log_deletion.conversation_deleter import (
     DEFAULT_CONVERSATION_LOG_DELETION_BATCH_SIZE,
     ConversationBatchCleanupResult,
+    active_agent_conversation_ids,
     build_active_conversation_exclusion_predicates,
     build_conversation_identity_predicate,
     delete_conversations_batch_in_session,
@@ -123,6 +124,7 @@ class SQLAlchemyAgentLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer):
         filters: LogDeletionFilters,
         now: datetime,
     ) -> LogDeletionPreviewResult:
+        """Count eligible direct Agent logs as of the given UTC time, excluding active turns."""
         if not isinstance(filters, AgentLogDeletionFilters):
             raise LogDeletionInvalidFilterAppError("Agent log deletion preview requires AgentLogDeletionFilters.")
 
@@ -143,6 +145,11 @@ class SQLAlchemyAgentLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer):
                 app_id=app_id,
                 filters=filters,
                 upper_bound=upper_bound,
+            )
+            predicates.append(
+                Conversation.id.not_in(
+                    active_agent_conversation_ids(tenant_id=tenant_id, app_id=app_id, now=normalized_now)
+                )
             )
             predicates.extend(
                 build_active_conversation_exclusion_predicates(tenant_id=tenant_id, upper_bound=upper_bound)
@@ -253,6 +260,7 @@ class SQLAlchemyAgentLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer):
                     app_id=app_id,
                     conversation_ids=page_conversation_ids,
                     upper_bound=upper_bound,
+                    now=now,
                 )
 
             updated_task = record_log_deletion_batch_progress_in_session(

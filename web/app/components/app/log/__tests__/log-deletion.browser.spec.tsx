@@ -1,6 +1,9 @@
 import { page, userEvent } from 'vite-plus/test/browser'
 import { toast } from '@/app/notifications'
 import { deletionTask } from '@/features/log-deletion/__tests__/fixtures'
+import { logExportAccountId } from '@/features/log-export/__tests__/test-helpers'
+import { seedAccountProfileQuery } from '@/test/console/account-profile'
+import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
 import { logsStateCache } from '../list-query'
 import {
@@ -86,7 +89,7 @@ const input = confirmation.getByRole('textbox')
 const submit = confirmation.getByRole('button', { name: 'appLog.deletion.permanent' })
 
 async function openDeletion() {
-  const { trigger, dialog } = await renderConversationLogExport({
+  const { screen, trigger, dialog, queryClient } = await renderConversationLogExport({
     role: 'owner',
     mode: 'advanced-chat',
     timezone: 'Asia/Shanghai',
@@ -94,6 +97,8 @@ async function openDeletion() {
   await trigger.click()
   await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
   return {
+    screen,
+    queryClient,
     trigger,
     dialog,
     deletion: fake.console.apps.byAppId.logDeletions,
@@ -312,6 +317,31 @@ it('recovers the existing scope on conflict and stops a queued task without resu
   expect(deletion.post).toHaveBeenCalledTimes(1)
 })
 
+// spec: app-log-deletion/reopen-an-application-with-active-work
+it('recovers an accepted submission after a lost response and a fresh visit without resubmitting', async () => {
+  const { deletion, dialog, proceed, screen } = await openDeletion()
+  await proceed.click()
+  const accepted = { ...running, filters }
+  deletion.post.mockRejectedValueOnce(networkError())
+  deletion.latest.get.mockResolvedValue({ task: accepted })
+  deletion.byTaskId.get.mockResolvedValue(accepted)
+  await input.fill(preview.target_name)
+  await submit.click()
+  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.processing')
+  await screen.unmount()
+
+  const stopping = { ...accepted, cancel_requested: true }
+  deletion.latest.get.mockResolvedValue({ task: stopping })
+  deletion.byTaskId.get.mockResolvedValue(stopping)
+  const reopened = await openDeletion()
+  await expect
+    .element(reopened.dialog.getByRole('status'))
+    .toMatchTextContent('appLog.deletion.stopping')
+  await expect.element(reopened.proceed).not.toBeInTheDocument()
+  expect(deletion.preview.post).toHaveBeenCalledTimes(1)
+  expect(deletion.post).toHaveBeenCalledTimes(1)
+})
+
 // spec: app-log-deletion/stop-a-running-deletion
 // spec: app-log-deletion/reopen-an-application-with-active-work
 it('restores progress, confirms a stop, and shows committed counts until the current batch finishes', async () => {
@@ -390,6 +420,46 @@ it.each(['completed', 'failed', 'canceled'] as const)(
     await expect.poll(() => chatConversations.get.mock.calls.length).toBeGreaterThan(0)
   },
 )
+
+// spec: app-log-deletion/receive-a-background-result
+it('only resumes background tracking for the original account as Owner of its workspace', async () => {
+  const { logDeletions } = fake.console.apps.byAppId
+  logDeletions.latest.get.mockResolvedValue({ task: running })
+  const poll = hold(logDeletions.byTaskId.get)
+  const { dialog, queryClient } = await openDeletion()
+  await poll.arrived
+  await dialog.getByRole('button', { name: 'common.operation.close', exact: true }).last().click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  onTestFinished(() => {
+    vi.useRealTimers()
+    toast.dismiss()
+  })
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  })
+  // Let a pending read settle outside the workspace, then advance past a poll in each scope.
+  seedCurrentWorkspaceQuery(queryClient, { id: '8e7c32af-c590-402b-bf25-75d469852e7a' })
+  await vi.advanceTimersByTimeAsync(0)
+  poll.resolve(running)
+  logDeletions.byTaskId.get.mockResolvedValue({ ...running, status: 'completed' })
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(logDeletions.byTaskId.get).toHaveBeenCalledTimes(1)
+
+  seedAccountProfileQuery(queryClient, { id: '29be925d-843a-4c7a-af50-b702b2ebc788' })
+  seedCurrentWorkspaceQuery(queryClient)
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(logDeletions.byTaskId.get).toHaveBeenCalledTimes(1)
+
+  seedCurrentWorkspaceQuery(queryClient, { role: 'admin' })
+  seedAccountProfileQuery(queryClient, { id: logExportAccountId })
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(logDeletions.byTaskId.get).toHaveBeenCalledTimes(1)
+  vi.useRealTimers()
+  seedCurrentWorkspaceQuery(queryClient, { role: 'owner' })
+  await expect
+    .element(page.getByText(/appLog.deletion.notificationTitle.*Support Assistant/))
+    .toBeVisible()
+})
 
 // spec: app-log-deletion/inspect-a-partial-failure
 it('keeps a partial failure visible and requires a new preview and confirmation on reopen', async () => {

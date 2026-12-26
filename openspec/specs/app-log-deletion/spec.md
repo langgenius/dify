@@ -75,10 +75,10 @@ Dify SHALL support cleanup for completion, chat, legacy agent chat, chatflow, wo
 
 #### Scenario: Keep new Agent cleanup separate from host workflows
 
-- **GIVEN** a new Agent with direct conversations, Studio debug sessions, and executions inside a host workflow
+- **GIVEN** a new Agent with direct conversations, delegated conversations initiated by another Agent, Studio debug sessions, and executions inside a host workflow
 - **WHEN** a caller previews or cleans up the Agent's logs
 - **THEN** only the Agent's own matching live conversations are eligible
-- **AND** the debug sessions, Agent configuration, and host workflow runs and node executions remain intact
+- **AND** the delegated conversations, debug sessions, Agent configuration, and host workflow runs and node executions remain intact
 
 ### Requirement: Require explicit filters for preview and submission
 
@@ -133,6 +133,13 @@ Dify SHALL fix the task's filters and use a cutoff no later than the earlier of 
 - **GIVEN** a conversation created within the requested period with a message recorded after the cutoff
 - **WHEN** the worker checks that conversation
 - **THEN** it keeps the conversation and all its messages and counts one skipped conversation
+
+#### Scenario: Protect an Agent conversation during delegation
+
+- **GIVEN** a direct Agent conversation with a turn that is still running and can delegate work
+- **WHEN** the Owner previews deletion or the worker checks that conversation
+- **THEN** the preview excludes it and the worker skips the entire conversation, including its messages
+- **AND** a closed or expired delegation alone does not prevent deletion
 
 #### Scenario: A paused workflow is skipped
 

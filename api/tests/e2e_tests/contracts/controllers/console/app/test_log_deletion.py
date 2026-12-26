@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 from flask.testing import FlaskClient
+from sqlalchemy import select
 
 from controllers.console import bp
 from dify_app import DifyApp
@@ -20,7 +21,7 @@ from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from libs.passport import PassportService
 from libs.token import generate_csrf_token
-from models import Account, App, AppMode
+from models import Account, App, AppMode, Conversation, Message
 from models.agent import Agent, AgentScope, AgentSource
 from models.enums import ConversationFromSource, InvokeFrom, WorkflowRunTriggeredFrom
 from models.model import DifySetup
@@ -77,6 +78,7 @@ def browser(
     config_overrides: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> FlaskClient:
+    """Admit only the test account in an isolated Console session with RBAC enabled."""
     config_overrides(
         DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE,
         LOGIN_DISABLED=False,
@@ -90,6 +92,11 @@ def browser(
     monkeypatch.setitem(
         console.extensions, "account_identity_loader", lambda uid: account if uid == account.id else None
     )
+    return _signed_in_client(console, account)
+
+
+def _signed_in_client(console: DifyApp, account: Account) -> FlaskClient:
+    """Issue a separate browser session and matching CSRF token for a known account."""
     client = console.test_client()
     client.set_cookie("access_token", PassportService().issue({"user_id": account.id}))
     csrf = generate_csrf_token(account.id)
@@ -108,14 +115,17 @@ def _assert_denied(browser: FlaskClient, status: int) -> None:
 
 
 # spec: app-log-deletion/preserve-export-access-for-non-owners
-def test_admin_cannot_manage_deletions_even_with_log_access(
+def test_non_owners_cannot_manage_deletions_even_with_log_access(
     browser: FlaskClient, account: Account, rbac_domain: RBACDomain, config_overrides: Callable[..., None]
 ) -> None:
-    account.role = TenantAccountRole.ADMIN
+    """All deletion operations reject non-Owners with or without Enterprise log permissions."""
     rbac_domain.transport.response = {"allowed": True}
-    _assert_denied(browser, 403)
-    config_overrides(RBAC_ENABLED=False)
-    _assert_denied(browser, 403)
+    for enabled in (True, False):
+        config_overrides(RBAC_ENABLED=enabled)
+        for role in TenantAccountRole:
+            if role != TenantAccountRole.OWNER:
+                account.role = role
+                _assert_denied(browser, 403)
 
 
 # spec: app-log-deletion/ee-enforce-the-target-s-log-permission
@@ -243,6 +253,23 @@ def _preview(browser: FlaskClient, path: str, filters: Mapping[str, object]) -> 
     return {"preview_id": data["preview_id"], "confirmation_name": data["target_name"]}
 
 
+def _execute_and_verify_deletion(
+    browser: FlaskClient, target: App, path: str, task_id: str, filters: Mapping[str, object]
+) -> None:
+    """Run a submitted task against the seeded log and verify the committed counts and remaining selection."""
+    with browser.application.app_context():
+        application_services().log_deletion_tasks.execute_task(
+            tenant_id=target.tenant_id, app_id=target.id, task_id=task_id
+        )
+    finished = browser.get(f"{path}/{task_id}").get_json()
+    assert finished["status"] == "completed"
+    assert finished["deleted_log_count"] == 1
+    assert finished["deleted_row_count"] == (1 if filters["log_kind"] == "workflow" else 2)
+    assert finished["skipped_count"] == 0
+    assert finished["filters"] == filters
+    assert browser.post(f"{path}/preview", json={"filters": filters}).get_json()["log_count"] == 0
+
+
 # spec: app-log-deletion/confirm-a-specific-application-and-selection
 def test_confirm_exact_scope_only_once(
     browser: FlaskClient, chat_path: str, target: App, account: Account, rbac_domain: RBACDomain
@@ -276,6 +303,7 @@ def test_confirm_exact_scope_only_once(
 def test_console_selection_reaches_the_conversation_worker(
     browser: FlaskClient, target: App, rbac_domain: RBACDomain, mode: AppMode
 ) -> None:
+    """Verify that the worker deletes the conversation selected through each conversation app's Console route."""
     with rbac_domain.sessions.begin() as session:
         target.mode = mode
         session.add(target)
@@ -284,16 +312,7 @@ def test_console_selection_reaches_the_conversation_worker(
     filters = {**_CHAT, "annotation_status": "not_annotated"}
     confirmation = _preview(browser, path, filters)
     task_id = browser.post(path, json=confirmation).get_json()["task_id"]
-    with browser.application.app_context():
-        application_services().log_deletion_tasks.execute_task(
-            tenant_id=target.tenant_id, app_id=target.id, task_id=task_id
-        )
-    finished = browser.get(f"{path}/{task_id}").get_json()
-    assert finished["status"] == "completed"
-    assert finished["deleted_log_count"] == 1
-    assert finished["deleted_row_count"] == 2
-    assert finished["filters"] == filters
-    assert browser.post(f"{path}/preview", json={"filters": filters}).get_json()["log_count"] == 0
+    _execute_and_verify_deletion(browser, target, path, task_id, filters)
 
 
 # spec: app-log-deletion/plan-expires-between-preview-and-submission
@@ -378,13 +397,33 @@ def test_timeout_clears_a_previous_confirmation_and_allows_retry(
 
 # spec: app-log-deletion/reopen-an-application-with-active-work
 # spec: app-log-deletion/a-second-submission-conflicts-with-active-work
-def test_another_period_does_not_replace_an_active_deletion(browser: FlaskClient, chat_path: str) -> None:
+def test_new_owner_can_manage_an_active_task_but_cannot_reuse_a_preview(
+    browser: FlaskClient, chat_path: str, account: Account, console: DifyApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After ownership transfers, the app retains its task but each preview stays bound to its caller."""
     original = browser.post(chat_path, json=_preview(browser, chat_path, _CHAT)).get_json()
-    another = _preview(browser, chat_path, {**_CHAT, "start": "2024-01-01T00:00:00Z"})
-    conflict = browser.post(chat_path, json=another)
+    task_path = f"{chat_path}/{original['task_id']}"
+    different_period = {**_CHAT, "start": "2024-01-01T00:00:00Z"}
+    previous_preview = _preview(browser, chat_path, different_period)
+
+    account.role = TenantAccountRole.ADMIN
+    successor = make_account(account_id=str(uuid4()), tenant=account.current_tenant, role=TenantAccountRole.OWNER)
+    accounts = {account.id: account, successor.id: successor}
+    monkeypatch.setitem(console.extensions, "account_identity_loader", accounts.get)
+    new_browser = _signed_in_client(console, successor)
+    assert browser.get(task_path).status_code == 403
+    assert browser.post(f"{task_path}/cancel").status_code == 403
+    rejected = new_browser.post(chat_path, json=previous_preview)
+    assert rejected.status_code == 409
+    assert rejected.get_json()["code"] == "log_deletion_preview_required"
+
+    conflict = new_browser.post(chat_path, json=_preview(new_browser, chat_path, different_period))
     assert conflict.status_code == 409
     assert conflict.get_json()["code"] == "log_deletion_task_in_progress"
-    assert browser.get(f"{chat_path}/latest").get_json()["task"] == original
+    assert new_browser.get(f"{chat_path}/latest").get_json()["task"] == original
+    stopped = new_browser.post(f"{task_path}/cancel").get_json()
+    assert stopped["status"] == "canceled"
+    assert stopped["requested_by"] == account.id
 
 
 # spec: app-log-deletion/stop-a-running-deletion
@@ -469,6 +508,7 @@ def test_missing_or_unsupported_filters_do_not_widen_a_preview(browser: FlaskCli
 def test_workflow_accepts_only_terminal_filters_and_requires_a_nonempty_preview(
     browser: FlaskClient, target: App, rbac_domain: RBACDomain, account: Account
 ) -> None:
+    """Only a matching terminal run can be confirmed and deleted along with its app log."""
     path = f"/console/api/apps/{target.id}/log-deletions"
     with rbac_domain.sessions.begin() as session:
         target.mode = AppMode.WORKFLOW
@@ -510,6 +550,10 @@ def test_workflow_accepts_only_terminal_filters_and_requires_a_nonempty_preview(
     created = browser.post(path, json=_preview(browser, path, selection))
     assert created.status_code == 202
     assert created.get_json()["filters"] == selection
+    _execute_and_verify_deletion(browser, target, path, created.get_json()["task_id"], selection)
+    with rbac_domain.sessions() as session:
+        assert session.get(WorkflowRun, run.id) is None
+        assert session.get(WorkflowAppLog, entry.id) is None
 
 
 # spec: app-log-deletion/review-the-applicable-filters
@@ -517,6 +561,7 @@ def test_workflow_accepts_only_terminal_filters_and_requires_a_nonempty_preview(
 def test_agent_uses_its_own_route_and_existing_runtime(
     browser: FlaskClient, target: App, rbac_domain: RBACDomain
 ) -> None:
+    """Cancel an Agent task, then delete its conversation through a fresh preview of the same runtime."""
     with rbac_domain.sessions.begin() as session:
         target.mode = AppMode.AGENT
         session.add(target)
@@ -546,3 +591,10 @@ def test_agent_uses_its_own_route_and_existing_runtime(
     assert browser.get(task_path).get_json() == task
     assert browser.post(f"{app_path}/{task['task_id']}/cancel").status_code == 404
     assert browser.post(f"{task_path}/cancel").get_json()["status"] == "canceled"
+
+    resubmitted = browser.post(path, json=_preview(browser, path, _AGENT))
+    assert resubmitted.status_code == 202
+    _execute_and_verify_deletion(browser, target, path, resubmitted.get_json()["task_id"], _AGENT)
+    with rbac_domain.sessions() as session:
+        assert session.scalar(select(Conversation.id).where(Conversation.app_id == target.id)) is None
+        assert session.scalar(select(Message.id).where(Message.app_id == target.id)) is None
