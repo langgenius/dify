@@ -41,6 +41,22 @@ describe('KnowledgeBaseClient', () => {
     },
   )
 
+  it('unbinds multiple tags in one request and rejects an empty list', async () => {
+    const { client, request } = createHttpClientWithSpies()
+    const kb = new KnowledgeBaseClient(client)
+    const data = { tag_ids: ['a', 'b'], target_id: 'ds' }
+    await kb.unbindTags(data)
+    expect(request).toHaveBeenCalledWith({
+      method: 'POST',
+      path: '/datasets/tags/unbinding',
+      data,
+    })
+    await expect(kb.unbindTags({ tag_ids: [], target_id: 'ds' })).rejects.toBeInstanceOf(
+      ValidationError,
+    )
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
   it('handles dataset and tag operations', async () => {
     const { client, request } = createHttpClientWithSpies()
     const kb = new KnowledgeBaseClient(client)
