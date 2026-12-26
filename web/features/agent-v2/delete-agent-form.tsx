@@ -1,5 +1,10 @@
-import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
-import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
+import type {
+  AgentAppPartial,
+  AgentAppPublishedReferenceResponse,
+  AgentAppReferenceResponse,
+} from '@dify/contracts/api/console/agent/types.gen'
+import type { RefObject } from 'react'
+import type { AffectedApp } from './affected-apps'
 import {
   AlertDialogBody,
   AlertDialogCancelButton,
@@ -15,13 +20,30 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-u
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
+import { AffectedApps } from './affected-apps'
 import { referencingApps } from './agent-references'
 import { useAgentACLCapabilities } from './permissions'
 
+function toAffectedApp(
+  reference: AgentAppPublishedReferenceResponse | AgentAppReferenceResponse,
+): AffectedApp {
+  return {
+    id: reference.app_id,
+    name: reference.app_name,
+    icon: {
+      icon_type: reference.app_icon_type ?? null,
+      icon: reference.app_icon ?? null,
+      icon_url: reference.app_icon,
+      icon_background: reference.app_icon_background ?? null,
+    },
+    agentId: 'agent_id' in reference ? reference.agent_id : null,
+  }
+}
+
 export function DeleteAgentForm({
   agent,
+  inputRef,
   isPending,
   error,
   onSubmit,
@@ -30,6 +52,7 @@ export function DeleteAgentForm({
     AgentAppPartial,
     'id' | 'name' | 'permission_keys' | 'published_references' | 'agent_app_references'
   >
+  inputRef: RefObject<HTMLInputElement | null>
   isPending: boolean
   error?: string
   onSubmit: () => void
@@ -47,14 +70,17 @@ export function DeleteAgentForm({
       meta: { errorToast: false },
     }),
   )
-  // Delete is an independent grant. Without Preview, use only the roster snapshot.
+  // The roster snapshot shows at once. Delete is an independent grant, so without Preview it is all there is.
+  const latest = canPreview ? impact.data : undefined
   const references = referencingApps(
     agent.id,
-    canPreview ? impact.data?.data : agent.published_references,
-    canPreview ? impact.data?.agent_app_references : agent.agent_app_references,
+    latest ? latest.data : agent.published_references,
+    latest ? latest.agent_app_references : agent.agent_app_references,
   )
-  const canDelete =
-    confirmation === name && (!canPreview || (impact.isSuccess && !impact.isFetching)) && !isPending
+  const hasReferences = Boolean(latest ?? agent.published_references ?? agent.agent_app_references)
+  const isConfirmed = confirmation === name
+  const isChecking = canPreview && impact.isFetching
+  const canDelete = isConfirmed && (!canPreview || impact.isSuccess) && !isChecking && !isPending
 
   return (
     <form
@@ -73,37 +99,15 @@ export function DeleteAgentForm({
         </AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogBody>
-        {canPreview && impact.isError ? (
-          <Alert type="error">
-            <AlertTitle>{t(($) => $['external.deleteDialog.impactLoadFailed'])}</AlertTitle>
-            <AlertActions>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                loading={impact.isFetching}
-                onClick={() => void impact.refetch()}
-              >
-                {t(($) => $['operation.retry'], { ns: 'common' })}
-              </Button>
-            </AlertActions>
-          </Alert>
-        ) : canPreview && impact.isPending ? (
-          <LoadingPlaceholder className="h-12" />
-        ) : (
-          (canPreview || references.length > 0) && (
-            <div className="mb-3 system-sm-regular text-text-secondary">
-              {t(($) => $['external.connection.affectedApps'], { count: references.length })}
-              {references.some((app) => 'agent_id' in app) && (
-                <p className="mt-1">{t(($) => $['roster.references.agentImpact'])}</p>
-              )}
-              {references.length > 0 && (
-                <p className="mt-1 wrap-anywhere text-text-tertiary">
-                  {references.map((app) => app.app_name).join(', ')}
-                </p>
-              )}
-            </div>
-          )
+        {(canPreview || references.length > 0) && (
+          <AffectedApps
+            className="mb-4"
+            apps={hasReferences ? references.map(toAffectedApp) : undefined}
+            title={(count) => t(($) => $['roster.deleteDialog.affectedApps'], { count })}
+            isError={canPreview && impact.isError}
+            isRetrying={impact.isFetching}
+            onRetry={() => void impact.refetch()}
+          />
         )}
         <Field name="confirm-agent-name">
           <FieldLabel>
@@ -118,6 +122,7 @@ export function DeleteAgentForm({
           </FieldLabel>
           <InputGroup>
             <InputGroupInput
+              ref={inputRef}
               autoComplete="off"
               spellCheck={false}
               value={confirmation}
@@ -150,8 +155,12 @@ export function DeleteAgentForm({
         <AlertDialogCancelButton type="button" disabled={isPending}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </AlertDialogCancelButton>
-        <AlertDialogConfirmButton type="submit" loading={isPending} disabled={!canDelete}>
-          {t(($) => $['operation.confirm'], { ns: 'common' })}
+        <AlertDialogConfirmButton
+          type="submit"
+          loading={isPending || (isConfirmed && isChecking)}
+          disabled={!canDelete}
+        >
+          {t(($) => $['operation.delete'], { ns: 'common' })}
         </AlertDialogConfirmButton>
       </AlertDialogFooter>
     </form>

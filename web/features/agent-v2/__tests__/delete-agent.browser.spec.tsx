@@ -164,7 +164,7 @@ it('focuses the empty roster when its last agent is deleted without an exit tran
     const dialog = screen.getByRole('alertdialog').element()
     expect(getComputedStyle(dialog).transitionDuration).toBe('0s')
     await screen.getByRole('button', { name: 'Autofill' }).click()
-    await screen.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await screen.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.poll(() => deletedCard.isConnected).toBe(false)
     await expect.poll(() => dialog.isConnected).toBe(false)
     await expect.element(screen.getByRole('region', { name: 'Agents', exact: true })).toHaveFocus()
@@ -192,7 +192,7 @@ it('focuses the next card without moving the roster scroll position', async () =
     const anchorTop = anchorElement.getBoundingClientRect().top
     const dialog = screen.getByRole('alertdialog').element()
     await screen.getByRole('button', { name: 'Autofill' }).click()
-    await screen.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await screen.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.poll(() => deletedCard.isConnected).toBe(false)
     await expect.poll(() => dialog.isConnected).toBe(false)
     await expect.element(screen.getByRole('link', { name: 'Agent 16', exact: true })).toHaveFocus()
@@ -211,7 +211,7 @@ it.each([
   try {
     await openDelete(agents[deleted]!.name)
     await screen.getByRole('button', { name: 'Autofill' }).click()
-    await screen.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await screen.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect
       .element(screen.getByRole('link', { name: agents[deleted]!.name }))
@@ -238,7 +238,7 @@ it('focuses the next agent primary control when that agent has no actions', asyn
   try {
     await openDelete(target.name)
     await screen.getByRole('button', { name: 'Autofill' }).click()
-    await screen.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await screen.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect
       .element(screen.getByRole('button', { name: remaining.name, exact: true }))

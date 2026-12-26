@@ -184,7 +184,7 @@ describe('AgentDetailSection', () => {
     })
     expect(await within(dialog).findByText('Calling Agent')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.fill' }))
-    await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.delete' }))
 
     await waitFor(() => expect(mocks.deleteAgent).toHaveBeenCalledOnce())
     await user.keyboard('{Escape}')
@@ -219,7 +219,7 @@ describe('AgentDetailSection', () => {
     })
     expect(await within(dialog).findByText('Calling Agent')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.fill' }))
-    await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.delete' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'requestErrors.code.agent_not_found_error',

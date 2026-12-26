@@ -97,7 +97,7 @@ export function DeleteKnowledgeForm({
           loading={isPending}
           disabled={confirmation !== name}
         >
-          {t(($) => $['operation.confirm'], { ns: 'common' })}
+          {t(($) => $['operation.delete'], { ns: 'common' })}
         </AlertDialogConfirmButton>
       </AlertDialogFooter>
     </form>

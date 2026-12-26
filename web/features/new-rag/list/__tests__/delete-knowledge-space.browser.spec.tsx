@@ -103,7 +103,7 @@ describe('Knowledge space deletion', () => {
     const { screen, open, list } = await setup(['Alpha', 'Beta'])
     await open('Alpha')
     const refresh = hold(list)
-    await screen.getByRole('button', { name: 'common.operation.confirm' }).click()
+    await screen.getByRole('button', { name: 'common.operation.delete' }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect
       .element(screen.getByRole('link', { name: 'Alpha', exact: true }))
@@ -119,7 +119,7 @@ describe('Knowledge space deletion', () => {
   ])('restores focus after deleting $remove from $ids', async ({ ids, remove, next }) => {
     const { screen, open } = await setup(ids)
     await open(remove)
-    await screen.getByRole('button', { name: 'common.operation.confirm' }).click()
+    await screen.getByRole('button', { name: 'common.operation.delete' }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect
       .element(screen.getByRole('link', { name: remove, exact: true }))
@@ -134,7 +134,7 @@ describe('Knowledge space deletion', () => {
     const { screen, open, remove } = await setup(['Alpha'])
     const request = hold(remove)
     await open('Alpha')
-    const confirm = screen.getByRole('button', { name: 'common.operation.confirm' })
+    const confirm = screen.getByRole('button', { name: 'common.operation.delete' })
     await confirm.click()
     await expect.element(confirm).toHaveFocus()
     await userEvent.keyboard('{Escape}')

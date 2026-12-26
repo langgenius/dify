@@ -386,6 +386,7 @@ export function AgentRosterList({
   const [duplicateDialog] = useState(() => createDialogHandle<AgentAppPartial>())
   const agentUpdate = useMutation(consoleQuery.agent.byAgentId.put.mutationOptions())
   const agentCopy = useMutation(consoleQuery.agent.byAgentId.copy.post.mutationOptions())
+  const deleteInputRef = useRef<HTMLInputElement>(null)
   const regionRef = useRef<HTMLDivElement>(null)
   const deletion = useMutation(
     consoleQuery.agent.byAgentId.delete.mutationOptions({
@@ -531,6 +532,7 @@ export function AgentRosterList({
       >
         {({ payload }) => (
           <AlertDialogContent
+            initialFocus={deleteInputRef}
             finalFocus={() => {
               const fallback = payload?.fallbackFocus.current
               if (!fallback) return true
@@ -542,6 +544,7 @@ export function AgentRosterList({
           >
             {payload && (
               <DeleteAgentForm
+                inputRef={deleteInputRef}
                 agent={payload.agent}
                 isPending={deletion.isPending}
                 error={

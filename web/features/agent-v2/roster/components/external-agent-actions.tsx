@@ -16,6 +16,7 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
 import {
   DialogBody,
   DialogClose,
@@ -32,10 +33,11 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { Trans, useTranslation } from 'react-i18next'
+import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { AffectedApps } from '@/features/agent-v2/affected-apps'
 import { toExternalAgentListItem } from '@/features/agent-v2/external-agent/model'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
@@ -354,6 +356,7 @@ export function ExternalAgentConfirmationContent({
   onConfirm: () => void
   onPauseInstead: () => void
 }) {
+  const cancelRef = useRef<HTMLButtonElement>(null)
   const finalFocus = () => {
     if (request.trigger?.isConnected) return true
     const target =
@@ -363,8 +366,9 @@ export function ExternalAgentConfirmationContent({
     return false
   }
   return (
-    <AlertDialogContent finalFocus={finalFocus}>
+    <AlertDialogContent initialFocus={cancelRef} finalFocus={finalFocus}>
       <ExternalAgentConfirmationSession
+        cancelRef={cancelRef}
         request={request}
         pending={pending}
         error={error}
@@ -376,12 +380,14 @@ export function ExternalAgentConfirmationContent({
 }
 
 function ExternalAgentConfirmationSession({
+  cancelRef,
   request,
   pending,
   error,
   onConfirm,
   onPauseInstead,
 }: {
+  cancelRef: RefObject<HTMLButtonElement | null>
   request: ExternalAgentConfirmationRequest
   pending: boolean
   error: unknown
@@ -399,7 +405,6 @@ function ExternalAgentConfirmationSession({
       retry: false,
     }),
   )
-  const hasAgentCallers = references.data?.apps.some((app) => app.agent_id)
   const confirmLoading = pending || (needsImpact && references.isRefetching)
   const title = deleting
     ? t(($) => $['external.deleteDialog.title'])
@@ -416,70 +421,39 @@ function ExternalAgentConfirmationSession({
       <AlertDialogHeader>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         {deleting && <p className="system-xs-regular text-text-tertiary">{agent.name}</p>}
+        <AlertDialogDescription>
+          {deleting
+            ? t(($) => $['external.deleteDialog.retention'])
+            : agent.enabled
+              ? t(($) => $['external.disableDialog.description'])
+              : t(($) => $['external.enableDialog.description'])}
+          {needsImpact && (
+            <span className={cn(!references.data?.may_have_in_flight && 'invisible')}>
+              {' '}
+              {t(($) => $['external.api.inFlight'])}
+            </span>
+          )}
+        </AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogBody>
-        {needsImpact ? (
-          <>
-            {references.isError ? (
-              <Alert type="error">
-                <AlertTitle>
-                  {deleting
-                    ? t(($) => $['external.deleteDialog.impactLoadFailed'])
-                    : t(($) => $['errorBoundary.title'], { ns: 'common' })}
-                </AlertTitle>
-                <AlertActions>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    loading={references.isFetching}
-                    onClick={() => void references.refetch()}
-                  >
-                    {t(($) => $['operation.retry'], { ns: 'common' })}
-                  </Button>
-                </AlertActions>
-              </Alert>
-            ) : references.data ? (
-              <AlertDialogDescription render={<div />}>
-                <p>
-                  {deleting && !hasAgentCallers ? (
-                    <Trans
-                      i18nKey={($) => $['external.deleteDialog.usage']}
-                      ns="agentRoster"
-                      count={references.data.apps.length}
-                      values={{ count: references.data.apps.length }}
-                      components={{ apps: <span className="system-md-semibold" /> }}
-                    />
-                  ) : (
-                    t(($) => $['external.connection.affectedApps'], {
-                      count: references.data.apps.length,
-                    })
-                  )}
-                  {references.data.may_have_in_flight && (
-                    <> {t(($) => $['external.api.inFlight'])}</>
-                  )}
-                </p>
-                {hasAgentCallers && (
-                  <p className="mt-1">{t(($) => $['roster.references.agentImpact'])}</p>
-                )}
-                {references.data.apps.length > 0 && (
-                  <p className="mt-1 wrap-anywhere text-text-tertiary">
-                    {references.data.apps.map((app) => app.name).join(', ')}
-                  </p>
-                )}
-                <p className="mt-2 text-text-tertiary">
-                  {deleting
-                    ? t(($) => $['external.deleteDialog.retention'])
-                    : t(($) => $['external.disableDialog.description'])}
-                </p>
-              </AlertDialogDescription>
-            ) : (
-              references.isPending && <LoadingPlaceholder className="h-20" />
-            )}
-          </>
-        ) : (
-          <AlertDialogDescription>
-            {t(($) => $['external.enableDialog.description'])}
-          </AlertDialogDescription>
+        {needsImpact && (
+          <AffectedApps
+            apps={references.data?.apps.map((app) => ({
+              id: app.app_id,
+              name: app.name,
+              icon: app,
+              agentId: app.agent_id,
+            }))}
+            count={agent.referenceCount}
+            title={(count) =>
+              deleting
+                ? t(($) => $['roster.deleteDialog.affectedApps'], { count })
+                : t(($) => $['external.disableDialog.affectedApps'], { count })
+            }
+            isError={references.isError}
+            isRetrying={references.isFetching}
+            onRetry={() => void references.refetch()}
+          />
         )}
         {Boolean(error) && (
           <Alert type="error">
@@ -493,7 +467,7 @@ function ExternalAgentConfirmationSession({
         )}
       </AlertDialogBody>
       <AlertDialogFooter spacing={deleting ? 'compact' : 'default'}>
-        <AlertDialogCancelButton disabled={pending} variant="secondary" size="lg">
+        <AlertDialogCancelButton ref={cancelRef} disabled={pending} variant="secondary" size="lg">
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </AlertDialogCancelButton>
         <Button

@@ -145,7 +145,7 @@ it('keeps the delete dialog pending after its starred source unmounts until both
     await openDelete('Starred', target.name)
     const dialog = screen.getByRole('alertdialog').element()
     await screen.getByRole('button', { name: 'Autofill' }).click()
-    await screen.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await screen.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.poll(() => starredLink.isConnected).toBe(false)
     expect(catalogLink.isConnected).toBe(true)
     await expect.element(screen.getByRole('alertdialog')).toBeVisible()
@@ -278,7 +278,7 @@ it('focuses the next card after deletion without moving the catalog scroll posit
     const scrollTopBefore = element.scrollTop
     const dialog = screen.getByRole('alertdialog').element()
     await screen.getByRole('button', { name: 'Autofill' }).click()
-    await screen.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await screen.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.poll(() => dialog.isConnected).toBe(false)
     await expect
       .element(screen.getByRole('link', { name: target.name, exact: true }))
@@ -306,7 +306,7 @@ it('returns focus to the empty catalog when its last app is deleted without an e
     const dialog = screen.getByRole('alertdialog').element()
     expect(getComputedStyle(dialog).transitionDuration).toBe('0s')
     await screen.getByRole('button', { name: 'Autofill' }).click()
-    await screen.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await screen.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.poll(() => dialog.isConnected).toBe(false)
     await expect.element(screen.getByRole('link', { name: target.name })).not.toBeInTheDocument()
     await expect.element(screen.getByRole('region', { name: 'Studio', exact: true })).toHaveFocus()
@@ -326,7 +326,7 @@ it.each([
   try {
     await openDelete('All Apps', apps[deleted]!.name)
     await screen.getByRole('button', { name: 'Autofill' }).click()
-    await screen.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await screen.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect
       .element(screen.getByRole('link', { name: apps[deleted]!.name }))
@@ -351,7 +351,7 @@ it('falls back to the viewport when the source starred section disappears', asyn
   try {
     await openDelete('Starred', target.name)
     await screen.getByRole('button', { name: 'Autofill' }).click()
-    await screen.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await screen.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect.element(screen.getByRole('list', { name: 'Starred' })).not.toBeInTheDocument()
     await expect.element(screen.getByRole('link', { name: remaining.name })).toBeVisible()
@@ -372,7 +372,7 @@ it('focuses the next card primary control when that card has no actions', async 
   try {
     await openDelete('All Apps', target.name)
     await screen.getByRole('button', { name: 'Autofill' }).click()
-    await screen.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await screen.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect
       .element(screen.getByRole('button', { name: remaining.name, exact: true }))

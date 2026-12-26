@@ -211,7 +211,7 @@ describe('ActionsMenu callback coverage', () => {
 
     await user.click(screen.getByRole('button'))
     await user.click(screen.getByText('common.operation.delete'))
-    await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
+    await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
     await waitFor(() => expect(mockDeleteDataset).toHaveBeenCalledOnce())
     expect(screen.getByRole('button', { name: 'common.operation.cancel' })).toBeDisabled()
     await user.keyboard('{Escape}')
@@ -300,7 +300,7 @@ describe('ActionsMenu callback coverage', () => {
 
     await user.click(screen.getByRole('button'))
     await user.click(screen.getByText('common.operation.delete'))
-    await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
+    await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(expected)
   })
