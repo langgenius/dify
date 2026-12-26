@@ -41,7 +41,16 @@ const CHANNEL_TTY: Readonly<Record<ChannelValue, (s: IOStreams) => boolean>> = {
 // `printEnvelope` can end the run at exit 0 instead of the write failing silently.
 function writeChunk(stream: NodeJS.WritableStream, chunk: string | Buffer): Promise<void> {
   return new Promise((resolve, reject) => {
-    stream.write(chunk, (err) => (err ? reject(err) : resolve()))
+    stream.write(chunk, (err) => {
+      if (!err) {
+        resolve()
+        return
+      }
+      // Writable emits the same error after calling back. Let main report it
+      // once via the rejected write instead of crashing on the follow-up event.
+      stream.once('error', reject)
+      reject(err)
+    })
   })
 }
 
