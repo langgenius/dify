@@ -2,9 +2,39 @@ from unittest.mock import patch
 
 import pytest
 
-from controllers.common.fields import Parameters, Site
+from controllers.common.fields import BlockingMetadataResponse, Parameters, Site
 from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
 from models.model import IconType
+from services.knowledge.entities.citation import RetrievalSourceMetadata
+
+
+def test_blocking_metadata_preserves_citations_and_drops_unknown_resource_fields() -> None:
+    source = RetrievalSourceMetadata(
+        position=1,
+        retriever_from="api",
+        page=2,
+        title="Manual",
+        doc_metadata={"section": {"tags": ["setup", None]}},
+        files=[
+            {
+                "id": "file-1",
+                "name": "diagram.png",
+                "extension": "png",
+                "mime_type": None,
+                "source_url": "https://example.com/diagram.png",
+                "size": 256,
+            }
+        ],
+        document_asset_id="asset-1",
+        document_revision=3,
+        document_version=4,
+    )
+    resource = source.model_dump(mode="json") | {"id": "resource-1", "message_id": "message-1", "created_at": 123}
+    metadata = BlockingMetadataResponse.model_validate(
+        {"retriever_resources": [resource | {"internal_only": "private"}]}
+    )
+
+    assert metadata.model_dump(mode="json")["retriever_resources"] == [resource]
 
 
 def test_parameters_model_round_trip() -> None:
