@@ -2,16 +2,17 @@
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import override
+from typing import Any, override
 from uuid import UUID
 
-from sqlalchemy import and_, case, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, case, delete, exists, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.file_access import DatabaseFileAccessController
 from core.human_input_v2.shared import AccountId
 from enums.account import TenantAccountRole
-from libs.datetime_utils import ensure_naive_utc
+from libs.datetime_utils import ensure_naive_utc, naive_utc_now, utc_now
 from models.account import (
     Account,
     AccountIntegrate,
@@ -22,10 +23,24 @@ from models.account import (
     TenantAccountJoin,
     TenantStatus,
 )
+from models.human_input_v2 import HumanInputContactIdentity
 from models.model import UploadFile
+from models.oauth import OAuthAccessToken
 from repositories.account.avatar import eligible_avatar_file_conditions, owned_avatar_file_conditions
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
+from repositories.inner_query_helpers import chunked_in, chunked_not_in, icontains, order_by
 from services.account.contracts import AccountCreation
+from services.account.inner_command_service import (
+    InnerAccountCreateInput,
+    InnerAccountEmailConflictError,
+    InnerAccountNotFoundError,
+    InnerAccountUpdateInput,
+)
+from services.account.inner_query_service import (
+    AccountSortField,
+    InnerAccountRecord,
+    InnerAccountSearchParams,
+)
 from services.account.login_service import ConsoleAuthAccountRepository
 from services.account_email import normalize_email
 from services.account_errors import AccountNormalizedEmailAlreadyInUseError, AvatarFileNotFoundError
@@ -49,6 +64,7 @@ from services.entities.account_login_entities import (
     LoginAccountSnapshot,
     PasswordLoginCompletion,
 )
+from services.inner_query_types import PageResult
 
 _file_access = DatabaseFileAccessController()
 
@@ -626,6 +642,250 @@ class SQLAlchemyAccountRepository(
             password_hash=account.password,
             password_salt=account.password_salt,
         )
+
+    @staticmethod
+    def _to_inner_record(row: Account) -> InnerAccountRecord:
+        return InnerAccountRecord(
+            id=row.id,
+            name=row.name,
+            email=row.email,
+            normalized_email=row.normalized_email,
+            avatar=row.avatar,
+            interface_language=row.interface_language,
+            interface_theme=row.interface_theme,
+            timezone=row.timezone,
+            status=str(row.status),
+            last_login_at=row.last_login_at,
+            last_login_ip=row.last_login_ip,
+            last_active_at=row.last_active_at,
+            initialized_at=row.initialized_at,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+
+    def search_accounts(self, params: InnerAccountSearchParams) -> PageResult[InnerAccountRecord]:
+        """Search accounts matching ``params`` with deterministic ordering."""
+        conditions: list[ColumnElement[bool]] = []
+        if params.id_in is not None:
+            conditions.append(chunked_in(Account.id, params.id_in))
+        if params.id_not_in is not None:
+            conditions.append(chunked_not_in(Account.id, params.id_not_in))
+        if params.email is not None:
+            conditions.append(Account.email == params.email)
+        if params.email_match is not None:
+            normalized = normalize_email(params.email_match)
+            conditions.append(
+                or_(
+                    Account.email == params.email_match,
+                    Account.normalized_email == normalized,
+                    and_(Account.normalized_email.is_(None), func.lower(Account.email) == normalized),
+                )
+            )
+        if params.email_icontains is not None:
+            conditions.append(icontains(Account.email, params.email_icontains))
+        if params.name_icontains is not None:
+            conditions.append(icontains(Account.name, params.name_icontains))
+        if params.keyword is not None:
+            conditions.append(
+                or_(
+                    icontains(Account.name, params.keyword),
+                    icontains(Account.email, params.keyword),
+                )
+            )
+        if params.status is not None:
+            conditions.append(Account.status == params.status)
+        if params.workspace_id is not None:
+            conditions.append(
+                exists(
+                    select(TenantAccountJoin.id).where(
+                        TenantAccountJoin.tenant_id == params.workspace_id,
+                        TenantAccountJoin.account_id == Account.id,
+                    )
+                )
+            )
+
+        sort_columns: dict[AccountSortField, Any] = {
+            AccountSortField.CREATED_AT: Account.created_at,
+            AccountSortField.ID: Account.id,
+            AccountSortField.NAME: Account.name,
+            AccountSortField.EMAIL: Account.email,
+        }
+        order_exprs = order_by(sort_columns[params.sort_by], Account.id, params.sort_order)
+        if params.email_match is not None:
+            order_exprs = (
+                case((Account.email == params.email_match, 0), else_=1).asc(),
+                Account.created_at.asc(),
+                Account.id.asc(),
+            )
+
+        with self._session_factory() as session:
+            total: int | None = None
+            if params.include_count:
+                total = int(session.scalar(select(func.count(Account.id)).where(*conditions)) or 0)
+            rows = session.scalars(
+                select(Account).where(*conditions).order_by(*order_exprs).offset(params.offset).limit(params.limit)
+            ).all()
+            items = tuple(self._to_inner_record(row) for row in rows)
+        return PageResult(items=items, total=total, offset=params.offset, limit=params.limit)
+
+    def batch_get_accounts(self, ids: Sequence[str]) -> tuple[InnerAccountRecord, ...]:
+        """Fetch accounts matching ``ids`` using chunked ``IN`` queries."""
+        with self._session_factory() as session:
+            rows = session.scalars(select(Account).where(chunked_in(Account.id, ids))).all()
+            return tuple(self._to_inner_record(row) for row in rows)
+
+    def get_account_record(self, account_id: str) -> InnerAccountRecord | None:
+        """Fetch one account by primary key as an ``InnerAccountRecord``."""
+        with self._session_factory() as session:
+            row = session.get(Account, account_id)
+            return None if row is None else self._to_inner_record(row)
+
+    def create_account_record(self, data: InnerAccountCreateInput) -> InnerAccountRecord:
+        """Atomically insert ``Account`` and its account-backed contact identity in one transaction."""
+        normalized_email = normalize_email(data.email)
+        status = AccountStatus(data.status)
+        try:
+            with self._session_factory.begin() as session:
+                if _email_conflict_exists(session, data.email):
+                    raise InnerAccountEmailConflictError("account email already exists")
+
+                account = Account(
+                    name=data.name,
+                    email=data.email,
+                    normalized_email=normalized_email,
+                    password=data.password,
+                    password_salt=data.password_salt,
+                    interface_language=data.interface_language,
+                    interface_theme=data.interface_theme,
+                    timezone=data.timezone,
+                    status=status,
+                    initialized_at=naive_utc_now() if status == AccountStatus.ACTIVE else None,
+                )
+                session.add(account)
+                session.flush()
+                SQLAlchemyContactRepository(session).provision_account_backed_contact(AccountId(account.id))
+                session.flush()
+                session.refresh(account)
+                return self._to_inner_record(account)
+        except IntegrityError as exc:
+            raise InnerAccountEmailConflictError("account email already exists") from exc
+
+    def update_account_record(self, account_id: str, data: InnerAccountUpdateInput) -> InnerAccountRecord:
+        """Update non-None fields of ``Account`` inside one transaction."""
+        try:
+            with self._session_factory.begin() as session:
+                account = session.get(Account, account_id)
+                if account is None:
+                    raise InnerAccountNotFoundError("account not found")
+
+                if data.email is not None:
+                    if _email_conflict_exists(session, data.email, exclude_account_id=account_id):
+                        raise InnerAccountEmailConflictError("account email already exists")
+                    account.email = data.email
+                    account.normalized_email = normalize_email(data.email)
+                if data.name is not None:
+                    account.name = data.name
+                if data.status is not None:
+                    new_status = AccountStatus(data.status)
+                    account.status = new_status
+                    if new_status == AccountStatus.ACTIVE and account.initialized_at is None:
+                        account.initialized_at = naive_utc_now()
+                if data.password is not None:
+                    account.password = data.password
+                if data.password_salt is not None:
+                    account.password_salt = data.password_salt
+                if data.interface_language is not None:
+                    account.interface_language = data.interface_language
+                if data.timezone is not None:
+                    account.timezone = data.timezone
+
+                session.flush()
+                session.refresh(account)
+                return self._to_inner_record(account)
+        except IntegrityError as exc:
+            raise InnerAccountEmailConflictError("account email already exists") from exc
+
+    def delete_account_record(self, account_id: str) -> tuple[str, ...]:
+        """Delete ``Account``, revoke its OAuth tokens, and remove dependent join/contact/integration rows.
+
+        Returns revoked OAuth token hashes so the service layer can evict them from Redis.
+        """
+        now = utc_now()
+        with self._session_factory.begin() as session:
+            account = session.get(Account, account_id)
+            if account is None:
+                raise InnerAccountNotFoundError("account not found")
+
+            token_hashes = tuple(
+                h
+                for h in session.scalars(
+                    select(OAuthAccessToken.token_hash).where(
+                        OAuthAccessToken.account_id == account_id,
+                        OAuthAccessToken.revoked_at.is_(None),
+                        OAuthAccessToken.token_hash.is_not(None),
+                    )
+                ).all()
+                if h
+            )
+            session.execute(
+                update(OAuthAccessToken)
+                .where(
+                    OAuthAccessToken.account_id == account_id,
+                    OAuthAccessToken.revoked_at.is_(None),
+                )
+                .values(revoked_at=now, token_hash=None)
+            )
+            tenant_ids = tuple(
+                dict.fromkeys(
+                    session.scalars(
+                        select(TenantAccountJoin.tenant_id).where(TenantAccountJoin.account_id == account_id)
+                    ).all()
+                )
+            )
+            session.execute(delete(HumanInputContactIdentity).where(HumanInputContactIdentity.account_id == account_id))
+            session.execute(delete(TenantAccountJoin).where(TenantAccountJoin.account_id == account_id))
+            session.execute(delete(AccountIntegrate).where(AccountIntegrate.account_id == account_id))
+            session.flush()
+
+            if tenant_ids:
+                from services.knowledge_fs.membership_changes import (
+                    KnowledgeFSWorkspaceMembershipChange,
+                    apply_workspace_membership_change,
+                )
+
+                for tenant_id in tenant_ids:
+                    replacement_owner_id = session.scalar(
+                        select(TenantAccountJoin.account_id).where(
+                            TenantAccountJoin.tenant_id == tenant_id,
+                            TenantAccountJoin.role == TenantAccountRole.OWNER,
+                        )
+                    )
+                    if replacement_owner_id is not None and replacement_owner_id != account_id:
+                        apply_workspace_membership_change(
+                            session=session,
+                            tenant_id=tenant_id,
+                            actor_account_id=replacement_owner_id,
+                            account_ids=(account_id,),
+                            change=KnowledgeFSWorkspaceMembershipChange.MEMBER_REMOVED,
+                            removed_account_id=account_id,
+                            replacement_owner_account_id=replacement_owner_id,
+                        )
+
+            session.delete(account)
+        return token_hashes
+
+
+def _email_conflict_exists(session: Session, email: str, *, exclude_account_id: str | None = None) -> bool:
+    normalized = normalize_email(email)
+    email_predicate = or_(
+        Account.email == email,
+        Account.normalized_email == normalized,
+        and_(Account.normalized_email.is_(None), func.lower(Account.email) == normalized),
+    )
+    stmt = select(Account.id).where(email_predicate)
+    if exclude_account_id is not None:
+        stmt = stmt.where(Account.id != exclude_account_id)
+    return session.scalar(stmt.limit(1)) is not None
 
 
 def _email_in_use(session: Session, email: str, *, account_id: str) -> bool:

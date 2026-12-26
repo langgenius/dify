@@ -31,6 +31,7 @@ from services.authorization_server.contracts import (
     ConnectionDirectory,
     GrantIssuer,
 )
+from services.authorization_server.inner_token_service import InnerOAuthTokenService
 from services.authorization_server.ports import WorkspaceNames
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.verify import TokenVerifier
@@ -48,6 +49,7 @@ class AuthorizationServerServices:
     knowledge_tokens: GrantIssuer
     urls: AuthorizationUrlSettings
     openapi: ProtectedResource
+    inner_tokens: InnerOAuthTokenService
 
 
 def authorization_server_settings() -> AuthorizationServerSettings:
@@ -92,6 +94,9 @@ def build_authorization_server_services(
     resources = ResourceRegistry([knowledge, openapi], default=knowledge, root_path=KNOWLEDGE_ORIGINAL_PATH)
     urls = authorization_url_settings()
     grants = SQLAlchemyGrantRepository(session_factory=database_client, redis_client=redis, clock=utc_now)
+    oauth_tokens = SQLAlchemyOAuthAccessTokenRepository(
+        session_factory=database_client, redis_client=redis, clock=utc_now
+    )
     connections = Connections(resources=resources, grants=grants, clock=utc_now)
     return AuthorizationServerServices(
         server=AuthorizationServer(
@@ -111,7 +116,7 @@ def build_authorization_server_services(
         ),
         # A token with no grant works only on openapi.
         verifier=TokenVerifier(
-            lookup=SQLAlchemyOAuthAccessTokenRepository(session_factory=database_client, redis_client=redis),
+            lookup=oauth_tokens,
             resources=resources,
             ungranted_path=OPENAPI_RESOURCE.path,
         ),
@@ -119,4 +124,7 @@ def build_authorization_server_services(
         knowledge_tokens=PersonalTokenIssuer(resource=knowledge, grants=grants),
         urls=urls,
         openapi=openapi,
+        inner_tokens=InnerOAuthTokenService(
+            repository=oauth_tokens,
+        ),
     )

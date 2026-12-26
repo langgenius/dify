@@ -3697,3 +3697,76 @@ forbidden_modules =
     services.enterprise
     sqlalchemy
     werkzeug
+
+[importlinter:contract:inner-query-services-application]
+name = Domain inner query services use consumer ports and plain records
+type = forbidden
+source_modules =
+    services.inner_query_types
+    services.account.inner_query_service
+    services.account.inner_command_service
+    services.workspace.inner_query_service
+    services.workspace.inner_command_service
+    services.app.inner_query_service
+    services.app.inner_end_user_service
+    services.authorization_server.inner_token_service
+    services.credentials.inner_service
+    services.workflow.inner_query_service
+    services.knowledge.inner_query_service
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    enterprise
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:inner-api-v1-controllers]
+name = Inner API v1 controllers reach persistence only through the composition root
+type = forbidden
+source_modules =
+    controllers.inner_api.v1
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers.common.session
+    core
+    extensions.ext_database
+    extensions.ext_storage
+    models
+    repositories
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:inner-query-repositories]
+name = Domain inner query repositories do not depend on transport, framework, or runtime configuration
+type = forbidden
+source_modules =
+    repositories.inner_query_helpers
+    repositories.workspace.resource_transfer_repository
+    repositories.app.inner_query_repository
+    repositories.credentials.inner_repository
+    repositories.workflow.inner_query_repository
+    repositories.knowledge.inner_query_repository
+forbidden_modules =
+    adapters
+    celery
+    clients
+    configs
+    controllers
+    core
+    extensions
+    flask
+    tasks
+    werkzeug
+allow_indirect_imports = True

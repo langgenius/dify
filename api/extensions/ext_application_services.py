@@ -138,6 +138,7 @@ from repositories.app_statistic_query_repository import AppStatisticQueryReposit
 from repositories.conversation.message_file_preview_repository import MessageFilePreviewQueryRepository
 from repositories.conversation_repository import ConversationRepository
 from repositories.conversation_variable_repository import ConversationVariableRepository
+from repositories.credentials.inner_repository import SQLAlchemyInnerCredentialRepository
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.explore_banner_query_repository import ExploreBannerQueryRepository
@@ -167,6 +168,7 @@ from repositories.web_passport_repository import WebPassportRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
+from repositories.workflow.inner_query_repository import SQLAlchemyInnerWorkflowQueryRepository
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
@@ -245,6 +247,7 @@ from services.conversation_query_service import ConversationQueryService
 from services.conversation_service import ConversationService
 from services.conversation_variable_command_service import ConversationVariableCommandService
 from services.conversation_variable_query import ConversationVariableQuery
+from services.credentials.inner_service import InnerCredentialService
 from services.credentials.query import CredentialQuery
 from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
 from services.deployment_credential_composition import build_deployment_credential_service
@@ -390,6 +393,7 @@ from services.web_passport_gateways import PassportTokenGateway
 from services.web_passport_service import WebPassportService
 from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
 from services.webapp_access_query_service import WebAppAccessQueryService, WebAppAccessUnavailableError
+from services.workflow.inner_query_service import InnerWorkflowQueryService
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from services.workflow_run_agg import WorkflowRunAgg
@@ -455,6 +459,93 @@ def _batch_get_enterprise_webapp_user_permissions(*, user_id: str, app_ids: Sequ
     return {app_id: bool(allowed) for app_id, allowed in permissions.items()}
 
 
+class _RedisInnerCredentialCacheInvalidator:
+    """Best-effort Redis cache invalidator for inner provider and credential mutations."""
+
+    def __init__(self, *, redis: RedisClientWrapper) -> None:
+        self._redis = redis
+
+    def invalidate_provider_config(self, tenant_ids: Sequence[str]) -> None:
+        from core.provider_manager import ProviderManager
+
+        for tenant_id in dict.fromkeys(tenant_ids):
+            try:
+                ProviderManager.invalidate_configurations_cache(tenant_id)
+            except Exception:
+                logger.warning("Failed to invalidate provider configuration cache for tenant %s", tenant_id)
+
+    def invalidate_provider_credentials(self, entries: Sequence[tuple[str, str]]) -> None:
+        from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderCredentialsCacheType
+
+        for tenant_id, identity_id in dict.fromkeys(entries):
+            try:
+                ProviderCredentialsCache(
+                    tenant_id=tenant_id,
+                    identity_id=identity_id,
+                    cache_type=ProviderCredentialsCacheType.PROVIDER,
+                    redis=self._redis,
+                ).delete()
+            except Exception:
+                logger.warning("Failed to invalidate provider credential cache %s:%s", tenant_id, identity_id)
+
+    def invalidate_model_credentials(self, entries: Sequence[tuple[str, str]]) -> None:
+        from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderCredentialsCacheType
+
+        for tenant_id, identity_id in dict.fromkeys(entries):
+            try:
+                ProviderCredentialsCache(
+                    tenant_id=tenant_id,
+                    identity_id=identity_id,
+                    cache_type=ProviderCredentialsCacheType.MODEL,
+                    redis=self._redis,
+                ).delete()
+            except Exception:
+                logger.warning("Failed to invalidate model credential cache %s:%s", tenant_id, identity_id)
+
+    def invalidate_load_balancing_credentials(self, entries: Sequence[tuple[str, str]]) -> None:
+        from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderCredentialsCacheType
+
+        for tenant_id, identity_id in dict.fromkeys(entries):
+            try:
+                ProviderCredentialsCache(
+                    tenant_id=tenant_id,
+                    identity_id=identity_id,
+                    cache_type=ProviderCredentialsCacheType.LOAD_BALANCING_MODEL,
+                    redis=self._redis,
+                ).delete()
+            except Exception:
+                logger.warning("Failed to invalidate load-balancing credential cache %s:%s", tenant_id, identity_id)
+
+    def invalidate_tool_credentials(self, entries: Sequence[tuple[str, str, str]]) -> None:
+        from core.helper.provider_cache import ToolProviderCredentialsCache
+        from models.provider_ids import ToolProviderID
+
+        for tenant_id, provider, credential_id in dict.fromkeys(entries):
+            provider_keys = {provider}
+            try:
+                tp = ToolProviderID(provider)
+                provider_keys.add(str(tp))
+                if str(ToolProviderID(tp.provider_name)) == str(tp):
+                    provider_keys.add(tp.provider_name)
+            except ValueError:
+                pass
+            for provider_key in provider_keys:
+                try:
+                    ToolProviderCredentialsCache(
+                        tenant_id=tenant_id,
+                        provider=provider_key,
+                        credential_id=credential_id,
+                        redis=self._redis,
+                    ).delete()
+                except Exception:
+                    logger.warning(
+                        "Failed to invalidate tool credential cache %s:%s:%s",
+                        tenant_id,
+                        provider_key,
+                        credential_id,
+                    )
+
+
 @dataclass(frozen=True, slots=True)
 class AppScopedEndUserServices:
     commands: AppScopedEndUserService[EndUser]
@@ -509,6 +600,7 @@ class ApplicationServices:
     code_based_extensions: CodeBasedExtensionService
     api_based_extensions: APIBasedExtensionApplicationService
     credential_queries: CredentialQuery
+    inner_credentials: InnerCredentialService
     workflow_test_credentials: WorkflowTestCredentialService
     accounts: AccountServices
     app_api_keys: AppApiKeyService
@@ -579,6 +671,7 @@ class ApplicationServices:
     trial_apps: TrialAppServices
     workflow_run_archives: WorkflowRunArchiveService
     workflow_runs: WorkflowRunService
+    inner_workflows: InnerWorkflowQueryService
     workspaces: WorkspaceServices
     triggers: TriggerServices
     workflow_app_logs: WorkflowAppLogQueryService
@@ -1200,6 +1293,10 @@ def build_application_services(
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,
+        inner_credentials=InnerCredentialService(
+            repository=SQLAlchemyInnerCredentialRepository(session_factory=database_client),
+            cache_invalidator=_RedisInnerCredentialCacheInvalidator(redis=redis),
+        ),
         agent_file_requests=build_agent_file_request_service(
             database_client=database_client, workspaces=workspace_repository
         ),
@@ -1524,6 +1621,9 @@ def build_application_services(
             workflow_runs=workflow_run_repository,
             node_executions=workflow_node_execution_repository,
             session_factory=database_client,
+        ),
+        inner_workflows=InnerWorkflowQueryService(
+            repository=SQLAlchemyInnerWorkflowQueryRepository(session_factory=database_client),
         ),
         workspaces=workspace_services,
         triggers=triggers,
