@@ -3,11 +3,11 @@ import type { Node, Var } from '@/app/components/workflow/types'
 import type { AgentKnowledgeRetrievalItem } from '@/features/agent-v2/agent-composer/form-state'
 import { zKnowledgeFsSpaceListResponse } from '@dify/contracts/api/console/knowledge-fs/zod.gen'
 import { ORPCError } from '@orpc/client'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useAtomValue } from 'jotai'
 import { ReactFlowProvider } from 'reactflow'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import { WorkflowAgentMetadataFilter } from '@/app/components/workflow/nodes/agent-v2/components/knowledge-metadata-filter'
 import {
@@ -65,6 +65,9 @@ vi.mock('@/app/components/workflow/nodes/_base/hooks/use-available-var-list', ()
     ],
   })),
 }))
+
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, { interval: 1, ...options })
 
 const render = createNuqsTestRenderer(renderWithConsoleQuery)
 
@@ -128,6 +131,10 @@ beforeEach(() => {
     total: 0,
     has_more: false,
   })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 const SPACE = '00000000-0000-4000-8000-000000000001'
@@ -317,7 +324,7 @@ describe('shared knowledge binding dialogs', () => {
   ] as const)(
     'saves a matching workflow variable for %s metadata in the edit dialog',
     async (metadataType, variableName, otherTypeVariable, comparisonOperator) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const dataset = createDatasetFixture({
         doc_metadata: [{ id: 'guide-metadata', name: 'guide_id', type: metadataType }],
       })
@@ -373,7 +380,7 @@ describe('shared knowledge binding dialogs', () => {
   beforeEach(() => getDatasets.mockResolvedValue(datasetPage()))
 
   async function selectClassicKnowledgeAndAdd(enabled: boolean) {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup([binding], { enabled })
     const dialog = await openAdd(user)
     await user.click(await within(dialog).findByRole('checkbox', { name: 'Test Dataset' }))
@@ -400,7 +407,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('edits standalone metadata without a Workflow graph scope', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setupClassic({
       id: 'classic',
       name: 'Saved search',
@@ -417,7 +424,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('discards Classic edits and pending Add selections on cancel while keeping existing bindings locked as Added', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     getDatasets.mockResolvedValue(
       datasetPage([
         createDatasetFixture({ id: TEST_DATASET_ID, name: 'Saved docs' }),
@@ -447,7 +454,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('preserves existing dataset groups, retrieval settings and stable prompt references', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setupClassic({
       id: 'docs',
       name: 'Product manual',
@@ -493,7 +500,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('keeps all KnowledgeFS UI and requests hidden while preserving disabled bindings', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const { queryClient } = setupClassic({ ...binding, isMissing: true })
     queryClient.removeQueries({ queryKey: consoleQuery.knowledgeFs.spaces.get.queryKey() })
     const dialog = await openAdd(user)
@@ -511,7 +518,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('validates Classic settings in nested dialog and applies both sources together', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup()
     const dialog = await openAdd(user)
     await user.click(await within(dialog).findByRole('checkbox', { name: 'Test Dataset' }))
@@ -537,7 +544,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('preserves single retrieval and its model when settings are only inspected', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setupClassic({
       id: 'classic',
       name: 'Saved search',
@@ -562,7 +569,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('rejects names used by hidden bindings without validating their unavailable state', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup(
       [
         { ...binding, isMissing: true },
@@ -590,7 +597,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('stages changes to an existing dataset group until save', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const first = createDatasetFixture()
     const second = createDatasetFixture({ id: 'dataset-2', name: 'Second dataset' })
     getDatasets.mockResolvedValue(datasetPage([first, second]))
@@ -608,7 +615,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('edits and removes imported metadata conditions independently when their row IDs are missing', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     getDataset.mockResolvedValue(
       createDatasetFixture({
         doc_metadata: ['topic', 'author', 'language'].map((name) => ({
@@ -670,7 +677,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('blocks a mixed-index group without a required reranker and allows correcting the dataset selection', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const first = createDatasetFixture()
     const second = createDatasetFixture({
       id: 'dataset-2',
@@ -696,7 +703,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('requires a reranker when same-name embedding models come from different providers', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const first = createDatasetFixture()
     const second = createDatasetFixture({
       id: 'dataset-2',
@@ -715,7 +722,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('stages retrieval limit edits and discards them when the settings dialog is cancelled', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setupClassic({
       id: 'classic',
       name: 'Saved search',
@@ -748,7 +755,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('removes a dataset with an unavailable embedding model before selecting a replacement', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const unavailable = createDatasetFixture({
       name: 'Unavailable docs',
       embedding_available: false,
@@ -801,7 +808,7 @@ describe('shared knowledge binding dialogs', () => {
     value: string | number | string[] | null | undefined
     keepOriginal?: boolean
   }) {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const source = createDatasetFixture({
       name: 'Original docs',
       doc_metadata: [{ id: 'old-code', name: 'code', type: from }],
@@ -950,7 +957,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('retains Classic bindings when dataset lookup fails and supports retry', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     getDataset.mockRejectedValue(new ORPCError('FORBIDDEN', { status: 403 }))
     setupClassic({ id: 'classic', name: 'Saved search', datasetRefs: [{ id: TEST_DATASET_ID }] })
     const dialog = await openEdit(user, 'Saved search')
@@ -964,7 +971,7 @@ describe('shared knowledge binding dialogs', () => {
   it.each([false, true])(
     'replaces deleted datasets without losing the group identity or saved settings (retained dataset=%s)',
     async (hasRetainedDataset) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const retained = createDatasetFixture({
         name: 'Retained docs',
         doc_metadata: [{ id: 'topic-retained', name: 'topic', type: 'string' }],
@@ -1048,7 +1055,7 @@ describe('shared knowledge binding dialogs', () => {
   )
 
   async function replaceWithMetadataDatasets(hasSharedField: boolean) {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const originalDataset = createDatasetFixture({
       name: 'Original docs',
       doc_metadata: [
@@ -1146,7 +1153,7 @@ describe('shared knowledge binding dialogs', () => {
   it.each(['zero', 'empty operator'])(
     'blocks an unfilled metadata value and accepts correction with %s',
     async (correction) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const dataset = createDatasetFixture({
         doc_metadata: [{ id: 'price', name: 'price', type: 'number' }],
       })
@@ -1196,7 +1203,7 @@ describe('shared knowledge binding dialogs', () => {
   )
 
   it('saves edited metadata conditions and their logical operator only on save', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const dataset = createDatasetFixture({
       doc_metadata: [
         { id: 'topic', name: 'topic', type: 'string' },
@@ -1257,7 +1264,7 @@ describe('shared knowledge binding dialogs', () => {
   it.each(['single retrieval', 'automatic metadata'] as const)(
     'saves the %s model and parameters through the settings dialog',
     async (target) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const { queryClient } = setupClassic({
         id: 'classic',
         name: 'Saved search',
@@ -1336,7 +1343,7 @@ describe('shared knowledge binding dialogs', () => {
   )
 
   it('recovers the Classic catalog after an error and loads later pages without losing selections', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     getDatasets.mockRejectedValueOnce(new ORPCError('INTERNAL_SERVER_ERROR'))
     setup([], { enabled: false })
     const dialog = await openAdd(user)
@@ -1358,7 +1365,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('keeps Classic options in place without remounting while they are ticked and unticked', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     getDatasets.mockResolvedValue(
       datasetPage([
         createDatasetFixture({ id: TEST_DATASET_ID, name: 'Alpha' }),
@@ -1398,7 +1405,12 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('debounces remote search queries for both spaces and classic datasets', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     getDatasets.mockImplementation(async (input?: { query?: { keyword?: string } }) => {
       const all = [
         createDatasetFixture({ id: TEST_DATASET_ID, name: 'Engineering Guide' }),
@@ -1413,6 +1425,7 @@ describe('shared knowledge binding dialogs', () => {
     const dialog = await openAdd(user)
     const search = within(dialog).getByRole('searchbox')
     await user.type(search, 'Eng')
+    await act(() => vi.advanceTimersByTimeAsync(300))
     await waitFor(() =>
       expect(getSpaces).toHaveBeenCalledWith(
         expect.objectContaining({ query: expect.objectContaining({ query: 'Eng' }) }),
@@ -1440,7 +1453,12 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('preserves off-page selections across disjoint remote searches and keeps footer alert visible after fixing an invalid name', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     const alphaSpace = space(SPACE, 'Alpha Space')
     const betaSpace = space(SECOND, 'Beta Space')
     const alphaDataset = createDatasetFixture({ id: TEST_DATASET_ID, name: 'Alpha Docs' })
@@ -1457,6 +1475,7 @@ describe('shared knowledge binding dialogs', () => {
     const search = within(dialog).getByRole('searchbox')
 
     await user.type(search, 'Alpha')
+    await act(() => vi.advanceTimersByTimeAsync(300))
     await waitFor(() =>
       expect(
         within(dialog).queryByRole('checkbox', { name: 'Beta Space' }),
@@ -1467,6 +1486,7 @@ describe('shared knowledge binding dialogs', () => {
 
     await user.clear(search)
     await user.type(search, 'Beta')
+    await act(() => vi.advanceTimersByTimeAsync(300))
     await waitFor(() =>
       expect(
         within(dialog).queryByRole('checkbox', { name: 'Alpha Space' }),
@@ -1487,7 +1507,12 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('guards stale placeholder rows and loadMore while a remote search is in flight', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     let resolveSearch!: (value: ReturnType<typeof zKnowledgeFsSpaceListResponse.parse>) => void
     setup([], { spaces: [space()], hasMore: true })
     getSpaces.mockImplementation(
@@ -1513,6 +1538,7 @@ describe('shared knowledge binding dialogs', () => {
     expect(within(dialog).getByRole('button', { name: /knowledgeFs.loadMore/ })).toBeVisible()
 
     await user.type(within(dialog).getByRole('searchbox'), 'Eng')
+    await act(() => vi.advanceTimersByTimeAsync(300))
     await waitFor(() => expect(checkbox).toHaveAttribute('aria-disabled', 'true'))
     expect(
       within(dialog).queryByRole('button', { name: /knowledgeFs.loadMore/ }),
@@ -1537,7 +1563,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('shows Load more even when every page-1 space is filtered out client-side', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     getDatasets.mockResolvedValue(datasetPage([]))
     setup([], {
       spaces: [space(SPACE, 'Unavailable', false)],
@@ -1558,7 +1584,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('filters sections with SegmentedControl without losing selections across tabs', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup()
     const dialog = await openAdd(user)
     expect(await within(dialog).findByRole('checkbox', { name: 'Test Dataset' })).toBeVisible()
@@ -1581,7 +1607,7 @@ describe('shared knowledge binding dialogs', () => {
   })
 
   it('shows composite footer error when fixing an initially empty name still leaves a non-name issue', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setupClassic({
       id: 'classic',
       name: '',
@@ -1602,7 +1628,7 @@ describe('shared knowledge binding dialogs', () => {
 
 describe('KnowledgeFS composer interaction', () => {
   it('selects multiple real names and commits only on add', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup()
     const dialog = await openAdd(user)
     await user.click(within(dialog).getByRole('checkbox', { name: 'Product manual' }))
@@ -1622,7 +1648,7 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('opens nested settings for a pending Agent KB and keeps picker intact on cancel or save', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup([], { spaces: [space()] })
     const dialog = await openAdd(user)
     const checkbox = within(dialog).getByRole('checkbox', { name: 'Product manual' })
@@ -1672,7 +1698,7 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('slices live space names over 120 chars on direct Add', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const longName = 'A'.repeat(140)
     setup([], { spaces: [space(SPACE, longName)] })
     const dialog = await openAdd(user)
@@ -1683,7 +1709,7 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('recovers the Agent KB catalog after an error and loads later pages', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const { queryClient } = setup([], { spaces: [] })
     queryClient.removeQueries({
       queryKey: consoleQuery.knowledgeFs.spaces.get.key({ type: 'infinite' }),
@@ -1719,7 +1745,7 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('auto-opens nested settings with visible errors when outer Add fails a non-availability check', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup([{ ...binding, name: '', isMissing: true }])
     const dialog = await openAdd(user)
     await user.click(within(dialog).getByRole('checkbox', { name: 'Product manual' }))
@@ -1742,7 +1768,7 @@ describe('KnowledgeFS composer interaction', () => {
   it.each(['pending', 'error'] as const)(
     'allows standalone editing of an Agent KB while spacesQuery is %s',
     async (mode) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const { queryClient } = setup([binding])
       queryClient.removeQueries({
         queryKey: consoleQuery.knowledgeFs.spaces.get.key({ type: 'infinite' }),
@@ -1760,7 +1786,7 @@ describe('KnowledgeFS composer interaction', () => {
   )
 
   it('limits Agent Knowledge Bases to 10 while retaining a Classic binding', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup([{ id: 'classic', name: 'Classic Docs', datasetRefs: [{ id: TEST_DATASET_ID }] }], {
       spaces: Array.from({ length: 11 }, (_, index) =>
         space(
@@ -1788,7 +1814,7 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('blocks saving an empty alias in the settings dialog without losing input', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup([binding])
     const dialog = await openEdit(user, 'Product manual')
     const alias = within(dialog).getByRole('textbox', { name: /knowledgeFs.alias/ })
@@ -1801,7 +1827,7 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('discards cancelled edits and resets the next dialog draft', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup([binding])
     let dialog = await openEdit(user, 'Product manual')
     const alias = within(dialog).getByRole('textbox', { name: /knowledgeFs.alias/ })
@@ -1816,7 +1842,7 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('renames a stable binding and its prompt reference, then removes it', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup([binding])
     const dialog = await openEdit(user, 'Product manual')
     expect(within(dialog).queryByText(SPACE)).not.toBeInTheDocument()
@@ -1832,7 +1858,7 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('requires explicit rebind after import, supports untick/nested edit, and allows rebind at 10 spaces', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const otherNine = Array.from({ length: 9 }, (_, index) => {
       const id = `00000000-0000-4000-8000-${String(index + 10).padStart(12, '0')}`
       return { id: `space-${index + 10}`, controlSpaceId: id, name: `Space ${index + 10}` }
@@ -1875,7 +1901,7 @@ describe('KnowledgeFS composer interaction', () => {
   it.each(['all_team_members', 'partial_members'] as const)(
     'allows selecting a %s space with read and query permissions',
     async (visibility) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       setup([], {
         spaces: [
           {
@@ -1898,7 +1924,12 @@ describe('KnowledgeFS composer interaction', () => {
   it.each(['knowledge_space_read', 'knowledge_space_query'] as const)(
     'hides spaces without %s even when filtering by name',
     async (permission) => {
-      const user = userEvent.setup()
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout'],
+        shouldAdvanceTime: true,
+        advanceTimeDelta: 1,
+      })
+      const user = userEvent.setup({ delay: null })
       const restricted = space(SECOND, 'Restricted')
       restricted.permission_keys = restricted.permission_keys.filter((key) => key !== permission)
       setup([], { spaces: [space(), restricted] })
@@ -1906,6 +1937,7 @@ describe('KnowledgeFS composer interaction', () => {
       expect(within(dialog).getAllByRole('checkbox')).toHaveLength(1)
       expect(within(dialog).queryByText('Restricted')).not.toBeInTheDocument()
       await user.type(within(dialog).getByRole('searchbox'), 'Restricted')
+      await act(() => vi.advanceTimersByTimeAsync(300))
       await waitFor(() => expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument())
       expect(within(dialog).getByText(/knowledgeFs.empty/)).toBeVisible()
       expect(within(dialog).queryByText(/knowledgeFs.publishPermission/)).not.toBeInTheDocument()
@@ -1913,7 +1945,7 @@ describe('KnowledgeFS composer interaction', () => {
   )
 
   it('hides unavailable and inactive spaces from the candidate list', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup([], {
       spaces: [space(SPACE, 'Unavailable', false), { ...space(SECOND), state: 'deleting' }],
     })
@@ -1925,7 +1957,7 @@ describe('KnowledgeFS composer interaction', () => {
   it.each(['forbidden', 'missing'] as const)(
     'preserves a %s existing binding until the user explicitly removes it',
     async (status) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       setup([binding], {
         spaces: status === 'missing' ? [] : [{ ...space(), permission_keys: [] }],
       })
@@ -1944,7 +1976,7 @@ describe('KnowledgeFS composer interaction', () => {
   )
 
   it('does not infer lost permission from a partially loaded catalog', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup([binding], { spaces: [space(SECOND, 'Engineering')], hasMore: true })
     const dialog = await openEdit(user, 'Product manual')
     expect(within(dialog).queryByText(/knowledgeFs.unavailable/)).not.toBeInTheDocument()
@@ -1954,7 +1986,12 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('rechecks refreshed permissions without dropping the in-progress selection', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     const { queryClient } = setup([], { spaces: [space()] })
     const dialog = await openAdd(user)
     await user.click(within(dialog).getByRole('checkbox', { name: 'Product manual' }))
@@ -1989,6 +2026,7 @@ describe('KnowledgeFS composer interaction', () => {
     // Filtering to another search query must not bypass the known unavailable state of the selected space.
     const search = within(dialog).getByRole('searchbox')
     await user.type(search, 'Engineering')
+    await act(() => vi.advanceTimersByTimeAsync(300))
     await waitFor(() =>
       expect(getSpaces).toHaveBeenCalledWith(
         expect.objectContaining({ query: expect.objectContaining({ query: 'Engineering' }) }),
@@ -1997,6 +2035,7 @@ describe('KnowledgeFS composer interaction', () => {
     await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
     expect(snapshot().knowledge.spaces).toEqual([])
     await user.clear(search)
+    await act(() => vi.advanceTimersByTimeAsync(300))
     await waitFor(() =>
       expect(
         within(dialog).getByRole('checkbox', { name: 'Product manual' }),
@@ -2019,11 +2058,17 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('blocks Add when a space selected from search disappears from a refreshed complete catalog', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     const { queryClient } = setup([], { spaces: [space(), space(SECOND, 'Engineering')] })
     const dialog = await openAdd(user)
     const search = within(dialog).getByRole('searchbox')
     await user.type(search, 'Product')
+    await act(() => vi.advanceTimersByTimeAsync(300))
     await waitFor(() =>
       expect(getSpaces).toHaveBeenCalledWith(
         expect.objectContaining({ query: expect.objectContaining({ query: 'Product' }) }),
@@ -2033,6 +2078,7 @@ describe('KnowledgeFS composer interaction', () => {
 
     // Clear search and refresh the complete unfiltered catalog with Product manual completely deleted.
     await user.clear(search)
+    await act(() => vi.advanceTimersByTimeAsync(300))
     const unfilteredOptions = consoleQuery.knowledgeFs.spaces.get.infiniteOptions({
       input: (pageParam) => ({ query: { limit: 50, page: pageParam } }),
       initialPageParam: 1,
@@ -2074,7 +2120,7 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('keeps Classic bindings when adding an Agent Knowledge Base', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup([{ id: 'legacy', name: 'Old documents', datasetRefs: [{ id: 'dataset' }] }])
     const dialog = await openAdd(user)
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
@@ -2097,7 +2143,7 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('allows removing Classic bindings while preserving hidden KnowledgeFS bindings', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const { queryClient } = setup(
       [binding, { id: 'classic', name: 'Classic Docs', datasetRefs: [{ id: 'dataset' }] }],
       { enabled: false },
@@ -2130,7 +2176,7 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('keeps sibling composers isolated', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup([binding], { label: 'first' })
     setup([], { label: 'second' })
     const firstAdd = screen.getAllByRole('button', { name: /knowledgeRetrieval.add/ })[0]
@@ -2148,7 +2194,7 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('does not mutate a read-only composer and closes open dialogs if readOnly flips true', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const { rerender, queryClient } = setup([binding], { readOnly: false })
     const dialog = await openEdit(user, 'Product manual')
     expect(dialog).toBeVisible()
@@ -2179,7 +2225,7 @@ describe('KnowledgeFS composer interaction', () => {
   })
 
   it('rejects duplicate aliases in nested settings without changing the composer', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     setup([binding])
     const dialog = await openAdd(user)
     await user.click(within(dialog).getByRole('checkbox', { name: 'Engineering' }))
