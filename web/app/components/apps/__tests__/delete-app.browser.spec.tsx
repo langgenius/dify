@@ -9,6 +9,7 @@ import appMessages from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
+import { prefetchQuery } from '@/service/prefetch-query'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
@@ -18,6 +19,7 @@ import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { List } from '../list'
+import { getStudioRouteQueries } from '../queries'
 
 vi.unmock('react-i18next')
 // The contract requires UUID app ids; derive a stable one from each readable key.
@@ -88,6 +90,9 @@ async function setup(initialApps: AppPartial[], initialStarredApps: AppPartial[]
       enable_learn_app: false,
     },
   })
+  await Promise.all(
+    getStudioRouteQueries(new URLSearchParams()).map((query) => prefetchQuery(queryClient, query)),
+  )
   const { NavigationProvider } = createTestNavigation({ url: '/apps' })
   const screen = await render(
     <NavigationProvider>

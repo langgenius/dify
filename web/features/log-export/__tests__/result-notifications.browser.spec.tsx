@@ -26,6 +26,7 @@ import {
   expectedLogExportDownload,
   logExportAccountId,
   mockLogExportDownloadHref,
+  useFakeLogExportTimers,
 } from './test-helpers'
 
 vi.unmock('react-i18next')
@@ -111,10 +112,12 @@ it('keeps polling after the progress dialog closes and the actual Logs page unmo
 })
 
 it('consumes a result shown in the open progress dialog rather than replaying it afterwards', async () => {
+  const advance = useFakeLogExportTimers()
   captureLogExportDownloads()
   await renderConsole(true)
   await submitFromLogs()
   fixture.finish('ready')
+  await advance()
   await expect.element(dialog().getByText('CSV ready to download.')).toBeVisible()
   await expect.poll(() => resultActions().delete.mock.calls.length).toBe(1)
   await dialog().getByRole('button', { name: 'Close' }).last().click()
@@ -124,6 +127,7 @@ it('consumes a result shown in the open progress dialog rather than replaying it
 })
 
 it('reconciles a canceled queued export without ever showing a terminal toast', async () => {
+  const advance = useFakeLogExportTimers()
   await renderConsole(true)
   await submitFromLogs()
   await expect.poll(() => resultApi().get.mock.calls.length).toBeGreaterThanOrEqual(2)
@@ -131,8 +135,7 @@ it('reconciles a canceled queued export without ever showing a terminal toast', 
   await expect.element(dialog()).not.toBeInTheDocument()
   await expect.poll(() => resultApi().get.mock.calls.length).toBeGreaterThanOrEqual(3)
   const reads = resultApi().get.mock.calls.length
-  fakePollingClock()
-  await vi.advanceTimersByTimeAsync(6000)
+  await advance(6000)
   expect(resultApi().get).toHaveBeenCalledTimes(reads)
   await expect.element(notificationsRegion().getByRole('dialog')).not.toBeInTheDocument()
 })
@@ -291,6 +294,7 @@ it('does not start another download when consumption settles after switching wor
 })
 
 it('keeps a failed result on retry error and opens progress for a successful retry using its task ID', async () => {
+  const advance = useFakeLogExportTimers()
   fixture.resultsByScope.set(scopeKey(currentScope), [createResult({ status: 'failed' })])
   await renderConsole()
   await expect.element(failedToast()).toBeVisible()
@@ -308,6 +312,7 @@ it('keeps a failed result on retry error and opens progress for a successful ret
   await dialog().getByRole('button', { name: 'Close' }).last().click()
   await expect.element(dialog()).not.toBeInTheDocument()
   fixture.finish('failed', retryId)
+  await advance()
   await expect.element(failedToast()).toBeVisible()
   expect(fixture.resultPage(currentScope)[0]?.task_id).toBe(retryId)
 })
