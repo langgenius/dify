@@ -195,17 +195,6 @@ const fake = setupFakeApi(() => {
               has_more: false,
             }),
           },
-          logDeletions: {
-            latest: { get: () => ({ task: null }) },
-            preview: {
-              post: () => ({
-                target_name: 'Support Assistant',
-                preview_id: '5394f0be-51b1-461b-9f15-dfa366df4859',
-                log_count: 2,
-                row_count: 11,
-              }),
-            },
-          },
           conversationLogExports: {
             latest: { get: () => ({ task: latestTask }) },
             preview: {
@@ -413,116 +402,6 @@ it('can select identities beyond the visible Logs page and restores the last exp
   await expect
     .element(reopened.lastExport.getByRole('button', { name: 'common.operation.download' }))
     .toBeVisible()
-})
-
-// spec: app-log-deletion/preserve-export-access-for-non-owners
-it('keeps the export-only dialog for workspace admins', async () => {
-  const { screen, trigger, dialog } = await renderLogs()
-  await expect
-    .element(screen.getByRole('button', { name: 'appLog.management.title' }))
-    .not.toBeInTheDocument()
-  await trigger.click()
-  await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeEnabled()
-  await expect.element(dialog.getByRole('tablist')).not.toBeInTheDocument()
-  expect(fake.console.apps.byAppId.logDeletions.latest.get).not.toHaveBeenCalled()
-})
-
-// spec: app-log-deletion/review-the-applicable-filters
-it.each(['chat', 'agent-chat', 'completion'] as const)(
-  'offers annotation and identity filters for %s deletion',
-  async (mode) => {
-    const { trigger, dialog } = await renderLogs({ role: 'owner', mode })
-    await trigger.click()
-    await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
-    await expect.element(dialog.getByRole('combobox', { name: 'Annotation status' })).toBeEnabled()
-    await expect
-      .element(dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }))
-      .toBeEnabled()
-  },
-)
-
-// spec: app-log-deletion/resolve-unsupported-filters-before-preview
-it('leaves the keyword on the conversation list when opening Delete', async () => {
-  const { screen, trigger, dialog } = await renderLogs({ role: 'owner' })
-  const search = screen.getByRole('searchbox', { name: 'common.operation.search' })
-  await search.fill('refund')
-  await expect
-    .poll(() => fake.console.apps.byAppId.chatConversations.get.mock.lastCall?.[0].query?.keyword)
-    .toBe('refund')
-  await trigger.click()
-  await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
-  await expect.element(dialog.getByRole('note')).not.toBeInTheDocument()
-  await expect.element(dialog.getByRole('combobox', { name: 'Annotation status' })).toBeEnabled()
-  await userEvent.keyboard('{Escape}')
-  await expect.element(search).toHaveValue('refund')
-})
-
-// spec: app-log-deletion/select-a-bounded-deletion-period
-// spec: app-log-deletion/review-the-applicable-filters
-it('requires a bounded deletion period and isolates the Chatflow filters until close', async () => {
-  const { screen, trigger, dialog } = await renderLogs({
-    role: 'owner',
-    mode: 'advanced-chat',
-    timezone: 'Asia/Shanghai',
-  })
-  const { chatConversations, conversationLogExports, logDeletions } = fake.console.apps.byAppId
-  const identityLabel = 'appLog.table.header.endUser'
-  await screen.getByRole('combobox', { name: identityLabel }).click()
-  await page.getByRole('option', { name: /^user-1024 · / }).click()
-  await userEvent.keyboard('{Escape}')
-  await screen.getByRole('combobox', { name: 'appLog.filter.period.last7days' }).click()
-  await page.getByRole('option', { name: 'appLog.filter.period.allTime' }).click()
-  await expect.poll(() => chatConversations.get.mock.lastCall?.[0].query?.start).toBeUndefined()
-
-  await trigger.click()
-  const period = dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' })
-  const annotation = dialog.getByRole('combobox', { name: 'Annotation status' })
-  const deleteTab = dialog.getByRole('tab', { name: 'common.operation.delete' })
-  const deleteButton = dialog.getByRole('button', { name: 'appLog.deletion.deleteLogs' })
-  const exportTab = dialog.getByRole('tab', { name: 'common.operation.export' })
-  await expect.element(exportTab).toHaveAttribute('aria-selected', 'true')
-  await expect.element(period).toHaveTextContent('appLog.filter.period.allTime')
-  await deleteTab.click()
-  await expect.element(period).toHaveTextContent('appLog.deletion.selectPeriod')
-  await expect.element(dialog.getByText(/Asia\/Shanghai/)).not.toBeInTheDocument()
-  await expect.element(deleteButton).toBeDisabled()
-  expect(logDeletions.preview.post).not.toHaveBeenCalled()
-  await expect
-    .element(dialog.getByRole('combobox', { name: identityLabel }))
-    .toHaveTextContent('user-1024')
-  await expect
-    .element(dialog.getByRole('button', { name: 'appLog.export.submit' }))
-    .not.toBeInTheDocument()
-  await period.click()
-  await expect
-    .element(page.getByRole('option', { name: 'appLog.filter.period.allTime' }))
-    .not.toBeInTheDocument()
-  await page.getByRole('option', { name: 'appLog.filter.period.today' }).click()
-  await expect.element(deleteButton).toBeEnabled()
-  await annotation.click()
-  await page.getByRole('option', { name: 'appLog.filter.annotation.not_annotated' }).click()
-  await expect
-    .poll(() => logDeletions.preview.post.mock.lastCall?.[0].body.filters)
-    .toMatchObject({
-      log_kind: 'conversation',
-      end_user_ids: [endUserId],
-      annotation_status: 'not_annotated',
-    })
-
-  await exportTab.click()
-  await expect.element(period).toHaveTextContent('appLog.filter.period.allTime')
-  await expect.element(annotation).toHaveTextContent('appLog.filter.annotation.all')
-  await deleteTab.click()
-  await expect.element(period).toHaveTextContent('appLog.filter.period.today')
-  await expect.element(annotation).toHaveTextContent('appLog.filter.annotation.not_annotated')
-  expect(conversationLogExports.post).not.toHaveBeenCalled()
-  await userEvent.keyboard('{Escape}')
-  await expect.element(dialog).not.toBeInTheDocument()
-  await trigger.click()
-  await expect.element(exportTab).toHaveAttribute('aria-selected', 'true')
-  await deleteTab.click()
-  await expect.element(period).toHaveTextContent('appLog.deletion.selectPeriod')
-  await expect.element(annotation).toHaveTextContent('appLog.filter.annotation.all')
 })
 
 it('copies Chatflow list filters including all time into export while keeping edits isolated', async () => {

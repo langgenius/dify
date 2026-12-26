@@ -1,111 +1,9 @@
 import { page, userEvent } from 'vite-plus/test/browser'
-import { toast } from '@/app/notifications'
-import { deletionTask } from '@/features/log-deletion/__tests__/fixtures'
-import { logExportAccountId } from '@/features/log-export/__tests__/test-helpers'
-import { seedAccountProfileQuery } from '@/test/console/account-profile'
-import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
-import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
-import { logsStateCache } from '../list-query'
-import {
-  appId,
-  renderConversationLogExport,
-  sampleConversation,
-  taskId,
-} from './log-export-fixtures'
+import { apiError, hold, networkError } from '@/test/fake-api'
+import { filters, preview, setupLogDeletion } from './log-deletion-fixtures'
+import { appId, endUserId, renderConversationLogExport, taskId } from './log-export-fixtures'
 
-// boundary: Keep semantic keys for controls and mark translations ready for the log list.
-vi.mock('react-i18next', async (importOriginal) => {
-  const original = await importOriginal<typeof import('react-i18next')>()
-  const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  const mock = createReactI18nextMock()
-  return {
-    ...original,
-    ...mock,
-    useTranslation: (...args: Parameters<typeof mock.useTranslation>) => ({
-      ...mock.useTranslation(...args),
-      ready: true,
-    }),
-  }
-})
-
-// boundary: Supply docs links without mounting the application locale provider.
-vi.mock('@/context/i18n', () => ({
-  useDocLink: () => (path: string) => `https://docs.example.test${path}`,
-}))
-
-const preview = {
-  target_name: 'Support Assistant',
-  preview_id: '5394f0be-51b1-461b-9f15-dfa366df4859',
-  log_count: 12,
-  row_count: 80,
-}
-const filters = {
-  log_kind: 'conversation' as const,
-  start: '2026-11-17T16:00:00.000Z',
-  end: '2026-11-25T15:59:59.999999Z',
-  end_user_ids: [],
-  account_ids: [],
-  annotation_status: 'all' as const,
-}
-
-const fake = setupFakeApi(() => {
-  logsStateCache.clear()
-  return {
-    console: {
-      apps: {
-        byAppId: {
-          annotations: { count: { get: () => ({ count: 2 }) } },
-          chatConversations: {
-            get: () => ({
-              data: [sampleConversation],
-              total: 1,
-              page: 1,
-              limit: 10,
-              has_more: false,
-            }),
-            identityOptions: { get: () => ({ data: [] }) },
-          },
-          conversationLogExports: {
-            latest: { get: () => ({ task: null }) },
-            preview: { get: () => ({ counts: { conversation_count: 1, message_count: 2 } }) },
-          },
-          logDeletions: {
-            latest: { get: () => ({ task: null }) },
-            byTaskId: {
-              get: () => deletionTask(filters),
-              cancel: { post: () => ({ ...deletionTask(filters), status: 'canceled' as const }) },
-            },
-            preview: { post: () => preview },
-            post: () => deletionTask(filters),
-          },
-        },
-      },
-    },
-  }
-})
-
-const confirmation = page.getByRole('alertdialog', { name: 'appLog.deletion.confirmTitle' })
-const input = confirmation.getByRole('textbox')
-const submit = confirmation.getByRole('button', { name: 'appLog.deletion.permanent' })
-
-async function openDeletion() {
-  const { screen, trigger, dialog, queryClient } = await renderConversationLogExport({
-    role: 'owner',
-    mode: 'advanced-chat',
-    timezone: 'Asia/Shanghai',
-  })
-  await trigger.click()
-  await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
-  return {
-    screen,
-    queryClient,
-    trigger,
-    dialog,
-    deletion: fake.console.apps.byAppId.logDeletions,
-    proceed: dialog.getByRole('button', { name: 'appLog.deletion.deleteLogs' }),
-    retry: dialog.getByRole('button', { name: 'common.operation.retry' }),
-  }
-}
+const { fake, confirmation, input, submit, openDeletion } = setupLogDeletion()
 
 async function selectUnannotated() {
   await page
@@ -114,6 +12,120 @@ async function selectUnannotated() {
     .click()
   await page.getByRole('option', { name: 'appLog.filter.annotation.not_annotated' }).click()
 }
+
+// spec: app-log-deletion/preserve-export-access-for-non-owners
+it('keeps the export-only dialog for workspace admins', async () => {
+  const { screen, trigger, dialog } = await renderConversationLogExport()
+  await expect
+    .element(screen.getByRole('button', { name: 'appLog.management.title' }))
+    .not.toBeInTheDocument()
+  await trigger.click()
+  await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeEnabled()
+  await expect.element(dialog.getByRole('tablist')).not.toBeInTheDocument()
+  expect(fake.console.apps.byAppId.logDeletions.latest.get).not.toHaveBeenCalled()
+})
+
+// spec: app-log-deletion/review-the-applicable-filters
+it.each(['chat', 'agent-chat', 'completion'] as const)(
+  'offers annotation and identity filters for %s deletion',
+  async (mode) => {
+    const { trigger, dialog } = await renderConversationLogExport({ role: 'owner', mode })
+    await trigger.click()
+    await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
+    await expect
+      .element(dialog.getByRole('combobox', { name: 'appLog.filter.annotationStatus' }))
+      .toBeEnabled()
+    await expect
+      .element(dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }))
+      .toBeEnabled()
+  },
+)
+
+// spec: app-log-deletion/resolve-unsupported-filters-before-preview
+it('leaves the keyword on the conversation list when opening Delete', async () => {
+  const { screen, trigger, dialog } = await renderConversationLogExport({ role: 'owner' })
+  const search = screen.getByRole('searchbox', { name: 'common.operation.search' })
+  await search.fill('refund')
+  await expect
+    .poll(() => fake.console.apps.byAppId.chatConversations.get.mock.lastCall?.[0].query?.keyword)
+    .toBe('refund')
+  await trigger.click()
+  await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
+  await expect.element(dialog.getByRole('note')).not.toBeInTheDocument()
+  await expect
+    .element(dialog.getByRole('combobox', { name: 'appLog.filter.annotationStatus' }))
+    .toBeEnabled()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(search).toHaveValue('refund')
+})
+
+// spec: app-log-deletion/select-a-bounded-deletion-period
+// spec: app-log-deletion/review-the-applicable-filters
+it('requires a bounded deletion period and isolates the Chatflow filters until close', async () => {
+  const { screen, trigger, dialog } = await renderConversationLogExport({
+    role: 'owner',
+    mode: 'advanced-chat',
+    timezone: 'Asia/Shanghai',
+  })
+  const { chatConversations, conversationLogExports, logDeletions } = fake.console.apps.byAppId
+  const identityLabel = 'appLog.table.header.endUser'
+  await screen.getByRole('combobox', { name: identityLabel }).click()
+  await page.getByRole('option', { name: /^user-1024 · / }).click()
+  await userEvent.keyboard('{Escape}')
+  await screen.getByRole('combobox', { name: 'appLog.filter.period.last7days' }).click()
+  await page.getByRole('option', { name: 'appLog.filter.period.allTime' }).click()
+  await expect.poll(() => chatConversations.get.mock.lastCall?.[0].query?.start).toBeUndefined()
+
+  await trigger.click()
+  const period = dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' })
+  const annotation = dialog.getByRole('combobox', { name: 'appLog.filter.annotationStatus' })
+  const deleteTab = dialog.getByRole('tab', { name: 'common.operation.delete' })
+  const deleteButton = dialog.getByRole('button', { name: 'appLog.deletion.deleteLogs' })
+  const exportTab = dialog.getByRole('tab', { name: 'common.operation.export' })
+  await expect.element(exportTab).toHaveAttribute('aria-selected', 'true')
+  await expect.element(period).toHaveTextContent('appLog.filter.period.allTime')
+  await deleteTab.click()
+  await expect.element(period).toHaveTextContent('appLog.deletion.selectPeriod')
+  await expect.element(dialog.getByText(/Asia\/Shanghai/)).not.toBeInTheDocument()
+  await expect.element(deleteButton).toBeDisabled()
+  expect(logDeletions.preview.post).not.toHaveBeenCalled()
+  await expect
+    .element(dialog.getByRole('combobox', { name: identityLabel }))
+    .toHaveTextContent('user-1024')
+  await expect
+    .element(dialog.getByRole('button', { name: 'appLog.export.submit' }))
+    .not.toBeInTheDocument()
+  await period.click()
+  await expect
+    .element(page.getByRole('option', { name: 'appLog.filter.period.allTime' }))
+    .not.toBeInTheDocument()
+  await page.getByRole('option', { name: 'appLog.filter.period.today' }).click()
+  await expect.element(deleteButton).toBeEnabled()
+  await annotation.click()
+  await page.getByRole('option', { name: 'appLog.filter.annotation.not_annotated' }).click()
+  await expect
+    .poll(() => logDeletions.preview.post.mock.lastCall?.[0].body.filters)
+    .toMatchObject({
+      log_kind: 'conversation',
+      end_user_ids: [endUserId],
+      annotation_status: 'not_annotated',
+    })
+
+  await exportTab.click()
+  await expect.element(period).toHaveTextContent('appLog.filter.period.allTime')
+  await expect.element(annotation).toHaveTextContent('appLog.filter.annotation.all')
+  await deleteTab.click()
+  await expect.element(period).toHaveTextContent('appLog.filter.period.today')
+  await expect.element(annotation).toHaveTextContent('appLog.filter.annotation.not_annotated')
+  expect(conversationLogExports.post).not.toHaveBeenCalled()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(dialog).not.toBeInTheDocument()
+  await trigger.click()
+  await expect.element(exportTab).toHaveAttribute('aria-selected', 'true')
+  await deleteTab.click()
+  await expect.element(period).toHaveTextContent('appLog.deletion.selectPeriod')
+  await expect.element(annotation).toHaveTextContent('appLog.filter.annotation.all')
+})
 
 // spec: app-log-deletion/confirm-a-specific-application-and-selection
 // spec: app-log-deletion/warn-operators-to-download-files-before-deletion
@@ -278,242 +290,4 @@ it.each([
   await expect.element(proceed).toBeEnabled()
   expect(deletion.preview.post).toHaveBeenCalledTimes(2)
   expect(deletion.post).toHaveBeenCalledTimes(1)
-})
-
-const running = {
-  ...deletionTask({ ...filters, annotation_status: 'annotated' }),
-  status: 'processing' as const,
-  estimated_count: 10,
-  deleted_log_count: 2,
-  deleted_row_count: 15,
-  skipped_count: 3,
-}
-const stopDialog = page.getByRole('alertdialog', { name: 'appLog.deletion.stopTitle' })
-const stopButton = { name: 'appLog.deletion.stop' }
-
-// spec: app-log-deletion/reopen-an-application-with-active-work
-it('recovers the existing scope on conflict and stops a queued task without resubmitting', async () => {
-  const { deletion, dialog, proceed } = await openDeletion()
-  await proceed.click()
-  deletion.post.mockRejectedValueOnce(
-    apiError({ status: 409, code: 'log_deletion_task_in_progress', message: 'Conflict' }),
-  )
-  const queued = deletionTask(running.filters)
-  deletion.latest.get.mockResolvedValue({ task: queued })
-  const poll = hold(deletion.byTaskId.get)
-  await input.fill(preview.target_name)
-  await submit.click()
-  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.queued')
-  await expect.element(dialog.getByText('appLog.filter.annotated')).toBeVisible()
-  await expect.element(proceed).not.toBeInTheDocument()
-  await dialog.getByRole('button', stopButton).click()
-  await stopDialog.getByRole('button', stopButton).click()
-  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.canceled')
-  poll.resolve(queued)
-  await expect.element(dialog.getByText('appLog.deletion.canceledHint')).toBeVisible()
-  expect(deletion.byTaskId.cancel.post).toHaveBeenCalledExactlyOnceWith({
-    params: { app_id: appId, task_id: queued.task_id },
-  })
-  expect(deletion.post).toHaveBeenCalledTimes(1)
-})
-
-// spec: app-log-deletion/reopen-an-application-with-active-work
-it('recovers an accepted submission after a lost response and a fresh visit without resubmitting', async () => {
-  const { deletion, dialog, proceed, screen } = await openDeletion()
-  await proceed.click()
-  const accepted = { ...running, filters }
-  deletion.post.mockRejectedValueOnce(networkError())
-  deletion.latest.get.mockResolvedValue({ task: accepted })
-  deletion.byTaskId.get.mockResolvedValue(accepted)
-  await input.fill(preview.target_name)
-  await submit.click()
-  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.processing')
-  await screen.unmount()
-
-  const stopping = { ...accepted, cancel_requested: true }
-  deletion.latest.get.mockResolvedValue({ task: stopping })
-  deletion.byTaskId.get.mockResolvedValue(stopping)
-  const reopened = await openDeletion()
-  await expect
-    .element(reopened.dialog.getByRole('status'))
-    .toMatchTextContent('appLog.deletion.stopping')
-  await expect.element(reopened.proceed).not.toBeInTheDocument()
-  expect(deletion.preview.post).toHaveBeenCalledTimes(1)
-  expect(deletion.post).toHaveBeenCalledTimes(1)
-})
-
-// spec: app-log-deletion/stop-a-running-deletion
-// spec: app-log-deletion/reopen-an-application-with-active-work
-it('restores progress, confirms a stop, and shows committed counts until the current batch finishes', async () => {
-  const { logDeletions, chatConversations } = fake.console.apps.byAppId
-  logDeletions.latest.get.mockResolvedValue({ task: running })
-  logDeletions.byTaskId.get.mockResolvedValue(running)
-  logDeletions.byTaskId.cancel.post.mockResolvedValue({ ...running, cancel_requested: true })
-  const { dialog } = await openDeletion()
-  const status = dialog.getByRole('status')
-  await expect.element(status).toMatchTextContent('appLog.deletion.processing')
-  await expect.element(status).toMatchTextContent(/previewConversationCount.*2/)
-  await expect.element(status).toMatchTextContent(/previewMessageCount.*15/)
-  await expect.element(status).toMatchTextContent(/skipped.*previewConversationCount.*3/)
-  await expect.element(status).not.toMatchTextContent('%')
-  expect(logDeletions.preview.post).not.toHaveBeenCalled()
-  const stop = dialog.getByRole('button', stopButton)
-  await stop.click()
-  await expect.element(stopDialog.getByText('appLog.deletion.stopWarning')).toBeVisible()
-  await stopDialog.getByRole('button', { name: 'common.operation.cancel' }).click()
-  expect(logDeletions.byTaskId.cancel.post).not.toHaveBeenCalled()
-  await stop.click()
-  await stopDialog.getByRole('button', stopButton).click()
-  await expect.element(status).toMatchTextContent('appLog.deletion.stopping')
-  await expect.element(dialog.getByText('appLog.deletion.stoppingHint')).toBeVisible()
-  await expect.element(stop).not.toBeInTheDocument()
-  chatConversations.get.mockClear()
-  logDeletions.byTaskId.get.mockResolvedValue({
-    ...running,
-    status: 'canceled',
-    deleted_row_count: 18,
-  })
-  await expect.element(status).toMatchTextContent('appLog.deletion.canceled')
-  await expect.element(status).toMatchTextContent(/previewMessageCount.*18.*skipped.*3/)
-  await expect.poll(() => chatConversations.get.mock.calls.length).toBeGreaterThan(0)
-  await expect.element(page.getByText(/appLog.deletion.notificationTitle/)).not.toBeInTheDocument()
-})
-
-it('retries failed status reads without creating a second task', async () => {
-  const { logDeletions } = fake.console.apps.byAppId
-  logDeletions.latest.get.mockRejectedValueOnce(networkError()).mockResolvedValue({ task: running })
-  logDeletions.byTaskId.get.mockRejectedValueOnce(networkError()).mockResolvedValue(running)
-  const { dialog, retry, proceed } = await openDeletion()
-  await expect.element(dialog.getByText('appLog.deletion.statusFailed')).toBeVisible()
-  await expect.element(proceed).not.toBeInTheDocument()
-  await retry.click()
-  await expect.poll(() => logDeletions.byTaskId.get.mock.calls.length).toBe(1)
-  await retry.click()
-  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.processing')
-  expect(logDeletions.preview.post).not.toHaveBeenCalled()
-  expect(logDeletions.post).not.toHaveBeenCalled()
-})
-
-// spec: app-log-deletion/receive-a-background-result
-it.each(['completed', 'failed', 'canceled'] as const)(
-  'reports a background %s result and refreshes the log list',
-  async (status) => {
-    const { logDeletions, chatConversations } = fake.console.apps.byAppId
-    logDeletions.latest.get.mockResolvedValue({ task: running })
-    onTestFinished(() => toast.dismiss())
-    const poll = hold(logDeletions.byTaskId.get)
-    const { dialog } = await openDeletion()
-    await poll.arrived
-    await dialog.getByRole('button', { name: 'common.operation.close', exact: true }).last().click()
-    await expect.element(dialog).not.toBeInTheDocument()
-    expect(logDeletions.byTaskId.cancel.post).not.toHaveBeenCalled()
-    chatConversations.get.mockClear()
-    const result = { ...running, status }
-    logDeletions.byTaskId.get.mockResolvedValue(result)
-    poll.resolve(result)
-    await expect
-      .element(page.getByText(/appLog.deletion.notificationTitle.*Support Assistant/))
-      .toBeVisible()
-    await expect
-      .element(page.getByText(new RegExp(`appLog.deletion.${status}.*previewMessageCount.*15`)))
-      .toBeVisible()
-    await expect.poll(() => chatConversations.get.mock.calls.length).toBeGreaterThan(0)
-  },
-)
-
-// spec: app-log-deletion/receive-a-background-result
-it('only resumes background tracking for the original account as Owner of its workspace', async () => {
-  const { logDeletions } = fake.console.apps.byAppId
-  logDeletions.latest.get.mockResolvedValue({ task: running })
-  const poll = hold(logDeletions.byTaskId.get)
-  const { dialog, queryClient } = await openDeletion()
-  await poll.arrived
-  await dialog.getByRole('button', { name: 'common.operation.close', exact: true }).last().click()
-  await expect.element(dialog).not.toBeInTheDocument()
-  onTestFinished(() => {
-    vi.useRealTimers()
-    toast.dismiss()
-  })
-  vi.useFakeTimers({
-    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
-  })
-  // Let a pending read settle outside the workspace, then advance past a poll in each scope.
-  seedCurrentWorkspaceQuery(queryClient, { id: '8e7c32af-c590-402b-bf25-75d469852e7a' })
-  await vi.advanceTimersByTimeAsync(0)
-  poll.resolve(running)
-  logDeletions.byTaskId.get.mockResolvedValue({ ...running, status: 'completed' })
-  await vi.advanceTimersByTimeAsync(6000)
-  expect(logDeletions.byTaskId.get).toHaveBeenCalledTimes(1)
-
-  seedAccountProfileQuery(queryClient, { id: '29be925d-843a-4c7a-af50-b702b2ebc788' })
-  seedCurrentWorkspaceQuery(queryClient)
-  await vi.advanceTimersByTimeAsync(6000)
-  expect(logDeletions.byTaskId.get).toHaveBeenCalledTimes(1)
-
-  seedCurrentWorkspaceQuery(queryClient, { role: 'admin' })
-  seedAccountProfileQuery(queryClient, { id: logExportAccountId })
-  await vi.advanceTimersByTimeAsync(6000)
-  expect(logDeletions.byTaskId.get).toHaveBeenCalledTimes(1)
-  vi.useRealTimers()
-  seedCurrentWorkspaceQuery(queryClient, { role: 'owner' })
-  await expect
-    .element(page.getByText(/appLog.deletion.notificationTitle.*Support Assistant/))
-    .toBeVisible()
-})
-
-// spec: app-log-deletion/inspect-a-partial-failure
-it('keeps a partial failure visible and requires a new preview and confirmation on reopen', async () => {
-  const { logDeletions } = fake.console.apps.byAppId
-  const failed = { ...running, status: 'failed' as const, error_message: 'Deletion interrupted' }
-  logDeletions.latest.get
-    .mockResolvedValueOnce({ task: running })
-    .mockResolvedValue({ task: failed })
-  const poll = hold(logDeletions.byTaskId.get)
-  const { dialog, trigger, proceed } = await openDeletion()
-  await expect.element(dialog.getByRole('status')).toMatchTextContent('appLog.deletion.processing')
-  poll.resolve(failed)
-  await expect.element(dialog.getByRole('alert')).toHaveTextContent('Deletion interrupted')
-  await expect
-    .element(dialog.getByRole('status'))
-    .toMatchTextContent(/failed.*previewMessageCount.*15/)
-  await expect.element(proceed).not.toBeInTheDocument()
-  await dialog.getByRole('button', { name: 'common.operation.close', exact: true }).last().click()
-  await expect.element(dialog).not.toBeInTheDocument()
-  await trigger.click()
-  await dialog.getByRole('tab', { name: 'common.operation.delete' }).click()
-  await proceed.click()
-  await expect.element(submit).toBeDisabled()
-  expect(logDeletions.preview.post).toHaveBeenCalledTimes(1)
-  expect(logDeletions.post).not.toHaveBeenCalled()
-})
-
-it('rechecks progress after an unsuccessful stop and leaves the running task available', async () => {
-  const { logDeletions } = fake.console.apps.byAppId
-  logDeletions.latest.get.mockResolvedValue({ task: running })
-  logDeletions.byTaskId.get.mockResolvedValue(running)
-  logDeletions.byTaskId.cancel.post.mockRejectedValueOnce(networkError())
-  const { dialog } = await openDeletion()
-  await dialog.getByRole('button', stopButton).click()
-  await stopDialog.getByRole('button', stopButton).click()
-  await expect.element(dialog.getByRole('alert')).toHaveTextContent('appLog.deletion.stopFailed')
-  await expect.element(dialog.getByRole('button', stopButton)).toBeEnabled()
-  await expect.poll(() => logDeletions.byTaskId.get.mock.calls.length).toBeGreaterThan(1)
-  expect(logDeletions.byTaskId.cancel.post).toHaveBeenCalledTimes(1)
-})
-
-it('hides the previous scope and stops tracking if the task becomes inaccessible', async () => {
-  const { logDeletions } = fake.console.apps.byAppId
-  logDeletions.latest.get.mockResolvedValue({ task: running })
-  const poll = hold(logDeletions.byTaskId.get)
-  const { dialog, proceed } = await openDeletion()
-  await expect.element(dialog.getByText('appLog.filter.annotated')).toBeVisible()
-  poll.reject(apiError({ status: 403, message: 'Forbidden' }))
-  await expect.element(dialog.getByText('appLog.deletion.statusFailed')).toBeVisible()
-  await expect.element(dialog.getByText('appLog.filter.annotated')).not.toBeInTheDocument()
-  await expect.element(dialog.getByRole('button', stopButton)).not.toBeInTheDocument()
-  await expect.element(proceed).not.toBeInTheDocument()
-  await dialog.getByRole('button', { name: 'common.operation.close' }).click()
-  await expect.element(dialog).not.toBeInTheDocument()
-  expect(logDeletions.byTaskId.get).toHaveBeenCalledTimes(1)
-  await expect.element(page.getByText(/appLog.deletion.notificationTitle/)).not.toBeInTheDocument()
 })
