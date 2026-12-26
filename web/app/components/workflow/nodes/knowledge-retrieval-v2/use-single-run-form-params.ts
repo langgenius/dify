@@ -2,7 +2,6 @@ import type { Dispatch, SetStateAction } from 'react'
 import type { KnowledgeRetrievalV2NodeType } from './types'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { InputVar, Var, Variable } from '@/app/components/workflow/types'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import { findVariableWhenOnLLMVision } from '@/app/components/workflow/nodes/utils'
@@ -32,18 +31,11 @@ const useSingleRunFormParams = ({
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const query = typeof runInputData.query === 'string' ? runInputData.query : ''
   const queryAttachment = runInputData.queryAttachment
-  const setQuery = useCallback(
-    (value: string) => setRunInputData((previous) => ({ ...previous, query: value })),
-    [setRunInputData],
-  )
-  const setQueryAttachment = useCallback(
-    (value: unknown) => setRunInputData((previous) => ({ ...previous, queryAttachment: value })),
-    [setRunInputData],
-  )
-  const filterFileVar = useCallback(
-    (variable: Var) => variable.type === VarType.file || variable.type === VarType.arrayFile,
-    [],
-  )
+  const setQuery = (value: string) => setRunInputData((previous) => ({ ...previous, query: value }))
+  const setQueryAttachment = (value: unknown) =>
+    setRunInputData((previous) => ({ ...previous, queryAttachment: value }))
+  const filterFileVar = (variable: Var) =>
+    variable.type === VarType.file || variable.type === VarType.arrayFile
   const { availableVars: availableFileVars } = useAvailableVarList(id, {
     onlyLeafNodeVar: false,
     filterVar: filterFileVar,
@@ -53,15 +45,12 @@ const useSingleRunFormParams = ({
   const metadataVarValues = Object.fromEntries(
     Object.entries(runInputData).filter(([key]) => !QUERY_INPUT_KEYS.includes(key)),
   ) as Record<string, string>
-  const setMetadataVarValues = useCallback(
-    (values: Record<string, unknown>) =>
-      setRunInputData((previous) => ({
-        ...values,
-        query: previous.query,
-        queryAttachment: previous.queryAttachment,
-      })),
-    [setRunInputData],
-  )
+  const setMetadataVarValues = (values: Record<string, unknown>) =>
+    setRunInputData((previous) => ({
+      ...values,
+      query: previous.query,
+      queryAttachment: previous.queryAttachment,
+    }))
   const forms = (() => {
     const fields: FormProps[] = [
       {

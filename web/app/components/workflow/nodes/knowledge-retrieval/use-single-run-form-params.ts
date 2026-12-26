@@ -40,11 +40,11 @@ const useSingleRunFormParams = ({ id, payload, runInputData, setRunInputData }: 
     [setRunInputData],
   )
 
-  const filterFileVar = useCallback((varPayload: Var) => {
+  const filterFileVar = (varPayload: Var) => {
     const fileVariableTypes: readonly VarType[] = [VarType.file, VarType.arrayFile]
 
     return fileVariableTypes.includes(varPayload.type)
-  }, [])
+  }
 
   // Get all variables from previous nodes that are file or array of file
   const { availableVars: availableFileVars } = useAvailableVarList(id, {

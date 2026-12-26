@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -59,76 +59,74 @@ function UpdateDSLModal({
   const { eventEmitter } = useEventEmitterContextContext()
   const { handleCheckPluginDependencies } = usePluginDependencies()
 
-  const handleWorkflowUpdate = useCallback(
-    async (app_id: string) => {
-      const { graph, features, hash, conversation_variables, environment_variables } =
-        await fetchAppWorkflowDraft(app_id)
+  const handleWorkflowUpdate = async (app_id: string) => {
+    const { graph, features, hash, conversation_variables, environment_variables } =
+      await fetchAppWorkflowDraft(app_id)
 
-      const { nodes, edges, viewport } = graph
-      const importedNodes = initialNodes(nodes, edges)
-      const importedEdges = initialEdges(edges, nodes)
-      if (
-        collaborationManager.isConnected() &&
-        !collaborationManager.replaceGraphFromCommittedDraft(app_id, importedNodes, importedEdges)
-      )
-        throw new Error('Collaborative graph is not ready to apply the imported draft.')
+    const { nodes, edges, viewport } = graph
+    const importedNodes = initialNodes(nodes, edges)
+    const importedEdges = initialEdges(edges, nodes)
+    if (
+      collaborationManager.isConnected() &&
+      !collaborationManager.replaceGraphFromCommittedDraft(app_id, importedNodes, importedEdges)
+    )
+      throw new Error('Collaborative graph is not ready to apply the imported draft.')
 
-      eventEmitter?.emit({
-        type: WORKFLOW_DATA_UPDATE,
-        payload: {
-          nodes: importedNodes,
-          edges: importedEdges,
-          viewport,
-          features: normalizeWorkflowFeatures(features),
-          hash,
-          conversation_variables: conversation_variables || [],
-          environment_variables: environment_variables || [],
-        },
-      })
-    },
-    [eventEmitter],
-  )
+    eventEmitter?.emit({
+      type: WORKFLOW_DATA_UPDATE,
+      payload: {
+        nodes: importedNodes,
+        edges: importedEdges,
+        viewport,
+        features: normalizeWorkflowFeatures(features),
+        hash,
+        conversation_variables: conversation_variables || [],
+        environment_variables: environment_variables || [],
+      },
+    })
+  }
 
-  const handleCompletedImport = useCallback(
-    async (status: Import['status'], appId?: string | null, warnings: Import['warnings'] = []) => {
-      if (!appId) {
-        toast.error(t(($) => $['common.importFailure'], { ns: 'workflow' }))
-        return
-      }
+  const handleCompletedImport = async (
+    status: Import['status'],
+    appId?: string | null,
+    warnings: Import['warnings'] = [],
+  ) => {
+    if (!appId) {
+      toast.error(t(($) => $['common.importFailure'], { ns: 'workflow' }))
+      return
+    }
 
-      const payload = getImportNotificationPayload(status, t)
-      toast[payload.type](
-        payload.message,
-        payload.children
-          ? {
-              description: (
-                <DSLImportWarningDescription warnings={warnings} fallback={payload.children} />
-              ),
-            }
-          : undefined,
-      )
-      try {
-        await handleWorkflowUpdate(appId)
-      } catch (error) {
-        collaborationManager.emitWorkflowUpdate(appId)
-        toast.error(
-          t(($) => $.error, { ns: 'common' }),
-          {
-            description: getErrorMessage(error),
-          },
-        )
-        // Reload the committed graph before the old canvas can resume autosaving.
-        window.location.reload()
-        return
-      }
+    const payload = getImportNotificationPayload(status, t)
+    toast[payload.type](
+      payload.message,
+      payload.children
+        ? {
+            description: (
+              <DSLImportWarningDescription warnings={warnings} fallback={payload.children} />
+            ),
+          }
+        : undefined,
+    )
+    try {
+      await handleWorkflowUpdate(appId)
+    } catch (error) {
       collaborationManager.emitWorkflowUpdate(appId)
-      onImport?.()
-      // Dependency checks own their feedback after the import has already succeeded.
-      await handleCheckPluginDependencies(appId)
-      actionsRef.current?.close()
-    },
-    [handleCheckPluginDependencies, handleWorkflowUpdate, onImport, t],
-  )
+      toast.error(
+        t(($) => $.error, { ns: 'common' }),
+        {
+          description: getErrorMessage(error),
+        },
+      )
+      // Reload the committed graph before the old canvas can resume autosaving.
+      window.location.reload()
+      return
+    }
+    collaborationManager.emitWorkflowUpdate(appId)
+    onImport?.()
+    // Dependency checks own their feedback after the import has already succeeded.
+    await handleCheckPluginDependencies(appId)
+    actionsRef.current?.close()
+  }
 
   const handleImportResponse = async (response: Import) => {
     if (isImportCompleted(response.status)) {
