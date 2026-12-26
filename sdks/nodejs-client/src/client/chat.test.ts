@@ -17,6 +17,7 @@ describe('ChatClient', () => {
     expect(request).toHaveBeenCalledWith({
       method: 'POST',
       path: '/chat-messages',
+      unboundedBodyStringFields: ['query'],
       data: {
         inputs: { input: 'x' },
         query: 'hello',
@@ -41,6 +42,7 @@ describe('ChatClient', () => {
     expect(requestStream).toHaveBeenCalledWith({
       method: 'POST',
       path: '/chat-messages',
+      unboundedBodyStringFields: ['query'],
       data: {
         inputs: { input: 'x' },
         query: 'hello',
@@ -48,6 +50,36 @@ describe('ChatClient', () => {
         response_mode: 'streaming',
       },
     })
+  })
+
+  it.each([10000, 10001, 50000])('sends a %i-character chat query intact', async (length) => {
+    const { client, fetchMock } = createHttpClient()
+    const chat = new ChatClient(client)
+    const query = 'x'.repeat(length)
+    fetchMock.mockResolvedValueOnce(new Response('{}'))
+    fetchMock.mockResolvedValueOnce(new Response('data: [DONE]\n\n'))
+
+    await chat.createChatMessage({}, query, 'user')
+    await chat.createChatMessage({ inputs: {}, query, user: 'user', response_mode: 'streaming' })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(JSON.parse((init as RequestInit).body as string)).toMatchObject({ query })
+    }
+  })
+
+  it('rejects blank queries and keeps the length limit on chat identifiers', async () => {
+    const { client, fetchMock } = createHttpClient()
+    const chat = new ChatClient(client)
+    const longId = 'x'.repeat(10001)
+
+    expect(() => chat.createChatMessage({}, '', 'user')).toThrow(ValidationError)
+    expect(() => chat.createChatMessage({ query: '   ', user: 'user' })).toThrow(ValidationError)
+    expect(() => chat.createChatMessage({}, 'hello', longId)).toThrow(ValidationError)
+    await expect(chat.createChatMessage({}, 'hello', 'user', false, longId)).rejects.toThrow(
+      ValidationError,
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('stops chat messages', async () => {
