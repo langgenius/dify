@@ -152,6 +152,53 @@ def test_trusted_upload_file_ids_treats_typed_file_mappings_as_leaf_nodes() -> N
     assert trusted_upload_file_ids(payload) == {"upload-file", "datasource-file", "legacy-datasource-file"}
 
 
+def test_trusted_upload_file_ids_ignores_json_schema_transfer_method_property() -> None:
+    """Only a string `transfer_method` names a typed file mapping.
+
+    Agent v2 node inputs persist each tool's `parameters_json_schema` inside
+    `agent_backend_request`, so a tool parameter that happens to be called
+    `transfer_method` reaches the parser as a JSON Schema object. The real file
+    example nested beside that property must still be collected: a guard that
+    drops the whole mapping would lose it.
+    """
+
+    payload = {
+        "agent_backend_request": {
+            "composition": {
+                "layers": [
+                    {
+                        "config": {
+                            "tools": [
+                                {
+                                    "parameters_json_schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "docx_template_file": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "transfer_method": {"enum": ["remote_url"], "type": "string"},
+                                                    "url": {"type": "string"},
+                                                    "example": {
+                                                        "transfer_method": "local_file",
+                                                        "upload_file_id": _ID_2,
+                                                    },
+                                                },
+                                            }
+                                        },
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        },
+        "files": [{"transfer_method": "local_file", "upload_file_id": _ID_1}],
+    }
+
+    assert trusted_upload_file_ids(payload) == {_ID_1, _ID_2}
+
+
 def test_trusted_upload_file_ids_does_not_accept_raw_ids_outside_typed_file_shapes() -> None:
     assert trusted_upload_file_ids({"related_id": "ordinary-id", "message": "ordinary-id"}) == set()
 
