@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 from core.human_input_v2.shared.values import TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from extensions.ext_redis import RedisClientWrapper
-from extensions.redis_names import serialize_redis_name
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from libs.helper import RateLimiter
@@ -243,12 +242,11 @@ class EmailOtpService:
         return f"{challenge_key}:failed_attempts"
 
     def _create_challenge(self, delivery_id: str, token: str, challenge: EmailOtpChallenge) -> None:
-        # Publish the JSON and zero counter with their TTLs in one transaction.
-        # Raw pipelines require physical names, unlike RedisClientWrapper commands.
+        """Atomically store a challenge and zero counter with TTLs in the same Redis Cluster slot."""
         key = self._challenge_key(delivery_id, token)
         with self._redis.pipeline(transaction=True) as pipeline:
-            pipeline.set(serialize_redis_name(key), challenge.model_dump_json(), ex=_CHALLENGE_TTL_SECONDS)
-            pipeline.set(serialize_redis_name(self._counter_key(key)), 0, ex=_CHALLENGE_TTL_SECONDS)
+            pipeline.set(key, challenge.model_dump_json(), ex=_CHALLENGE_TTL_SECONDS)
+            pipeline.set(self._counter_key(key), 0, ex=_CHALLENGE_TTL_SECONDS)
             pipeline.execute()
 
     def _verify_challenge(self, delivery_id: str, token: str, subject: EmailOtpSubject, otp: str) -> VerificationStatus:
