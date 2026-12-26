@@ -5,7 +5,6 @@ from uuid import uuid4
 
 import pytest
 import redis
-from pytest_mock import MockerFixture
 
 from core.app.entities.app_invoke_entities import CreditUsageCreatedBy
 from core.entities.model_entities import ModelStatus
@@ -978,7 +977,10 @@ def test_quota_managed_non_inference_helper_does_not_reserve_quota() -> None:
     reserve.assert_not_called()
 
 
-def test_lb_model_manager_fetch_next(mocker: MockerFixture, lb_model_manager: LBModelManager) -> None:
+# spec: credential-management/concurrent-selections-can-use-the-same-eligible-entry
+@pytest.mark.parametrize("cursor_values", [(1, 2, 3), (1, 4, 7, 9)], ids=["sequential", "interleaved"])
+def test_lb_model_manager_fetch_next(lb_model_manager: LBModelManager, cursor_values: tuple[int, ...]) -> None:
+    """Given a cooling first entry, return both healthy entries in order even if the cursor revisits it."""
     # initialize redis client
     redis_client.initialize(redis.Redis())
 
@@ -992,12 +994,11 @@ def test_lb_model_manager_fetch_next(mocker: MockerFixture, lb_model_manager: LB
     assert lb_model_manager.in_cooldown(config2) is False
     assert lb_model_manager.in_cooldown(config3) is False
 
-    start_index = 0
+    # With three entries, shared cursor values 1, 4 and 7 all point to the cooling entry.
+    positions = iter(cursor_values)
 
     def incr(key: str) -> int:
-        nonlocal start_index
-        start_index += 1
-        return start_index
+        return next(positions)
 
     with (
         patch.object(redis_client, "incr", side_effect=incr),

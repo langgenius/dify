@@ -1244,17 +1244,18 @@ class LBModelManager:
                     load_balancing_config.credentials = managed_credentials
 
     def fetch_next(self) -> ModelLoadBalancingConfiguration | None:
-        """
-        Get next model load balancing config
-        Strategy: Round Robin
-        :return:
+        """Select a permitted entry outside cooldown, or return None if none qualify.
+
+        The Redis cursor is shared across callers. Advance it for each candidate,
+        checking each local slot at most once even when concurrent calls interleave.
+        Redis failures propagate and policy failures disqualify only that entry.
         """
         cache_key = f"model_lb_index:{self._tenant_id}:{self._provider}:{self._model_type.value}:{self._model}"
 
-        cooldown_load_balancing_configs = []
         max_index = len(self._load_balancing_configs)
+        checked: set[int] = set()
 
-        while True:
+        while len(checked) < max_index:
             current_index = redis_client.incr(cache_key)
             current_index = cast(int, current_index)
             if current_index >= 10000000:
@@ -1262,21 +1263,13 @@ class LBModelManager:
                 redis_client.set(cache_key, current_index)
 
             redis_client.expire(cache_key, 3600)
-            if current_index > max_index:
-                current_index = current_index % max_index
-
-            real_index = current_index - 1
-            if real_index > max_index:
-                real_index = 0
-
-            config: ModelLoadBalancingConfiguration = self._load_balancing_configs[real_index]
-
+            index = (current_index - 1) % max_index
+            # Another caller may have advanced the cursor back to a rejected slot.
+            while index in checked:
+                index = (index + 1) % max_index
+            checked.add(index)
+            config = self._load_balancing_configs[index]
             if self.in_cooldown(config):
-                cooldown_load_balancing_configs.append(config)
-                if len(cooldown_load_balancing_configs) >= len(self._load_balancing_configs):
-                    # all configs are in cooldown
-                    return None
-
                 continue
 
             # Check policy compliance for the selected configuration
@@ -1291,10 +1284,6 @@ class LBModelManager:
                     )
             except Exception:
                 logger.warning("Load balancing config %s failed policy compliance check", config.id, exc_info=True)
-                cooldown_load_balancing_configs.append(config)
-                if len(cooldown_load_balancing_configs) >= len(self._load_balancing_configs):
-                    # all configs are in cooldown or failed policy compliance
-                    return None
                 continue
 
             if dify_config.DEBUG:
@@ -1315,6 +1304,7 @@ model: %s""",
                 )
 
             return config
+        return None
 
     def cooldown(self, config: ModelLoadBalancingConfiguration, expire: int = 60):
         """
