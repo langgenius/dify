@@ -17,7 +17,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { getModelLanguage } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
 import { ModelStatusEnum, ModelTypeEnum } from './declarations'
-import { modelProviderDetailsQueryOptions } from './utils'
+import { modelProviderDetailsQueryOptions } from './query-options'
 
 export const useLanguage = () => {
   const locale = useLocale()

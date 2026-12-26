@@ -8,7 +8,7 @@ import { createProviderResponseFixture } from '@/test/console/model-provider'
 import { createConsoleQueryClient } from '@/test/console/query-data'
 import { renderWithConsoleQuery as renderWithQuery } from '@/test/console/render'
 import { ConfigurationMethodEnum, ModelStatusEnum, ModelTypeEnum } from '../../declarations'
-import { modelProviderDetailsQueryOptions } from '../../utils'
+import { modelProviderDetailsQueryOptions } from '../../query-options'
 import ModelListItem from '../model-list-item'
 
 vi.mock('@/service/console', async (importOriginal) => {

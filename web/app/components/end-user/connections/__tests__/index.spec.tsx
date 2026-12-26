@@ -25,7 +25,7 @@ const renderWithConsoleQuery = createRouterTestRenderer(
 
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn(), info: vi.fn() } }))
 const locale = vi.hoisted(() => ({ language: 'en_US' }))
-vi.mock('@/context/i18n', () => ({ useGetLanguage: () => locale.language }))
+vi.mock('@/context/language', () => ({ useGetLanguage: () => locale.language }))
 
 const provider = 'langgenius/google/drive'
 const providerMetadata: ConsumerConnectionProviderResponse = {

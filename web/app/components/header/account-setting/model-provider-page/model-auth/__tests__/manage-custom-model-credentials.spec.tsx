@@ -9,7 +9,7 @@ import {
   renderCredentialComponent,
 } from '../../__tests__/credential-test-env'
 import { ConfigurationMethodEnum } from '../../declarations'
-import { modelProviderDetailsQueryOptions } from '../../utils'
+import { modelProviderDetailsQueryOptions } from '../../query-options'
 import ManageCustomModelCredentials from '../manage-custom-model-credentials'
 
 const requests = vi.hoisted(() => ({ read: vi.fn(), remove: vi.fn() }))

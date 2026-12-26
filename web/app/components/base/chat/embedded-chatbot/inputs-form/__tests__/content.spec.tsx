@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from 'react'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
-import { fileUpload } from '@/app/components/base/file-uploader/utils'
+import { fileUpload } from '@/app/components/base/file-uploader/file-upload'
 import { InputVarType } from '@/app/components/workflow/types'
 import { PromptMode } from '@/models/debug'
 import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
@@ -22,8 +22,7 @@ const renderWithConsoleQuery = createRouterTestRenderer(
   navigation,
 )
 
-vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
+vi.mock('@/app/components/base/file-uploader/file-upload', () => ({
   fileUpload: vi.fn(),
 }))
 

@@ -27,7 +27,7 @@ vi.mock('@/app/components/plugins/marketplace/query', async (importOriginal) => 
   ...(await importOriginal<typeof import('@/app/components/plugins/marketplace/query')>()),
   useMarketplacePlugins: marketplaceQuery,
 }))
-vi.mock('@/context/i18n', () => ({ useGetLanguage: () => language.value }))
+vi.mock('@/context/language', () => ({ useGetLanguage: () => language.value }))
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent }))
 
 const render = (ui: ReactElement, enableMarketplace = false) =>

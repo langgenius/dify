@@ -8,7 +8,7 @@ import InstallFromMarketplace from '@/app/components/plugins/install-plugin/inst
 import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
 import { usePluginAccess } from '@/app/components/plugins/plugin-access'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { formatNumber } from '@/utils/format'
 import Action from './action'
 

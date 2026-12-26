@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import CornerMark from '@/app/components/plugins/card/base/corner-mark'
 import { CollectionType } from '@/app/components/tools/types'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { renderI18nObject } from '@/i18n/metadata'
 
 const getCollectionPluginIdentity = (collection: Collection) => {

@@ -41,8 +41,10 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 vi.mock('@/features/theme/hooks', () => ({ useResolvedTheme: () => 'light' }))
-vi.mock('@/context/i18n', () => ({
+vi.mock('@/context/language', () => ({
   useGetLanguage: () => 'en_US',
+}))
+vi.mock('@/context/i18n', () => ({
   useDocLink: () => () => 'https://docs.example.com',
 }))
 
