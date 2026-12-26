@@ -4,13 +4,17 @@ import json
 import base64
 
 import httpx
+from pydantic_ai.messages import ModelRequest, ToolReturnPart
 import pytest
 
 from dify_agent.layers.dify_plugin import tools_layer
 from dify_agent.agent_stub.protocol import file_reference
 from dify_agent.layers.dify_plugin.llm_layer import Capability as ModelCapability, Config as ModelConfig
 from dify_agent.layers.execution_context.configs import DifyExecutionContextLayerConfig
+from dify_agent.layers.tool_call_limits import tool_identity
+from dify_agent.protocol.tool_call_limits import TOOL_VALIDATION_FAILED_METADATA_KEY
 from dify_agent.runtime.context import Deps, Services
+from dify_agent.runtime.tool_call_limits import ToolCallUsage
 from tests.local.dify_agent.module_support import invoke_native_tool
 
 
@@ -557,3 +561,124 @@ async def test_native_plugin_tool_keeps_json_output_that_differs_from_the_text()
         result = await invoke_native_tool(deps, tools_layer.Toolset("tools"), "get_item", {})
 
     assert result.output == 'summary{"a": 1}'
+
+
+def _date_tool_config(*, max_calls_per_run: int | None = None) -> tools_layer.Config:
+    tool: dict[str, object] = {
+        "plugin_id": "calendar",
+        "provider": "calendar",
+        "tool_name": "list_events",
+        "name": "list_events",
+        "credential_type": "unauthorized",
+        "parameters": [
+            {"name": "day", "type": "date", "form": "llm"},
+            {"name": "range", "type": "date-range", "form": "llm"},
+        ],
+        "parameters_json_schema": {
+            "type": "object",
+            "properties": {"day": {"type": "string"}, "range": {"type": "object"}},
+        },
+    }
+    if max_calls_per_run is not None:
+        tool["max_calls_per_run"] = max_calls_per_run
+    return tools_layer.Config(tools=[tool])
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("range_input", "expected_range"),
+    [
+        ("2024-02-01", {"start": "2024-02-01"}),
+        (
+            {"start": "2024-02-01", "end": "2024-02-29", "extra": "ignored"},
+            {"start": "2024-02-01", "end": "2024-02-29"},
+        ),
+        ('{"start": "2024-02-01", "end": ""}', {"start": "2024-02-01"}),
+    ],
+)
+async def test_native_plugin_tool_casts_date_parameters_like_api(range_input, expected_range):
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content)["data"]["tool_parameters"])
+        return httpx.Response(200, text=_daemon_stream(_text_frame("ok")))
+
+    config = _date_tool_config()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        deps = Deps(
+            layers={
+                "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                "execution_context": {"config": identity().model_dump(mode="json"), "state": {}},
+            },
+            services=Services(client, client, plugin_daemon_api_key="daemon-secret"),
+            run_id="test",
+        )
+        result = await invoke_native_tool(
+            deps,
+            tools_layer.Toolset("tools"),
+            "list_events",
+            {"day": "2024-02-29", "range": range_input},
+        )
+
+    assert result.output == "ok"
+    assert sent == [{"day": "2024-02-29", "range": expected_range}]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("arguments", "expected_error"),
+    [
+        (
+            {"day": "2024-02-30", "range": {"start": "2024-02-01"}},
+            "The date parameter must be a valid date in YYYY-MM-DD format.",
+        ),
+        (
+            {"day": "2024-02-29", "range": {"start": "2024-02-10", "end": "2024-02-01"}},
+            "The date-range start date must not be after the end date.",
+        ),
+    ],
+)
+async def test_native_plugin_tool_rejects_invalid_date_parameters_without_consuming_quota(arguments, expected_error):
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content)["data"]["tool_parameters"])
+        return httpx.Response(200, text=_daemon_stream(_text_frame("ok")))
+
+    config = _date_tool_config(max_calls_per_run=1)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        deps = Deps(
+            layers={
+                "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                "execution_context": {"config": identity().model_dump(mode="json"), "state": {}},
+            },
+            services=Services(client, client, plugin_daemon_api_key="daemon-secret"),
+            run_id="test",
+        )
+        result = await invoke_native_tool(deps, tools_layer.Toolset("tools"), "list_events", arguments)
+        returns = [
+            part
+            for message in result.all_messages()
+            if isinstance(message, ModelRequest)
+            for part in message.parts
+            if isinstance(part, ToolReturnPart)
+        ]
+        assert result.output == f"tool parameters validation error: {expected_error}, please check your tool parameters"
+        assert sent == []
+        assert len(returns) == 1
+        assert returns[0].metadata == {TOOL_VALIDATION_FAILED_METADATA_KEY: True}
+        assert await deps.tool_call_limit_store.usage(
+            run_id=deps.run_id, tool_identity=tool_identity(config.tools[0]), limit=1
+        ) == ToolCallUsage(0, 1)
+
+        follow_up = await invoke_native_tool(
+            deps,
+            tools_layer.Toolset("tools"),
+            "list_events",
+            {"day": "2024-02-29", "range": "2024-02-01"},
+        )
+        assert follow_up.output == "ok"
+        assert sent == [{"day": "2024-02-29", "range": {"start": "2024-02-01"}}]
+        assert await deps.tool_call_limit_store.usage(
+            run_id=deps.run_id, tool_identity=tool_identity(config.tools[0]), limit=1
+        ) == ToolCallUsage(1, 1)
