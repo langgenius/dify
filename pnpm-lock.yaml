@@ -633,9 +633,6 @@ catalogs:
     negotiator:
       specifier: 1.1.0
       version: 1.1.0
-    next-themes:
-      specifier: 0.4.6
-      version: 0.4.6
     nuqs:
       specifier: 2.10.3
       version: 2.10.3
@@ -1638,9 +1635,6 @@ importers:
       negotiator:
         specifier: 'catalog:'
         version: 1.1.0
-      next-themes:
-        specifier: 'catalog:'
-        version: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       nuqs:
         specifier: 'catalog:'
         version: 2.10.3(@tanstack/react-router@1.171.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-router@8.5.5(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
@@ -7363,12 +7357,6 @@ packages:
   negotiator@1.1.0:
     resolution: {integrity: sha512-NMPBRMJgiQHjbd8phG3Vebdx4kZ1H121rbl5IkMqeOsahptB9BKo/d7oJ3zTXqTgagn2bWlNSXkh0QUGM31RYg==}
     engines: {node: '>=18'}
-
-  next-themes@0.4.6:
-    resolution: {integrity: sha512-pZvgD5L0IEvX5/9GWyHMf3m8BKiVQwsCMHfoFosXtXBMnaS0ZnIJ9ST4b4NqLVKDEm8QBxoNNGNaBv2JNF6XNA==}
-    peerDependencies:
-      react: ^16.8 || ^17 || ^18 || ^19 || ^19.0.0-rc
-      react-dom: ^16.8 || ^17 || ^18 || ^19 || ^19.0.0-rc
 
   node-domexception@1.0.0:
     resolution: {integrity: sha512-/jKZoMpw0F8GRwl4/eLROPA3cfcXtLApP0QzLmUT/HuPCZWyB7IY9ZrMeKw2O/nFIqPQB3PVM9aYm0F312AXDQ==}
@@ -14313,11 +14301,6 @@ snapshots:
     dependencies:
       content-type: 2.1.0
 
-  next-themes@0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
-    dependencies:
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-
   node-domexception@1.0.0: {}
 
   node-fetch@2.7.0:
@@ -15935,7 +15918,6 @@ time:
   mitt@3.0.1: '2023-07-04T17:31:47.638Z'
   motion@15.0.2: '2026-12-08T10:15:52.514Z'
   negotiator@1.1.0: '2026-08-20T16:45:05.235Z'
-  next-themes@0.4.6: '2025-03-11T21:02:05.882Z'
   nuqs@2.10.3: '2026-11-10T08:22:26.634Z'
   open@11.0.4: '2026-09-14T20:36:00.110Z'
   oxc-transform-react@0.164.0: '2026-12-21T20:46:46.800Z'
