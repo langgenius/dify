@@ -12,7 +12,7 @@ from core.helper import ssrf_proxy
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_bundle import ApiToolBundle
-from core.tools.entities.tool_entities import ToolEntity, ToolInvokeMessage, ToolProviderType
+from core.tools.entities.tool_entities import ToolEntity, ToolInvokeMessage, ToolParameter, ToolProviderType
 from core.tools.errors import ToolInvokeError, ToolParameterValidationError, ToolProviderCredentialValidationError
 from graphon.file.file_manager import download
 from libs.http_headers import content_type_media_type
@@ -67,7 +67,10 @@ class ApiTool(Tool):
     ) -> str:
         """
         validate the credentials for Api tool
+
+        Unset parameters are dropped first, as in ``invoke``, so preview and runtime send the same request.
         """
+        parameters = self._drop_unset_parameters(parameters)
         # assemble validate request and request parameters
         headers = self.assembling_request(parameters)
 
@@ -164,6 +167,47 @@ class ApiTool(Tool):
         else:
             raise ValueError(f"Invalid response type {type(response)}")
 
+    def _drop_unset_parameters(self, parameters: dict[str, Any]) -> dict[str, Any]:
+        """Return a copy of ``parameters`` without the query, header and cookie inputs that carry no value.
+
+        ``None`` never carries a value. An empty string is a real value for a string parameter, but for any
+        other type it is an input that was left blank. A dropped parameter is then handled like one that was
+        not provided: its schema default applies, or it is omitted if optional and rejected if required.
+        Parameters that are only declared in the path or the request body are kept as they are.
+        """
+        droppable = {
+            parameter["name"]
+            for parameter in self.api_bundle.openapi.get("parameters", [])
+            if parameter["in"] in {"query", "header", "cookie"}
+        }
+        non_string = {
+            parameter.name
+            for parameter in self.api_bundle.parameters or []
+            if parameter.type != ToolParameter.ToolParameterType.STRING
+        }
+        return {
+            name: value
+            for name, value in parameters.items()
+            if name not in droppable
+            or not (value is None or (isinstance(value, str) and value == "" and name in non_string))
+        }
+
+    @override
+    def _transform_tool_parameters_type(self, tool_parameters: dict[str, Any]) -> dict[str, Any]:
+        """Cast declared parameters after dropping the unset ones.
+
+        The base cast turns a blank boolean into ``False`` and a ``None`` string into ``""``, so unset
+        parameters can only be recognized before it runs.
+        """
+        return super()._transform_tool_parameters_type(self._drop_unset_parameters(tool_parameters))
+
+    @staticmethod
+    def _serialize_header_or_cookie_value(value: Any) -> str:
+        """Return ``value`` as text, with booleans as ``true``/``false`` like httpx does for query parameters."""
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        return str(value)
+
     @staticmethod
     def get_parameter_value(parameter, parameters):
         if parameter["name"] in parameters:
@@ -180,8 +224,10 @@ class ApiTool(Tool):
         Send an HTTP request using the API bundle and supplied parameters.
 
         For application/x-www-form-urlencoded, list/tuple values become repeated
-        fields; other values keep their existing string representation. Invalid
-        required parameters raise before dispatch.
+        fields; other values keep their existing string representation. Optional
+        query, header and cookie parameters that were not provided and have no
+        schema default (or a null one) are omitted. Invalid required parameters
+        raise before dispatch.
         """
         method = method.lower()
 
@@ -204,18 +250,23 @@ class ApiTool(Tool):
         # check parameters
         for parameter in self.api_bundle.openapi.get("parameters", []):
             value = self.get_parameter_value(parameter, parameters)
+            has_value = value is not None and (
+                parameter["name"] in parameters or "default" in (parameter.get("schema") or {})
+            )
             if parameter["in"] == "path":
                 path_params[parameter["name"]] = value
 
             elif parameter["in"] == "query":
-                if value != "":
+                if has_value and value != "":
                     params[parameter["name"]] = value
 
             elif parameter["in"] == "cookie":
-                cookies[parameter["name"]] = value
+                if has_value:
+                    cookies[parameter["name"]] = self._serialize_header_or_cookie_value(value)
 
             elif parameter["in"] == "header":
-                headers[parameter["name"]] = str(value)
+                if has_value:
+                    headers[parameter["name"]] = self._serialize_header_or_cookie_value(value)
 
         # check if there is a request body and handle it
         if "requestBody" in self.api_bundle.openapi and self.api_bundle.openapi["requestBody"] is not None:
