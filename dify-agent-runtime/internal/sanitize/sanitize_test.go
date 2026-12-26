@@ -49,6 +49,30 @@ func TestCRLF(t *testing.T) {
 	}
 }
 
+func TestCRLFWrittenToPTY(t *testing.T) {
+	// The PTY turns "\n" into "\r\n", so a program's "\r\n" arrives as "\r\r\n".
+	input := []byte("name,age\r\r\nalice,30\r\r\n")
+	s := New()
+	out := s.Feed(input)
+	out = append(out, s.Flush()...)
+	expected := "name,age\nalice,30\n"
+	if string(out) != expected {
+		t.Errorf("got %q, want %q", string(out), expected)
+	}
+}
+
+func TestRepeatedCarriageReturnOverwrite(t *testing.T) {
+	// apt redraws its progress line after "\r\r" and ends it with "\r\r\n".
+	input := []byte("Reading... 0%\r\rReading... Done\r\r\n")
+	s := New()
+	out := s.Feed(input)
+	out = append(out, s.Flush()...)
+	expected := "Reading... Done\n"
+	if string(out) != expected {
+		t.Errorf("got %q, want %q", string(out), expected)
+	}
+}
+
 func TestOSCSequence(t *testing.T) {
 	// OSC: ESC ] ... BEL
 	input := []byte("\x1b]0;title\x07visible\n")

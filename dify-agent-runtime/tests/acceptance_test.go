@@ -558,6 +558,21 @@ func TestMultilineOutput(t *testing.T) {
 	}
 }
 
+func TestPTYKeepsCRLFLines(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			result := runJob(t, tgt, map[string]any{
+				"script":  `printf 'name,age\r\nalice,30\r\n'`,
+				"timeout": 10,
+			})
+			assertJobDone(t, result)
+			if output := result["output"].(string); output != "name,age\nalice,30\n" {
+				t.Errorf("CRLF lines were not preserved: %q", output)
+			}
+		})
+	}
+}
+
 func TestInvalidCwd(t *testing.T) {
 	for _, tgt := range targets() {
 		t.Run(tgt.name, func(t *testing.T) {
