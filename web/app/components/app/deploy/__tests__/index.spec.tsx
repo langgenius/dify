@@ -1054,7 +1054,7 @@ describe('AppDeploy', () => {
   )
 
   it('disables Deploy latest and retries after the latest workflow request fails', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     let requestCount = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init)
@@ -1256,7 +1256,7 @@ describe('AppDeploy', () => {
   })
 
   it('shows an empty hint when every environment is already deployed', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     render(<AppDeploy />, {
       appEnvironments: APP_ENVIRONMENTS.map((environment) => ({
         ...environment,
@@ -1273,7 +1273,7 @@ describe('AppDeploy', () => {
   })
 
   it('shows a retry entry when the environment list fails to load', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     let requestCount = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init)
@@ -1309,7 +1309,7 @@ describe('AppDeploy', () => {
   })
 
   it('opens the selected environment version picker from the deploy menu', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     render(<AppDeploy />)
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
@@ -1334,7 +1334,7 @@ describe('AppDeploy', () => {
   })
 
   it('links to the workflow publisher when the version picker has no published versions', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     render(<AppDeploy />, { publishedWorkflowVersions: [] })
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
@@ -1354,11 +1354,11 @@ describe('AppDeploy', () => {
   })
 
   it('continues from version selection to deployment configuration', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     render(<AppDeploy />)
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
-    await user.click(screen.getByRole('menuitem', { name: /Dev/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /Dev/ }))
     const versionDialog = await screen.findByRole('dialog', {
       name: 'deployments.versions.deployTo:{"name":"Dev"}',
     })
@@ -1456,7 +1456,7 @@ describe('AppDeploy', () => {
   })
 
   it('requires a value after refreshed deployment options reconcile the source to custom', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     const deploymentRequests: Request[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init)
@@ -1472,7 +1472,7 @@ describe('AppDeploy', () => {
     const view = render(<AppDeploy />)
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
-    await user.click(screen.getByRole('menuitem', { name: /Dev/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /Dev/ }))
     const versionDialog = await screen.findByRole('dialog', {
       name: 'deployments.versions.deployTo:{"name":"Dev"}',
     })
@@ -1551,7 +1551,7 @@ describe('AppDeploy', () => {
   })
 
   it('identifies and focuses a missing credential instead of submitting', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     const deploymentRequests: Request[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init)
@@ -1581,7 +1581,7 @@ describe('AppDeploy', () => {
     })
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
-    await user.click(screen.getByRole('menuitem', { name: /Dev/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /Dev/ }))
     const versionDialog = await screen.findByRole('dialog', {
       name: 'deployments.versions.deployTo:{"name":"Dev"}',
     })
@@ -1608,7 +1608,7 @@ describe('AppDeploy', () => {
   })
 
   it('deploys the selected workflow configuration and refreshes the deployment list', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     const requests: Request[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init)
@@ -1675,7 +1675,7 @@ describe('AppDeploy', () => {
     render(<AppDeploy />)
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
-    await user.click(screen.getByRole('menuitem', { name: /Dev/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /Dev/ }))
     const versionDialog = await screen.findByRole('dialog', {
       name: 'deployments.versions.deployTo:{"name":"Dev"}',
     })
@@ -1779,7 +1779,7 @@ describe('AppDeploy', () => {
   })
 
   it('undeploys the current workflow version and refreshes the environment data', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     const requests: Request[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init)
@@ -1886,7 +1886,7 @@ describe('AppDeploy', () => {
   })
 
   it('shows deploy API failures through the mutation toast without an inline configuration error', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init)
 
@@ -1902,7 +1902,7 @@ describe('AppDeploy', () => {
     render(<AppDeploy />, { errorToasts: true })
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
-    await user.click(screen.getByRole('menuitem', { name: /Dev/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /Dev/ }))
     const versionDialog = await screen.findByRole('dialog', {
       name: 'deployments.versions.deployTo:{"name":"Dev"}',
     })
@@ -1978,7 +1978,7 @@ describe('AppDeploy', () => {
   })
 
   it('blocks deployment when the selected workflow fails precheck', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     const view = render(<AppDeploy />)
     const precheckQuery = workflowDeploymentPrecheckQueryOptions('workflow-version-6')
     const deploymentOptionsQuery = workflowDeploymentOptionsQueryOptions(
@@ -2011,7 +2011,7 @@ describe('AppDeploy', () => {
     })
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
-    await user.click(screen.getByRole('menuitem', { name: /Dev/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /Dev/ }))
     const versionDialog = await screen.findByRole('dialog', {
       name: 'deployments.versions.deployTo:{"name":"Dev"}',
     })
@@ -2036,7 +2036,7 @@ describe('AppDeploy', () => {
   })
 
   it('opens the latest version configuration and allows choosing another version', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     render(<AppDeploy />)
 
     const preReleaseRow = screen.getByRole('row', { name: /Pre-release/ })
@@ -2064,7 +2064,7 @@ describe('AppDeploy', () => {
   })
 
   it('preserves the deployment session when published and deployed versions refresh', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     const requests: Request[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init)
@@ -2145,7 +2145,7 @@ describe('AppDeploy', () => {
   })
 
   it('keeps deployment configuration and entered values open after an outside press', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     render(<AppDeploy />)
 
     const preReleaseRow = within(screen.getByRole('row', { name: /Pre-release/ }))
@@ -2184,7 +2184,7 @@ describe('AppDeploy', () => {
   })
 
   it('opens the failed version configuration for retry without a version-selection step', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     render(<AppDeploy />)
 
     const previewRow = screen.getByRole('row', { name: /Preview/ })
@@ -2205,7 +2205,7 @@ describe('AppDeploy', () => {
   })
 
   it('opens redeploy configuration without a version-selection step', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     render(<AppDeploy />)
 
     const qaRow = within(screen.getByRole('row', { name: /QA/ }))
@@ -2231,7 +2231,7 @@ describe('AppDeploy', () => {
   })
 
   it('opens change version for the selected deployed environment', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     render(<AppDeploy />)
 
     const canaryRow = within(screen.getByRole('row', { name: /Canary/ }))
@@ -2252,7 +2252,7 @@ describe('AppDeploy', () => {
   })
 
   it('shows the empty deployment state when there are no environments in use', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     render(
       <AppDeployStateBoundary appId={APP_ID}>
         <EnvironmentTable {...environmentTableProps()} />
@@ -2283,7 +2283,7 @@ describe('AppDeploy', () => {
   it.each(['HTTP', 'network'] as const)(
     'announces an environment deployment list %s failure and recovers after retry',
     async (failure) => {
-      const user = userEvent.setup({ delay: null })
+      const user = userEvent.setup()
       const deploymentRequests: Request[] = []
       let failInitialRequest: (() => void) | undefined
       vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
@@ -2367,7 +2367,7 @@ describe('AppDeploy', () => {
   )
 
   it('exposes only the first action and moves every remaining action into More', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     render(<AppDeploy />)
 
     const preReleaseRow = within(screen.getByRole('row', { name: /Pre-release/ }))
@@ -2403,7 +2403,7 @@ describe('AppDeploy', () => {
   })
 
   it('disables every row action while deployment is in progress', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     render(<AppDeploy />)
 
     const stagingRow = within(screen.getByRole('row', { name: /Staging/ }))
@@ -2425,7 +2425,7 @@ describe('AppDeploy', () => {
   })
 
   it('asks for confirmation before undeploying an environment', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     const onUndeploy = vi.fn()
     render(
       <AppDeployStateBoundary appId={APP_ID}>
@@ -2462,7 +2462,7 @@ describe('AppDeploy', () => {
   })
 
   it('keeps undeploy confirmation open while pending and allows retry after failure', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup()
     let rejectUndeploy: ((error: Error) => void) | undefined
     const onUndeploy = vi
       .fn<(deployment: EnvironmentDeployment) => Promise<void>>()
@@ -2519,7 +2519,7 @@ describe('AppDeploy', () => {
       await act(() => vi.advanceTimersByTimeAsync(600))
 
       expect(
-        screen.getByText(
+        await screen.findByText(
           'Fixed several critical bugs affecting data synchronization and optimized page loading speed. Enhanced system stability and user experience through backend improvements.',
         ),
       ).toBeInTheDocument()
@@ -2545,7 +2545,7 @@ describe('AppDeploy', () => {
       await user.hover(within(builtInSection).getByRole('button', { name: 'Release 7' }))
       await act(() => vi.advanceTimersByTimeAsync(600))
 
-      expect(screen.getByText('Published 17 days ago by Alice')).toBeInTheDocument()
+      expect(await screen.findByText('Published 17 days ago by Alice')).toBeInTheDocument()
       expect(screen.getByText('Production-ready workflow')).toBeInTheDocument()
     } finally {
       vi.useRealTimers()

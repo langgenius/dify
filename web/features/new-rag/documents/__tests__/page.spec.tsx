@@ -1279,7 +1279,9 @@ describe('DocumentsPage', () => {
     await user.hover(failedStatus)
     await act(() => vi.advanceTimersByTimeAsync(600))
 
-    expect(screen.getByText('knowledgeErrors.taskFailure.modelConfiguration')).toBeInTheDocument()
+    expect(
+      await screen.findByText('knowledgeErrors.taskFailure.modelConfiguration'),
+    ).toBeInTheDocument()
   })
 
   // spec: knowledge-documents/failed-document-shows-its-reason
@@ -1324,7 +1326,9 @@ describe('DocumentsPage', () => {
     })
     await user.hover(failedStatus)
     await act(() => vi.advanceTimersByTimeAsync(600))
-    expect(screen.getByText('knowledgeErrors.taskFailure.documentProcessing')).toBeInTheDocument()
+    expect(
+      await screen.findByText('knowledgeErrors.taskFailure.documentProcessing'),
+    ).toBeInTheDocument()
     expect(screen.queryByText('cef52296-3aa7-41ec-9953-2bbe030fdf6c')).not.toBeInTheDocument()
 
     await user.click(
@@ -1358,7 +1362,9 @@ describe('DocumentsPage', () => {
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     await user.click(screen.getByRole('button', { name: /knowledgeDocuments\.documentActions/ }))
-    await user.click(screen.getByRole('menuitem', { name: 'knowledgeDocuments.downloadDocuments' }))
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'knowledgeDocuments.downloadDocuments' }),
+    )
 
     expect(downloadDocumentMutation).toHaveBeenCalledWith({
       params: { control_space_id: 'space-1', document_id: 'report' },
@@ -3853,10 +3859,11 @@ describe('DocumentsPage', () => {
     expect(screen.getByRole('searchbox')).toHaveValue('report')
     expect(server.inputs.get('documents')).toEqual([])
     await act(() => vi.advanceTimersByTimeAsync(300))
-    await settle()
-    expect(server.inputs.get('documents')).toEqual([
-      { params: { control_space_id: 'space-1' }, query: { query: 'report' } },
-    ])
+    await waitFor(() =>
+      expect(server.inputs.get('documents')).toEqual([
+        { params: { control_space_id: 'space-1' }, query: { query: 'report' } },
+      ]),
+    )
     expect(await screen.findByRole('link', { name: 'Report.pdf' })).toBeInTheDocument()
   })
 
@@ -3905,11 +3912,13 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     await user.type(screen.getByRole('searchbox'), 'later page')
     await act(() => vi.advanceTimersByTimeAsync(300))
+    await waitFor(() =>
+      expect(lastInput('documents')).toMatchObject({ query: { query: 'later page' } }),
+    )
     await settle()
-    expect(lastInput('documents')).toMatchObject({ query: { query: 'later page' } })
     expect(documentsQuery.fetchNextPage).not.toHaveBeenCalled()
     expect(screen.queryByText('knowledgeDocuments.noMatchingDocuments')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.loadMore' }))
+    await user.click(await screen.findByRole('button', { name: 'knowledgeSpace.loadMore' }))
     expect(documentsQuery.fetchNextPage).toHaveBeenCalledOnce()
     expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
   })
@@ -4562,9 +4571,11 @@ describe('DocumentsPage', () => {
       'product',
     )
     await act(() => vi.advanceTimersByTimeAsync(300))
+    await waitFor(() =>
+      expect(lastInput('documents')).toMatchObject({ query: { query: 'product' } }),
+    )
     await settle()
-    expect(lastInput('documents')).toMatchObject({ query: { query: 'product' } })
-    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.loadMore' }))
+    await user.click(await screen.findByRole('button', { name: 'knowledgeSpace.loadMore' }))
     await settle()
     expect(documentsQuery.fetchNextPage).toHaveBeenCalledOnce()
 
@@ -4603,9 +4614,9 @@ describe('DocumentsPage', () => {
       'sso',
     )
     await act(() => vi.advanceTimersByTimeAsync(300))
+    await waitFor(() => expect(lastInput('documents')).toMatchObject({ query: { query: 'sso' } }))
     await settle()
-    expect(lastInput('documents')).toMatchObject({ query: { query: 'sso' } })
-    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.loadMore' }))
+    await user.click(await screen.findByRole('button', { name: 'knowledgeSpace.loadMore' }))
     await settle()
     const retry = screen.getByRole('button', {
       name: 'common.operation.retry · knowledgeSpace.documentsErrorDescription',
@@ -7779,7 +7790,7 @@ describe('DocumentsPage', () => {
     })
 
     const { rerender } = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
-    expect(releaseTerminal).toBeTypeOf('function')
+    await waitFor(() => expect(releaseTerminal).toBeTypeOf('function'))
 
     tasksQuery.data = {
       pages: [
@@ -7798,15 +7809,15 @@ describe('DocumentsPage', () => {
     await rerender(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     await act(async () => releaseTerminal?.())
-    await settle()
-    expect(
-      screen.getByRole('button', {
-        name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
-      }),
-    ).toHaveTextContent('1')
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', {
+          name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
+        }),
+      ).toHaveTextContent('1'),
+    )
     await act(() => vi.advanceTimersByTimeAsync(1_000))
-    await settle()
-    expect(streamProcessingTaskEvents).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(streamProcessingTaskEvents).toHaveBeenCalledTimes(2))
   })
 
   it('keeps one event stream and its resume cursor when polling updates task versions', async () => {
@@ -9340,8 +9351,8 @@ describe('DocumentsPage', () => {
       'sso',
     )
     await act(() => vi.advanceTimersByTimeAsync(300))
+    await waitFor(() => expect(lastInput('documents')).toMatchObject({ query: { query: 'sso' } }))
     await settle()
-    expect(lastInput('documents')).toMatchObject({ query: { query: 'sso' } })
 
     expect(documentsQuery.fetchNextPage).not.toHaveBeenCalled()
     expect(screen.getByText('knowledgeDocuments.partialDocumentResults')).toBeInTheDocument()
@@ -9352,11 +9363,13 @@ describe('DocumentsPage', () => {
     await user.clear(screen.getByRole('searchbox'))
     await user.type(screen.getByRole('searchbox'), 'missing')
     await act(() => vi.advanceTimersByTimeAsync(300))
+    await waitFor(() =>
+      expect(lastInput('documents')).toMatchObject({ query: { query: 'missing' } }),
+    )
     await settle()
-    expect(lastInput('documents')).toMatchObject({ query: { query: 'missing' } })
     expect(screen.queryByText('knowledgeDocuments.noMatchingDocuments')).not.toBeInTheDocument()
     expect(screen.getByText('knowledgeDocuments.partialDocumentResults')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.loadMore' }))
+    await user.click(await screen.findByRole('button', { name: 'knowledgeSpace.loadMore' }))
     await settle()
     expect(documentsQuery.fetchNextPage).toHaveBeenCalledOnce()
     expect(tasksQuery.fetchNextPage).not.toHaveBeenCalled()

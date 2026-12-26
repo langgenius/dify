@@ -1142,7 +1142,9 @@ describe('shared knowledge binding dialogs', () => {
     )
     expect(snapshot().knowledge).toEqual(original)
     await user.click(within(dialog).getByRole('button', { name: /metadata.options.manual.title/ }))
-    await user.click(screen.getByRole('menuitemradio', { name: /metadata.options.disabled.title/ }))
+    await user.click(
+      await screen.findByRole('menuitemradio', { name: /metadata.options.disabled.title/ }),
+    )
     await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(snapshot().knowledge.sets[0].metadata_filtering).toEqual({ mode: 'disabled' })
     expect(snapshot().knowledge.sets[0].datasets).toEqual([
@@ -1163,7 +1165,9 @@ describe('shared knowledge binding dialogs', () => {
       await user.click(
         within(dialog).getByRole('button', { name: /metadata.options.disabled.title/ }),
       )
-      await user.click(screen.getByRole('menuitemradio', { name: /metadata.options.manual.title/ }))
+      await user.click(
+        await screen.findByRole('menuitemradio', { name: /metadata.options.manual.title/ }),
+      )
       const conditions = within(dialog).getByRole('button', { name: /metadata.panel.conditions/ })
       await user.click(conditions)
       await user.click(
@@ -1216,7 +1220,9 @@ describe('shared knowledge binding dialogs', () => {
     await user.click(
       within(dialog).getByRole('button', { name: /metadata.options.disabled.title/ }),
     )
-    await user.click(screen.getByRole('menuitemradio', { name: /metadata.options.manual.title/ }))
+    await user.click(
+      await screen.findByRole('menuitemradio', { name: /metadata.options.manual.title/ }),
+    )
     await user.click(within(dialog).getByRole('button', { name: /metadata.panel.conditions/ }))
     const addCondition = async (name: string) => {
       await user.click(
@@ -1305,7 +1311,7 @@ describe('shared knowledge binding dialogs', () => {
           within(dialog).getByRole('button', { name: /metadata.options.disabled.title/ }),
         )
         await user.click(
-          screen.getByRole('menuitemradio', { name: /metadata.options.automatic.title/ }),
+          await screen.findByRole('menuitemradio', { name: /metadata.options.automatic.title/ }),
         )
         await user.click(screen.getByRole('button', { name: 'plugin.detailPanel.configureModel' }))
       }
