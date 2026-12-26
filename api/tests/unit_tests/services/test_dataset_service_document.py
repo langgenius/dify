@@ -1,3 +1,6 @@
+from dataclasses import replace
+from unittest.mock import patch
+
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -15,7 +18,7 @@ from services.knowledge.documents.contracts import (
     DocumentWriteSource,
 )
 from services.knowledge.entities.resource_scope import DatasetRef
-from tests.helpers.unit.model_factories import make_account, make_tenant, make_upload_file
+from tests.helpers.unit.model_factories import make_account, make_document, make_tenant, make_upload_file
 
 TENANT_ID = "tenant-1"
 DATASET_ID = "dataset-1"
@@ -122,6 +125,36 @@ def test_save_prepared_documents_rolls_back_with_the_callers_transaction(
         assert dataset.indexing_technique is None
         assert observer.scalar(select(func.count()).select_from(Document)) == 0
         assert observer.scalar(select(func.count()).select_from(DatasetProcessRule)) == 0
+
+
+@pytest.mark.parametrize("created_from", [DocumentCreatedFrom.WEB, DocumentCreatedFrom.API])
+def test_existing_document_update_forwards_prepared_rule_and_created_from(
+    sqlite_session: Session,
+    created_from: DocumentCreatedFrom,
+) -> None:
+    dataset = _seed_dataset_and_upload(sqlite_session)
+    account = _account()
+    rule = DatasetProcessRule(dataset_id=DATASET_ID, mode=ProcessRuleMode.AUTOMATIC, rules=None, created_by=ACTOR_ID)
+    config = replace(_config(), original_document_id="existing", data_source=None)
+    with patch("repositories.knowledge.document_repository.update_prepared_document", autospec=True) as update:
+        update.return_value = make_document(document_id="existing", batch="original-batch")
+        save_prepared_documents(
+            dataset,
+            config,
+            account,
+            dataset_process_rule=rule,
+            created_from=created_from,
+            session=sqlite_session,
+        )
+
+    update.assert_called_once_with(
+        dataset,
+        config,
+        account,
+        dataset_process_rule=rule,
+        created_from=created_from,
+        session=sqlite_session,
+    )
 
 
 def test_foreign_upload_rejection_leaves_no_partial_creation_writes(
