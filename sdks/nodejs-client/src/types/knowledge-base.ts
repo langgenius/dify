@@ -55,10 +55,9 @@ export type DatasetTagBindingRequest = {
   target_id: string
 }
 
-export type DatasetTagUnbindingRequest = {
-  tag_id: string
-  target_id: string
-}
+export type DatasetTagUnbindingRequest =
+  | { tag_ids: string[]; tag_id?: string; target_id: string }
+  | { tag_ids?: string[]; tag_id: string; target_id: string }
 
 export type DocumentTextCreateRequest = {
   name: string

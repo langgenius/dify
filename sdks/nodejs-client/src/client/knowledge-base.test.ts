@@ -41,6 +41,47 @@ describe('KnowledgeBaseClient', () => {
     },
   )
 
+  it('unbinds multiple tags in one request', async () => {
+    const { client, request } = createHttpClientWithSpies()
+    const kb = new KnowledgeBaseClient(client)
+    const data = { tag_ids: ['a', 'b'], target_id: 'ds' }
+    await kb.unbindTags(data)
+    expect(request).toHaveBeenCalledWith({
+      method: 'POST',
+      path: '/datasets/tags/unbinding',
+      data,
+    })
+  })
+
+  it.each([
+    { tag_ids: [], tag_id: 'a', target_id: 'ds' },
+    { tag_ids: undefined, tag_id: 'a', target_id: 'ds' },
+    { tag_ids: ['a'], tag_id: '', target_id: 'ds' },
+  ])('unbinds tags for mixed legacy payload %o', async (data) => {
+    const { client, request } = createHttpClientWithSpies()
+    const kb = new KnowledgeBaseClient(client)
+    await kb.unbindTags(data)
+    expect(request).toHaveBeenCalledWith({
+      method: 'POST',
+      path: '/datasets/tags/unbinding',
+      data,
+    })
+  })
+
+  it.each([
+    { tag_ids: [], target_id: 'ds' },
+    { tag_ids: [], tag_id: '   ', target_id: 'ds' },
+    { tag_ids: ['a', '   '], target_id: 'ds' },
+    { tag_ids: 'a', target_id: 'ds' },
+  ])('rejects invalid unbind payload %o before HTTP', async (data) => {
+    const { client, request } = createHttpClientWithSpies()
+    const kb = new KnowledgeBaseClient(client)
+    await expect(
+      kb.unbindTags(data as Parameters<KnowledgeBaseClient['unbindTags']>[0]),
+    ).rejects.toBeInstanceOf(ValidationError)
+    expect(request).not.toHaveBeenCalled()
+  })
+
   it('handles dataset and tag operations', async () => {
     const { client, request } = createHttpClientWithSpies()
     const kb = new KnowledgeBaseClient(client)
