@@ -74,14 +74,22 @@ vi.mock('@testing-library/react', async (importOriginal) => {
 
 // Avoid scheduling a setTimeout(0) per keystroke in user.type() / user.keyboard()
 // (especially expensive under vi.useFakeTimers({ shouldAdvanceTime: true }), which
-// stalls 20ms per tick). Keep default delay: 0 on pointer/click APIs so specs relying
-// on pre/post-click macrotask ticks (async queries, Base UI portals) keep working.
+// stalls 20ms per tick). Keep default delay: 0 on pointer/click APIs and flush a
+// single trailing tick via RTL's asyncWrapper after type()/keyboard() so components
+// scheduling setTimeout(0) or async work in onChange/onKeyDown (e.g. ChatInputArea
+// resize, MentionInput dropdown, workflow clipboard paste) settle cleanly without
+// act() warnings before the call resolves.
 vi.mock('@testing-library/user-event', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@testing-library/user-event')>()
+  const [actual, { getConfig }] = await Promise.all([
+    importOriginal<typeof import('@testing-library/user-event')>(),
+    import('@testing-library/dom'),
+  ])
   const originalSetup = actual.default.setup
   type UserEventSetup = typeof originalSetup
   type UserEventOptions = Parameters<UserEventSetup>[0]
   type UserEventInstance = ReturnType<UserEventSetup>
+
+  const flushTrailingTick = () => getConfig().asyncWrapper(() => Promise.resolve())
 
   const patchUserEventInstance = (
     user: UserEventInstance,
@@ -90,10 +98,18 @@ vi.mock('@testing-library/user-event', async (importOriginal) => {
     if (options?.delay !== undefined || options?.advanceTimers !== undefined) return user
     const originalSubSetup = user.setup
     const fastUser = originalSubSetup({ delay: null })
+    const keyboard: UserEventInstance['keyboard'] = async (...args) => {
+      await fastUser.keyboard(...args)
+      await flushTrailingTick()
+    }
+    const type: UserEventInstance['type'] = async (...args) => {
+      await fastUser.type(...args)
+      await flushTrailingTick()
+    }
     return {
       ...user,
-      keyboard: fastUser.keyboard,
-      type: fastUser.type,
+      keyboard,
+      type,
       setup: (subOptions) =>
         patchUserEventInstance(originalSubSetup(subOptions), {
           ...options,
