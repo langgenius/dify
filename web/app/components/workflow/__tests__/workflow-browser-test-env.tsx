@@ -2,8 +2,8 @@ import type { ReactElement } from 'react'
 import type { WorkflowProviderOptions } from './workflow-test-providers'
 import { ReactFlowProvider } from 'reactflow'
 import { render } from 'vitest-browser-react'
-import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
+import { consoleQueryKey } from '@/test/console/operation-hooks'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { fullWorkflowAccessControl } from '../hooks-store/store'
@@ -19,12 +19,12 @@ export async function renderWorkflowBrowserComponent(
   })
   const queryClient = options.queryClient ?? defaultClient
   seedModelProviderQueries(queryClient)
-  queryClient.setQueryData(consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }), [])
-  queryClient.setQueryData(consoleQuery.rag.pipelines.recommendedPlugins.get.queryKey(), {
+  queryClient.setQueryData(consoleQueryKey('workspaces.current.triggers.get', {}), [])
+  queryClient.setQueryData(consoleQueryKey('rag.pipelines.recommendedPlugins.get'), {
     installed_recommended_plugins: [],
     uninstalled_recommended_plugins: [],
   })
-  queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
+  queryClient.setQueryData(consoleQueryKey('spec.schemaDefinitions.get'), [])
   seedToolProviders(queryClient, {
     builtInTools: [],
     customTools: [],

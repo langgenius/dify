@@ -3,7 +3,7 @@ import type { ReactFlowInstance } from 'reactflow'
 import type { CommonNodeType } from '../../types'
 import { createElement, useLayoutEffect } from 'react'
 import { useNodes, useReactFlow } from 'reactflow'
-import { consoleQuery } from '@/service/console'
+import { consoleQueryKey } from '@/test/console/operation-hooks'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createNode } from '../../__tests__/fixtures'
@@ -32,7 +32,7 @@ export const renderNodeConfig = <T extends CommonNodeType, R>(
     workflowTools: [],
     mcpTools: [],
   })
-  queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
+  queryClient.setQueryData(consoleQueryKey('spec.schemaDefinitions.get'), [])
   let current: { config: R; flow: ReactFlowInstance }
   const Probe = ({ data }: { data: T }) => {
     const config = useConfig(nodeId, data)
