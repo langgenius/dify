@@ -110,9 +110,6 @@ export type IconPickerTriggerProps = Omit<DialogTriggerProps, 'render'> & {
 const iconPickerTriggerVariants = cva(
   [
     'group/icon-picker-trigger relative inline-flex shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0 align-middle select-none',
-    'motion-safe:transition-[transform,box-shadow] motion-safe:duration-150',
-    'not-disabled:not-data-disabled:hover:shadow-sm',
-    'motion-safe:not-disabled:not-data-disabled:active:scale-[0.97]',
     'disabled:cursor-not-allowed disabled:opacity-60 data-disabled:cursor-not-allowed data-disabled:opacity-60',
   ],
   {
@@ -139,8 +136,9 @@ const iconPickerTriggerVariants = cva(
 const iconPickerTriggerBadgeVariants = cva(
   [
     'pointer-events-none absolute inline-flex items-center justify-center rounded-full border-[0.5px] border-components-button-secondary-border bg-components-panel-on-panel-item-bg text-text-tertiary shadow-xs',
-    'motion-safe:transition motion-safe:duration-150',
-    'group-hover/icon-picker-trigger:border-components-button-secondary-border-hover group-hover/icon-picker-trigger:bg-components-panel-on-panel-item-bg-hover group-hover/icon-picker-trigger:text-text-primary motion-safe:group-hover/icon-picker-trigger:scale-105',
+    'transition-colors duration-150',
+    'group-hover/icon-picker-trigger:border-components-button-secondary-border-hover group-hover/icon-picker-trigger:bg-components-panel-on-panel-item-bg-hover group-hover/icon-picker-trigger:text-text-primary',
+    'group-data-popup-open/icon-picker-trigger:border-components-button-secondary-border-hover group-data-popup-open/icon-picker-trigger:bg-components-panel-on-panel-item-bg-hover group-data-popup-open/icon-picker-trigger:text-text-primary',
     'group-focus-visible/icon-picker-trigger:border-state-accent-solid group-focus-visible/icon-picker-trigger:text-text-accent',
     'group-disabled/icon-picker-trigger:hidden group-data-disabled/icon-picker-trigger:hidden',
   ],
