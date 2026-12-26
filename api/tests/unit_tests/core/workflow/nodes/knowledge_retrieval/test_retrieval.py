@@ -30,6 +30,7 @@ from services.knowledge.retrieval.metadata_filtering import MetadataFilterPlanne
 from services.knowledge.retrieval.records import RetrievalFinalizer
 from services.knowledge.retrieval.retrieval import (
     ExternalDatasetRetriever,
+    ExternalRetrievalCandidate,
     RetrievalDatasetSnapshot,
 )
 from services.knowledge.retrieval.routing_model import RoutingModelConfig
@@ -401,6 +402,90 @@ def test_multiple_retrieval_distinguishes_all_failures_from_empty_hits(
             )
             assert result.candidates == ()
     assert internal.retrieve.call_count == len(datasets)
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize("external_fails", [False, True])
+def test_external_attachment_noop_does_not_mask_failed_text_retrieval(
+    app: Flask, retrieval_dataset: RetrievalDatasetSnapshot, strict: bool, external_fails: bool
+) -> None:
+    dataset = replace(retrieval_dataset, provider="external")
+    external = create_autospec(ExternalDatasetRetriever, instance=True, spec_set=True)
+    no_hits: list[ExternalRetrievalCandidate] = []
+    external.retrieve.return_value = no_hits
+    if external_fails:
+        external.retrieve.side_effect = RuntimeError("external provider unavailable")
+    internal = create_autospec(InternalDatasetCandidateRetriever, instance=True, spec_set=True)
+    search = CandidateSearch(
+        internal_retrieval=internal,
+        external_retrieval=external,
+        reranker=create_autospec(CandidateReranker, instance=True, spec_set=True),
+    )
+    request = _request(dataset).model_copy(
+        update={"attachment_ids": ["image"], "top_k": 4, "fail_on_total_failure": strict}
+    )
+    with app.app_context():
+        if strict and external_fails:
+            with pytest.raises(RuntimeError, match="Retrieval failed for all selected knowledge bases"):
+                search.search_multiple(
+                    request=request, datasets=[dataset], document_filters={}, metadata_condition=None
+                )
+        else:
+            result = search.search_multiple(
+                request=request, datasets=[dataset], document_filters={}, metadata_condition=None
+            )
+            assert result.candidates == ()
+        attachment_only = search.search_multiple(
+            request=request.model_copy(update={"query": None}),
+            datasets=[dataset],
+            document_filters={},
+            metadata_condition=None,
+        )
+        assert attachment_only.candidates == ()
+    external.retrieve.assert_called_once()
+    internal.retrieve.assert_not_called()
+
+
+@pytest.mark.parametrize("image_matches", [False, True])
+def test_external_text_failure_preserves_successful_internal_image_lookup(
+    app: Flask, retrieval_dataset: RetrievalDatasetSnapshot, image_matches: bool
+) -> None:
+    external_dataset = replace(retrieval_dataset, id=str(uuid4()), provider="external")
+    external = create_autospec(ExternalDatasetRetriever, instance=True, spec_set=True)
+    external.retrieve.side_effect = RuntimeError("external provider unavailable")
+    internal = create_autospec(InternalDatasetCandidateRetriever, instance=True, spec_set=True)
+
+    def retrieve(*, attachment_ids: list[str] | None = None, **_kwargs: object) -> list[Document]:
+        if not attachment_ids:
+            raise RuntimeError("internal text provider unavailable")
+        if image_matches:
+            return [Document(page_content="image match", metadata={"doc_id": "image-doc", "score": 0.9})]
+        return []
+
+    internal.retrieve.side_effect = retrieve
+    search = CandidateSearch(
+        internal_retrieval=internal,
+        external_retrieval=external,
+        reranker=create_autospec(CandidateReranker, instance=True, spec_set=True),
+    )
+    request = _request(retrieval_dataset).model_copy(
+        update={
+            "dataset_ids": [external_dataset.id, retrieval_dataset.id],
+            "attachment_ids": ["image"],
+            "top_k": 4,
+            "fail_on_total_failure": True,
+        }
+    )
+    with app.app_context():
+        result = search.search_multiple(
+            request=request,
+            datasets=[external_dataset, retrieval_dataset],
+            document_filters={},
+            metadata_condition=None,
+        )
+    assert [candidate.page_content for candidate in result.candidates] == (["image match"] if image_matches else [])
+    assert internal.retrieve.call_count == 2
+    external.retrieve.assert_called_once()
 
 
 _RERANKING_MODEL = {"reranking_provider_name": "langgenius/tongyi/tongyi", "reranking_model_name": "qwen3-vl-rerank"}

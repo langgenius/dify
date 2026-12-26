@@ -515,6 +515,9 @@ class CandidateSearch:
             for dataset in datasets:
                 if cancel_event.is_set():
                     break
+                # External providers cannot search attachments. A skipped lookup is not a successful search.
+                if dataset.provider == "external" and not query:
+                    continue
                 document_filter = document_filters.get(dataset.id)
                 if dataset.provider != "external":
                     if request.metadata_filtering_mode != "disabled" and document_filter is None:
