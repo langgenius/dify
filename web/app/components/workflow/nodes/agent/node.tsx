@@ -1,8 +1,7 @@
-import type { FC } from 'react'
 import type { NodeProps } from '../../types'
 import type { ToolIconProps } from './components/tool-icon'
 import type { AgentNodeType } from './types'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
@@ -12,7 +11,7 @@ import { ModelBar } from './components/model-bar'
 import { ToolIcon } from './components/tool-icon'
 import useConfig from './use-config'
 
-const AgentNode: FC<NodeProps<AgentNodeType>> = (props) => {
+const AgentNode = (props: NodeProps<AgentNodeType>) => {
   const { inputs, currentStrategy, currentStrategyStatus, pluginDetail } = useConfig(
     props.id,
     props.data,
@@ -135,4 +134,4 @@ const AgentNode: FC<NodeProps<AgentNodeType>> = (props) => {
 
 AgentNode.displayName = 'AgentNode'
 
-export default memo(AgentNode)
+export default AgentNode

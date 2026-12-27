@@ -27,6 +27,7 @@ from models import Account, ApiToken, Tenant, TenantAccountJoin, TenantAccountRo
 from models.enums import ApiTokenType
 from models.model import App
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
+from services.app.initial_access import start_private
 from services.app_dsl_service import AppDslService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService
 from services.data_migration.entities import (
@@ -43,6 +44,7 @@ from services.data_migration.entities import (
     ResourceReportItem,
     ResourceType,
 )
+from services.data_migration.workflow_dsl import AgentToolLists
 from services.entities.dsl_entities import ImportStatus
 from services.tools.api_tools_manage_service import ApiToolManageService
 from services.tools.mcp_tools_manage_service import MCPToolManageService
@@ -365,6 +367,8 @@ class MigrationImportService:
         if import_result.app_id is None:
             raise MigrationDataError(f"Workflow import did not return an app id: {workflow_data.get('name')}")
         session.commit()
+        if import_result.created_app_id:
+            start_private(import_result.created_app_id)
         return import_result.app_id
 
     def _rewrite_workflow_dsl_provider_ids(self, dsl_content: str, id_mapping: dict[str, str]) -> str:
@@ -378,7 +382,7 @@ class MigrationImportService:
             if not isinstance(data, dict):
                 continue
             self._rewrite_tool_config_provider_id(data, id_mapping)
-            for tool_config in self._agent_tool_configs(data):
+            for tool_config in AgentToolLists.model_validate(data).configs:
                 self._rewrite_tool_config_provider_id(tool_config, id_mapping)
         return yaml.safe_dump(parsed, sort_keys=False, allow_unicode=True)
 
@@ -413,21 +417,6 @@ class MigrationImportService:
         if isinstance(workflow_graph, dict) and isinstance(workflow_graph.get("nodes"), list):
             nodes.extend(node for node in workflow_graph["nodes"] if isinstance(node, dict))
         return nodes
-
-    def _agent_tool_configs(self, data: dict[str, Any]) -> list[dict[str, Any]]:
-        configs = data.get("tools")
-        if isinstance(configs, list):
-            return [config for config in configs if isinstance(config, dict)]
-        agent_parameters = data.get("agent_parameters")
-        if not isinstance(agent_parameters, dict):
-            return []
-        tools_parameter = agent_parameters.get("tools")
-        if not isinstance(tools_parameter, dict):
-            return []
-        value = tools_parameter.get("value", [])
-        if not isinstance(value, list):
-            return []
-        return [config for config in value if isinstance(config, dict)]
 
     def _should_preserve_source_app_id(self, options: ImportOptions) -> bool:
         return options.id_strategy == IdStrategy.PRESERVE_ID
@@ -973,7 +962,7 @@ class MigrationImportService:
                 data = node.get("data") if isinstance(node, dict) else None
                 if not isinstance(data, dict):
                     continue
-                for tool_config in [data, *self._agent_tool_configs(data)]:
+                for tool_config in [data, *AgentToolLists.model_validate(data).configs]:
                     if not self._is_mcp_dependency_reference(tool_config, provider_id, provider_name):
                         continue
                     tool_label = self._mcp_tool_reference_label(node, tool_config)

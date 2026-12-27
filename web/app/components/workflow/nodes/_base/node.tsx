@@ -1,9 +1,9 @@
-import type { FC, ReactElement } from 'react'
+import type { ReactElement } from 'react'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { cloneElement, memo, useMemo, useRef } from 'react'
+import { cloneElement, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { ToolType } from '@/app/components/workflow/block-selector/types'
@@ -53,7 +53,7 @@ type BaseNodeProps = {
   data: NodeProps['data']
 }
 
-const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
+const BaseNode = ({ id, data, children }: BaseNodeProps) => {
   const { t } = useTranslation(['workflow', 'plugin', 'workflowLogic'])
   const nodeRef = useRef<HTMLDivElement>(null)
   const { nodesReadOnly } = useNodesReadOnly()
@@ -69,7 +69,6 @@ const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
   const canEdit = useHooksStore((s) => s.accessControl.canEdit)
   const { nodePanelPresence } = useCollaboration(appId, canEdit)
   const controlMode = useStore((s) => s.controlMode)
-  const renderNodeDecoration = useHooksStore((s) => s.renderNodeDecoration)
   const isContextMenuTarget = useStore(
     (s) => s.contextMenuTarget?.type === 'node' && s.contextMenuTarget.nodeId === id,
   )
@@ -152,7 +151,6 @@ const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
         height: isContainerNode(data.type) ? data.height : 'auto',
       }}
     >
-      {renderNodeDecoration?.(id)}
       {pluginInstallLocked && (
         <button
           type="button"
@@ -190,7 +188,7 @@ const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
           data._isBundled && 'shadow-lg!',
         )}
       >
-        {data._showAddVariablePopup && <AddVariablePopupWithPosition nodeId={id} nodeData={data} />}
+        {data._showAddVariablePopup && <AddVariablePopupWithPosition nodeId={id} />}
         {data.type === BlockEnum.Iteration && <NodeResizer nodeId={id} nodeData={data} />}
         {data.type === BlockEnum.Loop && <NodeResizer nodeId={id} nodeData={data} />}
         {!data._runningStatus && !nodesReadOnly && !data._isCandidate && (
@@ -276,4 +274,4 @@ const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
   )
 }
 
-export default memo(BaseNode)
+export default BaseNode

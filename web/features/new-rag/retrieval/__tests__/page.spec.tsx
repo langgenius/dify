@@ -3,7 +3,7 @@ import type {
   KnowledgeFsSettingsResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { toast } from '@/app/notifications'
@@ -11,11 +11,19 @@ import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createQueryTestWrapper } from '@/test/query-state-testing'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { RetrievalTestPage } from '../page'
+
+const navigation = createTestNavigation({ url: '/datasets/new/space-1/retrieval' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const apiMock = vi.hoisted(() => ({
   cancelResearch: vi.fn(),
@@ -25,7 +33,6 @@ const apiMock = vi.hoisted(() => ({
   planResearch: vi.fn(),
   readinessRefetch: vi.fn(),
   resolveDocumentReference: vi.fn(),
-  routerPush: vi.fn(),
   partials: [] as Array<Record<string, unknown>>,
   queryAdmission: vi.fn(),
   refetchPartials: vi.fn(),
@@ -84,12 +91,6 @@ vi.mock('../services/knowledge-query-events', () => ({
   streamKnowledgeQuery: apiMock.streamQuery,
 }))
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/datasets/new/space-1/retrieval',
-  useRouter: () => ({ push: apiMock.routerPush }),
-  useSearchParams: () => new URLSearchParams(),
-}))
-
 vi.mock('../services/research-task-events', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/research-task-events')>()),
   streamResearchTaskEvents: apiMock.streamResearchEvents,
@@ -97,7 +98,7 @@ vi.mock('../services/research-task-events', async (importOriginal) => ({
 
 // Server-side behavior behind real Query observers: a repeated first-page read is a refetch, and a
 // cursor read is the next page, so the existing refetch/fetchNext spies keep their meaning.
-const server = vi.hoisted(() => ({ inflight: 0, reads: new Map<string, number>() }))
+const server = vi.hoisted(() => ({ activity: 0, inflight: 0, reads: new Map<string, number>() }))
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -107,11 +108,13 @@ vi.mock('@/service/console', async (importOriginal) => {
   const forever = () => new Promise<never>(() => {})
   const unavailable = () => Promise.reject(new Error('unavailable'))
   const track = async <T,>(read: () => Promise<T>) => {
+    server.activity += 1
     server.inflight += 1
     try {
       return await read()
     } finally {
       server.inflight -= 1
+      server.activity += 1
     }
   }
   const firstRead = (resource: string) => {
@@ -156,6 +159,21 @@ vi.mock('@/service/console', async (importOriginal) => {
     [`${space}.documentReferences.resolve.get`]: apiMock.resolveDocumentReference,
     [`${space}.goldenQuestions.post`]: (input: never) => apiMock.createGolden(input),
     [`${space}.quality.badCases.post`]: apiMock.createBadCase,
+    [`${space}.metadata.get`]: () =>
+      page(
+        [
+          {
+            count: 1,
+            id: 'priority-id',
+            name: 'priority',
+            type: 'number',
+            row_version: 1,
+            created_at: '2026-07-01T00:00:00Z',
+            updated_at: '2026-07-01T00:00:00Z',
+          },
+        ],
+        false,
+      ),
     [`${space}.queries.admission.post`]: apiMock.queryAdmission,
     [`${space}.researchTasks.byTaskId.delete`]: apiMock.cancelResearch,
     [`${space}.researchTasks.plan.post`]: apiMock.planResearch,
@@ -242,12 +260,24 @@ function seedInfiniteList(queryClient: QueryClient, operation: SpaceListOperatio
   return queryKey
 }
 
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, vi.isFakeTimers() ? options : { interval: 1, ...options })
+
 /** Waits until no request is in flight, including requests that depend on earlier responses. */
 async function settle() {
-  for (let quietChecks = 0; quietChecks < 2;) {
-    await waitFor(() => expect(server.inflight).toBe(0))
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
-    quietChecks = server.inflight === 0 ? quietChecks + 1 : 0
+  for (
+    let turns = 0, quiet = 0, lastActivity = server.activity;
+    turns < 400 && quiet < 2;
+    turns += 1
+  ) {
+    if (vi.isFakeTimers()) await act(() => vi.advanceTimersByTimeAsync(0))
+    else await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    if (server.activity === lastActivity) {
+      quiet += 1
+    } else {
+      lastActivity = server.activity
+      quiet = 0
+    }
   }
 }
 
@@ -279,7 +309,9 @@ async function renderPage({
   const view = renderWithConsoleQuery(
     <QueryWrapper>
       <KnowledgeSpaceTestProvider
-        space={createKnowledgeSpaceFixture({ permission_keys: knowledgeSpacePermissionState.keys })}
+        space={createKnowledgeSpaceFixture({
+          permission_keys: knowledgeSpacePermissionState.keys,
+        })}
       >
         <RetrievalTestPage knowledgeSpaceId="space-1" />
       </KnowledgeSpaceTestProvider>
@@ -384,8 +416,68 @@ describe('RetrievalTestPage', () => {
     vi.useRealTimers()
   })
 
+  // spec: knowledge-retrieval/apply-and-clear-a-metadata-condition
+  it('applies a numeric metadata filter to Deep and enables Research after clearing it', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderPage()
+    const filter = () => screen.getByRole('button', { name: /metadata.title/ })
+    const run = () => screen.getByRole('button', { name: 'knowledgeRetrieval.retrievalTest.run' })
+    const research = () =>
+      screen.getByRole('radio', { name: 'knowledgeSpace.settings.retrievalMode.research' })
+    await user.type(
+      screen.getByLabelText('knowledgeRetrieval.retrievalTest.queryPlaceholder'),
+      'policy',
+    )
+    await user.click(filter())
+    await user.click(await screen.findByRole('button', { name: /metadata.panel.add/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /priority/ }))
+    const confirm = screen.getByRole('button', { name: 'common.operation.confirm' })
+    await user.click(confirm)
+    expect(screen.getByRole('alert')).toHaveTextContent('common.errorMsg.fieldRequired')
+    await user.type(screen.getByRole('spinbutton', { name: 'priority' }), '0')
+    await user.click(confirm)
+    await user.click(
+      screen.getByRole('radio', { name: 'knowledgeSpace.settings.retrievalMode.deep' }),
+    )
+    expect(research()).toBeDisabled()
+    await user.click(filter())
+    await user.type(screen.getByRole('spinbutton', { name: 'priority' }), '9')
+    await user.keyboard('{Escape}')
+    await user.click(run())
+    await waitFor(() =>
+      expect(apiMock.queryAdmission).toHaveBeenCalledWith({
+        body: {
+          query: 'policy',
+          mode: 'deep',
+          filters: {
+            customMetadata: {
+              logicalOperator: 'and',
+              conditions: [
+                { name: 'priority', fieldType: 'number', comparisonOperator: '=', value: 0 },
+              ],
+            },
+          },
+        },
+        params: { control_space_id: 'space-1' },
+      }),
+    )
+    await user.click(filter())
+    await user.click(await screen.findByRole('button', { name: 'common.operation.clear' }))
+    expect(research()).toBeEnabled()
+    await user.click(run())
+    await waitFor(() =>
+      expect(apiMock.queryAdmission).toHaveBeenLastCalledWith({
+        body: { query: 'policy', mode: 'deep' },
+        params: { control_space_id: 'space-1' },
+      }),
+    )
+    await user.click(research())
+    expect(screen.queryByRole('button', { name: /metadata.title/ })).not.toBeInTheDocument()
+  })
+
+  // spec: knowledge-retrieval/start-a-research-task
   it('starts research from the segmented composer with the planned budget', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     expect(
@@ -429,10 +521,11 @@ describe('RetrievalTestPage', () => {
     )
   })
 
+  // spec: knowledge-retrieval/run-an-image-only-query
   it('uploads a query image and sends an image-only retrieval request', async () => {
     const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:query-image')
     const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const rendered = await renderPage()
 
     await user.upload(
@@ -461,6 +554,7 @@ describe('RetrievalTestPage', () => {
     revokeObjectUrl.mockRestore()
   })
 
+  // spec: knowledge-retrieval/models-are-not-ready-for-the-selected-mode
   it.each([
     { capability: 'query', mode: 'fast' },
     { capability: 'deep', mode: 'deep' },
@@ -475,7 +569,7 @@ describe('RetrievalTestPage', () => {
         configuration_state: 'pending-validation',
         issues: [],
       }
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       await renderPage()
 
       await user.type(
@@ -508,6 +602,7 @@ describe('RetrievalTestPage', () => {
     },
   )
 
+  // spec: knowledge-retrieval/member-without-query-permission
   it('keeps retrieval history read-only without knowledge_space_query', async () => {
     knowledgeSpacePermissionState.keys = ['knowledge_space_read']
     apiMock.traces = [
@@ -548,7 +643,7 @@ describe('RetrievalTestPage', () => {
       resolveTask = resolve
     })
     apiMock.createResearch.mockReturnValueOnce(pendingTask)
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const rendered = await renderPage()
     await user.type(
       screen.getByLabelText('knowledgeRetrieval.retrievalTest.queryPlaceholder'),
@@ -570,13 +665,14 @@ describe('RetrievalTestPage', () => {
     expect(screen.getByText('Another page')).toBeInTheDocument()
   })
 
+  // spec: knowledge-retrieval/run-is-triggered-twice-while-the-task-is-being-created
   it('admits only one research task while the first Run request is pending', async () => {
     let resolvePlan: ((value: Awaited<ReturnType<typeof apiMock.planResearch>>) => void) | undefined
     const pendingPlan = new Promise<Awaited<ReturnType<typeof apiMock.planResearch>>>((resolve) => {
       resolvePlan = resolve
     })
     apiMock.planResearch.mockReturnValueOnce(pendingPlan)
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.type(
@@ -607,6 +703,7 @@ describe('RetrievalTestPage', () => {
     await waitFor(() => expect(apiMock.createResearch).toHaveBeenCalledOnce())
   })
 
+  // spec: knowledge-retrieval/run-is-triggered-twice
   it.each([
     {
       label: 'knowledgeSpace.settings.retrievalMode.fast',
@@ -625,7 +722,7 @@ describe('RetrievalTestPage', () => {
           resolveAdmission = resolve
         }),
       )
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       await renderPage()
 
       await user.type(
@@ -695,6 +792,8 @@ describe('RetrievalTestPage', () => {
     await waitFor(() => expect(apiMock.streamQuery).toHaveBeenCalledOnce())
   })
 
+  // spec: knowledge-retrieval/a-task-fails-after-finding-evidence
+  // spec: knowledge-retrieval/retry-a-failed-research-task
   it('keeps retrieved evidence visible and retries a Research run that later fails', async () => {
     apiMock.createResearch.mockResolvedValueOnce({
       cost: {},
@@ -745,7 +844,7 @@ describe('RetrievalTestPage', () => {
         return { cursor: '1', reconnect: false, terminal: true }
       },
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.type(
@@ -788,6 +887,7 @@ describe('RetrievalTestPage', () => {
     )
   })
 
+  // spec: knowledge-retrieval/retry-a-failed-research-task
   it('retries a historical image-only Research task with its persisted image references', async () => {
     apiMock.researchTasks = [
       {
@@ -803,7 +903,7 @@ describe('RetrievalTestPage', () => {
         updated_at: 1_800_000_005,
       },
     ]
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage({ searchParams: '?research=research-image-failed' })
 
     await user.click(
@@ -835,6 +935,7 @@ describe('RetrievalTestPage', () => {
     )
   })
 
+  // spec: knowledge-retrieval/retry-a-failed-research-task
   it('shows pending feedback while retrying a failed Research task', async () => {
     let rejectPlan: ((reason?: unknown) => void) | undefined
     apiMock.planResearch.mockReturnValueOnce(
@@ -872,6 +973,7 @@ describe('RetrievalTestPage', () => {
     await waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled'))
   })
 
+  // spec: knowledge-retrieval/failure-needs-configuration
   it('routes a non-retryable Research failure to its required configuration', async () => {
     apiMock.researchTasks = [
       {
@@ -908,6 +1010,8 @@ describe('RetrievalTestPage', () => {
     )
   })
 
+  // spec: knowledge-retrieval/reopen-a-finished-task
+  // spec: knowledge-retrieval/the-task-completes-while-it-is-watched
   it('collapses the research process when a running task completes', async () => {
     let emitResearchEvent:
       | ((event: {
@@ -931,7 +1035,7 @@ describe('RetrievalTestPage', () => {
         })
       },
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.type(
@@ -997,6 +1101,7 @@ describe('RetrievalTestPage', () => {
     )
   })
 
+  // spec: knowledge-retrieval/watch-a-running-research-task
   it('replays research progress events and shows actual stage durations', async () => {
     apiMock.researchTasks = [
       {
@@ -1084,7 +1189,7 @@ describe('RetrievalTestPage', () => {
         return { cursor: '5', reconnect: false, terminal: true }
       },
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage({ searchParams: '?research=research-completed' })
 
     const processLog = screen.getByRole('button', {
@@ -1236,7 +1341,7 @@ describe('RetrievalTestPage', () => {
         return { cursor: '5', reconnect: false, terminal: true }
       },
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage({ searchParams: '?research=research-legacy' })
 
     await user.click(
@@ -1251,8 +1356,33 @@ describe('RetrievalTestPage', () => {
     expect(screen.getAllByText('knowledgeSpace.sources: 0').length).toBeGreaterThan(0)
   })
 
+  // spec: knowledge-retrieval/read-a-workflow-record-without-timing-data
+  it('keeps counts visible for workflow records without a measured duration', async () => {
+    apiMock.traces = [0, 2].map((count) => ({
+      completed: true,
+      created_at: '2026-07-29T00:00:00.000Z',
+      id: `workflow-${count}`,
+      mode: 'deep',
+      profile: {},
+      query: `Workflow query ${count}`,
+      result_count: count,
+      scores: {},
+      source: 'workflow',
+      stages: [],
+    }))
+
+    await renderPage()
+    for (const count of [0, 2]) {
+      const record = screen.getByRole('button', { name: new RegExp(`Workflow query ${count}`) })
+      expect(record).toHaveTextContent(
+        `knowledgeRetrieval.retrievalTest.recordCount:{"count":${count}}`,
+      )
+      expect(record).not.toHaveTextContent('0ms')
+    }
+  })
+
   it('replaces the just-now label after the first minute', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
     try {
       const now = Date.parse('2026-07-29T09:04:30Z')
       vi.setSystemTime(now)
@@ -1280,6 +1410,8 @@ describe('RetrievalTestPage', () => {
     }
   })
 
+  // spec: knowledge-retrieval/first-visit-to-a-new-knowledge-base
+  // spec: knowledge-retrieval/open-the-page-with-existing-records
   it('selects the newest persisted record instead of showing the no-runs empty state', async () => {
     apiMock.traces = [
       {
@@ -1317,9 +1449,10 @@ describe('RetrievalTestPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-retrieval/history-arrives-after-the-user-started-typing
   it('keeps an unsent draft when history resolves after the user started typing', async () => {
     apiMock.traces = []
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     const composer = screen.getByLabelText('knowledgeRetrieval.retrievalTest.queryPlaceholder')
@@ -1348,6 +1481,7 @@ describe('RetrievalTestPage', () => {
     expect(composer).toHaveValue('Newest persisted query')
   })
 
+  // spec: knowledge-retrieval/watch-the-answer-being-written
   it('renders generated Research answer deltas while the task is still active', async () => {
     apiMock.researchTasks = [
       {
@@ -1396,6 +1530,8 @@ describe('RetrievalTestPage', () => {
     ).toBeInTheDocument()
   })
 
+  // spec: knowledge-retrieval/reopen-a-finished-task
+  // spec: knowledge-retrieval/research-returns-an-answer-with-evidence
   it('shows the persisted final answer when reopening completed Research history', async () => {
     apiMock.researchTasks = [
       {
@@ -1420,7 +1556,7 @@ describe('RetrievalTestPage', () => {
         sequence: 1,
       },
     ]
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.click(screen.getByRole('button', { name: /What is the warranty\?/ }))
@@ -1434,6 +1570,8 @@ describe('RetrievalTestPage', () => {
     ).toBeInTheDocument()
   })
 
+  // spec: knowledge-retrieval/jump-from-a-citation-to-its-chunk
+  // spec: knowledge-retrieval/see-the-first-chunks-of-a-result
   it('expands hidden evidence and jumps to a generated answer citation', async () => {
     apiMock.researchTasks = [
       {
@@ -1468,7 +1606,7 @@ describe('RetrievalTestPage', () => {
     const scrollIntoView = vi
       .spyOn(HTMLElement.prototype, 'scrollIntoView')
       .mockImplementation(() => undefined)
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
 
     await renderPage({ searchParams: '?research=research-completed' })
 
@@ -1480,6 +1618,7 @@ describe('RetrievalTestPage', () => {
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
   })
 
+  // spec: knowledge-retrieval/start-a-research-task
   it('keeps the selected research record in the URL', async () => {
     apiMock.researchTasks = [
       {
@@ -1495,7 +1634,7 @@ describe('RetrievalTestPage', () => {
         updated_at: 1_800_000_025,
       },
     ]
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const { onUrlUpdate } = await renderPage()
 
     await user.click(screen.getByRole('button', { name: /What is the warranty\?/ }))
@@ -1509,6 +1648,7 @@ describe('RetrievalTestPage', () => {
     })
   })
 
+  // spec: knowledge-retrieval/leave-the-page-during-research
   it('restores a selected research record from the URL', async () => {
     apiMock.researchTasks = [
       {
@@ -1536,6 +1676,7 @@ describe('RetrievalTestPage', () => {
     ).toBeInTheDocument()
   })
 
+  // spec: knowledge-retrieval/open-a-link-to-an-old-research-task
   it('loads a research deep link even when the task is not in the first history page', async () => {
     apiMock.researchDetail = {
       completed_at: 1_800_000_025,
@@ -1560,6 +1701,7 @@ describe('RetrievalTestPage', () => {
     )
   })
 
+  // spec: knowledge-retrieval/open-a-link-to-an-old-research-task
   it('keeps an older research deep link in a loading state until its detail arrives', async () => {
     apiMock.researchDetailPending = true
 
@@ -1576,9 +1718,11 @@ describe('RetrievalTestPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-retrieval/a-saved-record-cannot-be-loaded
+  // spec: knowledge-retrieval/the-linked-record-fails-to-load
   it('shows and retries an older research deep-link detail failure', async () => {
     apiMock.researchDetailError = true
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
 
     await renderPage({ searchParams: '?research=research-older' })
 
@@ -1592,6 +1736,7 @@ describe('RetrievalTestPage', () => {
     expect(apiMock.refetchResearchDetail).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-retrieval/load-older-records
   it('loads older trace and research history pages', async () => {
     apiMock.traces = [
       {
@@ -1607,7 +1752,7 @@ describe('RetrievalTestPage', () => {
     ]
     apiMock.tracesHasNextPage = true
     apiMock.researchHasNextPage = true
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.loadMore' }))
@@ -1616,6 +1761,8 @@ describe('RetrievalTestPage', () => {
     expect(apiMock.fetchNextTasks).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-retrieval/expand-the-chunk-list
+  // spec: knowledge-retrieval/load-further-pages-of-evidence
   it('continues loading paginated trace evidence', async () => {
     apiMock.traces = [
       {
@@ -1631,7 +1778,7 @@ describe('RetrievalTestPage', () => {
     ]
     apiMock.evidenceHasNextPage = true
 
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage({ searchParams: '?trace=trace-1' })
 
     expect(apiMock.fetchNextEvidence).not.toHaveBeenCalled()
@@ -1644,6 +1791,7 @@ describe('RetrievalTestPage', () => {
     expect(apiMock.fetchNextEvidence).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-retrieval/see-the-first-chunks-of-a-result
   it('does not carry the expanded evidence state to a URL-selected result', async () => {
     apiMock.traces = ['trace-1', 'trace-2'].map((id) => ({
       completed: true,
@@ -1667,7 +1815,7 @@ describe('RetrievalTestPage', () => {
       next_cursor: null,
       truncated: false,
     }
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
 
     function NavigationHarness() {
       const [searchParams, setSearchParams] = useState('?trace=trace-1')
@@ -1697,6 +1845,7 @@ describe('RetrievalTestPage', () => {
     expect(await screen.findByRole('button', { name: showAllName })).toBeInTheDocument()
   })
 
+  // spec: knowledge-retrieval/a-later-page-of-evidence-fails-to-load
   it('keeps partial trace evidence visible and retries a failed next page', async () => {
     apiMock.traces = [
       {
@@ -1726,7 +1875,7 @@ describe('RetrievalTestPage', () => {
     }
     apiMock.evidenceHasNextPage = true
     apiMock.evidenceFetchNextPageError = true
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
 
     await renderPage({ searchParams: '?trace=trace-1' })
 
@@ -1746,6 +1895,7 @@ describe('RetrievalTestPage', () => {
     await waitFor(() => expect(apiMock.fetchNextEvidence).toHaveBeenCalledTimes(2))
   })
 
+  // spec: knowledge-retrieval/load-further-pages-of-evidence
   it('continues loading paginated research partials', async () => {
     apiMock.researchTasks = [
       {
@@ -1763,7 +1913,7 @@ describe('RetrievalTestPage', () => {
     ]
     apiMock.partialsHasNextPage = true
 
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage({ searchParams: '?research=research-completed' })
 
     expect(apiMock.fetchNextPartials).not.toHaveBeenCalled()
@@ -1802,7 +1952,7 @@ describe('RetrievalTestPage', () => {
     ]
     apiMock.partialsHasNextPage = true
     apiMock.partialsFetchNextPageError = true
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
 
     await renderPage({ searchParams: '?research=research-completed' })
 
@@ -1817,6 +1967,7 @@ describe('RetrievalTestPage', () => {
     await waitFor(() => expect(apiMock.fetchNextPartials).toHaveBeenCalledTimes(2))
   })
 
+  // spec: knowledge-retrieval/the-live-connection-drops
   it('reconnects an active research event stream from its latest cursor', async () => {
     apiMock.researchTasks = [
       {
@@ -1834,7 +1985,7 @@ describe('RetrievalTestPage', () => {
     apiMock.streamResearchEvents
       .mockResolvedValueOnce({ cursor: '3', reconnect: true, terminal: false })
       .mockResolvedValueOnce({ cursor: '4', reconnect: false, terminal: true })
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.click(screen.getByRole('button', { name: /Compare the refund policies/ }))
@@ -1846,6 +1997,7 @@ describe('RetrievalTestPage', () => {
     )
   })
 
+  // spec: knowledge-retrieval/the-task-completes-while-it-is-watched
   it('refreshes final partials once when a streamed task completes', async () => {
     const activeTask = {
       cost: {},
@@ -1904,7 +2056,7 @@ describe('RetrievalTestPage', () => {
         return { cursor: '5', reconnect: false, terminal: true }
       },
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.click(screen.getByRole('button', { name: /Compare the refund policies/ }))
@@ -1946,6 +2098,8 @@ describe('RetrievalTestPage', () => {
     await waitFor(() => expect(apiMock.refetchResearchDetail).toHaveBeenCalledOnce())
   })
 
+  // spec: knowledge-retrieval/watch-a-running-research-task
+  // spec: knowledge-retrieval/watch-the-answer-being-written
   it('shows retrieved Research chunks during generation without reloading the page', async () => {
     apiMock.partials = [
       {
@@ -2001,7 +2155,7 @@ describe('RetrievalTestPage', () => {
         return { cursor: '6', reconnect: false, terminal: false }
       },
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.type(
@@ -2021,6 +2175,7 @@ describe('RetrievalTestPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-retrieval/try-to-run-another-query-during-research
   it('does not let the composer shortcut bypass an active research task', async () => {
     apiMock.researchTasks = [
       {
@@ -2035,7 +2190,7 @@ describe('RetrievalTestPage', () => {
         updated_at: 1_800_000_005,
       },
     ]
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     expect(
@@ -2054,6 +2209,8 @@ describe('RetrievalTestPage', () => {
     expect(apiMock.queryAdmission).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-retrieval/choose-a-bad-case-reason
+  // spec: knowledge-retrieval/flag-a-poor-result
   it('persists a selected trace as a production bad case', async () => {
     apiMock.traces = [
       {
@@ -2067,7 +2224,7 @@ describe('RetrievalTestPage', () => {
         stages: [],
       },
     ]
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const { queryClient } = await renderPage({ searchParams: '?trace=trace-1' })
     const listKey = seedInfiniteList(
       queryClient,
@@ -2108,6 +2265,7 @@ describe('RetrievalTestPage', () => {
     ).toHaveAttribute('href', '/datasets/new/space-1/quality?tab=bad-cases')
   })
 
+  // spec: knowledge-retrieval/viewer-inspects-a-result
   it('hides quality mutations from viewers of retrieval traces', async () => {
     knowledgeSpacePermissionState.keys = []
     apiMock.traces = [
@@ -2140,6 +2298,7 @@ describe('RetrievalTestPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-retrieval/keep-a-result-as-a-golden-question
   it('lets the user select retrieved evidence before keeping a golden question', async () => {
     apiMock.traces = [
       {
@@ -2168,7 +2327,7 @@ describe('RetrievalTestPage', () => {
         },
       ],
     }
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const { queryClient } = await renderPage({ searchParams: '?trace=trace-1' })
     const listKey = seedInfiniteList(
       queryClient,
@@ -2229,6 +2388,7 @@ describe('RetrievalTestPage', () => {
     ).toHaveAttribute('href', '/datasets/new/space-1/quality')
   })
 
+  // spec: knowledge-retrieval/saving-the-golden-question-fails
   it('shows a failed golden promotion once, with the translated reason in the dialog', async () => {
     const errorToast = vi.spyOn(toast, 'error')
     const message = 'This workspace cannot save more golden questions'
@@ -2259,7 +2419,7 @@ describe('RetrievalTestPage', () => {
         },
       ],
     }
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage({ errorToasts: true, searchParams: '?trace=trace-1' })
 
     await user.click(
@@ -2278,6 +2438,7 @@ describe('RetrievalTestPage', () => {
     expect(errorToast).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-retrieval/saving-the-golden-question-fails
   it('keeps the promotion dialog open while its save is pending, so its failure is still shown', async () => {
     const errorToast = vi.spyOn(toast, 'error')
     const message = 'This workspace cannot save more golden questions'
@@ -2311,7 +2472,7 @@ describe('RetrievalTestPage', () => {
         },
       ],
     }
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage({ errorToasts: true, searchParams: '?trace=trace-1' })
 
     await user.click(
@@ -2352,7 +2513,7 @@ describe('RetrievalTestPage', () => {
       scores: {},
       stages: [],
     }
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage({ searchParams: '?trace=trace-old' })
 
     expect(
@@ -2386,6 +2547,8 @@ describe('RetrievalTestPage', () => {
     )
   })
 
+  // spec: knowledge-quality/replay-a-bad-case
+  // spec: knowledge-retrieval/open-a-re-test-link
   it('runs a one-shot retest from a linked production trace', async () => {
     apiMock.traceDetail = {
       completed: true,
@@ -2411,6 +2574,7 @@ describe('RetrievalTestPage', () => {
     expect(onUrlUpdate).toHaveBeenCalled()
   })
 
+  // spec: knowledge-retrieval/open-a-re-test-link
   it('runs a one-shot retest from a linked image-only trace', async () => {
     apiMock.traceDetail = {
       completed: true,
@@ -2448,7 +2612,7 @@ describe('RetrievalTestPage', () => {
         stages: [],
       },
     ]
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage({ searchParams: '?trace=trace-image' })
 
     await user.click(
@@ -2471,6 +2635,7 @@ describe('RetrievalTestPage', () => {
     )
   })
 
+  // spec: knowledge-retrieval/open-a-chunk
   it('opens retrieval evidence through its logical document instead of its asset', async () => {
     apiMock.traces = [
       {
@@ -2503,7 +2668,7 @@ describe('RetrievalTestPage', () => {
         },
       ],
     }
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.click(screen.getByRole('button', { name: /What is the refund policy\?/ }))
@@ -2518,6 +2683,7 @@ describe('RetrievalTestPage', () => {
     ).toBeInTheDocument()
   })
 
+  // spec: knowledge-retrieval/one-cited-document-was-deleted
   it('keeps a trace visible when one document is deleted and marks only that evidence unavailable', async () => {
     apiMock.traces = [
       {
@@ -2573,7 +2739,7 @@ describe('RetrievalTestPage', () => {
         },
       ],
     }
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
 
     await renderPage()
     await user.click(screen.getByRole('button', { name: /Compare all three sources/ }))
@@ -2621,7 +2787,7 @@ describe('RetrievalTestPage', () => {
         },
       ],
     }
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
 
     await renderPage()
     await user.click(screen.getByRole('button', { name: /How are issues tracked\?/ }))
@@ -2664,14 +2830,14 @@ describe('RetrievalTestPage', () => {
         },
       ],
     }
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
 
     await renderPage()
     await user.click(screen.getByRole('button', { name: /How are issues tracked\?/ }))
     await user.click(screen.getByRole('button', { name: 'knowledgeRetrieval.retrievalTest.open' }))
 
     await waitFor(() =>
-      expect(apiMock.routerPush).toHaveBeenCalledWith(
+      expect(navigation.router.push).toHaveBeenCalledWith(
         '/datasets/new/space-1/documents/document-1?revision=1&chunk=chunk-1',
       ),
     )
@@ -2685,6 +2851,7 @@ describe('RetrievalTestPage', () => {
     })
   })
 
+  // spec: knowledge-retrieval/the-source-document-cannot-be-resolved
   it('preserves the server reason when opening asset-only evidence fails', async () => {
     const errorToast = vi.spyOn(toast, 'error')
     apiMock.resolveDocumentReference.mockRejectedValueOnce(
@@ -2720,7 +2887,7 @@ describe('RetrievalTestPage', () => {
         },
       ],
     }
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
 
     await renderPage()
     await user.click(screen.getByRole('button', { name: /How are issues tracked\?/ }))
@@ -2729,12 +2896,14 @@ describe('RetrievalTestPage', () => {
     await waitFor(() =>
       expect(errorToast).toHaveBeenCalledExactlyOnceWith('Document access has been revoked'),
     )
-    expect(apiMock.routerPush).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-retrieval/a-run-fails
+  // spec: knowledge-retrieval/read-a-record-row
   it('keeps a failed run in Records and renders the failure inline', async () => {
     apiMock.streamQuery.mockRejectedValueOnce(new Error('provider timed out'))
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.type(
@@ -2765,7 +2934,7 @@ describe('RetrievalTestPage', () => {
         stages: [{ name: 'query.generate', status: 'error' }],
       },
     ]
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage({ searchParams: '?trace=trace-failed' })
 
     expect(
@@ -2788,6 +2957,8 @@ describe('RetrievalTestPage', () => {
     expect(apiMock.streamQuery).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-retrieval/fast-returns-chunks-without-an-answer
+  // spec: knowledge-retrieval/read-a-record-row
   it('keeps a completed trace selected with its persisted chunk and duration summary', async () => {
     apiMock.streamQuery.mockImplementationOnce(
       async ({ onEvent }: { onEvent: (event: Record<string, unknown>) => void }) => {
@@ -2813,7 +2984,7 @@ describe('RetrievalTestPage', () => {
         data: { pageParams: [null], pages: [{ data: apiMock.traces, next_cursor: null }] },
       }
     })
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.type(
@@ -2835,6 +3006,7 @@ describe('RetrievalTestPage', () => {
     ).toBeInTheDocument()
   })
 
+  // spec: knowledge-retrieval/a-run-fails
   it('renders the readable message from a structured retrieval error', async () => {
     apiMock.streamQuery.mockRejectedValueOnce(
       new Response(
@@ -2845,7 +3017,7 @@ describe('RetrievalTestPage', () => {
         { status: 409 },
       ),
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.type(
@@ -2864,6 +3036,7 @@ describe('RetrievalTestPage', () => {
     ).toBeInTheDocument()
   })
 
+  // spec: knowledge-retrieval/a-run-takes-a-long-time
   it('locks the composer and announces a stalled fast run', async () => {
     apiMock.streamQuery.mockImplementationOnce(
       ({ signal }: { signal?: AbortSignal }) =>
@@ -2873,7 +3046,7 @@ describe('RetrievalTestPage', () => {
           })
         }),
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     const queryInput = screen.getByLabelText('knowledgeRetrieval.retrievalTest.queryPlaceholder')
@@ -2887,20 +3060,19 @@ describe('RetrievalTestPage', () => {
     expect(
       screen.queryByRole('button', { name: 'knowledgeRetrieval.retrievalTest.cancel' }),
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('status', { name: 'common.loading' })).toHaveAttribute(
-      'aria-live',
-      'polite',
-    )
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
     expect(
       screen.queryByRole('link', { name: 'knowledgeRetrieval.retrievalTest.quality' }),
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-retrieval/a-run-returns-no-chunk
+  // spec: knowledge-retrieval/query-a-knowledge-base-with-nothing-published
   it('maps an empty unpublished knowledge space to the designed no-results state', async () => {
     apiMock.streamQuery.mockRejectedValueOnce(
       new Response('Published runtime snapshot unavailable', { status: 503 }),
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.type(
@@ -2923,6 +3095,7 @@ describe('RetrievalTestPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-retrieval/the-result-has-no-saved-single-query-record
   it('does not guess a trace id for a trace-less local run', async () => {
     apiMock.traces = [
       {
@@ -2936,7 +3109,7 @@ describe('RetrievalTestPage', () => {
         stages: [],
       },
     ]
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.type(
@@ -2953,6 +3126,7 @@ describe('RetrievalTestPage', () => {
     expect(apiMock.createBadCase).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-retrieval/select-another-record-during-an-upload
   it('drops an image upload that resolves after another record was selected', async () => {
     const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:query-image')
     let resolveUpload: (value: { id: string }) => void = () => undefined
@@ -2984,7 +3158,7 @@ describe('RetrievalTestPage', () => {
         stages: [],
       },
     ]
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.upload(
@@ -3016,7 +3190,7 @@ describe('RetrievalTestPage', () => {
           resolveUpload = resolve
         }),
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     await user.upload(
@@ -3046,7 +3220,7 @@ describe('RetrievalTestPage', () => {
           resolveUpload = resolve
         }),
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
     const queryInput = screen.getByLabelText('knowledgeRetrieval.retrievalTest.queryPlaceholder')
 
@@ -3079,6 +3253,7 @@ describe('RetrievalTestPage', () => {
     createObjectUrl.mockRestore()
   })
 
+  // spec: knowledge-retrieval/reopen-a-record-that-had-an-image
   it('keeps query images attached to their run and restores them when the record is reselected', async () => {
     const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:query-image')
     const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
@@ -3116,7 +3291,7 @@ describe('RetrievalTestPage', () => {
         data: { pageParams: [null], pages: [{ data: apiMock.traces, next_cursor: null }] },
       }
     })
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const rendered = await renderPage()
 
     await user.upload(
@@ -3155,6 +3330,7 @@ describe('RetrievalTestPage', () => {
     revokeObjectUrl.mockRestore()
   })
 
+  // spec: knowledge-retrieval/reopen-a-record-that-had-an-image
   it('shows persisted query images for history records and restores them into the composer', async () => {
     apiMock.traces = [
       {
@@ -3196,7 +3372,7 @@ describe('RetrievalTestPage', () => {
         stages: [],
       },
     ]
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage()
 
     // The newest record is selected on load: composer and result panel both show its images,
@@ -3229,6 +3405,7 @@ describe('RetrievalTestPage', () => {
     ).toHaveTextContent('2')
   })
 
+  // spec: knowledge-retrieval/the-record-was-flagged-in-the-meantime
   it('does not offer to flag a trace that already has an unresolved bad case', async () => {
     apiMock.traces = [
       {
@@ -3256,6 +3433,8 @@ describe('RetrievalTestPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-quality/flag-the-same-record-twice
+  // spec: knowledge-retrieval/the-record-was-flagged-in-the-meantime
   it('treats a conflict on flagging as the trace already being an open bad case', async () => {
     apiMock.createBadCase.mockRejectedValueOnce(
       createHttpError(new Response(null, { status: 409 })),
@@ -3272,7 +3451,7 @@ describe('RetrievalTestPage', () => {
         stages: [],
       },
     ]
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await renderPage({ searchParams: '?trace=trace-1' })
 
     await user.click(

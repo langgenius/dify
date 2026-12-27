@@ -13,12 +13,13 @@ client.
 import logging
 import time
 import urllib.request
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from http.client import HTTPResponse
 from http.cookiejar import Cookie, CookieJar
-from typing import Any, override
+from types import MappingProxyType
+from typing import Any, Final, override
 
 import httpx
 from pydantic import TypeAdapter, ValidationError
@@ -353,6 +354,10 @@ def make_request(
     if last_request_error is not None:
         raise error from last_request_error
     raise error
+
+
+# The pooled client offers gzip/br/zstd by default; requests read through buffer_response must ask for identity.
+IDENTITY_ENCODING_HEADERS: Final[Mapping[str, str]] = MappingProxyType({"Accept-Encoding": "identity"})
 
 
 def buffer_response(

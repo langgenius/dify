@@ -21,6 +21,7 @@ import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createTestNavigation } from '@/test/navigation'
 import FeaturesTrigger from '../features-trigger'
 
 function edgesForDepth(nodes: Node[], depth: number) {
@@ -66,23 +67,26 @@ async function renderDepthChecklist(plan: CloudPlan, depth: number) {
   )
 
   const graph = createRef<{ setEdges: (edges: Edge[]) => void }>()
+  const { NavigationProvider } = createTestNavigation()
   const screen = await renderWorkflowBrowserComponent(
-    <TooltipProvider>
-      <DatasetsDetailProvider nodes={nodes}>
-        <FeaturesProvider>
-          <WorkflowChecklist disabled={false} />
-          <FeaturesTrigger />
-        </FeaturesProvider>
-      </DatasetsDetailProvider>
-      <div className="h-12 w-full">
-        <ReactFlow
-          defaultNodes={nodes}
-          defaultEdges={edgesForDepth(nodes, depth)}
-          nodeTypes={nodeTypes}
-        />
-        <GraphControls ref={graph} />
-      </div>
-    </TooltipProvider>,
+    <NavigationProvider>
+      <TooltipProvider>
+        <DatasetsDetailProvider nodes={nodes}>
+          <FeaturesProvider>
+            <WorkflowChecklist disabled={false} />
+            <FeaturesTrigger />
+          </FeaturesProvider>
+        </DatasetsDetailProvider>
+        <div className="h-12 w-full">
+          <ReactFlow
+            defaultNodes={nodes}
+            defaultEdges={edgesForDepth(nodes, depth)}
+            nodeTypes={nodeTypes}
+          />
+          <GraphControls ref={graph} />
+        </div>
+      </TooltipProvider>
+    </NavigationProvider>,
     { initialStoreState: { nodes }, queryClient },
   )
   return {

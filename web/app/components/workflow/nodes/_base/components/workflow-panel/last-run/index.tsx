@@ -1,13 +1,9 @@
-'use client'
-
-import type { FC } from 'react'
 import type { ResultPanelProps } from '@/app/components/workflow/run/result-panel'
 import type { NodeTracing } from '@/types/workflow'
 import { zGetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCapturePath } from '@dify/contracts/api/console/apps/zod.gen'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useState } from 'react'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import {
   getExternalAgentInvocationId,
@@ -15,16 +11,18 @@ import {
   isExternalAgentExecutionForBinding,
 } from '@/app/components/workflow/nodes/agent-v2/execution'
 import ResultPanel from '@/app/components/workflow/run/result-panel'
+import { SubagentCallsSection } from '@/app/components/workflow/run/subagent-calls/section'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { lastRunQueryOptions } from '@/service/workflow-queries'
 import NoData from './no-data'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   externalAgentId?: string | null
   externalBindingEpoch?: string | null
   pendingExternalExecutionId?: string
   canSingleRun: boolean
+  isNativeAgent?: boolean
   isRunAfterSingleRun: boolean
   updateNodeRunningStatus: (status: NodeRunningStatus) => void
   nodeInfo?: NodeTracing
@@ -33,18 +31,18 @@ type Props = Readonly<{
   singleRunDisabledReason?: string
   singleRunResult?: NodeTracing
   isPaused?: boolean
-}> &
-  Partial<ResultPanelProps>
+} & Partial<ResultPanelProps>
 
 const isFinishedStatus = (status?: NodeRunningStatus): status is NodeRunningStatus =>
   status === NodeRunningStatus.Succeeded || status === NodeRunningStatus.Failed
 
-const LastRun: FC<Props> = ({
+const LastRun = ({
   nodeId,
   externalAgentId,
   externalBindingEpoch,
   pendingExternalExecutionId,
   canSingleRun,
+  isNativeAgent,
   isRunAfterSingleRun,
   updateNodeRunningStatus,
   nodeInfo: _nodeInfo,
@@ -54,7 +52,7 @@ const LastRun: FC<Props> = ({
   singleRunResult,
   isPaused,
   ...otherResultPanelProps
-}) => {
+}: Props) => {
   const activeStatuses: readonly NodeRunningStatus[] = [
     NodeRunningStatus.Running,
     NodeRunningStatus.NotStart,
@@ -65,7 +63,7 @@ const LastRun: FC<Props> = ({
   const isOneStepRunFailed = oneStepRunRunningStatus === NodeRunningStatus.Failed
   // hide page and return to page would lost the oneStepRunRunningStatus
   const [hidePageOneStepFinishedStatus, setHidePageOneStepFinishedStatus] =
-    React.useState<NodeRunningStatus | null>(() =>
+    useState<NodeRunningStatus | null>(() =>
       isFinishedStatus(oneStepRunRunningStatus) ? oneStepRunRunningStatus : null,
     )
   const [pageHasHide, setPageHasHide] = useState(false)
@@ -109,7 +107,7 @@ const LastRun: FC<Props> = ({
     oneStepRunRunningStatus === NodeRunningStatus.Paused ||
     Boolean(singleRunResult && getExternalAgentInvocationId(singleRunResult))
   const expectedExecutionId = pendingExternalExecutionId
-  const currentSingleRun =
+  const currentExternalSingleRun =
     externalBindingEpoch &&
     singleRunResult &&
     (expectedExecutionId === singleRunResult.id ||
@@ -123,18 +121,25 @@ const LastRun: FC<Props> = ({
     select: (execution) => {
       if (!execution) return execution
       if (expectedExecutionId) return execution.id === expectedExecutionId ? execution : undefined
-      if (externalBindingEpoch === undefined || execution.id === currentSingleRun?.id)
+      if (externalBindingEpoch === undefined || execution.id === currentExternalSingleRun?.id)
         return execution
       return isExternalAgentExecutionForBinding(execution, externalAgentId, externalBindingEpoch)
         ? execution
         : null
     },
   })
+  // Prefer the native Agent response until saved history has a newer execution.
+  const currentNativeSingleRun =
+    isNativeAgent && isRunAfterSingleRun && singleRunResult?.node_id === nodeId
+      ? singleRunResult
+      : undefined
+  const currentSingleRun = currentNativeSingleRun ?? currentExternalSingleRun
   const displayedLastRun =
     currentSingleRun &&
     (!lastRunResult ||
-      (currentSingleRun.id !== lastRunResult.id &&
-        (currentSingleRun.created_at ?? 0) >= (lastRunResult.created_at ?? 0)))
+      (currentSingleRun.id === lastRunResult.id
+        ? currentNativeSingleRun !== undefined
+        : (currentSingleRun.created_at ?? 0) >= (lastRunResult.created_at ?? 0)))
       ? currentSingleRun
       : lastRunResult
   const hasAuthoritativeLastRun = canRunLastRun && !!displayedLastRun
@@ -163,6 +168,22 @@ const LastRun: FC<Props> = ({
   const externalTrace =
     resource.kind === 'app' && isBoundAgentV2Execution(lastRunNode) && lastRunNode.id
       ? { appId: resource.appId, kind: 'node' as const, nodeExecutionId: lastRunNode.id }
+      : undefined
+  const subagentCallSource =
+    hasAuthoritativeLastRun &&
+    externalTrace &&
+    lastRunNode.node_id === nodeId &&
+    lastRunNode.status !== NodeRunningStatus.Running &&
+    lastRunNode.status !== NodeRunningStatus.Paused &&
+    !isFetching
+      ? {
+          kind: 'draft' as const,
+          params: {
+            app_id: externalTrace.appId,
+            node_id: nodeId,
+            node_execution_id: externalTrace.nodeExecutionId,
+          },
+        }
       : undefined
 
   let resolvedStatus = (runResult as any).status || otherResultPanelProps.status
@@ -233,6 +254,14 @@ const LastRun: FC<Props> = ({
         }
         nodeInfo={runResult as NodeTracing}
         showSteps={false}
+        afterStatus={
+          subagentCallSource && (
+            <SubagentCallsSection
+              key={subagentCallSource.params.node_execution_id}
+              source={subagentCallSource}
+            />
+          )
+        }
         externalTrace={externalTrace}
         externalInvocationId={externalInvocationId}
         externalAgentCaptureSource={externalAgentCaptureSource}
@@ -240,4 +269,4 @@ const LastRun: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(LastRun)
+export default memo(LastRun)

@@ -6,7 +6,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from services.data_source.entities import website as website_entities
+from domain.website_crawl.job_ref import WebsiteJobRef
 from services.entities import upload_file as upload_file_entities
 
 
@@ -72,7 +72,7 @@ class WebsiteInfo(BaseModel):
     website import info.
     """
 
-    job_ref: website_entities.WebsiteJobRef
+    job_ref: WebsiteJobRef
     url: str
     mode: str
     only_main_content: bool = False

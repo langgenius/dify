@@ -1,9 +1,9 @@
 import * as React from 'react'
 import { StatusDot, StatusDotSkeleton } from '..'
-import { describeVisual } from '../../internal/visual-test'
+import { describeVisual } from '../../../test-utils/visual-test'
 
 const STATUSES = ['success', 'warning', 'error', 'normal', 'disabled'] as const
-const SIZES = ['small', 'medium'] as const
+const SIZES = ['sm', 'md'] as const
 
 describeVisual('status-dot', {
   matrix: {

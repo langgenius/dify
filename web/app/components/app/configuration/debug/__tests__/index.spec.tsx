@@ -15,14 +15,14 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import {
@@ -30,8 +30,18 @@ import {
   createModelConfigFixture,
 } from '@/test/fixtures/debug-configuration'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ModelModeType, TransferMethod } from '@/types/app'
 import Debug from '../index'
+
+const navigation = createTestNavigation({
+  url: '/app/app-1/configuration',
+  params: { appId: 'app-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 type DebugProps = ComponentProps<typeof Debug>
 const api = vi.hoisted(() => ({
@@ -92,11 +102,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  usePathname: () => '/app/app-1/configuration',
-}))
 
 const comparisonModels = [
   { id: 'first', model: 'gpt-4', provider: 'openai', parameters: { temperature: 0.2 } },
@@ -171,8 +176,7 @@ function setup({
     const [configs, setConfigs] = useState(models)
     return (
       <NuqsTestingAdapter>
-        <ContextSelectorProvider
-          context={ConfigContext}
+        <ConfigContext
           value={{ ...initial, inputs, setInputs, formattingChanged, setFormattingChanged }}
         >
           <FeaturesProvider
@@ -198,10 +202,10 @@ function setup({
                 }}
               />
               <AppToaster />
-              <AppToaster manager={appConfigurationToastManager} />
+              <AppToaster toastManager={appConfigurationToastManager} />
             </EventEmitterContextProvider>
           </FeaturesProvider>
-        </ContextSelectorProvider>
+        </ConfigContext>
       </NuqsTestingAdapter>
     )
   }
@@ -662,11 +666,12 @@ it('keeps completion logs within their mounted debug session and clears them on 
   await second.user.click(secondView.getByRole('button', { name: 'appDebug.inputs.run' }))
   await deliver()
   await second.user.click(secondView.getByRole('button', { name: 'common.operation.log' }))
-  expect(await secondView.findByText('Prompt for answer-0')).toBeVisible()
-  expect(within(first.container).queryByText('PROMPT LOG')).not.toBeInTheDocument()
+  expect(await screen.findByText('Prompt for answer-0')).toBeVisible()
+  expect(screen.getAllByText('PROMPT LOG')).toHaveLength(1)
   first.unmount()
-  expect(secondView.getByText('Prompt for answer-0')).toBeVisible()
+  expect(screen.getByText('Prompt for answer-0')).toBeVisible()
   second.unmount()
+  expect(screen.queryByText('PROMPT LOG')).not.toBeInTheDocument()
   setup({ context: { mode: 'completion' } })
   expect(screen.queryByText('PROMPT LOG')).not.toBeInTheDocument()
 })

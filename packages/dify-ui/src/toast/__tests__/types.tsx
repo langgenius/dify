@@ -2,6 +2,7 @@ import type {
   ToastActionProps,
   ToastApi,
   ToasterProps,
+  ToastLabels,
   ToastManager,
   ToastOptions,
   ToastPromiseOptions,
@@ -76,11 +77,28 @@ export function toastTypeContracts() {
     promiseOptions,
   )
   expectTypeOf(promiseResult).toEqualTypeOf<Promise<ExportResult>>()
+  void toast.promise(Promise.resolve(), {
+    loading: { id: mainId, title: 'Exporting workflow' },
+    success: 'Exported',
+    error: 'Export failed',
+  })
 
+  const fullLabels: ToastLabels = {
+    notifications: 'Notifications',
+    close: 'Close notification',
+  }
   const toaster = (
-    <Toaster toastManager={manager} timeout={3000} limit={5} offset={{ top: 16, right: 24 }} />
+    <Toaster
+      toastManager={manager}
+      timeout={3000}
+      limit={5}
+      offset={{ top: 16 }}
+      labels={fullLabels}
+    />
   )
+  const partialLabelsToaster = <Toaster toastManager={manager} labels={{ close: 'Dismiss' }} />
   expectTypeOf<ToasterProps['toastManager']>().toEqualTypeOf<ToastManager>()
+  expectTypeOf<ToasterProps['labels']>().toEqualTypeOf<Partial<ToastLabels> | undefined>()
 
   // @ts-expect-error Main toast call requires an options object with type.
   toast('Missing options')
@@ -94,15 +112,28 @@ export function toastTypeContracts() {
   toast.info('Working', { type: 'loading' })
   // @ts-expect-error Update options disallow reserved loading type.
   toast.update(mainId, { type: 'loading' })
+  void toast.promise(Promise.resolve(), {
+    // @ts-expect-error Promise loading options keep the reserved loading type.
+    loading: { title: 'Exporting workflow', type: 'info' },
+    success: 'Exported',
+    error: 'Export failed',
+  })
   // @ts-expect-error Toaster requires a toastManager instance.
   const missingManagerToaster = <Toaster timeout={3000} />
-  // @ts-expect-error Toaster offset only supports top and right viewport insets.
-  const invalidOffsetToaster = <Toaster toastManager={manager} offset={{ left: 16 }} />
+  // @ts-expect-error Toaster offset only supports the top viewport inset.
+  const invalidRightOffsetToaster = <Toaster toastManager={manager} offset={{ right: 24 }} />
+  // @ts-expect-error Toaster offset only supports the top viewport inset.
+  const invalidLeftOffsetToaster = <Toaster toastManager={manager} offset={{ left: 16 }} />
+  // @ts-expect-error Toaster labels only accepts known ToastLabels keys.
+  const invalidLabelsToaster = <Toaster toastManager={manager} labels={{ dismiss: 'Dismiss' }} />
 
   return {
     shortcutIds,
     toaster,
+    partialLabelsToaster,
     missingManagerToaster,
-    invalidOffsetToaster,
+    invalidRightOffsetToaster,
+    invalidLeftOffsetToaster,
+    invalidLabelsToaster,
   }
 }

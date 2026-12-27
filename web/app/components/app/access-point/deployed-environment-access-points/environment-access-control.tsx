@@ -1,5 +1,3 @@
-'use client'
-
 import type { EnvironmentWebAppSubject } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type {
   AccessControlSubjects,
@@ -159,7 +157,7 @@ function normalizeEnvironmentSubjects(subjects: EnvironmentWebAppSubject[]) {
       const name = subject.account_data?.name
       const email = subject.account_data?.email
       const avatar = subject.account_data?.avatar ?? ''
-      if (id && name && email) members.push({ id, name, email, avatar, avatarUrl: avatar })
+      if (id && name && email) members.push({ id, name, email, avatar })
     }
   })
 

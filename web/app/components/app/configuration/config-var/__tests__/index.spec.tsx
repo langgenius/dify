@@ -8,17 +8,17 @@ import { toast } from '@/app/components/app/configuration/toast'
 import DebugConfigurationContext from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
-import { renderWithConfigurationModals } from '@/test/configuration-modals'
+import { renderWithConfigurationModals as renderWithConfigurationModalsWithoutRouter } from '@/test/configuration-modals'
 import { createConsoleQueryClient } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createDebugConfigurationFixture } from '@/test/fixtures/debug-configuration'
+import { createRouterTestRenderer } from '@/test/navigation'
 import ConfigVar, { ADD_EXTERNAL_DATA_TOOL } from '../index'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({}),
-}))
+const renderWithConfigurationModals = createRouterTestRenderer(
+  renderWithConfigurationModalsWithoutRouter,
+)
 
 const toastErrorSpy = vi.spyOn(toast, 'error').mockReturnValue('toast-error')
 const variable = (key: string, overrides: Partial<PromptVariable> = {}): PromptVariable => ({
@@ -81,10 +81,10 @@ const renderConfigVar = (
   function ControlledVariables() {
     const [variables, setVariables] = useState(promptVariables)
     return (
-      <DebugConfigurationContext.Provider value={context}>
+      <DebugConfigurationContext value={context}>
         <ExternalToolEventSource ready={externalToolReady} />
         <ConfigVar {...props} promptVariables={variables} onPromptVariablesChange={setVariables} />
-      </DebugConfigurationContext.Provider>
+      </DebugConfigurationContext>
     )
   }
   return renderWithConfigurationModals(<ControlledVariables />, { queryClient })

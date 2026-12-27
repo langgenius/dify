@@ -1,3 +1,4 @@
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Popover,
@@ -8,15 +9,11 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
-import { useIsClient } from 'foxact/use-is-client'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
-import {
-  useNewKnowledgeGuideDismissedValue,
-  useSetNewKnowledgeGuideDismissed,
-} from '@/features/new-rag/list/storage'
+import { useNewKnowledgeGuideDismissedValue, useSetNewKnowledgeGuideDismissed } from './storage'
 
 export type KnowledgeViewSwitcherProps = {
   value: 'classic' | 'agent'
@@ -28,10 +25,9 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
   const docLink = useDocLink()
   const guideDismissed = useNewKnowledgeGuideDismissedValue()
   const setGuideDismissed = useSetNewKnowledgeGuideDismissed()
-  const isClient = useIsClient()
   const [guideOpenOverride, setGuideOpenOverride] = useState<boolean | null>(null)
   const gotItRef = useRef<HTMLButtonElement>(null)
-  const guideOpen = isClient && (guideOpenOverride ?? !guideDismissed)
+  const guideOpen = guideOpenOverride ?? !guideDismissed
 
   const dismissGuide = () => {
     setGuideDismissed(true)
@@ -57,9 +53,9 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
           value="agent"
         >
           {t(($) => $['view.agent'])}
-          <span className="ms-1 inline-flex items-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-px system-2xs-medium-uppercase text-text-tertiary">
+          <Badge size="xs" className="ms-1">
             {t(($) => $['view.beta'])}
-          </span>
+          </Badge>
         </SegmentedControlItem>
       </SegmentedControl>
       <Popover open={guideOpen} onOpenChange={setGuideOpenOverride}>
@@ -102,7 +98,7 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
               >
                 {t(($) => $.learnMore)}
               </TextLink>
-              <Button ref={gotItRef} variant="primary" size="small" onClick={dismissGuide}>
+              <Button ref={gotItRef} variant="primary" size="sm" onClick={dismissGuide}>
                 {t(($) => $.gotIt)}
               </Button>
             </div>

@@ -1,7 +1,6 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { debounce } from 'es-toolkit/compat'
-import { useCallback, useEffect, useId, useMemo } from 'react'
+import debounce from 'es-toolkit/compat/debounce'
+import { useEffect, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ResizeHandle from '@/app/components/base/resize-handle'
 import { useResizePanel } from '../nodes/_base/hooks/use-resize-panel'
@@ -9,7 +8,7 @@ import { useSetWorkflowVariableInspectPanelHeight } from '../persistence/local-s
 import { useStore } from '../store/workflow'
 import Panel from './panel'
 
-const VariableInspectPanel: FC = () => {
+const VariableInspectPanel = () => {
   const { t } = useTranslation(['workflowDebug'])
   const panelId = useId()
   const showVariableInspectPanel = useStore((s) => s.showVariableInspectPanel)
@@ -29,13 +28,10 @@ const VariableInspectPanel: FC = () => {
 
   const setPanelHeightStorage = useSetWorkflowVariableInspectPanelHeight()
 
-  const handleResize = useCallback(
-    (width: number, height: number) => {
-      setPanelHeightStorage(height)
-      setVariableInspectPanelHeight(height)
-    },
-    [setVariableInspectPanelHeight, setPanelHeightStorage],
-  )
+  const handleResize = (width: number, height: number) => {
+    setPanelHeightStorage(height)
+    setVariableInspectPanelHeight(height)
+  }
 
   const { triggerRef, containerRef } = useResizePanel({
     direction: 'vertical',
