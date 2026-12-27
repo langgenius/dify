@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsGoldenQuestionResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { GoldenQuestionDraft, GoldenQuestionEvidenceOption } from './types'
 import {

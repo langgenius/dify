@@ -1,8 +1,8 @@
 import type {
   GetAppsByAppIdWorkflowAppLogsData,
+  LogExportIdentityLabel,
   WorkflowAppLogPartialResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type {
   CloudSandboxPlanState,
   LogCustomDateRange,
@@ -19,7 +19,7 @@ export type WorkflowLogQuery = {
   customRange?: LogCustomDateRange
   status?: WorkflowLogStatus | 'all'
   keyword?: string
-  identities?: LogIdentity[]
+  identities?: LogExportIdentityLabel[]
 }
 
 const statuses = [
@@ -67,14 +67,16 @@ export function toWorkflowLogFilters(
 export function getWorkflowLogIdentity({
   created_by_end_user: endUser,
   created_by_account: account,
-}: WorkflowAppLogPartialResponse): LogIdentity | undefined {
+}: WorkflowAppLogPartialResponse): LogExportIdentityLabel | undefined {
   if (endUser)
     return { id: endUser.id, label: endUser.session_id || endUser.id, source: 'end-user' }
   if (account) return { id: account.id, label: account.name || account.id, source: 'account' }
 }
 
-export function getWorkflowLogIdentities(logs: WorkflowAppLogPartialResponse[]): LogIdentity[] {
-  const identities = new Map<string, LogIdentity>()
+export function getWorkflowLogIdentities(
+  logs: WorkflowAppLogPartialResponse[],
+): LogExportIdentityLabel[] {
+  const identities = new Map<string, LogExportIdentityLabel>()
   for (const log of logs) {
     const identity = getWorkflowLogIdentity(log)
     if (identity) identities.set(identityKey(identity), identity)

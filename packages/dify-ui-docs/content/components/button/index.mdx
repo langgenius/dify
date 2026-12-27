@@ -25,7 +25,7 @@ import { ButtonVariantsDemo } from './demos/variants'
 - Use `loading` for an action that was triggered and is now pending, and `disabled` for an action that is unavailable. They are separate facts and can both apply: pass the pending state only to `loading` and keep independent availability conditions in `disabled`.
 - Pass `focusableWhenDisabled={false}` only when a loading button should opt into native disabled behavior and may leave the tab order. Pass `focusableWhenDisabled` on a `disabled` button only when focus must still land on it: the return target of a closing surface, or a control whose tooltip explains why it is unavailable.
 - Keep a non-empty visible label throughout loading; the spinner is decorative. Do not replace a changing label with `aria-label`. See [Accessible names](/guides/accessible-names) for choosing a naming source.
-- `Button` does not add `aria-busy`, which describes an element whose own updates assistive technology may defer, not a pending action. Long-running announcements and progress stay with the feature's status, live-region or progress owner.
+- A loading button does not announce progress. Announce long-running work from the feature's own status region.
 
 ## Anatomy
 
@@ -40,7 +40,7 @@ import { Button } from '@langgenius/dify-ui/button'
 </Button>
 ```
 
-`Button` owns the spacing between its children, so call sites do not add icon margins or a `gap-*` class. Override the gap through `className` only for a documented layout exception.
+`Button` spaces its children, so do not add icon margins or a `gap-*` class.
 
 ## Examples
 
@@ -54,7 +54,7 @@ Six variants set the emphasis. `primary`, `secondary`, `tertiary` and `ghost` al
 
 ### Sizes
 
-`sm`, `md` (the default) and `lg` set the height, padding and gap together. `md` and `lg` use 4px and 6px gaps; `sm` uses 3px for `primary` and 4px for the other variants.
+`sm`, `md` (the default) and `lg`.
 
 <Demo preview={<ButtonSizesDemo />}>
   <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
@@ -62,7 +62,7 @@ Six variants set the emphasis. `primary`, `secondary`, `tertiary` and `ghost` al
 
 ### Loading
 
-`loading` blocks activation while the button keeps focus, and shows a decorative spinner. When the visible label changes during loading, give the label a stable ID and reference it with `aria-labelledby` so screen readers announce the new name; some browser and screen-reader combinations do not reliably announce changes to a focused button's descendant text. The consumer owns this relationship because only it knows whether the label changes and whether other visible context must also be referenced. A label that stays the same keeps naming the button through its text.
+`loading` blocks activation while the button keeps focus, and shows a decorative spinner. When the visible label changes during loading, reference it with `aria-labelledby` as in this example, because some screen readers do not announce new text inside a focused button. A label that stays the same needs nothing extra.
 
 <Demo preview={<ButtonLoadingDemo />}>
   <include meta='title="loading.tsx"'>./demos/loading.tsx</include>

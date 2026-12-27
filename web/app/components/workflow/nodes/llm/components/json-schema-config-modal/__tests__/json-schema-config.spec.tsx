@@ -333,6 +333,12 @@ describe('StructureOutput schema sessions', () => {
     const { onChange } = renderOutput()
     await openEditor(user)
     await generate(user)
+    // Escape closes the generator popover first, then the editor dialog.
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: instructionName })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('dialog', { name: dialogName })).toBeInTheDocument()
     await user.keyboard('{Escape}')
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: dialogName })).not.toBeInTheDocument(),

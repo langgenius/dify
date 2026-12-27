@@ -57,20 +57,11 @@ def test_execute_workflow_code_template_uses_transformer(mocker: MockerFixture) 
     execute_mock.assert_called_once_with(language, preload, runner)
 
 
-def test_execute_code_raises_service_unavailable_for_503(
-    sandbox_client: Callable[[httpx.Response | Exception], list[httpx.Request]],
-) -> None:
-    sandbox_client(httpx.Response(503))
-
-    with pytest.raises(code_executor_module.CodeExecutionError, match="service is unavailable"):
-        code_executor_module.CodeExecutor.execute_code(
-            code_executor_module.CodeLanguage.PYTHON3, preload="", code="print(1)"
-        )
-
-
 def test_execute_code_returns_stdout_on_success(
     sandbox_client: Callable[[httpx.Response | Exception], list[httpx.Request]],
+    config_overrides: Callable[..., None],
 ) -> None:
+    config_overrides(CODE_EXECUTION_API_KEY="sandbox-key")
     response = httpx.Response(200, json={"code": 0, "message": "ok", "data": {"stdout": "done", "error": None}})
     requests = sandbox_client(response)
 
@@ -83,6 +74,7 @@ def test_execute_code_returns_stdout_on_success(
     assert len(requests) == 1
     assert requests[0].method == "POST"
     assert requests[0].url.path == "/v1/sandbox/run"
+    assert requests[0].headers["X-Api-Key"] == "sandbox-key"
     assert json.loads(requests[0].content) == {
         "language": "python3",
         "code": "print(1)",
@@ -91,58 +83,42 @@ def test_execute_code_returns_stdout_on_success(
     }
 
 
-def test_execute_code_raises_for_non_200_status(
+@pytest.mark.parametrize(
+    ("result", "message"),
+    [
+        (httpx.Response(503), "Code execution service is unavailable"),
+        (
+            httpx.Response(500),
+            "Failed to execute code, which is likely a network issue, please check if the sandbox service is running."
+            " ( Error: Failed to execute code, got status code 500, please check if the sandbox service is running )",
+        ),
+        (
+            httpx.ConnectTimeout("timeout"),
+            "Failed to execute code, which is likely a network issue, please check if the sandbox service is running."
+            " ( Error: timeout )",
+        ),
+        (httpx.Response(200, content=b"bad json"), "Failed to parse response"),
+        (
+            httpx.Response(200, json={"code": 1, "message": "boom", "data": {"stdout": "", "error": None}}),
+            "Got error code: 1. Got error msg: boom",
+        ),
+        (
+            httpx.Response(200, json={"code": 0, "message": "ok", "data": {"stdout": "", "error": "runtime failed"}}),
+            "runtime failed",
+        ),
+    ],
+    ids=["unavailable", "server-error", "timeout", "invalid-json", "sandbox-error-code", "runtime-error"],
+)
+def test_execute_code_reports_sandbox_failures(
     sandbox_client: Callable[[httpx.Response | Exception], list[httpx.Request]],
+    result: httpx.Response | Exception,
+    message: str,
 ) -> None:
-    sandbox_client(httpx.Response(500))
+    sandbox_client(result)
 
-    with pytest.raises(code_executor_module.CodeExecutionError, match="likely a network issue"):
+    with pytest.raises(code_executor_module.CodeExecutionError) as exc_info:
         code_executor_module.CodeExecutor.execute_code(
             code_executor_module.CodeLanguage.PYTHON3, preload="", code="print(1)"
         )
 
-
-def test_execute_code_raises_when_client_post_fails(
-    sandbox_client: Callable[[httpx.Response | Exception], list[httpx.Request]],
-) -> None:
-    sandbox_client(httpx.ConnectTimeout("timeout"))
-
-    with pytest.raises(code_executor_module.CodeExecutionError, match="likely a network issue"):
-        code_executor_module.CodeExecutor.execute_code(
-            code_executor_module.CodeLanguage.PYTHON3, preload="", code="print(1)"
-        )
-
-
-def test_execute_code_raises_when_response_json_is_invalid(
-    sandbox_client: Callable[[httpx.Response | Exception], list[httpx.Request]],
-) -> None:
-    sandbox_client(httpx.Response(200, content=b"bad json"))
-
-    with pytest.raises(code_executor_module.CodeExecutionError, match="Failed to parse response"):
-        code_executor_module.CodeExecutor.execute_code(
-            code_executor_module.CodeLanguage.PYTHON3, preload="", code="print(1)"
-        )
-
-
-def test_execute_code_raises_when_sandbox_returns_error_code(
-    sandbox_client: Callable[[httpx.Response | Exception], list[httpx.Request]],
-) -> None:
-    response = httpx.Response(200, json={"code": 1, "message": "boom", "data": {"stdout": "", "error": None}})
-    sandbox_client(response)
-
-    with pytest.raises(code_executor_module.CodeExecutionError, match="Got error code: 1"):
-        code_executor_module.CodeExecutor.execute_code(
-            code_executor_module.CodeLanguage.PYTHON3, preload="", code="print(1)"
-        )
-
-
-def test_execute_code_raises_when_response_contains_runtime_error(
-    sandbox_client: Callable[[httpx.Response | Exception], list[httpx.Request]],
-) -> None:
-    response = httpx.Response(200, json={"code": 0, "message": "ok", "data": {"stdout": "", "error": "runtime failed"}})
-    sandbox_client(response)
-
-    with pytest.raises(code_executor_module.CodeExecutionError, match="runtime failed"):
-        code_executor_module.CodeExecutor.execute_code(
-            code_executor_module.CodeLanguage.PYTHON3, preload="", code="print(1)"
-        )
+    assert str(exc_info.value) == message

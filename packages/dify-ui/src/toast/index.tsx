@@ -84,8 +84,9 @@ type ToastPromiseResultOption<Value> =
 type ToastPromiseOptions<Value> = {
   /**
    * The title or options of the toast shown while the promise is pending.
+   * Pass an `id` to update an existing toast in place.
    */
-  loading: string | ToastUpdateOptions
+  loading: string | Omit<ToastAddOptions, 'type'>
   /**
    * The toast shown when the promise resolves.
    * A function receives the resolved value.
@@ -159,7 +160,9 @@ type ToastApi = {
 type ToastManager = BaseToastManager<ToastData>
 
 // Base UI reads a bare string as the description; this API reads it as the title.
-function toTitleOptions(option: string | ToastUpdateOptions): ToastUpdateOptions {
+function toTitleOptions<Options extends object>(
+  option: string | Options,
+): Options | { title: string } {
   return typeof option === 'string' ? { title: option } : option
 }
 

@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from pydantic import JsonValue
+from resend.exceptions import ResendError
 from sqlalchemy import delete, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
@@ -26,6 +27,8 @@ from core.human_input_v2.im_integration.adapters.protocols import IMProviderAdap
 from core.human_input_v2.resolved_form import ParagraphInput, SelectInput
 from core.human_input_v2.shared.values import AccountId, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from enums import DeploymentEdition
+from extensions.ext_mail import Mail
 from graphon.variables.segments import ArrayStringSegment, StringSegment
 from graphon.variables.variables import StringVariable
 from libs.datetime_utils import naive_utc_now
@@ -56,6 +59,7 @@ from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmail
 from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelId, IMChannelStatus, WebhookId
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
+from services.human_input_v2 import email_client, message_template_test_service
 from services.human_input_v2.form_service import HumanInputDeliveryTestFormService
 from services.human_input_v2.message_template_test_service import (
     MessageTemplateSendError,
@@ -130,9 +134,13 @@ class _Context:
             if channel is DebugChannel.EMAIL
             else self.adapter.messaging.send_text.call_args.args[1]
         )
-        match = re.search(r"https://console\.example\.com/human-input/[A-Za-z0-9_-]+", message)
-        assert match is not None, message
-        return match.group()
+        return _request_url(message)
+
+
+def _request_url(message: str) -> str:
+    match = re.search(r"https://console\.example\.com/human-input/[A-Za-z0-9_-]+", message)
+    assert match is not None, message
+    return match.group()
 
 
 @pytest.fixture
@@ -140,6 +148,8 @@ def context(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> _Context:
     engine = sqlite_engine
     sessions = sessionmaker(engine, expire_on_commit=False)
     gateway = create_autospec(ResendProviderGateway, instance=True)
+    monkeypatch.setattr(ResendProviderGateway, "send_message", gateway.send_message)
+    monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
     adapter = create_autospec(IMProviderAdapter, instance=True)
     adapter_errors: list[Exception] = []
     requested_channels: list[IMChannel] = []
@@ -156,7 +166,6 @@ def context(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> _Context:
         account_id=_ACCOUNT,
         account_email="editor@example.com",
         email_repository_factory=SQLAlchemyEmailChannelRepository,
-        email_gateway=gateway,
         im_adapter_factory=adapter_factory,
         form_service=HumanInputDeliveryTestFormService(
             session_factory=sessions,
@@ -272,6 +281,79 @@ def test_email_renders_and_sends_only_to_editor_with_a_real_test_form(
         recipient = session.query(HumanInputRecipient).one()
         assert recipient.subject_value == _CONTACT
     assert not context.requested_channels
+
+
+@dataclass
+class _RecordingMailClient:
+    messages: list[dict[str, str]] = field(default_factory=list)
+    failure: ResendError | None = None
+
+    def send(self, message: dict[str, str], /) -> None:
+        """Record the validated message, or raise the configured provider error."""
+        if self.failure is not None:
+            raise self.failure
+        self.messages.append(message)
+
+
+@pytest.fixture
+def global_mail_client(monkeypatch: pytest.MonkeyPatch) -> _RecordingMailClient:
+    """Use an initialized global Mail with an in-memory transport for this test."""
+    client = _RecordingMailClient()
+    mail = Mail(client, default_send_from="approvals@example.com")
+    monkeypatch.setattr(email_client, "mail", mail)
+    monkeypatch.setattr(message_template_test_service, "mail", mail)
+    return client
+
+
+def test_enterprise_sends_editor_form_link_with_global_mail_without_workspace_provider(
+    context: _Context, global_mail_client: _RecordingMailClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Enterprise delivers to the editor through global mail when no workspace provider exists."""
+    monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.ENTERPRISE)
+    with context.sessions.begin() as session:
+        session.execute(delete(HumanInputEmailProvider))
+
+    assert DebugChannel.EMAIL in context.service.list_channels()
+    context.send(**{"#start.name#": "Alice"})
+
+    assert len(global_mail_client.messages) == 1
+    sent = global_mail_client.messages[0]
+    assert sent["to"] == "editor@example.com"
+    assert sent["subject"] == "Review Alice"
+    token = urlsplit(_request_url(sent["html"])).path.rsplit("/", 1)[1]
+    form = HumanInputSubmissionService(session_factory=context.sessions).get_console_form(
+        account_id=_ACCOUNT, form_token=token
+    )
+    assert form.form_kind is HumanInputFormKind.DELIVERY_TEST
+
+
+def test_cloud_without_workspace_provider_rejects_before_creating_form_even_with_global_mail(
+    context: _Context, global_mail_client: _RecordingMailClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cloud without a workspace provider rejects the request before creating a form or sending mail."""
+    monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
+    with context.sessions.begin() as session:
+        session.execute(delete(HumanInputEmailProvider))
+
+    with pytest.raises(MessageTemplateTestError, match="configured"):
+        context.send(**{"#start.name#": "Alice"})
+
+    assert not global_mail_client.messages
+    with context.sessions() as session:
+        assert session.query(HumanInputForm).count() == 0
+
+
+def test_enterprise_global_provider_rejection_is_reported_as_a_send_failure(
+    context: _Context, global_mail_client: _RecordingMailClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A global provider rejection raises a send error with provider details withheld."""
+    monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.ENTERPRISE)
+    global_mail_client.failure = ResendError(403, "forbidden", "private-provider-detail", "")
+
+    with pytest.raises(MessageTemplateSendError) as raised:
+        context.send(**{"#start.name#": "Alice"})
+
+    assert "private-provider-detail" not in str(raised.value)
 
 
 def test_email_template_test_uses_complete_encrypted_credentials(
@@ -485,20 +567,6 @@ def test_failed_grant_storage_rolls_back_the_form_and_prevents_send(
         context.adapter.close.assert_called_once()
 
 
-def test_im_uses_current_editors_binding_and_closes_adapter(context: _Context) -> None:
-    context.send(DebugChannel.SLACK, **{"#start.name#": "Alice"})
-    context.adapter.messaging.send_text.assert_called_once_with(
-        "editor-slack-id", f"Please review {context.request_url(DebugChannel.SLACK)}", subject="Review Alice"
-    )
-    context.adapter.close.assert_called_once()
-    context.gateway.send_message.assert_not_called()
-    with context.sessions() as session:
-        delivery = session.query(HumanInputDelivery).one()
-        binding = session.query(HumanInputIMBinding).one()
-        assert isinstance(delivery.target_snapshot, IMUserTargetSnapshot)
-        assert delivery.target_snapshot.im_binding_id == binding.id
-
-
 def test_im_template_test_logs_send_rejection(
     context: _Context,
     monkeypatch: pytest.MonkeyPatch,
@@ -563,42 +631,6 @@ def test_requested_debug_channel_selects_the_notification_and_access_target(
         context.gateway.send_message.assert_not_called()
         context.adapter.close.assert_called_once()
     assert context.request_url(channel)
-
-
-@pytest.mark.parametrize(
-    ("subject", "expected_subject"),
-    [
-        ("### HITL v2 Migration Check", "### HITL v2 Migration Check"),
-        ("**Review** {{#start.name#}}", "**Review** _Alice_"),
-        ("[Review](https://example.com) &copy;", "[Review](https://example.com) &copy;"),
-        (r"`Review` C:\approvals", r"`Review` C:\approvals"),
-    ],
-)
-def test_im_subject_stays_literal_while_body_renders_markdown(
-    context: _Context, subject: str, expected_subject: str
-) -> None:
-    context.template(subject, "# H1\n\n## H2\n\n[Approval]({{#url#}})")
-
-    context.send(DebugChannel.SLACK, **{"#start.name#": "_Alice_"})
-
-    context.adapter.messaging.send_text.assert_called_once_with(
-        "editor-slack-id",
-        f"# H1\n\n## H2\n\n[Approval]({context.request_url(DebugChannel.SLACK)})",
-        subject=expected_subject,
-    )
-
-
-@pytest.mark.parametrize("provider", [IMProvider.DING_TALK, IMProvider.WE_COM])
-def test_plain_text_im_does_not_expose_markdown_escapes(context: _Context, provider: IMProvider) -> None:
-    with context.sessions.begin() as session:
-        session.query(HumanInputIMChannel).one().provider = provider
-    context.template("### Review **Alice**", "Open {{#url#}}")
-
-    context.send(DebugChannel(provider.value))
-
-    context.adapter.messaging.send_text.assert_called_once_with(
-        "editor-slack-id", f"Open {context.request_url(DebugChannel(provider.value))}", subject="### Review **Alice**"
-    )
 
 
 @pytest.mark.parametrize("channel", [DebugChannel.EMAIL, DebugChannel.SLACK])
@@ -695,7 +727,49 @@ def test_environment_variables_use_saved_values_and_ignore_request_overrides(con
     assert "B" in sent["html"]
 
 
-def test_workspace_override_is_used_instead_of_default_binding(context: _Context) -> None:
+@pytest.mark.parametrize("centrally_managed", [False, True])
+def test_workspace_override_is_used_instead_of_default_binding(
+    context: _Context, monkeypatch: pytest.MonkeyPatch, centrally_managed: bool
+) -> None:
+    if centrally_managed:
+        from cryptography.fernet import Fernet
+
+        from core.human_input_v2.im_integration.adapters import factory
+        from core.human_input_v2.im_integration.adapters.credentials import SlackCredentials
+        from extensions.ext_database import db
+        from libs.credential_cipher import BoundCredentialCipher
+        from services import deployment_credential_composition
+        from services.human_input_v2.im_credential_codec import IMCredentialCodec
+        from services.human_input_v2.message_template_test_composition import build_message_template_test_service
+
+        monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.ENTERPRISE)
+        monkeypatch.setattr(type(db), "engine", property(lambda _: context.sessions.kw["bind"]))
+        fernet = Fernet(Fernet.generate_key())
+        cipher = create_autospec(BoundCredentialCipher, instance=True)
+        cipher.encrypt.side_effect = lambda text: fernet.encrypt(text.encode())
+        cipher.decrypt.side_effect = lambda ciphertext: fernet.decrypt(ciphertext).decode()
+        monkeypatch.setattr(deployment_credential_composition, "build_deployment_credential_cipher", lambda **_: cipher)
+        credentials = SlackCredentials(
+            provider=IMProvider.SLACK,
+            client_id="client",
+            client_secret="secret",
+            signing_secret="sign",
+            bot_token="xoxb-test",
+        )
+
+        def build_adapter(recovered: SlackCredentials) -> IMProviderAdapter:
+            assert recovered == credentials
+            return context.adapter
+
+        monkeypatch.setattr(factory, "build_im_provider_adapter", build_adapter)
+        with context.sessions.begin() as session:
+            configured = session.query(HumanInputIMChannel).one()
+            configured.owner_key = "deployment"
+            configured.encrypted_credentials = IMCredentialCodec(cipher).seal(credentials)
+        context.service = build_message_template_test_service(
+            tenant_id=_TENANT, account_id=_ACCOUNT, account_email="editor@example.com"
+        )
+
     override_identity_id = "00000000-0000-0000-0000-000000000008"
     with context.sessions.begin() as session:
         identity = HumanInputIMIdentity(

@@ -16,7 +16,7 @@ import {
 import { Input } from '@langgenius/dify-ui/input'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useCallback, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -56,7 +56,7 @@ const EmailConfigureModal = ({
   const [body, setBody] = useState(config?.body || '{{#url#}}')
   const [debugMode, setDebugMode] = useState(config?.debug_mode || false)
 
-  const checkValidConfig = useCallback(() => {
+  const checkValidConfig = () => {
     if (!subject.trim()) {
       toast.error(
         t(($) => $[`${i18nPrefix}.deliveryMethod.emailConfigure.subjectRequired`], {
@@ -91,9 +91,9 @@ const EmailConfigureModal = ({
       return false
     }
     return true
-  }, [recipients, subject, body, t])
+  }
 
-  const handleConfirm = useCallback(() => {
+  const handleConfirm = () => {
     if (!checkValidConfig()) return
     onConfirm({
       recipients,
@@ -101,7 +101,7 @@ const EmailConfigureModal = ({
       body,
       debug_mode: debugMode,
     })
-  }, [checkValidConfig, onConfirm, recipients, subject, body, debugMode])
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
@@ -226,4 +226,4 @@ const EmailConfigureModal = ({
   )
 }
 
-export default memo(EmailConfigureModal)
+export default EmailConfigureModal

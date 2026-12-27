@@ -1,5 +1,7 @@
 """Fetching a DSL document from a link: URL selection, limits and failure translation."""
 
+from collections.abc import Iterator
+
 import httpx
 import pytest
 
@@ -42,10 +44,10 @@ def _fail_with(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
             "https://github.com/org/repo/raw/main/templates/flow.yaml",
             "https://github.com/org/repo/raw/main/templates/flow.yaml",
         ),
-        ("https://github.com/org/repo/blob/main/README", "https://github.com/org/repo/blob/main/README"),
+        ("https://github.com/org/repo/blob/main/README", "https://raw.githubusercontent.com/org/repo/main/README"),
     ],
 )
-def test_fetch_reads_a_github_yaml_page_from_its_raw_file(
+def test_fetch_reads_a_github_file_page_from_its_raw_file(
     monkeypatch: pytest.MonkeyPatch, url: str, download_url: str
 ) -> None:
     requested = _respond_with(monkeypatch)
@@ -61,10 +63,40 @@ def test_fetch_refuses_an_empty_document(monkeypatch: pytest.MonkeyPatch) -> Non
         fetch_yaml_url("https://example.com/flow.yml")
 
 
-def test_fetch_refuses_a_document_over_the_size_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    _respond_with(monkeypatch, content=b"a" * (DSL_MAX_SIZE + 1))
+def test_fetch_stops_reading_a_document_that_passes_the_size_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    chunk = b"a" * (1024 * 1024)
+    chunks_in_limit = DSL_MAX_SIZE // len(chunk)
+    sent: list[bytes] = []
+
+    def endless() -> Iterator[bytes]:
+        for _ in range(chunks_in_limit * 10):
+            sent.append(chunk)
+            yield chunk
+
+    def fetch(method: str, url: str, **_kwargs: object) -> httpx.Response:
+        return httpx.Response(200, request=httpx.Request(method, url), content=endless())
+
+    monkeypatch.setattr(remote_fetcher, "make_request", fetch)
 
     with pytest.raises(YamlUrlFetchError, match="^File size exceeds the limit of 10MB$"):
+        fetch_yaml_url("https://example.com/flow.yml")
+    assert len(sent) == chunks_in_limit + 1
+
+
+def test_fetch_refuses_a_compressed_response_that_could_expand_past_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fetch(method: str, url: str, **_kwargs: object) -> httpx.Response:
+        return httpx.Response(
+            200,
+            request=httpx.Request(method, url),
+            headers={"content-encoding": "gzip"},
+            stream=httpx.ByteStream(b"compressed"),
+        )
+
+    monkeypatch.setattr(remote_fetcher, "make_request", fetch)
+
+    with pytest.raises(
+        YamlUrlFetchError, match="^Error fetching YAML from URL: Compressed HTTP import responses are not supported$"
+    ):
         fetch_yaml_url("https://example.com/flow.yml")
 
 

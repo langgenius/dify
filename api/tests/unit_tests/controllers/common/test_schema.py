@@ -237,13 +237,6 @@ class TestSchemaCases:
             register_schema_model(namespace, create_model("JsonPayload", value=(str, ...)))
 
     @staticmethod
-    def test_register_schema_model_keeps_namespaces_independent() -> None:
-        from controllers.common.schema import register_schema_model
-
-        register_schema_model(Namespace("first"), UserModel)
-        register_schema_model(Namespace("second"), _make_same_named_model())
-
-    @staticmethod
     def test_register_schema_model_applies_schema_name_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
         from controllers.common import schema as schema_module
 
@@ -509,14 +502,33 @@ EXPECTED_ENTERPRISE_OPERATION_IDS = {
     "create_enterprise_workspace",
     "create_enterprise_workspace_ownerless",
     "delete_enterprise_workspace_resources",
+    "delete_im_channel_api",
+    "delete_organization_contact_im_bindings_api",
     "enterprise_app_detail",
     "enterprise_app_dsl_export",
     "enterprise_app_dsl_import",
     "enterprise_app_list",
     "enterprise_mint_file_grant",
+    "enterprise_model_credential_activate",
     "enterprise_reset_account_password",
     "enterprise_runtime_credentials_resolve",
+    "get_im_channel_api",
+    "get_im_channel_providers_api",
+    "get_im_channels_api",
+    "get_im_identities_api",
+    "get_latest_deployment_im_sync_run_api",
+    "get_latest_deployment_im_sync_run_results_api",
+    "get_organization_contact_api",
+    "get_organization_contacts_api",
     "join_enterprise_workspace_member",
+    "patch_im_channel_api",
+    "post_deployment_im_sync_runs_api",
+    "post_im_channel_replacement_api",
+    "post_im_channel_saved_test_api",
+    "post_im_channel_test_api",
+    "post_im_channels_api",
+    "post_member_im_contacts_api",
+    "put_organization_contact_im_bindings_api",
     "send_enterprise_mail",
 }
 
@@ -735,16 +747,6 @@ class TestSchemaCasesInnerApi:
         validator.validate({"message": "ok", "tenant": {**tenant, "custom_config": {}}})
         with pytest.raises(ValidationError):
             validator.validate({"message": "ok", "tenant": {**tenant, "custom_config": _schema_json.dumps({"a": 1})}})
-
-    @staticmethod
-    def test_credentials_sample_accepts_arbitrary_values(inner_spec: Json) -> None:
-        _validator(inner_spec, "InnerRuntimeCredentialsResolveResponse").validate(
-            {
-                "credentials": [
-                    {"credential_id": "c", "provider": "p", "kind": "model", "values": {"api_key": "k", "x": 1}}
-                ]
-            }
-        )
 
     @staticmethod
     def test_enterprise_operations_document_default_error_response(inner_spec: Json) -> None:

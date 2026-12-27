@@ -1,20 +1,14 @@
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ChunkingMode } from '@/models/datasets'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import ChildSegmentDetail from '../child-segment-detail'
-import { CompletedDrawer } from '../common/drawer'
 
 vi.mock('../../context', () => ({
-  useDocumentContext: (select: (state: { canEdit: boolean }) => unknown) =>
-    select({ canEdit: true }),
-}))
-vi.mock('../segment-list-context', () => ({
-  useSegmentListContext: (
-    select: (state: { fullScreen: boolean; toggleFullScreen: () => void }) => unknown,
-  ) => select({ fullScreen: false, toggleFullScreen: vi.fn() }),
+  useDocumentContext: () => ({ canEdit: true }),
 }))
 
 function setup() {
@@ -29,15 +23,17 @@ function setup() {
   render(
     <EventEmitterContextProvider>
       <CaptureEmitter />
-      <CompletedDrawer open onClose={vi.fn()}>
-        <ChildSegmentDetail
-          chunkId="parent-1"
-          childChunkInfo={{ id: 'child-1', content: 'Original', position: 1 }}
-          docForm={ChunkingMode.parentChild}
-          onUpdate={onUpdate}
-          onCancel={onCancel}
-        />
-      </CompletedDrawer>
+      <Sheet open>
+        <SheetContent>
+          <ChildSegmentDetail
+            chunkId="parent-1"
+            childChunkInfo={{ id: 'child-1', content: 'Original', position: 1 }}
+            docForm={ChunkingMode.parentChild}
+            onUpdate={onUpdate}
+            onCancel={onCancel}
+          />
+        </SheetContent>
+      </Sheet>
     </EventEmitterContextProvider>,
   )
   return { onUpdate, onCancel, emit: (event: string) => act(() => emit(event)) }

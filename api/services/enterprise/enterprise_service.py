@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 
 import httpx
 from cachetools.func import ttl_cache
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from configs import dify_config
 from enums import DeploymentEdition, WebAppAccessMode
@@ -23,6 +24,7 @@ from services.errors.enterprise import EnterpriseServiceError
 logger = logging.getLogger(__name__)
 
 DEFAULT_WORKSPACE_JOIN_TIMEOUT_SECONDS = 1.0
+APP_DELETABLE_TIMEOUT_SECONDS = 2.0
 # License status cache configuration
 LICENSE_STATUS_CACHE_KEY = "enterprise:license:status"
 VALID_LICENSE_CACHE_TTL = 600  # 10 minutes — valid licenses are stable
@@ -52,6 +54,12 @@ class WorkspacePermission(BaseModel):
         default=False,
         alias="allowOwnerTransfer",
     )
+
+
+class AppDeletability(BaseModel):
+    """Whether no environment runs the app."""
+
+    deletable: StrictBool
 
 
 class DefaultWorkspaceJoinResult(BaseModel):
@@ -246,6 +254,17 @@ class EnterpriseService:
         return DefaultWorkspaceJoinResult.model_validate(data)
 
     @classmethod
+    def is_app_deletable(cls, app_id: str) -> bool:
+        """Whether the app is deployed, or being deployed, to no environment."""
+        response = EnterpriseRequest.send_request(
+            "POST",
+            "/app-deploy/lifecycle/app-deletable",
+            json={"appId": app_id},
+            timeout=APP_DELETABLE_TIMEOUT_SECONDS,
+        )
+        return AppDeletability.model_validate(response).deletable
+
+    @classmethod
     def get_app_sso_settings_last_update_time(cls) -> datetime:
         data = EnterpriseRequest.send_request("GET", "/sso/app/last-update-time")
         if not data:
@@ -329,17 +348,14 @@ class EnterpriseService:
             return ret
 
         @classmethod
-        def inherit_app_access_mode(cls, source_app_id: str, target_app_id: str) -> None:
-            """Inherit a source app's mode, preserving the copy path's legacy public fallback."""
-            try:
-                access_mode = cls.get_app_access_mode_by_id(source_app_id).access_mode
-            except Exception:
-                # Preserve the existing copy behavior, including read failures for old apps without settings.
-                access_mode = "public"
-            cls.update_app_access_mode(target_app_id, access_mode)
+        def get_app_allowed_subjects(cls, app_id: str) -> object:
+            return EnterpriseRequest.send_request("GET", "/webapp/subjects", params={"appId": app_id})
 
         @classmethod
-        def update_app_access_mode(cls, app_id: str, access_mode: str):
+        def update_app_access_mode(
+            cls, app_id: str, access_mode: str, *, group_ids: Sequence[str] = (), member_ids: Sequence[str] = ()
+        ) -> None:
+            """Save the mode; for private apps also replace the groups and members let in."""
             if not app_id:
                 raise ValueError("app_id must be provided.")
             allowed = {
@@ -351,11 +367,15 @@ class EnterpriseService:
             if access_mode not in allowed:
                 raise ValueError(f"access_mode must be one of: {', '.join(m.value for m in allowed)}")
 
-            data = {"appId": app_id, "accessMode": access_mode}
+            subjects = [
+                *({"subjectId": group_id, "subjectType": "group"} for group_id in group_ids),
+                *({"subjectId": member_id, "subjectType": "account"} for member_id in member_ids),
+            ]
+            data: dict[str, object] = {"appId": app_id, "accessMode": access_mode}
+            if subjects:
+                data["subjects"] = subjects
 
-            response = EnterpriseRequest.send_request("POST", "/webapp/access-mode", json=data)
-
-            return response.get("result", False)
+            EnterpriseRequest.send_request("POST", "/webapp/access-mode", json=data)
 
         @classmethod
         def cleanup_webapp(cls, app_id: str):

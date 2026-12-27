@@ -1,7 +1,6 @@
 import type { OnSend } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type TryToAskProps = {
@@ -39,4 +38,4 @@ const TryToAsk = ({ suggestedQuestions, onSend }: TryToAskProps) => {
   )
 }
 
-export default memo(TryToAsk)
+export default TryToAsk

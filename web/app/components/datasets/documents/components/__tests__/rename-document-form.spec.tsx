@@ -10,7 +10,7 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef } from 'react'
 import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { RenameDocumentForm } from '../rename-document-form'
 
