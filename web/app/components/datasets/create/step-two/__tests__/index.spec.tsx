@@ -21,10 +21,8 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createRouterTestRenderer } from '@/test/navigation'

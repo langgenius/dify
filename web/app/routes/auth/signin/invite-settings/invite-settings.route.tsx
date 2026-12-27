@@ -18,7 +18,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { safe } from '@orpc/client'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
@@ -103,7 +103,7 @@ export function Component() {
     void navigate(`/signin?${searchParams.toString()}`, { replace: true })
   }, [navigate, searchParams, shouldReturnToSignIn])
 
-  const handleActivate = useCallback(async () => {
+  const handleActivate = async () => {
     try {
       if (isActivating) return
       if (!isInvitationForCurrentAccount) return
@@ -153,21 +153,7 @@ export function Component() {
       recheck()
       setIsActivating(false)
     }
-  }, [
-    describeRequestError,
-    isInvitationForCurrentAccount,
-    isActivating,
-    language,
-    name,
-    queryClient,
-    recheck,
-    requiresAccountSetup,
-    searchParams,
-    t,
-    timezone,
-    token,
-    navigate,
-  ])
+  }
 
   if (shouldReturnToSignIn || !checkRes) return <LoadingPlaceholder />
   if (!checkRes.is_valid) {

@@ -279,7 +279,6 @@
 /web/app/components/base/agent-log-modal/ @hyoban @lyzno1
 /web/app/components/base/amplitude/ @CodingOnStar @iamjoel
 /web/app/components/base/audio-btn/ @hyoban @WH-2099 @lyzno1
-/web/app/components/base/auto-avatar/ @BeautyyuYanli
 /web/app/components/base/chat/ @iamjoel @wylswz @hyoban
 /web/app/components/base/chat/chat-with-history/ @hyoban @iamjoel @lyzno1
 /web/app/components/base/chat/chat-with-history/__tests__/ @hyoban @iamjoel

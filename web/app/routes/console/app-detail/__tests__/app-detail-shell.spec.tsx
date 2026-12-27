@@ -6,11 +6,8 @@ import { act, screen, waitFor } from '@testing-library/react'
 import { Suspense } from 'react'
 import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-  seedAppDetail,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedAppDetail } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'

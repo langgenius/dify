@@ -5,10 +5,8 @@ import { toast } from '@/app/notifications'
 import { setLocaleOnClient } from '@/i18n/client'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { Component as InviteSettingsPage } from '../invite-settings.route'

@@ -1,5 +1,5 @@
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ACCEPT_TYPES } from '../constants'
 import { useUpload } from '../hooks/use-upload'
@@ -44,4 +44,4 @@ const ImageUploader = () => {
   )
 }
 
-export default memo(ImageUploader)
+export default ImageUploader

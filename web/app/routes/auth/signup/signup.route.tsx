@@ -1,4 +1,3 @@
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import useDocumentTitle from '@/hooks/use-document-title'
@@ -11,15 +10,12 @@ export function Component() {
   const pageTitle = t(($) => $['signup.createAccount'], { ns: 'login' })
   useDocumentTitle(pageTitle)
 
-  const handleInputMailSubmitted = useCallback(
-    (email: string, result: string) => {
-      const params = new URLSearchParams(searchParams)
-      params.set('token', encodeURIComponent(result))
-      params.set('email', encodeURIComponent(email))
-      void navigate(`/signup/check-code?${params.toString()}`)
-    },
-    [navigate, searchParams],
-  )
+  const handleInputMailSubmitted = (email: string, result: string) => {
+    const params = new URLSearchParams(searchParams)
+    params.set('token', encodeURIComponent(result))
+    params.set('email', encodeURIComponent(email))
+    void navigate(`/signup/check-code?${params.toString()}`)
+  }
 
   return (
     <div className="mx-auto mt-8 w-full">

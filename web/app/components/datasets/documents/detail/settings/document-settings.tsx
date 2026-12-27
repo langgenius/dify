@@ -14,7 +14,7 @@ import type {
 } from '@/models/datasets'
 import { useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
@@ -66,9 +66,9 @@ const DocumentSettings = ({ datasetId, documentId }: DocumentSettingsProps) => {
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const { dataset } = useDatasetDetailContext()
   const { data: embeddingsDefaultModel } = useDefaultModel(ModelTypeEnum.textEmbedding)
-  const handleOpenAccountSetting = useCallback(() => {
+  const handleOpenAccountSetting = () => {
     setSettingsDestination('provider')
-  }, [setSettingsDestination])
+  }
 
   const saveHandler = () => {
     void navigate(`/datasets/${datasetId}/documents/${documentId}`)

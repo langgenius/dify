@@ -5,7 +5,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
@@ -52,63 +52,57 @@ const Question = ({
     if (isEditing) editInputRef.current?.focus()
   }, [isEditing])
 
-  const handleEdit = useCallback(() => {
+  const handleEdit = () => {
     setIsEditing(true)
     setEditedContent(content)
-  }, [content])
+  }
 
-  const handleResend = useCallback(() => {
+  const handleResend = () => {
     compositionEndTimeout.clear()
     isComposingRef.current = false
     setIsEditing(false)
     onRegenerate?.(item, { message: editedContent, files: message_files })
-  }, [compositionEndTimeout, editedContent, message_files, item, onRegenerate])
+  }
 
-  const handleCancelEditing = useCallback(() => {
+  const handleCancelEditing = () => {
     compositionEndTimeout.clear()
     isComposingRef.current = false
     setIsEditing(false)
     setEditedContent(content)
-  }, [compositionEndTimeout, content])
+  }
 
-  const handleEditInputKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key !== 'Enter' || e.shiftKey) return
+  const handleEditInputKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== 'Enter' || e.shiftKey) return
 
-      if (e.nativeEvent.isComposing) return
+    if (e.nativeEvent.isComposing) return
 
-      if (isComposingRef.current) {
-        e.preventDefault()
-        return
-      }
-
+    if (isComposingRef.current) {
       e.preventDefault()
-      handleResend()
-    },
-    [handleResend],
-  )
+      return
+    }
 
-  const handleCompositionStart = useCallback(() => {
+    e.preventDefault()
+    handleResend()
+  }
+
+  const handleCompositionStart = () => {
     compositionEndTimeout.clear()
     isComposingRef.current = true
-  }, [compositionEndTimeout])
+  }
 
-  const handleCompositionEnd = useCallback(() => {
+  const handleCompositionEnd = () => {
     compositionEndTimeout.start(50, () => {
       isComposingRef.current = false
     })
-  }, [compositionEndTimeout])
+  }
 
-  const handleSwitchSibling = useCallback(
-    (direction: 'prev' | 'next') => {
-      if (direction === 'prev') {
-        if (item.prevSibling) switchSibling?.(item.prevSibling)
-      } else {
-        if (item.nextSibling) switchSibling?.(item.nextSibling)
-      }
-    },
-    [switchSibling, item.prevSibling, item.nextSibling],
-  )
+  const handleSwitchSibling = (direction: 'prev' | 'next') => {
+    if (direction === 'prev') {
+      if (item.prevSibling) switchSibling?.(item.prevSibling)
+    } else {
+      if (item.nextSibling) switchSibling?.(item.nextSibling)
+    }
+  }
 
   useEffect(() => {
     /* v8 ignore next 2 -- @preserve */

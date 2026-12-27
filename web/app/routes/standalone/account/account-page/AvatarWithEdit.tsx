@@ -13,7 +13,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ImageIconInput } from '@/app/components/base/icon-picker/image-input'
 import { useLocalFileUploader } from '@/app/components/base/image-uploader/hooks'
@@ -45,31 +45,28 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
 
   const canDeleteAvatar = !!avatar
 
-  const handleSaveAvatar = useCallback(
-    async (uploadedFileId: string) => {
-      try {
-        await updateProfile({ body: { avatar: uploadedFileId } })
-        setIsShowAvatarPicker(false)
-      } catch (e) {
-        toast.error(getErrorMessage(e))
-      }
-    },
-    [updateProfile],
-  )
+  const handleSaveAvatar = async (uploadedFileId: string) => {
+    try {
+      await updateProfile({ body: { avatar: uploadedFileId } })
+      setIsShowAvatarPicker(false)
+    } catch (e) {
+      toast.error(getErrorMessage(e))
+    }
+  }
 
-  const handleDeleteAvatar = useCallback(async () => {
+  const handleDeleteAvatar = async () => {
     try {
       await updateProfile({ body: { avatar: '' } })
       setIsShowDeleteConfirm(false)
     } catch (e) {
       toast.error(getErrorMessage(e))
     }
-  }, [updateProfile])
+  }
 
-  const handleDeleteAvatarClick = useCallback(() => {
+  const handleDeleteAvatarClick = () => {
     setIsShowAvatarPicker(false)
     setIsShowDeleteConfirm(true)
-  }, [])
+  }
 
   const { handleLocalFileUpload } = useLocalFileUploader({
     limit: 3,
@@ -86,7 +83,7 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
     },
   })
 
-  const handleSelect = useCallback(async () => {
+  const handleSelect = async () => {
     if (!inputImageInfo) return
     setUploading(true)
     if ('file' in inputImageInfo) {
@@ -100,7 +97,7 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
     )
     const file = createAvatarImageFile(blob, inputImageInfo.fileName)
     handleLocalFileUpload(file)
-  }, [handleLocalFileUpload, inputImageInfo])
+  }
 
   if (DISABLE_UPLOAD_IMAGE_AS_ICON) {
     return (

@@ -4,7 +4,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { webSocketClient } from '@/app/components/workflow/collaboration/core/websocket-manager'
@@ -13,7 +13,7 @@ import RemoveEffectVarConfirm from '@/app/components/workflow/nodes/_base/compon
 import {
   findUsedVarNodes,
   updateNodeVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+} from '@/app/components/workflow/nodes/_base/components/variable/node-used-vars'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { reportRequestError } from '@/app/query-error-toast'
@@ -40,129 +40,73 @@ const ChatVariablePanel = () => {
   const [cacheForDelete, setCacheForDelete] = useState<ConversationVariable>()
   const collaborativeWorkflow = useCollaborativeWorkflow()
 
-  const getEffectedNodes = useCallback(
-    (chatVar: ConversationVariable) => {
-      const { nodes: allNodes } = collaborativeWorkflow.getState()
-      return findUsedVarNodes(['conversation', chatVar.name], allNodes)
-    },
-    [collaborativeWorkflow],
-  )
+  const getEffectedNodes = (chatVar: ConversationVariable) => {
+    const { nodes: allNodes } = collaborativeWorkflow.getState()
+    return findUsedVarNodes(['conversation', chatVar.name], allNodes)
+  }
 
-  const removeUsedVarInNodes = useCallback(
-    (chatVar: ConversationVariable) => {
-      const { nodes, setNodes } = collaborativeWorkflow.getState()
-      const effectedNodes = getEffectedNodes(chatVar)
-      const newNodes = nodes.map((node) => {
-        if (effectedNodes.find((n) => n.id === node.id))
-          return updateNodeVars(node, ['conversation', chatVar.name], [])
+  const removeUsedVarInNodes = (chatVar: ConversationVariable) => {
+    const { nodes, setNodes } = collaborativeWorkflow.getState()
+    const effectedNodes = getEffectedNodes(chatVar)
+    const newNodes = nodes.map((node) => {
+      if (effectedNodes.find((n) => n.id === node.id))
+        return updateNodeVars(node, ['conversation', chatVar.name], [])
 
-        return node
-      })
-      setNodes(newNodes)
-    },
-    [getEffectedNodes, collaborativeWorkflow],
-  )
+      return node
+    })
+    setNodes(newNodes)
+  }
 
   const handleEdit = (chatVar: ConversationVariable) => {
     setCurrentVar(chatVar)
     setShowVariableModal(true)
   }
 
-  const handleDelete = useCallback(
-    async (chatVar: ConversationVariable) => {
-      removeUsedVarInNodes(chatVar)
-      const newVarList = varList.filter((v) => v.id !== chatVar.id)
-      updateChatVarList(newVarList)
-      setCacheForDelete(undefined)
-      setShowRemoveConfirm(false)
+  const handleDelete = async (chatVar: ConversationVariable) => {
+    removeUsedVarInNodes(chatVar)
+    const newVarList = varList.filter((v) => v.id !== chatVar.id)
+    updateChatVarList(newVarList)
+    setCacheForDelete(undefined)
+    setShowRemoveConfirm(false)
 
-      // Use new dedicated conversation variables API instead of workflow draft sync
-      try {
-        await updateConversationVariables({ appId, conversationVariables: newVarList })
+    // Use new dedicated conversation variables API instead of workflow draft sync
+    try {
+      await updateConversationVariables({ appId, conversationVariables: newVarList })
 
-        // Emit update event to other connected clients
-        const socket = webSocketClient.getSocket(appId)
-        if (socket) {
-          socket.emit('collaboration_event', {
-            type: 'vars_and_features_update',
-          })
-        }
-
-        invalidateConversationVarValues()
-      } catch (error) {
-        console.error('Failed to update conversation variables:', error)
-        reportRequestError(error)
-        // Revert local state on error
-        updateChatVarList(varList)
-      }
-    },
-    [removeUsedVarInNodes, updateChatVarList, varList, appId, invalidateConversationVarValues],
-  )
-
-  const deleteCheck = useCallback(
-    (chatVar: ConversationVariable) => {
-      const effectedNodes = getEffectedNodes(chatVar)
-      if (effectedNodes.length > 0) {
-        setCacheForDelete(chatVar)
-        setShowRemoveConfirm(true)
-      } else {
-        handleDelete(chatVar)
-      }
-    },
-    [getEffectedNodes, handleDelete],
-  )
-
-  const handleSave = useCallback(
-    async (chatVar: ConversationVariable) => {
-      let newList: ConversationVariable[]
-
-      if (!currentVar) {
-        // Adding new conversation variable
-        newList = [chatVar, ...varList]
-        updateChatVarList(newList)
-
-        // Use new dedicated conversation variables API
-        try {
-          await updateConversationVariables({ appId, conversationVariables: newList })
-
-          const socket = webSocketClient.getSocket(appId)
-          if (socket) {
-            socket.emit('collaboration_event', {
-              type: 'vars_and_features_update',
-            })
-          }
-
-          invalidateConversationVarValues()
-        } catch (error) {
-          console.error('Failed to update conversation variables:', error)
-          reportRequestError(error)
-          // Revert local state on error
-          updateChatVarList(varList)
-        }
-        return
-      }
-
-      // Updating existing conversation variable
-      newList = varList.map((v) => (v.id === currentVar.id ? chatVar : v))
-      updateChatVarList(newList)
-
-      // side effects of rename conversation variable
-      if (currentVar.name !== chatVar.name) {
-        const { nodes, setNodes } = collaborativeWorkflow.getState()
-        const effectedNodes = getEffectedNodes(currentVar)
-        const newNodes = nodes.map((node) => {
-          if (effectedNodes.find((n) => n.id === node.id))
-            return updateNodeVars(
-              node,
-              ['conversation', currentVar.name],
-              ['conversation', chatVar.name],
-            )
-
-          return node
+      // Emit update event to other connected clients
+      const socket = webSocketClient.getSocket(appId)
+      if (socket) {
+        socket.emit('collaboration_event', {
+          type: 'vars_and_features_update',
         })
-        setNodes(newNodes)
-        setControlPromptEditorRerenderKey(Date.now())
       }
+
+      invalidateConversationVarValues()
+    } catch (error) {
+      console.error('Failed to update conversation variables:', error)
+      reportRequestError(error)
+      // Revert local state on error
+      updateChatVarList(varList)
+    }
+  }
+
+  const deleteCheck = (chatVar: ConversationVariable) => {
+    const effectedNodes = getEffectedNodes(chatVar)
+    if (effectedNodes.length > 0) {
+      setCacheForDelete(chatVar)
+      setShowRemoveConfirm(true)
+    } else {
+      handleDelete(chatVar)
+    }
+  }
+
+  const handleSave = async (chatVar: ConversationVariable) => {
+    let newList: ConversationVariable[]
+
+    if (!currentVar) {
+      // Adding new conversation variable
+      newList = [chatVar, ...varList]
+      updateChatVarList(newList)
 
       // Use new dedicated conversation variables API
       try {
@@ -182,18 +126,50 @@ const ChatVariablePanel = () => {
         // Revert local state on error
         updateChatVarList(varList)
       }
-    },
-    [
-      currentVar,
-      getEffectedNodes,
-      collaborativeWorkflow,
-      updateChatVarList,
-      varList,
-      appId,
-      invalidateConversationVarValues,
-      setControlPromptEditorRerenderKey,
-    ],
-  )
+      return
+    }
+
+    // Updating existing conversation variable
+    newList = varList.map((v) => (v.id === currentVar.id ? chatVar : v))
+    updateChatVarList(newList)
+
+    // side effects of rename conversation variable
+    if (currentVar.name !== chatVar.name) {
+      const { nodes, setNodes } = collaborativeWorkflow.getState()
+      const effectedNodes = getEffectedNodes(currentVar)
+      const newNodes = nodes.map((node) => {
+        if (effectedNodes.find((n) => n.id === node.id))
+          return updateNodeVars(
+            node,
+            ['conversation', currentVar.name],
+            ['conversation', chatVar.name],
+          )
+
+        return node
+      })
+      setNodes(newNodes)
+      setControlPromptEditorRerenderKey(Date.now())
+    }
+
+    // Use new dedicated conversation variables API
+    try {
+      await updateConversationVariables({ appId, conversationVariables: newList })
+
+      const socket = webSocketClient.getSocket(appId)
+      if (socket) {
+        socket.emit('collaboration_event', {
+          type: 'vars_and_features_update',
+        })
+      }
+
+      invalidateConversationVarValues()
+    } catch (error) {
+      console.error('Failed to update conversation variables:', error)
+      reportRequestError(error)
+      // Revert local state on error
+      updateChatVarList(varList)
+    }
+  }
 
   return (
     <Collapsible
@@ -302,4 +278,4 @@ const ChatVariablePanel = () => {
   )
 }
 
-export default memo(ChatVariablePanel)
+export default ChatVariablePanel

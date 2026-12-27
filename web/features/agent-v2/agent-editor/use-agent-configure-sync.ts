@@ -9,8 +9,8 @@ import type {
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { mutationOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import { omit } from 'es-toolkit'
-import { debounce } from 'es-toolkit/compat'
+import debounce from 'es-toolkit/compat/debounce'
+import { omit } from 'es-toolkit/object'
 import isEqual from 'fast-deep-equal'
 import { atom, useAtomValue, useSetAtom, useStore } from 'jotai'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
@@ -35,6 +35,7 @@ import {
 } from '@/features/agent-v2/agent-composer/store'
 import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
+import { useStableCallback } from '@/hooks/use-stable-callback'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -570,24 +571,16 @@ export function useAgentConfigureSync({
     }),
   )
 
-  const latestDraftSaveRef = useRef<() => void>(() => undefined)
-  useEffect(() => {
-    latestDraftSaveRef.current = () => {
-      const draft = store.get(agentComposerDraftAtom)
-
-      void saveComposer({
-        configSnapshot: getAgentSoulDraft(),
-        draftBaseline: draft,
-      })
-    }
-  }, [getAgentSoulDraft, saveComposer, store])
-
+  const autosaveDraft = useStableCallback(() => {
+    if (!enabledRef.current) return
+    void saveComposer({
+      configSnapshot: getAgentSoulDraft(),
+      draftBaseline: store.get(agentComposerDraftAtom),
+    })
+  })
   const debouncedSaveDraft = useMemo(
-    () =>
-      debounce(() => {
-        if (enabledRef.current) latestDraftSaveRef.current()
-      }, DRAFT_AUTOSAVE_WAIT),
-    [],
+    () => debounce(autosaveDraft, DRAFT_AUTOSAVE_WAIT),
+    [autosaveDraft],
   )
 
   const saveDraft = useCallback(async () => {

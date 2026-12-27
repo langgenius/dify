@@ -5,7 +5,7 @@ import type {
 } from '@/app/components/app/overview/app-chart'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import dayjs from 'dayjs'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useLocale } from '#i18n'
 import { MonitoringDateRangePicker } from '@/app/components/app/monitoring/date-range-picker'
 import { formatToLocalTime } from '@/utils/format'
@@ -26,46 +26,40 @@ const TimeRangePicker = ({ ranges, onSelect, queryDateFormat }: Props) => {
   const [start, setStart] = useState<Dayjs>(() => dayjs())
   const [end, setEnd] = useState<Dayjs>(() => dayjs())
 
-  const handleRangeChange = useCallback(
-    (payload: PeriodParamsWithTimeRange) => {
-      setIsCustomRange(false)
-      setStart(payload.query!.start)
-      setEnd(payload.query!.end)
+  const handleRangeChange = (payload: PeriodParamsWithTimeRange) => {
+    setIsCustomRange(false)
+    setStart(payload.query!.start)
+    setEnd(payload.query!.end)
+    onSelect({
+      name: payload.name,
+      query: {
+        start: payload.query!.start.format(queryDateFormat),
+        end: payload.query!.end.format(queryDateFormat),
+      },
+    })
+  }
+
+  const handleDateChange = (type: 'start' | 'end') => {
+    return (date?: Dayjs) => {
+      if (!date) return
+      if (type === 'start' && date.isSame(start)) return
+      if (type === 'end' && date.isSame(end)) return
+      if (type === 'start') setStart(date)
+      else setEnd(date)
+
+      const currStart = type === 'start' ? date : start
+      const currEnd = type === 'end' ? date : end
       onSelect({
-        name: payload.name,
+        name: `${formatToLocalTime(currStart, locale, 'MMM D')} - ${formatToLocalTime(currEnd, locale, 'MMM D')}`,
         query: {
-          start: payload.query!.start.format(queryDateFormat),
-          end: payload.query!.end.format(queryDateFormat),
+          start: currStart.format(queryDateFormat),
+          end: currEnd.format(queryDateFormat),
         },
       })
-    },
-    [onSelect, queryDateFormat],
-  )
 
-  const handleDateChange = useCallback(
-    (type: 'start' | 'end') => {
-      return (date?: Dayjs) => {
-        if (!date) return
-        if (type === 'start' && date.isSame(start)) return
-        if (type === 'end' && date.isSame(end)) return
-        if (type === 'start') setStart(date)
-        else setEnd(date)
-
-        const currStart = type === 'start' ? date : start
-        const currEnd = type === 'end' ? date : end
-        onSelect({
-          name: `${formatToLocalTime(currStart, locale, 'MMM D')} - ${formatToLocalTime(currEnd, locale, 'MMM D')}`,
-          query: {
-            start: currStart.format(queryDateFormat),
-            end: currEnd.format(queryDateFormat),
-          },
-        })
-
-        setIsCustomRange(true)
-      }
-    },
-    [start, end, onSelect, locale, queryDateFormat],
-  )
+      setIsCustomRange(true)
+    }
+  }
 
   return (
     <div className="flex items-center">
@@ -83,4 +77,4 @@ const TimeRangePicker = ({ ranges, onSelect, queryDateFormat }: Props) => {
     </div>
   )
 }
-export default memo(TimeRangePicker)
+export default TimeRangePicker

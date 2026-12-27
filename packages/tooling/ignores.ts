@@ -57,8 +57,6 @@ export const generatedFormatIgnores = [
   'web/public/embed.min.js',
   'web/public/pdf.worker.min.mjs',
   'web/public/vs/**',
-  // Vendored Agent Faces ONNX runtime and model tables are served verbatim.
-  'web/public/agent-faces/**',
   // Vendored Emojibase JSON is served verbatim.
   'web/public/emoji/emojibase-*/**',
 ]

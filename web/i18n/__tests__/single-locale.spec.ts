@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createI18n } from '../instance'
 
 vi.unmock('react-i18next')

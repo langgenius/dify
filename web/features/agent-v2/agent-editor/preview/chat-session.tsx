@@ -88,17 +88,13 @@ export function AgentPreviewChatSession({
       enabled: !!agentSoulConfig?.app_features?.file_upload?.enabled,
     }),
   )
-  const config = useMemo(
-    () =>
-      buildChatConfig({
-        agentSoulConfig,
-        currentModel,
-        fileUploadConfig,
-        prompt,
-      }),
-    [agentSoulConfig, currentModel, fileUploadConfig, prompt],
-  )
-  const inputsForm = useMemo(() => getAgentSoulInputsForm(agentSoulConfig), [agentSoulConfig])
+  const config = buildChatConfig({
+    agentSoulConfig,
+    currentModel,
+    fileUploadConfig,
+    prompt,
+  })
+  const inputsForm = getAgentSoulInputsForm(agentSoulConfig)
   const inputs = useMemo(() => getAgentSoulInputs(inputsForm), [inputsForm])
   const conversationRef = useRef<AgentPreviewChatController>(null)
   const [runtimeState, setRuntimeState] = useState<AgentPreviewChatRuntimeState>(() => ({
@@ -106,7 +102,7 @@ export function AgentPreviewChatSession({
     isResponding: false,
     isSendPending: false,
   }))
-  const handleRuntimeStateChange = useCallback((nextState: AgentPreviewChatRuntimeState) => {
+  const handleRuntimeStateChange = (nextState: AgentPreviewChatRuntimeState) => {
     setRuntimeState((currentState) => {
       if (
         currentState.isEmptyChat === nextState.isEmptyChat &&
@@ -117,7 +113,7 @@ export function AgentPreviewChatSession({
 
       return nextState
     })
-  }, [])
+  }
   const handleInputSend: OnSend = useCallback(
     (
       message: string,

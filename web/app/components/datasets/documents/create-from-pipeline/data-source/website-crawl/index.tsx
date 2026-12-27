@@ -102,14 +102,11 @@ const WebsiteCrawl = ({
     [dataSourceStore],
   )
 
-  const handlePreview = useCallback(
-    (website: CrawlResultItem, index: number) => {
-      const { setCurrentWebsite, setPreviewIndex } = dataSourceStore.getState()
-      setCurrentWebsite(website)
-      setPreviewIndex(index)
-    },
-    [dataSourceStore],
-  )
+  const handlePreview = (website: CrawlResultItem, index: number) => {
+    const { setCurrentWebsite, setPreviewIndex } = dataSourceStore.getState()
+    setCurrentWebsite(website)
+    setPreviewIndex(index)
+  }
 
   const handleRun = useCallback(
     async (value: Record<string, any>) => {
@@ -161,26 +158,20 @@ const WebsiteCrawl = ({
     ],
   )
 
-  const handleSubmit = useCallback(
-    (value: Record<string, any>) => {
-      handleRun(value)
-    },
-    [handleRun],
-  )
+  const handleSubmit = (value: Record<string, any>) => {
+    handleRun(value)
+  }
 
-  const handleSetting = useCallback(() => {
+  const handleSetting = () => {
     setSettingsDestination('data-source')
-  }, [setSettingsDestination])
+  }
 
-  const handleCredentialChange = useCallback(
-    (credentialId: string) => {
-      setCrawledNum(0)
-      setTotalNum(0)
-      setCrawlErrorMessage('')
-      onCredentialChange(credentialId)
-    },
-    [onCredentialChange],
-  )
+  const handleCredentialChange = (credentialId: string) => {
+    setCrawledNum(0)
+    setTotalNum(0)
+    setCrawlErrorMessage('')
+    onCredentialChange(credentialId)
+  }
 
   return (
     <div className="flex flex-col">

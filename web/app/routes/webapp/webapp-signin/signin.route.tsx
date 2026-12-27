@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useCallback, useEffect } from 'react'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
@@ -32,14 +32,14 @@ export function Component() {
       replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
   }, [redirectUrl, navigate])
 
-  const getSigninUrl = useCallback(() => {
+  const getSigninUrl = () => {
     const params = new URLSearchParams()
     const resolvedRedirect = resolveWebAppLoginRedirect(redirectUrl, window.location.origin)
     if (resolvedRedirect) params.set('redirect_url', resolvedRedirect.target.href)
     return `/webapp-signin?${params.toString()}`
-  }, [redirectUrl])
+  }
 
-  const backToHome = useCallback(async () => {
+  const backToHome = async () => {
     try {
       await webAppLogout(resolveWebAppAddress())
     } catch (error) {
@@ -48,7 +48,7 @@ export function Component() {
     }
     const url = getSigninUrl()
     void navigate(url, { replace: true })
-  }, [getSigninUrl, navigate])
+  }
 
   if (!loginRedirect) return <LoadingPlaceholder />
 

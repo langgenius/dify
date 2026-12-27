@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import dayjs from 'dayjs'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type TimePeriodName = I18nKeysByPrefix<'appLog', 'filter.period.'>
@@ -101,4 +101,4 @@ const LongTimeRangePicker = ({ periodMapping, onSelect, queryDateFormat }: Props
     </Select>
   )
 }
-export default memo(LongTimeRangePicker)
+export default LongTimeRangePicker

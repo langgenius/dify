@@ -4,7 +4,6 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { logoutMutationOptions } from '@/service/common-queries'
@@ -32,31 +31,28 @@ export function FeedBackContent({ onCancel, onConfirm }: DeleteAccountProps) {
   const { mutateAsync: logout } = useMutation(
     logoutMutationOptions({ redirectTo: '/signin?account_deleted=true' }),
   )
-  const handleSuccess = useCallback(async () => {
+  const handleSuccess = async () => {
     try {
       await logout()
     } catch (error) {
       console.error(error)
     }
-  }, [logout])
+  }
 
-  const handleSubmit = useCallback(
-    async (feedback: string) => {
-      try {
-        await sendFeedback({ body: { feedback, email: userProfileEmail } })
-        onConfirm()
-        await handleSuccess()
-      } catch (error) {
-        console.error(error)
-      }
-    },
-    [handleSuccess, onConfirm, sendFeedback, userProfileEmail],
-  )
+  const handleSubmit = async (feedback: string) => {
+    try {
+      await sendFeedback({ body: { feedback, email: userProfileEmail } })
+      onConfirm()
+      await handleSuccess()
+    } catch (error) {
+      console.error(error)
+    }
+  }
 
-  const handleSkip = useCallback(() => {
+  const handleSkip = () => {
     onCancel()
     handleSuccess()
-  }, [handleSuccess, onCancel])
+  }
 
   return (
     <>

@@ -286,6 +286,10 @@ class TestAppApisCases:
             payload = AppSiteUpdatePayload(default_language="en-US")
             assert payload.default_language == "en-US"
 
+        def test_site_removed_language_is_saved_as_english(self):
+            payload = AppSiteUpdatePayload(default_language="fa-IR")
+            assert payload.default_language == "en-US"
+
         def test_app_site_update_post(
             self,
         ) -> None:

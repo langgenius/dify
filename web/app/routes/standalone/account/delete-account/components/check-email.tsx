@@ -4,7 +4,7 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -26,7 +26,7 @@ export default function CheckEmail(props: DeleteAccountProps) {
   const { isPending: isSendingEmail, mutateAsync: getDeleteEmailVerifyCode } =
     useSendDeleteAccountEmail()
 
-  const handleConfirm = useCallback(async () => {
+  const handleConfirm = async () => {
     if (isSendingEmail || userInputEmail !== userProfileEmail) return
 
     try {
@@ -35,7 +35,7 @@ export default function CheckEmail(props: DeleteAccountProps) {
     } catch (error) {
       console.error(error)
     }
-  }, [getDeleteEmailVerifyCode, isSendingEmail, props, userInputEmail, userProfileEmail])
+  }
 
   return (
     <Form

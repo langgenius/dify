@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { produce } from 'immer'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '@/app/components/workflow/types'
 import VarReferencePicker from '../../../../_base/components/variable/var-reference-picker'
@@ -57,27 +57,24 @@ const KeyValueItem = ({
   const { t } = useTranslation(['workflowIntegrations'])
   const hasValuePayload = payload.type === 'file' ? !!payload.file?.length : !!payload.value
 
-  const handleChange = useCallback(
-    (key: string) => {
-      return (value: string | ValueSelector) => {
-        const shouldAddNextItem =
-          isLastItem &&
-          ((key === 'value' && !payload.value && !!value) ||
-            (key === 'file' &&
-              (!payload.file || payload.file.length === 0) &&
-              Array.isArray(value) &&
-              value.length > 0))
+  const handleChange = (key: string) => {
+    return (value: string | ValueSelector) => {
+      const shouldAddNextItem =
+        isLastItem &&
+        ((key === 'value' && !payload.value && !!value) ||
+          (key === 'file' &&
+            (!payload.file || payload.file.length === 0) &&
+            Array.isArray(value) &&
+            value.length > 0))
 
-        const newPayload = produce(payload, (draft: any) => {
-          draft[key] = value
-        })
-        onChange(newPayload)
+      const newPayload = produce(payload, (draft: any) => {
+        draft[key] = value
+      })
+      onChange(newPayload)
 
-        if (shouldAddNextItem) onAdd()
-      }
-    },
-    [isLastItem, onAdd, onChange, payload],
-  )
+      if (shouldAddNextItem) onAdd()
+    }
+  }
 
   const filterOnlyFileVariable = (varPayload: Var) => {
     const fileVariableTypes: readonly VarType[] = [VarType.file, VarType.arrayFile]
@@ -85,9 +82,9 @@ const KeyValueItem = ({
     return fileVariableTypes.includes(varPayload.type)
   }
 
-  const handleValueContainerFocus = useCallback(() => {
+  const handleValueContainerFocus = () => {
     if (!readonly && isLastItem && hasValuePayload) onAdd()
-  }, [hasValuePayload, isLastItem, onAdd, readonly])
+  }
 
   return (
     // group class name is for hover row show remove button

@@ -210,10 +210,7 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
   const { onSend } = useChatConfigContext()
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const elementChildren = useMemo(
-    () => typedNode.children.filter((c): c is HastElement => c.type === 'element'),
-    [typedNode.children],
-  )
+  const elementChildren = typedNode.children.filter((c): c is HastElement => c.type === 'element')
 
   const baseFormValues = useMemo(() => computeInitialFormValues(elementChildren), [elementChildren])
 
@@ -227,19 +224,16 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
     return baseFormValues
   }, [editState, baseFormValues, elementChildren])
 
-  const updateValue = useCallback(
-    (name: string, value: FormValue) => {
-      if (!isSafeName(name)) return
-      setEditState((prev) => ({
-        source: elementChildren,
-        edits: {
-          ...(prev.source === elementChildren ? prev.edits : {}),
-          [name]: value,
-        },
-      }))
-    },
-    [elementChildren],
-  )
+  const updateValue = (name: string, value: FormValue) => {
+    if (!isSafeName(name)) return
+    setEditState((prev) => ({
+      source: elementChildren,
+      edits: {
+        ...(prev.source === elementChildren ? prev.edits : {}),
+        [name]: value,
+      },
+    }))
+  }
 
   const getFormOutput = useCallback((): Record<string, string | boolean | undefined> => {
     const out = Object.create(null) as Record<string, string | boolean | undefined>

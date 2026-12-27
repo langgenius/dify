@@ -22,6 +22,7 @@ export const TagTriggerContent = ({
   const countDigits = String(tags.length).length
 
   useLayoutEffect(() => {
+    if (!collapseOverflow) return
     const row = rowRef.current
     const countSizer = countSizerRef.current
     if (!row || !countSizer) return

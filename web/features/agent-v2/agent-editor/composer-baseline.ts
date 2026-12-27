@@ -1,5 +1,5 @@
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
-import { omit } from 'es-toolkit'
+import { omit } from 'es-toolkit/object'
 import isEqual from 'fast-deep-equal'
 import { agentSoulConfigToFormState } from '@/features/agent-v2/agent-composer/conversions'
 

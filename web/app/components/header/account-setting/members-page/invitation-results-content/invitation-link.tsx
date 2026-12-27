@@ -2,7 +2,7 @@ import type { MemberInviteSuccessResponse } from '@dify/contracts/api/console/wo
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import copy from 'copy-to-clipboard'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import s from './index.module.css'
 
@@ -15,14 +15,14 @@ export const InvitationLink = ({ value }: IInvitationLinkProps) => {
   const [isCopied, setIsCopied] = useState(false)
   const copyResetTimeout = useTimeout()
 
-  const copyHandle = useCallback(() => {
+  const copyHandle = () => {
     // No prefix is needed here because the backend has already processed it
     copy(`${!value.url.startsWith('http') ? window.location.origin : ''}${value.url}`)
     setIsCopied(true)
     copyResetTimeout.start(1000, () => {
       setIsCopied(false)
     })
-  }, [copyResetTimeout, value])
+  }
 
   return (
     <div className="flex items-center rounded-lg border border-components-input-border-active bg-components-input-bg-normal py-2 hover:bg-state-base-hover">

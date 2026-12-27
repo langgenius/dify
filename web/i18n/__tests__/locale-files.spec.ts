@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createI18n } from '../instance'
 import { loadLocaleBundle } from '../locale-bundle'
 import { fetchNamespace } from '../locale-files'

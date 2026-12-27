@@ -6,7 +6,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { noop } from 'es-toolkit/function'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import ImageUploaderInChunk from '@/app/components/datasets/common/image-uploader/image-uploader-in-chunk'
@@ -95,34 +95,34 @@ export function SegmentDetail({
   const indexingTechnique = dataset?.indexing_technique
   const runtimeMode = dataset?.runtime_mode
 
-  const handleCancel = useCallback(() => {
+  const handleCancel = () => {
     onCancel()
-  }, [onCancel])
+  }
 
-  const handleSave = useCallback(() => {
+  const handleSave = () => {
     onUpdate(segInfo?.id || '', question, answer, keywords, attachments, summary, false)
-  }, [onUpdate, segInfo?.id, question, answer, keywords, attachments, summary])
+  }
 
-  const handleRegeneration = useCallback(() => {
+  const handleRegeneration = () => {
     setShowRegenerationModal(true)
-  }, [])
+  }
 
-  const onCancelRegeneration = useCallback(() => {
+  const onCancelRegeneration = () => {
     setShowRegenerationModal(false)
-  }, [])
+  }
 
-  const onCloseAfterRegeneration = useCallback(() => {
+  const onCloseAfterRegeneration = () => {
     setShowRegenerationModal(false)
     onCancel()
-  }, [onCancel])
+  }
 
-  const onConfirmRegeneration = useCallback(() => {
+  const onConfirmRegeneration = () => {
     onUpdate(segInfo?.id || '', question, answer, keywords, attachments, summary, true)
-  }, [onUpdate, segInfo?.id, question, answer, keywords, attachments, summary])
+  }
 
-  const onAttachmentsChange = useCallback((attachments: FileEntity[]) => {
+  const onAttachmentsChange = (attachments: FileEntity[]) => {
     setAttachments(attachments)
-  }, [])
+  }
 
   const wordCountText = useMemo(() => {
     const contentLength =

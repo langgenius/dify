@@ -2,7 +2,7 @@ import type { ModelAndParameter } from './types'
 import type { ChatConfig, ChatItem } from '@/app/components/base/chat/types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import { cloneDeep } from 'es-toolkit/object'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
@@ -28,22 +28,22 @@ export const useDebugWithSingleOrMultipleModel = (appId: string) => {
     debugWithSingleOrMultipleModelConfigs[appId]?.configs || [],
   )
 
-  const handleMultipleModelConfigsChange = useCallback(
-    (multiple: boolean, modelConfigs: ModelAndParameter[]) => {
-      const value = {
-        multiple,
-        configs: modelConfigs,
-      }
-      const nextConfigs = {
-        ...debugWithSingleOrMultipleModelConfigs,
-        [appId]: value,
-      }
-      setDebugWithSingleOrMultipleModelConfigs(nextConfigs)
-      setDebugWithMultipleModel(value.multiple)
-      setMultipleModelConfigs(value.configs)
-    },
-    [appId, debugWithSingleOrMultipleModelConfigs, setDebugWithSingleOrMultipleModelConfigs],
-  )
+  const handleMultipleModelConfigsChange = (
+    multiple: boolean,
+    modelConfigs: ModelAndParameter[],
+  ) => {
+    const value = {
+      multiple,
+      configs: modelConfigs,
+    }
+    const nextConfigs = {
+      ...debugWithSingleOrMultipleModelConfigs,
+      [appId]: value,
+    }
+    setDebugWithSingleOrMultipleModelConfigs(nextConfigs)
+    setDebugWithMultipleModel(value.multiple)
+    setMultipleModelConfigs(value.configs)
+  }
 
   return {
     debugWithMultipleModel,
@@ -147,11 +147,11 @@ export const useConfigFromDebugContext = () => {
 export const useFormattingChangedDispatcher = () => {
   const { eventEmitter } = useEventEmitterContextContext()
 
-  const dispatcher = useCallback(() => {
+  const dispatcher = () => {
     eventEmitter?.emit({
       type: ORCHESTRATE_CHANGED,
     })
-  }, [eventEmitter])
+  }
 
   return dispatcher
 }

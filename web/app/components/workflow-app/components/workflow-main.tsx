@@ -77,24 +77,20 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
   const reactFlow = useReactFlow()
   const { getWorkflowDraftGraphForCanvas } = useWorkflowDraftGraphForCanvas(appDetail.mode)
 
-  const reactFlowStore = useMemo(
-    () => ({
-      getState: () => ({
-        getNodes: () => reactFlow.getNodes(),
-        // oxlint-disable-next-line dify/no-raw-reactflow-graph-write -- The collaboration manager applies CRDT imports to the canvas through this adapter.
-        setNodes: (nodesToSet: Node[]) => reactFlow.setNodes(nodesToSet),
-        getEdges: () => reactFlow.getEdges(),
-        // oxlint-disable-next-line dify/no-raw-reactflow-graph-write -- The collaboration manager applies CRDT imports to the canvas through this adapter.
-        setEdges: (edgesToSet: Edge[]) => reactFlow.setEdges(edgesToSet),
-      }),
+  // Collaboration reconnects when this adapter changes, so it has to outlive every render. The
+  // React Flow methods it calls read the live store and stay valid.
+  const [reactFlowStore] = useState(() => ({
+    getState: () => ({
+      getNodes: () => reactFlow.getNodes(),
+      // oxlint-disable-next-line dify/no-raw-reactflow-graph-write -- The collaboration manager applies CRDT imports to the canvas through this adapter.
+      setNodes: (nodesToSet: Node[]) => reactFlow.setNodes(nodesToSet),
+      getEdges: () => reactFlow.getEdges(),
+      // oxlint-disable-next-line dify/no-raw-reactflow-graph-write -- The collaboration manager applies CRDT imports to the canvas through this adapter.
+      setEdges: (edgesToSet: Edge[]) => reactFlow.setEdges(edgesToSet),
     }),
-    [reactFlow],
-  )
+  }))
   const permissionContext = useAtomValue(permissionContextAtom)
-  const appACLCapabilities = useMemo(
-    () => getAppACLCapabilities(appDetail, permissionContext),
-    [appDetail, permissionContext],
-  )
+  const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
   const {
     startCursorTracking,
     stopCursorTracking,
@@ -440,18 +436,18 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     import: createDialogHandle(),
   }))
   const { exportDraft, exportDSL } = useWorkflowDslExport(doSyncWorkflowDraft)
-  const handleExportDSL = useCallback(() => {
+  const handleExportDSL = () => {
     void exportDraft().then((result) => {
       if (result.status === 'confirmation-required')
         dslDialogs.export.openWithPayload(result.secretEnvList)
     })
-  }, [dslDialogs.export, exportDraft])
+  }
   const handleImportDSL = useCallback(() => {
     dslDialogs.import.open(null)
   }, [dslDialogs.import])
-  const clearContextMenuTarget = useCallback(() => {
+  const clearContextMenuTarget = () => {
     workflowStore.setState({ contextMenuTarget: undefined })
-  }, [workflowStore])
+  }
 
   const fileSettings = useFeatures((state) => state.features.file)
 
@@ -470,45 +466,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     invalidateConversationVarValues,
   } = useInspectVarsCrud()
 
-  const hooksStore = useMemo(() => {
-    return {
-      syncWorkflowDraftWhenPageClose,
-      doSyncWorkflowDraft,
-      handleRefreshWorkflowDraft,
-      handleBackupDraft,
-      handleLoadBackupDraft,
-      handleRestoreFromPublishedWorkflow,
-      handleRun,
-      handleStopRun,
-      handleStartWorkflowRun,
-      handleWorkflowStartRunInChatflow,
-      handleWorkflowStartRunInWorkflow,
-      handleWorkflowTriggerScheduleRunInWorkflow,
-      handleWorkflowTriggerWebhookRunInWorkflow,
-      handleWorkflowTriggerPluginRunInWorkflow,
-      handleWorkflowRunAllTriggersInWorkflow,
-      availableNodesMetaData,
-      fetchInspectVars,
-      fetchInspectVarValue,
-      editInspectVarValue,
-      renameInspectVarName,
-      appendNodeInspectVars,
-      deleteInspectVar,
-      deleteNodeInspectorVars,
-      deleteAllInspectorVars,
-      resetToLastRunVar,
-      invalidateSysVarValues,
-      resetConversationVar,
-      invalidateConversationVarValues,
-      accessControl: {
-        canEdit: appACLCapabilities.canEdit,
-        canRun: appACLCapabilities.canTestAndRun,
-        canImportExportDSL: appACLCapabilities.canImportExportDSL,
-        canReleaseAndVersion: appACLCapabilities.canReleaseAndVersion,
-      },
-      fileSettings,
-    }
-  }, [
+  const hooksStore = {
     syncWorkflowDraftWhenPageClose,
     doSyncWorkflowDraft,
     handleRefreshWorkflowDraft,
@@ -537,9 +495,14 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     invalidateSysVarValues,
     resetConversationVar,
     invalidateConversationVarValues,
-    appACLCapabilities,
+    accessControl: {
+      canEdit: appACLCapabilities.canEdit,
+      canRun: appACLCapabilities.canTestAndRun,
+      canImportExportDSL: appACLCapabilities.canImportExportDSL,
+      canReleaseAndVersion: appACLCapabilities.canReleaseAndVersion,
+    },
     fileSettings,
-  ])
+  }
 
   return (
     <HooksStoreContextProvider {...(hooksStore as unknown as Partial<HooksStoreShape>)}>

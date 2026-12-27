@@ -11,6 +11,7 @@ import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
+import { act } from '@/test/react-act'
 import CollaborationDemoPage from '../page'
 
 // boundary: collaboration analytics stop at the telemetry adapter.
@@ -86,9 +87,26 @@ const eventsNamed = (name: string) =>
     .mock.calls.filter(([event]) => event === name)
     .map(([, properties]) => properties)
 
+function usePlaybackClock() {
+  vi.useFakeTimers({
+    shouldAdvanceTime: true,
+    toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
+  })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+}
+
+async function advancePlayback(ms: number) {
+  await act(() => {
+    vi.advanceTimersByTime(ms)
+  })
+}
+
 async function playToEnd(screen: Awaited<ReturnType<typeof renderDemo>>) {
   await screen.getByRole('button', { name: 'collaborationDemo.steps.members.action' }).click()
   await screen.getByRole('button', { name: 'collaborationDemo.steps.comment.action' }).click()
+  await advancePlayback(600)
   await expect
     .element(screen.getByRole('button', { name: 'collaborationDemo.playback.replay' }))
     .toBeVisible()
@@ -142,12 +160,14 @@ it('waits for Amplitude before counting the guide, and counts no outcome without
 })
 
 it('counts a skip during playback and nothing for the replay or close after it', async () => {
+  usePlaybackClock()
   const screen = await renderDemo()
   await screen.getByRole('button', { name: 'collaborationDemo.steps.members.action' }).click()
   await screen.getByRole('button', { name: 'collaborationDemo.steps.comment.action' }).click()
   await screen.getByRole('button', { name: 'collaborationDemo.playback.skip' }).click()
 
   await screen.getByRole('button', { name: 'collaborationDemo.playback.replay' }).click()
+  await advancePlayback(600)
   await expect
     .element(screen.getByRole('button', { name: 'collaborationDemo.playback.replay' }))
     .toBeVisible()
@@ -160,9 +180,11 @@ it('counts a skip during playback and nothing for the replay or close after it',
 })
 
 it('counts a natural finish once across replays', async () => {
+  usePlaybackClock()
   const screen = await renderDemo()
   await playToEnd(screen)
   await screen.getByRole('button', { name: 'collaborationDemo.playback.replay' }).click()
+  await advancePlayback(600)
   await expect
     .element(screen.getByRole('button', { name: 'collaborationDemo.playback.replay' }))
     .toBeVisible()
@@ -175,12 +197,14 @@ it('counts a natural finish once across replays', async () => {
 })
 
 it('counts the end-page upgrade each time it is shown and when it is clicked', async () => {
+  usePlaybackClock()
   const screen = await renderDemo({ upgrade: true })
   await playToEnd(screen)
   const upgrade = screen.getByRole('button', { name: 'collaborationDemo.end.upgrade.action' })
   await expect.element(upgrade).toBeVisible()
 
   await screen.getByRole('button', { name: 'collaborationDemo.playback.replay' }).click()
+  await advancePlayback(600)
   await expect.element(upgrade).toBeVisible()
   await upgrade.click()
 
@@ -193,6 +217,7 @@ it('counts the end-page upgrade each time it is shown and when it is clicked', a
 })
 
 it('shows no end-page upgrade prompt to members who cannot manage billing', async () => {
+  usePlaybackClock()
   const screen = await renderDemo({ role: 'editor', upgrade: true })
   await playToEnd(screen)
 

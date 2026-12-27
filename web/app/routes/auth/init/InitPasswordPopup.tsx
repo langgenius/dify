@@ -3,7 +3,7 @@ import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { ORPCError } from '@orpc/client'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'
@@ -34,13 +34,9 @@ const InitPasswordPopup = () => {
     }),
   )
   const isSubmitting = validatePassword.isPending || validatePassword.isSuccess
-  const fieldErrors = useMemo(
-    () =>
-      isIncorrectPasswordError(validatePassword.error)
-        ? { password: t(($) => $['error.initPasswordIncorrect'], { ns: 'login' }) }
-        : undefined,
-    [validatePassword.error, t],
-  )
+  const fieldErrors = isIncorrectPasswordError(validatePassword.error)
+    ? { password: t(($) => $['error.initPasswordIncorrect'], { ns: 'login' }) }
+    : undefined
   const hasFormError = validatePassword.isError && !fieldErrors
   const formErrorMessage = useRequestErrorMessage(
     validatePassword.error,

@@ -13,7 +13,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { isDefinedError } from '@orpc/client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { memo, useCallback, useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppPublisher } from '@/app/components/app/app-publisher'
 import { appPublisherOpenAtom } from '@/app/components/app/app-publisher/state'
@@ -100,46 +100,39 @@ const FeaturesTrigger = () => {
 
     return data
   }, [fileSettings?.image?.enabled, startVariables])
-  const endVariables = useMemo<WorkflowToolOutputVariable[]>(
-    () =>
-      nodes.flatMap((node) => {
-        if (node.data.type !== BlockEnum.End) return []
+  const endVariables: WorkflowToolOutputVariable[] = nodes.flatMap((node) => {
+    if (node.data.type !== BlockEnum.End) return []
 
-        return ((node as Node<EndNodeType>).data.outputs || []).map((output, outputIndex) => ({
-          ...output,
-          source: {
-            nodeId: node.id,
-            nodeTitle: node.data.title,
-            outputIndex,
-          },
-        }))
-      }),
-    [nodes],
-  )
+    return ((node as Node<EndNodeType>).data.outputs || []).map((output, outputIndex) => ({
+      ...output,
+      source: {
+        nodeId: node.id,
+        nodeTitle: node.data.title,
+        outputIndex,
+      },
+    }))
+  })
 
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
-  const startNodeIds = useMemo(
-    () => nodes.filter((node) => node.data.type === BlockEnum.Start).map((node) => node.id),
-    [nodes],
-  )
+  const startNodeIds = nodes
+    .filter((node) => node.data.type === BlockEnum.Start)
+    .map((node) => node.id)
   const hasUserInputNode = useMemo(
     () => startNodeIds.length > 0 && connections.some((edge) => startNodeIds.includes(edge.source)),
     [connections, startNodeIds],
   )
   // Track trigger presence so the publisher can adjust UI (e.g. hide missing start section).
-  const hasTriggerNode = useMemo(() => nodes.some((node) => isTriggerNode(node.data.type)), [nodes])
+  const hasTriggerNode = nodes.some((node) => isTriggerNode(node.data.type))
 
   const resource = useAtomValue(editorResourceAtom)
-  const resetWorkflowVersionHistory = useCallback(
-    () => queryClient.resetQueries({ queryKey: workflowVersionHistoryKey(resource) }),
-    [queryClient, resource],
-  )
+  const resetWorkflowVersionHistory = () =>
+    queryClient.resetQueries({ queryKey: workflowVersionHistoryKey(resource) })
 
-  const handleShowFeatures = useCallback(() => {
+  const handleShowFeatures = () => {
     const { showFeaturesPanel, isRestoring, setShowFeaturesPanel } = workflowStore.getState()
     if (getNodesReadOnly() && !isRestoring) return
     setShowFeaturesPanel(!showFeaturesPanel)
-  }, [workflowStore, getNodesReadOnly])
+  }
 
   const {
     error: publishError,
@@ -161,122 +154,95 @@ const FeaturesTrigger = () => {
   )
   const { needWarningNodes } = useChecklist(nodes, connections)
   const { status, findings, recheck, acceptPublishError } = useCallAgentChecklist(nodes)
-  const openChecklist = useCallback(() => {
+  const openChecklist = () => {
     setPublisherOpen(false)
     workflowStore.getState().setChecklistOpen(true)
-  }, [setPublisherOpen, workflowStore])
+  }
   const { handleCheckBeforePublish } = useChecklistBeforePublish({
     hasUnresolvedItems: needWarningNodes.length > 0,
     onCloudDepthLimitExceeded: openChecklist,
   })
 
-  const publishByKind = useCallback(
-    async (
-      publishKind: 'default' | 'evaluation',
-      params?: AppPublisherPublishParams,
-      options?: AppPublisherPublishOptions,
-    ) => {
-      if (status !== 'valid') {
+  const publishByKind = async (
+    publishKind: 'default' | 'evaluation',
+    params?: AppPublisherPublishParams,
+    options?: AppPublisherPublishOptions,
+  ) => {
+    if (status !== 'valid') {
+      openChecklist()
+      throw new Error('Agent checklist failed')
+    }
+    const publishParams = params && 'title' in params ? params : undefined
+    if (await handleCheckBeforePublish()) {
+      const draftSyncResult = await handleSyncWorkflowDraft(true)
+      if (!draftSyncResult) throw new Error('Workflow draft sync failed')
+
+      // Check the synced draft, not the snapshot read when the publisher opened.
+      if (!(await recheck())) {
         openChecklist()
         throw new Error('Agent checklist failed')
       }
-      const publishParams = params && 'title' in params ? params : undefined
-      if (await handleCheckBeforePublish()) {
-        const draftSyncResult = await handleSyncWorkflowDraft(true)
-        if (!draftSyncResult) throw new Error('Workflow draft sync failed')
-
-        // Check the synced draft, not the snapshot read when the publisher opened.
-        if (!(await recheck())) {
+      const input = {
+        params: { app_id: appID },
+        body: {
+          marked_name: publishParams?.title || '',
+          marked_comment: publishParams?.releaseNotes || '',
+        },
+      }
+      const publish = publishKind === 'evaluation' ? publishEvaluationWorkflow : publishWorkflow
+      const res = await publish(input).catch(async (error: PublishWorkflowError) => {
+        if (await acceptPublishError(error)) {
           openChecklist()
           throw new Error('Agent checklist failed')
         }
-        const input = {
-          params: { app_id: appID },
-          body: {
-            marked_name: publishParams?.title || '',
-            marked_comment: publishParams?.releaseNotes || '',
-          },
-        }
-        const publish = publishKind === 'evaluation' ? publishEvaluationWorkflow : publishWorkflow
-        const res = await publish(input).catch(async (error: PublishWorkflowError) => {
-          if (await acceptPublishError(error)) {
-            openChecklist()
-            throw new Error('Agent checklist failed')
-          }
-          if (publishKind === 'evaluation') reportRequestError(error)
-          else if (!isTriggerNodeLimitError(error)) toast.error(getErrorMessage(error))
-          throw error
-        })
-        if (res) {
-          // One toast per publish: a warning from the server replaces the success message.
-          if (res.warning) toast.warning(res.warning)
-          else if (options?.showSuccessToast !== false)
-            toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-          workflowStore.getState().setPublishedAt(res.created_at)
-          workflowStore.getState().setLastPublishedHasUserInput(hasUserInputNode)
-          void resetWorkflowVersionHistory()
-        }
-        return res
-      } else {
-        throw new Error('Checklist failed')
-      }
-    },
-    [
-      status,
-      recheck,
-      acceptPublishError,
-      openChecklist,
-      handleCheckBeforePublish,
-      handleSyncWorkflowDraft,
-      publishWorkflow,
-      publishEvaluationWorkflow,
-      appID,
-      t,
-      workflowStore,
-      hasUserInputNode,
-      resetWorkflowVersionHistory,
-    ],
-  )
-
-  const onPublish = useCallback(
-    (params?: AppPublisherPublishParams, options?: AppPublisherPublishOptions) =>
-      publishByKind('default', params, options),
-    [publishByKind],
-  )
-
-  const onPublishEvaluation = useCallback(
-    (params?: AppPublisherPublishParams, options?: AppPublisherPublishOptions) =>
-      publishByKind('evaluation', params, options),
-    [publishByKind],
-  )
-
-  const onConvertWorkflowKind = useCallback(
-    async (targetKind: WorkflowKind) => {
-      await convertWorkflowKind({
-        params: { app_id: appID },
-        query: { target_type: targetKind === 'standard' ? 'workflow' : 'evaluation' },
+        if (publishKind === 'evaluation') reportRequestError(error)
+        else if (!isTriggerNodeLimitError(error)) toast.error(getErrorMessage(error))
+        throw error
       })
-      toast.success(
-        targetKind === 'standard'
-          ? t(($) => $['common.switchedToStandardWorkflow'], { ns: 'workflow' })
-          : t(($) => $['common.switchedToEvaluationWorkflow'], { ns: 'workflow' }),
-      )
-    },
-    [appID, convertWorkflowKind, t],
-  )
+      if (res) {
+        // One toast per publish: a warning from the server replaces the success message.
+        if (res.warning) toast.warning(res.warning)
+        else if (options?.showSuccessToast !== false)
+          toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+        workflowStore.getState().setPublishedAt(res.created_at)
+        workflowStore.getState().setLastPublishedHasUserInput(hasUserInputNode)
+        void resetWorkflowVersionHistory()
+      }
+      return res
+    } else {
+      throw new Error('Checklist failed')
+    }
+  }
 
-  const onPublisherToggle = useCallback(
-    (state: boolean) => {
-      if (!state) return
-      resetPublishError()
-      void handleSyncWorkflowDraft(true)
-    },
-    [handleSyncWorkflowDraft, resetPublishError],
-  )
+  const onPublish = (params?: AppPublisherPublishParams, options?: AppPublisherPublishOptions) =>
+    publishByKind('default', params, options)
 
-  const handleToolConfigureUpdate = useCallback(() => {
+  const onPublishEvaluation = (
+    params?: AppPublisherPublishParams,
+    options?: AppPublisherPublishOptions,
+  ) => publishByKind('evaluation', params, options)
+
+  const onConvertWorkflowKind = async (targetKind: WorkflowKind) => {
+    await convertWorkflowKind({
+      params: { app_id: appID },
+      query: { target_type: targetKind === 'standard' ? 'workflow' : 'evaluation' },
+    })
+    toast.success(
+      targetKind === 'standard'
+        ? t(($) => $['common.switchedToStandardWorkflow'], { ns: 'workflow' })
+        : t(($) => $['common.switchedToEvaluationWorkflow'], { ns: 'workflow' }),
+    )
+  }
+
+  const onPublisherToggle = (state: boolean) => {
+    if (!state) return
+    resetPublishError()
+    void handleSyncWorkflowDraft(true)
+  }
+
+  const handleToolConfigureUpdate = () => {
     workflowStore.setState({ toolPublished: true })
-  }, [workflowStore])
+  }
 
   return (
     <>

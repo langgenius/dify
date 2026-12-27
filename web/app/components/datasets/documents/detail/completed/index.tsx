@@ -2,7 +2,7 @@ import type { SegmentListSelectionContextValue } from './segment-list-context'
 import type { SegmentImportStatus } from '@/types/dataset'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Pagination,
@@ -82,27 +82,23 @@ const Completed = ({
     clearSelection: selectionState.clearSelection,
   })
 
-  const segmentIds = useMemo(
-    () => segmentListDataHook.segments.map((segment) => segment.id),
-    [segmentListDataHook.segments],
-  )
+  const segmentIds = segmentListDataHook.segments.map((segment) => segment.id)
   const currentPageSegmentIdSet = useMemo(() => new Set(segmentIds), [segmentIds])
   const { selectedSegmentIds, onSelectedSegmentIdsChange } = selectionState
-  const currentPageSelectedSegmentIds = useMemo(() => {
-    return selectedSegmentIds.filter((segmentId) => currentPageSegmentIdSet.has(segmentId))
-  }, [currentPageSegmentIdSet, selectedSegmentIds])
-  const handleCurrentPageSelectedSegmentIdsChange = useCallback(
-    (nextCurrentPageSelectedSegmentIds: string[]) => {
-      onSelectedSegmentIdsChange(
-        mergeCurrentPageSelectedSegmentIds({
-          selectedSegmentIds,
-          currentPageSegmentIds: segmentIds,
-          nextCurrentPageSelectedSegmentIds,
-        }),
-      )
-    },
-    [segmentIds, selectedSegmentIds, onSelectedSegmentIdsChange],
+  const currentPageSelectedSegmentIds = selectedSegmentIds.filter((segmentId) =>
+    currentPageSegmentIdSet.has(segmentId),
   )
+  const handleCurrentPageSelectedSegmentIdsChange = (
+    nextCurrentPageSelectedSegmentIds: string[],
+  ) => {
+    onSelectedSegmentIdsChange(
+      mergeCurrentPageSelectedSegmentIds({
+        selectedSegmentIds,
+        currentPageSegmentIds: segmentIds,
+        nextCurrentPageSelectedSegmentIds,
+      }),
+    )
+  }
 
   // Child segment data
   const childSegmentDataHook = useChildSegmentData({
@@ -129,18 +125,15 @@ const Completed = ({
   const totalPages = Math.max(Math.ceil(paginationTotal / limit), 1)
 
   // Handle page change
-  const handlePageChange = useCallback((page: number) => {
+  const handlePageChange = (page: number) => {
     setCurrentPage(page)
-  }, [])
+  }
 
   // Context values split by update slice to avoid re-rendering unrelated subtrees
-  const selectionContextValue = useMemo<SegmentListSelectionContextValue>(
-    () => ({
-      currSegment: modalState.currSegment,
-      currChildChunk: modalState.currChildChunk,
-    }),
-    [modalState.currSegment, modalState.currChildChunk],
-  )
+  const selectionContextValue: SegmentListSelectionContextValue = {
+    currSegment: modalState.currSegment,
+    currChildChunk: modalState.currChildChunk,
+  }
 
   return (
     <SegmentListCollapsedContext value={modalState.isCollapsed}>

@@ -226,11 +226,10 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
   const [width, setWidth] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
 
-  const adjustModalWidth = () => {
-    if (ref.current) setWidth(document.body.clientWidth - (ref.current?.clientWidth + 16) - 8)
-  }
-
   useEffect(() => {
+    const adjustModalWidth = () => {
+      if (ref.current) setWidth(document.body.clientWidth - (ref.current?.clientWidth + 16) - 8)
+    }
     const raf = requestAnimationFrame(adjustModalWidth)
     return () => cancelAnimationFrame(raf)
   }, [])

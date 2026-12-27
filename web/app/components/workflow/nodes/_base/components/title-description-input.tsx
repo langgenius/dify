@@ -1,5 +1,5 @@
 import type { Ref } from 'react'
-import { memo, useCallback, useEffect, useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isImeComposing } from '@/utils/ime'
 
@@ -8,7 +8,7 @@ type TitleInputProps = {
   onBlur: (value: string) => void
 }
 
-export const TitleInput = memo(({ value, onBlur }: TitleInputProps) => {
+export const TitleInput = ({ value, onBlur }: TitleInputProps) => {
   const { t } = useTranslation(['workflow'])
   const inputId = useId()
   const [localValue, setLocalValue] = useState(value)
@@ -23,16 +23,16 @@ export const TitleInput = memo(({ value, onBlur }: TitleInputProps) => {
     onBlur(localValue)
   }
 
-  const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setLocalValue(e.target.value)
-  }, [])
+  }
 
-  const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
     if (isImeComposing(e)) return
     e.preventDefault()
     e.currentTarget.blur()
-  }, [])
+  }
 
   // Sync local state with incoming collaborative updates so remote title edits appear immediately.
   useEffect(() => {
@@ -57,7 +57,7 @@ export const TitleInput = memo(({ value, onBlur }: TitleInputProps) => {
       />
     </div>
   )
-})
+}
 TitleInput.displayName = 'TitleInput'
 
 type DescriptionInputProps = {
@@ -65,16 +65,16 @@ type DescriptionInputProps = {
   onChange: (value: string) => void
   inputRef?: Ref<HTMLTextAreaElement>
 }
-export const DescriptionInput = memo(({ value, onChange, inputRef }: DescriptionInputProps) => {
+export const DescriptionInput = ({ value, onChange, inputRef }: DescriptionInputProps) => {
   const { t } = useTranslation(['workflow'])
   const inputId = useId()
   const [focus, setFocus] = useState(false)
-  const handleFocus = useCallback(() => {
+  const handleFocus = () => {
     setFocus(true)
-  }, [])
-  const handleBlur = useCallback(() => {
+  }
+  const handleBlur = () => {
     setFocus(false)
-  }, [])
+  }
 
   return (
     <div>
@@ -98,5 +98,5 @@ export const DescriptionInput = memo(({ value, onChange, inputRef }: Description
       </div>
     </div>
   )
-})
+}
 DescriptionInput.displayName = 'DescriptionInput'

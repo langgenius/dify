@@ -4,7 +4,7 @@ import type { CrawlResultItem, CustomFile, DocumentItem } from '@/models/dataset
 import type { OnlineDriveFile } from '@/models/pipeline'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import SummaryLabel from '@/app/components/datasets/documents/detail/completed/common/summary-label'
 import { useDatasetDetailContext } from '@/context/dataset-detail'
@@ -192,7 +192,6 @@ const ChunkPreview = ({
                       key={child}
                       label={`C-${indexForLabel}`}
                       text={child}
-                      tooltip={`Child-chunk-${indexForLabel} · ${child.length} Characters`}
                       labelInnerClassName="text-2xs font-semibold align-bottom leading-7"
                       dividerClassName="leading-7"
                     />
@@ -226,4 +225,4 @@ const ChunkPreview = ({
   )
 }
 
-export default memo(ChunkPreview)
+export default ChunkPreview

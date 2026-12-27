@@ -21,6 +21,13 @@ vi.unmock('react-i18next')
 
 const fake = setupCallAgentsApi()
 
+function useDebounceClock() {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+}
+
 it('keeps keyboard focus on Retry when loading configured agents fails again', async () => {
   const getReferences = fake.console.agent.byAgentId.composer.callAgents.references.get
   getReferences.mockRejectedValueOnce(networkError())
@@ -32,12 +39,14 @@ it('keeps keyboard focus on Retry when loading configured agents fails again', a
 })
 
 it('keeps keyboard focus on Retry when a filtered agent search fails again', async () => {
+  useDebounceClock()
   const { add, picker } = await setup()
   await add.click()
   await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
   const search = fake.console.agent.byAgentId.composer.callAgents.get
   search.mockRejectedValueOnce(networkError())
   await userEvent.keyboard('research')
+  await vi.advanceTimersByTimeAsync(300)
   await retryTwiceByKeyboard(picker.getByRole('button', { name: 'Retry' }), hold(search))
   await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
   expect(search).toHaveBeenCalledTimes(4)
@@ -65,6 +74,7 @@ it('shows initial loading for a new source while another search is retrying', as
 it.each(['bottom', 'top'] as const)(
   'focuses search when Add agent opens on the %s',
   async (side) => {
+    useDebounceClock()
     await page.viewport(1512, 861)
     const { add, picker } = await setup([], true, side)
     await add.click()
@@ -72,6 +82,7 @@ it.each(['bottom', 'top'] as const)(
     await expect.element(search).toHaveFocus()
     await userEvent.keyboard('zzzz')
     await expect.element(search).toHaveValue('zzzz')
+    await vi.advanceTimersByTimeAsync(300)
     await expect
       .poll(
         () =>
@@ -94,6 +105,7 @@ it.each(['bottom', 'top'] as const)(
 )
 
 it('leaves Escape to the IME while composing a search opened from the keyboard', async () => {
+  useDebounceClock()
   const { add, picker } = await setup()
   add.element().focus()
   await userEvent.keyboard('{Enter}')
@@ -108,6 +120,7 @@ it('leaves Escape to the IME while composing a search opened from the keyboard',
   await expect.element(search).toHaveFocus()
   await expect.element(search).toHaveValue('ni')
   input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'ni' }))
+  await vi.advanceTimersByTimeAsync(300)
   await expect
     .poll(() => fake.console.agent.byAgentId.composer.callAgents.get)
     .toHaveBeenCalledWith({
@@ -121,6 +134,7 @@ it.each([
   ['zh-Hans', '未找到 Agent。'],
   ['ja-JP', 'エージェントが見つかりません。'],
 ])('shows the localized empty search message in %s', async (language, message) => {
+  useDebounceClock()
   const { add, i18n } = await setup()
   await i18n.changeLanguage(language)
   await add.click()
@@ -132,8 +146,10 @@ it.each([
     can_connect_external: true,
   })
   await userEvent.keyboard('zzzz')
+  await vi.advanceTimersByTimeAsync(300)
   await expect.element(picker.getByRole('status')).toHaveTextContent(message)
   await userEvent.keyboard('{Escape}')
+  await vi.advanceTimersByTimeAsync(300)
   await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
 })
 
@@ -290,12 +306,14 @@ it('keeps Connect visible while switching to External but hides it on Dify', asy
 })
 
 it('keeps Connect visible during an All search until the server withdraws permission', async () => {
+  useDebounceClock()
   const { add, picker } = await setup()
   const connect = picker.getByRole('button', { name: 'Connect external agent' })
   await add.click()
   await expect.element(connect).toBeEnabled()
   const next = hold(fake.console.agent.byAgentId.composer.callAgents.get)
   await userEvent.keyboard('research')
+  await vi.advanceTimersByTimeAsync(300)
   await next.arrived
   await expect.element(picker.getByRole('status', { name: 'Loading' })).toBeVisible()
   await expect.element(connect).toBeVisible()

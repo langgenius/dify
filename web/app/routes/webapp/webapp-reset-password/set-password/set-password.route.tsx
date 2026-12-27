@@ -8,7 +8,7 @@ import {
   PasswordFieldInput,
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { toast } from '@/app/notifications'
@@ -68,15 +68,15 @@ export function Component() {
       : t(($) => $.changePassword, { ns: 'login' }),
   )
 
-  const showErrorMessage = useCallback((message: string) => {
+  const showErrorMessage = (message: string) => {
     toast.error(message)
-  }, [])
+  }
 
   const getSignInUrl = () => {
     return `/webapp-signin?redirect_url=${searchParams.get('redirect_url') || ''}`
   }
 
-  const valid = useCallback(() => {
+  const valid = () => {
     if (!password.trim()) {
       showErrorMessage(t(($) => $['error.passwordEmpty'], { ns: 'login' }))
       return false
@@ -90,9 +90,9 @@ export function Component() {
       return false
     }
     return true
-  }, [password, confirmPassword, showErrorMessage, t])
+  }
 
-  const handleChangePassword = useCallback(async () => {
+  const handleChangePassword = async () => {
     if (!valid()) return
     try {
       await webAppClient.forgotPassword.resets.post({
@@ -106,7 +106,7 @@ export function Component() {
     } catch (error) {
       reportRequestError(error)
     }
-  }, [password, token, valid, confirmPassword])
+  }
 
   return (
     <>

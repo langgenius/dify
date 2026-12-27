@@ -22,7 +22,7 @@ import {
   SheetTrigger,
 } from '@langgenius/dify-ui/sheet'
 import { produce } from 'immer'
-import { memo, useMemo, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppPublisher from '@/app/components/app/app-publisher/features-wrapper'
 import Config from '@/app/components/app/configuration/config'
@@ -74,13 +74,10 @@ const ConfigurationView = ({
 }: ConfigurationViewModel) => {
   const { t } = useTranslation(['appDebug', 'common'])
   const [debugSheet] = useState(() => createSheetHandle())
-  const modelParameterParams = useMemo(
-    () => ({
-      setModel: onModelChange,
-      onCompletionParamsChange,
-    }),
-    [onModelChange, onCompletionParamsChange],
-  )
+  const modelParameterParams = {
+    setModel: onModelChange,
+    onCompletionParamsChange,
+  }
   const debugWithMultipleModel = appPublisherProps.debugWithMultipleModel
   const showLegacyAgentBadge = isAgentV2Enabled() && contextValue.mode === 'agent-chat'
   const handlePluginInstallComplete: InstallBundleCompleteCallback = (plugins, installStatus) => {

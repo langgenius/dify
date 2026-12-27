@@ -130,8 +130,8 @@ export default function WorkflowLogArchivesPage() {
       (entries) => {
         if (!entries[0]?.isIntersecting) return
 
-        setVisibleArchiveMonthCount((count) =>
-          Math.min(count + ARCHIVE_MONTH_PAGE_SIZE, archiveMonths.length),
+        setVisibleArchiveMonthCount(
+          Math.min(visibleArchiveMonthCount + ARCHIVE_MONTH_PAGE_SIZE, archiveMonths.length),
         )
       },
       { rootMargin: '120px' },
@@ -186,14 +186,8 @@ export default function WorkflowLogArchivesPage() {
             >
               <span className={cn(item.icon, 'size-4 text-text-tertiary')} aria-hidden="true" />
               <div className="system-xs-medium text-text-tertiary">{item.label}</div>
-              <div className="flex min-h-6 items-center">
-                {isLoading ? (
-                  <SkeletonText className="w-20 system-md-semibold" />
-                ) : (
-                  <div className="system-md-semibold whitespace-nowrap text-text-primary">
-                    {item.value}
-                  </div>
-                )}
+              <div className="flex min-h-6 items-center system-md-semibold whitespace-nowrap text-text-primary">
+                {isLoading ? <SkeletonText className="w-20" /> : item.value}
               </div>
             </div>
           ))}

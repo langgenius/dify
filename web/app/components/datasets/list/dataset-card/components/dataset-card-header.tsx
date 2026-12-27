@@ -1,7 +1,7 @@
 import type { DatasetCardItem } from '../types'
 import type { ChunkingMode } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import {
@@ -145,4 +145,4 @@ const DatasetCardHeader = ({ dataset, nameTitle }: DatasetCardHeaderProps) => {
   )
 }
 
-export default memo(DatasetCardHeader)
+export default DatasetCardHeader

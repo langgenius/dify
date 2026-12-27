@@ -66,7 +66,9 @@ export function DocumentTaskRow({
   const actionButtonRef = useRef<HTMLButtonElement>(null)
   const currentLifecycle = taskLifecycle(task)
   const currentLifecycleRef = useRef(currentLifecycle)
-  currentLifecycleRef.current = currentLifecycle
+  useLayoutEffect(() => {
+    currentLifecycleRef.current = currentLifecycle
+  }, [currentLifecycle])
   const [actionFailure, setActionFailure] = useState<{
     lifecycle: string
     error: unknown

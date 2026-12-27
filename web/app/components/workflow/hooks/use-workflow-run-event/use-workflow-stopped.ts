@@ -48,24 +48,19 @@ export function useSettleWorkflowCanvas() {
 export function useWorkflowStopped() {
   const workflowStore = useWorkflowStore()
   const settleCanvas = useSettleWorkflowCanvas()
-  const handleWorkflowStopped = useCallback(
-    (confirmed: boolean) => {
-      const { workflowRunningData, setWorkflowRunningData } = workflowStore.getState()
-      if (!workflowRunningData || !isActiveRunStatus(workflowRunningData.result.status)) return
-      const status = confirmed
-        ? WorkflowRunningStatus.Stopped
-        : WorkflowRunningStatus.StopUnconfirmed
-      const next = produce(workflowRunningData, (draft) => {
-        draft.result.status = status
-        draft.result.external_wait = false
-        draft.result.human_input_wait = false
-        settleActiveTraces(draft.tracing, confirmed)
-      })
-      setWorkflowRunningData(next)
-      const statuses = new Map(next.tracing?.map((trace) => [trace.node_id, trace.status]))
-      settleCanvas(status, statuses)
-    },
-    [workflowStore, settleCanvas],
-  )
+  const handleWorkflowStopped = (confirmed: boolean) => {
+    const { workflowRunningData, setWorkflowRunningData } = workflowStore.getState()
+    if (!workflowRunningData || !isActiveRunStatus(workflowRunningData.result.status)) return
+    const status = confirmed ? WorkflowRunningStatus.Stopped : WorkflowRunningStatus.StopUnconfirmed
+    const next = produce(workflowRunningData, (draft) => {
+      draft.result.status = status
+      draft.result.external_wait = false
+      draft.result.human_input_wait = false
+      settleActiveTraces(draft.tracing, confirmed)
+    })
+    setWorkflowRunningData(next)
+    const statuses = new Map(next.tracing?.map((trace) => [trace.node_id, trace.status]))
+    settleCanvas(status, statuses)
+  }
   return { handleWorkflowStopped, settleCanvas }
 }

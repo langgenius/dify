@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { submitHumanInputFormMutationOptions } from '@/service/share-queries'
 
 export const useFormSubmit = (token: string) => {
@@ -8,25 +8,22 @@ export const useFormSubmit = (token: string) => {
     submitHumanInputFormMutationOptions(),
   )
 
-  const submit = useCallback(
-    (inputs: Record<string, unknown> | undefined, actionID: string) => {
-      submitForm(
-        {
-          token,
-          data: {
-            inputs: inputs || {},
-            action: actionID,
-          },
+  const submit = (inputs: Record<string, unknown> | undefined, actionID: string) => {
+    submitForm(
+      {
+        token,
+        data: {
+          inputs: inputs || {},
+          action: actionID,
         },
-        {
-          onSuccess: () => {
-            setSuccess(true)
-          },
+      },
+      {
+        onSuccess: () => {
+          setSuccess(true)
         },
-      )
-    },
-    [submitForm, token],
-  )
+      },
+    )
+  }
 
   return {
     isSubmitting,
