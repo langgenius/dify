@@ -67,7 +67,8 @@ export const parseSseStream = async function* <T>(stream: Readable): AsyncIterab
   const dataLines: string[] = []
 
   const emitEvent = function* (): Iterable<StreamEvent<T>> {
-    if (!eventName && dataLines.length === 0) {
+    if (dataLines.length === 0) {
+      eventName = undefined
       return
     }
     const raw = dataLines.join('\n')

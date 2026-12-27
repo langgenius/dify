@@ -120,6 +120,33 @@ describe('sse parsing', () => {
     expect(events[0]!.data).toEqual({ answer: 'hi' })
   })
 
+  it.each(['\n', '\r\n', '\r'])(
+    'skips event-only blocks and preserves explicit empty data events with %j line endings',
+    async (ending) => {
+      const stream = Readable.from([
+        [
+          'event: progress',
+          '',
+          'data: {"answer":"hello"}',
+          '',
+          'event: empty',
+          'data:',
+          '',
+          'event: ignored',
+          '',
+        ].join(ending),
+      ])
+      const events = []
+      for await (const event of parseSseStream(stream)) {
+        events.push(event)
+      }
+      expect(events).toEqual([
+        { event: undefined, data: { answer: 'hello' }, raw: '{"answer":"hello"}' },
+        { event: 'empty', data: null, raw: '' },
+      ])
+    },
+  )
+
   it('handles multi-line data payloads', async () => {
     const stream = Readable.from(['data: line1\n', 'data: line2\n', '\n'])
     const events: Array<{ event?: string; data: unknown; raw: string }> = []
