@@ -145,6 +145,7 @@ class RunScheduler:
     agent_observability: AgentObservability | None
     application_observability: ApplicationAgentObservability | None
     _lifecycle_lock: asyncio.Lock
+    _admission_tasks: set[asyncio.Task[RunRecord]]
 
     def __init__(
         self,
@@ -173,6 +174,7 @@ class RunScheduler:
         self.agent_observability = agent_observability
         self.application_observability = application_observability
         self._lifecycle_lock = asyncio.Lock()
+        self._admission_tasks = set()
 
     async def create_run(self, request: CreateRunRequest) -> RunRecord:
         """Admit a new run or replay a retained run with its current status.
@@ -184,7 +186,18 @@ class RunScheduler:
         with an idempotency key reuses the original record without scheduling a
         second task or refreshing retention; a normalized payload mismatch raises
         the store's ``IdempotencyConflictError``.
+
+        Admission is owned by the scheduler rather than by the submitting
+        caller: cancellation of that caller must not interrupt a persisted
+        idempotent claim after storage committed but before the supervisor
+        task was registered.
         """
+        admission = asyncio.create_task(self._admit_run(request), name="dify-agent-run-admission")
+        self._admission_tasks.add(admission)
+        admission.add_done_callback(self._admission_finished)
+        return await asyncio.shield(admission)
+
+    async def _admit_run(self, request: CreateRunRequest) -> RunRecord:
         async with self._lifecycle_lock:
             if self.stopping:
                 raise SchedulerStoppingError("run scheduler is shutting down")
@@ -202,6 +215,12 @@ class RunScheduler:
             self.active_tasks[record.run_id] = task
             task.add_done_callback(lambda _task, run_id=record.run_id: self._discard_active_run(run_id))
             return record
+
+    def _admission_finished(self, task: asyncio.Task[RunRecord]) -> None:
+        """Forget one admission task and consume an unobserved failure."""
+        self._admission_tasks.discard(task)
+        if not task.cancelled():
+            _ = task.exception()
 
     async def cancel_run(self, run_id: str, request: CancelRunRequest) -> CancelRunResponse:
         """Persist an idempotent cancellation without relying on local task ownership."""

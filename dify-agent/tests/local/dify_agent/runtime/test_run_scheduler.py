@@ -1348,6 +1348,60 @@ def test_create_run_rejects_after_shutdown_starts() -> None:
     asyncio.run(scenario())
 
 
+def test_cancelled_create_run_caller_keeps_committed_admission_supervised() -> None:
+    async def scenario() -> None:
+        create_committed = asyncio.Event()
+        release_create = asyncio.Event()
+        runner_started = asyncio.Event()
+        release_runner = asyncio.Event()
+
+        class SlowIdempotentCreateStore(FakeStore):
+            async def create_run_idempotent(
+                self, *, idempotency_key: str, request_fingerprint: str
+            ) -> tuple[RunRecord, bool]:
+                admitted = await super().create_run_idempotent(
+                    idempotency_key=idempotency_key,
+                    request_fingerprint=request_fingerprint,
+                )
+                _ = create_committed.set()
+                await release_create.wait()
+                return admitted
+
+        store = SlowIdempotentCreateStore()
+        async with httpx.AsyncClient() as client:
+            scheduler = RunScheduler(
+                store=store,
+                shutdown_grace_seconds=0,
+                runner_factory=lambda _record, _request: ControlledRunner(
+                    started=runner_started, release=release_runner
+                ),
+                services=Services(plugin_daemon_http_client=client, dify_api_http_client=client),
+            )
+            request = _request().model_copy(update={"idempotency_key": "cancel-after-commit"})
+
+            create_task = asyncio.create_task(scheduler.create_run(request))
+            await asyncio.wait_for(create_committed.wait(), timeout=1)
+            create_task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await create_task
+
+            _ = release_create.set()
+            await asyncio.wait_for(runner_started.wait(), timeout=1)
+
+            assert list(scheduler.active_tasks) == ["run-1"]
+            replay = await scheduler.create_run(request.model_copy(deep=True))
+            assert replay.run_id == "run-1"
+            assert replay.status == "running"
+
+            await scheduler.shutdown()
+
+            assert scheduler.active_tasks == {}
+            assert store.statuses["run-1"] == "failed"
+            assert [event.type for event in store.events["run-1"]] == ["run_failed"]
+
+    asyncio.run(scenario())
+
+
 def test_create_run_rejects_invalid_request_after_shutdown_without_persisting() -> None:
     async def scenario() -> None:
         store = FakeStore()
