@@ -145,7 +145,7 @@ function SelectedPanel({
   const selected = nodes.find((node) => node.data.selected)
   return selected ? (
     <BasePanel id={selected.id} data={selected.data}>
-      <PanelContent />
+      {() => <PanelContent />}
     </BasePanel>
   ) : null
 }
