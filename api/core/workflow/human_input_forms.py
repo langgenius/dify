@@ -11,12 +11,12 @@ from collections.abc import Sequence
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.db.session_factory import session_factory
 from core.workflow.human_input_policy import (
     FormDisposition,
     HumanInputSurface,
     disposition_for_surface,
 )
-from extensions.ext_database import db
 from models.human_input import HumanInputFormRecipient, RecipientType
 
 
@@ -38,7 +38,7 @@ def load_form_dispositions_by_form_id(
     if session is not None:
         return _load_form_dispositions_by_form_id(session, unique_form_ids, surface=surface)
 
-    with Session(bind=db.engine, expire_on_commit=False) as new_session:
+    with session_factory.create_session() as new_session:
         return _load_form_dispositions_by_form_id(new_session, unique_form_ids, surface=surface)
 
 

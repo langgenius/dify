@@ -116,6 +116,22 @@ def test_load_dispositions_openapi_backstage_only_form_yields_channels_not_token
     }
 
 
+@pytest.mark.parametrize("sqlite_session", [TABLES], indirect=True)
+def test_load_dispositions_without_session_use_the_shared_session_factory(sqlite_session: Session) -> None:
+    _persist_recipients(
+        sqlite_session,
+        [
+            _recipient("form-1", RecipientType.STANDALONE_WEB_APP, "web-token"),
+            _recipient("form-1", RecipientType.BACKSTAGE, "backstage-token"),
+        ],
+    )
+
+    assert load_form_dispositions_by_form_id(["form-1"], surface=HumanInputSurface.OPENAPI) == {
+        "form-1": FormDisposition(form_token="web-token", approval_channels=[ApprovalChannel.CONSOLE])
+    }
+    assert load_form_tokens_by_form_id(["form-1"], surface=HumanInputSurface.OPENAPI) == {"form-1": "web-token"}
+
+
 # disposition_for_surface partitions recipients into a surface-actionable resume
 # token plus the approval channels of the recipients the surface may NOT act on.
 _WEB = (RecipientType.STANDALONE_WEB_APP, "tok_web")
