@@ -10,6 +10,7 @@ from typing import Any, cast, override
 from sqlalchemy.orm import Session
 
 from configs import dify_config
+from core.db.session_factory import session_factory
 from core.entities.mcp_provider import IdentityMode
 from core.mcp.auth_client import MCPClientWithAuthRetry
 from core.mcp.error import MCPConnectionError
@@ -323,14 +324,11 @@ class MCPTool(Tool):
         headers = self.headers.copy() if self.headers else {}
         tool_parameters = self._handle_none_parameter(tool_parameters)
 
-        from sqlalchemy.orm import Session
-
-        from extensions.ext_database import db
         from services.tools.mcp_tools_manage_service import MCPToolManageService
 
         # Step 1: Load provider entity and credentials in a short-lived session
         # This minimizes database connection hold time
-        with Session(db.engine, expire_on_commit=False) as session:
+        with session_factory.create_session() as session:
             mcp_service = MCPToolManageService(session=session)
             provider_entity = mcp_service.get_provider_entity_by_server_identifier(
                 server_identifier=self.server_identifier, tenant_id=self.tenant_id

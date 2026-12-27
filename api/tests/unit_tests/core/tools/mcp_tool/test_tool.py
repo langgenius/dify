@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 from collections.abc import Callable, Iterator
 from decimal import Decimal
 from typing import Any
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.engine import Engine
@@ -12,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.entities.mcp_provider import IdentityMode
+from core.helper import encrypter
 from core.mcp.types import (
     AudioContent,
     BlobResourceContents,
@@ -29,6 +32,7 @@ from core.tools.errors import ToolInvokeError
 from core.tools.mcp_tool.tool import MCPTool
 from enums import DeploymentEdition
 from graphon.model_runtime.entities.llm_entities import LLMUsage
+from models.tools import MCPToolProvider
 from services.tools.tools_transform_service import ToolTransformService
 
 """MCP tool tests using real SQLite sessions for the ORM invocation contract."""
@@ -338,6 +342,54 @@ class TestMcpToolCases:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
         with pytest.raises(ToolInvokeError, match="no end-user context"):
             tool.invoke_remote_mcp_tool({}, user_id=None, app_id=None)
+
+    @staticmethod
+    def test_invoke_remote_mcp_tool_reads_provider_through_session_factory(
+        sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The short-lived provider lookup session comes from the shared session factory."""
+        tenant_id = str(uuid4())
+        server_url = "https://mcp.example.com/mcp"
+        sqlite_session.add(
+            MCPToolProvider(
+                name="Docs MCP",
+                server_identifier="mcp_server",
+                server_url=server_url,
+                server_url_hash=hashlib.sha256(server_url.encode()).hexdigest(),
+                tenant_id=tenant_id,
+                user_id=str(uuid4()),
+                icon=None,
+            )
+        )
+        sqlite_session.commit()
+        monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant_id, token: token)
+        tool = MCPTool(
+            entity=ToolEntity(
+                identity=ToolIdentity(
+                    author="author",
+                    name="remote-tool",
+                    label=I18nObject(en_US="remote-tool"),
+                    provider="provider-id",
+                ),
+                parameters=[],
+                output_schema={},
+            ),
+            runtime=ToolRuntime(tenant_id=tenant_id, invoke_from=InvokeFrom.DEBUGGER),
+            tenant_id=tenant_id,
+            icon="icon.svg",
+            server_url=server_url,
+            server_identifier="mcp_server",
+        )
+        result = CallToolResult(content=[TextContent(type="text", text="ok")])
+
+        with patch("core.tools.mcp_tool.tool.MCPClientWithAuthRetry") as client_cls:
+            client_cls.return_value.__enter__.return_value.invoke_tool.return_value = result
+            assert tool.invoke_remote_mcp_tool({}) is result
+
+        assert client_cls.call_args.kwargs["server_url"] == server_url
+        client_cls.return_value.__enter__.return_value.invoke_tool.assert_called_once_with(
+            tool_name="remote-tool", tool_args={}
+        )
 
 
 def _make_mcp_tool(output_schema: dict[str, Any] | None = None) -> MCPTool:
