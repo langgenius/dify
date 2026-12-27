@@ -21,6 +21,7 @@ from controllers.console.wraps import (
     setup_required,
     with_current_user,
 )
+from core.db.session_factory import session_factory
 from libs.exception import BaseHTTPException
 from libs.login import login_required
 from models import Account
@@ -47,7 +48,10 @@ class MessageTemplateSendHttpError(BaseHTTPException):
 def _send_test(current_user: Account, app_model: App, node_id: str) -> dict[str, object]:
     payload = MessageTemplateTestRequest.model_validate(console_ns.payload or {})
     service = build_message_template_test_service(
-        tenant_id=app_model.tenant_id, account_id=current_user.id, account_email=current_user.email
+        tenant_id=app_model.tenant_id,
+        account_id=current_user.id,
+        account_email=current_user.email,
+        session_maker=session_factory.get_session_maker(),
     )
     try:
         service.send_test(app_id=app_model.id, node_id=node_id, channel=payload.channel, inputs=payload.inputs)

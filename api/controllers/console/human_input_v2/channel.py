@@ -47,6 +47,7 @@ from controllers.console.wraps import (
     with_current_tenant_id,
     with_current_user,
 )
+from core.db.session_factory import session_factory
 from core.human_input_v2.entities import (
     ChannelKind,
     DebugChannel,
@@ -478,7 +479,10 @@ class ListTestChannelsApi(Resource):
         performs no writes or provider I/O. Storage failures propagate normally.
         """
         service = build_message_template_test_service(
-            tenant_id=tenant_id, account_id=current_user.id, account_email=current_user.email
+            tenant_id=tenant_id,
+            account_id=current_user.id,
+            account_email=current_user.email,
+            session_maker=session_factory.get_session_maker(),
         )
         channels = service.list_channels()
         return HumanInputTestChannelsResponse(channels=channels).model_dump(mode="json")
