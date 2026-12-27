@@ -137,6 +137,7 @@ class TestCreateSSRFProxyMCPHTTPClient:
 
         assert isinstance(client, httpx.Client)
         assert client.follow_redirects is True
+        assert client.timeout == httpx.Timeout(5.0)
 
         # Clean up
         client.close()
@@ -166,11 +167,31 @@ class TestCreateSSRFProxyMCPHTTPClient:
         assert isinstance(client, httpx.Client)
         # httpx.Client adds default headers, so we just check it's a Headers object
         assert isinstance(client.headers, httpx.Headers)
-        # When no timeout is provided, httpx uses its default timeout
-        assert client.timeout is not None
+        # When no timeout is provided, httpx uses its default timeout (not disabled Timeout(None))
+        assert client.timeout == httpx.Timeout(5.0)
 
         # Clean up
         client.close()
+
+    def test_create_client_all_url_proxy_omitted_timeout_uses_httpx_default(
+        self, config_overrides: Callable[..., None]
+    ) -> None:
+        """Omitting timeout with SSRF_PROXY_ALL_URL keeps httpx's default timeout."""
+        config_overrides(SSRF_PROXY_ALL_URL="http://proxy.example.com:8080")
+
+        client = create_ssrf_proxy_mcp_http_client()
+        try:
+            assert client.timeout == httpx.Timeout(5.0)
+        finally:
+            client.close()
+
+    def test_create_client_explicit_unlimited_timeout_is_preserved(self) -> None:
+        """An explicit httpx.Timeout(None) still overrides the default."""
+        client = create_ssrf_proxy_mcp_http_client(timeout=httpx.Timeout(None))
+        try:
+            assert client.timeout == httpx.Timeout(None)
+        finally:
+            client.close()
 
 
 class TestSSRFProxySSEConnect:

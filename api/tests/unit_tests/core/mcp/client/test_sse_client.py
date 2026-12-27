@@ -1,8 +1,10 @@
 import contextlib
+import http.server
 import json
 import queue
 import threading
 from collections.abc import Callable, Generator, Iterator
+from typing import override
 
 import httpx
 import pytest
@@ -44,8 +46,10 @@ def install_sse_response(monkeypatch: pytest.MonkeyPatch) -> InstallSSEResponse:
                 raise response
             return response
 
-        def client(*, headers: dict[str, str]) -> httpx.Client:
-            return httpx.Client(headers=headers, transport=httpx.MockTransport(handle))
+        def client(*, headers: dict[str, str], timeout: httpx.Timeout | None = None) -> httpx.Client:
+            if timeout is None:
+                return httpx.Client(headers=headers, transport=httpx.MockTransport(handle))
+            return httpx.Client(headers=headers, timeout=timeout, transport=httpx.MockTransport(handle))
 
         monkeypatch.setattr("core.mcp.client.sse_client.create_ssrf_proxy_mcp_http_client", client)
         return requests
@@ -166,8 +170,10 @@ def test_sse_client_posts_to_advertised_endpoint_with_custom_headers(monkeypatch
             return httpx.Response(200, headers=SSE_HEADERS, text=SSE_ENDPOINT)
         return httpx.Response(202)
 
-    def create_client(*, headers: dict[str, str]) -> httpx.Client:
-        return httpx.Client(headers=headers, transport=httpx.MockTransport(respond))
+    def create_client(*, headers: dict[str, str], timeout: httpx.Timeout | None = None) -> httpx.Client:
+        if timeout is None:
+            return httpx.Client(headers=headers, transport=httpx.MockTransport(respond))
+        return httpx.Client(headers=headers, timeout=timeout, transport=httpx.MockTransport(respond))
 
     monkeypatch.setattr("core.mcp.client.sse_client.create_ssrf_proxy_mcp_http_client", create_client)
     with sse_client("http://test.example/sse", headers=headers) as (_read_queue, write_queue):
@@ -260,21 +266,165 @@ def test_sse_client_wraps_transport_errors(
     assert str(transport_error) in str(exc_info.value)
 
 
-def test_sse_client_timeout_configuration(install_sse_response: InstallSSEResponse) -> None:
-    """Pass the configured or default timeouts through the actual HTTP request."""
-    requests = install_sse_response(httpx.Response(200, headers=SSE_HEADERS, text=SSE_ENDPOINT))
-    with sse_client(
-        "http://test.example/sse", headers={"Authorization": "Bearer test-token"}, timeout=10.0, sse_read_timeout=300.0
-    ):
-        assert len(requests) == 1
-        assert requests[0].headers["Authorization"] == "Bearer test-token"
-        assert requests[0].extensions["timeout"] == {"connect": 10.0, "read": 300.0, "write": 10.0, "pool": 10.0}
+@pytest.mark.parametrize(
+    ("headers", "timeout", "sse_read_timeout", "expected_get_timeout", "expected_post_timeout", "expected_auth"),
+    [
+        pytest.param(
+            {"Authorization": "Bearer test-token"},
+            10.0,
+            300.0,
+            {"connect": 10.0, "read": 300.0, "write": 10.0, "pool": 10.0},
+            {"connect": 10.0, "read": 10.0, "write": 10.0, "pool": 10.0},
+            "Bearer test-token",
+            id="configured",
+        ),
+        pytest.param(
+            None,
+            None,
+            None,
+            {"connect": 5.0, "read": 60.0, "write": 5.0, "pool": 5.0},
+            {"connect": 5.0, "read": 5.0, "write": 5.0, "pool": 5.0},
+            None,
+            id="none_defaults",
+        ),
+    ],
+)
+def test_sse_client_timeout_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+    headers: dict[str, str] | None,
+    timeout: float | None,
+    sse_read_timeout: float | None,
+    expected_get_timeout: dict[str, float],
+    expected_post_timeout: dict[str, float],
+    expected_auth: str | None,
+) -> None:
+    """Pass configured or None-fallback timeouts through both GET SSE and POST message requests."""
+    requests: queue.Queue[httpx.Request] = queue.Queue()
 
-    requests = install_sse_response(httpx.Response(200, headers=SSE_HEADERS, text=SSE_ENDPOINT))
-    with sse_client("http://test.example/sse"):
-        assert len(requests) == 1
-        assert "Authorization" not in requests[0].headers
-        assert requests[0].extensions["timeout"] == {"connect": 5.0, "read": 60.0, "write": 5.0, "pool": 5.0}
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.put(request)
+        if request.method == "GET":
+            return httpx.Response(200, headers=SSE_HEADERS, text=SSE_ENDPOINT)
+        return httpx.Response(202)
+
+    def create_client(*, headers: dict[str, str], timeout: httpx.Timeout | None = None) -> httpx.Client:
+        if timeout is None:
+            return httpx.Client(headers=headers, transport=httpx.MockTransport(respond))
+        return httpx.Client(headers=headers, timeout=timeout, transport=httpx.MockTransport(respond))
+
+    monkeypatch.setattr("core.mcp.client.sse_client.create_ssrf_proxy_mcp_http_client", create_client)
+    with sse_client(
+        "http://test.example/sse",
+        headers=headers,
+        timeout=timeout,
+        sse_read_timeout=sse_read_timeout,
+    ) as (_read_queue, write_queue):
+        connect_request = requests.get(timeout=2)
+        write_queue.put(_ping_message())
+        post_request = requests.get(timeout=2)
+
+    if expected_auth is None:
+        assert "Authorization" not in connect_request.headers
+    else:
+        assert connect_request.headers["Authorization"] == expected_auth
+    assert connect_request.extensions["timeout"] == expected_get_timeout
+    assert post_request.extensions["timeout"] == expected_post_timeout
+
+
+def test_sse_client_default_timeout_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Omitted timeout arguments apply the default GET and POST timeouts."""
+    requests: queue.Queue[httpx.Request] = queue.Queue()
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.put(request)
+        if request.method == "GET":
+            return httpx.Response(200, headers=SSE_HEADERS, text=SSE_ENDPOINT)
+        return httpx.Response(202)
+
+    def create_client(*, headers: dict[str, str], timeout: httpx.Timeout | None = None) -> httpx.Client:
+        if timeout is None:
+            return httpx.Client(headers=headers, transport=httpx.MockTransport(respond))
+        return httpx.Client(headers=headers, timeout=timeout, transport=httpx.MockTransport(respond))
+
+    monkeypatch.setattr("core.mcp.client.sse_client.create_ssrf_proxy_mcp_http_client", create_client)
+    with sse_client("http://test.example/sse") as (_read_queue, write_queue):
+        connect_request = requests.get(timeout=2)
+        write_queue.put(_ping_message())
+        post_request = requests.get(timeout=2)
+
+    assert "Authorization" not in connect_request.headers
+    assert connect_request.extensions["timeout"] == {"connect": 5.0, "read": 60.0, "write": 5.0, "pool": 5.0}
+    assert post_request.extensions["timeout"] == {"connect": 5.0, "read": 5.0, "write": 5.0, "pool": 5.0}
+
+
+def test_sse_client_stalled_post_hits_read_timeout_while_stream_is_open(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> None:
+    """A stalled POST hits ReadTimeout before the server replies while the SSE GET stream stays open."""
+    config_overrides(
+        SSRF_PROXY_ALL_URL=None,
+        SSRF_PROXY_HTTP_URL=None,
+        SSRF_PROXY_HTTPS_URL=None,
+    )
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+
+    post_started = threading.Event()
+    release_post = threading.Event()
+    close_sse = threading.Event()
+
+    class _StallingMCPHandler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            return None
+
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError, OSError):
+                self.wfile.write(b"event: endpoint\ndata: /messages\n\n")
+                self.wfile.flush()
+            close_sse.wait(timeout=5.0)
+
+        def do_POST(self) -> None:
+            content_length = int(self.headers.get("Content-Length", "0"))
+            if content_length:
+                self.rfile.read(content_length)
+            post_started.set()
+            release_post.wait(timeout=5.0)
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError, OSError):
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _StallingMCPHandler)
+    server.daemon_threads = True
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+
+    try:
+        with sse_client(f"http://127.0.0.1:{server.server_port}/sse", timeout=0.15, sse_read_timeout=3.0) as (
+            _read_queue,
+            write_queue,
+        ):
+            write_queue.put(_ping_message())
+            assert post_started.wait(timeout=2.0)
+
+            outcome = write_queue.get(timeout=1.5)
+            assert isinstance(outcome, httpx.ReadTimeout)
+            assert not release_post.is_set()
+            assert not close_sse.is_set()
+    finally:
+        release_post.set()
+        close_sse.set()
+        server.shutdown()
+        server.server_close()
+        server_thread.join(timeout=2.0)
 
 
 def test_sse_client_queue_cleanup(install_sse_response: InstallSSEResponse, monkeypatch: pytest.MonkeyPatch) -> None:
