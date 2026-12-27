@@ -29,7 +29,6 @@ from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.utils.encryption import create_provider_encrypter, create_tool_provider_encrypter
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from core.tools.workflow_as_tool.tool import WorkflowTool
-from extensions.ext_database import db
 from models.tools import ApiToolProvider, BuiltinToolProvider, MCPToolProvider, WorkflowToolProvider
 
 logger = logging.getLogger(__name__)
@@ -190,6 +189,8 @@ class ToolTransformService:
     @staticmethod
     def api_provider_to_controller(
         db_provider: ApiToolProvider,
+        *,
+        session: Session,
     ) -> ApiToolProviderController:
         """
         convert provider controller to user provider
@@ -205,7 +206,7 @@ class ToolTransformService:
         controller = ApiToolProviderController.from_db(
             db_provider=db_provider,
             auth_type=auth_type,
-            session=db.session(),
+            session=session,
         )
 
         return controller

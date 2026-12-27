@@ -607,7 +607,7 @@ class TestToolTransformService:
         db_session_with_containers.commit()
 
         # Act: Execute the method under test
-        result = ToolTransformService.api_provider_to_controller(provider)
+        result = ToolTransformService.api_provider_to_controller(provider, session=db_session_with_containers)
 
         # Assert: Verify the expected outcomes
         assert result is not None
@@ -643,7 +643,7 @@ class TestToolTransformService:
         db_session_with_containers.commit()
 
         # Act: Execute the method under test
-        result = ToolTransformService.api_provider_to_controller(provider)
+        result = ToolTransformService.api_provider_to_controller(provider, session=db_session_with_containers)
 
         # Assert: Verify the expected outcomes
         assert result is not None
@@ -679,7 +679,7 @@ class TestToolTransformService:
         db_session_with_containers.commit()
 
         # Act: Execute the method under test
-        result = ToolTransformService.api_provider_to_controller(provider)
+        result = ToolTransformService.api_provider_to_controller(provider, session=db_session_with_containers)
 
         # Assert: Verify the expected outcomes
         assert result is not None

@@ -5,6 +5,7 @@ from typing import Any, Literal, TypedDict, cast
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.db.session_factory import session_factory as db_session_factory
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.helper import ssrf_proxy
 from core.tools.__base.tool_runtime import ToolRuntime
@@ -21,7 +22,6 @@ from core.tools.tool_label_manager import ToolLabelManager
 from core.tools.tool_manager import ApiToolProviderDetail, ToolManager
 from core.tools.utils.encryption import create_tool_provider_encrypter
 from core.tools.utils.parser import ApiBasedToolSchemaParser
-from extensions.ext_database import db
 from models.tools import ApiToolProvider
 from services.tools.tools_transform_service import ToolTransformService
 
@@ -170,7 +170,7 @@ class ApiToolManageService:
 
         # check if the provider exists
         # Create new session with automatic transaction management
-        active_session_factory = session_factory or sessionmaker(db.engine, expire_on_commit=False)
+        active_session_factory = session_factory or db_session_factory.get_session_maker()
         with active_session_factory.begin() as _session:
             provider: ApiToolProvider | None = _session.scalar(
                 select(ApiToolProvider)
@@ -268,10 +268,8 @@ class ApiToolManageService:
         :return: A list of ToolApiEntity objects.
         """
 
-        # create new session with automatic transaction management
-        provider: ApiToolProvider | None = None
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
-            provider = _session.scalar(
+        with db_session_factory.create_session() as session:
+            provider: ApiToolProvider | None = session.scalar(
                 select(ApiToolProvider)
                 .where(
                     ApiToolProvider.tenant_id == tenant_id,
@@ -280,10 +278,12 @@ class ApiToolManageService:
                 .limit(1)
             )
 
-        if provider is None:
-            raise ValueError(f"you have not added provider {provider_name}")
+            if provider is None:
+                raise ValueError(f"you have not added provider {provider_name}")
 
-        controller = ToolTransformService.api_provider_to_controller(db_provider=provider)
+            controller = ToolTransformService.api_provider_to_controller(db_provider=provider, session=session)
+            tool_bundles = provider.tools
+
         labels = ToolLabelManager.get_tool_labels(controller)
 
         return [
@@ -292,7 +292,7 @@ class ApiToolManageService:
                 tenant_id=tenant_id,
                 labels=labels,
             )
-            for tool_bundle in provider.tools
+            for tool_bundle in tool_bundles
         ]
 
     @staticmethod
@@ -342,7 +342,7 @@ class ApiToolManageService:
 
         # check if the provider exists
         # create new session with automatic transaction management
-        active_session_factory = session_factory or sessionmaker(db.engine, expire_on_commit=False)
+        active_session_factory = session_factory or db_session_factory.get_session_maker()
         with active_session_factory.begin() as _session:
             provider: ApiToolProvider | None = _session.scalar(
                 select(ApiToolProvider)
@@ -422,7 +422,7 @@ class ApiToolManageService:
         """
 
         # create new session with automatic transaction management
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
+        with db_session_factory.get_session_maker().begin() as _session:
             provider: ApiToolProvider | None = _session.scalar(
                 select(ApiToolProvider)
                 .where(
@@ -490,10 +490,14 @@ class ApiToolManageService:
         if tool_bundle is None:
             raise ValueError(f"invalid tool name {tool_name}")
 
-        # create new session with automatic transaction management to get the provider
-        provider: ApiToolProvider | None = None
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
-            provider = _session.scalar(
+        if "auth_type" not in credentials:
+            raise ValueError("auth_type is required")
+
+        # get auth type, none or api key
+        auth_type = ApiProviderAuthType.value_of(credentials["auth_type"])
+
+        with db_session_factory.create_session() as session:
+            provider = session.scalar(
                 select(ApiToolProvider)
                 .where(
                     ApiToolProvider.tenant_id == tenant_id,
@@ -502,30 +506,24 @@ class ApiToolManageService:
                 .limit(1)
             )
 
-        if provider is None:
-            # create a fake db provider
-            provider = ApiToolProvider(
-                tenant_id="",
-                user_id="",
-                name="",
-                icon="",
-                schema=schema,
-                description="",
-                schema_type_str=ApiProviderSchemaType.OPENAPI,
-                tools_str=json.dumps(_dump_api_tool_bundles(tool_bundles)),
-                credentials_str=json.dumps(credentials),
-            )
+            if provider is None:
+                # create a fake db provider
+                provider = ApiToolProvider(
+                    tenant_id="",
+                    user_id="",
+                    name="",
+                    icon="",
+                    schema=schema,
+                    description="",
+                    schema_type_str=ApiProviderSchemaType.OPENAPI,
+                    tools_str=json.dumps(_dump_api_tool_bundles(tool_bundles)),
+                    credentials_str=json.dumps(credentials),
+                )
 
-        if "auth_type" not in credentials:
-            raise ValueError("auth_type is required")
-
-        # get auth type, none or api key
-        auth_type = ApiProviderAuthType.value_of(credentials["auth_type"])
-
-        # create provider entity
-        provider_controller = ApiToolProviderController.from_db(provider, auth_type, session=db.session())
-        # load tools into provider entity
-        provider_controller.load_bundled_tools(tool_bundles)
+            # create provider entity
+            provider_controller = ApiToolProviderController.from_db(provider, auth_type, session=session)
+            # load tools into provider entity
+            provider_controller.load_bundled_tools(tool_bundles)
 
         # decrypt credentials
         if provider.id:
@@ -564,22 +562,23 @@ class ApiToolManageService:
         :param tenant_id: The ID of the workspace/tenant.
         :return: A list of ToolProviderApiEntity objects.
         """
-        # get all api providers
-        # create new session with automatic transaction management
-        providers: list[ApiToolProvider] = []
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
+        entries: list[tuple[ApiToolProviderController, ToolProviderApiEntity]] = []
+        with db_session_factory.create_session() as session:
             providers = list(
-                _session.scalars(select(ApiToolProvider).where(ApiToolProvider.tenant_id == tenant_id)).all()
+                session.scalars(select(ApiToolProvider).where(ApiToolProvider.tenant_id == tenant_id)).all()
             )
+            for provider in providers:
+                provider_controller = ToolTransformService.api_provider_to_controller(
+                    db_provider=provider, session=session
+                )
+                user_provider = ToolTransformService.api_provider_to_user_provider(
+                    provider_controller, db_provider=provider, decrypt_credentials=True, session=session
+                )
+                entries.append((provider_controller, user_provider))
 
         result: list[ToolProviderApiEntity] = []
-        for provider in providers:
-            # convert provider controller to user provider
-            provider_controller = ToolTransformService.api_provider_to_controller(db_provider=provider)
+        for provider_controller, user_provider in entries:
             labels = ToolLabelManager.get_tool_labels(provider_controller)
-            user_provider = ToolTransformService.api_provider_to_user_provider(
-                provider_controller, db_provider=provider, decrypt_credentials=True, session=db.session()
-            )
             user_provider.labels = labels
 
             # add icon
