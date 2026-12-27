@@ -1465,3 +1465,81 @@ def test_workflow_online_users_keeps_all_users_after_avatar_resolution_failure(
     }
     resolve_current_avatars.assert_called_once_with(account_ids=("user-1", "user-2"))
     pipeline_factory.assert_called_once_with(transaction=False)
+
+
+def test_workflow_features_post_updates_draft_features_using_request_session(
+    app: Flask,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    account = _account()
+    app_model = _app()
+    workflow = _make_workflow(version=Workflow.VERSION_DRAFT, features_dict={"file_upload": {"enabled": False}})
+    sqlite_session.add_all([account, app_model, workflow])
+    sqlite_session.commit()
+
+    class _NoGlobalDb:
+        @property
+        def session(self) -> NoReturn:
+            raise AssertionError("handler must not touch the global db.session")
+
+        @property
+        def engine(self) -> NoReturn:
+            raise AssertionError("handler must not touch the global db.engine")
+
+    monkeypatch.setattr(workflow_module, "db", _NoGlobalDb())
+
+    api = workflow_module.WorkflowFeaturesApi()
+    handler = inspect.unwrap(api.post)
+
+    with app.test_request_context(
+        "/apps/app/workflows/draft/features",
+        method="POST",
+        json={"features": {"file_upload": {"enabled": True, "number_limits": 3}}},
+    ):
+        payload = workflow_module.WorkflowFeaturesPayload.model_validate(
+            {"features": {"file_upload": {"enabled": True, "number_limits": 3}}}
+        )
+        response = handler(api, payload, sqlite_session, account, app_model=app_model)
+
+    assert response == {"result": "success"}
+    sqlite_session.refresh(workflow)
+    assert workflow.features_dict["file_upload"]["enabled"] is True
+    assert workflow.features_dict["file_upload"]["number_limits"] == 3
+    assert workflow.updated_by == account.id
+
+
+def test_workflow_features_post_raises_without_draft_workflow(
+    app: Flask,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    account = _account()
+    app_model = _app()
+    sqlite_session.add_all([account, app_model])
+    sqlite_session.commit()
+
+    class _NoGlobalDb:
+        @property
+        def session(self) -> NoReturn:
+            raise AssertionError("handler must not touch the global db.session")
+
+        @property
+        def engine(self) -> NoReturn:
+            raise AssertionError("handler must not touch the global db.engine")
+
+    monkeypatch.setattr(workflow_module, "db", _NoGlobalDb())
+
+    api = workflow_module.WorkflowFeaturesApi()
+    handler = inspect.unwrap(api.post)
+
+    with app.test_request_context(
+        "/apps/app/workflows/draft/features",
+        method="POST",
+        json={"features": {"file_upload": {"enabled": True}}},
+    ):
+        payload = workflow_module.WorkflowFeaturesPayload.model_validate(
+            {"features": {"file_upload": {"enabled": True}}}
+        )
+        with pytest.raises(ValueError, match="No draft workflow found."):
+            handler(api, payload, sqlite_session, account, app_model=app_model)

@@ -1479,17 +1479,18 @@ class WorkflowFeaturesApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
     @with_current_user
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
+    @with_session
+    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
     @model_validate(WorkflowFeaturesPayload)
-    def post(self, args: WorkflowFeaturesPayload, current_user: Account, app_model: App):
+    def post(self, args: WorkflowFeaturesPayload, session: Session, current_user: Account, app_model: App):
         features = args.features.model_dump(mode="json", exclude_unset=True)
 
-        workflow_service = WorkflowService()
+        workflow_service = WorkflowService(session_maker=sessionmaker_for(session))
         workflow_service.update_draft_workflow_features(
-            app_model=app_model, features=features, account=current_user, session=db.session()
+            app_model=app_model, features=features, account=current_user, session=session
         )
 
         return {"result": "success"}
