@@ -73,6 +73,12 @@ Dify SHALL support cleanup for completion, chat, legacy agent chat, chatflow, wo
 - **WHEN** a caller cleans up the first application's workflow logs
 - **THEN** the other application's logs and the archived bundle remain intact
 
+#### Scenario: Remove a workflow application during log deletion
+
+- **GIVEN** a log deletion task has already deleted some workflow runs
+- **WHEN** the application is removed before the task selects its next batch
+- **THEN** the task finishes with its committed counts and leaves the remaining runs to application cleanup
+
 #### Scenario: Keep new Agent cleanup separate from host workflows
 
 - **GIVEN** a new Agent with direct conversations, delegated conversations initiated by another Agent, Studio debug sessions, and executions inside a host workflow

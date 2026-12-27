@@ -294,6 +294,7 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
     collector = _RecordingWorkspaceCollector()
 
     with sqlite_session_factory.begin() as session:
+        session.add(make_app(app_id=_APP_ID, tenant_id=_TENANT_ID, mode=AppMode.WORKFLOW))
         # Files used only by finished runs and one shared with an active run.
         exclusive_offload_file = _seed_upload_file(session, blob_store, key="upload_files/exclusive-offload.json")
         exclusive_hitl_file = _seed_upload_file(session, blob_store, key="upload_files/exclusive-hitl.txt")
@@ -1006,6 +1007,7 @@ def test_workflow_deletion_handles_post_commit_cleanup_errors_and_protects_blobs
     collector = _RecordingWorkspaceCollector()
 
     with sqlite_session_factory.begin() as session:
+        session.add(make_app(app_id=_APP_ID, tenant_id=_TENANT_ID, mode=AppMode.WORKFLOW))
         upload = _seed_upload_file(session, blob_store, key="upload_files/post-commit-reclaim.txt")
         run_1 = _seed_workflow_run(
             session,
@@ -1262,6 +1264,7 @@ def test_mysql_upper_bound_conservatively_excludes_submission_second_in_preview_
     monkeypatch.setattr(workflow_deleter_module, "effective_log_deletion_upper_bound", _mysql_upper_bound)
 
     with sqlite_session_factory.begin() as session:
+        session.add(make_app(app_id=_APP_ID, tenant_id=_TENANT_ID, mode=AppMode.WORKFLOW))
         run_before = _seed_workflow_run(session, created_at=datetime(2026, 6, 1, 10, 0, 4))
         run_same_second = _seed_workflow_run(session, created_at=datetime(2026, 6, 1, 10, 0, 5))
         before_id, same_second_id = run_before.id, run_same_second.id
@@ -1324,6 +1327,7 @@ def test_workflow_timeout_rolls_back_only_the_failed_batch_and_retries_only_lock
     """A timeout after the second DELETE preserves the first checkpoint. Only lock waits redispatch."""
     t0 = datetime(2026, 5, 10, 12)
     with sqlite_session_factory.begin() as session:
+        session.add(make_app(app_id=_APP_ID, tenant_id=_TENANT_ID, mode=AppMode.WORKFLOW))
         first_id = _seed_workflow_run(session, created_at=t0).id
         second_id = _seed_workflow_run(session, created_at=t0 + timedelta(seconds=1)).id
 
@@ -1392,13 +1396,18 @@ def test_workflow_timeout_rolls_back_only_the_failed_batch_and_retries_only_lock
 
 
 # spec: app-log-deletion/cancel-while-cleanup-is-in-progress
-def test_workflow_deletion_handles_tied_timestamps_and_halts_on_mid_run_cancel(
+# spec: app-log-deletion/remove-a-workflow-application-during-log-deletion
+@pytest.mark.parametrize("stop_reason", ["cancel", "delete_app", "change_mode"])
+def test_workflow_deletion_preserves_committed_progress_when_stopped_between_batches(
     sqlite_session_factory: sessionmaker[Session],
+    stop_reason: str,
 ) -> None:
     same_ts = datetime(2026, 5, 10, 12, 0, 0)
     blob_store = _InMemoryBlobStore()
 
     with sqlite_session_factory.begin() as session:
+        app = make_app(app_id=_APP_ID, tenant_id=_TENANT_ID, mode=AppMode.WORKFLOW)
+        session.add(app)
         runs = [_seed_workflow_run(session, created_at=same_ts) for _ in range(4)]
         run_ids = sorted(run.id for run in runs)
 
@@ -1409,13 +1418,22 @@ def test_workflow_deletion_handles_tied_timestamps_and_halts_on_mid_run_cancel(
         delete_blob=blob_store.delete,
         batch_size=1,
     )
-    task_id_holder: list[str] = []
-    batches_seen = [0]
+    batches_seen = 0
 
-    def _cancel_after_second_batch() -> None:
-        batches_seen[0] += 1
-        if batches_seen[0] == 2:
-            service.cancel_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task_id_holder[0])
+    def stop_after_second_batch() -> None:
+        nonlocal batches_seen
+        batches_seen += 1
+        if batches_seen != 2:
+            return
+        if stop_reason == "cancel":
+            service.cancel_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
+            return
+        with sqlite_session_factory.begin() as session:
+            if stop_reason == "delete_app":
+                session.delete(app)
+            else:
+                app.mode = AppMode.ADVANCED_CHAT
+                session.add(app)
 
     service = LogDeletionTaskService(
         store=store,
@@ -1423,7 +1441,7 @@ def test_workflow_deletion_handles_tied_timestamps_and_halts_on_mid_run_cancel(
         dispatcher=_RecordingDispatcher(),
         deleters={LogDeletionKind.WORKFLOW: deleter},
         clock=clock,
-        pace_between_batches=_cancel_after_second_batch,
+        pace_between_batches=stop_after_second_batch,
     )
     filters = WorkflowLogDeletionFilters(
         created_at_after=same_ts - timedelta(minutes=1),
@@ -1440,12 +1458,11 @@ def test_workflow_deletion_handles_tied_timestamps_and_halts_on_mid_run_cancel(
             filters=filters,
         )
     )
-    task_id_holder.append(task.task_id)
 
-    canceled = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
-    assert canceled is not None
-    assert canceled.status is LogDeletionStatus.CANCELED
-    assert canceled.deleted_log_count == 2
+    result = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
+    assert result is not None
+    assert result.status is (LogDeletionStatus.CANCELED if stop_reason == "cancel" else LogDeletionStatus.COMPLETED)
+    assert result.deleted_log_count == 2
 
     with sqlite_session_factory() as session:
         # First two IDs in deterministic (created_at, id) order were deleted; last two remain intact.

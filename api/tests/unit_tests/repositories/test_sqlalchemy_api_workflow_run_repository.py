@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from core.workflow.nodes.human_input.entities import FormDefinition, ParagraphInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.enums import FormInputType, HumanInputFormStatus
@@ -659,6 +659,31 @@ def _app_run(
     run.triggered_from = triggered_from
     run.created_at = created_at
     return run
+
+
+def test_delete_runs_by_app_continues_when_another_worker_deleted_the_first_page(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            _workflow_run(run_id=str(uuid4()), tenant_id="tenant-1", status=WorkflowExecutionStatus.SUCCEEDED)
+            for _ in range(3)
+        )
+
+    first_page = True
+
+    @event.listens_for(sqlite_session_factory, "do_orm_execute")
+    def remove_first_page(state: ORMExecuteState) -> None:
+        nonlocal first_page
+        if first_page and state.is_delete:
+            first_page = False
+            # Simulate another cleanup removing the selected rows before our DELETE runs.
+            state.session.connection().execute(state.statement)
+
+    repository = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
+    assert repository.delete_runs_by_app("tenant-1", "app-1", batch_size=2) == 1
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(WorkflowRun.id)) is None
 
 
 def test_app_run_stats_scope_runs_by_app_tenant_source_and_window(

@@ -682,6 +682,7 @@ def delete_conversations_batch_in_session(
         )
         session.execute(
             delete(HumanInputFormUploadToken).where(
+                HumanInputFormUploadToken.tenant_id == tenant_id,
                 HumanInputFormUploadToken.form_id.in_(form_ids),
             )
         )

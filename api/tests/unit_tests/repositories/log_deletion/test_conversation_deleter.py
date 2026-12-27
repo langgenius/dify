@@ -1388,6 +1388,18 @@ def test_conversation_deletion_checks_form_ownership_after_run_removal(
         session.add(form)
         session.flush()
         form_id = form.id
+        # A stale token in another tenant must survive even if it points to this form.
+        for tenant_id in (_TENANT_ID, _OTHER_TENANT_ID):
+            session.add(
+                HumanInputFormUploadToken(
+                    tenant_id=tenant_id,
+                    app_id=_APP_ID,
+                    form_id=form_id,
+                    recipient_id=str(uuid4()),
+                    token=uuid4().hex,
+                )
+            )
+        session.flush()
         result = delete_conversations_batch_in_session(
             session,
             tenant_id=_TENANT_ID,
@@ -1399,6 +1411,10 @@ def test_conversation_deletion_checks_form_ownership_after_run_removal(
         assert result.deleted_conversations == 1
     with sqlite_session_factory() as session:
         assert (session.get(HumanInputForm, form_id) is not None) == shared
+        token_tenants = session.scalars(
+            select(HumanInputFormUploadToken.tenant_id).where(HumanInputFormUploadToken.form_id == form_id)
+        )
+        assert set(token_tenants) == ({_TENANT_ID, _OTHER_TENANT_ID} if shared else {_OTHER_TENANT_ID})
 
 
 @pytest.mark.parametrize(

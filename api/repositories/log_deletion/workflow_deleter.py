@@ -22,7 +22,7 @@ from models.enums import WorkflowRunTriggeredFrom
 from models.evaluation import EvaluationRunItem
 from models.human_input import HumanInputForm
 from models.human_input_v2 import HumanInputForm as HitlV2Form
-from models.model import Message
+from models.model import App, AppMode, Message
 from models.workflow import WorkflowAppLog, WorkflowPause, WorkflowRun
 from repositories.log_deletion.task_repository import (
     lock_active_log_deletion_task_in_session,
@@ -108,8 +108,10 @@ def _build_workflow_run_predicates(
     filters: WorkflowLogDeletionFilters,
     upper_bound: datetime,
 ) -> list[ColumnElement[bool]]:
-    """Build the shared preview and deletion scope for live runs with a matching app log."""
+    """Select live runs with a matching log only while the workspace still owns the Workflow app."""
     predicates: list[ColumnElement[bool]] = [
+        # Once the app is gone, app cleanup owns the remaining runs and their storage.
+        exists().where(App.id == app_id, App.tenant_id == tenant_id, App.mode == AppMode.WORKFLOW),
         WorkflowRun.tenant_id == tenant_id,
         WorkflowRun.app_id == app_id,
         WorkflowRun.triggered_from.in_(_LIVE_WORKFLOW_TRIGGER_SOURCES),
