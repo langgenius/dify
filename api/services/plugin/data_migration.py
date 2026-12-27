@@ -3,8 +3,8 @@ import logging
 
 import click
 import sqlalchemy as sa
+from sqlalchemy.orm import Session, sessionmaker
 
-from extensions.ext_database import db
 from models.provider_ids import GenericProviderID, ModelProviderID, ToolProviderID
 
 logger = logging.getLogger(__name__)
@@ -12,21 +12,35 @@ logger = logging.getLogger(__name__)
 
 class PluginDataMigration:
     @classmethod
-    def migrate(cls):
-        cls.migrate_db_records("providers", "provider_name", ModelProviderID)  # large table
-        cls.migrate_db_records("provider_models", "provider_name", ModelProviderID)
-        cls.migrate_db_records("provider_orders", "provider_name", ModelProviderID)
-        cls.migrate_db_records("tenant_default_models", "provider_name", ModelProviderID)
-        cls.migrate_db_records("tenant_preferred_model_providers", "provider_name", ModelProviderID)
-        cls.migrate_db_records("provider_model_settings", "provider_name", ModelProviderID)
-        cls.migrate_db_records("load_balancing_model_configs", "provider_name", ModelProviderID)
-        cls.migrate_datasets()
-        cls.migrate_db_records("embeddings", "provider_name", ModelProviderID)  # large table
-        cls.migrate_db_records("dataset_collection_bindings", "provider_name", ModelProviderID)
-        cls.migrate_db_records("tool_builtin_providers", "provider", ToolProviderID)
+    def migrate(cls, *, session_factory: sessionmaker[Session]):
+        cls.migrate_db_records(
+            "providers", "provider_name", ModelProviderID, session_factory=session_factory
+        )  # large table
+        cls.migrate_db_records("provider_models", "provider_name", ModelProviderID, session_factory=session_factory)
+        cls.migrate_db_records("provider_orders", "provider_name", ModelProviderID, session_factory=session_factory)
+        cls.migrate_db_records(
+            "tenant_default_models", "provider_name", ModelProviderID, session_factory=session_factory
+        )
+        cls.migrate_db_records(
+            "tenant_preferred_model_providers", "provider_name", ModelProviderID, session_factory=session_factory
+        )
+        cls.migrate_db_records(
+            "provider_model_settings", "provider_name", ModelProviderID, session_factory=session_factory
+        )
+        cls.migrate_db_records(
+            "load_balancing_model_configs", "provider_name", ModelProviderID, session_factory=session_factory
+        )
+        cls.migrate_datasets(session_factory=session_factory)
+        cls.migrate_db_records(
+            "embeddings", "provider_name", ModelProviderID, session_factory=session_factory
+        )  # large table
+        cls.migrate_db_records(
+            "dataset_collection_bindings", "provider_name", ModelProviderID, session_factory=session_factory
+        )
+        cls.migrate_db_records("tool_builtin_providers", "provider", ToolProviderID, session_factory=session_factory)
 
     @classmethod
-    def migrate_datasets(cls):
+    def migrate_datasets(cls, *, session_factory: sessionmaker[Session]):
         table_name = "datasets"
         provider_column_name = "embedding_model_provider"
 
@@ -38,8 +52,8 @@ class PluginDataMigration:
             sql = f"""select id, {provider_column_name} as provider_name, retrieval_model from {table_name}
 where {provider_column_name} not like '%/%' and {provider_column_name} is not null and {provider_column_name} != ''
 limit 1000"""
-            with db.engine.begin() as conn:
-                rs = conn.execute(sa.text(sql))
+            with session_factory() as session, session.begin():
+                rs = session.execute(sa.text(sql))
 
                 current_iter_count = 0
                 for i in rs:
@@ -99,7 +113,7 @@ limit 1000"""
                         :provider_name
                         {update_retrieval_model_sql}
                         where id = :record_id"""
-                        conn.execute(sa.text(sql), params)
+                        session.execute(sa.text(sql), params)
                         click.echo(
                             click.style(
                                 f"[{processed_count}] Migrated [{table_name}] {record_id} ({provider_name})",
@@ -130,7 +144,14 @@ limit 1000"""
         )
 
     @classmethod
-    def migrate_db_records(cls, table_name: str, provider_column_name: str, provider_cls: type[GenericProviderID]):
+    def migrate_db_records(
+        cls,
+        table_name: str,
+        provider_column_name: str,
+        provider_cls: type[GenericProviderID],
+        *,
+        session_factory: sessionmaker[Session],
+    ):
         click.echo(click.style(f"Migrating [{table_name}] data for plugin", fg="white"))
 
         processed_count = 0
@@ -150,8 +171,8 @@ limit 1000"""
             """
             params = {"last_id": last_id or ""}
 
-            with db.engine.begin() as conn:
-                rs = conn.execute(sa.text(sql), params)
+            with session_factory() as session, session.begin():
+                rs = session.execute(sa.text(sql), params)
 
                 current_iter_count = 0
                 batch_updates = []
@@ -196,7 +217,9 @@ limit 1000"""
                         SET {provider_column_name} = :updated_value
                         WHERE id = :record_id
                     """
-                    conn.execute(sa.text(update_sql), [{"updated_value": u, "record_id": r} for u, r in batch_updates])
+                    session.execute(
+                        sa.text(update_sql), [{"updated_value": u, "record_id": r} for u, r in batch_updates]
+                    )
                     click.echo(
                         click.style(
                             f"[{processed_count}] Batch migrated [{len(batch_updates)}] records from [{table_name}]",

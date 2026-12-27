@@ -407,7 +407,7 @@ def migrate_data_for_plugin():
     """
     click.echo(click.style("Starting migrate data for plugin.", fg="white"))
 
-    PluginDataMigration.migrate()
+    PluginDataMigration.migrate(session_factory=session_factory.get_session_maker())
 
     click.echo(click.style("Migrate data for plugin completed.", fg="green"))
 
