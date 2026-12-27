@@ -19,6 +19,7 @@ from sqlalchemy.sql.elements import BindParameter
 
 from configs import dify_config
 from constants import HIDDEN_VALUE
+from core.db.session_factory import session_factory
 from core.entities import PluginCredentialType
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from core.entities.provider_entities import (
@@ -48,7 +49,6 @@ from graphon.model_runtime.model_providers.base.ai_model import AIModel
 from graphon.model_runtime.model_providers.model_provider_factory import ModelProviderFactory
 from graphon.model_runtime.protocols.runtime import ModelRuntime
 from libs.datetime_utils import naive_utc_now
-from models.engine import db
 from models.enums import CredentialSourceType
 from models.provider import (
     LoadBalancingModelConfig,
@@ -449,7 +449,7 @@ class ProviderConfiguration(BaseModel):
             else []
         )
 
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             stmt = select(ProviderCredential).where(
                 ProviderCredential.id == credential_id,
                 ProviderCredential.tenant_id == self.tenant_id,
@@ -530,7 +530,7 @@ class ProviderConfiguration(BaseModel):
         )
 
         if credential_id:
-            with Session(db.engine) as session:
+            with session_factory.create_session() as session:
                 try:
                     stmt = select(ProviderCredential).where(
                         ProviderCredential.tenant_id == self.tenant_id,
@@ -674,7 +674,7 @@ class ProviderConfiguration(BaseModel):
         :param credential_name: credential name
         :return:
         """
-        with Session(db.engine) as pre_session:
+        with session_factory.create_session() as pre_session:
             if credential_name:
                 if self._check_provider_credential_name_exists(credential_name=credential_name, session=pre_session):
                     raise ValueError(f"Credential with name '{credential_name}' already exists.")
@@ -684,7 +684,7 @@ class ProviderConfiguration(BaseModel):
         credentials = self.validate_provider_credentials(credentials=credentials)
 
         preferred_model_providers_changed = False
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             provider_record = self._get_provider_record(session)
             try:
                 new_record = ProviderCredential(
@@ -759,7 +759,7 @@ class ProviderConfiguration(BaseModel):
         :param credential_name: credential name
         :return:
         """
-        with Session(db.engine) as pre_session:
+        with session_factory.create_session() as pre_session:
             if credential_name and self._check_provider_credential_name_exists(
                 credential_name=credential_name, session=pre_session, exclude_id=credential_id
             ):
@@ -768,7 +768,7 @@ class ProviderConfiguration(BaseModel):
         credentials = self.validate_provider_credentials(credentials=credentials, credential_id=credential_id)
 
         load_balancing_configs_changed = False
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             provider_record = self._get_provider_record(session)
             stmt = select(ProviderCredential).where(
                 ProviderCredential.id == credential_id,
@@ -864,7 +864,7 @@ class ProviderConfiguration(BaseModel):
         """
         preferred_model_providers_changed = False
         load_balancing_configs_changed = False
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             stmt = select(ProviderCredential).where(
                 ProviderCredential.id == credential_id,
                 ProviderCredential.tenant_id == self.tenant_id,
@@ -954,7 +954,7 @@ class ProviderConfiguration(BaseModel):
         conflict while preserving the committed selection.
         """
         preferred_model_providers_changed = False
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             stmt = select(ProviderCredential).where(
                 ProviderCredential.id == credential_id,
                 ProviderCredential.tenant_id == self.tenant_id,
@@ -1071,7 +1071,7 @@ class ProviderConfiguration(BaseModel):
             else []
         )
 
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             stmt = select(ProviderModelCredential).where(
                 ProviderModelCredential.id == credential_id,
                 ProviderModelCredential.tenant_id == self.tenant_id,
@@ -1192,7 +1192,7 @@ class ProviderConfiguration(BaseModel):
         )
 
         if credential_id:
-            with Session(db.engine) as session:
+            with session_factory.create_session() as session:
                 try:
                     stmt = select(ProviderModelCredential).where(
                         ProviderModelCredential.id == credential_id,
@@ -1239,7 +1239,7 @@ class ProviderConfiguration(BaseModel):
         :param credentials: model credentials dict
         :return:
         """
-        with Session(db.engine) as pre_session:
+        with session_factory.create_session() as pre_session:
             if credential_name:
                 if self._check_custom_model_credential_name_exists(
                     model=model, model_type=model_type, credential_name=credential_name, session=pre_session
@@ -1254,7 +1254,7 @@ class ProviderConfiguration(BaseModel):
             model_type=model_type, model=model, credentials=credentials
         )
 
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             provider_model_record = self._get_custom_model_record(model_type=model_type, model=model, session=session)
 
             try:
@@ -1316,7 +1316,7 @@ class ProviderConfiguration(BaseModel):
         :param credential_id: credential id
         :return:
         """
-        with Session(db.engine) as pre_session:
+        with session_factory.create_session() as pre_session:
             if credential_name and self._check_custom_model_credential_name_exists(
                 model=model,
                 model_type=model_type,
@@ -1334,7 +1334,7 @@ class ProviderConfiguration(BaseModel):
         )
 
         load_balancing_configs_changed = False
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             provider_model_record = self._get_custom_model_record(model_type=model_type, model=model, session=session)
 
             stmt = select(ProviderModelCredential).where(
@@ -1386,7 +1386,7 @@ class ProviderConfiguration(BaseModel):
         :return:
         """
         load_balancing_configs_changed = False
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             stmt = select(ProviderModelCredential).where(
                 ProviderModelCredential.id == credential_id,
                 ProviderModelCredential.tenant_id == self.tenant_id,
@@ -1483,7 +1483,7 @@ class ProviderConfiguration(BaseModel):
         :param credential_id: credential id
         :return:
         """
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             stmt = select(ProviderModelCredential).where(
                 ProviderModelCredential.id == credential_id,
                 ProviderModelCredential.tenant_id == self.tenant_id,
@@ -1535,7 +1535,7 @@ class ProviderConfiguration(BaseModel):
         initializes it first, accept an identical active selection or raise a
         retryable conflict while preserving the committed selection.
         """
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             stmt = select(ProviderModelCredential).where(
                 ProviderModelCredential.id == credential_id,
                 ProviderModelCredential.tenant_id == self.tenant_id,
@@ -1603,7 +1603,7 @@ class ProviderConfiguration(BaseModel):
         :return:
         """
         provider_models_changed = False
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             # get provider model
             provider_model_record = self._get_custom_model_record(model_type=model_type, model=model, session=session)
 
@@ -1644,7 +1644,7 @@ class ProviderConfiguration(BaseModel):
         :param model: model name
         :return:
         """
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             model_setting = self._get_provider_model_setting(model_type=model_type, model=model, session=session)
 
             if model_setting:
@@ -1672,7 +1672,7 @@ class ProviderConfiguration(BaseModel):
         :param model: model name
         :return:
         """
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             model_setting = self._get_provider_model_setting(model_type=model_type, model=model, session=session)
 
             if model_setting:
@@ -1699,7 +1699,7 @@ class ProviderConfiguration(BaseModel):
         :param model: model name
         :return:
         """
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             return self._get_provider_model_setting(model_type=model_type, model=model, session=session)
 
     def enable_model_load_balancing(self, model_type: ModelType, model: str) -> ProviderModelSetting:
@@ -1715,7 +1715,7 @@ class ProviderConfiguration(BaseModel):
         if model_provider_id.is_langgenius():
             provider_names.append(model_provider_id.provider_name)
 
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             stmt = select(func.count(LoadBalancingModelConfig.id)).where(
                 LoadBalancingModelConfig.tenant_id == self.tenant_id,
                 LoadBalancingModelConfig.provider_name.in_(provider_names),
@@ -1753,7 +1753,7 @@ class ProviderConfiguration(BaseModel):
         :return:
         """
 
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             model_setting = self._get_provider_model_setting(model_type=model_type, model=model, session=session)
 
             if model_setting:
@@ -1839,7 +1839,7 @@ class ProviderConfiguration(BaseModel):
         if session:
             return _switch(session)
         else:
-            with Session(db.engine) as session:
+            with session_factory.create_session() as session:
                 changed = _switch(session)
             if changed:
                 self._invalidate_provider_configuration_cache(preferred_model_providers=True)

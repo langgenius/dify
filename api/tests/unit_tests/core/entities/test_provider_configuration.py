@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from unittest.mock import Mock, PropertyMock, patch
+from unittest.mock import Mock, patch
 
 import pytest
 from psycopg2.errors import UniqueViolation
@@ -33,7 +33,6 @@ from core.entities.provider_entities import (
 from core.helper.model_provider_cache import ProviderCredentialsCacheType
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly, create_model_type_instance
 from enums.provider import ProviderQuotaType
-from extensions.ext_database import db
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
 from graphon.model_runtime.entities.provider_entities import (
@@ -980,13 +979,9 @@ class TestEntitiesProviderConfigurationCases:
 
     @staticmethod
     @pytest.fixture
-    def sqlite_provider_session(
-        sqlite_session: Session,
-        sqlite_engine: Engine,
-    ) -> Iterator[Session]:
-        """Bind provider-owned sessions to the same isolated SQLite database as the test."""
-        with patch.object(type(db), "engine", new_callable=PropertyMock, return_value=sqlite_engine):
-            yield sqlite_session
+    def sqlite_provider_session(sqlite_session: Session) -> Session:
+        """Run provider-owned sessions on the same isolated SQLite database as the test."""
+        return sqlite_session
 
     @staticmethod
     def test_generate_credential_names_from_real_rows_and_tenant_isolation(
