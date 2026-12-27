@@ -1063,15 +1063,46 @@ def test_get_files_in_folder_follows_cursor_after_empty_page(
     get_files_in_folder(drive_runtime, "root", "b", "user", all_files, {})
     assert [f["id"] for f in all_files] == ["f1"]
     assert browse.call_count == 2
+    requests = [call.kwargs["request"] for call in browse.call_args_list]
+    assert [request.next_page_parameters for request in requests] == [None, {"page": 2}]
 
 
-def test_get_files_in_folder_empty_page_without_cursor_raises(
+def test_get_files_in_folder_empty_page_without_cursor_finishes_quietly(
     drive_runtime: OnlineDriveDatasourcePlugin, mocker: MockerFixture
 ) -> None:
     mocker.patch.object(
         drive_runtime,
         "online_drive_browse_files",
         return_value=_drive_page(truncated=True, cursor=None),
+    )
+    all_files: list[dict[str, object]] = []
+    get_files_in_folder(drive_runtime, "root", "b", "user", all_files, {})
+    assert all_files == []
+
+
+def test_get_files_in_folder_empty_page_with_repeated_cursor_finishes_quietly(
+    drive_runtime: OnlineDriveDatasourcePlugin, mocker: MockerFixture
+) -> None:
+    mocker.patch.object(
+        drive_runtime,
+        "online_drive_browse_files",
+        side_effect=[
+            _drive_page(("f1", "report.pdf", "file"), truncated=True, cursor={"page": 2}),
+            _drive_page(truncated=True, cursor={"page": 2}),
+        ],
+    )
+    all_files: list[dict[str, object]] = []
+    get_files_in_folder(drive_runtime, "root", "b", "user", all_files, {})
+    assert [f["id"] for f in all_files] == ["f1"]
+
+
+def test_get_files_in_folder_page_with_files_and_missing_cursor_raises(
+    drive_runtime: OnlineDriveDatasourcePlugin, mocker: MockerFixture
+) -> None:
+    mocker.patch.object(
+        drive_runtime,
+        "online_drive_browse_files",
+        return_value=_drive_page(("f1", "report.pdf", "file"), truncated=True, cursor=None),
     )
     with pytest.raises(ValueError, match="repeated or missing page cursor"):
         get_files_in_folder(drive_runtime, "root", "b", "user", [], {})

@@ -83,8 +83,10 @@ def get_files_in_folder(
             provider_type=datasource_runtime.datasource_provider_type(),
         )
         is_truncated = False
+        page_has_files = False
         for result in result_generator:
             for files in result.result:
+                page_has_files = page_has_files or bool(files.files)
                 for file in files.files:
                     if file.type == "folder":
                         if file.id in _visited_folder_ids:
@@ -117,5 +119,10 @@ def get_files_in_folder(
             return
         cursor = json.dumps(next_page_parameters, sort_keys=True)
         if not next_page_parameters or cursor in seen_cursors:
+            # Keep the pre-existing quiet finish for an empty page that
+            # cannot advance; a page with files and a broken cursor would
+            # silently drop the rest of the folder, so that still raises.
+            if not page_has_files:
+                return
             raise ValueError("Drive provider returned a repeated or missing page cursor")
         seen_cursors.add(cursor)
