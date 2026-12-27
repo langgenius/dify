@@ -7,14 +7,12 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from flask import Flask
 from redis import Redis
 from sqlalchemy import Connection, Engine, ExecutionContext, event
 from sqlalchemy.orm import Session
 
 import services.api_token_service as api_token_service_module
 from extensions.ext_redis import RedisClientWrapper
-from models.engine import db
 from models.enums import ApiTokenType
 from models.model import ApiToken
 from services.api_token_service import (
@@ -227,22 +225,8 @@ def _assert_lock_released(commands: list[tuple[object, ...]]) -> None:
 
 
 class TestApiTokenServiceCases:
-    @staticmethod
-    @pytest.fixture
-    def api_token_db(sqlite_engine: Engine, sqlite_session: Session) -> Iterator[Session]:
-        """Point the production database extension at the shared SQLite database."""
-        app = Flask(__name__)
-        app.config["SQLALCHEMY_DATABASE_URI"] = sqlite_engine.url
-        db.init_app(app)
-
-        with app.app_context():
-            try:
-                yield sqlite_session
-            finally:
-                db.engine.dispose()
-
     class TestQueryTokenFromDb:
-        def test_should_return_api_token_and_cache_when_token_exists(self, api_token_db: Session) -> None:
+        def test_should_return_api_token_and_cache_when_token_exists(self, sqlite_session: Session) -> None:
             tenant_id = str(uuid4())
             app_id = str(uuid4())
             token_value = f"app-test-{uuid4()}"
@@ -254,8 +238,8 @@ class TestApiTokenServiceCases:
                 type=ApiTokenType.APP,
                 token=token_value,
             )
-            api_token_db.add(api_token)
-            api_token_db.commit()
+            sqlite_session.add(api_token)
+            sqlite_session.commit()
 
             with (
                 patch.object(api_token_service_module.ApiTokenCache, "set") as mock_cache_set,
@@ -269,7 +253,7 @@ class TestApiTokenServiceCases:
             mock_record_usage.assert_called_once_with(token_value, "app")
 
         def test_should_cache_null_and_raise_domain_error_when_token_not_found(
-            self, api_token_db: Session, single_flight_redis: tuple[Redis[bytes], list[tuple[object, ...]]]
+            self, single_flight_redis: tuple[Redis[bytes], list[tuple[object, ...]]]
         ) -> None:
             _client, commands = single_flight_redis
             token_value = f"missing-{uuid4()}"
@@ -434,7 +418,8 @@ class TestApiTokenServiceCases:
         @pytest.mark.parametrize("stored_scope", [None, ApiTokenType.DATASET])
         def test_invalid_token_should_release_lock_without_fallback_or_usage(
             self,
-            api_token_db: Session,
+            sqlite_engine: Engine,
+            sqlite_session: Session,
             single_flight_redis: tuple[Redis[bytes], list[tuple[object, ...]]],
             stored_scope: ApiTokenType | None,
         ) -> None:
@@ -443,8 +428,8 @@ class TestApiTokenServiceCases:
             if stored_scope is not None:
                 token = _api_token(token_id=str(uuid4()), app_id=str(uuid4()), tenant_id=str(uuid4()), token=auth_token)
                 token.type = stored_scope
-                api_token_db.add(token)
-                api_token_db.commit()
+                sqlite_session.add(token)
+                sqlite_session.commit()
 
             statements: list[str] = []
 
@@ -458,7 +443,7 @@ class TestApiTokenServiceCases:
             ) -> None:
                 statements.append(statement)
 
-            engine = db.engine
+            engine = sqlite_engine
             event.listen(engine, "before_cursor_execute", record_statement)
             try:
                 with pytest.raises(ApiTokenInvalidError, match="Access token is invalid"):
