@@ -730,11 +730,10 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             # The caller blocks on the queue until this worker publishes an event, so a
             # failure while preparing the run must be published like a failure during it.
             try:
-                # get conversation and message
-                conversation = self._get_conversation(conversation_id)
-                message = self._get_message(message_id)
-
                 with Session(db.engine, expire_on_commit=False) as session:
+                    # get conversation and message
+                    conversation = self._get_conversation(conversation_id, session=session)
+                    message = self._get_message(message_id, session=session)
                     workflow = session.scalar(
                         select(Workflow).where(
                             Workflow.tenant_id == application_generate_entity.app_config.tenant_id,

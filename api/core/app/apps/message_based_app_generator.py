@@ -35,7 +35,6 @@ from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from core.workflow.file_reference import resolve_file_record_id
 from enums.creator import CreatorUserRole
 from extensions.application_services.end_user_connections import initialize_conversation_connections
-from extensions.ext_database import db
 from extensions.ext_redis import get_pubsub_broadcast_channel
 from graphon.file import File, FileTransferMethod
 from libs.broadcast_channel.channel import SupportsPreparedSubscription, Topic
@@ -366,28 +365,28 @@ class MessageBasedAppGenerator(BaseAppGenerator):
 
         return introduction or ""
 
-    def _get_conversation(self, conversation_id: str) -> Conversation:
+    def _get_conversation(self, conversation_id: str, *, session: Session) -> Conversation:
         """
         Get conversation by conversation id
         :param conversation_id: conversation id
+        :param session: caller-owned read session
         :return: conversation
         """
-        with Session(db.engine, expire_on_commit=False) as session:
-            conversation = session.scalar(select(Conversation).where(Conversation.id == conversation_id))
+        conversation = session.scalar(select(Conversation).where(Conversation.id == conversation_id))
 
         if not conversation:
             raise ConversationNotExistsError("Conversation not exists")
 
         return conversation
 
-    def _get_message(self, message_id: str) -> Message:
+    def _get_message(self, message_id: str, *, session: Session) -> Message:
         """
         Get message by message id
         :param message_id: message id
+        :param session: caller-owned read session
         :return: message
         """
-        with Session(db.engine, expire_on_commit=False) as session:
-            message = session.scalar(select(Message).where(Message.id == message_id))
+        message = session.scalar(select(Message).where(Message.id == message_id))
 
         if message is None:
             raise MessageNotExistsError("Message not exists")

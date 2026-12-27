@@ -258,8 +258,9 @@ class AgentAppGenerator(MessageBasedAppGenerator):
 
         with preserve_flask_contexts(flask_app, context_vars=context):
             try:
-                conversation = self._get_conversation(conversation_id)
-                message = self._get_message(message_id)
+                with session_factory.create_session() as session:
+                    conversation = self._get_conversation(conversation_id, session=session)
+                    message = self._get_message(message_id, session=session)
                 app_config = application_generate_entity.app_config
 
                 # Apply app-level input guards (content moderation + annotation
