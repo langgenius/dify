@@ -1782,6 +1782,7 @@ class WorkflowService:
             account: Current account.
             node_id: Human input node ID.
             inputs: Values used to fill missing upstream variables referenced in form_content.
+            session: Bound draft session. Prefilling missing defaults commits separately.
         """
         draft_workflow = self.get_draft_workflow(app_model=app_model, session=session)
         if not draft_workflow:
@@ -1794,6 +1795,7 @@ class WorkflowService:
 
         # inputs: values used to fill missing upstream variables referenced in form_content.
         variable_pool = self._build_human_input_variable_pool(
+            draft_session=session,
             app_model=app_model,
             workflow=draft_workflow,
             node_config=node_config,
@@ -1842,6 +1844,7 @@ class WorkflowService:
             form_inputs: Values the user provides for the form's own fields.
             inputs: Values used to fill missing upstream variables referenced in form_content.
             action: Selected action ID.
+            session: Bound draft session. Prefilling missing defaults commits separately.
         """
         draft_workflow = self.get_draft_workflow(app_model=app_model, session=session)
         if not draft_workflow:
@@ -1855,6 +1858,7 @@ class WorkflowService:
         # inputs: values used to fill missing upstream variables referenced in form_content.
         # form_inputs: values the user provides for the form's own fields.
         variable_pool = self._build_human_input_variable_pool(
+            draft_session=session,
             app_model=app_model,
             workflow=draft_workflow,
             node_config=node_config,
@@ -1922,6 +1926,7 @@ class WorkflowService:
         inputs: Mapping[str, Any] | None = None,
         session: Session,
     ) -> None:
+        """Test the selected delivery method for a bound draft. Prefill commits separately before delivery."""
         draft_workflow = self.get_draft_workflow(app_model=app_model, session=session)
         if not draft_workflow:
             raise ValueError("Workflow not initialized")
@@ -1948,6 +1953,7 @@ class WorkflowService:
         )
 
         variable_pool = self._build_human_input_variable_pool(
+            draft_session=session,
             app_model=app_model,
             workflow=draft_workflow,
             node_config=node_config,
@@ -2067,13 +2073,20 @@ class WorkflowService:
     def _build_human_input_variable_pool(
         self,
         *,
+        draft_session: Session,
         app_model: App,
         workflow: Workflow,
         node_config: NodeConfigDict,
         manual_inputs: Mapping[str, Any],
         user_id: str,
     ) -> VariablePool:
-        with Session(bind=db.engine, expire_on_commit=False) as session, session.begin():
+        """Build the pool on the database that supplied the draft.
+
+        The draft session must be bound. Prefill commits before the loader opens
+        its own sessions, or rolls back on failure, leaving the caller's transaction alone.
+        """
+        engine = draft_session.get_bind().engine
+        with Session(bind=engine, expire_on_commit=False) as session, session.begin():
             draft_var_srv = WorkflowDraftVariableService(session)
             draft_var_srv.prefill_conversation_variable_default_values(workflow, user_id=user_id)
 
@@ -2087,7 +2100,7 @@ class WorkflowService:
         )
 
         variable_loader = DraftVarLoader(
-            engine=db.engine,
+            engine=engine,
             app_id=app_model.id,
             tenant_id=app_model.tenant_id,
             user_id=user_id,

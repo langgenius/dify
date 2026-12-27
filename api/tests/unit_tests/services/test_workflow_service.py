@@ -3583,9 +3583,7 @@ class TestWorkflowServiceCases:
         def test_form_preview_resolves_nested_inputs_without_loading_email_dependencies(
             self,
             service: WorkflowService,
-            sqlite_engine: _workflow_service_Engine,
             sqlite_session: Session,
-            monkeypatch: pytest.MonkeyPatch,
         ) -> None:
             workflow = TestWorkflowAssociatedDataFactory.create_workflow(
                 graph={
@@ -3620,8 +3618,8 @@ class TestWorkflowServiceCases:
                     "edges": [],
                 }
             )
-            monkeypatch.setattr(service, "get_draft_workflow", lambda **_: workflow)
-            monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
+            sqlite_session.add(workflow)
+            sqlite_session.commit()
             result = service.get_human_input_form_preview(
                 app_model=TestWorkflowAssociatedDataFactory.create_app(),
                 account=TestWorkflowAssociatedDataFactory.create_account(),
@@ -3632,6 +3630,50 @@ class TestWorkflowServiceCases:
 
             assert result["form_content"] == "Hello Alice"
             assert result["resolved_default_values"] == {"comment": "Approved"}
+
+        def test_form_preview_prefills_conversation_defaults_without_committing_the_caller(
+            self, service: WorkflowService, sqlite_session: Session
+        ) -> None:
+            app = TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.ADVANCED_CHAT)
+            account = TestWorkflowAssociatedDataFactory.create_account()
+            workflow = TestWorkflowAssociatedDataFactory.create_workflow(
+                workflow_type=WorkflowType.CHAT,
+                conversation_variables=[StringVariable(name="note", value="Review", selector=["conversation", "note"])],
+                graph={
+                    "nodes": [
+                        {
+                            "id": "human",
+                            "data": {
+                                "type": "human-input",
+                                "title": "Human",
+                                "form_content": "{{#conversation.note#}}",
+                                "inputs": [
+                                    {
+                                        "type": "paragraph",
+                                        "output_variable_name": "comment",
+                                        "default": {"type": "variable", "selector": ["conversation", "note"]},
+                                    }
+                                ],
+                            },
+                        }
+                    ],
+                    "edges": [],
+                },
+            )
+            sqlite_session.add(workflow)
+            sqlite_session.commit()
+
+            caller = sqlite_session.begin()
+            result = service.get_human_input_form_preview(
+                app_model=app, account=account, node_id="human", session=sqlite_session
+            )
+
+            assert result["form_content"] == "Review"
+            assert result["resolved_default_values"] == {"comment": "Review"}
+            assert sqlite_session.get_transaction() is caller
+            caller.rollback()
+            variable = sqlite_session.scalars(select(WorkflowDraftVariable)).one()
+            assert (variable.app_id, variable.user_id, variable.name) == (app.id, account.id, "note")
 
     # ===========================================================================
     # TestWorkflowServiceFreeNodeExecution
