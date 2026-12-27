@@ -330,7 +330,9 @@ class _RecordedQueueManager(AppQueueManager):
 
 
 class TestMessageBasedAppGeneratorExtras:
-    def test_handle_response_closed_file_raises_stopped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_handle_response_closed_file_raises_stopped(
+        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    ) -> None:
         generator = MessageBasedAppGenerator()
 
         class _Pipeline:
@@ -352,6 +354,7 @@ class TestMessageBasedAppGeneratorExtras:
                 conversation=Conversation(id="conv", app_id="app"),
                 message=Message(id="msg", app_id="app", conversation_id="conv"),
                 stream=False,
+                session=sqlite_session,
             )
 
     def test_get_app_model_config_requires_valid_config(self, sqlite_session: Session) -> None:

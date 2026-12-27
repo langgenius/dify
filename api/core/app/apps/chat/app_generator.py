@@ -248,6 +248,7 @@ class ChatAppGenerator(MessageBasedAppGenerator):
                 conversation=conversation,
                 message=message,
                 stream=streaming,
+                session=session,
             )
 
             return ChatAppGenerateResponseConverter.convert(response=response, invoke_from=invoke_from)

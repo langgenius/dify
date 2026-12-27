@@ -232,6 +232,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
             conversation=conversation,
             message=message,
             stream=streaming,
+            session=session,
         )
         return AgentAppGenerateResponseConverter.convert(response=response, invoke_from=invoke_from)
 

@@ -10,7 +10,7 @@ from typing import Any, TypedDict, cast
 from dify_agent.protocol.tool_call_limits import agent_tool_activity_from_metadata
 from dify_trace_sdk.events import MessageCompleted
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import AppGenerateError
@@ -58,7 +58,6 @@ from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTas
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from core.app.task_pipeline.message_file_utils import prepare_file_dict
 from core.base.tts import AppGeneratorTTSPublisher
-from core.db.session_factory import session_factory
 from core.model_manager import ModelInstance
 from core.prompt.utils.prompt_message_util import PromptMessageUtil
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
@@ -113,6 +112,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
         conversation: Conversation,
         message: Message,
         stream: bool,
+        session_factory: sessionmaker[Session],
     ):
         super().__init__(
             application_generate_entity=application_generate_entity,
@@ -141,6 +141,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             application_generate_entity=application_generate_entity,
             task_state=self._task_state,
         )
+        self._session_factory = session_factory
 
         self._conversation_name_generate_thread: Thread | None = None
 
@@ -309,7 +310,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
 
     def _handle_error_event(self, event: QueueErrorEvent) -> Generator[ErrorStreamResponse]:
         """Persist the message error before exposing its existing transport classification."""
-        with session_factory.create_session() as session:
+        with self._session_factory() as session:
             err = self.handle_error(event=event, session=session, message_id=self._message_id)
             session.commit()
         self._emit_message_trace()
@@ -380,7 +381,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
 
                     stopped_agent_message: Message | None = None
                     completed_chat_message: Message | None = None
-                    with session_factory.create_session() as session:
+                    with self._session_factory() as session:
                         # A stopped Agent run may persist provider-reported usage after
                         # cancellation completes. Do not replace it with local token estimates.
                         if isinstance(event, QueueStopEvent):
@@ -413,7 +414,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                     self._message_cycle_manager.handle_retriever_resources(event)
                 case QueueAnnotationReplyEvent():
                     annotation_content = None
-                    with session_factory.create_session() as session:
+                    with self._session_factory() as session:
                         annotation = self._message_cycle_manager.handle_annotation_reply(event, session)
                         if annotation:
                             annotation_content = annotation.content
@@ -426,7 +427,9 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                     if agent_thought_response is not None:
                         yield agent_thought_response
                 case QueueMessageFileEvent():
-                    response = self._message_cycle_manager.message_file_to_stream_response(event)
+                    response = self._message_cycle_manager.message_file_to_stream_response(
+                        event, session_factory=self._session_factory
+                    )
                     if response:
                         yield response
                 case QueueAgentMessageEvent():
@@ -672,7 +675,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
 
         # Fetch files associated with this message
         files: Sequence[Mapping[str, Any]] = []
-        with session_factory.create_session() as session:
+        with self._session_factory() as session:
             message_files = session.scalars(select(MessageFile).where(MessageFile.message_id == self._message_id)).all()
 
             if message_files:
@@ -721,7 +724,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
         raw tool metadata is never exposed, and execution is not inferred from
         its observation. A missing row produces no SSE update.
         """
-        with session_factory.create_session() as session:
+        with self._session_factory() as session:
             agent_thought: MessageAgentThought | None = session.scalar(
                 select(MessageAgentThought).where(MessageAgentThought.id == event.agent_thought_id).limit(1)
             )

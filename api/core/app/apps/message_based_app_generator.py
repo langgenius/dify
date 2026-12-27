@@ -31,6 +31,7 @@ from core.app.entities.task_entities import (
 )
 from core.app.file_access import get_current_file_access_scope
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
+from core.db.session_factory import sessionmaker_for
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from core.workflow.file_reference import resolve_file_record_id
 from enums.creator import CreatorUserRole
@@ -75,6 +76,8 @@ class MessageBasedAppGenerator(BaseAppGenerator):
         conversation: Conversation,
         message: Message,
         stream: bool = False,
+        *,
+        session: Session,
     ) -> (
         ChatbotAppBlockingResponse
         | CompletionAppBlockingResponse
@@ -87,6 +90,7 @@ class MessageBasedAppGenerator(BaseAppGenerator):
         :param conversation: conversation
         :param message: message
         :param stream: is stream
+        :param session: caller session whose bind is used for streamed reads
         :return:
         """
         # init generate task pipeline
@@ -96,6 +100,7 @@ class MessageBasedAppGenerator(BaseAppGenerator):
             conversation=conversation,
             message=message,
             stream=stream,
+            session_factory=sessionmaker_for(session),
         )
 
         try:

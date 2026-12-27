@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from threading import Timer
@@ -23,7 +22,7 @@ from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import MessageCompleted, TraceCorrelation, TraceEvent
 from sqlalchemy import Connection, Engine, event
 from sqlalchemy.engine.interfaces import DBAPICursor, ExecutionContext
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.entities import (
     AppAdditionalFeatures,
@@ -72,13 +71,13 @@ from core.app.entities.task_entities import (
     StreamResponse,
 )
 from core.app.task_pipeline import easy_ui_based_generate_task_pipeline as pipeline_module
-from core.app.task_pipeline import message_cycle_manager as message_cycle_manager_module
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import (
     EasyUIAppGenerateEntity,
     EasyUIBasedGenerateTaskPipeline,
 )
 from core.base.tts import AppGeneratorTTSPublisher, AudioTrunk
 from core.credit_usage import CreditUsageAppType
+from core.db.session_factory import get_session_maker
 from core.entities.provider_entities import CustomConfiguration, CustomProviderConfiguration
 from core.moderation.output_moderation import ModerationRule, OutputModeration
 from core.plugin.impl.model_runtime import PluginModelRuntime
@@ -162,7 +161,10 @@ def _make_entity[EntityT: (ChatAppGenerateEntity, CompletionAppGenerateEntity)](
 
 
 def _make_pipeline(
-    entity: ChatAppGenerateEntity | CompletionAppGenerateEntity | None = None, *, stream: bool = True
+    entity: ChatAppGenerateEntity | CompletionAppGenerateEntity | None = None,
+    *,
+    stream: bool = True,
+    session_factory: sessionmaker[Session] | None = None,
 ) -> EasyUIBasedGenerateTaskPipeline:
     entity = entity or _make_entity(ChatAppGenerateEntity, AppMode.CHAT)
     app_mode = entity.app_config.app_mode
@@ -179,6 +181,7 @@ def _make_pipeline(
         conversation=make_conversation(conversation_id="conv", app_id="app", mode=app_mode),
         message=make_message(message_id="msg", created_at=_CREATED_AT),
         stream=stream,
+        session_factory=session_factory or get_session_maker(),
     )
 
 
@@ -235,13 +238,6 @@ def stored_message(sqlite_session: Session) -> _StoreMessage:
         sqlite_session.commit()
 
     return store
-
-
-@dataclass(frozen=True)
-class _SQLiteDb:
-    """Stand in for the Flask-SQLAlchemy extension, which unit tests do not register."""
-
-    engine: Engine
 
 
 @pytest.fixture(autouse=True)
@@ -456,11 +452,8 @@ class TestStreamEvents:
     def test_queue_events_become_client_events_in_order(
         self,
         sqlite_session: Session,
-        sqlite_engine: Engine,
         stored_message: _StoreMessage,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        monkeypatch.setattr(message_cycle_manager_module, "db", _SQLiteDb(sqlite_engine))
         stored_message()
         generated_file = MessageFile(
             message_id="msg",
@@ -525,6 +518,43 @@ class TestStreamEvents:
             {"position": 1, "dataset_id": "dataset", "document_id": "document"}
         ]
         assert _saved(sqlite_session).answer == "Hello"
+
+    def test_message_file_event_uses_injected_session_factory_after_global_rebind(
+        self,
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
+        unbound_session_factory: sessionmaker[Session],
+        stored_message: _StoreMessage,
+    ) -> None:
+        assert unbound_session_factory is not sqlite_session_factory
+        stored_message()
+        generated_file = MessageFile(
+            message_id="msg",
+            type=FileType.IMAGE,
+            transfer_method=FileTransferMethod.TOOL_FILE,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by="user",
+            belongs_to=MessageFileBelongsTo.ASSISTANT,
+            url="https://example.com/image.png",
+        )
+        generated_file.id = "file"
+        sqlite_session.add(generated_file)
+        sqlite_session.commit()
+
+        responses = _stream(
+            _make_pipeline(session_factory=sqlite_session_factory),
+            _llm("hi"),
+            QueueMessageFileEvent(message_file_id="file"),
+            _end("hi"),
+        )
+
+        assert responses[:2] == [
+            _message("hi"),
+            MessageFileStreamResponse(
+                task_id="task", id="file", type="image", belongs_to="assistant", url="https://example.com/image.png"
+            ),
+        ]
+        assert isinstance(responses[-1], MessageEndStreamResponse)
 
     def test_text_chunks_do_not_look_up_message_files(
         self, stored_message: _StoreMessage, statements: list[str]

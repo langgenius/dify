@@ -574,7 +574,12 @@ def save_agent_stop(
         event=QueueStopEvent(stopped_by=QueueStopEvent.StopBy.USER_MANUAL),
     )
     pipeline = EasyUIBasedGenerateTaskPipeline(
-        entity, _QueueManager([stop] if process_stream else []), conversation, message, stream=True
+        entity,
+        _QueueManager([stop] if process_stream else []),
+        conversation,
+        message,
+        stream=True,
+        session_factory=case.collection.sessions,
     )
     pipeline._task_state.llm_result.message.content = answer
     if process_stream:

@@ -573,6 +573,7 @@ def test_direct_app_routes_input_and_output_to_exactly_one_openai_backend(
 def test_chat_pipeline_renders_platform_rejection_with_existing_app_reply_events(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
+    sqlite_session_factory: sessionmaker[Session],
     phase: ModerationPhase,
     previous_answer: str,
 ) -> None:
@@ -610,6 +611,7 @@ def test_chat_pipeline_renders_platform_rejection_with_existing_app_reply_events
         conversation=Conversation(id="conversation-1", mode=AppMode.CHAT),
         message=message,
         stream=True,
+        session_factory=sqlite_session_factory,
     )
     pipeline._task_state.llm_result.message.content = previous_answer
     monkeypatch.setattr("core.app.task_pipeline.based_generate_task_pipeline.get_app_moderation", lambda: None)
@@ -706,6 +708,7 @@ def test_output_failure_emits_safe_error_and_persists_message_status(
                 conversation=conversation,
                 message=message,
                 stream=stream,
+                session_factory=sqlite_session_factory,
             )
             handler = pipeline.output_moderation_handler
     assert handler is not None
@@ -874,6 +877,7 @@ def test_sequential_app_replacements_are_delivered_and_persisted_without_final_r
                 conversation=conversation,
                 message=message,
                 stream=stream,
+                session_factory=sqlite_session_factory,
             )
         for text in [prefix[:2], prefix[2:], "blo", "cked", " en", "d"]:
             event = (
@@ -977,6 +981,7 @@ def test_default_chat_reply_finishes_and_persists_without_app_configuration(
             conversation=conversation,
             message=message,
             stream=stream,
+            session_factory=sqlite_session_factory,
         )
         pipeline._task_state.llm_result.message.content = previous_answer
         if phase == "output":
