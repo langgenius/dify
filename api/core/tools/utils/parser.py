@@ -1,9 +1,11 @@
 import re
 from collections.abc import Mapping
+from copy import deepcopy
 from json import dumps as json_dumps
 from json import loads as json_loads
 from json.decoder import JSONDecodeError
 from typing import Any, TypedDict
+from urllib.parse import unquote
 
 from flask import has_request_context, request
 from yaml import YAMLError, safe_load
@@ -29,11 +31,72 @@ class OpenAPISpecDict(TypedDict):
     components: dict[str, Any]
 
 
+def _resolve_openapi_schema(openapi: Mapping[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
+    """Flatten one schema level for tool extraction without modifying shared components.
+
+    Local siblings take precedence over referenced and allOf defaults. Visit each
+    mapping once so cycles and repeated branches cannot expand indefinitely.
+    Missing and external references are left alone, never fetched.
+    """
+    result: dict[str, Any] = {}
+    required: dict[str, None] = {}
+    pending = [schema]
+    seen: set[int] = set()
+    while pending:
+        part = pending.pop()
+        if isinstance(part, dict) and id(part) not in seen:
+            seen.add(id(part))
+            if isinstance(branches := part.get("allOf"), list):
+                pending.extend(reversed(branches))
+            ref = part.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/"):
+                target: Any = openapi
+                for token in unquote(ref[2:]).split("/"):
+                    key = token.replace("~1", "/").replace("~0", "~")
+                    target = target.get(key) if isinstance(target, Mapping) else None
+                if isinstance(target, dict):
+                    pending.append(target)
+                else:
+                    result.setdefault("$ref", ref)
+            elif ref is not None:
+                result.setdefault("$ref", ref)
+
+            for name, value in part.items():
+                if name == "properties" and isinstance(value, dict):
+                    properties = result.setdefault(name, {})
+                    for field, definition in value.items():
+                        properties.setdefault(field, definition)
+                elif name == "required" and isinstance(value, list):
+                    required.update(dict.fromkeys(value))
+                elif name not in {"$ref", "allOf"}:
+                    result.setdefault(name, value)
+    if required:
+        result["required"] = list(required)
+    return result
+
+
+def _resolve_field_schema(openapi: Mapping[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
+    """Return the field and its immediate array item schema used for file detection.
+
+    Nested object graphs stay unexpanded, even for self-referential inputs.
+    """
+    field = _resolve_openapi_schema(openapi, schema)
+    if isinstance(items := field.get("items"), dict):
+        field["items"] = _resolve_openapi_schema(openapi, items)
+    return field
+
+
 class ApiBasedToolSchemaParser:
     @staticmethod
     def parse_openapi_to_tool_bundle(
         openapi: Mapping[str, Any], extra_info: dict[str, Any] | None = None, warning: dict[str, Any] | None = None
     ) -> list[ApiToolBundle]:
+        """Build tool parameters and runtime operations from an OpenAPI document.
+
+        Resolve input schemas on operation copies so shared components stay
+        unchanged. Update the supplied metadata and warnings as before.
+        Raise ToolProviderNotFoundError when no server is declared.
+        """
         warning = warning if warning is not None else {}
         extra_info = extra_info if extra_info is not None else {}
 
@@ -60,7 +123,7 @@ class ApiBasedToolSchemaParser:
                         {
                             "path": path,
                             "method": method,
-                            "operation": path_item[method],
+                            "operation": deepcopy(path_item[method]),
                         }
                     )
 
@@ -76,27 +139,27 @@ class ApiBasedToolSchemaParser:
                         reference = parameter["$ref"].split("/")[1:]
                         for ref in reference:
                             root = root[ref]
-                        interface["operation"]["parameters"][i] = root
-                for parameter in interface["operation"]["parameters"]:
+                        parameter = dict(root)
+                        interface["operation"]["parameters"][i] = parameter
+                    if "schema" in parameter:
+                        parameter["schema"] = _resolve_field_schema(openapi, parameter["schema"])
+
                     # Handle complex type defaults that are not supported by PluginParameter
                     default_value = None
                     if "schema" in parameter and "default" in parameter["schema"]:
                         default_value = ApiBasedToolSchemaParser._sanitize_default_value(parameter["schema"]["default"])
 
+                    description = parameter.get("description", parameter.get("schema", {}).get("description"))
                     tool_parameter = ToolParameter(
                         name=parameter["name"],
                         label=I18nObject(en_US=parameter["name"], zh_Hans=parameter["name"]),
-                        human_description=I18nObject(
-                            en_US=parameter.get("description", ""), zh_Hans=parameter.get("description", "")
-                        ),
+                        human_description=I18nObject(en_US=description or "", zh_Hans=description or ""),
                         type=ToolParameter.ToolParameterType.STRING,
                         required=parameter.get("required", False),
                         form=ToolParameter.ToolParameterForm.LLM,
-                        llm_description=parameter.get("description"),
+                        llm_description=description,
                         default=default_value,
-                        placeholder=I18nObject(
-                            en_US=parameter.get("description", ""), zh_Hans=parameter.get("description", "")
-                        ),
+                        placeholder=I18nObject(en_US=description or "", zh_Hans=description or ""),
                     )
 
                     # check if there is a type
@@ -110,46 +173,15 @@ class ApiBasedToolSchemaParser:
             if "requestBody" in interface["operation"]:
                 request_body = interface["operation"]["requestBody"]
                 if "content" in request_body:
-                    for content_type, content in request_body["content"].items():
-                        # if there is a reference, get the reference and overwrite the content
-                        if "schema" not in content:
-                            continue
-
-                        if "$ref" in content["schema"]:
-                            # get the reference
-                            root = openapi
-                            reference = content["schema"]["$ref"].split("/")[1:]
-                            for ref in reference:
-                                root = root[ref]
-                            # overwrite the content
-                            interface["operation"]["requestBody"]["content"][content_type]["schema"] = root
-
-                            # handle allOf reference in schema properties
-                            for prop_dict in root.get("properties", {}).values():
-                                for item in prop_dict.get("allOf", []):
-                                    if "$ref" in item:
-                                        ref_schema = openapi
-                                        reference = item["$ref"].split("/")[1:]
-                                        for ref in reference:
-                                            ref_schema = ref_schema[ref]
-                                    else:
-                                        ref_schema = item
-                                    for key, value in ref_schema.items():
-                                        if isinstance(value, list):
-                                            if key not in prop_dict:
-                                                prop_dict[key] = []
-                                            # extends list field
-                                            if isinstance(prop_dict[key], list):
-                                                prop_dict[key].extend(value)
-                                        elif key not in prop_dict:
-                                            # add new field
-                                            prop_dict[key] = value
-                                if "allOf" in prop_dict:
-                                    del prop_dict["allOf"]
-
-                        # parse body parameters
-                        if "schema" in interface["operation"]["requestBody"]["content"][content_type]:
-                            body_schema = interface["operation"]["requestBody"]["content"][content_type]["schema"]
+                    for content in request_body["content"].values():
+                        if "schema" in content:
+                            body_schema = _resolve_openapi_schema(openapi, content["schema"])
+                            if "properties" in body_schema:
+                                body_schema["properties"] = {
+                                    name: _resolve_field_schema(openapi, field)
+                                    for name, field in body_schema["properties"].items()
+                                }
+                            content["schema"] = body_schema
                             required = body_schema.get("required", [])
                             properties = body_schema.get("properties", {})
                             for name, property in properties.items():

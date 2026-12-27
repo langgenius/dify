@@ -1,3 +1,4 @@
+from copy import deepcopy
 from json.decoder import JSONDecodeError
 from typing import Any, NotRequired, TypedDict
 from unittest.mock import patch
@@ -7,6 +8,7 @@ import pytest
 from flask import Flask
 from yaml import YAMLError
 
+from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolParameter
 from core.tools.errors import ToolApiSchemaError, ToolNotSupportedError, ToolProviderNotFoundError
 from core.tools.utils.parser import ApiBasedToolSchemaParser
@@ -119,6 +121,125 @@ def test_parse_openapi_to_tool_bundle_properties_all_of(app: Flask) -> None:
     assert parameters[0].llm_description == "desc prop1"
     # TODO: support enum in OpenAPI
     # assert set(tool_bundles[0].parameters[0].options) == {"option1", "option2", "option3"}
+
+
+def _parse_operation(operation: dict[str, Any], schemas: dict[str, Any]) -> ApiToolBundle:
+    spec = {
+        "openapi": "3.1.0",
+        "info": {"title": "Orders", "version": "1"},
+        "servers": [{"url": "https://example.com"}],
+        "paths": {"/orders": {"post": operation}},
+        "components": {"schemas": schemas},
+    }
+    return ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(spec)[0]
+
+
+@pytest.mark.parametrize("location", ["query", "path", "header"])
+def test_parameter_schema_ref_keeps_type_and_default(location: str) -> None:
+    parameter = {"name": "limit", "in": location, "required": True, "schema": {"$ref": "#/components/schemas/Limit"}}
+    bundle = _parse_operation(
+        {"parameters": [parameter]},
+        {"Limit": {"type": "integer", "description": "Page size", "default": 0}},
+    )
+
+    assert bundle.parameters
+    (limit,) = bundle.parameters
+    assert limit.type == ToolParameter.ToolParameterType.NUMBER
+    assert limit.default == 0
+    assert limit.llm_description == "Page size"
+    assert bundle.openapi["parameters"][0]["schema"]["default"] == 0
+
+
+@pytest.mark.parametrize("referenced", [False, True])
+def test_body_schema_resolves_fields_without_changing_components(referenced: bool) -> None:
+    order = {
+        "type": "object",
+        "properties": {
+            "count": {"$ref": "#/components/schemas/Count", "default": 2},
+            "express": {"description": "Ship today", "allOf": [{"$ref": "#/components/schemas/Flag"}]},
+            "attachments": {"type": "array", "items": {"$ref": "#/components/schemas/Upload"}},
+        },
+    }
+    schemas = {
+        "Order": order,
+        "Count": {"type": "integer", "default": 1},
+        "Flag": {"type": "boolean", "default": False, "description": "Flag"},
+        "Upload": {"type": "string", "format": "binary"},
+    }
+    original = deepcopy(schemas)
+    schema = {"$ref": "#/components/schemas/Order"} if referenced else order
+    bundle = _parse_operation({"requestBody": {"content": {"multipart/form-data": {"schema": schema}}}}, schemas)
+
+    assert schemas == original
+    fields = {param.name: param for param in bundle.parameters or []}
+    assert fields["count"].type == ToolParameter.ToolParameterType.NUMBER
+    assert fields["count"].default == 2
+    assert fields["express"].type == ToolParameter.ToolParameterType.BOOLEAN
+    assert fields["express"].default is False
+    assert fields["express"].llm_description == "Ship today"
+    assert fields["attachments"].type == ToolParameter.ToolParameterType.FILES
+    properties = bundle.openapi["requestBody"]["content"]["multipart/form-data"]["schema"]["properties"]
+    assert properties["attachments"]["items"]["format"] == "binary"
+    assert properties["count"]["type"] == "integer"
+
+
+def test_body_all_of_combines_properties_and_required_fields() -> None:
+    schema = {
+        "allOf": [
+            {"$ref": "#/components/schemas/Base"},
+            {"properties": {"note": {"type": "string"}}, "required": ["note"]},
+        ],
+        "properties": {"priority": {"type": "integer"}},
+    }
+    bundle = _parse_operation(
+        {"requestBody": {"content": {"application/json": {"schema": schema}}}},
+        {"Base": {"properties": {"id": {"type": "string"}}, "required": ["id"]}},
+    )
+
+    assert {param.name: param.required for param in bundle.parameters or []} == {
+        "id": True,
+        "note": True,
+        "priority": False,
+    }
+    body = bundle.openapi["requestBody"]["content"]["application/json"]["schema"]
+    assert set(body["required"]) == {"id", "note"}
+
+
+def test_shared_schema_overrides_are_local_to_each_parameter() -> None:
+    ref = {"$ref": "#/components/schemas/Page~1Limit"}
+    operation = {
+        "parameters": [
+            {"name": "limit", "in": "query", "description": "Page limit", "schema": {**ref, "default": 5}},
+            {"name": "offset", "in": "query", "schema": ref},
+        ]
+    }
+    original = deepcopy(operation)
+    bundle = _parse_operation(operation, {"Page/Limit": {"type": "integer", "default": 0, "description": "Size"}})
+
+    assert operation == original
+    assert [(p.default, p.llm_description) for p in bundle.parameters or []] == [(5, "Page limit"), (0, "Size")]
+
+
+@pytest.mark.parametrize("ref", ["#/components/schemas/Missing", "https://example.com/types.json#/Flag"])
+def test_unresolved_schema_keeps_sibling_keywords(ref: str) -> None:
+    schema = {"$ref": ref, "type": "boolean", "default": False}
+    bundle = _parse_operation({"parameters": [{"name": "flag", "in": "query", "schema": schema}]}, {})
+
+    assert bundle.parameters
+    assert bundle.parameters[0].type == ToolParameter.ToolParameterType.BOOLEAN
+    assert bundle.parameters[0].default is False
+    assert bundle.openapi["parameters"][0]["schema"] == schema
+
+
+def test_recursive_schema_preserves_sibling_type() -> None:
+    schema = {"$ref": "#/components/schemas/First"}
+    bundle = _parse_operation(
+        {"parameters": [{"name": "flag", "in": "query", "schema": schema}]},
+        {"First": {"allOf": [{"$ref": "#/components/schemas/Second"}]}, "Second": {"type": "boolean", **schema}},
+    )
+
+    assert bundle.parameters
+    assert bundle.parameters[0].type == ToolParameter.ToolParameterType.BOOLEAN
 
 
 def test_parse_openapi_to_tool_bundle_default_value_type_casting(app: Flask) -> None:
