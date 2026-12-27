@@ -360,14 +360,8 @@
     }
   },
   "web/app/components/app/configuration/hooks/use-configuration.ts": {
-    "eslint-react/no-unused-state": {
-      "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
-      "count": 3
+      "count": 2
     }
   },
   "web/app/components/app/configuration/tools/external-data-tool-modal.tsx": {
@@ -1983,9 +1977,6 @@
       "count": 2
     },
     "dify/prefer-react-component": {
-      "count": 1
-    },
-    "eslint-react/no-unused-state": {
       "count": 1
     }
   },
@@ -4696,11 +4687,6 @@
   "web/features/log-export/dialog.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
-    }
-  },
-  "web/features/network-access/app-binding/index.tsx": {
-    "eslint-react/no-unused-state": {
-      "count": 2
     }
   },
   "web/features/network-access/policy-editor/index.tsx": {
