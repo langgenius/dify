@@ -12,9 +12,9 @@ from fastapi.testclient import TestClient
 
 import dify_agent.server.app as app_module
 import dify_agent.server.observability as server_observability
-from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.server.app import create_app, create_dify_api_inner_http_client, create_plugin_daemon_http_client
 from dify_agent.server.settings import ServerSettings
+from tests.local.dify_agent.execution_context_support import workflow_execution_context
 
 
 @pytest.fixture(autouse=True)
@@ -37,16 +37,6 @@ def _isolated_app_settings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _base64url_secret(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
-
-
-def _execution_context() -> DifyExecutionContextLayerConfig:
-    return DifyExecutionContextLayerConfig(
-        tenant_id="tenant-1",
-        user_id="user-1",
-        user_from="account",
-        agent_mode="workflow_run",
-        invoke_from="service-api",
-    )
 
 
 def _patch_app_lifecycle(monkeypatch: pytest.MonkeyPatch) -> tuple[FakeRedis, FakePluginDaemonHttpClient]:
@@ -284,7 +274,7 @@ def test_create_app_wires_authenticated_agent_stub_connection_route(monkeypatch:
     )
     token_codec = settings.create_agent_stub_token_codec()
     assert token_codec is not None
-    token = token_codec.encode_connection_token(_execution_context(), now=int(time.time()) - 1)
+    token = token_codec.encode_connection_token(workflow_execution_context(), now=int(time.time()) - 1)
 
     with TestClient(create_app(settings)) as client:
         response = client.post(
@@ -313,7 +303,7 @@ def test_create_app_wires_authenticated_agent_stub_file_upload_route(monkeypatch
     )
     token_codec = settings.create_agent_stub_token_codec()
     assert token_codec is not None
-    token = token_codec.encode_connection_token(_execution_context(), now=int(time.time()) - 1)
+    token = token_codec.encode_connection_token(workflow_execution_context(), now=int(time.time()) - 1)
 
     original_async_client = httpx.AsyncClient
 
@@ -456,7 +446,7 @@ async def test_create_app_mounts_difyctl_only_on_embedded_app_with_lifespan_http
         assert "/difyctl/openapi/v1/{path:path}" in embedded_paths
 
         principal = AgentStubPrincipal(
-            execution_context=_execution_context(),
+            execution_context=workflow_execution_context(),
             session_id=None,
             scope=[AGENT_STUB_TOKEN_SCOPE_CONNECT],
             token_id="tunnel:tun-lifespan",
