@@ -39,7 +39,20 @@ const render = createNuqsTestRenderer((ui) => {
   )
   queryClient.setQueryDefaults(
     consoleQuery.workspaces.current.modelProviders.byProvider.models.parameterRules.get.key(),
-    { initialData: { data: [] } },
+    {
+      initialData: {
+        data: [
+          {
+            name: 'temperature',
+            label: { en_US: 'Temperature' },
+            type: 'float',
+            default: 0.7,
+            min: 0,
+            max: 2,
+          },
+        ],
+      },
+    },
   )
   return renderWithConsoleQuery(ui, { queryClient })
 })
@@ -84,6 +97,41 @@ describe('WorkflowGeneratorModal', () => {
       currentAppMode: null,
       initialInstruction: '',
       autoMode: false,
+    })
+  })
+
+  describe('Model', () => {
+    beforeEach(() => localStorage.removeItem('workflow-gen-model'))
+
+    it('generates with the workspace default model without storing it', async () => {
+      const user = userEvent.setup()
+      render(<WorkflowGeneratorModal />)
+
+      await user.type(
+        screen.getByRole('textbox', { name: /workflowGenerator\.instruction/i }),
+        'Summarize a URL',
+      )
+      await user.click(screen.getByRole('button', { name: /workflowGenerator\.generate/i }))
+
+      await waitFor(() => expect(mockGenerateWorkflowStream).toHaveBeenCalledOnce())
+      expect(mockGenerateWorkflowStream.mock.calls[0]![0]).toMatchObject({
+        model_config: { name: 'gpt-4o' },
+      })
+      expect(localStorage.getItem('workflow-gen-model')).toBeNull()
+    })
+
+    it('stores the default model with its parameters when only a parameter changes', async () => {
+      const user = userEvent.setup()
+      render(<WorkflowGeneratorModal />)
+
+      await user.click(screen.getByRole('button', { name: /modelProvider.modelSettings/ }))
+      await user.click(screen.getByRole('switch', { name: 'Temperature' }))
+
+      expect(JSON.parse(localStorage.getItem('workflow-gen-model')!)).toMatchObject({
+        name: 'gpt-4o',
+        provider: expect.stringMatching(/.+/),
+        completion_params: { temperature: 0.7 },
+      })
     })
   })
 

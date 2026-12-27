@@ -1,3 +1,4 @@
+import { generatedVersionsStorage } from '../storage'
 import { useWorkflowGeneratorStore as store } from '../store'
 
 beforeEach(() => {
@@ -55,12 +56,16 @@ it('clears only the opened mode’s new-app history and preserves Studio history
   expect(sessionStorage.getItem(studio)).toBe('studio history')
 })
 
-it('still opens when storage access is denied', () => {
+it('still opens with an empty history when storage access is denied', () => {
+  const versions = generatedVersionsStorage('advanced-chat-new')
+  versions.set([{ graph: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } } }])
+  expect(versions.get()).toHaveLength(1)
   vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
     throw new Error('Access denied')
   })
   store.getState().openGenerator({ mode: 'advanced-chat' })
   expect(store.getState()).toMatchObject({ isOpen: true, mode: 'advanced-chat' })
+  expect(versions.get()).toEqual([])
 })
 
 it('can open without a browser window', () => {

@@ -7,12 +7,13 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { useMutation } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useAutoGenModel } from '@/app/components/app/configuration/config/auto-gen-model-storage'
+import { autoGenModelStorage } from '@/app/components/app/configuration/config/auto-gen-model-storage'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { ModelModeType } from '@/types/app'
+import { useStorageValue } from '@/utils/storage'
 import { useMittContext } from '../visual-editor/mitt-context'
 import { useVisualEditorStore } from '../visual-editor/store'
 import SchemaGeneratorDark from './assets/schema-generator-dark'
@@ -42,7 +43,7 @@ export function JsonSchemaGenerator({ onApply, alignOffset }: JsonSchemaGenerato
   const { t } = useTranslation(['workflowModels'])
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<GeneratorView>(GENERATOR_VIEWS.promptEditor)
-  const [model, setModel] = useAutoGenModel()
+  const model = useStorageValue(autoGenModelStorage)
   const [instruction, setInstruction] = useState('')
   const [schema, setSchema] = useState<SchemaRoot | null>(null)
   const { defaultModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
@@ -84,7 +85,7 @@ export function JsonSchemaGenerator({ onApply, alignOffset }: JsonSchemaGenerato
       name: newValue.modelId,
       mode: newValue.mode as ModelModeType,
     }
-    setModel(newModel)
+    autoGenModelStorage.set(newModel)
   }
 
   const handleCompletionParamsChange = (newParams: FormValue) => {
@@ -92,7 +93,7 @@ export function JsonSchemaGenerator({ onApply, alignOffset }: JsonSchemaGenerato
       ...resolvedModel,
       completion_params: newParams as CompletionParams,
     }
-    setModel(newModel)
+    autoGenModelStorage.set(newModel)
   }
 
   const { mutateAsync: generateStructuredOutputRules, isPending: isGenerating } = useMutation(

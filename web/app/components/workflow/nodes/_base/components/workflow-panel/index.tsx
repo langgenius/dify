@@ -52,7 +52,7 @@ import { NodeActionsMenu } from '@/app/components/workflow/node-actions-menu'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
 import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
 import { OldVersionLabel } from '@/app/components/workflow/nodes/human-input/old-version-label'
-import { useSetWorkflowNodePanelWidth } from '@/app/components/workflow/persistence/local-storage-options'
+import { nodePanelWidthStorage } from '@/app/components/workflow/persistence/local-storage-options'
 import { AgentInputTruncationCanvasScope } from '@/app/components/workflow/run/agent-input-truncation-canvas-scope'
 import { useLogs } from '@/app/components/workflow/run/hooks'
 import SpecialResultPanel from '@/app/components/workflow/run/special-result-panel'
@@ -178,7 +178,6 @@ const createBasePanel = (useLastRun: UseLastRun) =>
     const pendingNodePanelFocusId = useStore((s) => s.pendingNodePanelFocusId)
     const setPendingNodePanelFocusId = useStore((s) => s.setPendingNodePanelFocusId)
     const descriptionInputRef = useRef<HTMLTextAreaElement>(null)
-    const setNodePanelWidthStorage = useSetWorkflowNodePanelWidth()
 
     const reservedCanvasWidth = 400 // Reserve the minimum visible width for the canvas
 
@@ -192,11 +191,11 @@ const createBasePanel = (useLastRun: UseLastRun) =>
       (width: number, source: 'user' | 'system' = 'user') => {
         const newValue = clampNodePanelWidth(width, maxNodePanelWidth)
 
-        if (source === 'user') setNodePanelWidthStorage(newValue)
+        if (source === 'user') nodePanelWidthStorage.set(newValue)
 
         setNodePanelWidth(newValue)
       },
-      [maxNodePanelWidth, setNodePanelWidth, setNodePanelWidthStorage],
+      [maxNodePanelWidth, setNodePanelWidth],
     )
 
     const handleResize = (width: number) => {

@@ -94,35 +94,16 @@ describe('Trigger events limit prompt', () => {
     expect(localStorage.getItem(dismissalKey)).toBe('1')
   })
 
-  it('relies on the in-memory guard when localStorage reads throw', async () => {
+  it('stays dismissed on this page when the browser blocks localStorage', async () => {
     const features = {
       billing: { subscription: { plan: 'professional' as const } },
       trigger_event: { usage: 200, limit: 200, reset_date: dayjs().add(3, 'day').unix() },
     }
-    vi.spyOn(localStorage, 'getItem').mockImplementation(() => {
-      throw new Error('Storage disabled')
-    })
-    const user = userEvent.setup()
-
-    const { rerender } = renderProvider(features)
-
-    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument())
-
-    await user.click(screen.getByRole('button', { name: 'billing.triggerLimitModal.dismiss' }))
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    rerender(<TriggerEventsLimitPrompt />)
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  })
-
-  it('falls back to the in-memory guard when localStorage.setItem fails', async () => {
-    const features = {
-      billing: { subscription: { plan: 'professional' as const } },
-      trigger_event: { usage: 120, limit: 120, reset_date: dayjs().add(2, 'day').unix() },
+    for (const method of ['getItem', 'setItem'] as const) {
+      vi.spyOn(localStorage, method).mockImplementation(() => {
+        throw new Error('Storage disabled')
+      })
     }
-    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
-      throw new Error('Quota exceeded')
-    })
     const user = userEvent.setup()
 
     const { rerender } = renderProvider(features)
