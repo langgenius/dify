@@ -613,12 +613,14 @@ def _image_map_for(doc: DocxDocument) -> dict[object, str]:
     }
 
 
-def test_parse_cell_includes_text_and_images_from_nested_tables() -> None:
+def test_parse_cell_includes_text_and_images_from_nested_tables(tmp_path: Path) -> None:
     doc = _nested_table_docx()
+    path = tmp_path / "nested.docx"
+    doc.save(str(path))
     image_map = _image_map_for(doc)
     assert image_map, "test setup must embed at least one image relationship"
 
-    extractor = object.__new__(WordExtractor)
+    extractor = WordExtractor(str(path))
     parsed = extractor._parse_cell(doc.tables[0].cell(0, 0), image_map)
 
     assert "before-nested" in parsed
