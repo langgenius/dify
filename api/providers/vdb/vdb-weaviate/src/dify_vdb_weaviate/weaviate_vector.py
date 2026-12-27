@@ -134,10 +134,29 @@ class WeaviateConfig(BaseModel):
         return values
 
 
+class _WeaviateCollections(Protocol):
+    """The collection operations WeaviateVector uses on a client."""
+
+    def exists(self, name: str) -> bool: ...
+
+    def create(self, *, name: str, properties: list[wc.Property], vector_config: Any) -> Any: ...
+
+    def use(self, name: str) -> Any: ...
+
+    def delete(self, name: str) -> None: ...
+
+
+class WeaviateClientLike(Protocol):
+    """The part of the Weaviate client WeaviateVector depends on."""
+
+    @property
+    def collections(self) -> _WeaviateCollections: ...
+
+
 class WeaviateClientFactory(Protocol):
     """Creates the Weaviate client for a config; injectable for tests."""
 
-    def __call__(self, config: WeaviateConfig) -> weaviate.WeaviateClient: ...
+    def __call__(self, config: WeaviateConfig) -> WeaviateClientLike: ...
 
 
 class WeaviateVector(BaseVector):
@@ -167,7 +186,7 @@ class WeaviateVector(BaseVector):
             attributes: List of metadata attributes to store
         """
         super().__init__(collection_name)
-        create_client = self._init_client if client_factory is None else client_factory
+        create_client: WeaviateClientFactory = self._init_client if client_factory is None else client_factory
         self._client = create_client(config)
         self._attributes = attributes
 

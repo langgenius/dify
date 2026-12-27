@@ -3,11 +3,10 @@ import datetime
 import json
 import unittest
 from types import SimpleNamespace
-from typing import Any, cast, override
+from typing import Any, override
 from unittest.mock import MagicMock, patch
 
 import pytest
-import weaviate
 from dify_vdb_weaviate import weaviate_vector as weaviate_vector_module
 from dify_vdb_weaviate.weaviate_vector import (
     _INTEGRATION_NAME,
@@ -99,7 +98,7 @@ def _build_vector(
         attributes=attributes
         if attributes is not None
         else ["doc_id", "dataset_id", "document_id", "doc_hash", "doc_type"],
-        client_factory=lambda _config: cast(weaviate.WeaviateClient, mock_client),
+        client_factory=lambda _config: mock_client,
     )
 
 
