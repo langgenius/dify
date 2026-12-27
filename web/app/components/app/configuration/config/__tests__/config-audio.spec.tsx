@@ -1,7 +1,6 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { renderWithDebugConfiguration } from '@/test/debug-configuration'
 import ConfigAudio from '../config-audio'
@@ -11,9 +10,9 @@ function renderConfig(allowedTypes: SupportUploadFileTypes[], isVisible = true) 
     features: { file: { allowed_file_types: allowedTypes, enabled: allowedTypes.length > 0 } },
   })
   renderWithDebugConfiguration(
-    <FeaturesContext.Provider value={store}>
+    <FeaturesContext value={store}>
       <ConfigAudio />
-    </FeaturesContext.Provider>,
+    </FeaturesContext>,
     { isShowAudioConfig: isVisible },
   )
   return store

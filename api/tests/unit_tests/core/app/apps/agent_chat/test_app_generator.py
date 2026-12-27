@@ -5,8 +5,10 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 
 import pytest
+from dify_trace_sdk.emitter import TraceScope
+from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from flask import Flask
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 from sqlalchemy.orm import Session
 
 from core.app.apps.agent_chat.app_generator import AgentChatAppGenerator
@@ -19,12 +21,12 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.app.entities.queue_entities import QueueErrorEvent
 from core.app.file_access import get_current_file_access_scope
-from core.ops.ops_trace_manager import TraceQueueManager
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from models import Account
 from models.model import App, AppMode, AppModelConfig, Conversation, Message
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,26 @@ class CallRecorder[T]:
     def __call__(self, *args: object, **kwargs: object) -> T:
         self.calls.append(RecordedCall(args=args, kwargs=kwargs))
         return self.result
+
+
+class _TraceRecorder:
+    def __init__(self) -> None:
+        self.events: list[TraceEvent] = []
+
+    def emit(self, event: TraceEvent) -> None:
+        self.events.append(event)
+
+
+def _trace_scope() -> TraceScope:
+    return TraceScope(
+        emitter=_TraceRecorder(),
+        tenant_id="tenant",
+        app_id="app1",
+        user_id="user",
+        correlation=TraceCorrelation(
+            external_trace_id=None, session_id="session-1", parent_workflow_run_id=None, parent_node_execution_id=None
+        ),
+    )
 
 
 def _app() -> App:
@@ -68,14 +90,11 @@ def generator(
     agent_runtime_app: Flask,
     agent_queue_manager: MessageBasedAppQueueManager,
     agent_records: tuple[Conversation, Message],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> AgentChatAppGenerator:
     assert agent_runtime_app.name
     assert agent_queue_manager is not None
     assert agent_records[0].id == "conv"
-    # Keep trace configuration lookup and initialization real, but do not schedule background timers.
-    monkeypatch.setattr(TraceQueueManager, "start_timer", lambda _manager: None)
-    return AgentChatAppGenerator(execution_driver=WorkflowRunAgg.run)
+    return AgentChatAppGenerator(execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever())
 
 
 @pytest.fixture
@@ -117,43 +136,30 @@ def _raise_in_runner(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
 
 
 class TestAgentChatAppGeneratorGenerate:
-    def test_generate_rejects_blocking_mode(self, generator: AgentChatAppGenerator, sqlite_session: Session) -> None:
-        app_model = _app()
-        user = _account()
-        with pytest.raises(ValueError, match="Agent Chat App does not support blocking mode"):
+    @pytest.mark.parametrize(
+        ("args", "streaming", "message"),
+        [
+            pytest.param({}, False, "Agent Chat App does not support blocking mode", id="blocking"),
+            pytest.param({"inputs": {}}, True, "query is required", id="missing-query"),
+            pytest.param({"query": 123, "inputs": {}}, True, "query must be a string", id="non-string-query"),
+        ],
+    )
+    def test_generate_rejects_invalid_request(
+        self,
+        generator: AgentChatAppGenerator,
+        sqlite_session: Session,
+        args: dict[str, JsonValue],
+        streaming: bool,
+        message: str,
+    ) -> None:
+        with pytest.raises(ValueError, match=f"^{message}$"):
             generator.generate(
                 session=sqlite_session,
-                app_model=app_model,
-                user=user,
-                args={},
+                app_model=_app(),
+                user=_account(),
+                args=args,
                 invoke_from=InvokeFrom.WEB_APP,
-                streaming=False,
-            )
-
-    def test_generate_requires_query(self, generator: AgentChatAppGenerator, sqlite_session: Session) -> None:
-        app_model = _app()
-        user = _account()
-        with pytest.raises(ValueError, match="query is required"):
-            generator.generate(
-                session=sqlite_session,
-                app_model=app_model,
-                user=user,
-                args={"inputs": {}},
-                invoke_from=InvokeFrom.WEB_APP,
-                streaming=True,
-            )
-
-    def test_generate_rejects_non_string_query(self, generator: AgentChatAppGenerator, sqlite_session: Session) -> None:
-        app_model = _app()
-        user = _account()
-        with pytest.raises(ValueError, match="query must be a string"):
-            generator.generate(
-                session=sqlite_session,
-                app_model=app_model,
-                user=user,
-                args={"query": 123, "inputs": {}},
-                invoke_from=InvokeFrom.WEB_APP,
-                streaming=True,
+                streaming=streaming,
             )
 
     def test_generate_override_requires_debugger(
@@ -226,6 +232,9 @@ class TestAgentChatAppGeneratorGenerate:
             "core.app.apps.agent_chat.app_generator.AgentChatAppGenerateResponseConverter.convert",
             CallRecorder({"result": "ok"}),
         )
+        trace_scope = _trace_scope()
+        create_trace_scope = CallRecorder(trace_scope)
+        monkeypatch.setattr("core.app.apps.agent_chat.app_generator.create_trace_scope", create_trace_scope)
 
         args = {
             "query": "hello",
@@ -259,10 +268,20 @@ class TestAgentChatAppGeneratorGenerate:
         assert len(runner_calls) == 1
         entity = runner_calls[0]["application_generate_entity"]
         assert isinstance(entity, AgentChatAppGenerateEntity)
-        assert entity.extras["trace_session_id"] == "session-1"
-        assert type(entity.trace_manager) is TraceQueueManager
-        assert entity.trace_manager.trace_instance is None
-        assert entity.trace_manager.app_id == "app1"
+        assert entity.extras == {"auto_generate_conversation_name": True, "trace_session_id": "session-1"}
+        assert entity.trace_scope is trace_scope
+        assert create_trace_scope.calls == [
+            RecordedCall(
+                args=(),
+                kwargs={
+                    "tenant_id": "tenant",
+                    "app_id": "app1",
+                    "app_tracing": None,
+                    "user_id": "user",
+                    "extras": entity.extras,
+                },
+            )
+        ]
         assert type(runner_calls[0]["queue_manager"]) is MessageBasedAppQueueManager
         conversation = runner_calls[0]["conversation"]
         message = runner_calls[0]["message"]
@@ -371,56 +390,33 @@ class TestAgentChatAppGeneratorWorker:
         assert agent_queue_manager._q.empty()
 
     @pytest.mark.parametrize(
-        "error",
+        ("error", "debug", "logged"),
         [
-            InvokeAuthorizationError("bad"),
-            ValidationError.from_exception_data("TestModel", []),
-            ValueError("bad"),
-            Exception("bad"),
+            (InvokeAuthorizationError("bad"), False, []),
+            (ValidationError.from_exception_data("TestModel", []), False, ["Validation Error when generating"]),
+            (ValueError("bad"), False, []),
+            (ValueError("bad"), True, ["Error when generating"]),
+            (Exception("bad"), False, ["Unknown Error when generating"]),
         ],
+        ids=["authorization", "validation", "value", "value-debug", "unknown"],
     )
     def test_generate_worker_publishes_errors(
         self,
         generator: AgentChatAppGenerator,
         monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
         error: Exception,
+        debug: bool,
+        logged: list[str],
         agent_generate_entity: AgentChatAppGenerateEntity,
         agent_queue_manager: MessageBasedAppQueueManager,
         agent_runtime_app: Flask,
     ) -> None:
         _raise_in_runner(monkeypatch, error)
+        apply_config_overrides(monkeypatch, DEBUG=debug)
+        logger_name = "core.app.apps.agent_chat.app_generator"
 
-        generator._generate_worker(
-            flask_app=agent_runtime_app,
-            context=contextvars.copy_context(),
-            application_generate_entity=agent_generate_entity,
-            queue_manager=agent_queue_manager,
-            conversation_id="conv",
-            message_id="msg",
-        )
-
-        messages = list(agent_queue_manager.listen())
-        assert len(messages) == 1
-        assert isinstance(messages[0].event, QueueErrorEvent)
-        assert isinstance(messages[0].event.error, type(error))
-        if isinstance(error, InvokeAuthorizationError):
-            assert str(messages[0].event.error) == "Incorrect API key provided"
-        else:
-            assert messages[0].event.error is error
-
-    def test_generate_worker_logs_value_error_when_debug(
-        self,
-        generator: AgentChatAppGenerator,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-        agent_generate_entity: AgentChatAppGenerateEntity,
-        agent_queue_manager: MessageBasedAppQueueManager,
-        agent_runtime_app: Flask,
-    ) -> None:
-        _raise_in_runner(monkeypatch, ValueError("bad"))
-        apply_config_overrides(monkeypatch, DEBUG=True)
-
-        with caplog.at_level(logging.ERROR, logger="core.app.apps.agent_chat.app_generator"):
+        with caplog.at_level(logging.ERROR, logger=logger_name):
             generator._generate_worker(
                 flask_app=agent_runtime_app,
                 context=contextvars.copy_context(),
@@ -430,8 +426,14 @@ class TestAgentChatAppGeneratorWorker:
                 message_id="msg",
             )
 
-        assert "Error when generating" in caplog.messages
+        assert [record for record in caplog.record_tuples if record[0] == logger_name] == [
+            (logger_name, logging.ERROR, text) for text in logged
+        ]
         messages = list(agent_queue_manager.listen())
         assert len(messages) == 1
         assert isinstance(messages[0].event, QueueErrorEvent)
-        assert isinstance(messages[0].event.error, ValueError)
+        assert isinstance(messages[0].event.error, type(error))
+        if isinstance(error, InvokeAuthorizationError):
+            assert str(messages[0].event.error) == "Incorrect API key provided"
+        else:
+            assert messages[0].event.error is error

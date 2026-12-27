@@ -8,7 +8,7 @@ import type { AgentNodeType } from './types'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { renderI18nObject } from '@/i18n/metadata'
 import { BlockEnum } from '../../types'
-import { genNodeMetaData } from '../../utils'
+import { genNodeMetaData } from '../../utils/gen-node-meta-data'
 
 const metaData = genNodeMetaData({
   sort: 3,

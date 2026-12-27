@@ -10,7 +10,8 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDebugConfigurationFixture } from '@/test/fixtures/debug-configuration'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { DebugWithMultipleModelContext } from '../context'
@@ -77,8 +78,8 @@ const renderComponent = ({
   function Owner() {
     const [configs, setConfigs] = useState(models)
     return (
-      <DebugConfigurationContext.Provider value={createDebugConfigurationFixture()}>
-        <DebugWithMultipleModelContext.Provider
+      <DebugConfigurationContext value={createDebugConfigurationFixture()}>
+        <DebugWithMultipleModelContext
           value={{
             multipleModelConfigs: configs,
             onOpenLog: vi.fn(),
@@ -90,8 +91,8 @@ const renderComponent = ({
           }}
         >
           <ModelParameterTrigger modelAndParameter={configs[index]!} />
-        </DebugWithMultipleModelContext.Provider>
-      </DebugConfigurationContext.Provider>
+        </DebugWithMultipleModelContext>
+      </DebugConfigurationContext>
     )
   }
   const render = createNuqsTestRenderer((ui) => renderWithConsoleQuery(ui, { queryClient }))

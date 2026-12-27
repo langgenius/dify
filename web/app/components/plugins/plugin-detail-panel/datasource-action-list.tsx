@@ -3,9 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 
-type Props = Readonly<{
+type Props = {
   detail: Pick<PluginDetail, 'plugin_id'>
-}>
+}
 
 const ActionList = ({ detail }: Props) => {
   const { t } = useTranslation(['plugin'])

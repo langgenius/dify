@@ -123,6 +123,7 @@ export const SUPPORT_OUTPUT_VARS_NODE: BlockEnum[] = [
   BlockEnum.AgentV2,
   BlockEnum.DataSource,
   BlockEnum.HumanInput,
+  BlockEnum.HumanInputV2,
 ]
 
 export const AGENT_OUTPUT_STRUCT: Var[] = [
@@ -293,6 +294,5 @@ export const DEFAULT_FILE_UPLOAD_SETTING = {
 export const WORKFLOW_DATA_UPDATE = 'WORKFLOW_DATA_UPDATE'
 export const CUSTOM_NODE = 'custom'
 export const CUSTOM_EDGE = 'custom'
-export const DSL_EXPORT_CHECK = 'DSL_EXPORT_CHECK'
 export const DEFAULT_RETRY_MAX = 3
 export const DEFAULT_RETRY_INTERVAL = 100

@@ -13,9 +13,6 @@ import AdvancedPromptInput from '../advanced-prompt-input'
 
 const copy = vi.fn()
 vi.mock('copy-to-clipboard', () => ({ default: (...args: unknown[]) => copy(...args) }))
-vi.mock('@/context/modal-context', () => ({
-  useModalContext: () => ({ setShowExternalDataToolModal: vi.fn() }),
-}))
 
 function renderPrompt(initialValue = 'Hello') {
   const onChange = vi.fn()
@@ -33,7 +30,7 @@ function renderPrompt(initialValue = 'Hello') {
     const [type, setType] = useState<PromptRole>(PromptRole.user)
     return (
       <EventEmitterContextProvider>
-        <ConfigContext.Provider
+        <ConfigContext
           value={createDebugConfigurationFixture({
             modelConfig,
             setModelConfig,
@@ -59,7 +56,7 @@ function renderPrompt(initialValue = 'Hello') {
             isContextMissing={false}
             onHideContextMissingTip={vi.fn()}
           />
-        </ConfigContext.Provider>
+        </ConfigContext>
       </EventEmitterContextProvider>
     )
   }
@@ -70,7 +67,7 @@ beforeEach(() => vi.clearAllMocks())
 
 it('edits the prompt and role, copies the current text once, and deletes the segment', async () => {
   const user = userEvent.setup()
-  const { container, onChange, onTypeChange, onDelete } = renderPrompt()
+  const { onChange, onTypeChange, onDelete } = renderPrompt()
   const editor = screen.getByRole('textbox')
   await replacePromptEditorText(editor, 'Hello world')
   await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('Hello world'))
@@ -81,8 +78,7 @@ it('edits the prompt and role, copies the current text once, and deletes the seg
   await user.click(copyButton)
   await user.keyboard('{Enter} ')
   expect(copy).toHaveBeenCalledExactlyOnceWith('Hello world')
-  // The delete icon currently has no accessible button role.
-  await user.click(container.querySelector<SVGElement>('svg.cursor-pointer')!)
+  await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
   expect(onDelete).toHaveBeenCalledTimes(1)
 })
 

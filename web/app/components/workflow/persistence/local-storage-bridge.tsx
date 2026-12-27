@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect } from 'react'
-import { useStore, useWorkflowStore } from '../store'
+import { useStore, useWorkflowStore } from '../store/workflow'
 import {
   isControlMode,
   isFiniteNumber,

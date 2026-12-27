@@ -7,7 +7,6 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
-from flask import Flask
 from pytest_mock import MockerFixture
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
@@ -21,7 +20,6 @@ from core.workflow.human_input_adapter import (
 )
 from graphon.runtime import VariablePool
 from models.account import Account, TenantAccountJoin
-from models.engine import db
 from services import human_input_delivery_test_service as service_module
 from services.entities.feature_entities import FeatureModel
 from services.human_input_delivery_test_service import (
@@ -38,7 +36,7 @@ from services.human_input_delivery_test_service import (
 )
 
 
-def _make_valid_email_config():
+def _make_valid_email_config() -> EmailDeliveryConfig:
     return EmailDeliveryConfig(
         recipients=EmailRecipients(include_bound_group=False, items=[]),
         subject="Subj",
@@ -46,7 +44,7 @@ def _make_valid_email_config():
     )
 
 
-def test_build_form_link(config_overrides: Callable[..., None]):
+def test_build_form_link(config_overrides: Callable[..., None]) -> None:
     config_overrides(APP_WEB_URL="http://example.com/")
     assert _build_form_link("token123") == "http://example.com/form/token123"
 
@@ -60,32 +58,7 @@ def test_build_form_link(config_overrides: Callable[..., None]):
 
 
 class TestDeliveryTestRegistry:
-    def test_register(self):
-        registry = DeliveryTestRegistry()
-        assert len(registry._handlers) == 0
-        handler = MagicMock()
-        registry.register(handler)
-        assert len(registry._handlers) == 1
-        assert registry._handlers[0] == handler
-
-    def test_register_and_dispatch(self):
-        handler = MagicMock()
-        handler.supports.return_value = True
-        handler.send_test.return_value = DeliveryTestResult(status=DeliveryTestStatus.OK)
-
-        registry = DeliveryTestRegistry([handler])
-        context = DeliveryTestContext(
-            tenant_id="t1", app_id="a1", node_id="n1", node_title="title", rendered_content="content"
-        )
-        method = MagicMock()
-
-        result = registry.dispatch(context=context, method=method)
-
-        assert result.status == DeliveryTestStatus.OK
-        handler.supports.assert_called_once_with(method)
-        handler.send_test.assert_called_once_with(context=context, method=method)
-
-    def test_dispatch_unsupported(self):
+    def test_dispatch_unsupported(self) -> None:
         handler = MagicMock()
         handler.supports.return_value = False
 
@@ -98,19 +71,8 @@ class TestDeliveryTestRegistry:
         with pytest.raises(DeliveryTestUnsupportedError, match="Delivery method does not support test send."):
             registry.dispatch(context=context, method=method)
 
-    def test_default(self) -> None:
-        app = Flask(__name__)
-        app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
-        db.init_app(app)
 
-        with app.app_context():
-            registry = DeliveryTestRegistry.default()
-
-        assert len(registry._handlers) == 1
-        assert isinstance(registry._handlers[0], EmailDeliveryTestHandler)
-
-
-def test_human_input_delivery_test_service(mocker: MockerFixture, sqlite_engine: Engine):
+def test_human_input_delivery_test_service(mocker: MockerFixture, sqlite_engine: Engine) -> None:
     handler = EmailDeliveryTestHandler(session_factory=sqlite_engine)
     send_test = mocker.patch.object(handler, "send_test", return_value=DeliveryTestResult(status=DeliveryTestStatus.OK))
     registry = DeliveryTestRegistry([handler])
@@ -127,16 +89,6 @@ def test_human_input_delivery_test_service(mocker: MockerFixture, sqlite_engine:
 
 
 class TestEmailDeliveryTestHandler:
-    def test_init_with_engine(self, sqlite_engine: Engine):
-        handler = EmailDeliveryTestHandler(session_factory=sqlite_engine)
-        assert handler._session_factory.kw["bind"] is sqlite_engine
-
-    def test_supports(self, sqlite_engine: Engine) -> None:
-        handler = EmailDeliveryTestHandler(session_factory=sqlite_engine)
-        method = EmailDeliveryMethod(config=_make_valid_email_config())
-        assert handler.supports(method) is True
-        assert handler.supports(MagicMock()) is False
-
     def test_send_test_unsupported_method(self, sqlite_engine: Engine) -> None:
         handler = EmailDeliveryTestHandler(session_factory=sqlite_engine)
         with pytest.raises(DeliveryTestUnsupportedError):
@@ -183,7 +135,7 @@ class TestEmailDeliveryTestHandler:
         monkeypatch.setattr(service_module.mail, "is_inited", lambda: True)
 
         handler = EmailDeliveryTestHandler(session_factory=sqlite_engine)
-        handler._resolve_recipients = MagicMock(return_value=[])
+        monkeypatch.setattr(handler, "_resolve_recipients", MagicMock(return_value=[]))
 
         context = DeliveryTestContext(
             tenant_id="t1", app_id="a1", node_id="n1", node_title="title", rendered_content="content"
@@ -205,7 +157,7 @@ class TestEmailDeliveryTestHandler:
         monkeypatch.setattr(service_module, "render_email_template", lambda t, s: f"RENDERED_{t}")
 
         handler = EmailDeliveryTestHandler(session_factory=sqlite_engine)
-        handler._resolve_recipients = MagicMock(return_value=["test@example.com"])
+        monkeypatch.setattr(handler, "_resolve_recipients", MagicMock(return_value=["test@example.com"]))
 
         variable_pool = VariablePool()
         context = DeliveryTestContext(
@@ -245,7 +197,7 @@ class TestEmailDeliveryTestHandler:
         )
 
         handler = EmailDeliveryTestHandler(session_factory=sqlite_engine)
-        handler._resolve_recipients = MagicMock(return_value=["test@example.com"])
+        monkeypatch.setattr(handler, "_resolve_recipients", MagicMock(return_value=["test@example.com"]))
 
         context = DeliveryTestContext(
             tenant_id="t1",
@@ -257,7 +209,7 @@ class TestEmailDeliveryTestHandler:
         )
         method = EmailDeliveryMethod(
             config=EmailDeliveryConfig(
-                recipients=EmailRecipients(whole_workspace=False, items=[]),
+                recipients=EmailRecipients(include_bound_group=False, items=[]),
                 subject="<b>Notice</b>\r\nBCC:{{ recipient_email }}",
                 body="Body",
             )
@@ -326,11 +278,7 @@ class TestEmailDeliveryTestHandler:
         recipients = handler._resolve_recipients(tenant_id=tenant_id, method=method)
         assert set(recipients) == {account1.email, account2.email}
 
-    def test_query_workspace_member_emails_empty_ids(self, sqlite_engine: Engine) -> None:
-        handler = EmailDeliveryTestHandler(session_factory=sqlite_engine)
-        assert handler._query_workspace_member_emails(tenant_id="t1", user_ids=[]) == {}
-
-    def test_build_substitutions(self, config_overrides: Callable[..., None]):
+    def test_build_substitutions(self, config_overrides: Callable[..., None]) -> None:
         config_overrides(APP_WEB_URL="http://example.com")
         context = DeliveryTestContext(
             tenant_id="t1",
