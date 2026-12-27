@@ -4,8 +4,7 @@ import json
 import logging
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
-from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock, PropertyMock, patch
+from unittest.mock import Mock, PropertyMock, patch
 
 import pytest
 from psycopg2.errors import UniqueViolation
@@ -18,9 +17,6 @@ from constants import HIDDEN_VALUE
 from core.entities import provider_configuration as provider_configuration_module
 from core.entities.model_entities import ModelStatus, ProviderModelWithStatusEntity
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
-from core.entities.provider_configuration import (
-    SystemConfigurationStatus as _provider_configuration_SystemConfigurationStatus,
-)
 from core.entities.provider_entities import (
     CredentialConfiguration,
     CustomConfiguration,
@@ -32,9 +28,7 @@ from core.entities.provider_entities import (
     QuotaUnit,
     RestrictModel,
     SystemConfiguration,
-)
-from core.entities.provider_entities import (
-    SystemConfigurationStatus as _entities_provider_configuration_SystemConfigurationStatus,
+    SystemConfigurationStatus,
 )
 from core.helper.model_provider_cache import ProviderCredentialsCacheType
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly, create_model_type_instance
@@ -99,7 +93,9 @@ def test_activation_insert_conflict_is_scoped_to_the_target_constraint(original:
     )
 
 
-def _build_provider_configuration(*, provider_name: str = "openai") -> ProviderConfiguration:
+def _build_provider_configuration(
+    *, provider_name: str = "openai", tenant_id: str = "tenant-1"
+) -> ProviderConfiguration:
     provider_entity = ProviderEntity(
         provider=provider_name,
         label=I18nObject(en_US="OpenAI"),
@@ -123,7 +119,7 @@ def _build_provider_configuration(*, provider_name: str = "openai") -> ProviderC
     )
     with patch("core.entities.provider_configuration.original_provider_configurate_methods", dict[str, object]()):
         return ProviderConfiguration(
-            tenant_id="tenant-1",
+            tenant_id=tenant_id,
             provider=provider_entity,
             preferred_provider_type=ProviderType.SYSTEM,
             using_provider_type=ProviderType.SYSTEM,
@@ -131,6 +127,25 @@ def _build_provider_configuration(*, provider_name: str = "openai") -> ProviderC
             custom_configuration=CustomConfiguration(provider=None, models=[]),
             model_settings=[],
         )
+
+
+def _build_custom_provider_configuration(
+    *,
+    provider_name: str = "openai",
+    current_credential_id: str | None = None,
+    available_credential_ids: tuple[str, ...] = (),
+) -> ProviderConfiguration:
+    configuration = _build_provider_configuration(provider_name=provider_name)
+    configuration.using_provider_type = ProviderType.CUSTOM
+    configuration.custom_configuration.provider = CustomProviderConfiguration(
+        credentials={"api_key": "provider-key"},
+        current_credential_id=current_credential_id,
+        available_credentials=[
+            CredentialConfiguration(credential_id=credential_id, credential_name=f"Name of {credential_id}")
+            for credential_id in available_credential_ids
+        ],
+    )
+    return configuration
 
 
 def _build_ai_model(name: str, *, model_type: ModelType = ModelType.LLM) -> AIModelEntity:
@@ -143,32 +158,34 @@ def _build_ai_model(name: str, *, model_type: ModelType = ModelType.LLM) -> AIMo
     )
 
 
+def _build_provider_schema(*model_names: str) -> ProviderEntity:
+    return ProviderEntity(
+        provider="openai",
+        label=I18nObject(en_US="OpenAI"),
+        supported_model_types=[ModelType.LLM],
+        configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
+        models=[_build_ai_model(name) for name in model_names],
+    )
+
+
 def _build_provider_model(name: str) -> ProviderModelWithStatusEntity:
     return ProviderModelWithStatusEntity(**_build_ai_model(name).model_dump(), status=ModelStatus.ACTIVE)
 
 
+def _credential_field(variable: str, field_type: FormType) -> CredentialFormSchema:
+    return CredentialFormSchema(variable=variable, label=I18nObject(en_US=variable), type=field_type)
+
+
 def _build_secret_provider_schema() -> ProviderCredentialSchema:
     return ProviderCredentialSchema(
-        credential_form_schemas=[
-            CredentialFormSchema(
-                variable="openai_api_key",
-                label=I18nObject(en_US="API Key"),
-                type=FormType.SECRET_INPUT,
-            )
-        ]
+        credential_form_schemas=[_credential_field("openai_api_key", FormType.SECRET_INPUT)]
     )
 
 
 def _build_secret_model_schema() -> ModelCredentialSchema:
     return ModelCredentialSchema(
         model=FieldModelSchema(label=I18nObject(en_US="Model")),
-        credential_form_schemas=[
-            CredentialFormSchema(
-                variable="openai_api_key",
-                label=I18nObject(en_US="API Key"),
-                type=FormType.SECRET_INPUT,
-            )
-        ],
+        credential_form_schemas=[_credential_field("openai_api_key", FormType.SECRET_INPUT)],
     )
 
 
@@ -275,6 +292,14 @@ def _load_balancing_config(
     return record
 
 
+def _decrypted(tenant_id: str, token: str) -> str:
+    return f"decrypted({tenant_id}, {token})"
+
+
+def _encrypted(tenant_id: str, token: str) -> str:
+    return f"encrypted({tenant_id}, {token})"
+
+
 @contextmanager
 def _raise_on_sql(engine: Engine, table_name: str, operation: str) -> Generator[None]:
     """Fail one table operation while production still owns a real transaction."""
@@ -299,53 +324,72 @@ def _mock_cache_boundaries() -> Generator[tuple[Mock, Mock]]:
         yield credentials_cache, configuration_cache
 
 
+def _cleared_caches(credentials_cache: Mock) -> set[tuple[str, str, ProviderCredentialsCacheType]]:
+    """Return the tenant, identity and type of every selected cache entry; each must be selected and deleted once."""
+    cleared = {
+        (cache_call.kwargs["tenant_id"], cache_call.kwargs["identity_id"], cache_call.kwargs["cache_type"])
+        for cache_call in credentials_cache.call_args_list
+    }
+    assert credentials_cache.return_value.delete.call_count == credentials_cache.call_count == len(cleared)
+    return cleared
+
+
 class TestEntitiesProviderConfigurationCases:
     @staticmethod
     def test_extract_secret_variables_returns_only_secret_inputs() -> None:
         configuration = _build_provider_configuration()
-        credential_form_schemas = [
-            CredentialFormSchema(
-                variable="api_key",
-                label=I18nObject(en_US="API Key"),
-                type=FormType.SECRET_INPUT,
-            ),
-            CredentialFormSchema(
-                variable="endpoint",
-                label=I18nObject(en_US="Endpoint"),
-                type=FormType.TEXT_INPUT,
-            ),
-        ]
+        api_key = _credential_field("api_key", FormType.SECRET_INPUT)
+        endpoint = _credential_field("endpoint", FormType.TEXT_INPUT)
+        secret_token = _credential_field("secret_token", FormType.SECRET_INPUT)
+        temperature = CredentialFormSchema(
+            variable="temperature",
+            label=I18nObject(en_US="Temperature"),
+            type=FormType.SELECT,
+            options=[FormOption(label=I18nObject(en_US="0.1"), value="0.1")],
+        )
 
-        secret_variables = configuration.extract_secret_variables(credential_form_schemas)
-        assert secret_variables == ["api_key"]
+        assert configuration.extract_secret_variables([api_key, endpoint]) == ["api_key"]
+        assert configuration.extract_secret_variables([api_key, endpoint, secret_token]) == ["api_key", "secret_token"]
+        assert configuration.extract_secret_variables([endpoint, temperature]) == []
+        assert configuration.extract_secret_variables([]) == []
 
     @staticmethod
     def test_obfuscated_credentials_masks_only_secret_fields() -> None:
         configuration = _build_provider_configuration()
+        credentials = {
+            "api_key": "sk-test-1234",
+            "endpoint": "https://api.example.com",
+            "secret_token": "secret_value_567",
+            "temperature": "0.7",
+        }
+        endpoint = _credential_field("endpoint", FormType.TEXT_INPUT)
+        temperature = _credential_field("temperature", FormType.TEXT_INPUT)
         credential_form_schemas = [
-            CredentialFormSchema(
-                variable="api_key",
-                label=I18nObject(en_US="API Key"),
-                type=FormType.SECRET_INPUT,
-            ),
-            CredentialFormSchema(
-                variable="endpoint",
-                label=I18nObject(en_US="Endpoint"),
-                type=FormType.TEXT_INPUT,
-            ),
+            _credential_field("api_key", FormType.SECRET_INPUT),
+            endpoint,
+            _credential_field("secret_token", FormType.SECRET_INPUT),
+            temperature,
         ]
 
         with patch(
             "core.entities.provider_configuration.encrypter.obfuscated_token",
             side_effect=lambda value: f"masked-{value[-2:]}",
         ):
-            obfuscated = configuration.obfuscated_credentials(
-                credentials={"api_key": "sk-test-1234", "endpoint": "https://api.example.com"},
-                credential_form_schemas=credential_form_schemas,
+            obfuscated = configuration.obfuscated_credentials(credentials, credential_form_schemas)
+            without_secrets = configuration.obfuscated_credentials(
+                {"endpoint": "https://api.example.com", "temperature": "0.7"}, [endpoint, temperature]
             )
+            empty = configuration.obfuscated_credentials({}, [])
 
-        assert obfuscated["api_key"] == "masked-34"
-        assert obfuscated["endpoint"] == "https://api.example.com"
+        assert obfuscated == {
+            "api_key": "masked-34",
+            "endpoint": "https://api.example.com",
+            "secret_token": "masked-67",
+            "temperature": "0.7",
+        }
+        assert credentials["api_key"] == "sk-test-1234"
+        assert without_secrets == {"endpoint": "https://api.example.com", "temperature": "0.7"}
+        assert empty == {}
 
     @staticmethod
     def test_provider_configurations_behave_like_keyed_container() -> None:
@@ -362,7 +406,7 @@ class TestEntitiesProviderConfigurationCases:
         assert list(configurations) == [(provider_key, configuration)]
 
     @staticmethod
-    def test_provider_configurations_get_models_forwards_filters() -> None:
+    def test_provider_configurations_get_models_applies_provider_and_forwards_filters() -> None:
         configuration = _build_provider_configuration()
         provider_key = str(ModelProviderID("openai"))
         configurations = ProviderConfigurations(tenant_id="tenant-1")
@@ -371,114 +415,44 @@ class TestEntitiesProviderConfigurationCases:
 
         with patch.object(ProviderConfiguration, "get_provider_models", return_value=[expected_model]) as mock_get:
             models = configurations.get_models(provider="openai", model_type=ModelType.LLM, only_active=True)
+            other_models = configurations.get_models(provider="anthropic", model_type=ModelType.LLM, only_active=True)
 
         mock_get.assert_called_once_with(ModelType.LLM, True)
         assert models == [expected_model]
-
-    @staticmethod
-    def test_provider_configurations_get_models_skips_non_matching_provider_filter() -> None:
-        configuration = _build_provider_configuration()
-        provider_key = str(ModelProviderID("openai"))
-        configurations = ProviderConfigurations(tenant_id="tenant-1")
-        configurations[provider_key] = configuration
-
-        with patch.object(
-            ProviderConfiguration, "get_provider_models", return_value=[_build_provider_model("gpt-4o")]
-        ) as mock_get:
-            models = configurations.get_models(provider="anthropic", model_type=ModelType.LLM, only_active=True)
-
-        assert models == []
-        mock_get.assert_not_called()
-
-    @staticmethod
-    def test_get_current_credentials_custom_provider_checks_current_credential() -> None:
-        configuration = _build_provider_configuration()
-        configuration.using_provider_type = ProviderType.CUSTOM
-        configuration.custom_configuration.provider = CustomProviderConfiguration(
-            credentials={"api_key": "provider-key"},
-            current_credential_id="credential-1",
-            current_credential_name="Primary",
-            available_credentials=[],
-        )
-
-        with patch("core.helper.credential_utils.check_credential_policy_compliance") as mock_check:
-            credentials = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
-
-        assert credentials == {"api_key": "provider-key"}
-        assert mock_check.call_count == 1
-        assert mock_check.call_args.kwargs["credential_id"] == "credential-1"
-        assert mock_check.call_args.kwargs["provider"] == "openai"
-
-    @staticmethod
-    def test_get_current_credentials_custom_provider_checks_all_available_credentials() -> None:
-        configuration = _build_provider_configuration()
-        configuration.using_provider_type = ProviderType.CUSTOM
-        configuration.custom_configuration.provider = CustomProviderConfiguration(
-            credentials={"api_key": "provider-key"},
-            available_credentials=[
-                CredentialConfiguration(credential_id="cred-1", credential_name="First"),
-                CredentialConfiguration(credential_id="cred-2", credential_name="Second"),
-            ],
-        )
-
-        with patch("core.helper.credential_utils.check_credential_policy_compliance") as mock_check:
-            credentials = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
-
-        assert credentials == {"api_key": "provider-key"}
-        assert [c.kwargs["credential_id"] for c in mock_check.call_args_list] == ["cred-1", "cred-2"]
-        assert all(c.kwargs["provider"] == "openai" for c in mock_check.call_args_list)
+        assert other_models == []
 
     @staticmethod
     def test_get_current_credentials_checks_the_policy_of_a_credential_once_per_configuration() -> None:
-        def configuration_with_current_credential() -> ProviderConfiguration:
-            configuration = _build_provider_configuration()
-            configuration.using_provider_type = ProviderType.CUSTOM
-            configuration.custom_configuration.provider = CustomProviderConfiguration(
-                credentials={"api_key": "provider-key"},
-                current_credential_id="credential-1",
-                current_credential_name="Primary",
-                available_credentials=[],
-            )
-            return configuration
-
-        configuration = configuration_with_current_credential()
+        configuration = _build_custom_provider_configuration(current_credential_id="credential-1")
         with patch("core.helper.credential_utils.check_credential_policy_compliance") as mock_check:
             first = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
             second = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
             # Another configuration is another request's snapshot and checks for itself.
-            configuration_with_current_credential().get_current_credentials(ModelType.LLM, "gpt-4o")
+            _build_custom_provider_configuration(current_credential_id="credential-1").get_current_credentials(
+                ModelType.LLM, "gpt-4o"
+            )
 
         assert first == second == {"api_key": "provider-key"}
         assert [c.kwargs["credential_id"] for c in mock_check.call_args_list] == ["credential-1", "credential-1"]
+        assert all(c.kwargs["provider"] == "openai" for c in mock_check.call_args_list)
 
     @staticmethod
     def test_get_current_credentials_checks_each_available_credential_once_per_configuration() -> None:
-        configuration = _build_provider_configuration()
-        configuration.using_provider_type = ProviderType.CUSTOM
-        configuration.custom_configuration.provider = CustomProviderConfiguration(
-            credentials={"api_key": "provider-key"},
-            available_credentials=[
-                CredentialConfiguration(credential_id="cred-1", credential_name="First"),
-                CredentialConfiguration(credential_id="cred-2", credential_name="Second"),
-            ],
+        configuration = _build_custom_provider_configuration(
+            provider_name="anthropic", available_credential_ids=("cred-1", "cred-2")
         )
 
         with patch("core.helper.credential_utils.check_credential_policy_compliance") as mock_check:
-            configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
-            configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
+            first = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
+            second = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
 
+        assert first == second == {"api_key": "provider-key"}
         assert [c.kwargs["credential_id"] for c in mock_check.call_args_list] == ["cred-1", "cred-2"]
+        assert all(c.kwargs["provider"] == "anthropic" for c in mock_check.call_args_list)
 
     @staticmethod
     def test_get_current_credentials_checks_a_credential_again_after_its_policy_check_failed() -> None:
-        configuration = _build_provider_configuration()
-        configuration.using_provider_type = ProviderType.CUSTOM
-        configuration.custom_configuration.provider = CustomProviderConfiguration(
-            credentials={"api_key": "provider-key"},
-            current_credential_id="credential-1",
-            current_credential_name="Primary",
-            available_credentials=[],
-        )
+        configuration = _build_custom_provider_configuration(current_credential_id="credential-1")
 
         with patch(
             "core.helper.credential_utils.check_credential_policy_compliance",
@@ -493,12 +467,34 @@ class TestEntitiesProviderConfigurationCases:
         assert mock_check.call_count == 2
 
     @staticmethod
-    def test_get_system_configuration_status_returns_none_when_current_quota_missing() -> None:
+    def test_get_system_configuration_status_follows_enablement_and_the_current_quota() -> None:
         configuration = _build_provider_configuration()
-        configuration.system_configuration.current_quota_type = ProviderQuotaType.FREE
+        system = configuration.system_configuration
+        assert configuration.get_system_configuration_status() == SystemConfigurationStatus.ACTIVE
 
-        status = configuration.get_system_configuration_status()
-        assert status is None
+        system.quota_configurations[0].is_valid = False
+        assert configuration.get_system_configuration_status() == SystemConfigurationStatus.QUOTA_EXCEEDED
+
+        system.quota_configurations[0].is_valid = True
+        system.enabled = False
+        assert configuration.get_system_configuration_status() == SystemConfigurationStatus.UNSUPPORTED
+
+        system.enabled = True
+        system.current_quota_type = ProviderQuotaType.FREE
+        assert configuration.get_system_configuration_status() is None
+
+    @staticmethod
+    def test_is_custom_configuration_available_needs_a_saved_credential_or_a_model() -> None:
+        configuration = _build_provider_configuration()
+        assert configuration.is_custom_configuration_available() is False
+
+        configuration.custom_configuration.models = [
+            CustomModelConfiguration(model="gpt-4o", model_type=ModelType.LLM, credentials={"api_key": "model-key"})
+        ]
+        assert configuration.is_custom_configuration_available() is True
+
+        configuration = _build_custom_provider_configuration(available_credential_ids=("cred-1",))
+        assert configuration.is_custom_configuration_available() is True
 
     @staticmethod
     def test_get_provider_names_supports_legacy_and_full_plugin_id() -> None:
@@ -586,13 +582,7 @@ class TestEntitiesProviderConfigurationCases:
         configuration.model_settings = [
             ModelSettings(model="a-model", model_type=ModelType.LLM, enabled=False, load_balancing_configs=[])
         ]
-        provider_schema = ProviderEntity(
-            provider="openai",
-            label=I18nObject(en_US="OpenAI"),
-            supported_model_types=[ModelType.LLM],
-            configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
-            models=[_build_ai_model("a-model"), _build_ai_model("b-model"), _build_ai_model("a-model")],
-        )
+        provider_schema = _build_provider_schema("a-model", "b-model", "a-model")
         assembly = PluginModelAssembly(tenant_id="tenant-1")
 
         with (
@@ -647,13 +637,7 @@ class TestEntitiesProviderConfigurationCases:
     @staticmethod
     def test_get_provider_models_system_filters_requested_model() -> None:
         configuration = _build_provider_configuration()
-        provider_schema = ProviderEntity(
-            provider="openai",
-            label=I18nObject(en_US="OpenAI"),
-            supported_model_types=[ModelType.LLM],
-            configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
-            models=[_build_ai_model("a-model"), _build_ai_model("target-model"), _build_ai_model("b-model")],
-        )
+        provider_schema = _build_provider_schema("a-model", "target-model", "b-model")
         assembly = PluginModelAssembly(tenant_id="tenant-1")
 
         with (
@@ -731,11 +715,7 @@ class TestEntitiesProviderConfigurationCases:
 
     @staticmethod
     def test_get_custom_provider_models_sets_status_for_removed_credentials_and_invalid_lb_configs() -> None:
-        configuration = _build_provider_configuration()
-        configuration.using_provider_type = ProviderType.CUSTOM
-        configuration.custom_configuration.provider = CustomProviderConfiguration(
-            credentials={"api_key": "provider-key"}
-        )
+        configuration = _build_custom_provider_configuration()
         configuration.custom_configuration.models = [
             CustomModelConfiguration(
                 model="custom-model",
@@ -744,13 +724,7 @@ class TestEntitiesProviderConfigurationCases:
                 available_model_credentials=[CredentialConfiguration(credential_id="c-1", credential_name="first")],
             )
         ]
-        provider_schema = ProviderEntity(
-            provider="openai",
-            label=I18nObject(en_US="OpenAI"),
-            supported_model_types=[ModelType.LLM],
-            configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
-            models=[_build_ai_model("base-model")],
-        )
+        provider_schema = _build_provider_schema("base-model")
         model_setting_map = {
             ModelType.LLM: {
                 "base-model": ModelSettings(
@@ -800,18 +774,8 @@ class TestEntitiesProviderConfigurationCases:
 
     @staticmethod
     def test_get_custom_provider_models_filters_requested_base_model() -> None:
-        configuration = _build_provider_configuration()
-        configuration.using_provider_type = ProviderType.CUSTOM
-        configuration.custom_configuration.provider = CustomProviderConfiguration(
-            credentials={"api_key": "provider-key"}
-        )
-        provider_schema = ProviderEntity(
-            provider="openai",
-            label=I18nObject(en_US="OpenAI"),
-            supported_model_types=[ModelType.LLM],
-            configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
-            models=[_build_ai_model("base-model"), _build_ai_model("target-model")],
-        )
+        configuration = _build_custom_provider_configuration()
+        provider_schema = _build_provider_schema("base-model", "target-model")
 
         models = configuration._get_custom_provider_models(
             model_types=[ModelType.LLM],
@@ -825,25 +789,23 @@ class TestEntitiesProviderConfigurationCases:
     @staticmethod
     def test_get_provider_models_reuses_cached_provider_schema() -> None:
         configuration = _build_provider_configuration()
-        provider_schema = ProviderEntity(
-            provider="openai",
-            label=I18nObject(en_US="OpenAI"),
-            supported_model_types=[ModelType.LLM],
-            configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
-            models=[_build_ai_model("a-model"), _build_ai_model("b-model")],
-        )
-        configuration.provider = provider_schema
+        configuration.provider = _build_provider_schema("a-model", "b-model")
 
         with patch(
             "core.entities.provider_configuration.create_plugin_model_assembly",
         ) as mock_assembly_builder:
-            configuration.get_provider_models(model_type=ModelType.LLM, model="a-model")
-            configuration.get_provider_models(model_type=ModelType.LLM, model="b-model")
+            first = configuration.get_provider_models(model_type=ModelType.LLM, model="a-model")
+            second = configuration.get_provider_models(model_type=ModelType.LLM, model="b-model")
 
         mock_assembly_builder.assert_not_called()
+        assert [model.model for model in first] == ["a-model"]
+        assert [model.model for model in second] == ["b-model"]
 
     @staticmethod
-    def test_validator_adds_predefined_model_for_customizable_provider_with_restrictions() -> None:
+    @pytest.mark.parametrize("base_model_name", ["base-model", None])
+    def test_validator_adds_predefined_model_for_customizable_provider_with_restrictions(
+        base_model_name: str | None,
+    ) -> None:
         provider = ProviderEntity(
             provider="openai",
             label=I18nObject(en_US="OpenAI"),
@@ -862,7 +824,7 @@ class TestEntitiesProviderConfigurationCases:
                     quota_used=0,
                     is_valid=True,
                     restrict_models=[
-                        RestrictModel(model="restricted", base_model_name="base-model", model_type=ModelType.LLM)
+                        RestrictModel(model="restricted", base_model_name=base_model_name, model_type=ModelType.LLM)
                     ],
                 )
             ],
@@ -878,43 +840,76 @@ class TestEntitiesProviderConfigurationCases:
                 model_settings=[],
             )
 
-        assert ConfigurateMethod.PREDEFINED_MODEL in configuration.provider.configurate_methods
+        assert configuration.provider.configurate_methods == [
+            ConfigurateMethod.CUSTOMIZABLE_MODEL,
+            ConfigurateMethod.PREDEFINED_MODEL,
+        ]
+        assert configuration.provider is not provider
+        assert provider.configurate_methods == [ConfigurateMethod.CUSTOMIZABLE_MODEL]
 
     @staticmethod
     def test_get_current_credentials_system_handles_disable_and_restricted_base_model() -> None:
         configuration = _build_provider_configuration()
-        configuration.model_settings = [
-            ModelSettings(model="gpt-4o", model_type=ModelType.LLM, enabled=False, load_balancing_configs=[])
-        ]
-
-        with pytest.raises(ValueError, match="Model gpt-4o is disabled"):
-            configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
+        for disabled_model, enabled_model in (("gpt-4o", "gpt-4"), ("gpt-4", "gpt-4o")):
+            configuration.model_settings = [
+                ModelSettings(model=disabled_model, model_type=ModelType.LLM, enabled=False, load_balancing_configs=[])
+            ]
+            with pytest.raises(ValueError, match=rf"^Model {disabled_model} is disabled\.$"):
+                configuration.get_current_credentials(ModelType.LLM, disabled_model)
+            assert configuration.get_current_credentials(ModelType.LLM, enabled_model) == {"api_key": "test-key"}
 
         configuration.model_settings = []
-        configuration.system_configuration.quota_configurations[0].restrict_models = [
-            RestrictModel(model="gpt-4o", base_model_name="base-model", model_type=ModelType.LLM)
+        quota = configuration.system_configuration.quota_configurations[0]
+        quota.restrict_models = [RestrictModel(model="gpt-4o", base_model_name="base-model", model_type=ModelType.LLM)]
+        assert configuration.get_current_credentials(ModelType.LLM, "gpt-4o") == {
+            "api_key": "test-key",
+            "base_model_name": "base-model",
+        }
+
+        # The base model name must not stick to the shared credentials.
+        quota.restrict_models = [RestrictModel(model="gpt-4", reason="Experimental", model_type=ModelType.LLM)]
+        for model in ("gpt-4", "gpt-3.5-turbo"):
+            assert configuration.get_current_credentials(ModelType.LLM, model) == {"api_key": "test-key"}
+
+        configuration.system_configuration.credentials = {"openai_api_key": "test_key"}
+        assert configuration.get_current_credentials(ModelType.LLM, "gpt-4") == {"openai_api_key": "test_key"}
+
+        configuration.model_settings = [
+            ModelSettings(model="gpt-4", model_type=ModelType.LLM, enabled=False, load_balancing_configs=[])
         ]
-        credentials = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
-        assert credentials is not None
-        assert credentials["base_model_name"] == "base-model"
+        with pytest.raises(ValueError, match=r"^Model gpt-4 is disabled\.$"):
+            configuration.get_current_credentials(ModelType.LLM, "gpt-4")
 
     @staticmethod
     def test_get_current_credentials_prefers_model_specific_custom_credentials() -> None:
-        configuration = _build_provider_configuration()
-        configuration.using_provider_type = ProviderType.CUSTOM
-        configuration.custom_configuration.models = [
-            CustomModelConfiguration(
-                model="gpt-4o",
-                model_type=ModelType.LLM,
-                credentials={"api_key": "model-key"},
-            )
-        ]
-        configuration.custom_configuration.provider = CustomProviderConfiguration(
-            credentials={"api_key": "provider-key"}
+        configuration = _build_custom_provider_configuration(current_credential_id="provider-credential")
+        custom_model = CustomModelConfiguration(
+            model="gpt-4o",
+            model_type=ModelType.LLM,
+            credentials={"api_key": "model-key"},
+            current_credential_id="model-credential",
         )
+        configuration.custom_configuration.models = [custom_model]
 
-        credentials = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
-        assert credentials == {"api_key": "model-key"}
+        with patch("core.helper.credential_utils.check_credential_policy_compliance") as mock_check:
+            model_credentials = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
+            provider_credentials = configuration.get_current_credentials(ModelType.LLM, "gpt-4")
+
+        assert model_credentials == {"api_key": "model-key"}
+        assert provider_credentials == {"api_key": "provider-key"}
+        assert [c.kwargs["credential_id"] for c in mock_check.call_args_list] == [
+            "model-credential",
+            "provider-credential",
+        ]
+
+        custom_model.current_credential_id = None
+        assert configuration.get_current_credentials(ModelType.LLM, "gpt-4o") == {"api_key": "model-key"}
+        configuration.custom_configuration.provider = None
+        assert configuration.get_current_credentials(ModelType.LLM, "gpt-4o") == {"api_key": "model-key"}
+
+        custom_model.current_credential_id = "model-credential"
+        custom_model.credentials = {"openai_api_key": "custom_key"}
+        assert configuration.get_current_credentials(ModelType.LLM, "gpt-4o") == {"openai_api_key": "custom_key"}
 
     @staticmethod
     def test_get_system_configuration_status_falsey_quota_returns_unsupported() -> None:
@@ -927,10 +922,7 @@ class TestEntitiesProviderConfigurationCases:
 
         configuration = _build_provider_configuration()
         configuration.system_configuration.quota_configurations = [_FalseyQuota()]  # type: ignore[list-item]
-        assert (
-            configuration.get_system_configuration_status()
-            == _entities_provider_configuration_SystemConfigurationStatus.UNSUPPORTED
-        )
+        assert configuration.get_system_configuration_status() == SystemConfigurationStatus.UNSUPPORTED
 
     @staticmethod
     def test_get_custom_provider_models_skips_schema_models_with_mismatched_type() -> None:
@@ -952,8 +944,7 @@ class TestEntitiesProviderConfigurationCases:
             model_setting_map={},
         )
 
-        assert any(model.model == "llm-model" for model in models)
-        assert all(model.model != "embed-model" for model in models)
+        assert [model.model for model in models] == ["llm-model"]
 
     @staticmethod
     def test_get_custom_provider_models_skips_custom_models_on_schema_error_or_none(
@@ -965,13 +956,7 @@ class TestEntitiesProviderConfigurationCases:
             CustomModelConfiguration(model="none-custom", model_type=ModelType.LLM, credentials={"k": "v"}),
             CustomModelConfiguration(model="ok-custom", model_type=ModelType.LLM, credentials={"k": "v"}),
         ]
-        provider_schema = ProviderEntity(
-            provider="openai",
-            label=I18nObject(en_US="OpenAI"),
-            supported_model_types=[ModelType.LLM],
-            configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
-            models=[],
-        )
+        provider_schema = _build_provider_schema()
 
         def _schema(
             *, model_type: ModelType, model: str, credentials: dict[str, object] | None
@@ -991,8 +976,7 @@ class TestEntitiesProviderConfigurationCases:
                 )
 
         assert "get custom model schema failed, boom" in caplog.messages
-        assert any(model.model == "ok-custom" for model in models)
-        assert all(model.model != "none-custom" for model in models)
+        assert [model.model for model in models] == ["ok-custom"]
 
     @staticmethod
     @pytest.fixture
@@ -1029,13 +1013,13 @@ class TestEntitiesProviderConfigurationCases:
             patch("core.entities.provider_configuration.create_plugin_model_assembly", return_value=assembly),
             patch.object(assembly.model_provider_factory, "get_model_provider", return_value=configuration.provider),
             patch.object(assembly.model_runtime, "validate_provider_credentials", new=lambda **_kwargs: None),
-            patch("core.entities.provider_configuration.encrypter.decrypt_token", return_value="raw"),
-            patch("core.entities.provider_configuration.encrypter.encrypt_token", return_value="enc-new"),
+            patch("core.entities.provider_configuration.encrypter.decrypt_token", side_effect=_decrypted),
+            patch("core.entities.provider_configuration.encrypter.encrypt_token", side_effect=_encrypted),
         ):
             result = configuration.validate_provider_credentials(
                 {"openai_api_key": HIDDEN_VALUE}, credential_id=credential.id
             )
-        assert result == {"openai_api_key": "enc-new"}
+        assert result == {"openai_api_key": "encrypted(tenant-1, decrypted(tenant-1, enc-old))"}
 
     @staticmethod
     def test_preferred_provider_state_updates_and_is_tenant_scoped(sqlite_provider_session: Session) -> None:
@@ -1058,8 +1042,10 @@ class TestEntitiesProviderConfigurationCases:
     @staticmethod
     def test_provider_record_duplicate_and_setting_helpers_use_real_session(sqlite_provider_session: Session) -> None:
         configuration = _build_provider_configuration()
-        provider = _provider_record(sqlite_provider_session)
-        _provider_record(sqlite_provider_session, tenant_id="other-tenant")
+        other_provider = _provider_record(sqlite_provider_session, tenant_id="other-tenant")
+        assert configuration._get_provider_record(sqlite_provider_session) is None
+        provider = Provider(tenant_id="tenant-1", provider_name="openai")
+        sqlite_provider_session.add(provider)
         credential = _provider_credential(sqlite_provider_session, name="Main")
         _provider_credential(sqlite_provider_session, name="Main", tenant_id="other-tenant")
         setting = ProviderModelSetting(
@@ -1070,9 +1056,9 @@ class TestEntitiesProviderConfigurationCases:
         )
         sqlite_provider_session.add(setting)
         sqlite_provider_session.commit()
-        provider_record = configuration._get_provider_record(sqlite_provider_session)
-        assert provider_record is not None
-        assert provider_record.id == provider.id
+        assert configuration._get_provider_record(sqlite_provider_session) is provider
+        other_configuration = _build_provider_configuration(tenant_id="other-tenant")
+        assert other_configuration._get_provider_record(sqlite_provider_session) is other_provider
         assert configuration._check_provider_credential_name_exists("Main", sqlite_provider_session)
         assert not configuration._check_provider_credential_name_exists(
             "Main", sqlite_provider_session, exclude_id=credential.id
@@ -1098,13 +1084,9 @@ class TestEntitiesProviderConfigurationCases:
         assert credential is not None
         assert provider is not None
         assert created_id == credential.id
+        assert json.loads(credential.encrypted_config) == {"api_key": "enc"}
         assert provider.credential_id == credential.id
-        credentials_cache.assert_called_once_with(
-            tenant_id="tenant-1",
-            identity_id=provider.id,
-            cache_type=ProviderCredentialsCacheType.PROVIDER,
-        )
-        credentials_cache.return_value.delete.assert_called_once_with()
+        assert _cleared_caches(credentials_cache) == {("tenant-1", provider.id, ProviderCredentialsCacheType.PROVIDER)}
         configuration_cache.assert_called_once_with(
             preferred_model_providers=True,
             provider_credentials=True,
@@ -1130,19 +1112,15 @@ class TestEntitiesProviderConfigurationCases:
         persisted_lb = sqlite_provider_session.get(LoadBalancingModelConfig, lb_config.id)
         assert persisted_credential is not None
         assert persisted_credential.credential_name == "New"
+        assert json.loads(persisted_credential.encrypted_config) == {"api_key": "enc-new"}
         assert persisted_lb is not None
         assert persisted_lb.name == "New"
         assert persisted_lb.encrypted_config is not None
         assert json.loads(persisted_lb.encrypted_config) == {"api_key": "enc-new"}
-        assert {cache_call.kwargs["identity_id"] for cache_call in credentials_cache.call_args_list} == {
-            provider.id,
-            lb_config.id,
+        assert _cleared_caches(credentials_cache) == {
+            ("tenant-1", provider.id, ProviderCredentialsCacheType.PROVIDER),
+            ("tenant-1", lb_config.id, ProviderCredentialsCacheType.LOAD_BALANCING_MODEL),
         }
-        assert {cache_call.kwargs["cache_type"] for cache_call in credentials_cache.call_args_list} == {
-            ProviderCredentialsCacheType.PROVIDER,
-            ProviderCredentialsCacheType.LOAD_BALANCING_MODEL,
-        }
-        assert credentials_cache.return_value.delete.call_count == 2
         configuration_cache.assert_called_once_with(
             provider_credentials=True,
             provider_load_balancing_configs=True,
@@ -1166,12 +1144,7 @@ class TestEntitiesProviderConfigurationCases:
         persisted_provider = sqlite_provider_session.get(Provider, provider_id)
         assert persisted_provider is not None
         assert persisted_provider.credential_id == second.id
-        credentials_cache.assert_called_once_with(
-            tenant_id="tenant-1",
-            identity_id=provider_id,
-            cache_type=ProviderCredentialsCacheType.PROVIDER,
-        )
-        credentials_cache.return_value.delete.assert_called_once_with()
+        assert _cleared_caches(credentials_cache) == {("tenant-1", provider_id, ProviderCredentialsCacheType.PROVIDER)}
         configuration_cache.assert_not_called()
 
     @staticmethod
@@ -1274,12 +1247,7 @@ class TestEntitiesProviderConfigurationCases:
         assert persisted_provider.credential_id is None
         assert persisted_preference is not None
         assert persisted_preference.preferred_provider_type == ProviderType.SYSTEM
-        credentials_cache.assert_called_once_with(
-            tenant_id="tenant-1",
-            identity_id=provider_id,
-            cache_type=ProviderCredentialsCacheType.PROVIDER,
-        )
-        credentials_cache.return_value.delete.assert_called_once_with()
+        assert _cleared_caches(credentials_cache) == {("tenant-1", provider_id, ProviderCredentialsCacheType.PROVIDER)}
         configuration_cache.assert_called_once_with(
             preferred_model_providers=True,
             provider_credentials=True,
@@ -1291,14 +1259,38 @@ class TestEntitiesProviderConfigurationCases:
         configuration = _build_provider_configuration()
         configuration.provider.provider_credential_schema = _build_secret_provider_schema()
         credential = _provider_credential(sqlite_provider_session, encrypted_config='{"openai_api_key":"enc"}')
+        foreign = _provider_credential(
+            sqlite_provider_session, tenant_id="other-tenant", encrypted_config='{"openai_api_key":"enc"}'
+        )
         with (
-            patch("core.entities.provider_configuration.encrypter.decrypt_token", return_value="raw"),
-            patch("core.entities.provider_configuration.encrypter.obfuscated_token", return_value="masked"),
+            patch("core.entities.provider_configuration.encrypter.decrypt_token", side_effect=_decrypted),
+            patch(
+                "core.entities.provider_configuration.encrypter.obfuscated_token",
+                side_effect=lambda value: f"masked({value})",
+            ),
         ):
             result = configuration._get_specific_provider_credential(credential.id)
-        assert result == {"openai_api_key": "masked"}
-        with pytest.raises(ValueError, match="not found"):
-            configuration._get_specific_provider_credential("missing")
+        assert result == {"openai_api_key": "masked(decrypted(tenant-1, enc))"}
+        for unavailable_id in ("missing", foreign.id):
+            with pytest.raises(ValueError, match=rf"^Credential with id {unavailable_id} not found\.$"):
+                configuration._get_specific_provider_credential(unavailable_id)
+
+    @staticmethod
+    def test_provider_rows_match_the_short_and_the_full_provider_name(sqlite_provider_session: Session) -> None:
+        """Rows saved before plugin ids keep the short name; a mix of both names must still resolve."""
+        full_name = "langgenius/deepseek/deepseek"
+        configuration = _build_provider_configuration(provider_name=full_name, tenant_id="tenant-2")
+        provider = _provider_record(sqlite_provider_session, tenant_id="tenant-2", provider_name="deepseek")
+        assert configuration._get_provider_record(sqlite_provider_session) is provider
+        for provider_name, key in ((full_name, "encrypted_key"), ("deepseek", "legacy_key")):
+            credential = _provider_credential(
+                sqlite_provider_session,
+                name=key,
+                tenant_id="tenant-2",
+                provider_name=provider_name,
+                encrypted_config=json.dumps({"api_key": key}),
+            )
+            assert configuration._get_specific_provider_credential(credential.id) == {"api_key": key}
 
     @staticmethod
     def test_validate_custom_model_credentials_reuses_hidden_secret(sqlite_provider_session: Session) -> None:
@@ -1310,8 +1302,8 @@ class TestEntitiesProviderConfigurationCases:
             patch("core.entities.provider_configuration.create_plugin_model_assembly", return_value=assembly),
             patch.object(assembly.model_provider_factory, "get_model_provider", return_value=configuration.provider),
             patch.object(assembly.model_runtime, "validate_model_credentials", new=lambda **_kwargs: None),
-            patch("core.entities.provider_configuration.encrypter.decrypt_token", return_value="raw"),
-            patch("core.entities.provider_configuration.encrypter.encrypt_token", return_value="enc-new"),
+            patch("core.entities.provider_configuration.encrypter.decrypt_token", side_effect=_decrypted),
+            patch("core.entities.provider_configuration.encrypter.encrypt_token", side_effect=_encrypted),
         ):
             result = configuration.validate_custom_model_credentials(
                 ModelType.LLM,
@@ -1319,7 +1311,7 @@ class TestEntitiesProviderConfigurationCases:
                 {"openai_api_key": HIDDEN_VALUE},
                 credential_id=credential.id,
             )
-        assert result == {"openai_api_key": "enc-new"}
+        assert result == {"openai_api_key": "encrypted(tenant-1, decrypted(tenant-1, enc-old))"}
 
     @staticmethod
     def test_specific_custom_model_credential_preserves_secret_when_decryption_fails(
@@ -1376,12 +1368,7 @@ class TestEntitiesProviderConfigurationCases:
             source=CredentialSourceType.CUSTOM_MODEL,
         )
         lb_config_id = lb_config.id
-        credentials_cache.assert_called_once_with(
-            tenant_id="tenant-1",
-            identity_id=model_id,
-            cache_type=ProviderCredentialsCacheType.MODEL,
-        )
-        credentials_cache.return_value.delete.assert_called_once_with()
+        assert _cleared_caches(credentials_cache) == {("tenant-1", model_id, ProviderCredentialsCacheType.MODEL)}
         configuration_cache.assert_called_once_with(
             provider_models=True,
             provider_model_credentials=True,
@@ -1404,15 +1391,10 @@ class TestEntitiesProviderConfigurationCases:
         assert persisted_lb.name == "Renamed"
         assert persisted_lb.encrypted_config is not None
         assert json.loads(persisted_lb.encrypted_config) == {"api_key": "enc-2"}
-        assert {cache_call.kwargs["identity_id"] for cache_call in credentials_cache.call_args_list} == {
-            model_id,
-            lb_config_id,
+        assert _cleared_caches(credentials_cache) == {
+            ("tenant-1", model_id, ProviderCredentialsCacheType.MODEL),
+            ("tenant-1", lb_config_id, ProviderCredentialsCacheType.LOAD_BALANCING_MODEL),
         }
-        assert {cache_call.kwargs["cache_type"] for cache_call in credentials_cache.call_args_list} == {
-            ProviderCredentialsCacheType.MODEL,
-            ProviderCredentialsCacheType.LOAD_BALANCING_MODEL,
-        }
-        assert credentials_cache.return_value.delete.call_count == 2
         configuration_cache.assert_called_once_with(
             provider_models=True,
             provider_model_credentials=True,
@@ -1425,15 +1407,10 @@ class TestEntitiesProviderConfigurationCases:
         assert sqlite_provider_session.get(ProviderModelCredential, credential_id) is None
         assert sqlite_provider_session.get(ProviderModel, model_id) is None
         assert sqlite_provider_session.get(LoadBalancingModelConfig, lb_config_id) is None
-        assert {cache_call.kwargs["identity_id"] for cache_call in credentials_cache.call_args_list} == {
-            model_id,
-            lb_config_id,
+        assert _cleared_caches(credentials_cache) == {
+            ("tenant-1", model_id, ProviderCredentialsCacheType.MODEL),
+            ("tenant-1", lb_config_id, ProviderCredentialsCacheType.LOAD_BALANCING_MODEL),
         }
-        assert {cache_call.kwargs["cache_type"] for cache_call in credentials_cache.call_args_list} == {
-            ProviderCredentialsCacheType.MODEL,
-            ProviderCredentialsCacheType.LOAD_BALANCING_MODEL,
-        }
-        assert credentials_cache.return_value.delete.call_count == 2
         configuration_cache.assert_called_once_with(
             provider_models=True,
             provider_model_credentials=True,
@@ -1473,12 +1450,7 @@ class TestEntitiesProviderConfigurationCases:
         model = sqlite_provider_session.scalar(select(ProviderModel))
         assert model is not None
         assert model.credential_id == second.id
-        credentials_cache.assert_called_once_with(
-            tenant_id="tenant-1",
-            identity_id=model.id,
-            cache_type=ProviderCredentialsCacheType.MODEL,
-        )
-        credentials_cache.return_value.delete.assert_called_once_with()
+        assert _cleared_caches(credentials_cache) == {("tenant-1", model.id, ProviderCredentialsCacheType.MODEL)}
         assert configuration_cache.call_count == 2
         for cache_call in configuration_cache.call_args_list:
             assert cache_call.kwargs == {"provider_models": True}
@@ -1603,12 +1575,7 @@ class TestEntitiesProviderConfigurationCases:
         persisted_provider = sqlite_provider_session.get(Provider, provider.id)
         assert persisted_provider is not None
         assert persisted_provider.credential_id == credential.id
-        credentials_cache.assert_called_once_with(
-            tenant_id="tenant-1",
-            identity_id=provider.id,
-            cache_type=ProviderCredentialsCacheType.PROVIDER,
-        )
-        credentials_cache.return_value.delete.assert_called_once_with()
+        assert _cleared_caches(credentials_cache) == {("tenant-1", provider.id, ProviderCredentialsCacheType.PROVIDER)}
         configuration_cache.assert_not_called()
 
     @staticmethod
@@ -1695,12 +1662,7 @@ class TestEntitiesProviderConfigurationCases:
         persisted_model = sqlite_provider_session.get(ProviderModel, model.id)
         assert persisted_model is not None
         assert persisted_model.credential_id == credential.id
-        credentials_cache.assert_called_once_with(
-            tenant_id="tenant-1",
-            identity_id=model.id,
-            cache_type=ProviderCredentialsCacheType.MODEL,
-        )
-        credentials_cache.return_value.delete.assert_called_once_with()
+        assert _cleared_caches(credentials_cache) == {("tenant-1", model.id, ProviderCredentialsCacheType.MODEL)}
         configuration_cache.assert_not_called()
 
     @staticmethod
@@ -1726,530 +1688,3 @@ class TestEntitiesProviderConfigurationCases:
         assert persisted_model.credential_id == first.id
         credentials_cache.assert_not_called()
         configuration_cache.assert_not_called()
-
-
-"""Provider-configuration behavior with persisted SQLite credential records."""
-
-
-class TestProviderConfigurationCases:
-    @staticmethod
-    @pytest.fixture
-    def mock_provider_entity() -> ProviderEntity:
-        """Mock provider entity with basic configuration"""
-        provider_entity = ProviderEntity(
-            provider="openai",
-            label=I18nObject(en_US="OpenAI", zh_Hans="OpenAI"),
-            description=I18nObject(en_US="OpenAI provider", zh_Hans="OpenAI 提供商"),
-            icon_small=I18nObject(en_US="icon.png", zh_Hans="icon.png"),
-            background="background.png",
-            help=None,
-            supported_model_types=[ModelType.LLM],
-            configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
-            provider_credential_schema=None,
-            model_credential_schema=None,
-        )
-
-        return provider_entity
-
-    @staticmethod
-    @pytest.fixture
-    def mock_system_configuration() -> SystemConfiguration:
-        """Mock system configuration"""
-        quota_config = QuotaConfiguration(
-            quota_type=ProviderQuotaType.TRIAL,
-            quota_unit=QuotaUnit.TOKENS,
-            quota_limit=1000,
-            quota_used=0,
-            is_valid=True,
-            restrict_models=[RestrictModel(model="gpt-4", reason="Experimental", model_type=ModelType.LLM)],
-        )
-
-        system_config = SystemConfiguration(
-            enabled=True,
-            credentials={"openai_api_key": "test_key"},
-            quota_configurations=[quota_config],
-            current_quota_type=ProviderQuotaType.TRIAL,
-        )
-
-        return system_config
-
-    @staticmethod
-    @pytest.fixture
-    def mock_custom_configuration() -> CustomConfiguration:
-        """Mock custom configuration"""
-        custom_config = CustomConfiguration(provider=None, models=[])
-        return custom_config
-
-    @staticmethod
-    @pytest.fixture
-    def provider_configuration(
-        mock_provider_entity: ProviderEntity,
-        mock_system_configuration: SystemConfiguration,
-        mock_custom_configuration: CustomConfiguration,
-    ) -> ProviderConfiguration:
-        """Create a test provider configuration instance"""
-        with patch(
-            "core.entities.provider_configuration.original_provider_configurate_methods",
-            dict[str, list[ConfigurateMethod]](),
-        ):
-            return ProviderConfiguration(
-                tenant_id="test_tenant",
-                provider=mock_provider_entity,
-                preferred_provider_type=ProviderType.SYSTEM,
-                using_provider_type=ProviderType.SYSTEM,
-                system_configuration=mock_system_configuration,
-                custom_configuration=mock_custom_configuration,
-                model_settings=[],
-            )
-
-    class TestProviderConfiguration:
-        """Test cases for ProviderConfiguration class"""
-
-        def test_get_current_credentials_system_provider_success(
-            self, provider_configuration: ProviderConfiguration
-        ) -> None:
-            """Test successfully getting credentials from system provider"""
-            # Arrange
-            provider_configuration.using_provider_type = ProviderType.SYSTEM
-
-            # Act
-            credentials = provider_configuration.get_current_credentials(ModelType.LLM, "gpt-4")
-
-            # Assert
-            assert credentials == {"openai_api_key": "test_key"}
-
-        def test_get_current_credentials_model_disabled(self, provider_configuration: ProviderConfiguration) -> None:
-            """Test getting credentials when model is disabled"""
-            # Arrange
-            model_setting = ModelSettings(
-                model="gpt-4",
-                model_type=ModelType.LLM,
-                enabled=False,
-                load_balancing_configs=[],
-                has_invalid_load_balancing_configs=False,
-            )
-            provider_configuration.model_settings = [model_setting]
-
-            # Act & Assert
-            with pytest.raises(ValueError, match="Model gpt-4 is disabled"):
-                provider_configuration.get_current_credentials(ModelType.LLM, "gpt-4")
-
-        def test_get_current_credentials_custom_provider_with_models(
-            self, provider_configuration: ProviderConfiguration
-        ) -> None:
-            """Test getting credentials from custom provider with model configurations"""
-            # Arrange
-            provider_configuration.using_provider_type = ProviderType.CUSTOM
-
-            mock_model_config = Mock()
-            mock_model_config.model_type = ModelType.LLM
-            mock_model_config.model = "gpt-4"
-            mock_model_config.credentials = {"openai_api_key": "custom_key"}
-            provider_configuration.custom_configuration.models = [mock_model_config]
-
-            # Act
-            credentials = provider_configuration.get_current_credentials(ModelType.LLM, "gpt-4")
-
-            # Assert
-            assert credentials == {"openai_api_key": "custom_key"}
-
-        def test_get_system_configuration_status_active(self, provider_configuration: ProviderConfiguration) -> None:
-            """Test getting active system configuration status"""
-            # Arrange
-            provider_configuration.system_configuration.enabled = True
-
-            # Act
-            status = provider_configuration.get_system_configuration_status()
-
-            # Assert
-            assert status == _provider_configuration_SystemConfigurationStatus.ACTIVE
-
-        def test_get_system_configuration_status_unsupported(
-            self, provider_configuration: ProviderConfiguration
-        ) -> None:
-            """Test getting unsupported system configuration status"""
-            # Arrange
-            provider_configuration.system_configuration.enabled = False
-
-            # Act
-            status = provider_configuration.get_system_configuration_status()
-
-            # Assert
-            assert status == _provider_configuration_SystemConfigurationStatus.UNSUPPORTED
-
-        def test_get_system_configuration_status_quota_exceeded(
-            self, provider_configuration: ProviderConfiguration
-        ) -> None:
-            """Test getting quota exceeded system configuration status"""
-            # Arrange
-            provider_configuration.system_configuration.enabled = True
-            quota_config = provider_configuration.system_configuration.quota_configurations[0]
-            quota_config.is_valid = False
-
-            # Act
-            status = provider_configuration.get_system_configuration_status()
-
-            # Assert
-            assert status == _provider_configuration_SystemConfigurationStatus.QUOTA_EXCEEDED
-
-        def test_is_custom_configuration_available_with_provider(
-            self, provider_configuration: ProviderConfiguration
-        ) -> None:
-            """Test custom configuration availability with provider credentials"""
-            # Arrange
-            mock_provider = Mock()
-            mock_provider.available_credentials = ["openai_api_key"]
-            provider_configuration.custom_configuration.provider = mock_provider
-            provider_configuration.custom_configuration.models = []
-
-            # Act
-            result = provider_configuration.is_custom_configuration_available()
-
-            # Assert
-            assert result is True
-
-        def test_is_custom_configuration_available_with_models(
-            self, provider_configuration: ProviderConfiguration
-        ) -> None:
-            """Test custom configuration availability with model configurations"""
-            # Arrange
-            provider_configuration.custom_configuration.provider = None
-            provider_configuration.custom_configuration.models = [Mock()]
-
-            # Act
-            result = provider_configuration.is_custom_configuration_available()
-
-            # Assert
-            assert result is True
-
-        def test_is_custom_configuration_available_false(self, provider_configuration: ProviderConfiguration) -> None:
-            """Test custom configuration not available"""
-            # Arrange
-            provider_configuration.custom_configuration.provider = None
-            provider_configuration.custom_configuration.models = []
-
-            # Act
-            result = provider_configuration.is_custom_configuration_available()
-
-            # Assert
-            assert result is False
-
-        @pytest.mark.parametrize("sqlite_session", [(Provider,)], indirect=True)
-        def test_get_provider_record_found(
-            self, provider_configuration: ProviderConfiguration, sqlite_session: Session
-        ) -> None:
-            """Test getting provider record successfully"""
-            provider = Provider(tenant_id="test_tenant", provider_name="openai")
-            sqlite_session.add(provider)
-            sqlite_session.commit()
-
-            result = provider_configuration._get_provider_record(sqlite_session)
-
-            assert result is provider
-
-        @pytest.mark.parametrize("sqlite_session", [(Provider,)], indirect=True)
-        def test_get_provider_record_not_found(
-            self, provider_configuration: ProviderConfiguration, sqlite_session: Session
-        ) -> None:
-            """Test getting provider record when not found"""
-            sqlite_session.add(Provider(tenant_id="other_tenant", provider_name="openai"))
-            sqlite_session.commit()
-
-            result = provider_configuration._get_provider_record(sqlite_session)
-
-            assert result is None
-
-        def test_init_with_customizable_model_only(
-            self,
-            mock_provider_entity: ProviderEntity,
-            mock_system_configuration: SystemConfiguration,
-            mock_custom_configuration: CustomConfiguration,
-        ) -> None:
-            """Test initialization with customizable model only configuration"""
-            # Arrange
-            mock_provider_entity.configurate_methods = [ConfigurateMethod.CUSTOMIZABLE_MODEL]
-
-            # Act
-            with patch(
-                "core.entities.provider_configuration.original_provider_configurate_methods",
-                dict[str, list[ConfigurateMethod]](),
-            ):
-                config = ProviderConfiguration(
-                    tenant_id="test_tenant",
-                    provider=mock_provider_entity,
-                    preferred_provider_type=ProviderType.SYSTEM,
-                    using_provider_type=ProviderType.SYSTEM,
-                    system_configuration=mock_system_configuration,
-                    custom_configuration=mock_custom_configuration,
-                    model_settings=[],
-                )
-
-            # Assert
-            assert ConfigurateMethod.PREDEFINED_MODEL in config.provider.configurate_methods
-            assert config.provider is not mock_provider_entity
-            assert mock_provider_entity.configurate_methods == [ConfigurateMethod.CUSTOMIZABLE_MODEL]
-
-        def test_get_current_credentials_with_restricted_models(
-            self, provider_configuration: ProviderConfiguration
-        ) -> None:
-            """Test getting credentials with model restrictions"""
-            # Arrange
-            provider_configuration.using_provider_type = ProviderType.SYSTEM
-
-            # Act
-            credentials = provider_configuration.get_current_credentials(ModelType.LLM, "gpt-3.5-turbo")
-
-            # Assert
-            assert credentials is not None
-            assert "openai_api_key" in credentials
-
-        @pytest.mark.parametrize("sqlite_session", [(Provider, ProviderCredential)], indirect=True)
-        def test_get_specific_provider_credential_success(
-            self,
-            monkeypatch: pytest.MonkeyPatch,
-            provider_configuration: ProviderConfiguration,
-            sqlite_session: Session,
-        ) -> None:
-            """Test getting specific provider credential successfully"""
-            credential_id = "test_credential_id"
-            credential = ProviderCredential(
-                tenant_id="test_tenant",
-                provider_name="openai",
-                credential_name="primary",
-                encrypted_config='{"openai_api_key": "encrypted_key"}',
-            )
-            credential.id = credential_id
-            sqlite_session.add_all((Provider(tenant_id="test_tenant", provider_name="openai"), credential))
-            sqlite_session.commit()
-            monkeypatch.setattr(
-                provider_configuration_module,
-                "db",
-                SimpleNamespace(engine=sqlite_session.get_bind()),
-            )
-
-            result = provider_configuration._get_specific_provider_credential(credential_id)
-
-            assert result == {"openai_api_key": "encrypted_key"}
-
-        @pytest.mark.parametrize("sqlite_session", [(Provider, ProviderCredential)], indirect=True)
-        def test_get_specific_provider_credential_with_mixed_provider_names(
-            self,
-            monkeypatch: pytest.MonkeyPatch,
-            provider_configuration: ProviderConfiguration,
-            sqlite_session: Session,
-        ) -> None:
-            provider_configuration.provider.provider = "langgenius/deepseek/deepseek"
-            credential = ProviderCredential(
-                tenant_id="test_tenant",
-                provider_name="langgenius/deepseek/deepseek",
-                credential_name="primary",
-                encrypted_config='{"api_key": "encrypted_key"}',
-            )
-            sqlite_session.add_all((Provider(tenant_id="test_tenant", provider_name="deepseek"), credential))
-            sqlite_session.commit()
-            monkeypatch.setattr(
-                provider_configuration_module,
-                "db",
-                SimpleNamespace(engine=sqlite_session.get_bind()),
-            )
-
-            result = provider_configuration._get_specific_provider_credential(credential.id)
-
-            assert result == {"api_key": "encrypted_key"}
-
-        @pytest.mark.parametrize("sqlite_session", [(Provider, ProviderCredential)], indirect=True)
-        def test_get_specific_provider_credential_not_found(
-            self,
-            monkeypatch: pytest.MonkeyPatch,
-            provider_configuration: ProviderConfiguration,
-            sqlite_session: Session,
-        ) -> None:
-            """Test getting specific provider credential when not found"""
-            credential_id = "nonexistent_credential_id"
-            sqlite_session.add(Provider(tenant_id="other_tenant", provider_name="openai"))
-            sqlite_session.commit()
-            monkeypatch.setattr(
-                provider_configuration_module,
-                "db",
-                SimpleNamespace(engine=sqlite_session.get_bind()),
-            )
-
-            with pytest.raises(ValueError, match=credential_id):
-                provider_configuration._get_specific_provider_credential(credential_id)
-
-        def test_extract_secret_variables_with_secret_input(
-            self, provider_configuration: ProviderConfiguration
-        ) -> None:
-            """Test extracting secret variables from credential form schemas"""
-            # Arrange
-            credential_form_schemas = [
-                CredentialFormSchema(
-                    variable="api_key",
-                    label=I18nObject(en_US="API Key", zh_Hans="API 密钥"),
-                    type=FormType.SECRET_INPUT,
-                    required=True,
-                ),
-                CredentialFormSchema(
-                    variable="model_name",
-                    label=I18nObject(en_US="Model Name", zh_Hans="模型名称"),
-                    type=FormType.TEXT_INPUT,
-                    required=True,
-                ),
-                CredentialFormSchema(
-                    variable="secret_token",
-                    label=I18nObject(en_US="Secret Token", zh_Hans="密钥令牌"),
-                    type=FormType.SECRET_INPUT,
-                    required=False,
-                ),
-            ]
-
-            # Act
-            secret_variables = provider_configuration.extract_secret_variables(credential_form_schemas)
-
-            # Assert
-            assert len(secret_variables) == 2
-            assert "api_key" in secret_variables
-            assert "secret_token" in secret_variables
-            assert "model_name" not in secret_variables
-
-        def test_extract_secret_variables_no_secret_input(self, provider_configuration: ProviderConfiguration) -> None:
-            """Test extracting secret variables when no secret input fields exist"""
-            # Arrange
-            credential_form_schemas = [
-                CredentialFormSchema(
-                    variable="model_name",
-                    label=I18nObject(en_US="Model Name", zh_Hans="模型名称"),
-                    type=FormType.TEXT_INPUT,
-                    required=True,
-                ),
-                CredentialFormSchema(
-                    variable="temperature",
-                    label=I18nObject(en_US="Temperature", zh_Hans="温度"),
-                    type=FormType.SELECT,
-                    required=True,
-                    options=[FormOption(label=I18nObject(en_US="0.1", zh_Hans="0.1"), value="0.1")],
-                ),
-            ]
-
-            # Act
-            secret_variables = provider_configuration.extract_secret_variables(credential_form_schemas)
-
-            # Assert
-            assert len(secret_variables) == 0
-
-        def test_extract_secret_variables_empty_list(self, provider_configuration: ProviderConfiguration) -> None:
-            """Test extracting secret variables from empty credential form schemas"""
-            # Arrange
-            credential_form_schemas = []
-
-            # Act
-            secret_variables = provider_configuration.extract_secret_variables(credential_form_schemas)
-
-            # Assert
-            assert len(secret_variables) == 0
-
-        @patch("core.entities.provider_configuration.encrypter")
-        def test_obfuscated_credentials_with_secret_variables(
-            self, mock_encrypter: MagicMock, provider_configuration: ProviderConfiguration
-        ) -> None:
-            """Test obfuscating credentials with secret variables"""
-            # Arrange
-            credentials = {
-                "api_key": "sk-1234567890abcdef",
-                "model_name": "gpt-4",
-                "secret_token": "secret_value_123",
-                "temperature": "0.7",
-            }
-
-            credential_form_schemas = [
-                CredentialFormSchema(
-                    variable="api_key",
-                    label=I18nObject(en_US="API Key", zh_Hans="API 密钥"),
-                    type=FormType.SECRET_INPUT,
-                    required=True,
-                ),
-                CredentialFormSchema(
-                    variable="model_name",
-                    label=I18nObject(en_US="Model Name", zh_Hans="模型名称"),
-                    type=FormType.TEXT_INPUT,
-                    required=True,
-                ),
-                CredentialFormSchema(
-                    variable="secret_token",
-                    label=I18nObject(en_US="Secret Token", zh_Hans="密钥令牌"),
-                    type=FormType.SECRET_INPUT,
-                    required=False,
-                ),
-                CredentialFormSchema(
-                    variable="temperature",
-                    label=I18nObject(en_US="Temperature", zh_Hans="温度"),
-                    type=FormType.TEXT_INPUT,
-                    required=True,
-                ),
-            ]
-
-            mock_encrypter.obfuscated_token.side_effect = lambda x: f"***{x[-4:]}"
-
-            # Act
-            obfuscated = provider_configuration.obfuscated_credentials(credentials, credential_form_schemas)
-
-            # Assert
-            assert obfuscated["api_key"] == "***cdef"
-            assert obfuscated["model_name"] == "gpt-4"  # Not obfuscated
-            assert obfuscated["secret_token"] == "***_123"
-            assert obfuscated["temperature"] == "0.7"  # Not obfuscated
-
-            # Verify encrypter was called for secret fields only
-            assert mock_encrypter.obfuscated_token.call_count == 2
-            mock_encrypter.obfuscated_token.assert_any_call("sk-1234567890abcdef")
-            mock_encrypter.obfuscated_token.assert_any_call("secret_value_123")
-
-        def test_obfuscated_credentials_no_secret_variables(
-            self, provider_configuration: ProviderConfiguration
-        ) -> None:
-            """Test obfuscating credentials when no secret variables exist"""
-            # Arrange
-            credentials = {
-                "model_name": "gpt-4",
-                "temperature": "0.7",
-                "max_tokens": "1000",
-            }
-
-            credential_form_schemas = [
-                CredentialFormSchema(
-                    variable="model_name",
-                    label=I18nObject(en_US="Model Name", zh_Hans="模型名称"),
-                    type=FormType.TEXT_INPUT,
-                    required=True,
-                ),
-                CredentialFormSchema(
-                    variable="temperature",
-                    label=I18nObject(en_US="Temperature", zh_Hans="温度"),
-                    type=FormType.TEXT_INPUT,
-                    required=True,
-                ),
-                CredentialFormSchema(
-                    variable="max_tokens",
-                    label=I18nObject(en_US="Max Tokens", zh_Hans="最大令牌数"),
-                    type=FormType.TEXT_INPUT,
-                    required=True,
-                ),
-            ]
-
-            # Act
-            obfuscated = provider_configuration.obfuscated_credentials(credentials, credential_form_schemas)
-
-            # Assert
-            assert obfuscated == credentials  # No changes expected
-
-        def test_obfuscated_credentials_empty_credentials(self, provider_configuration: ProviderConfiguration) -> None:
-            """Test obfuscating empty credentials"""
-            # Arrange
-            credentials = {}
-            credential_form_schemas = []
-
-            # Act
-            obfuscated = provider_configuration.obfuscated_credentials(credentials, credential_form_schemas)
-
-            # Assert
-            assert obfuscated == {}

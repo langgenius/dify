@@ -3,7 +3,6 @@ import type {
   WorkflowRunNodeExecutionResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { SchemaDefinitionItemResponse } from '@dify/contracts/api/console/spec/types.gen'
-import type { ReactNode } from 'react'
 import type { FileUpload } from '@/app/components/base/features/types'
 import type {
   BlockEnum,
@@ -62,9 +61,6 @@ export const fullWorkflowAccessControl: WorkflowAccessControl = {
 }
 
 type CommonHooksFnMap = {
-  onViewportInteraction: () => void
-  onWorkflowHistoryOpen: () => void
-  renderNodeDecoration?: (nodeId: string) => ReactNode
   doSyncWorkflowDraft: (
     notRefreshWhenSyncError?: boolean,
     callback?: SyncDraftCallback,
@@ -91,13 +87,6 @@ type CommonHooksFnMap = {
     passedInAllPluginInfoList?: WorkflowPluginCatalogs
     passedInSchemaTypeDefinitions?: SchemaDefinitionItemResponse[]
   }) => Promise<void>
-  hasNodeInspectVars: (nodeId: string) => boolean
-  hasSetInspectVar: (
-    nodeId: string,
-    name: string,
-    sysVars: VarInInspect[],
-    conversationVars: VarInInspect[],
-  ) => boolean
   fetchInspectVarValue: (
     selector: ValueSelector,
     schemaTypeDefinitions: SchemaDefinitionItemResponse[],
@@ -108,7 +97,6 @@ type CommonHooksFnMap = {
   deleteInspectVar: (nodeId: string, varId: string) => Promise<void>
   deleteNodeInspectorVars: (nodeId: string) => Promise<void>
   deleteAllInspectorVars: () => Promise<void>
-  isInspectVarEdited: (nodeId: string, name: string) => boolean
   resetToLastRunVar: (nodeId: string, varId: string) => Promise<void>
   invalidateSysVarValues: () => void
   resetConversationVar: (varId: string) => Promise<void>
@@ -122,9 +110,6 @@ export type Shape = {
 } & CommonHooksFnMap
 
 export const createHooksStore = ({
-  onViewportInteraction = noop,
-  onWorkflowHistoryOpen = noop,
-  renderNodeDecoration,
   doSyncWorkflowDraft = async () => null,
   syncWorkflowDraftWhenPageClose = noop,
   handleRefreshWorkflowDraft = noop,
@@ -144,8 +129,6 @@ export const createHooksStore = ({
     nodes: [],
   },
   fetchInspectVars = async () => noop(),
-  hasNodeInspectVars = () => false,
-  hasSetInspectVar = () => false,
   fetchInspectVarValue = async () => noop(),
   editInspectVarValue = async () => noop(),
   renameInspectVarName = async () => noop(),
@@ -153,7 +136,6 @@ export const createHooksStore = ({
   deleteInspectVar = async () => noop(),
   deleteNodeInspectorVars = async () => noop(),
   deleteAllInspectorVars = async () => noop(),
-  isInspectVarEdited = () => false,
   resetToLastRunVar = async () => noop(),
   invalidateSysVarValues = noop,
   resetConversationVar = async () => noop(),
@@ -163,9 +145,6 @@ export const createHooksStore = ({
 }: Partial<Shape>) => {
   return createStore<Shape>((set) => ({
     refreshAll: (props) => set((state) => ({ ...state, ...props })),
-    onViewportInteraction,
-    onWorkflowHistoryOpen,
-    renderNodeDecoration,
     doSyncWorkflowDraft,
     syncWorkflowDraftWhenPageClose,
     handleRefreshWorkflowDraft,
@@ -183,8 +162,6 @@ export const createHooksStore = ({
     handleWorkflowRunAllTriggersInWorkflow,
     availableNodesMetaData,
     fetchInspectVars,
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -192,7 +169,6 @@ export const createHooksStore = ({
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,

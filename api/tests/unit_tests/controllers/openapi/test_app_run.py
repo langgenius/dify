@@ -219,8 +219,14 @@ def test_chat_payload_normalizes_conversation_id() -> None:
 @pytest.mark.parametrize(
     "token_type", [TokenType.OAUTH_ACCOUNT, TokenType.OAUTH_EXTERNAL_SSO, TokenType.RESOURCE_ACCESS]
 )
-@pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
-@pytest.mark.parametrize("owns_task", [False, True])
+@pytest.mark.parametrize(
+    ("mode", "owns_task"),
+    [
+        (mode, owns_task)
+        for mode in (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION)
+        for owns_task in (False, True)
+    ],
+)
 def test_stop_task_enforces_resolved_caller_ownership(
     app: Flask,
     account_application_services: ApplicationServices,

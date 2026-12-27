@@ -150,7 +150,6 @@ export function useCollaboration(
     cursors: state.cursors || {},
     nodePanelPresence: state.nodePanelPresence || {},
     isLeader: state.isLeader || false,
-    leaderId: collaborationManager.getLeaderId(),
     isEnabled: isCollaborationEnabled && canEdit,
     startCursorTracking,
     stopCursorTracking,

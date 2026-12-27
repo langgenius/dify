@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "断开 {{name}}？",
   "mcpServer.endsIfUnused": "闲置到期",
   "mcpServer.noAgents": "没有已连接的 Agent",
-  "mcpServer.offDescription": "管理员开启前，Agent 无法连接。关闭期间，已有的连接也会停止工作。",
+  "mcpServer.offDescription": "MCP 服务器关闭期间，Agent 无法连接，已有连接也会暂停使用。",
   "mcpServer.offTitle": "此部署已关闭 MCP 服务器",
   "mcpServer.statusOff": "MCP：已关闭",
   "mcpServer.statusOn": "MCP：已开启",

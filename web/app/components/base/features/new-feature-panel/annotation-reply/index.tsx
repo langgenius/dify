@@ -6,13 +6,12 @@ import { Dialog } from '@langgenius/dify-ui/dialog'
 import { produce } from 'immer'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useLocation } from 'react-router'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
 import AnnotationFullContent from '@/app/components/billing/annotation-full/modal'
 import { toast } from '@/app/notifications'
 import { ANNOTATION_DEFAULT } from '@/config'
-import Link from '@/next/link'
-import { usePathname } from '@/next/navigation'
 import { getErrorMessage } from '@/utils/error-message'
 import ConfigParamModal from './config-param-modal'
 import useAnnotationConfig from './use-annotation-config'
@@ -24,7 +23,7 @@ type Props = {
 
 const AnnotationReply = ({ disabled, onChange }: Props) => {
   const { t } = useTranslation(['appDebug', 'common', 'modelProvider'])
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const matched = /\/app\/([^/]+)/.exec(pathname)
   const appId = matched?.length && matched[1] ? matched[1] : ''
   const featuresStore = useFeaturesStore()
@@ -144,10 +143,7 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
                     <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
                     {t(($) => $['operation.params'], { ns: 'common' })}
                   </Button>
-                  <Link
-                    href={`/app/${appId}/annotations`}
-                    className={cn(buttonVariants(), 'w-44.5')}
-                  >
+                  <Link to={`/app/${appId}/annotations`} className={cn(buttonVariants(), 'w-44.5')}>
                     <span aria-hidden="true" className="i-ri-external-link-line size-4" />
                     {t(($) => $['feature.annotation.cacheManagement'], { ns: 'appDebug' })}
                   </Link>

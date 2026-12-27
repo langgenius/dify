@@ -1,5 +1,3 @@
-'use client'
-
 import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
 import type { BuiltInMetadataItem, MetadataItem } from '../types'
 import { Button } from '@langgenius/dify-ui/button'

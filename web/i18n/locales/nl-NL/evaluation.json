@@ -148,7 +148,7 @@
   "metrics.nodesAll": "Alle nodes",
   "metrics.nodesLabel": "Nodebereik",
   "metrics.nodesSelected": "Geselecteerde nodes",
-  "metrics.nodesSelectedCount": "{{selected}} / {{total}} nodes",
+  "metrics.nodesSelectedCount": "{{selected}} / {{total}} knooppunten",
   "metrics.remove": "Metriek verwijderen",
   "metrics.searchPlaceholder": "Metrieken zoeken",
   "metrics.title": "Metrieken",

@@ -1,10 +1,8 @@
-'use client'
-
 import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { PromptItem, PromptVariable } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { produce } from 'immer'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MAX_PROMPT_MESSAGE_LENGTH } from '@/config'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
@@ -165,4 +163,4 @@ const Prompt = ({
   )
 }
 
-export default memo(Prompt)
+export default Prompt

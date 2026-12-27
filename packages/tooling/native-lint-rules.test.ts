@@ -154,15 +154,6 @@ it('preserves dist and node_modules import restrictions across web, service, the
       ])
     }
 
-    for (const file of [
-      'packages/openapi-content-mapper/test/runtime.test.mjs',
-      'packages/openapi-content-mapper/integration/compare.mjs',
-    ]) {
-      expect(test.lint(source, file).map((d) => [d.code, d.labels[0]!.span.line])).toEqual([
-        ['eslint(no-restricted-imports)', 2],
-      ])
-    }
-
     expect(test.lint(source, 'packages/dev-proxy/bin/dev-proxy.js')).toEqual([])
   } finally {
     test.close()
@@ -183,7 +174,7 @@ it('blocks CommonJS require paths into node_modules and local dist in .cjs files
         "const g = require('../dist/helper')",
         'void a; void b; void c; void d; void e; void f; void g',
       ].join('\n'),
-      'packages/openapi-content-mapper/vscode/extension.cjs',
+      'packages/example/src/extension.cjs',
     )
     expect(
       blocked.map((d) => [d.code, d.labels[0]!.span.line] as const).sort((a, b) => a[1] - b[1]),
@@ -199,7 +190,7 @@ it('blocks CommonJS require paths into node_modules and local dist in .cjs files
         "const helper = require('../dist-utils/foo')",
         'void fs; void pdfjs; void ajv; void helper',
       ].join('\n'),
-      'packages/openapi-content-mapper/vscode/allowed.cjs',
+      'packages/example/src/allowed.cjs',
     )
     expect(allowed).toEqual([])
 
@@ -389,6 +380,57 @@ it('restricts @langgenius/dify-ui/drawer imports in web/ while allowing sheet an
       'packages/dify-ui-docs/src/examples/drawer.tsx',
     ]) {
       expect(test.lint(drawerSource, file)).toEqual([])
+    }
+  } finally {
+    test.close()
+  }
+})
+
+it('blocks es-toolkit and es-toolkit/compat root barrel imports in web/ while allowing subpath imports', () => {
+  const test = fixture()
+  try {
+    const blockedSource = [
+      "import { noop } from 'es-toolkit'",
+      "import { debounce } from 'es-toolkit/compat'",
+      "import type { DebouncedFunc } from 'es-toolkit/compat'",
+      'export type Fn = DebouncedFunc<typeof noop>',
+      'export const run = debounce(noop, 100)',
+    ].join('\n')
+
+    const allowedSource = [
+      "import { uniqBy } from 'es-toolkit/array'",
+      "import { noop } from 'es-toolkit/function'",
+      "import { cloneDeep } from 'es-toolkit/object'",
+      "import { isEqual } from 'es-toolkit/predicate'",
+      "import debounce from 'es-toolkit/compat/debounce'",
+      "import get from 'es-toolkit/compat/get'",
+      'export const helpers = { uniqBy, noop, cloneDeep, isEqual, debounce, get }',
+    ].join('\n')
+
+    const expectedRootMessage =
+      'Import from an es-toolkit category subpath (for example, `es-toolkit/array`, `es-toolkit/function`, `es-toolkit/object`, `es-toolkit/predicate`, `es-toolkit/string`) instead of the `es-toolkit` root barrel.'
+    const expectedCompatMessage =
+      'Import individual functions from `es-toolkit/compat/<fn>` (for example, `es-toolkit/compat/debounce` or `es-toolkit/compat/get`) instead of the `es-toolkit/compat` root barrel.'
+
+    for (const file of [
+      'web/components/example.tsx',
+      'web/service/client.ts',
+      'web/features/theme/provider.tsx',
+      'web/components/example.spec.tsx',
+      'web/components/__tests__/example.test.tsx',
+    ]) {
+      const blocked = test.lint(blockedSource, file)
+      expect(
+        blocked
+          .map((d) => [d.code, d.labels[0]!.span.line, d.help] as const)
+          .sort((a, b) => a[1] - b[1]),
+      ).toEqual([
+        ['eslint(no-restricted-imports)', 1, expectedRootMessage],
+        ['eslint(no-restricted-imports)', 2, expectedCompatMessage],
+        ['eslint(no-restricted-imports)', 3, expectedCompatMessage],
+      ])
+
+      expect(test.lint(allowedSource, file)).toEqual([])
     }
   } finally {
     test.close()

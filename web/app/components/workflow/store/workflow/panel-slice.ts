@@ -22,6 +22,7 @@ export type PanelSliceShape = {
   setShowInputsPanel: (showInputsPanel: boolean) => void
   showDebugAndPreviewPanel: boolean
   setShowDebugAndPreviewPanel: (showDebugAndPreviewPanel: boolean) => void
+  debugPreviewController: AbortController
   showCommentsPanel: boolean
   setShowCommentsPanel: (showCommentsPanel: boolean) => void
   showUserComments: boolean
@@ -62,6 +63,7 @@ export const createPanelSlice: StateCreator<PanelSliceShape> = (set) => ({
   showInputsPanel: false,
   setShowInputsPanel: (showInputsPanel) => set(() => ({ showInputsPanel })),
   showDebugAndPreviewPanel: false,
+  debugPreviewController: new AbortController(),
   setShowDebugAndPreviewPanel: (showDebugAndPreviewPanel) =>
     set(() => ({ showDebugAndPreviewPanel })),
   showCommentsPanel: false,

@@ -27,7 +27,6 @@ class _UnsupportedContent:
 
 type _NonStringContent = int | float | list[str] | dict[str, str] | _UnsupportedContent
 type _NonActionListPayload = list[int | list[str] | dict[str, str]]
-type _UnsupportedActionInput = int | float | bool | list[str]
 
 
 def _text_items(result: list[str | AgentScratchpadUnit.Action]) -> list[str]:
@@ -84,14 +83,11 @@ class TestCotAgentOutputParser:
         result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
         assert "".join(_text_items(result)) == "hello world"
 
-    def test_stream_empty_string(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
-        chunks = [make_chunk("")]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert result == []
-
-    def test_stream_none_content(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
-        chunks = [make_chunk(None)]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
+    @pytest.mark.parametrize("content", ["", None])
+    def test_stream_empty_content(
+        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], content: str | None
+    ) -> None:
+        result = list(CotAgentOutputParser.handle_react_stream_output([make_chunk(content)], usage_dict))
         assert result == []
 
     @pytest.mark.parametrize("content", [123, 12.5, [], {}, _UnsupportedContent()])
@@ -125,22 +121,29 @@ class TestCotAgentOutputParser:
         content = '[{"action": "lookup", "input": "abc"}]'
         chunks = [make_chunk(content)]
         result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert [item for item in result if isinstance(item, AgentScratchpadUnit.Action)] == [
-            AgentScratchpadUnit.Action(action_name="lookup", action_input="abc")
-        ]
+        assert result == ["[", AgentScratchpadUnit.Action(action_name="lookup", action_input="abc"), "]"]
 
-    def test_json_missing_fields_returns_string(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
-        content = '{"foo": "bar"}'
-        chunks = [make_chunk(content)]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        # Expect the serialized JSON to be yielded as a single element.
-        assert result == [json.dumps({"foo": "bar"})]
-
-    def test_invalid_json_string_input(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
-        content = "{invalid json}"
-        chunks = [make_chunk(content)]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert any("invalid json" in str(r) for r in result)
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param('{"foo": "bar"}', id="no-input"),
+            pytest.param('{"action": ["search"], "action_input": {"q": "x"}}', id="list-name"),
+            pytest.param('{"action": "search", "action_input": 42}', id="int-input"),
+            pytest.param('{"action": "search", "action_input": 1.5}', id="float-input"),
+            pytest.param('{"action": "search", "action_input": true}', id="bool-input"),
+            pytest.param('{"action": "search", "action_input": ["x"]}', id="list-input"),
+            pytest.param('{"姓名": "张三"}', id="non-ascii"),
+            pytest.param("{invalid json}", id="invalid-json"),
+            pytest.param('{"foo": "bar"', id="unclosed-json"),
+            pytest.param("{", id="opening-brace"),
+            pytest.param("}", id="closing-brace"),
+        ],
+    )
+    def test_json_without_usable_action_is_one_text_item(
+        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], content: str
+    ) -> None:
+        result = list(CotAgentOutputParser.handle_react_stream_output([make_chunk(content)], usage_dict))
+        assert result == [content]
 
     def test_json_split_across_chunks(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
         chunks = [
@@ -151,68 +154,59 @@ class TestCotAgentOutputParser:
         result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
         assert result == [AgentScratchpadUnit.Action(action_name="multi", action_input="step")]
 
-    def test_unclosed_json_at_end(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
-        chunks = [make_chunk('{"foo": "bar"')]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        text_items = _text_items(result)
-        assert any('{"foo": "bar"' in item for item in text_items)
-
     # --------------------------------------------------------
     # Code block JSON extraction
     # --------------------------------------------------------
 
-    def test_code_block_json_valid(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
-        content = """```json
-{"action": "lookup", "input": "abc"}
-```"""
-        chunks = [make_chunk(content)]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert [item for item in result if isinstance(item, AgentScratchpadUnit.Action)] == [
-            AgentScratchpadUnit.Action(action_name="lookup", action_input="abc")
-        ]
-
-    def test_code_block_multiple_json(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
-        # Multiple JSON objects inside single code fence (invalid combined JSON)
-        # Parser should safely ignore invalid combined block
-        content = """```json
-{"action": "a1", "input": "x"}
-{"action": "a2", "input": "y"}
-```"""
-        chunks = [make_chunk(content)]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        # No valid parsed action expected due to invalid combined JSON
-        assert not any(isinstance(item, AgentScratchpadUnit.Action) for item in result)
-        assert isinstance(result, list)
-
-    def test_code_block_invalid_json(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
-        content = """```json
-{invalid}
-```"""
-        chunks = [make_chunk(content)]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert result
-
-    def test_unclosed_code_block(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
-        chunks = [make_chunk('```json {"a":1}')]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        text_items = _text_items(result)
-        assert any('```json {"a":1}' in item for item in text_items)
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param(
+                '```json\n{"action": "a1", "input": "x"}\n{"action": "a2", "input": "y"}\n```', id="two-json-objects"
+            ),
+            pytest.param("```json\n{invalid}\n```", id="invalid-json"),
+            pytest.param('```json {"a":1}', id="unclosed"),
+            pytest.param("```json", id="language-only"),
+            pytest.param("```", id="fence-only"),
+        ],
+    )
+    def test_code_block_without_parsable_json_is_returned_as_text(
+        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], content: str
+    ) -> None:
+        result = list(CotAgentOutputParser.handle_react_stream_output([make_chunk(content)], usage_dict))
+        # The opening fence yields empty text deltas; the block itself is flushed as one item.
+        assert [item for item in result if item != ""] == [content]
 
     # --------------------------------------------------------
     # Payloads that do not follow the single-action prompt format
     # --------------------------------------------------------
 
-    def test_code_block_action_list_uses_first_action(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]
+    @pytest.mark.parametrize(
+        ("payload", "expected"),
+        [
+            pytest.param(
+                '{"action": "lookup", "input": "abc"}',
+                AgentScratchpadUnit.Action(action_name="lookup", action_input="abc"),
+                id="object",
+            ),
+            pytest.param(
+                '[{"action": "a1", "action_input": {"q": 1}}, {"action": "a2", "action_input": {"q": 2}}]',
+                AgentScratchpadUnit.Action(action_name="a1", action_input={"q": 1}),
+                id="list-uses-first-action",
+            ),
+        ],
+    )
+    def test_code_block_yields_one_action(
+        self,
+        make_chunk: _MakeChunk,
+        usage_dict: dict[str, LLMUsage],
+        payload: str,
+        expected: AgentScratchpadUnit.Action,
     ) -> None:
-        content = """```json
-[{"action": "a1", "action_input": {"q": 1}}, {"action": "a2", "action_input": {"q": 2}}]
-```"""
-        chunks = [make_chunk(content)]
+        chunks = [make_chunk(f"```json\n{payload}\n```")]
         result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert [item for item in result if isinstance(item, AgentScratchpadUnit.Action)] == [
-            AgentScratchpadUnit.Action(action_name="a1", action_input={"q": 1})
-        ]
+        # Fence characters are replaced by empty text deltas.
+        assert [item for item in result if item != ""] == [expected]
 
     @pytest.mark.parametrize(
         "payload",
@@ -233,91 +227,59 @@ class TestCotAgentOutputParser:
     @pytest.mark.parametrize(
         "content",
         [
+            # Extra keys do not replace the action name.
             '{"action": "search", "action_input": {"q": "x"}, "reason": "need data"}',
             '{"reason": "need data", "action": "search", "action_input": {"q": "x"}}',
             '{"tool_name": "search", "tool_input": {"q": "x"}, "thought": "need data"}',
-        ],
-    )
-    def test_extra_keys_do_not_replace_action_name(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], content: str
-    ) -> None:
-        chunks = [make_chunk(content)]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert result == [AgentScratchpadUnit.Action(action_name="search", action_input={"q": "x"})]
-
-    @pytest.mark.parametrize(
-        "content",
-        [
+            # The priority of name keys does not depend on their order.
             '{"action": "search", "name": "wrong", "action_input": {"q": "x"}}',
             '{"name": "wrong", "action": "search", "action_input": {"q": "x"}}',
             '{"tool": "search", "name": "wrong", "action_input": {"q": "x"}}',
             '{"name": "wrong", "tool": "search", "action_input": {"q": "x"}}',
             '{"action_name": "search", "tool": "wrong", "action_input": {"q": "x"}}',
             '{"tool": "wrong", "action_name": "search", "action_input": {"q": "x"}}',
+            # An unknown name key is still accepted.
+            '{"function": "search", "function_input": {"q": "x"}}',
         ],
     )
-    def test_name_key_priority_ignores_key_order(
+    def test_action_name_key_selection(
         self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], content: str
     ) -> None:
         chunks = [make_chunk(content)]
         result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
         assert result == [AgentScratchpadUnit.Action(action_name="search", action_input={"q": "x"})]
 
-    def test_unknown_name_key_is_still_accepted(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
-        chunks = [make_chunk('{"function": "search", "function_input": {"q": "x"}}')]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert result == [AgentScratchpadUnit.Action(action_name="search", action_input={"q": "x"})]
-
-    def test_non_string_action_name_returns_string(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]
-    ) -> None:
-        payload = {"action": ["search"], "action_input": {"q": "x"}}
-        chunks = [make_chunk(json.dumps(payload))]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert result == [json.dumps(payload)]
-
-    @pytest.mark.parametrize("action_input", [42, 1.5, True, ["x"]])
-    def test_unsupported_action_input_type_returns_string(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], action_input: _UnsupportedActionInput
-    ) -> None:
-        payload = {"action": "search", "action_input": action_input}
-        chunks = [make_chunk(json.dumps(payload))]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert result == [json.dumps(payload)]
-
-    def test_non_action_json_keeps_non_ascii_text(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]
-    ) -> None:
-        chunks = [make_chunk('{"姓名": "张三"}')]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert result == ['{"姓名": "张三"}']
-
     # --------------------------------------------------------
     # Action / Thought prefix handling
     # --------------------------------------------------------
 
     @pytest.mark.parametrize(
-        "content",
+        ("content", "expected"),
         [
-            " action: something",
-            " ACTION: something",
-            " thought: reasoning",
-            " THOUGHT: reasoning",
+            (" action: something", "  something"),
+            (" ACTION: something", "  something"),
+            (" thought: reasoning", "  reasoning"),
+            (" THOUGHT: reasoning", "  reasoning"),
+            ("action:", ""),
+            ("thought:", ""),
+            # A complete marker at the end of the stream is consumed.
+            ("hello action:", "hello "),
+            ("hello thought:", "hello "),
+            ("hello ACTION:", "hello "),
+            ("hello THOUGHT:", "hello "),
+            # A marker inside a word is ordinary text.
+            ("xaction: test", "xaction: test"),
+            # An incomplete marker after a complete one is flushed (issue #43350).
+            ("thought: ok\nhello acti", " ok\nhello acti"),
+            ("   ", "   "),
         ],
     )
-    def test_prefix_handling(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], content: str) -> None:
+    def test_prefix_handling(
+        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], content: str, expected: str
+    ) -> None:
         chunks = [make_chunk(content)]
         result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        joined = "".join(str(item) for item in result)
-        expected_word = "something" if "action:" in content.lower() else "reasoning"
-        assert expected_word in joined
-        assert "action:" not in joined.lower()
-        assert "thought:" not in joined.lower()
-
-    def test_prefix_mid_word_yield_delta_branch(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
-        chunks = [make_chunk("xaction: test")]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert "x" in "".join(map(str, result))
+        assert "".join(_text_items(result)) == expected
 
     # --------------------------------------------------------
     # Trailing incomplete marker prefixes (issue #43350)
@@ -343,27 +305,6 @@ class TestCotAgentOutputParser:
             result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
             assert "".join(_text_items(result)) == text
 
-    def test_trailing_incomplete_prefix_after_complete_marker(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]
-    ) -> None:
-        text = "thought: ok\nhello acti"
-        chunks = [make_chunk(text)]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        joined = "".join(_text_items(result))
-        assert "ok" in joined
-        assert "hello acti" in joined
-
-    @pytest.mark.parametrize("marker", ["action:", "thought:", "ACTION:", "THOUGHT:"])
-    def test_complete_trailing_marker_still_consumed(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], marker: str
-    ) -> None:
-        chunks = [make_chunk(f"hello {marker}")]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        joined = "".join(_text_items(result)).lower()
-        assert "hello" in joined
-        assert "action:" not in joined
-        assert "thought:" not in joined
-
     # --------------------------------------------------------
     # Mixed streaming scenarios
     # --------------------------------------------------------
@@ -372,56 +313,24 @@ class TestCotAgentOutputParser:
         content = 'start {"action": "mix", "input": "1"} end'
         chunks = [make_chunk(content)]
         result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        # JSON action should be parsed
-        assert [item for item in result if isinstance(item, AgentScratchpadUnit.Action)] == [
-            AgentScratchpadUnit.Action(action_name="mix", action_input="1")
-        ]
-        # Ensure surrounding text is streamed (character-level)
-        joined = "".join(r for r in result if isinstance(r, str))
-        assert "start" in joined
-        assert "end" in joined
+        action = AgentScratchpadUnit.Action(action_name="mix", action_input="1")
+        # Surrounding text is streamed character by character.
+        assert result == [*"start ", action, *" end"]
 
     def test_multiple_code_blocks_in_stream(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
         content = '```json\n{"action":"a1","input":"x"}\n```middle```json\n{"action":"a2","input":"y"}\n```'
         chunks = [make_chunk(content)]
         result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert [item for item in result if isinstance(item, AgentScratchpadUnit.Action)] == [
+        assert [item for item in result if item != ""] == [
             AgentScratchpadUnit.Action(action_name="a1", action_input="x"),
+            *"middle",
             AgentScratchpadUnit.Action(action_name="a2", action_input="y"),
         ]
 
     def test_backtick_noise(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
-        chunks = [make_chunk("text with ` random ` backticks")]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert "text with" in "".join(_text_items(result))
-
-    # --------------------------------------------------------
-    # Boundary & edge inputs
-    # --------------------------------------------------------
-
-    @pytest.mark.parametrize(
-        "content",
-        [
-            "```",
-            "{",
-            "}",
-            "```json",
-            "action:",
-            "thought:",
-            "   ",
-        ],
-    )
-    def test_edge_inputs(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], content: str) -> None:
-        chunks = [make_chunk(content)]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        joined = "".join(_text_items(result))
-        if content == "   ":
-            assert result == [] or joined == content
-        if content in {"```", "{", "}", "```json"}:
-            assert content in joined
-        if content.lower() in {"action:", "thought:"}:
-            assert "action:" not in joined.lower()
-            assert "thought:" not in joined.lower()
+        content = "text with ` random ` backticks"
+        result = list(CotAgentOutputParser.handle_react_stream_output([make_chunk(content)], usage_dict))
+        assert "".join(_text_items(result)) == content
 
 
 class TestCotAgentOutputParserJsonStringContext:
@@ -433,60 +342,53 @@ class TestCotAgentOutputParserJsonStringContext:
     stream, and braces outside a payload must not be buffered as payload text.
     """
 
-    @staticmethod
-    def _actions(result: list[str | AgentScratchpadUnit.Action]) -> list[AgentScratchpadUnit.Action]:
-        return [item for item in result if isinstance(item, AgentScratchpadUnit.Action)]
-
-    @staticmethod
-    def _text(result: list[str | AgentScratchpadUnit.Action]) -> str:
-        return "".join(item for item in result if isinstance(item, str))
-
-    def test_closing_brace_inside_action_input_string(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]
+    @pytest.mark.parametrize(
+        ("content", "action_name", "action_input", "text"),
+        [
+            pytest.param(
+                '{"action": "search", "input": "close } brace"}', "search", "close } brace", "", id="closing-brace"
+            ),
+            pytest.param(
+                '{"action": "search", "input": "say \\"hi }\\" now"}',
+                "search",
+                'say "hi }" now',
+                "",
+                id="escaped-quote-around-brace",
+            ),
+            pytest.param(
+                '{"action": "code", "input": "values = {1, 2"}\nFinal Answer: done',
+                "code",
+                "values = {1, 2",
+                "\nFinal Answer: done",
+                id="unbalanced-opening-brace-keeps-following-text",
+            ),
+            pytest.param(
+                '{"action": "http", "input": {"url": "https://x/{id}", "body": {"tpl": "a}b"}}}',
+                "http",
+                {"url": "https://x/{id}", "body": {"tpl": "a}b"}},
+                "",
+                id="nested-input",
+            ),
+            pytest.param(
+                'the set } is empty\n{"action": "search", "input": "q"}',
+                "search",
+                "q",
+                "the set } is empty\n",
+                id="stray-closing-brace-in-prose",
+            ),
+        ],
+    )
+    def test_braces_do_not_move_the_payload_boundary(
+        self,
+        make_chunk: _MakeChunk,
+        usage_dict: dict[str, LLMUsage],
+        content: str,
+        action_name: str,
+        action_input: str | dict[str, object],
+        text: str,
     ) -> None:
-        content = '{"action": "search", "input": "close } brace"}'
-        chunks = [make_chunk(content)]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert self._actions(result) == [AgentScratchpadUnit.Action(action_name="search", action_input="close } brace")]
-
-    def test_escaped_quote_around_brace_in_action_input(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]
-    ) -> None:
-        content = '{"action": "search", "input": "say \\"hi }\\" now"}'
-        chunks = [make_chunk(content)]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert self._actions(result) == [
-            AgentScratchpadUnit.Action(action_name="search", action_input='say "hi }" now')
+        result = list(CotAgentOutputParser.handle_react_stream_output([make_chunk(content)], usage_dict))
+        assert [item for item in result if isinstance(item, AgentScratchpadUnit.Action)] == [
+            AgentScratchpadUnit.Action(action_name=action_name, action_input=action_input)
         ]
-
-    def test_unbalanced_opening_brace_in_action_input_keeps_following_text(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]
-    ) -> None:
-        content = '{"action": "code", "input": "values = {1, 2"}\nFinal Answer: done'
-        chunks = [make_chunk(content)]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert self._actions(result) == [AgentScratchpadUnit.Action(action_name="code", action_input="values = {1, 2")]
-        assert "Final Answer: done" in self._text(result)
-
-    def test_nested_input_keeps_braces_in_strings(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]
-    ) -> None:
-        content = '{"action": "http", "input": {"url": "https://x/{id}", "body": {"tpl": "a}b"}}}'
-        chunks = [make_chunk(content)]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert self._actions(result) == [
-            AgentScratchpadUnit.Action(
-                action_name="http",
-                action_input={"url": "https://x/{id}", "body": {"tpl": "a}b"}},
-            )
-        ]
-        assert self._text(result).strip() == ""
-
-    def test_stray_closing_brace_in_prose_does_not_swallow_the_action(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]
-    ) -> None:
-        content = 'the set } is empty\n{"action": "search", "input": "q"}'
-        chunks = [make_chunk(content)]
-        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
-        assert self._actions(result) == [AgentScratchpadUnit.Action(action_name="search", action_input="q")]
-        assert self._text(result).strip() == "the set } is empty"
+        assert "".join(item for item in result if isinstance(item, str)) == text

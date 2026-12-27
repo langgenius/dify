@@ -440,18 +440,6 @@ class TestMCPClient:
             assert client._initialized is True
             mock_initialize.assert_called_once()
 
-    def test_context_manager_exit(self) -> None:
-        """Test context manager exit."""
-        client = MCPClient(server_url="http://test.example.com")
-
-        with patch.object(client, "cleanup") as mock_cleanup:
-            exc_type: type[BaseException] | None = None
-            exc_val: BaseException | None = None
-            exc_tb: TracebackType | None = None
-            client.__exit__(exc_type, exc_val, exc_tb)
-
-            mock_cleanup.assert_called_once()
-
     def test_list_tools_not_initialized(self) -> None:
         """Test list_tools when session not initialized."""
         client = MCPClient(server_url="http://test.example.com")

@@ -2,7 +2,6 @@ import type { ScheduleTriggerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   TimePicker,
@@ -144,4 +143,4 @@ const Panel = ({ id, data }: NodePanelProps<ScheduleTriggerNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

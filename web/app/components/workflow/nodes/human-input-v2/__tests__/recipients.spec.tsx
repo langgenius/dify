@@ -80,7 +80,7 @@ describe('recipient selection through generated queries', () => {
     contactApi.batch.mockResolvedValue({ data: [{ ...contact, im_providers: ['feishu'] }] })
     const user = userEvent.setup()
     const observe = vi.fn()
-    renderContactOwner(<Harness observe={observe} />, 'editor')
+    renderContactOwner(<Harness observe={observe} />)
     await openPicker(user)
     await user.click(await screen.findByRole('option', { name: /^Evan Zhang/ }))
     expect(await screen.findByLabelText(/^Evan Zhang.*contactSource\.workspace$/)).toBeVisible()
@@ -91,12 +91,12 @@ describe('recipient selection through generated queries', () => {
   it('restores selected contacts through the editor-safe batch when the node reopens', async () => {
     const selected: HumanInputV2Recipient[] = [{ type: 'contact', contact_id: contact.id }]
     const observe = vi.fn()
-    const first = renderContactOwner(<Harness initial={selected} observe={observe} />, 'editor')
+    const first = renderContactOwner(<Harness initial={selected} observe={observe} />)
     expect(await screen.findByText(contact.name)).toBeVisible()
     first.unmount()
     first.client.clear()
 
-    renderContactOwner(<Harness initial={selected} observe={observe} />, 'editor')
+    renderContactOwner(<Harness initial={selected} observe={observe} />)
     expect(await screen.findByText(contact.name)).toBeVisible()
     expect(contactApi.batch).toHaveBeenCalledTimes(2)
     expect(contactApi.options).not.toHaveBeenCalled()
@@ -501,29 +501,34 @@ describe('recipient selection through generated queries', () => {
     expect(observe).not.toHaveBeenCalled()
   })
 
-  it('shows the count for an existing workspace recipient to a workspace manager', async () => {
-    renderContactOwner(<Harness initial={[{ type: 'all_workspace_contacts' }]} />)
-    expect(await screen.findByText('7')).toBeVisible()
-  })
+  it.each([true, false])(
+    'shows the workspace recipient count to a read-only viewer with RBAC enabled=%s',
+    async (rbacEnabled) => {
+      renderContactOwner(<Harness initial={[{ type: 'all_workspace_contacts' }]} readonly />, {
+        rbacEnabled,
+      })
+      expect(await screen.findByText('7')).toBeVisible()
+      expect(contactApi.memberContactCount).toHaveBeenCalledOnce()
+      expect(contactApi.contacts).not.toHaveBeenCalled()
+      expect(contactApi.options).not.toHaveBeenCalled()
+    },
+  )
 
-  it('shows the workspace recipient count in the picker to a workspace manager', async () => {
-    const user = userEvent.setup()
-    renderContactOwner(<Harness />)
-    await openPicker(user)
-    const workspace = await screen.findByRole('option', { name: 'QA workspace' })
-    expect(await within(workspace).findByText('7')).toBeVisible()
-  })
-
-  it('selects all workspace contacts without reading the directory for a count', async () => {
+  it('lets an editor select all workspace contacts when the count is unavailable', async () => {
+    contactApi.memberContactCount.mockRejectedValue(new Error('Count unavailable'))
     const user = userEvent.setup()
     const observe = vi.fn()
-    renderContactOwner(<Harness observe={observe} />, 'editor')
+    renderContactOwner(<Harness observe={observe} />, {
+      role: 'editor',
+      permissionKeys: ['app.acl.edit'],
+    })
     await openPicker(user)
     const workspace = await screen.findByRole('option', { name: 'QA workspace' })
     expect(within(workspace).queryByText('7')).not.toBeInTheDocument()
     await user.click(workspace)
     expect(observe).toHaveBeenLastCalledWith([{ type: 'all_workspace_contacts' }])
     expect(screen.queryByText('7')).not.toBeInTheDocument()
+    expect(contactApi.memberContactCount).toHaveBeenCalledOnce()
     expect(contactApi.contacts).not.toHaveBeenCalled()
   })
 

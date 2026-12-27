@@ -111,8 +111,10 @@ class TestAppImportApiCases:
 
     @staticmethod
     @pytest.mark.usefixtures("app_query_services")
-    @pytest.mark.parametrize("confirm", [False, True])
-    @pytest.mark.parametrize("overwrite", [False, True])
+    @pytest.mark.parametrize(
+        ("confirm", "overwrite"),
+        [(confirm, overwrite) for confirm in (False, True) for overwrite in (False, True)],
+    )
     @pytest.mark.parametrize("status", list(ImportStatus))
     def test_import_transaction_and_response_contract(
         app: Flask,
@@ -609,8 +611,10 @@ class TestRosterPackageRoutesCases:
             _post(app, imports, **kwargs)
 
     @staticmethod
-    @pytest.mark.parametrize("from_url", [False, True])
-    @pytest.mark.parametrize("app_id", [None, "existing"])
+    @pytest.mark.parametrize(
+        ("from_url", "app_id"),
+        [(from_url, app_id) for from_url in (False, True) for app_id in (None, "existing")],
+    )
     @pytest.mark.parametrize("status", [ImportStatus.COMPLETED, ImportStatus.PENDING, ImportStatus.FAILED])
     def test_ordinary_package_import_uses_dsl_permissions_and_confirmation(
         app: Flask,
@@ -986,6 +990,20 @@ class _CheckDependenciesServices:
     rbac: object
 
 
+_CHECK_DEPS_HTTP_APP: Flask | None = None
+
+
+def _get_check_deps_http_app() -> Flask:
+    global _CHECK_DEPS_HTTP_APP
+    if _CHECK_DEPS_HTTP_APP is None:
+        http_app = Flask(__name__)
+        http_app.config["TESTING"] = True
+        api = ExternalApi(http_app)
+        api.add_resource(controller.AppImportCheckDependenciesApi, "/apps/imports/<string:app_id>/check-dependencies")
+        _CHECK_DEPS_HTTP_APP = http_app
+    return _CHECK_DEPS_HTTP_APP
+
+
 class TestAppImportCheckDependenciesRBACCases:
     """check-dependencies enforces PlainApp and AgentBehindApp RBAC checks with owner bypass."""
 
@@ -1019,11 +1037,8 @@ class TestAppImportCheckDependenciesRBACCases:
         services = _CheckDependenciesServices(apps=app_query_services.apps, rbac=rbac_domain.rbac)
         monkeypatch.setattr(locators, "application_services", lambda: services)
 
-        http_app = Flask(__name__)
-        http_app.config["TESTING"] = True
-        http_app.extensions["application_services"] = services
-        api = ExternalApi(http_app)
-        api.add_resource(controller.AppImportCheckDependenciesApi, "/apps/imports/<string:app_id>/check-dependencies")
+        http_app = _get_check_deps_http_app()
+        monkeypatch.setitem(http_app.extensions, "application_services", services)
         return http_app
 
     @staticmethod

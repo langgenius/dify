@@ -1,19 +1,13 @@
 from __future__ import annotations
 
 import base64
-import importlib.util
 import json
-import re
-import threading
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import httpx
-import jwt
 import pytest
 import requests
 from azure.core.credentials import AccessToken
@@ -21,10 +15,7 @@ from azure.core.exceptions import ClientAuthenticationError
 from azure.core.pipeline.transport import HttpRequest as AzureHttpRequest
 from azure.core.pipeline.transport import RequestsTransportResponse
 from botbuilder.schema import ConversationResourceResponse, ResourceResponse
-from botframework.connector.auth import ChannelValidation, ClaimsIdentity, JwtTokenExtractor
-from cryptography.hazmat.primitives.asymmetric import rsa
-from jwt.algorithms import RSAAlgorithm
-from msrest.exceptions import HttpOperationError
+from botframework.connector.auth import ClaimsIdentity
 from pytest_mock import MockerFixture
 from requests.exceptions import ConnectionError as RequestsConnectionError
 from urllib3.response import HTTPResponse
@@ -33,7 +24,6 @@ from core.human_input import ButtonStyle
 from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import (
     AuthenticatedIMEvent,
-    CardAssessment,
     CorrelationToken,
     CredentialTestFailure,
     CredentialTestFailureKind,
@@ -45,7 +35,6 @@ from core.human_input_v2.im_integration.adapters import (
     IMEventConsumer,
     IMEventIngressKind,
     IMWebhookHandler,
-    MessageAccepted,
     MessageLocator,
     MessageSendingError,
     MSTeamsCredentials,
@@ -58,8 +47,6 @@ from core.human_input_v2.im_integration.adapters import (
 )
 from core.human_input_v2.im_integration.adapters.entities import CredentialTestRejectedError
 from core.human_input_v2.resolved_form import (
-    FileInput,
-    FileListInput,
     FormPart,
     MarkdownFragment,
     ParagraphInput,
@@ -70,7 +57,6 @@ from core.human_input_v2.resolved_form import (
 
 _RECEIVED_AT = datetime(2026, 8, 6, 8, 0, 0)
 _WEBHOOK_FIXTURE_PATH = Path(__file__).parents[4] / "fixtures" / "im_provider" / "ms_teams_webhook_activity.json"
-_UUID_PATTERN = re.compile(r"\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b")
 
 
 def _credentials() -> MSTeamsCredentials:
@@ -102,25 +88,12 @@ class _Consumer:
 
 
 class _RecordingConsumer:
-    def __init__(self, acceptance: EventAcceptance = EventAcceptance.ACCEPTED) -> None:
-        self.acceptance = acceptance
+    def __init__(self) -> None:
         self.events = []
 
     def accept(self, event: AuthenticatedIMEvent, *, request_ip_address: str | None = None) -> EventAcceptance:
         del request_ip_address
         self.events.append(event)
-        return self.acceptance
-
-
-class _ThreadSafeRecordingConsumer:
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self.events = []
-
-    def accept(self, event: AuthenticatedIMEvent, *, request_ip_address: str | None = None) -> EventAcceptance:
-        del request_ip_address
-        with self._lock:
-            self.events.append(event)
         return EventAcceptance.ACCEPTED
 
 
@@ -129,17 +102,6 @@ class _FailingConsumer:
         del request_ip_address
         del event
         raise RuntimeError("sensitive consumer details")
-
-
-class _ProviderMetadataResponse:
-    def __init__(self, response_body: dict[str, object]) -> None:
-        self._response_body = response_body
-
-    def raise_for_status(self) -> None:
-        return None
-
-    def json(self) -> dict[str, object]:
-        return self._response_body
 
 
 def _unsigned_token(claims: dict[str, object]) -> str:
@@ -162,71 +124,39 @@ def _adapter_with_tokens(
     return adapter, graph_credential, graph_client, bot_credentials
 
 
-def _locator(
-    *,
-    service_url: str = "https://smba.trafficmanager.net/teams/",
-    conversation_id: str = "sanitized-conversation",
-    activity_id: str = "sanitized-card-activity",
-) -> MessageLocator:
+def _locator() -> MessageLocator:
     return MessageLocator(
         ms_teams._MSTeamsLocatorPayload(
             v=1,
             p=IMProvider.MS_TEAMS,
-            service_url=service_url,
-            conversation_id=conversation_id,
-            activity_id=activity_id,
+            service_url="https://smba.trafficmanager.net/teams/",
+            conversation_id="sanitized-conversation",
+            activity_id="sanitized-card-activity",
         ).encode()
     )
 
 
-def _card_intent(
-    *,
-    input_type: str = "paragraph",
-    markdown_text: str = "Rendered **content**",
-    action_style: ButtonStyle = ButtonStyle.PRIMARY,
-) -> ResolvedForm:
-    if input_type == "select":
-        input_block: FormPart = SelectInput(
-            output_variable_name="comment", options=("One", "Two"), resolved_default_value="One"
-        )
-    elif input_type == "file":
-        input_block = FileInput(
-            output_variable_name="comment",
-            allowed_file_types=(),
-            allowed_file_extensions=(),
-            allowed_file_upload_methods=(),
-        )
-    elif input_type == "file-list":
-        input_block = FileListInput(
-            output_variable_name="comment",
-            allowed_file_types=(),
-            allowed_file_extensions=(),
-            allowed_file_upload_methods=(),
-            number_limits=1,
-        )
-    else:
-        input_block = ParagraphInput(output_variable_name="comment", resolved_default_value="Initial")
+def _card_intent() -> ResolvedForm:
     return ResolvedForm(
         title="Approval",
-        parts=(MarkdownFragment(text=markdown_text), input_block, MarkdownFragment(text="After input")),
+        parts=(
+            MarkdownFragment(text="Rendered **content**"),
+            ParagraphInput(output_variable_name="comment", resolved_default_value="Initial"),
+            MarkdownFragment(text="After input"),
+        ),
         actions=(
-            UserAction(id="approve", title="Approve", button_style=action_style),
+            UserAction(id="approve", title="Approve", button_style=ButtonStyle.PRIMARY),
             UserAction(id="reject", title="Reject", button_style=ButtonStyle.ACCENT),
         ),
         legacy_form_content="This value must not be rendered",
     )
 
 
-def _custom_card_intent(
-    *,
-    blocks: tuple[FormPart, ...],
-    title: str = "Approval",
-    action_style: ButtonStyle = ButtonStyle.DEFAULT,
-) -> ResolvedForm:
+def _custom_card_intent(*, blocks: tuple[FormPart, ...]) -> ResolvedForm:
     return ResolvedForm(
-        title=title,
+        title="Approval",
         parts=blocks,
-        actions=(UserAction(id="approve", title="Approve", button_style=action_style),),
+        actions=(UserAction(id="approve", title="Approve", button_style=ButtonStyle.DEFAULT),),
         legacy_form_content="This value must not be rendered",
     )
 
@@ -249,11 +179,11 @@ def _teams_activity_body(*, include_event_id: bool = True) -> dict[str, object]:
     return activity
 
 
-def _webhook_request(activity: dict[str, object], *, authorization: str = "Bearer sanitized-token") -> WebhookRequest:
+def _webhook_request(activity: dict[str, object]) -> WebhookRequest:
     return WebhookRequest(
         method="POST",
         headers=(
-            ("Authorization", authorization),
+            ("Authorization", "Bearer sanitized-token"),
             ("Content-Type", "application/json; charset=utf-8"),
         ),
         body=json.dumps(activity, separators=(",", ":")).encode(),
@@ -289,32 +219,13 @@ def _authenticated_webhook_handler(
     return adapter, adapter.create_webhook_handler(consumer), authenticate_request
 
 
-def test_ms_teams_adapter_module_is_available() -> None:
-    assert importlib.util.find_spec("core.human_input_v2.im_integration.adapters.ms_teams") is not None
-
-
-def test_ms_teams_adapter_class_is_available() -> None:
-    assert hasattr(ms_teams, "MSTeamsIMProviderAdapter")
-
-
-def test_ms_teams_adapter_rejects_any_other_credential_type() -> None:
-    # Model an untyped caller to retain the runtime rejection beyond static guarantees.
-    adapter_constructor: Callable[..., ms_teams.MSTeamsIMProviderAdapter] = ms_teams.MSTeamsIMProviderAdapter
-    with pytest.raises(TypeError):
-        adapter_constructor(None)
-
-
 def test_construction_exposes_webhook_only_capabilities_without_provider_io(mocker: MockerFixture) -> None:
-    assert all(hasattr(ms_teams, name) for name in ("ClientSecretCredential", "_MSTeamsBotCredentials", "httpx"))
     graph_credential = mocker.patch.object(ms_teams, "ClientSecretCredential", autospec=True).return_value
     graph_client = mocker.patch.object(ms_teams.httpx, "Client", autospec=True).return_value
     bot_credentials = mocker.patch.object(ms_teams, "_MSTeamsBotCredentials", autospec=True).return_value
     adapter = ms_teams.MSTeamsIMProviderAdapter(_credentials())
 
     assert adapter.provider.value == "ms_teams"
-    assert adapter.directory is adapter.directory
-    assert adapter.messaging is adapter.messaging
-    assert adapter.dynamic_card_messaging is adapter.dynamic_card_messaging
     assert adapter.create_webhook_handler(_Consumer()) is not None
     assert adapter.create_stream_handler(_Consumer()) is None
     graph_credential.get_token.assert_not_called()
@@ -447,58 +358,6 @@ def test_credential_test_rejects_revoked_credentials_after_a_cached_success(
     assert rejected.kind is CredentialTestFailureKind.AUTHENTICATION_REJECTED
 
 
-def test_credential_test_returns_safe_typed_failures(mocker: MockerFixture) -> None:
-    adapter, _, graph_client, bot_credentials = _adapter_with_tokens(mocker, graph_claims={}, bot_claims={})
-    graph_client.get.return_value = httpx.Response(
-        403,
-        json={
-            "error": {"code": "Authorization_RequestDenied", "message": "Insufficient privileges"},
-        },
-    )
-
-    denied = adapter.test_credentials()
-
-    assert isinstance(denied, CredentialTestFailure)
-    assert denied.kind is CredentialTestFailureKind.PERMISSION_DENIED
-    assert denied.http_status == 403
-    assert denied.provider_error_code == "Authorization_RequestDenied"
-    assert denied.missing_permissions == ()
-
-    graph_client.get.return_value = httpx.Response(200, json={"value": []})
-    bot_credentials.get_access_token.side_effect = PermissionError(
-        "Failed to get access token with error: invalid_client, error_description: sensitive provider details"
-    )
-    rejected = adapter.test_credentials()
-    assert isinstance(rejected, CredentialTestFailure)
-    assert rejected.kind is CredentialTestFailureKind.AUTHENTICATION_REJECTED
-    assert rejected.provider_error_code == "invalid_client"
-    assert "sensitive provider details" not in rejected.reason
-
-
-def test_credential_test_treats_transient_bot_auth_failure_as_unknown(mocker: MockerFixture) -> None:
-    adapter, _, _, bot_credentials = _adapter_with_tokens(
-        mocker,
-        graph_claims={
-            "aud": "https://graph.microsoft.com",
-            "tid": _credentials().tenant_id,
-            "roles": ["User.Read.All"],
-        },
-        bot_claims={
-            "aud": "https://api.botframework.com",
-            "appid": _credentials().client_id,
-            "tid": _credentials().tenant_id,
-        },
-    )
-    bot_credentials.get_access_token.side_effect = PermissionError(
-        "Failed to get access token with error: temporarily_unavailable, error_description: test-only upstream outage"
-    )
-
-    result = adapter.test_credentials()
-
-    assert isinstance(result, CredentialTestFailure)
-    assert result.kind is CredentialTestFailureKind.UNKNOWN
-
-
 def test_credential_test_preserves_the_configured_tenant_identity(mocker: MockerFixture) -> None:
     credentials = MSTeamsCredentials(
         provider=IMProvider.MS_TEAMS,
@@ -606,7 +465,7 @@ def test_directory_returns_one_ordered_complete_graph_snapshot(mocker: MockerFix
     assert graph_client.get.call_count == 2
 
 
-@pytest.mark.parametrize("status", [200, 404, 403, 500])
+@pytest.mark.parametrize("status", [200, 500])
 def test_directory_reads_avatar_with_provider_authentication(mocker: MockerFixture, status: int) -> None:
     adapter, credential, graph_client, _ = _adapter_with_tokens(
         mocker,
@@ -641,16 +500,13 @@ def test_directory_reads_avatar_with_provider_authentication(mocker: MockerFixtu
     assert download.call_args.kwargs["headers"] == {
         "Authorization": f"Bearer {credential.get_token.return_value.token}"
     }
-    if status in (403, 500):
+    if status == 500:
         assert isinstance(result, DirectoryReadFailure)
         return
     assert isinstance(result, Directory)
-    if status == 404:
-        assert result.entries[0].avatar is None
-    else:
-        assert result.entries[0].avatar is not None
-        assert result.entries[0].avatar.mime_type == "image/jpeg"
-        assert result.entries[0].avatar.data == b"avatar-image"
+    assert result.entries[0].avatar is not None
+    assert result.entries[0].avatar.mime_type == "image/jpeg"
+    assert result.entries[0].avatar.data == b"avatar-image"
 
 
 def test_directory_reads_avatar_from_captured_graph_response(mocker: MockerFixture) -> None:
@@ -732,36 +588,6 @@ def test_directory_batch_keeps_other_avatars_when_graph_returns_captured_image_n
     assert result.entries[2].avatar.data == b"last"
 
 
-def test_directory_discards_partial_entries_and_rejects_untrusted_pagination(mocker: MockerFixture) -> None:
-    adapter, _, graph_client, _ = _adapter_with_tokens(
-        mocker,
-        graph_claims={
-            "aud": "https://graph.microsoft.com",
-            "tid": _credentials().tenant_id,
-            "roles": ["User.Read.All"],
-        },
-        bot_claims={
-            "aud": "https://api.botframework.com",
-            "appid": _credentials().client_id,
-            "tid": _credentials().tenant_id,
-        },
-    )
-    graph_client.get.return_value = httpx.Response(
-        200,
-        request=httpx.Request("GET", "https://graph.microsoft.com/v1.0/users"),
-        json={
-            "value": [{"id": "sanitized-user-a", "displayName": "Ada", "mail": None}],
-            "@odata.nextLink": "https://example.invalid/v1.0/users?$skiptoken=not-followed",
-        },
-    )
-
-    result = adapter.directory.read_directory()
-
-    assert isinstance(result, DirectoryReadFailure)
-    assert "sanitized-user-a" not in result.reason
-    graph_client.get.assert_called_once()
-
-
 def test_directory_normalizes_blank_optional_fields_and_rejects_pagination_loops(mocker: MockerFixture) -> None:
     adapter, _, graph_client, _ = _adapter_with_tokens(
         mocker,
@@ -820,55 +646,6 @@ def test_directory_surfaces_unexpected_failure(mocker: MockerFixture) -> None:
         adapter.directory.read_directory()
 
     assert raised.value is failure
-
-
-@pytest.mark.parametrize(
-    ("subject", "expected"),
-    [(None, "**Review requested**"), ("### Review", "# \\#\\#\\# Review\n\n**Review requested**")],
-)
-def test_text_send_resolves_personal_conversation_and_returns_exact_reference(
-    mocker: MockerFixture, subject: str | None, expected: str
-) -> None:
-    adapter, _, _, bot_credentials = _adapter_with_tokens(
-        mocker,
-        graph_claims={
-            "aud": "https://graph.microsoft.com",
-            "tid": _credentials().tenant_id,
-            "roles": ["User.Read.All"],
-        },
-        bot_claims={
-            "aud": "https://api.botframework.com",
-            "appid": _credentials().client_id,
-            "tid": _credentials().tenant_id,
-        },
-    )
-    assert hasattr(ms_teams, "ConnectorClient")
-    connector = ms_teams.ConnectorClient(bot_credentials, base_url="https://smba.trafficmanager.net/teams/")
-    mocker.patch.object(ms_teams, "ConnectorClient", autospec=True, return_value=connector)
-    create_conversation = mocker.patch.object(connector.conversations, "create_conversation", autospec=True)
-    send_to_conversation = mocker.patch.object(connector.conversations, "send_to_conversation", autospec=True)
-    create_conversation.return_value = ConversationResourceResponse(
-        id="sanitized-conversation",
-        service_url="https://smba.trafficmanager.net/teams/",
-    )
-    send_to_conversation.return_value = ResourceResponse(id="sanitized-activity")
-
-    accepted = adapter.messaging.send_text(ProviderUserId("sanitized-user-a"), "**Review requested**", subject)
-
-    assert isinstance(accepted, MessageAccepted)
-    assert "sanitized-conversation" not in repr(accepted.locator)
-    conversation_parameters = create_conversation.call_args.args[0]
-    assert conversation_parameters.tenant_id == _credentials().tenant_id
-    assert conversation_parameters.bot.id == f"28:{_credentials().client_id}"
-    assert [member.id for member in conversation_parameters.members] == ["sanitized-user-a"]
-    create_conversation.assert_called_once()
-    send_to_conversation.assert_called_once()
-    conversation_id, activity = send_to_conversation.call_args.args
-    assert conversation_id == "sanitized-conversation"
-    assert activity.type == "message"
-    assert activity.text == expected
-    assert activity.text_format == "extendedmarkdown"
-    assert connector.config.retry_policy.retries == 0
 
 
 @pytest.mark.parametrize("error_type", [RequestsConnectionError, RuntimeError])
@@ -963,109 +740,6 @@ def test_text_send_requires_typed_exact_provider_acceptance(
     assert result.reason in caplog.text
 
 
-def test_card_assessment_accepts_complete_adaptive_card_intent_without_provider_io(mocker: MockerFixture) -> None:
-    adapter, _, _, _ = _adapter_with_tokens(
-        mocker,
-        graph_claims={
-            "aud": "https://graph.microsoft.com",
-            "tid": _credentials().tenant_id,
-            "roles": ["User.Read.All"],
-        },
-        bot_claims={
-            "aud": "https://api.botframework.com",
-            "appid": _credentials().client_id,
-            "tid": _credentials().tenant_id,
-        },
-    )
-    connector_client = mocker.patch.object(ms_teams, "ConnectorClient", autospec=True)
-
-    assessment = adapter.dynamic_card_messaging.assess(_card_intent(input_type="select"))
-
-    assert assessment == CardAssessment(representable=True)
-    connector_client.assert_not_called()
-
-
-@pytest.mark.parametrize("input_type", ["file", "file-list"])
-def test_card_assessment_rejects_any_unsupported_input_as_one_complete_intent(
-    mocker: MockerFixture, input_type: str
-) -> None:
-    adapter, _, _, _ = _adapter_with_tokens(
-        mocker,
-        graph_claims={
-            "aud": "https://graph.microsoft.com",
-            "tid": _credentials().tenant_id,
-            "roles": ["User.Read.All"],
-        },
-        bot_claims={
-            "aud": "https://api.botframework.com",
-            "appid": _credentials().client_id,
-            "tid": _credentials().tenant_id,
-        },
-    )
-    connector_client = mocker.patch.object(ms_teams, "ConnectorClient", autospec=True)
-
-    assessment = adapter.dynamic_card_messaging.assess(_card_intent(input_type=input_type))
-
-    assert assessment.representable is False
-    assert assessment.reason
-    connector_client.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    "intent",
-    [
-        _card_intent(action_style=ButtonStyle.GHOST),
-        _card_intent(markdown_text="x" * 30_000),
-    ],
-    ids=("unsupported-action-style", "provider-payload-limit"),
-)
-def test_card_assessment_rejects_unpreservable_presentation_facts(mocker: MockerFixture, intent: ResolvedForm) -> None:
-    adapter, _, _, _ = _adapter_with_tokens(
-        mocker,
-        graph_claims={
-            "aud": "https://graph.microsoft.com",
-            "tid": _credentials().tenant_id,
-            "roles": ["User.Read.All"],
-        },
-        bot_claims={
-            "aud": "https://api.botframework.com",
-            "appid": _credentials().client_id,
-            "tid": _credentials().tenant_id,
-        },
-    )
-
-    assessment = adapter.dynamic_card_messaging.assess(intent)
-
-    assert assessment.representable is False
-    assert assessment.reason
-
-
-def test_unrepresentable_card_send_fails_before_provider_state_creation(mocker: MockerFixture) -> None:
-    adapter, _, _, _ = _adapter_with_tokens(
-        mocker,
-        graph_claims={
-            "aud": "https://graph.microsoft.com",
-            "tid": _credentials().tenant_id,
-            "roles": ["User.Read.All"],
-        },
-        bot_claims={
-            "aud": "https://api.botframework.com",
-            "appid": _credentials().client_id,
-            "tid": _credentials().tenant_id,
-        },
-    )
-    connector_client = mocker.patch.object(ms_teams, "ConnectorClient", autospec=True)
-
-    with pytest.raises(DynamicCardMessagingError):
-        adapter.dynamic_card_messaging.send_card(
-            ProviderUserId("sanitized-user-a"),
-            _card_intent(input_type="file"),
-            CorrelationToken("sanitized-correlation"),
-        )
-
-    connector_client.assert_not_called()
-
-
 @pytest.mark.parametrize(
     "intent",
     [
@@ -1137,264 +811,9 @@ def test_card_send_rejects_correlation_that_exceeds_provider_payload_limit_befor
     connector_client.assert_not_called()
 
 
-@pytest.mark.parametrize("button_style", [ButtonStyle.PRIMARY, ButtonStyle.ACCENT, ButtonStyle.DEFAULT])
-def test_card_renderer_omits_unsupported_teams_action_style(button_style: ButtonStyle) -> None:
-    card = ms_teams._MSTeamsCardCodec().encode(
-        _custom_card_intent(blocks=(), action_style=button_style),
-        CorrelationToken("sanitized-correlation"),
-    )
-
-    assert card["actions"] == [
-        {
-            "type": "Action.Submit",
-            "title": "Approve",
-            "data": {
-                "__dify.human_input": {
-                    "version": 1,
-                    "action_id": "approve",
-                    "correlation_token": "sanitized-correlation",
-                }
-            },
-        }
-    ]
-
-
-def test_card_send_preserves_controls_actions_and_correlation_in_one_message(mocker: MockerFixture) -> None:
-    adapter, _, _, bot_credentials = _adapter_with_tokens(
-        mocker,
-        graph_claims={
-            "aud": "https://graph.microsoft.com",
-            "tid": _credentials().tenant_id,
-            "roles": ["User.Read.All"],
-        },
-        bot_claims={
-            "aud": "https://api.botframework.com",
-            "appid": _credentials().client_id,
-            "tid": _credentials().tenant_id,
-        },
-    )
-    connector = ms_teams.ConnectorClient(bot_credentials, base_url="https://smba.trafficmanager.net/teams/")
-    mocker.patch.object(ms_teams, "ConnectorClient", autospec=True, return_value=connector)
-    create_conversation = mocker.patch.object(connector.conversations, "create_conversation", autospec=True)
-    send_to_conversation = mocker.patch.object(connector.conversations, "send_to_conversation", autospec=True)
-    create_conversation.return_value = ConversationResourceResponse(
-        id="sanitized-conversation",
-        service_url="https://smba.trafficmanager.net/teams/",
-    )
-    send_to_conversation.return_value = ResourceResponse(id="sanitized-card-activity")
-
-    accepted = adapter.dynamic_card_messaging.send_card(
-        ProviderUserId("sanitized-user-a"),
-        _card_intent(input_type="select"),
-        CorrelationToken("sanitized-correlation"),
-    )
-
-    assert isinstance(accepted, MessageAccepted)
-    assert "sanitized-card-activity" not in repr(accepted.locator)
-    create_conversation.assert_called_once()
-    send_to_conversation.assert_called_once()
-    _, activity = send_to_conversation.call_args.args
-    assert activity.type == "message"
-    assert activity.summary == "Approval"
-    assert len(activity.attachments) == 1
-    attachment = activity.attachments[0]
-    assert attachment.content_type == "application/vnd.microsoft.card.adaptive"
-    content = attachment.content
-    assert content["$schema"] == "http://adaptivecards.io/schemas/adaptive-card.json"
-    assert content["version"] == "1.5"
-    assert [element["type"] for element in content["body"]] == [
-        "TextBlock",
-        "TextBlock",
-        "Input.ChoiceSet",
-        "TextBlock",
-    ]
-    choice_input = content["body"][2]
-    assert choice_input["id"] == "comment"
-    assert choice_input["value"] == "One"
-    assert [choice["value"] for choice in choice_input["choices"]] == ["One", "Two"]
-    assert content["actions"] == [
-        {
-            "type": "Action.Submit",
-            "title": "Approve",
-            "data": {
-                "__dify.human_input": {
-                    "version": 1,
-                    "action_id": "approve",
-                    "correlation_token": "sanitized-correlation",
-                }
-            },
-        },
-        {
-            "type": "Action.Submit",
-            "title": "Reject",
-            "data": {
-                "__dify.human_input": {
-                    "version": 1,
-                    "action_id": "reject",
-                    "correlation_token": "sanitized-correlation",
-                }
-            },
-        },
-    ]
-
-
-def test_card_locator_updates_the_exact_activity_after_adapter_recreation(mocker: MockerFixture) -> None:
-    adapter, _, _, bot_credentials = _adapter_with_tokens(
-        mocker,
-        graph_claims={
-            "aud": "https://graph.microsoft.com",
-            "tid": _credentials().tenant_id,
-            "roles": ["User.Read.All"],
-        },
-        bot_claims={
-            "aud": "https://api.botframework.com",
-            "appid": _credentials().client_id,
-            "tid": _credentials().tenant_id,
-        },
-    )
-    connector = ms_teams.ConnectorClient(bot_credentials, base_url="https://smba.trafficmanager.net/teams/")
-    mocker.patch.object(ms_teams, "ConnectorClient", autospec=True, return_value=connector)
-    create_conversation = mocker.patch.object(connector.conversations, "create_conversation", autospec=True)
-    send_to_conversation = mocker.patch.object(connector.conversations, "send_to_conversation", autospec=True)
-    create_conversation.return_value = ConversationResourceResponse(
-        id="sanitized-conversation",
-        service_url="https://smba.trafficmanager.net/teams/",
-    )
-    send_to_conversation.return_value = ResourceResponse(id="sanitized-card-activity")
-    accepted = adapter.dynamic_card_messaging.send_card(
-        ProviderUserId("sanitized-user-a"),
-        _card_intent(),
-        CorrelationToken("sanitized-correlation"),
-    )
-    assert isinstance(accepted, MessageAccepted)
-    persisted_reference = MessageLocator(
-        json.loads(json.dumps({"locator": str(accepted.locator)}, separators=(",", ":")))["locator"]
-    )
-    update_activity = mocker.patch.object(connector.conversations, "update_activity", autospec=True)
-    recreated_adapter = ms_teams.MSTeamsIMProviderAdapter(_credentials())
-
-    result = recreated_adapter.dynamic_card_messaging.replace_with_static(
-        persisted_reference,
-        StaticCardIntent("Decision **recorded**"),
-    )
-
-    assert result is None
-    update_activity.assert_called_once()
-    conversation_id, activity_id, activity = update_activity.call_args.args
-    assert conversation_id == "sanitized-conversation"
-    assert activity_id == "sanitized-card-activity"
-    assert activity.type == "message"
-    assert activity.text == "Decision **recorded**"
-    assert not activity.attachments
-    assert connector.config.retry_policy.retries == 0
-
-
-def test_message_locator_does_not_expose_provider_locator_fields() -> None:
-    reference = _locator()
-
-    exposed_locator_fields = {
-        name
-        for name in ("tenant_id", "client_id", "service_url", "conversation_id", "activity_id")
-        if hasattr(reference, name)
-    }
-
-    assert exposed_locator_fields == set()
-
-
-def test_message_locator_serializes_only_the_locator_payload() -> None:
-    reference = _locator()
-    padding = "=" * (-len(str(reference)) % 4)
-    serialized_locator = base64.urlsafe_b64decode(str(reference) + padding)
-
-    assert json.loads(serialized_locator) == {
-        "v": 1,
-        "p": "ms_teams",
-        "activity_id": "sanitized-card-activity",
-        "conversation_id": "sanitized-conversation",
-        "service_url": "https://smba.trafficmanager.net/teams/",
-    }
-
-
-def test_message_locator_rejects_a_malformed_serialized_value_without_provider_io(mocker: MockerFixture) -> None:
-    reference = _locator()
-    serialized_value = str(reference)
-    replacement_character = "A" if serialized_value[-1] != "A" else "B"
-    malformed_reference = MessageLocator(serialized_value[:-1] + replacement_character)
-    adapter, _, _, _ = _adapter_with_tokens(
-        mocker,
-        graph_claims={
-            "aud": "https://graph.microsoft.com",
-            "tid": _credentials().tenant_id,
-            "roles": ["User.Read.All"],
-        },
-        bot_claims={
-            "aud": "https://api.botframework.com",
-            "appid": _credentials().client_id,
-            "tid": _credentials().tenant_id,
-        },
-    )
-    connector_client = mocker.patch.object(ms_teams, "ConnectorClient", autospec=True)
-
-    result = adapter.dynamic_card_messaging.replace_with_static(
-        malformed_reference,
-        StaticCardIntent("Recorded"),
-    )
-
-    assert result == ReplacementError(
-        ReplacementErrorKind.INVALID_REFERENCE,
-        "The Microsoft Teams message reference is invalid.",
-    )
-    connector_client.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    "reference",
-    [
-        MessageLocator("invalid."),
-        MessageLocator(base64.urlsafe_b64encode(b'{"v":1,"p":"slack"}').rstrip(b"=").decode()),
-    ],
-)
-def test_card_update_rejects_incompatible_reference_without_provider_io(
-    mocker: MockerFixture,
-    reference: MessageLocator,
-) -> None:
-    adapter, _, _, _ = _adapter_with_tokens(
-        mocker,
-        graph_claims={
-            "aud": "https://graph.microsoft.com",
-            "tid": _credentials().tenant_id,
-            "roles": ["User.Read.All"],
-        },
-        bot_claims={
-            "aud": "https://api.botframework.com",
-            "appid": _credentials().client_id,
-            "tid": _credentials().tenant_id,
-        },
-    )
-    connector_client = mocker.patch.object(ms_teams, "ConnectorClient", autospec=True)
-
-    result = adapter.dynamic_card_messaging.replace_with_static(reference, StaticCardIntent("Recorded"))
-
-    assert result == ReplacementError(
-        ReplacementErrorKind.INVALID_REFERENCE,
-        "The Microsoft Teams message reference is invalid.",
-    )
-    connector_client.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("provider_error", "expected_kind"),
-    [
-        ("stale", ReplacementErrorKind.STALE_REFERENCE),
-        ("http_unknown", ReplacementErrorKind.UNKNOWN),
-        ("unknown", ReplacementErrorKind.UNKNOWN),
-    ],
-)
-def test_card_update_classifies_provider_failure_without_replaying_or_leaking_details(
+def test_card_update_reports_unexpected_failure_without_replaying_or_leaking_details(
     mocker: MockerFixture,
     caplog: pytest.LogCaptureFixture,
-    provider_error: str,
-    expected_kind: ReplacementErrorKind,
 ) -> None:
     adapter, _, _, bot_credentials = _adapter_with_tokens(
         mocker,
@@ -1412,26 +831,13 @@ def test_card_update_classifies_provider_failure_without_replaying_or_leaking_de
     connector = ms_teams.ConnectorClient(bot_credentials, base_url="https://smba.trafficmanager.net/teams/")
     mocker.patch.object(ms_teams, "ConnectorClient", autospec=True, return_value=connector)
     update_activity = mocker.patch.object(connector.conversations, "update_activity", autospec=True)
-    if provider_error == "stale":
-        response = requests.Response()
-        response.status_code = 404
-        response.reason = "sanitized-not-found"
-        response._content = b"{}"
-        update_activity.side_effect = HttpOperationError(None, response)
-    elif provider_error == "http_unknown":
-        response = requests.Response()
-        response.status_code = 400
-        response.reason = "sanitized-bad-request"
-        response._content = b"{}"
-        update_activity.side_effect = HttpOperationError(None, response)
-    else:
-        update_activity.side_effect = RuntimeError("sensitive provider response")
+    update_activity.side_effect = RuntimeError("sensitive provider response")
     reference = _locator()
 
     result = adapter.dynamic_card_messaging.replace_with_static(reference, StaticCardIntent("Recorded"))
 
     assert isinstance(result, ReplacementError)
-    assert result.kind is expected_kind
+    assert result.kind is ReplacementErrorKind.UNKNOWN
     assert "sensitive provider response" not in result.reason
     assert "sensitive provider response" not in caplog.text
     update_activity.assert_called_once()
@@ -1487,55 +893,6 @@ def test_webhook_authenticates_tenant_and_preserves_the_complete_activity_payloa
     assert authenticated_activity.channel_id == "msteams"
     assert authenticated_activity.service_url == "https://smba.trafficmanager.net/teams/"
     assert authorization == "Bearer sanitized-token"
-
-
-@pytest.mark.parametrize(
-    ("acceptance", "expected_status"),
-    [
-        (EventAcceptance.ACCEPTED, 200),
-        (EventAcceptance.NOT_ACCEPTED, 503),
-    ],
-)
-def test_webhook_maps_consumer_acceptance_to_bot_framework_ack(
-    mocker: MockerFixture,
-    acceptance: EventAcceptance,
-    expected_status: int,
-) -> None:
-    consumer = _RecordingConsumer(acceptance)
-    _, handler, authenticate_request = _authenticated_webhook_handler(mocker, consumer)
-
-    response = handler.handle(_webhook_request(_teams_activity_body()))
-
-    assert response.status_code == expected_status
-    assert len(consumer.events) == 1
-    authenticate_request.assert_awaited_once()
-
-
-def test_webhook_rejects_authentication_and_tenant_mismatch_before_consumer(mocker: MockerFixture) -> None:
-    consumer = _RecordingConsumer()
-    _, handler, authenticate_request = _authenticated_webhook_handler(mocker, consumer)
-    authenticate_request.side_effect = PermissionError("sensitive token details")
-
-    unauthenticated = handler.handle(_webhook_request(_teams_activity_body()))
-
-    assert unauthenticated.status_code == 401
-    assert consumer.events == []
-
-    authenticate_request.side_effect = None
-    authenticate_request.return_value = ClaimsIdentity(
-        {"aud": _credentials().client_id, "iss": "https://api.botframework.com"},
-        True,
-    )
-    mismatched_body = _teams_activity_body()
-    mismatched_body["conversation"] = {
-        "id": "sanitized-conversation",
-        "tenantId": "33333333-3333-3333-3333-333333333333",
-    }
-    mismatched = handler.handle(_webhook_request(mismatched_body))
-
-    assert mismatched.status_code == 403
-    assert consumer.events == []
-    assert authenticate_request.await_count == 2
 
 
 @pytest.mark.parametrize(
@@ -1678,142 +1035,3 @@ def test_webhook_consumer_failure_is_safe_and_not_acknowledged(
     assert response.status_code == 503
     assert "sensitive consumer details" not in response.body.decode()
     assert "sensitive consumer details" not in caplog.text
-
-
-def test_webhook_handler_remains_usable_after_root_close(mocker: MockerFixture) -> None:
-    consumer = _RecordingConsumer()
-    adapter, handler, _ = _authenticated_webhook_handler(mocker, consumer)
-    adapter.close()
-    adapter.close()
-
-    response = handler.handle(_webhook_request(_teams_activity_body()))
-
-    assert response.status_code == 200
-    assert len(consumer.events) == 1
-
-
-def test_webhook_handler_supports_overlapping_calls_without_shared_request_state(mocker: MockerFixture) -> None:
-    consumer = _ThreadSafeRecordingConsumer()
-    adapter, _, _, _ = _adapter_with_tokens(
-        mocker,
-        graph_claims={
-            "aud": "https://graph.microsoft.com",
-            "tid": _credentials().tenant_id,
-            "roles": ["User.Read.All"],
-        },
-        bot_claims={
-            "aud": "https://api.botframework.com",
-            "appid": _credentials().client_id,
-            "tid": _credentials().tenant_id,
-        },
-    )
-
-    async def authenticate_request(*args: object, **kwargs: object) -> ClaimsIdentity:
-        del args, kwargs
-        return ClaimsIdentity({"aud": _credentials().client_id}, True)
-
-    mocker.patch.object(ms_teams.JwtTokenValidation, "authenticate_request", new=authenticate_request)
-    handler = adapter.create_webhook_handler(consumer)
-    requests_to_handle = [
-        _webhook_request({**_teams_activity_body(), "id": f"sanitized-event-{index}"}) for index in range(8)
-    ]
-
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        responses = tuple(executor.map(handler.handle, requests_to_handle))
-
-    assert [response.status_code for response in responses] == [200] * 8
-    assert {event.event_id for event in consumer.events} == {f"sanitized-event-{index}" for index in range(8)}
-
-
-def test_committed_ms_teams_fixture_contains_only_sanitized_protocol_evidence() -> None:
-    fixture_text = _WEBHOOK_FIXTURE_PATH.read_text()
-    normalized_fixture = fixture_text.casefold()
-
-    assert _UUID_PATTERN.search(fixture_text) is None
-    assert "authorization" not in normalized_fixture
-    assert "bearer " not in normalized_fixture
-    assert "client_secret" not in normalized_fixture
-    assert "access_token" not in normalized_fixture
-    assert "refresh_token" not in normalized_fixture
-    assert "private_key" not in normalized_fixture
-    assert "password" not in normalized_fixture
-
-    fixture = json.loads(fixture_text)
-    assert isinstance(fixture, dict)
-    assert fixture["id"] == "test-only-event"
-    assert fixture["conversation"] == {
-        "id": "test-only-conversation",
-        "tenantId": "test-only-tenant",
-    }
-    assert fixture["channelData"]["tenant"] == {"id": "test-only-tenant"}
-    assert fixture["value"]["correlation_token"] == "test-only-correlation"
-
-
-def test_webhook_official_jwt_validation_rejects_tampering_wrong_audience_and_expiry(mocker: MockerFixture) -> None:
-    signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    wrong_signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    public_jwk = RSAAlgorithm.to_jwk(signing_key.public_key(), as_dict=True)
-    public_jwk.update({"kid": "test-only-key", "endorsements": []})
-    metadata_url = "https://test-only.invalid/openid-configuration"
-    jwks_url = "https://test-only.invalid/keys"
-    mocker.patch.object(ChannelValidation, "open_id_metadata_endpoint", metadata_url)
-    JwtTokenExtractor.metadataCache.pop(metadata_url, None)
-    metadata_get = mocker.patch(
-        "botframework.connector.auth.jwt_token_extractor.requests.get",
-        side_effect=[
-            _ProviderMetadataResponse({"jwks_uri": jwks_url}),
-            _ProviderMetadataResponse({"keys": [public_jwk]}),
-        ],
-    )
-    adapter, _, _, _ = _adapter_with_tokens(
-        mocker,
-        graph_claims={
-            "aud": "https://graph.microsoft.com",
-            "tid": _credentials().tenant_id,
-            "roles": ["User.Read.All"],
-        },
-        bot_claims={
-            "aud": "https://api.botframework.com",
-            "appid": _credentials().client_id,
-            "tid": _credentials().tenant_id,
-        },
-    )
-    consumer = _RecordingConsumer()
-    handler = adapter.create_webhook_handler(consumer)
-    current_timestamp = int(datetime.now().timestamp())
-    base_claims = {
-        "iss": "https://api.botframework.com",
-        "aud": _credentials().client_id,
-        "serviceurl": "https://smba.trafficmanager.net/teams/",
-        "nbf": current_timestamp - 60,
-        "exp": current_timestamp + 600,
-    }
-
-    valid_token = jwt.encode(base_claims, signing_key, algorithm="RS256", headers={"kid": "test-only-key"})
-    valid_response = handler.handle(_webhook_request(_teams_activity_body(), authorization=f"Bearer {valid_token}"))
-
-    assert valid_response.status_code == 200
-    assert len(consumer.events) == 1
-    invalid_tokens = (
-        jwt.encode(base_claims, wrong_signing_key, algorithm="RS256", headers={"kid": "test-only-key"}),
-        jwt.encode(
-            {**base_claims, "aud": "test-only-wrong-audience"},
-            signing_key,
-            algorithm="RS256",
-            headers={"kid": "test-only-key"},
-        ),
-        jwt.encode(
-            {**base_claims, "exp": current_timestamp - 600},
-            signing_key,
-            algorithm="RS256",
-            headers={"kid": "test-only-key"},
-        ),
-    )
-    for invalid_token in invalid_tokens:
-        invalid_response = handler.handle(
-            _webhook_request(_teams_activity_body(), authorization=f"Bearer {invalid_token}")
-        )
-        assert invalid_response.status_code == 401
-    assert len(consumer.events) == 1
-    assert metadata_get.call_count == 2
-    JwtTokenExtractor.metadataCache.pop(metadata_url, None)

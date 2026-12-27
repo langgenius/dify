@@ -1,5 +1,7 @@
 import json
-from collections.abc import Iterator
+import re
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from unittest.mock import create_autospec, patch
 
 import httpx
@@ -156,37 +158,20 @@ def test_template_read_write_scope(application: ExternalKnowledgeApplicationServ
     assert application.template_usage(CONTEXT, template_id="foreign") == (False, 0)
 
 
-def test_masked_update_preserves_secret(
-    application: ExternalKnowledgeApplicationService, sqlite_session_factory: sessionmaker[Session]
-) -> None:
-    settings = {"endpoint": "https://changed", "api_key": HIDDEN_VALUE}
-    with patch.object(ExternalKnowledgeGateway, "check_settings") as check_settings:
-        application.update_template(CONTEXT, template_id="template", name="Renamed", settings=settings)
-    check_settings.assert_called_once_with({"endpoint": "https://changed", "api_key": "secret"})
-    with sqlite_session_factory() as session:
-        template = session.get(ExternalKnowledgeApis, "template")
-        assert template is not None
-        assert template.name == "Renamed"
-        persisted_settings = template.settings_dict
-        assert persisted_settings is not None
-        assert persisted_settings["api_key"] == "secret"
-
-
 def test_masked_update_preserves_secret_without_mutating_request(
     application: ExternalKnowledgeApplicationService,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     settings = {"endpoint": "https://changed", "api_key": HIDDEN_VALUE}
-    with patch.object(ExternalKnowledgeGateway, "check_settings"):
+    with patch.object(ExternalKnowledgeGateway, "check_settings") as check_settings:
         application.update_template(CONTEXT, template_id="template", name="Renamed", settings=settings)
-    assert settings["api_key"] == HIDDEN_VALUE
+    check_settings.assert_called_once_with({"endpoint": "https://changed", "api_key": "secret"})
+    assert settings == {"endpoint": "https://changed", "api_key": HIDDEN_VALUE}
     with sqlite_session_factory() as session:
         template = session.get(ExternalKnowledgeApis, "template")
         assert template is not None
         assert template.name == "Renamed"
-        persisted_settings = template.settings_dict
-        assert persisted_settings is not None
-        assert persisted_settings["api_key"] == "secret"
+        assert template.settings_dict == {"endpoint": "https://changed", "api_key": "secret"}
 
 
 def test_missing_template_is_rejected_before_provider_probe(application: ExternalKnowledgeApplicationService) -> None:
@@ -320,6 +305,7 @@ def test_dataset_creation_commits_binding_before_creator_sync(
 @pytest.mark.parametrize(
     "query",
     [
+        'say "hello"',
         '查找 "hello"',
         r"查找 C:\docs\hello",
         r'查找 "hello" C:\docs\hello',
@@ -380,64 +366,161 @@ def test_hit_testing_uses_default_external_retrieval_settings(
     assert payload["retrieval_setting"] == {"top_k": 2, "score_threshold": 0.0}
 
 
-@pytest.mark.parametrize(
-    ("status_code", "message"),
-    [(401, "Forbidden"), (403, "Forbidden")],
-)
-def test_gateway_rejects_authorization_failures(status_code: int, message: str) -> None:
-    with patch(
-        "services.knowledge.external.adapters.ssrf_proxy.post",
-        autospec=True,
-        return_value=httpx.Response(status_code),
-    ):
-        with pytest.raises(ValueError, match=message):
-            ExternalKnowledgeGateway.check_endpoint_and_api_key(
-                {"endpoint": "https://provider.example", "api_key": "invalid"}
-            )
+@contextmanager
+def _single_probe(url: str, api_key: str, outcome: int | Exception) -> Generator[None]:
+    """Answer exactly one settings probe, sent to this URL with this key and the minimal retrieval body (#39402)."""
+    outcomes = [outcome]
+
+    def post(sent_url: str, *, headers: dict[str, str], data: str) -> httpx.Response:
+        assert sent_url == url
+        assert headers == {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        assert json.loads(data) == {
+            "knowledge_id": "",
+            "query": "",
+            "retrieval_setting": {"top_k": 1, "score_threshold": 0.0},
+        }
+        result = outcomes.pop()
+        if isinstance(result, Exception):
+            raise result
+        return httpx.Response(result)
+
+    with patch("services.knowledge.external.adapters.ssrf_proxy.post", autospec=True, side_effect=post):
+        yield
+    assert not outcomes, "the provider was not probed"
 
 
 @pytest.mark.parametrize(
-    ("endpoint", "status_code"),
+    ("endpoint", "api_key", "status_code", "url"),
     [
-        ("http://ragflow.example.com/api/v1/dify/", 200),
-        ("http://ragflow.example.com/api/v1/dify", 400),
+        ("https://api.example.com", "test-key", 200, "https://api.example.com/retrieval"),
+        ("http://api.example.com", "test-key-123", 200, "http://api.example.com/retrieval"),
+        ("https://api.example.com:8443", "test-key", 200, "https://api.example.com:8443/retrieval"),
+        ("https://api.example.com/v1/api", "test-key", 200, "https://api.example.com/v1/api/retrieval"),
+        (
+            "http://ragflow.example.com/api/v1/dify/",
+            "ragflow-test-key",
+            200,
+            "http://ragflow.example.com/api/v1/dify/retrieval",
+        ),
+        (
+            "http://ragflow.example.com/api/v1/dify",
+            "ragflow-test-key",
+            400,
+            "http://ragflow.example.com/api/v1/dify/retrieval",
+        ),
+        *[
+            ("https://provider.example", "secret", status_code, "https://provider.example/retrieval")
+            for status_code in (400, 405, 429, 500, 501, 503, 504)
+        ],
     ],
 )
-def test_gateway_normalizes_ragflow_probe_url_and_accepts_argument_errors(endpoint: str, status_code: int) -> None:
-    with patch(
-        "services.knowledge.external.adapters.ssrf_proxy.post",
-        autospec=True,
-        return_value=httpx.Response(status_code),
-    ) as request:
-        ExternalKnowledgeGateway.check_endpoint_and_api_key({"endpoint": endpoint, "api_key": "ragflow-test-key"})
-
-    assert request.call_args.args[0] == "http://ragflow.example.com/api/v1/dify/retrieval"
+def test_gateway_accepts_reachable_provider(endpoint: str, api_key: str, status_code: int, url: str) -> None:
+    with _single_probe(url, api_key, status_code):
+        ExternalKnowledgeGateway().check_settings({"endpoint": endpoint, "api_key": api_key})
 
 
-def test_gateway_rejects_ragflow_wrong_base_that_returns_unauthorized() -> None:
-    with patch(
-        "services.knowledge.external.adapters.ssrf_proxy.post",
-        autospec=True,
-        return_value=httpx.Response(401),
-    ) as request:
-        with pytest.raises(ValueError, match="Forbidden.*Authorization failed"):
-            ExternalKnowledgeGateway.check_endpoint_and_api_key(
-                {"endpoint": "http://ragflow.example.com/api/v1", "api_key": "ragflow-test-key"}
-            )
+@pytest.mark.parametrize(
+    ("endpoint", "api_key", "status_code", "url", "message"),
+    [
+        (
+            "https://provider.example",
+            "invalid",
+            401,
+            "https://provider.example/retrieval",
+            "Forbidden: Authorization failed with the provided api_key",
+        ),
+        # A RAGFlow base URL without its "/dify" suffix answers 401.
+        (
+            "http://ragflow.example.com/api/v1",
+            "ragflow-test-key",
+            401,
+            "http://ragflow.example.com/api/v1/retrieval",
+            "Forbidden: Authorization failed with the provided api_key",
+        ),
+        # Regression for #39888: the message reaches logs and the response body, so it must not contain the key.
+        (
+            "https://api.example.com",
+            "sk-abcdefghijklmnop1234567890ABCDEF",
+            403,
+            "https://api.example.com/retrieval",
+            "Forbidden: Authorization failed with the provided api_key",
+        ),
+        (
+            "https://api.example.com/",
+            "test-key",
+            404,
+            "https://api.example.com/retrieval",
+            "Not Found: failed to connect to the endpoint: https://api.example.com/retrieval",
+        ),
+        (
+            "https://provider.example",
+            "test-key",
+            502,
+            "https://provider.example/retrieval",
+            "Bad Gateway: failed to connect to the endpoint: https://provider.example/retrieval",
+        ),
+    ],
+)
+def test_gateway_rejects_failed_probe_without_echoing_api_key(
+    endpoint: str, api_key: str, status_code: int, url: str, message: str
+) -> None:
+    with _single_probe(url, api_key, status_code), pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        ExternalKnowledgeGateway().check_settings({"endpoint": endpoint, "api_key": api_key})
 
-    assert request.call_args.args[0] == "http://ragflow.example.com/api/v1/retrieval"
 
-
-@pytest.mark.parametrize("status_code", [400, 405, 429])
-def test_gateway_allows_non_authorization_client_responses(status_code: int) -> None:
-    with patch(
-        "services.knowledge.external.adapters.ssrf_proxy.post",
-        autospec=True,
-        return_value=httpx.Response(status_code),
+@pytest.mark.parametrize("error", [Exception("Connection timeout"), httpx.ConnectError("Network unreachable")])
+def test_gateway_reports_unreachable_endpoint(error: Exception) -> None:
+    with (
+        _single_probe("https://api.example.com/retrieval", "test-key", error),
+        pytest.raises(
+            ValueError, match=r"^failed to connect to the endpoint: https://api\.example\.com/retrieval$"
+        ) as raised,
     ):
-        ExternalKnowledgeGateway.check_endpoint_and_api_key(
-            {"endpoint": "https://provider.example", "api_key": "secret"}
-        )
+        ExternalKnowledgeGateway().check_settings({"endpoint": "https://api.example.com", "api_key": "test-key"})
+
+    assert raised.value.__cause__ is error
+
+
+def test_gateway_probes_again_for_every_check() -> None:
+    gateway = ExternalKnowledgeGateway()
+    first = {"endpoint": "https://api.example.com", "api_key": "first-key"}
+    second = {"endpoint": "https://provider.example/v1", "api_key": "second-key"}
+
+    for settings, url, status_code in [
+        (first, "https://api.example.com/retrieval", 200),
+        (first, "https://api.example.com/retrieval", 200),
+        (first, "https://api.example.com/retrieval", 403),
+        (first, "https://api.example.com/retrieval", 401),
+        (second, "https://provider.example/v1/retrieval", 400),
+        (second, "https://provider.example/v1/retrieval", 405),
+        (second, "https://provider.example/v1/retrieval", 429),
+        (second, "https://provider.example/v1/retrieval", 403),
+        (first, "https://api.example.com/retrieval", 500),
+        (first, "https://api.example.com/retrieval", 501),
+        (first, "https://api.example.com/retrieval", 503),
+        (first, "https://api.example.com/retrieval", 504),
+    ]:
+        with _single_probe(url, settings["api_key"], status_code):
+            if status_code in {401, 403}:
+                with pytest.raises(ValueError, match="^Forbidden: Authorization failed with the provided api_key$"):
+                    gateway.check_settings(settings)
+            else:
+                gateway.check_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "message"),
+    [
+        ("   ", "invalid endpoint:     must start with http:// or https://"),
+        ("api.example.com", "invalid endpoint: api.example.com must start with http:// or https://"),
+        ("ftp://api.example.com", "invalid endpoint: ftp://api.example.com must start with http:// or https://"),
+        ("http://", "invalid endpoint: http://"),
+        ("https:///invalid", "invalid endpoint: https:///invalid"),
+    ],
+)
+def test_gateway_rejects_invalid_endpoint(endpoint: str, message: str) -> None:
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        ExternalKnowledgeGateway().check_settings({"endpoint": endpoint, "api_key": "test-key"})
 
 
 @pytest.mark.parametrize("trailing_slashes", ["", "/", "///"])
@@ -554,16 +637,26 @@ def test_hit_testing_formats_missing_provider_fields(application: ExternalKnowle
     assert result["records"] == [{"content": "answer", "title": None, "score": None, "metadata": None}]
 
 
+@pytest.mark.parametrize(
+    ("status_code", "content", "message"),
+    [
+        (502, b"unavailable", "unavailable"),
+        (200, b'{"records": [1]}', "invalid external knowledge response: records[0] must be an object"),
+    ],
+)
 def test_retrieval_failure_does_not_record_query(
     application: ExternalKnowledgeApplicationService,
     sqlite_session_factory: sessionmaker[Session],
+    status_code: int,
+    content: bytes,
+    message: str,
 ) -> None:
     with patch(
         "services.knowledge.external.adapters.ssrf_proxy.post",
         autospec=True,
-        return_value=httpx.Response(502, text="unavailable"),
+        return_value=httpx.Response(status_code, content=content),
     ):
-        with pytest.raises(ExternalHitTestingError):
+        with pytest.raises(ExternalHitTestingError, match=f"^{re.escape(message)}$"):
             application.hit_testing(
                 CONTEXT,
                 dataset_id=REF.dataset_id,
@@ -588,64 +681,3 @@ def test_retrieval_rejects_foreign_dataset_before_network(
                 metadata_filters=None,
             )
         request.assert_not_called()
-
-
-def test_malformed_provider_response_is_reported_as_hit_testing_error(
-    application: ExternalKnowledgeApplicationService, sqlite_session_factory: sessionmaker[Session]
-) -> None:
-    with patch(
-        "services.knowledge.external.adapters.ssrf_proxy.post",
-        autospec=True,
-        return_value=httpx.Response(200, json={"records": [1]}),
-    ):
-        with pytest.raises(ExternalHitTestingError, match=r"records\[0\] must be an object"):
-            application.hit_testing(
-                CONTEXT, dataset_id=REF.dataset_id, query="query", retrieval_model=None, metadata_filters=None
-            )
-    with sqlite_session_factory() as session:
-        assert session.scalar(select(func.count()).select_from(DatasetQuery)) == 0
-
-
-def test_retrieval_releases_read_session_before_http_and_commits_query(
-    application: ExternalKnowledgeApplicationService,
-    checked_out: set[object],
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    outbound_body: dict[str, object] = {}
-
-    def send(_url: str, *, data: str, **_kwargs: object) -> httpx.Response:
-        assert not checked_out
-        outbound_body.update(json.loads(data))
-        return httpx.Response(
-            200,
-            json={
-                "records": [
-                    {
-                        "content": "answer",
-                        "title": "title",
-                        "score": 0.9,
-                        "metadata": {"source": "doc"},
-                    }
-                ]
-            },
-        )
-
-    with patch("services.knowledge.external.adapters.ssrf_proxy.post", side_effect=send):
-        result = application.hit_testing(
-            CONTEXT,
-            dataset_id=REF.dataset_id,
-            query='say "hello"',
-            retrieval_model={"top_k": 3},
-            metadata_filters=None,
-        )
-    assert result["query"] == {"content": 'say "hello"'}
-    assert result["records"][0]["content"] == "answer"
-    assert outbound_body["query"] == 'say "hello"'
-    assert outbound_body["knowledge_id"] == "knowledge"
-    assert outbound_body["retrieval_setting"] == {"top_k": 3, "score_threshold": 0.0}
-    with sqlite_session_factory() as session:
-        saved = session.scalar(select(DatasetQuery))
-        assert saved is not None
-        assert saved.created_by == "actor"
-        assert saved.content == 'say "hello"'
-        assert saved.dataset_id == "dataset"

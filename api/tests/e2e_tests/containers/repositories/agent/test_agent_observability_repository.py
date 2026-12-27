@@ -125,7 +125,9 @@ def test_statistics_aggregate_runs_in_postgres_with_account_timezone(db_session_
     )
     session.commit()
     context = RequestContext("test", None, account.id, tenant.id)
-    repository = SQLAlchemyAgentObservabilityRepository(session_factory=sessionmaker(bind=session.get_bind()))
+    repository = SQLAlchemyAgentObservabilityRepository(
+        session_factory=sessionmaker(bind=session.get_bind()), visible_agent_ids=lambda _: None
+    )
     with config_overrides_context(DB_TYPE="postgresql"):
         rows = repository.read_daily_statistics(
             context, agent.id, AgentStatisticsQuery(source="webapp", start=None, end=None)

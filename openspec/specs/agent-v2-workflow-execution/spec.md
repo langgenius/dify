@@ -12,6 +12,15 @@ See [Agent V2 Composer](../agent-v2-composer/spec.md) for draft editing and bind
 
 ## Requirements
 
+### Requirement: Check the effective Agent tools before publishing a Workflow
+
+Workflow publication SHALL check enabled tools against the configuration selected for each Agent node. It SHALL stop when the selection changes during validation or an operation cannot be configured. Model-supplied arguments SHALL remain available to the model without requiring draft values.
+
+#### Scenario: Publish an Agent node with unavailable tool settings
+
+- **WHEN** the Agent selected for publication requires a tool setting with no usable value
+- **THEN** the Workflow cannot publish and its previous published version is unchanged
+
 ### Requirement: Agent V2 Node Identity and Availability
 
 The Agent V2 node SHALL use the `dify_agent` node-kind discriminator and version `2`. In both Workflow and Chatflow, the editor SHALL offer New Agent when the global New Agent setting is enabled and Classic Agent when it is disabled.
@@ -225,6 +234,50 @@ Each output-validation retry within the same node execution SHALL reuse the late
 - **WHEN** a retry makes no calls and fails validation again
 - **THEN** the next retry receives the latest context and failure feedback and may dispatch at most one additional call to that operation
 - **AND** the node reports the cumulative usage against the original limit
+
+### Requirement: Keep a draft editable when a referenced Agent disappears
+
+An existing draft node whose Dify Agent is unavailable SHALL retain its identity and task until repaired or removed. The editor SHALL identify the unavailable node without revealing its old configuration. A new binding to an unavailable Agent SHALL be rejected. Publication and execution SHALL still require a callable Agent.
+
+#### Scenario: Save other nodes around an unavailable reference
+
+- **GIVEN** a saved draft node A references a Dify Agent that has since been removed
+- **WHEN** an editor keeps A, rebinds B and adds C with available Agents, saves and reopens the draft
+- **THEN** B and C show their selected published configurations and A is still flagged for repair
+- **AND** the publication check identifies A and publishing remains blocked
+
+### Requirement: Read child call status after a draft run ends
+
+An editor allowed to run an app SHALL be able to recheck the direct child calls of their own Workflow draft test or Chatflow preview after the parent stops. The check SHALL identify the originating run, node execution and call without returning message content, target configuration or nested calls. It SHALL NOT require the parent stream to be open or the user to have access to published logs.
+
+#### Scenario: Recheck a stopped preview with mixed child results
+
+- **GIVEN** one child completed before the parent stopped and another child has a pending cancellation
+- **WHEN** the initiator checks the same run before and after cancellation is confirmed
+- **THEN** the completed child keeps its result status and the other child reports stopped only after confirmation
+- **AND** a cancellation receipt or an unknown outcome alone does not establish that the child stopped
+
+#### Scenario: Restrict preview statuses to the exact draft execution
+
+- **WHEN** a reader requests another account's run, a different app, a different workspace or a published run
+- **THEN** the check does not disclose any calls or confirm the run's existence
+- **AND** the caller's access to run the app is checked again on each request
+
+### Requirement: Show Agent activity on Chatflow answers
+
+Chatflow conversation logs SHALL show the recorded Agent activity for each answer in a collapsible Thinking section above the answer. Only activity belonging to that message's retained run in the authorized app and workspace may be shown. The section SHALL preserve available thoughts and tool results and allow individual delegated calls to be inspected.
+
+#### Scenario: Inspect a Chatflow answer with a delegated call
+
+- **WHEN** an authorized reader expands Thinking on a Chatflow answer and opens a delegated call
+- **THEN** the recorded task and reply are shown separately from the final answer
+- **AND** the reader can open the called Agent's logs only when the corresponding execution is accessible to them
+
+#### Scenario: Keep Chatflow answers readable without call access
+
+- **WHEN** the reader can read an answer but no Agent activity is available
+- **THEN** the answer remains readable without an empty Thinking section
+- **AND** a missing, deleted, or unrelated conversation cannot be used to inspect delegated calls or their files
 
 ## Verification References
 

@@ -37,7 +37,7 @@ export const useAutoOnboarding = () => {
     }
   }, [store, workflowStore])
 
-  const handleOnboardingClose = useCallback(() => {
+  const handleOnboardingClose = () => {
     const {
       setShowOnboarding,
       setHasShownOnboarding,
@@ -49,7 +49,7 @@ export const useAutoOnboarding = () => {
     setHasShownOnboarding?.(true)
     if (hasSelectedStartNode) setHasSelectedStartNode?.(false)
     else setShouldAutoOpenStartNodeSelector?.(false)
-  }, [workflowStore])
+  }
 
   // Check on mount and when nodes change
   useEffect(() => {
