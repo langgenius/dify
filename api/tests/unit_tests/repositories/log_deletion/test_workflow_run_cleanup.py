@@ -2,6 +2,7 @@ import json
 from datetime import datetime
 from functools import partial
 from time import monotonic
+from uuid import uuid4
 
 import pytest
 from psycopg2.errors import LockNotAvailable, QueryCanceled
@@ -40,9 +41,26 @@ from models.workflow import (
 from repositories.log_deletion.workflow_run_cleanup import (
     collect_workflow_run_cleanup_artifacts,
     delete_workflow_runs_in_session,
+    extract_upload_ids_from_payloads,
 )
 from services.file_adapters import build_log_deletion_file_cleanup
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_upload_file
+
+
+def test_upload_candidates_exclude_invalid_ids_from_mixed_log_payloads() -> None:
+    """One malformed historical ID would abort the whole PostgreSQL UUID lookup."""
+    uploaded, compact = uuid4(), uuid4()
+    payloads = [
+        {"file_kind": "upload_file", "file_id": str(uploaded).upper()},
+        {"transfer_method": "local_file", "upload_file_id": compact.hex},
+        json.dumps({"icon_type": "image", "icon": "custom"}),
+        {"file_kind": "upload_file", "file_id": "not-a-uuid"},
+        {"transfer_method": "local_file", "upload_file_id": "invalid"},
+        {"transfer_method": "remote_url", "real_file_id": uuid4().urn},
+        f"![preview](/files/{uuid4()}/image-preview)",
+    ]
+
+    assert extract_upload_ids_from_payloads(payloads) == {str(uploaded), str(compact)}
 
 
 @pytest.mark.parametrize(
@@ -350,6 +368,7 @@ def test_workflow_deletion_fences_external_calls_without_releasing_inflight_work
 def test_cleanup_streams_nested_nodes_and_scopes_offloads_to_selected_runs(sqlite_session: Session) -> None:
     target, other = _make_run(), _make_run()
     sqlite_session.add_all([target, other])
+    output_ids = [str(uuid4()) for _ in range(67)]
 
     def add_tool_node(index: int, tenant_id: str, run_id: str) -> None:
         node = WorkflowNodeExecutionModel(
@@ -363,7 +382,7 @@ def test_cleanup_streams_nested_nodes_and_scopes_offloads_to_selected_runs(sqlit
             node_type="tool",
             title="Nested tool",
             status=WorkflowNodeExecutionStatus.SUCCEEDED,
-            outputs=json.dumps({"file_kind": "upload_file", "file_id": f"output-{index}"}),
+            outputs=json.dumps({"file_kind": "upload_file", "file_id": output_ids[index]}),
             created_by_role=CreatorUserRole.ACCOUNT,
             created_by="account-1",
         )
@@ -396,9 +415,7 @@ def test_cleanup_streams_nested_nodes_and_scopes_offloads_to_selected_runs(sqlit
         )
     finally:
         event.remove(sqlite_session, "do_orm_execute", check_node_stream)
-    assert set(artifacts.candidate_upload_file_ids) == {
-        f"{kind}-{i}" for i in range(65) for kind in ("output", "offload")
-    }
+    assert set(artifacts.candidate_upload_file_ids) == set(output_ids[:65]) | {f"offload-{i}" for i in range(65)}
 
     delete_workflow_runs_in_session(
         sqlite_session, tenant_id=target.tenant_id, app_id=target.app_id, run_ids=[target.id]

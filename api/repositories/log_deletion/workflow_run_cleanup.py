@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from domain.log_deletion import ensure_naive_utc_datetime
 from graphon.enums import WorkflowExecutionStatus
+from libs.uuid_utils import canonical_uuid_or_none
 from models.evaluation import EvaluationRunItem
 from models.execution_extra_content import ExecutionExtraContent
 from models.external_agent import ExternalWorkflowBudget
@@ -181,12 +182,17 @@ def _decode_json_payload(payload: object) -> object:
 
 
 def extract_upload_ids_from_payloads(payloads: Iterable[object]) -> set[str]:
-    """Collect upload candidates from selected log payloads, excluding text-only preview links."""
+    """Collect canonical upload IDs from logs, ignoring text-only previews and malformed UUIDs.
+
+    Accept only hyphenated or compact IDs. A bad UUID aborts the entire PostgreSQL lookup.
+    """
     return {
-        file_id
+        canonical
         for payload in payloads
         for file_id in trusted_upload_file_ids(_decode_json_payload(payload))
         if not isinstance(file_id, TextLinkedUploadFileId)
+        and (canonical := canonical_uuid_or_none(file_id)) is not None
+        and file_id.lower() in (canonical, canonical.replace("-", ""))
     }
 
 

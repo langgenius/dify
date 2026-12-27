@@ -2055,6 +2055,7 @@ class ExternalObservabilityRepository:
 
         The caller verifies ownership and eligibility and commits the parent deletion.
         Only parents with invocations or context slots need durable external fences.
+        Conversation cleanup matches the slot's agent and app even for calls without a run ID.
         Failures roll back with the parent. No storage I/O runs here.
         """
         invocation = ExternalAgentInvocation
@@ -2069,7 +2070,11 @@ class ExternalObservabilityRepository:
         elif kind == ExternalDeletionKind.CONVERSATION:
             slots = (slot.tenant_id == tenant_id, slot.app_id == app_id, slot.conversation_id.in_(owner_ids))
             parents = list(session.scalars(select(slot.conversation_id).where(*slots).distinct()))
-            matches = invocation.context_slot_key.in_(select(slot.key).where(*slots))
+            # The writer derives the slot from the invocation's agent and app. Expose both
+            # to the (tenant_id, agent_id, app_id, dispatched_at) index and keep the exact slot.
+            matches = sa.tuple_(invocation.agent_id, invocation.app_id, invocation.context_slot_key).in_(
+                select(slot.agent_id, slot.app_id, slot.key).where(*slots)
+            )
         else:
             raise ValueError("invalid_external_log_parent")
         if not parents:
