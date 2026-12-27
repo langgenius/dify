@@ -1,6 +1,6 @@
 import json
 from collections.abc import Mapping, Sequence
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy.orm import Session
@@ -30,7 +30,7 @@ from graphon.model_runtime.entities.model_entities import (
 from graphon.runtime import VariablePool
 from models.enums import ConversationFromSource, ConversationStatus
 from models.model import AppMode, Conversation
-from tests.helpers.unit.core.model_fixtures import make_model_config
+from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance
 
 
 def test_fetch_model_reuses_single_model_assembly() -> None:
@@ -517,7 +517,7 @@ def test_fetch_memory_reads_the_conversation_through_the_session_factory(sqlite_
     variable_pool = VariablePool.from_bootstrap(
         system_variables=build_system_variables(conversation_id=conversation.id, app_id="app-1")
     )
-    model_instance = MagicMock()
+    model_instance = make_model_instance(provider="openai", model="gpt-4o-mini")
 
     memory = AgentRuntimeSupport().fetch_memory(
         variable_pool=variable_pool,
@@ -538,7 +538,7 @@ def test_fetch_memory_returns_none_when_the_conversation_is_missing() -> None:
     memory = AgentRuntimeSupport().fetch_memory(
         variable_pool=variable_pool,
         app_id="app-1",
-        model_instance=MagicMock(),
+        model_instance=make_model_instance(provider="openai", model="gpt-4o-mini"),
     )
 
     assert memory is None
@@ -548,7 +548,7 @@ def test_fetch_memory_returns_none_without_a_conversation_id() -> None:
     memory = AgentRuntimeSupport().fetch_memory(
         variable_pool=VariablePool.from_bootstrap(),
         app_id="app-1",
-        model_instance=MagicMock(),
+        model_instance=make_model_instance(provider="openai", model="gpt-4o-mini"),
     )
 
     assert memory is None
