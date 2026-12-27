@@ -86,7 +86,7 @@ from services.errors.evaluation import (
     EvaluationRunControlError,
 )
 from services.evaluation_template_i18n import EvaluationTemplateCopy, get_evaluation_template_copy
-from services.knowledge_rate_limit_service import enforce_knowledge_rate_limit
+from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
 from services.quota_service import QuotaService, unlimited
 from services.snippet_service import SnippetService
 from services.workflow_service import WorkflowService
@@ -3462,7 +3462,12 @@ class EvaluationService:
                     account.set_tenant_id_with_session(tenant_id, session=thread_session)
 
                     query = str(item.inputs.get("query", ""))
-                enforce_knowledge_rate_limit(tenant_id)
+                with session_factory.create_session() as audit_session:
+                    try:
+                        enforce_knowledge_rate_limit(tenant_id, session=audit_session)
+                    except KnowledgeRateLimitExceededError:
+                        audit_session.commit()
+                        raise
                 response = application_services().knowledge.hit_testing.retrieve(
                     RequestContext("", None, account_id, tenant_id),
                     dataset_id=dataset_id,

@@ -349,7 +349,16 @@ def cloud_edition_billing_knowledge_limit_check[**P, R](
     return interceptor
 
 
-def check_knowledge_rate_limit(enforce: Callable[[str], None] = enforce_knowledge_rate_limit) -> None:
+def _enforce_knowledge_rate_limit(tenant_id: str) -> None:
+    with session_factory.create_session() as session:
+        try:
+            enforce_knowledge_rate_limit(tenant_id, session=session)
+        except KnowledgeRateLimitExceededError:
+            session.commit()
+            raise
+
+
+def check_knowledge_rate_limit(enforce: Callable[[str], None] = _enforce_knowledge_rate_limit) -> None:
     _, current_tenant_id = current_account_with_tenant()
     try:
         enforce(current_tenant_id)

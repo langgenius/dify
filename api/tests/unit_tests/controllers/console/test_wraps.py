@@ -1,7 +1,7 @@
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import cache, partial
+from functools import cache
 from types import SimpleNamespace
 from typing import override
 from unittest.mock import MagicMock, patch
@@ -62,7 +62,7 @@ from models.account import AccountStatus, TenantAccountRole
 from models.dataset import RateLimitLog
 from services.entities.feature_entities import KnowledgeRateLimitModel, LicenseStatus
 from services.errors.billing import BillingUpstreamUnavailableError
-from services.knowledge_rate_limit_service import enforce_knowledge_rate_limit
+from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
 from tests.helpers.unit.config_override import config_overrides_context
 
 
@@ -1300,14 +1300,22 @@ class TestRateLimiting:
 
     @staticmethod
     def _enforcer(redis: InMemorySortedSets, session_maker: sessionmaker[Session]) -> Callable[[str], None]:
-        return partial(
-            enforce_knowledge_rate_limit,
-            redis=redis,
-            session_maker=session_maker,
-            get_knowledge_rate_limit=lambda _tenant_id: KnowledgeRateLimitModel(
-                enabled=True, limit=10, subscription_plan="professional"
-            ),
-        )
+        def enforce(tenant_id: str) -> None:
+            with session_maker() as session:
+                try:
+                    enforce_knowledge_rate_limit(
+                        tenant_id,
+                        session=session,
+                        redis=redis,
+                        get_knowledge_rate_limit=lambda _tenant_id: KnowledgeRateLimitModel(
+                            enabled=True, limit=10, subscription_plan="professional"
+                        ),
+                    )
+                except KnowledgeRateLimitExceededError:
+                    session.commit()
+                    raise
+
+        return enforce
 
     def test_should_allow_requests_within_rate_limit(self, sqlite_session_factory: sessionmaker[Session]):
         redis = InMemorySortedSets()
