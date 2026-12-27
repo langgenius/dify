@@ -45,9 +45,17 @@ const PAGE_QUERIES = {
   '/app/:appId/configuration': () => [consoleQuery.files.upload.get.queryOptions()],
   '/agents': ({ searchParams }) => getRosterRouteQueries(searchParams),
   '/agents/:agentId': ({ params: { agentId = '' } }) =>
-    isAgentV2Enabled()
+    isAgentV2Enabled() && agentId
       ? [
           consoleQuery.agent.byAgentId.get.queryOptions({
+            input: { params: { agent_id: agentId } },
+          }),
+        ]
+      : [],
+  '/agents/:agentId/configure': ({ params: { agentId = '' } }) =>
+    isAgentV2Enabled() && agentId
+      ? [
+          consoleQuery.agent.byAgentId.composer.get.queryOptions({
             input: { params: { agent_id: agentId } },
           }),
         ]

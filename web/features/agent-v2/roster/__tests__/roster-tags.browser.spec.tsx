@@ -1,5 +1,6 @@
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
+import { zAgentAppComposerResponse } from '@dify/contracts/api/console/agent/zod.gen'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
@@ -52,7 +53,28 @@ function rosterPage(data: AgentAppPartial[], pageNumber = 1, hasMore = false) {
 let catalogTags: (typeof research)[]
 const fake = setupFakeApi({
   console: {
-    agent: { get: () => rosterPage([analyst, reviewer]) },
+    agent: {
+      get: () => rosterPage([analyst, reviewer]),
+      byAgentId: {
+        get: ({ params }) => (params.agent_id === reviewer.id ? reviewer : analyst),
+        composer: {
+          get: ({ params }) =>
+            zAgentAppComposerResponse.parse({
+              variant: 'agent_app',
+              active_config_is_published: false,
+              save_options: [],
+              agent: {
+                id: params.agent_id,
+                name: params.agent_id === reviewer.id ? reviewer.name : analyst.name,
+                description: '',
+                scope: 'roster',
+                status: 'active',
+              },
+              agent_soul: { schema_version: 1 },
+            }),
+        },
+      },
+    },
     tags: {
       get: () => catalogTags,
       byTagId: {

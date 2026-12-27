@@ -14,8 +14,11 @@ const testNavigation = createTestNavigation({ url: '/agents/agent-1/configure' }
 const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
 
 const mocks = vi.hoisted(() => ({
+  apiAccess: vi.fn(),
   deleteAgent: vi.fn(),
   exportAppDsl: vi.fn(),
+  logSources: vi.fn(),
+  referencingWorkflows: vi.fn(),
   evaluation: { evaluation_enabled: true, evaluation_upgrade_available: false },
   queryData: undefined as ReturnType<typeof createAgentFixture> | undefined,
 }))
@@ -32,8 +35,36 @@ vi.mock('@/app/components/app/use-export-app-dsl', () => ({
 }))
 
 vi.mock('@/app/components/app-sidebar/nav-link', () => ({
-  default: ({ disabled, href, name }: { disabled?: boolean; href: string; name: string }) =>
-    disabled ? <button disabled>{name}</button> : <a href={href}>{name}</a>,
+  default: ({
+    disabled,
+    href,
+    name,
+    onBlur,
+    onFocus,
+    onPointerEnter,
+    onPointerLeave,
+  }: {
+    disabled?: boolean
+    href: string
+    name: string
+    onBlur?: () => void
+    onFocus?: () => void
+    onPointerEnter?: () => void
+    onPointerLeave?: () => void
+  }) =>
+    disabled ? (
+      <button disabled>{name}</button>
+    ) : (
+      <a
+        href={href}
+        onBlur={onBlur}
+        onFocus={onFocus}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
+      >
+        {name}
+      </a>
+    ),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -42,13 +73,10 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'agent.byAgentId.apiAccess.get': mocks.apiAccess,
       'agent.byAgentId.delete': mocks.deleteAgent,
-      'agent.byAgentId.referencingWorkflows.get': async () => ({
-        data: [],
-        agent_app_references: [
-          { agent_id: 'parent', app_id: 'parent-app', app_name: 'Calling Agent' },
-        ],
-      }),
+      'agent.byAgentId.logSources.get': mocks.logSources,
+      'agent.byAgentId.referencingWorkflows.get': mocks.referencingWorkflows,
       'agent.byAgentId.get': async () => mocks.queryData,
     }),
   }
@@ -89,8 +117,20 @@ describe('AgentDetailSection', () => {
     vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true)
     vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(32)
     vi.clearAllMocks()
+    mocks.apiAccess.mockResolvedValue({
+      access_ready: true,
+      enabled: false,
+      service_api_base_url: 'https://api.example.com/v1',
+    })
     mocks.deleteAgent.mockResolvedValue({})
     mocks.exportAppDsl.mockResolvedValue(undefined)
+    mocks.logSources.mockResolvedValue({ groups: [] })
+    mocks.referencingWorkflows.mockResolvedValue({
+      data: [],
+      agent_app_references: [
+        { agent_id: 'parent', app_id: 'parent-app', app_name: 'Calling Agent' },
+      ],
+    })
     mocks.queryData = createAgent()
     mocks.evaluation = { evaluation_enabled: true, evaluation_upgrade_available: false }
   })
@@ -279,6 +319,54 @@ describe('AgentDetailSection', () => {
     renderAgentDetailSection()
 
     expect(screen.queryByText('agentV2.agentDetail.sections.evaluation')).not.toBeInTheDocument()
+  })
+
+  it('prefetches target section queries on sustained hover over an inactive detail nav item without prefetching the active item', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      renderAgentDetailSection()
+
+      await user.hover(screen.getByRole('link', { name: 'agentV2.agentDetail.sections.configure' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200)
+      })
+      expect(mocks.apiAccess).not.toHaveBeenCalled()
+      expect(mocks.logSources).not.toHaveBeenCalled()
+
+      await user.hover(screen.getByRole('link', { name: 'agentV2.agentDetail.sections.access' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200)
+      })
+
+      expect(mocks.apiAccess).toHaveBeenCalledWith({ params: { agent_id: 'agent-1' } })
+      expect(mocks.referencingWorkflows).toHaveBeenCalledWith({ params: { agent_id: 'agent-1' } })
+      expect(mocks.logSources).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not prefetch log sources on monitoring hover without log-manage permission', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      mocks.queryData = createAgent({
+        permission_keys: [AgentPermission.Preview, AgentPermission.Monitor],
+      })
+      renderAgentDetailSection()
+
+      await user.hover(
+        screen.getByRole('link', { name: 'agentV2.agentDetail.sections.monitoring' }),
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200)
+      })
+
+      expect(mocks.logSources).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

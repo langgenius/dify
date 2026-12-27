@@ -371,6 +371,7 @@ export const consoleRoutes: RouteObject = {
             },
             {
               path: 'configure',
+              ...pageDataLoader('/agents/:agentId/configure'),
               lazy: {
                 Component: () =>
                   import('./console/agents/configure.route').then((m) => m.Component),

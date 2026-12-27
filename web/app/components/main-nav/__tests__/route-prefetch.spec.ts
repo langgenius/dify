@@ -67,6 +67,14 @@ it.each([
     queries: [publishedAppsInfiniteOptions({ category: 'all', sortBy: 'recently_created' })],
   },
   {
+    href: '/agents/agent-1/configure',
+    queries: [
+      consoleQuery.agent.byAgentId.composer.get.queryOptions({
+        input: { params: { agent_id: 'agent-1' } },
+      }),
+    ],
+  },
+  {
     href: '/integrations/model-provider',
     queries: [consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions()],
   },

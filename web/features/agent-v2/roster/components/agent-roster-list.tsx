@@ -43,6 +43,7 @@ import { getAgentDefaultSection } from '@/features/agent-v2/acl'
 import { referencingApps } from '@/features/agent-v2/agent-references'
 import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
 import { useAgentACLCapabilities, useCanCreateAgents } from '@/features/agent-v2/permissions'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -217,6 +218,21 @@ function AgentRosterCard({
     capabilities.canImportExportDSL ||
     capabilities.canDelete
   const defaultSection = getAgentDefaultSection(capabilities)
+  const detailHref = defaultSection ? `/agents/${agent.id}/${defaultSection}` : undefined
+  const intentHandlers = usePrefetchOnIntent({
+    href: detailHref,
+    enabled: Boolean(defaultSection),
+    getQueries: () => {
+      if (!defaultSection) return []
+      const input = { params: { agent_id: agent.id } }
+      return [
+        consoleQuery.agent.byAgentId.get.queryOptions({ input }),
+        ...(defaultSection === 'configure'
+          ? [consoleQuery.agent.byAgentId.composer.get.queryOptions({ input })]
+          : []),
+      ]
+    },
+  })
   const updatedAt =
     agent.updated_at != null
       ? formatTime(
@@ -266,8 +282,8 @@ function AgentRosterCard({
       <ContextMenu>
         <ContextMenuTrigger
           render={
-            defaultSection ? (
-              <ResourceCardLink render={<Link to={`/agents/${agent.id}/${defaultSection}`} />}>
+            detailHref ? (
+              <ResourceCardLink render={<Link to={detailHref} />} {...intentHandlers}>
                 {cardContent}
               </ResourceCardLink>
             ) : isPreviewOnly ? (

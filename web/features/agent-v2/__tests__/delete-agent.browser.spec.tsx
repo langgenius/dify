@@ -1,5 +1,8 @@
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
-import { zAgentAppPagination } from '@dify/contracts/api/console/agent/zod.gen'
+import {
+  zAgentAppComposerResponse,
+  zAgentAppPagination,
+} from '@dify/contracts/api/console/agent/zod.gen'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
@@ -62,6 +65,23 @@ async function setup(initialAgents: AgentAppPartial[]) {
       agent: {
         get: () => agentPage(agents),
         byAgentId: {
+          get: ({ params }) => createAgentFixture({ id: params.agent_id }),
+          composer: {
+            get: ({ params }) =>
+              zAgentAppComposerResponse.parse({
+                variant: 'agent_app',
+                active_config_is_published: false,
+                save_options: [],
+                agent: {
+                  id: params.agent_id,
+                  name: 'Agent',
+                  description: '',
+                  scope: 'roster',
+                  status: 'active',
+                },
+                agent_soul: { schema_version: 1 },
+              }),
+          },
           delete: ({ params }) => {
             agents = agents.filter(({ id }) => id !== params.agent_id)
           },

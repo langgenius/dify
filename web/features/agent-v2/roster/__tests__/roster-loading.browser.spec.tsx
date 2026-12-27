@@ -1,5 +1,6 @@
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
+import { zAgentAppComposerResponse } from '@dify/contracts/api/console/agent/zod.gen'
 import { page } from 'vite-plus/test/browser'
 import { consoleQuery } from '@/service/console'
 import { prefetchQuery } from '@/service/prefetch-query'
@@ -36,7 +37,33 @@ const rosterPage = (data: AgentAppPartial[]) => ({
 
 const fake = setupFakeApi({
   console: {
-    agent: { get: () => rosterPage([analyst]) },
+    agent: {
+      get: () => rosterPage([analyst]),
+      byAgentId: {
+        get: () => analyst,
+        composer: {
+          get: () =>
+            zAgentAppComposerResponse.parse({
+              variant: 'agent_app',
+              active_config_is_published: false,
+              save_options: [],
+              agent: {
+                id: analyst.id,
+                name: analyst.name,
+                description: '',
+                scope: 'roster',
+                status: 'active',
+              },
+              agent_soul: { schema_version: 1 },
+            }),
+        },
+        buildDraft: {
+          get: () => {
+            throw apiError({ status: 404, message: 'Not found' })
+          },
+        },
+      },
+    },
     tags: { get: () => [{ id: tagId, name: 'Research', type: 'agent' }] },
   },
 })
@@ -164,4 +191,22 @@ it('replaces the error when the agents load without a retry', async () => {
   await queryClient.invalidateQueries({ queryKey: consoleQuery.agent.get.key() })
 
   await expect.element(card('Analyst')).toBeVisible()
+})
+
+it('prefetches agent detail and configure queries on sustained card hover without requesting build draft', async () => {
+  await renderRoster('', undefined, true)
+  const link = card('Analyst').getByRole('link', { name: 'Analyst' })
+  await expect.element(link).toBeVisible()
+
+  await link.hover()
+
+  await expect.poll(() => fake.console.agent.byAgentId.get.mock.calls.length).toBe(1)
+  await expect.poll(() => fake.console.agent.byAgentId.composer.get.mock.calls.length).toBe(1)
+  expect(fake.console.agent.byAgentId.get).toHaveBeenCalledWith({
+    params: { agent_id: analyst.id },
+  })
+  expect(fake.console.agent.byAgentId.composer.get).toHaveBeenCalledWith({
+    params: { agent_id: analyst.id },
+  })
+  expect(fake.console.agent.byAgentId.buildDraft.get).not.toHaveBeenCalled()
 })
