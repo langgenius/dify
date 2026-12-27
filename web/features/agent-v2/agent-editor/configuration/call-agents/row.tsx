@@ -10,6 +10,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -20,6 +21,7 @@ import { useCallAgentPresentation } from './use-agent-presentation'
 export function CallAgentRow({
   target,
   reference,
+  isLoading = false,
   picker,
   detailsDialog,
   disabled,
@@ -28,6 +30,7 @@ export function CallAgentRow({
 }: {
   target: AgentCallCandidateRef
   reference?: CallTargetReferenceStatus
+  isLoading?: boolean
   picker?: PopoverHandle<AgentCallCandidateRef>
   detailsDialog: DialogHandle<CallAgentDetailsTarget>
   disabled: boolean
@@ -35,6 +38,7 @@ export function CallAgentRow({
   onRemove?: (target: AgentCallCandidateRef, trigger: HTMLButtonElement) => void
 }) {
   const { t } = useTranslation(['agentV2', 'agentRoster', 'common'])
+  const showLoadingSkeleton = isLoading && !reference
   const targetName = reference?.name
   const name = targetName ?? t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
   const { role, icon } = useCallAgentPresentation(
@@ -52,12 +56,18 @@ export function CallAgentRow({
     version_unavailable: t(($) => $['agentDetail.access.status.unavailable']),
   }
   const reason = state && state !== 'available' ? statusLabels[state] : undefined
-  const canReplace = !!picker && state !== 'disabled'
+  const canReplace = !showLoadingSkeleton && !!picker && state !== 'disabled'
   const canOpenDetails =
-    target.kind === 'external'
+    !showLoadingSkeleton &&
+    (target.kind === 'external'
       ? state !== 'deleted' && state !== 'forbidden'
-      : state === 'available'
-  const content = (
+      : state === 'available')
+  const content = showLoadingSkeleton ? (
+    <span className="flex min-w-0 flex-1 items-center gap-2 py-0.5 pe-1">
+      <Skeleton className="size-5 rounded-full" />
+      <SkeletonText className="w-32 system-sm-medium" />
+    </span>
+  ) : (
     <>
       <span className="flex min-w-0 flex-1 items-center gap-2 py-0.5 pe-1">
         <CallAgentAvatar kind={target.kind} icon={icon} compact />
@@ -107,7 +117,7 @@ export function CallAgentRow({
       ) : (
         content
       )}
-      {onRemove && (
+      {!showLoadingSkeleton && onRemove && (
         <div className="pointer-events-none -ms-1 flex w-0 shrink-0 items-center justify-end gap-2 overflow-visible opacity-0 group-focus-within/call-agent:pointer-events-auto group-focus-within/call-agent:ms-1 group-focus-within/call-agent:w-auto group-focus-within/call-agent:opacity-100 group-hover/call-agent:pointer-events-auto group-hover/call-agent:ms-1 group-hover/call-agent:w-auto group-hover/call-agent:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:ms-1 has-data-popup-open:w-auto has-data-popup-open:opacity-100">
           {canReplace && (
             <PopoverTrigger

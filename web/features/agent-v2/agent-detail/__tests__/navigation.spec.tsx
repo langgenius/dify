@@ -2,6 +2,10 @@ import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/t
 import { act, render as renderWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AgentPermission } from '@/features/agent-v2/acl'
+import {
+  difyRosterInfiniteOptions,
+  parseDifyRosterUrlQuery,
+} from '@/features/agent-v2/roster/queries'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -345,6 +349,55 @@ describe('AgentDetailSection', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('shows cached roster identity while detail loads without granting premature actions or links', () => {
+    const { queryClient, wrapper } = createConsoleQueryWrapper({
+      systemFeatures: { rbac_enabled: true },
+      features: mocks.evaluation,
+    })
+    mocks.queryData = undefined
+    queryClient.setQueryData(difyRosterInfiniteOptions(parseDifyRosterUrlQuery()).queryKey, {
+      pageParams: [1],
+      pages: [
+        {
+          data: [
+            {
+              ...createAgent(),
+              active_config_is_published: false,
+              is_starred: false,
+              published_reference_count: 0,
+            },
+          ],
+          has_more: false,
+          limit: 30,
+          page: 1,
+          publication_counts: { drafts: 1, published: 0 },
+          total: 1,
+        },
+      ],
+    })
+    render(<AgentDetailSection expand />, { wrapper })
+
+    expect(screen.getByText('Research Agent')).toBeInTheDocument()
+    expect(screen.getByText('Research Assistant')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /agentRoster\.roster\.moreActions/ }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /agentDetail\.sections/ })).not.toBeInTheDocument()
+  })
+
+  it('renders an identity skeleton instead of fallback Agent copy on cold load without roster cache', () => {
+    const { wrapper } = createConsoleQueryWrapper({
+      systemFeatures: { rbac_enabled: true },
+      features: mocks.evaluation,
+    })
+    mocks.queryData = undefined
+    const { container } = render(<AgentDetailSection expand />, { wrapper })
+
+    expect(container.querySelectorAll('[data-dify-skeleton]').length).toBeGreaterThanOrEqual(2)
+    expect(screen.queryByText('agentV2.agentDetail.title')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /agentDetail\.sections/ })).not.toBeInTheDocument()
   })
 
   it('does not prefetch log sources on monitoring hover without log-manage permission', async () => {

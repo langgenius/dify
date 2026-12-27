@@ -24,7 +24,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
-import { SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
@@ -564,6 +564,7 @@ export function AgentSkills() {
   const workspaceSkills = agentSkillBindingsQuery.data?.data ?? []
   const boundSkillIds =
     agentSkillBindingsQuery.data?.skill_ids ?? workspaceSkills.map((skill) => skill.id)
+  const isWorkspaceSkillsLoading = agentSkillBindingsQuery.isLoading
   const hasSkills = skills.length > 0 || workspaceSkills.length > 0
   const replaceWorkspaceSkillBindings = (skillIds: string[], onSuccess?: () => void) => {
     if (readOnly || !hasLoadedAgentSkillBindings) return
@@ -764,7 +765,12 @@ export function AgentSkills() {
           )
         }
       >
-        {!hasSkills ? (
+        {!hasSkills && isWorkspaceSkillsLoading ? (
+          <div className="flex h-8 w-full items-center gap-1.5 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg px-2 py-1">
+            <Skeleton className="size-4 rounded-xs" />
+            <SkeletonText className="w-36 system-sm-medium" />
+          </div>
+        ) : !hasSkills ? (
           <ConfigureSectionEmpty
             title={t(($) => $['agentDetail.configure.skills.empty.title'])}
             description={t(($) => $['agentDetail.configure.skills.empty.description'])}

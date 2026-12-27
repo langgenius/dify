@@ -27,7 +27,11 @@ import { AgentConfigurationPanel } from './configuration'
 import { AgentBuildDraftBar } from './configuration/build-draft-bar'
 import { ClearSessionConfirmDialogContent } from './confirm-clear-session-dialog'
 import { AgentDraftConflict } from './draft-conflict'
-import { AgentConfigurePageLoading } from './page-loading'
+import {
+  AGENT_CONFIGURE_LEFT_PANEL_CLASS_NAME,
+  AGENT_CONFIGURE_WORKSPACE_CLASS_NAME,
+  AgentConfigurePageLoading,
+} from './page-loading'
 import { AgentBuildPanelBackground } from './preview/build-background'
 import { AgentChatFeaturesPanel } from './preview/chat-features-panel'
 import { AgentPreviewHeader } from './preview/header'
@@ -370,6 +374,13 @@ function AgentRosterEditorContent({
     (conversationIds.build === completedBuildConversationId ||
       (conversationIds.build === agentQuery.data?.debug_conversation_id &&
         (agentQuery.data?.debug_conversation_has_messages ?? false)))
+  const isKnownEmptyBuildConversation =
+    rightPanelChatMode === 'build' &&
+    !!conversationIds.build &&
+    conversationIds.build === agentQuery.data?.debug_conversation_id &&
+    agentQuery.data?.debug_conversation_has_messages === false &&
+    conversationIds.build !== completedBuildConversationId &&
+    !buildDraft.isActive
   const showWorkingDirectoryAction =
     rightPanelChatMode === 'build' && !!buildDraft.id && buildConversationHasAgentResponse
   const canEditCallAgents =
@@ -391,6 +402,17 @@ function AgentRosterEditorContent({
     setClearChatByMode((current) => ({ ...current, [rightPanelChatMode]: true }))
   }
 
+  const markBuildConversationHasMessages = (targetConversationId?: string | null) => {
+    if (!targetConversationId) return
+    queryClient.setQueryData(
+      consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: agentId } } }),
+      (current) =>
+        current && current.debug_conversation_id === targetConversationId
+          ? { ...current, debug_conversation_has_messages: true }
+          : current,
+    )
+  }
+
   const handleConversationComplete = (
     mode: 'build' | 'preview',
     completedConversationId: string,
@@ -398,6 +420,7 @@ function AgentRosterEditorContent({
     if (mode !== 'build' || !isBuildCallbackCurrent(buildCallbackGeneration)) return
 
     setCompletedBuildConversationId(completedConversationId)
+    markBuildConversationHasMessages(completedConversationId)
     invalidateAgentWorkingDirectoryFiles({
       conversationId: completedConversationId,
       queryClient,
@@ -408,6 +431,7 @@ function AgentRosterEditorContent({
   }
   const handleConversationIdChange = (mode: 'build' | 'preview', conversationId: string) => {
     if (mode === 'build' && !isBuildCallbackCurrent(buildCallbackGeneration)) return
+    if (mode === 'build') markBuildConversationHasMessages(conversationId)
     setConversationId({ mode, conversationId })
   }
   const saveDraftBeforeChatRun =
@@ -427,6 +451,7 @@ function AgentRosterEditorContent({
             markBuildChatStarted: true,
             prepare: buildDraftActions.prepareBuildDraftBeforeRun,
           })
+          markBuildConversationHasMessages(conversationIds.build)
           trackAgentBuildModeRun(AgentScope.Global)
           return preparedBuildDraft
         }
@@ -435,17 +460,20 @@ function AgentRosterEditorContent({
           trackAgentPreviewModeRun(AgentScope.Global)
         }
   const handleSendInterrupted = () => {
-    if (rightPanelChatMode === 'build') finishBuildAction(buildCallbackGeneration)
+    if (rightPanelChatMode === 'build') {
+      markBuildConversationHasMessages(conversationIds.build)
+      finishBuildAction(buildCallbackGeneration)
+    }
   }
 
   return (
     <>
       <section
         aria-busy={agentQuery.isFetching || isEnteringBuildMode}
-        className="flex h-full min-w-0 flex-1 gap-1 overflow-hidden bg-background-body p-1 max-xl:flex-col max-xl:overflow-y-auto"
+        className={AGENT_CONFIGURE_WORKSPACE_CLASS_NAME}
       >
         <AgentConfigurationPanel
-          className="max-w-140 min-w-90 flex-[0_0_min(41.08280255%,560px)] max-xl:h-100 max-xl:w-full max-xl:max-w-none max-xl:min-w-0 max-xl:flex-none"
+          className={AGENT_CONFIGURE_LEFT_PANEL_CLASS_NAME}
           agentId={agentId}
           agentName={agentQuery.data?.name}
           currentModel={currentModel}
@@ -534,7 +562,7 @@ function AgentRosterEditorContent({
               {!(rightPanelMode === 'build'
                 ? capabilities.canBuild
                 : previewEnabled) ? null : buildDraft.isPending ? (
-                <LoadingPlaceholder className="h-full" />
+                <LoadingPlaceholder />
               ) : (
                 <AgentConfigureRightPanelChat
                   agentId={agentId}
@@ -547,6 +575,7 @@ function AgentRosterEditorContent({
                   conversationIds={conversationIds}
                   disabled={isEnteringBuildMode}
                   mode={rightPanelChatMode}
+                  skipHistoryFetch={isKnownEmptyBuildConversation}
                   speechToTextDraftType={
                     rightPanelChatMode === 'build' && buildDraft.isActive ? 'debug_build' : 'draft'
                   }

@@ -63,6 +63,7 @@ export function AgentCallAgents({
   )
   const showReferenceError =
     references.isError || (references.isPending && references.isFetchedAfterMount)
+  const isLoadingReferences = references.isLoading && !references.isFetchedAfterMount
   const referencesByTarget = new Map(
     references.data?.items.map((item) => [`${item.target.kind}:${item.target.id}`, item]),
   )
@@ -214,6 +215,7 @@ export function AgentCallAgents({
                 key={`${target.kind}:${target.agent_id}`}
                 target={target}
                 reference={referencesByTarget.get(`${target.kind}:${target.agent_id}`)}
+                isLoading={isLoadingReferences}
                 picker={onReplace ? picker : undefined}
                 detailsDialog={detailsDialog}
                 disabled={pending}

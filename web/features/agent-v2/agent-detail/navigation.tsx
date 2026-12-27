@@ -2,7 +2,8 @@ import type { AgentDetailSectionKey } from './section'
 import type { PrefetchQuery } from '@/service/prefetch-query'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useQuery } from '@tanstack/react-query'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router'
 import { useLocale } from '#i18n'
@@ -16,6 +17,7 @@ import { useAgentPermissions } from '@/features/agent-v2/permissions'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
+import { findCachedRosterAgent } from './cached-agent'
 import { getAgentDetailPath, getAgentIdFromPathname } from './routes'
 import { AgentDetailSidebarActions } from './sidebar-actions'
 
@@ -128,6 +130,7 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
   const { t } = useTranslation(['agentV2'])
   const locale = useLocale()
   const { pathname } = useLocation()
+  const queryClient = useQueryClient()
   const agentId = getAgentIdFromPathname(pathname)
   const { agentQuery, ...capabilities } = useAgentPermissions(agentId)
   const { data: isEvaluationVisible = false } = useQuery(
@@ -137,6 +140,10 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
   if (!agentId) return null
 
   const agent = agentQuery.data
+  // Display-only identity fallback from the roster cache; permissions and actions stay gated on `agent`.
+  const displayAgent =
+    agent ?? (agentQuery.isPending ? findCachedRosterAgent(queryClient, agentId) : undefined)
+  const showIdentitySkeleton = agentQuery.isPending && !displayAgent
   const sectionAccess = getAgentSectionAccess(capabilities)
   const navigation = getAgentDetailNavigation(agentId).filter(
     (item) => (item.section !== 'evaluation' || isEvaluationVisible) && sectionAccess[item.section],
@@ -191,9 +198,13 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
           )}
         >
           <div className={cn('shrink-0', expand && 'me-2')}>
-            <span aria-hidden>
-              <AppIcon size="large" shape="circle" icon={agent} />
-            </span>
+            {showIdentitySkeleton ? (
+              <Skeleton className="size-10 rounded-full" />
+            ) : (
+              <span aria-hidden>
+                <AppIcon size="large" shape="circle" icon={displayAgent} />
+              </span>
+            )}
           </div>
           <div
             className={cn(
@@ -201,14 +212,22 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
               !expand && 'hidden',
             )}
           >
-            <div
-              className="truncate system-md-semibold text-text-secondary"
-              title={agent?.name ?? t(($) => $['agentDetail.title'])}
-            >
-              {agent?.name ?? t(($) => $['agentDetail.title'])}
-            </div>
-            {agent?.role?.trim() && (
-              <div className="truncate system-xs-regular text-text-tertiary">{agent.role}</div>
+            {showIdentitySkeleton ? (
+              <SkeletonText className="w-28 system-md-semibold" />
+            ) : (
+              <>
+                <div
+                  className="truncate system-md-semibold text-text-secondary"
+                  title={displayAgent?.name ?? t(($) => $['agentDetail.title'])}
+                >
+                  {displayAgent?.name ?? t(($) => $['agentDetail.title'])}
+                </div>
+                {displayAgent?.role?.trim() && (
+                  <div className="truncate system-xs-regular text-text-tertiary">
+                    {displayAgent.role}
+                  </div>
+                )}
+              </>
             )}
             {agent && expand && (
               <div className="absolute inset-e-0 -top-px">

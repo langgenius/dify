@@ -112,10 +112,9 @@ describe('Configure page loading and access', () => {
     createEnvironment({ composer: null }).render()
     expect(
       screen.getByRole('region', { name: 'agentV2.agentDetail.sections.configure' }),
-    ).toHaveAttribute('aria-busy', 'true')
-    expect(
-      screen.getByRole('progressbar', { name: 'agentV2.agentDetail.sections.configure' }),
-    ).toBeVisible()
+    ).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
     expect(
       screen.queryByRole('textbox', { name: `${prefix}.prompt.label` }),
     ).not.toBeInTheDocument()
@@ -127,9 +126,8 @@ describe('Configure page loading and access', () => {
     const draft = createDeferred<ReturnType<typeof createBuildDraft>>()
     api.getBuildDraft.mockReturnValue(draft.promise)
     env.render()
-    expect(
-      screen.getByRole('progressbar', { name: 'agentV2.agentDetail.sections.configure' }),
-    ).toBeVisible()
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
     await act(async () => draft.resolve(createBuildDraft()))
     expect(
       await screen.findByRole('textbox', { name: `${prefix}.prompt.label` }),
@@ -148,6 +146,55 @@ describe('Configure page loading and access', () => {
     })
     await waitFor(() => expect(promptEditor()).toHaveTextContent('Recovered instructions'))
     expect(promptEditor()).toHaveAttribute('contenteditable', 'true')
+  })
+
+  it('skips fetching chat history for a known empty build conversation and completes the first send without unmounting', async () => {
+    const user = userEvent.setup()
+    const env = createEnvironment({ conversationId: 'fresh-build' })
+    const detailKey = consoleQuery.agent.byAgentId.get.queryKey({
+      input: { params: { agent_id: 'agent-1' } },
+    })
+    env.queryClient.setQueryData(detailKey, (current) =>
+      current
+        ? {
+            ...current,
+            debug_conversation_id: 'fresh-build',
+            debug_conversation_has_messages: false,
+            debug_conversation_message_count: 0,
+          }
+        : current,
+    )
+    env.render()
+
+    expect(
+      await screen.findByRole('textbox', { name: `${prefix}.build.inputPlaceholder` }),
+    ).toBeVisible()
+    expect(api.history).not.toHaveBeenCalled()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+
+    await send(user)
+    await receive(0, 'fresh-build')
+
+    expect(await screen.findByText('Built answer')).toBeVisible()
+    expect(api.history).not.toHaveBeenCalled()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+
+    await complete(0)
+    expect(env.queryClient.getQueryData(detailKey)?.debug_conversation_has_messages).toBe(true)
+  })
+
+  it('keeps the editor interactive with a scoped right-panel loader while persisted build history loads', async () => {
+    const pendingHistory = createDeferred<{ data: []; has_more: false; limit: 20 }>()
+    api.history.mockReturnValueOnce(pendingHistory.promise)
+    createEnvironment({ conversationId: 'old-build' }).render()
+
+    expect(await screen.findByRole('textbox', { name: `${prefix}.prompt.label` })).toBeVisible()
+    expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
+
+    await act(async () => pendingHistory.resolve({ data: [], has_more: false, limit: 20 }))
+    expect(
+      await screen.findByRole('textbox', { name: `${prefix}.build.inputPlaceholder` }),
+    ).toBeVisible()
   })
 
   it('restores Preview from the URL without querying a build draft', () => {

@@ -30,6 +30,7 @@ import { AgentCallActivity } from '@/app/components/base/chat/chat/answer/agent-
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
 import { useChat } from '@/app/components/base/chat/chat/hooks'
 import { getLastAnswer, isValidGeneratedAnswer } from '@/app/components/base/chat/utils'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
@@ -420,7 +421,7 @@ export function AgentPreviewChatConversation({
   }, [isEmptyChat, isResponding, isSendPending, onRuntimeStateChange])
 
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={isEmptyChat ? null : <LoadingPlaceholder />}>
       <Chat
         answerActionPosition={answerActionPosition}
         config={config}

@@ -3,11 +3,13 @@ import { Button } from '@langgenius/dify-ui/button'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { BlankLoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getAgentDefaultSection, getAgentSectionAccess } from '@/features/agent-v2/acl'
+import { AgentConfigurePageLoading } from '@/features/agent-v2/agent-editor/page-loading'
 import { useAgentPermissions } from '@/features/agent-v2/permissions'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { isNotFoundError } from '@/service/http-error'
+import { AgentDetailSectionSurface } from './section-surface'
 
 type AgentDetailLayoutProps = {
   agentId: string
@@ -50,7 +52,20 @@ export function AgentDetailLayout({ agentId, children }: AgentDetailLayoutProps)
     if (redirectPath) void navigate(redirectPath, { replace: true })
   }, [navigate, redirectPath])
 
-  if (agentQuery.isPending) return <LoadingPlaceholder className="h-full" />
+  if (agentQuery.isPending) {
+    if (section === 'configure') return <AgentConfigurePageLoading label={sectionTitle} />
+
+    if (section === 'access-config')
+      return <BlankLoadingPlaceholder className="bg-background-default-subtle" />
+
+    if (section === 'evaluation') return <BlankLoadingPlaceholder />
+
+    return (
+      <AgentDetailSectionSurface label={sectionTitle}>
+        <BlankLoadingPlaceholder className="bg-transparent" />
+      </AgentDetailSectionSurface>
+    )
+  }
   if (redirectPath) return null
   if (agentQuery.isError) {
     return (

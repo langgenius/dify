@@ -24,6 +24,7 @@ export type AgentChatRuntimeProps = {
   conversationId?: string | null
   disabled?: boolean
   draftType?: 'debug_build'
+  skipHistoryFetch?: boolean
   speechToTextDraftType?: 'draft' | 'debug_build'
   inputPlaceholder: string
   inputAutoFocus?: boolean
@@ -57,6 +58,7 @@ export function AgentChatRuntime({
   conversationId,
   disabled,
   draftType,
+  skipHistoryFetch = false,
   speechToTextDraftType,
   inputPlaceholder,
   inputAutoFocus,
@@ -71,13 +73,23 @@ export function AgentChatRuntime({
   onSaveDraftBeforeRun,
 }: AgentChatRuntimeProps) {
   const [currentSession, setCurrentSession] = useState<CurrentChatSession | null>(null)
+  const [latchedEmptyConversationId, setLatchedEmptyConversationId] = useState<string | null>(() =>
+    conversationId && skipHistoryFetch ? conversationId : null,
+  )
+  if (conversationId && skipHistoryFetch && latchedEmptyConversationId !== conversationId) {
+    setLatchedEmptyConversationId(conversationId)
+  } else if (latchedEmptyConversationId && latchedEmptyConversationId !== conversationId) {
+    setLatchedEmptyConversationId(null)
+  }
   const handleClearChatListChange = (nextClearChatList: boolean) => {
     if (!nextClearChatList) setCurrentSession(null)
     onClearChatListChange(nextClearChatList)
   }
+  const shouldFetchHistory =
+    !!conversationId && !skipHistoryFetch && latchedEmptyConversationId !== conversationId
   const historyQuery = useQuery(
     consoleQuery.agent.byAgentId.chatMessages.get.queryOptions({
-      input: conversationId
+      input: shouldFetchHistory
         ? {
             params: {
               agent_id: agentId,
@@ -113,8 +125,8 @@ export function AgentChatRuntime({
     })
   }
   const initialChatTree = getFormattedAgentDebugChatTree(historyQuery.data?.data ?? [])
-  if (conversationId && historyQuery.isPending && !sessionOfConversation) {
-    return <LoadingPlaceholder className="h-full" />
+  if (shouldFetchHistory && historyQuery.isPending && !sessionOfConversation) {
+    return <LoadingPlaceholder />
   }
 
   return (

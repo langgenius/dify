@@ -191,8 +191,8 @@ export function AgentConfigurationPanel({
                           </>
                         )}
                         <AgentKnowledgeRetrieval />
-                        {!isTemplatePreview && <AgentDifyctlPatCard />}
                         {!isTemplatePreview && <AgentAdvancedSettings />}
+                        {!isTemplatePreview && <AgentDifyctlPatCard />}
                       </AgentBuildDraftChangedKeysProvider>
                     </AgentOrchestrateAddActionsProvider>
                   </AgentConfigApiContextProvider>

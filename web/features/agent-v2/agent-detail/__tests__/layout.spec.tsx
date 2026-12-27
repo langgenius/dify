@@ -129,6 +129,53 @@ describe('AgentDetailLayout', () => {
     expect(testNavigation.router.replace).not.toHaveBeenCalled()
   })
 
+  it('renders the isomorphic configure skeleton without a spinner while agent details load', () => {
+    testNavigation.navigate('/agents/agent-1/configure')
+    const { wrapper, queryClient } = setup()
+    queryClient.removeQueries({ queryKey: detailKey })
+    detailRequest.mockReturnValueOnce(new Promise(() => {}))
+    render(content, { wrapper })
+
+    expect(
+      screen.getByRole('region', { name: 'agentV2.agentDetail.sections.configure' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(screen.queryByText('Agent detail content')).not.toBeInTheDocument()
+  })
+
+  it('renders a calm surface placeholder without a spinner for surface-wrapped sections while loading', () => {
+    testNavigation.navigate('/agents/agent-1/monitoring')
+    const { wrapper, queryClient } = setup()
+    queryClient.removeQueries({ queryKey: detailKey })
+    detailRequest.mockReturnValueOnce(new Promise(() => {}))
+    render(content, { wrapper })
+
+    expect(
+      screen.getByRole('region', { name: 'agentV2.agentDetail.sections.monitoring' }),
+    ).toBeInTheDocument()
+    const status = screen.getByRole('status', { name: 'common.loading' })
+    expect(status).toHaveClass('bg-transparent')
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(screen.queryByText('Agent detail content')).not.toBeInTheDocument()
+  })
+
+  it('renders a frameless subtle placeholder for access-config while loading', () => {
+    testNavigation.navigate('/agents/agent-1/access-config')
+    const { wrapper, queryClient } = setup()
+    queryClient.removeQueries({ queryKey: detailKey })
+    detailRequest.mockReturnValueOnce(new Promise(() => {}))
+    render(content, { wrapper })
+
+    expect(
+      screen.queryByRole('region', { name: 'agentV2.agentDetail.sections.access-config' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'common.loading' })).toHaveClass(
+      'bg-background-default-subtle',
+    )
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
   it('redirects a missing agent to the roster', async () => {
     const { wrapper, queryClient } = setup()
     queryClient.removeQueries({ queryKey: detailKey })
