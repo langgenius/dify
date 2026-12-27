@@ -10,12 +10,13 @@ from typing import Any, cast
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import ToolInvoked, json_safe
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 from yarl import URL
 
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
+from core.db.session_factory import session_factory
 from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import (
     ToolInvokeMessage,
@@ -35,7 +36,6 @@ from core.tools.errors import (
 from core.tools.utils.message_transformer import ToolFileMessageTransformer, safe_json_value
 from core.tools.workflow_as_tool.tool import WorkflowTool
 from enums.creator import CreatorUserRole
-from extensions.ext_database import db
 from graphon.file import FileTransferMethod, FileType
 from libs.datetime_utils import utc_now
 from models.enums import MessageFileBelongsTo
@@ -391,7 +391,7 @@ class ToolEngine:
         """
         result = []
 
-        with sessionmaker(bind=db.engine, expire_on_commit=False).begin() as session:
+        with session_factory.create_session() as session, session.begin():
             for message in tool_messages:
                 # extract tool file id from url
                 tool_file_id = message.url.split("/")[-1].split(".")[0]
