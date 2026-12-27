@@ -67,6 +67,7 @@ from models.external_agent import (
     ExternalAgentFileLease,
     ExternalAgentInvocation,
 )
+from models.external_agent_trace import ExternalAgentDataTombstone
 from models.human_input import (
     HumanInputDelivery,
     HumanInputForm,
@@ -879,7 +880,19 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
             workflow_run_id=str(uuid4()),
             message_id=msg_1.id,
         )
-        session.add_all([msg_inv, unrelated_invocation])
+        # An older invocation may only be reachable through the conversation's slot.
+        slot_key = f"slot-{uuid4().hex[:16]}"
+        slot_call = ExternalAgentInvocation(
+            id=str(uuid4()),
+            tenant_id=_TENANT_ID,
+            agent_id=msg_inv.agent_id,
+            request_key=f"req-{uuid4().hex}",
+            execution_key=f"exec-{uuid4().hex}",
+            origin="chatflow",
+            app_id=_APP_ID,
+            context_slot_key=slot_key,
+        )
+        session.add_all([msg_inv, slot_call, unrelated_invocation])
         session.flush()
         session.add(
             ExternalAgentCommand(
@@ -906,7 +919,7 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
         )
         session.add(
             ExternalAgentContextSlot(
-                key=f"slot-{uuid4().hex[:16]}",
+                key=slot_key,
                 tenant_id=_TENANT_ID,
                 app_id=_APP_ID,
                 conversation_id=target_conv.id,
@@ -933,6 +946,7 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
             "shared_run_hitl": shared_run_hitl.id,
             "shared_extra": shared_extra.id,
             "msg_inv": msg_inv.id,
+            "slot_call": slot_call.id,
             "unrelated_invocation": unrelated_invocation.id,
             "run_ws": run_ws.id,
             "conv_ws": conv_ws.id,
@@ -1030,11 +1044,23 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
         assert session.scalars(select(ConversationVariable)).all() == []
         assert session.scalars(select(PinnedConversation)).all() == []
         assert session.scalars(select(AgentDebugConversation)).all() == []
-        assert session.scalars(select(ExternalAgentContextSlot)).all() == []
-        assert session.get(ExternalAgentInvocation, ids["msg_inv"]) is None
-        assert session.get(ExternalAgentInvocation, ids["unrelated_invocation"]) is not None
-        assert session.scalars(select(ExternalAgentCommand)).all() == []
-        assert session.scalars(select(ExternalAgentFileLease)).all() == []
+        slot = session.scalars(select(ExternalAgentContextSlot)).one()
+        assert slot.deleted_at is not None
+        assert slot.reserved_invocation_id is None
+        assert set(
+            session.execute(select(ExternalAgentDataTombstone.owner_kind, ExternalAgentDataTombstone.owner_id))
+        ) == {
+            ("conversation", ids["target_conv"]),
+            ("workflow_run", ids["exclusive_run"]),
+        }
+        invocation = session.get(ExternalAgentInvocation, ids["msg_inv"])
+        assert invocation is not None
+        assert invocation.deleted_at is not None
+        unrelated = session.get(ExternalAgentInvocation, ids["unrelated_invocation"])
+        assert unrelated is not None
+        assert unrelated.deleted_at is None
+        assert session.scalars(select(ExternalAgentCommand.state)).one() == "stopped"
+        assert session.scalars(select(ExternalAgentFileLease.released_at)).one() is not None
         assert session.get(HumanInputForm, ids["conv_hitl"]) is None
 
         # Exclusive workflow run deleted; all 3 shared runs (eval, app_log, other conv) + shared HITL/extra preserved.
@@ -1076,7 +1102,6 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
     # Verify external blobs & workspace collection enqueue.
     for key in (
         pause_blob,
-        temp_copy_key,
         "tools/exclusive.png",
         "upload_files/msg-exclusive.txt",
         "upload_files/conv-input.txt",
@@ -1086,6 +1111,7 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
     ):
         assert key in blob_store.deleted
     for preserved_key in (
+        temp_copy_key,
         "upload_files/shared-file.txt",
         "upload_files/copied.png",
         "tools/shared-msg.png",
@@ -2060,7 +2086,12 @@ def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob
 
 
 # spec: app-log-deletion/a-timeout-is-distinguishable-from-an-empty-period
-def test_conversation_preview_timeout_unknown_app_and_mysql_same_second_cutoff(
+# spec: app-log-deletion/a-future-end-time-does-not-extend-a-running-task
+# spec: app-log-deletion/a-conversation-started-long-ago-but-has-newer-messages
+@pytest.mark.parametrize(("dialect", "last_microsecond"), [("mysql", 0), ("postgresql", 999999)])
+def test_conversation_preview_timeout_unknown_app_and_same_second_cutoff(
+    dialect: str,
+    last_microsecond: int,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2091,6 +2122,9 @@ def test_conversation_preview_timeout_unknown_app_and_mysql_same_second_cutoff(
             from_account_id=_ACCOUNT_ID,
         )
         before_id, same_sec_id = conv_before.id, conv_same_sec.id
+        active_id = _seed_conversation(
+            session, created_at=datetime(2026, 6, 1, 10, 0, 4, last_microsecond), mode=AppMode.CHAT
+        ).id
 
     deleter = SQLAlchemyConversationLogDeleter(
         session_factory=sqlite_session_factory,
@@ -2117,24 +2151,24 @@ def test_conversation_preview_timeout_unknown_app_and_mysql_same_second_cutoff(
     assert (timed_out.log_count, timed_out.row_count) == (None, None)
     monkeypatch.undo()
 
-    # Under MySQL dialect, both preview and execution conservatively exclude the submission second (10:00:05).
+    # Exercise both timestamp policies on the same SQLite fixture.
     real_upper_bound = conversation_deleter_module.effective_log_deletion_upper_bound
 
-    def _mysql_upper_bound(
+    def _source_upper_bound(
         *, dialect_name: str, filter_before: datetime, cutoff_at: datetime, submitted_at: datetime
     ) -> datetime:
         del dialect_name
         return real_upper_bound(
-            dialect_name="mysql",
+            dialect_name=dialect,
             filter_before=filter_before,
             cutoff_at=cutoff_at,
             submitted_at=submitted_at,
         )
 
-    monkeypatch.setattr(conversation_deleter_module, "effective_log_deletion_upper_bound", _mysql_upper_bound)
+    monkeypatch.setattr(conversation_deleter_module, "effective_log_deletion_upper_bound", _source_upper_bound)
 
-    mysql_preview = deleter.preview(tenant_id=_TENANT_ID, app_id=_APP_ID, filters=filters, now=submitted_at)
-    assert (mysql_preview.log_count, mysql_preview.row_count) == (1, 1)
+    preview = deleter.preview(tenant_id=_TENANT_ID, app_id=_APP_ID, filters=filters, now=submitted_at)
+    assert (preview.log_count, preview.row_count) == (2, 1)
 
     clock = _SteppingClock(submitted_at)
     store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
@@ -2155,12 +2189,19 @@ def test_conversation_preview_timeout_unknown_app_and_mysql_same_second_cutoff(
             filters=filters,
         )
     )
+    with sqlite_session_factory.begin() as session:
+        # A message inserted at 10:00:05.350 after submission can default to 10:00:05.000.
+        message_id = _seed_message(
+            session, conversation_id=active_id, created_at=submitted_at.replace(microsecond=0)
+        ).id
     completed = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
     assert completed is not None
-    assert (completed.deleted_log_count, completed.deleted_row_count) == (1, 1)
+    assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (1, 1, 1)
     with sqlite_session_factory() as session:
         assert session.get(Conversation, before_id) is None
         assert session.get(Conversation, same_sec_id) is not None
+        assert session.get(Conversation, active_id) is not None
+        assert session.get(Message, message_id) is not None
 
 
 # spec: app-log-deletion/a-conversation-started-long-ago-but-has-newer-messages

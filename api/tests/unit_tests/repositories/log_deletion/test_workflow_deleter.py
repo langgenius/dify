@@ -627,8 +627,8 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
             exclusive_offload_file.id,
             exclusive_hitl_file.id,
             reused_file.id,
-            exclusive_lease_file.id,
         }
+        leased_file_id = exclusive_lease_file.id
         shared_file_id = shared_file.id
 
     clock = _SteppingClock(t0 + timedelta(days=1))
@@ -682,7 +682,7 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
     assert completed.status is LogDeletionStatus.COMPLETED
     assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (1, 1, 0)
 
-    # Verify every single dependent row was permanently deleted while surviving & archive data remain intact.
+    # Verify the log cascade and the separate retention rules for External Agent data.
     with sqlite_session_factory() as session:
         assert session.get(WorkflowRun, target_run_id) is None
         surviving = session.get(WorkflowRun, surviving_run_id)
@@ -710,16 +710,19 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
         assert session.scalar(select(func.count(HitlV2DeliveryAttempt.id))) == 0
         assert session.scalar(select(func.count(HitlV2AuditEvent.id))) == 0
         assert session.scalar(select(func.count(ExecutionExtraContent.id))) == 0
-        assert session.scalar(select(func.count(ExternalAgentInvocation.id))) == 0
-        assert session.scalar(select(func.count(ExternalAgentCommand.id))) == 0
-        assert session.scalar(select(func.count(ExternalAgentFileLease.id))) == 0
+        invocation = session.get(ExternalAgentInvocation, invocation_id)
+        assert invocation is not None
+        assert invocation.deleted_at is not None
+        assert session.scalars(select(ExternalAgentCommand.state)).one() == "stopped"
+        assert session.scalars(select(ExternalAgentFileLease.released_at)).one() is not None
+        assert session.get(UploadFile, leased_file_id) is not None
         assert session.scalar(select(func.count(ExternalWorkflowBudget.workflow_run_id))) == 0
         assert session.scalar(select(func.count(WorkflowArchiveLog.id))) == 1
 
-        # ExternalAgentContextSlot reservation cleared cleanly without deleting the slot itself.
+        # Deleting a run does not prove that its remote conversation context is free.
         slot_after = session.get(ExternalAgentContextSlot, slot_key)
         assert slot_after is not None
-        assert slot_after.reserved_invocation_id is None
+        assert slot_after.reserved_invocation_id == invocation_id
 
         # AgentWorkspace retired and scheduled for async collection.
         ws_after = session.get(AgentWorkspace, workspace_id)
@@ -732,11 +735,11 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
         assert session.get(UploadFile, shared_file_id) is not None
 
     assert pause_key in blob_store.deleted
-    assert temp_lease_key in blob_store.deleted
+    assert temp_lease_key in blob_store.blobs
     assert "upload_files/exclusive-offload.json" in blob_store.deleted
     assert "upload_files/exclusive-hitl.txt" in blob_store.deleted
     assert "upload_files/reused-input.pdf" in blob_store.deleted
-    assert "upload_files/exclusive-lease.txt" in blob_store.deleted
+    assert "upload_files/exclusive-lease.txt" in blob_store.blobs
     assert "upload_files/shared-across-runs.txt" in blob_store.blobs
 
     # Preview and attachment downloads share the same signed file delivery path.
@@ -1209,26 +1212,32 @@ def test_mysql_upper_bound_conservatively_excludes_submission_second_in_preview_
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Direct rule checks across PostgreSQL, SQLite, and MySQL.
+    # PostgreSQL defaults may round to the submission second, but explicit timestamps retain microseconds.
     submitted = datetime(2026, 6, 1, 10, 0, 5, 300000)
     live_end = datetime(2026, 6, 1, 12, 0, 0)
-    historical_end = datetime(2026, 5, 31, 23, 59, 59)
+    historical_end = datetime(2026, 5, 31, 23, 59, 59, 999999)
 
+    assert effective_log_deletion_upper_bound(
+        dialect_name="postgresql", filter_before=live_end, cutoff_at=submitted, submitted_at=submitted
+    ) == datetime(2026, 6, 1, 10, 0, 4, 999999)
     assert (
         effective_log_deletion_upper_bound(
-            dialect_name="postgresql", filter_before=live_end, cutoff_at=submitted, submitted_at=submitted
+            dialect_name="postgresql", filter_before=historical_end, cutoff_at=historical_end, submitted_at=submitted
+        )
+        == historical_end
+    )
+    assert (
+        effective_log_deletion_upper_bound(
+            dialect_name="sqlite", filter_before=live_end, cutoff_at=submitted, submitted_at=submitted
         )
         == submitted
     )
     assert effective_log_deletion_upper_bound(
         dialect_name="mysql", filter_before=live_end, cutoff_at=submitted, submitted_at=submitted
     ) == datetime(2026, 6, 1, 10, 0, 4)
-    assert (
-        effective_log_deletion_upper_bound(
-            dialect_name="mysql", filter_before=historical_end, cutoff_at=historical_end, submitted_at=submitted
-        )
-        == historical_end
-    )
+    assert effective_log_deletion_upper_bound(
+        dialect_name="mysql", filter_before=historical_end, cutoff_at=historical_end, submitted_at=submitted
+    ) == historical_end.replace(microsecond=0)
 
     # End-to-end check: simulate MySQL dialect in WorkflowLogDeleter so both preview and deletion
     # exclude a log whose whole-second created_at lands in the submission second (10:00:05).

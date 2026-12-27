@@ -107,6 +107,27 @@ def test_log_deletion_bounds_app_filters_and_checks_sibling_apps(sqlite_session:
         assert all(f"{table}.app_id in (" in sql and "join apps" not in sql for sql in queries)
 
 
+# spec: app-log-deletion/keep-a-file-used-elsewhere
+def test_log_deletion_checks_file_fields_without_a_transfer_method(sqlite_session: Session) -> None:
+    """Single-field input mappings must reach the parser even without another file marker in the row."""
+    sqlite_session.add(make_app())
+    for field in ("reference", "related_id"):
+        sqlite_session.add(
+            make_conversation(
+                conversation_id=field,
+                from_source=ConversationFromSource.API,
+                inputs={"doc": {field: f"file-{field}"}},
+            )
+        )
+    sqlite_session.flush()
+
+    candidates = [UploadFileReferenceCandidate(id=f"file-{field}", key="") for field in ("reference", "related_id")]
+    assert get_log_deletion_file_reference_ids(sqlite_session, tenant_id="tenant-1", candidates=candidates) == {
+        "file-reference",
+        "file-related_id",
+    }
+
+
 def test_log_deletion_skips_app_lookup_when_attachment_covers_all_candidates(sqlite_session: Session) -> None:
     """An indexed attachment match must avoid both the app lookup and input reads."""
     sqlite_session.add(

@@ -28,7 +28,6 @@ from models.agent import AgentDebugConversation
 from models.agent_call import AgentCallParentRun
 from models.enums import ConversationFromSource, MessageFileBelongsTo, MessageStatus
 from models.execution_extra_content import ExecutionExtraContent, HumanInputContent
-from models.external_agent import ExternalAgentContextSlot
 from models.human_input import (
     HumanInputDelivery,
     HumanInputForm,
@@ -56,6 +55,7 @@ from models.web import PinnedConversation, SavedMessage
 from models.workflow import ConversationVariable, WorkflowPause, WorkflowRun
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.agent_calls.runtime_registration import agent_app_call_root_id
+from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from repositories.log_deletion.task_repository import (
     lock_active_log_deletion_task_in_session,
     record_log_deletion_batch_progress_in_session,
@@ -80,6 +80,7 @@ from repositories.log_deletion.workflow_run_cleanup import (
 )
 from repositories.log_export_queries import execute_log_export_count
 from services.agent_calls.contracts import ParentSurface
+from services.external_agents.retention import ExternalDeletionKind
 from services.log_deletion.contracts import LogDeletionBatchResult, LogDeletionPreviewResult
 from services.log_deletion.errors import LogDeletionInvalidFilterAppError
 from services.log_deletion.ports import LogDeletionBatchDeleter, LogDeletionPreviewer
@@ -647,12 +648,12 @@ def delete_conversations_batch_in_session(
                 tuple_(config.scope_id, config.account_id).in_(connection_owners),
             )
         )
-    session.execute(
-        delete(ExternalAgentContextSlot).where(
-            ExternalAgentContextSlot.tenant_id == tenant_id,
-            ExternalAgentContextSlot.app_id == app_id,
-            ExternalAgentContextSlot.conversation_id.in_(deletable_conversation_ids),
-        )
+    ExternalObservabilityRepository.fence_log_parents_in_session(
+        session,
+        tenant_id=tenant_id,
+        app_id=app_id,
+        kind=ExternalDeletionKind.CONVERSATION,
+        owner_ids=deletable_conversation_ids,
     )
     session.execute(
         delete(MessageFeedback).where(

@@ -38,6 +38,21 @@ def test_referenced_input_file_ids_stops_after_all_distinct_candidates_match() -
     assert next(payloads) == {"unread": True}
 
 
+# spec: app-log-deletion/keep-a-file-used-elsewhere
+def test_referenced_input_file_ids_recognizes_standalone_references_only() -> None:
+    """Complete canonical values retain files, but raw text and malformed references do not."""
+    candidates = [UploadFileReferenceCandidate(id=file_id, key="") for file_id in (_ID_1, _ID_2, _ID_3)]
+    inputs = {
+        "doc": build_file_reference(record_id=_ID_1),
+        "group": [{"item": build_file_reference(record_id=_ID_2)}],
+        "raw": _ID_3,
+        "note": f"{build_file_reference(record_id=_ID_3)} was copied",
+        "invalid": "dify-file-ref:invalid",
+    }
+
+    assert referenced_input_file_ids([inputs], candidates) == {_ID_1, _ID_2}
+
+
 def test_referenced_input_file_ids_limits_fallback_to_unresolved_files() -> None:
     """Given mixed inputs, keep URL-only files without matching unrelated text or metadata."""
     candidates = [UploadFileReferenceCandidate(id=file_id, key="") for file_id in (_ID_1, _ID_2, _ID_3)]

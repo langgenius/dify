@@ -110,6 +110,8 @@ def get_log_deletion_file_reference_ids(
         has_file_input = or_(
             inputs.contains('"transfer_method"', autoescape=True),
             inputs.contains('file_id"', autoescape=True),
+            inputs.contains('"related_id"', autoescape=True),
+            inputs.contains('"reference"'),
             inputs.contains(CANONICAL_FILE_REFERENCE_PREFIX),
         )
         for batch in batched(app_ids, _INPUT_APP_BATCH_SIZE, strict=False):

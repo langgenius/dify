@@ -194,7 +194,8 @@ def referenced_input_file_ids(
     """Match upload and tool candidates in retained conversation and message inputs.
 
     Read decoded input maps until all candidate IDs match or the stream ends.
-    Only file fields establish ownership. Propagate read failures to the reclaimer.
+    Only file fields and standalone canonical references establish ownership.
+    Propagate read failures to the reclaimer.
     """
     candidate_ids = {candidate.id for candidate in candidates}
     if not candidate_ids:
@@ -203,7 +204,11 @@ def referenced_input_file_ids(
 
     def visit(value: object) -> None:
         """Collect file IDs from a single input variable or array, ignoring ordinary text."""
-        if isinstance(value, list):
+        if isinstance(value, str) and value.startswith(CANONICAL_FILE_REFERENCE_PREFIX):
+            file_id = resolve_file_record_id(value)
+            if file_id is not None and file_id in candidate_ids:
+                referenced.add(file_id)
+        elif isinstance(value, list):
             for item in value:
                 visit(item)
         elif isinstance(value, dict):
@@ -220,8 +225,7 @@ def referenced_input_file_ids(
             if "transfer_method" not in value:
                 # A container may have its own "reference" alongside nested files.
                 for item in value.values():
-                    if isinstance(item, (dict, list)):
-                        visit(item)
+                    visit(item)
             elif not file_ids:
                 referenced.update(_legacy_input_file_ids(value, candidates))
 

@@ -17,7 +17,7 @@ from typing import Any, Final, Protocol
 from psycopg2.errors import QueryCanceled
 from pymysql.constants import ER
 from pymysql.err import OperationalError as PyMySQLOperationalError
-from sqlalchemy import Select, delete, select, update
+from sqlalchemy import Select, delete, select
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
@@ -27,13 +27,7 @@ from domain.log_deletion import ensure_naive_utc_datetime
 from graphon.enums import WorkflowExecutionStatus
 from models.evaluation import EvaluationRunItem
 from models.execution_extra_content import ExecutionExtraContent
-from models.external_agent import (
-    ExternalAgentCommand,
-    ExternalAgentContextSlot,
-    ExternalAgentFileLease,
-    ExternalAgentInvocation,
-    ExternalWorkflowBudget,
-)
+from models.external_agent import ExternalWorkflowBudget
 from models.human_input import (
     HumanInputDelivery,
     HumanInputForm,
@@ -67,10 +61,12 @@ from models.workflow import (
     WorkflowRun,
 )
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from repositories.file.reference_queries import FileReclamationContext
 from repositories.log_deletion.transaction import file_reclamation_transaction
 from repositories.workflow.upload_file_references import get_referenced_upload_file_ids
 from services.entities.upload_file import UploadFileReferenceCandidate
+from services.external_agents.retention import ExternalDeletionKind
 from services.file_reference_parser import TextLinkedUploadFileId, trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
@@ -136,24 +132,21 @@ def effective_log_deletion_upper_bound(
     cutoff_at: datetime,
     submitted_at: datetime,
 ) -> datetime:
-    """Compute the dialect-safe inclusive upper timestamp bound for source log ``created_at`` columns.
+    """Return the inclusive UTC log bound for the requested end, task cutoff and submission time.
 
-    PostgreSQL and SQLite store microsecond timestamps on source log rows so
-    ``min(filter_before, cutoff_at)`` is exact. On MySQL, source log ``created_at``
-    columns use second-precision ``DATETIME(0)``: any log created after task
-    submission inside the same wall-clock second can share that truncated second,
-    so MySQL conservatively caps the bound at ``floor_second(submitted_at) - 1s``
-    (and floors any fractional ``filter_before``), preserving historical ranges
-    while guaranteeing post-submission logs are never matched.
+    PostgreSQL's ``CURRENT_TIMESTAMP(0)`` defaults and MySQL's second-precision columns
+    can timestamp a later write at the start of the submission second. Exclude that
+    entire second, preserving earlier fractional timestamps written explicitly on PostgreSQL.
     """
     normalized_before = ensure_naive_utc_datetime(filter_before)
     normalized_cutoff = ensure_naive_utc_datetime(cutoff_at)
     normalized_submitted = ensure_naive_utc_datetime(submitted_at)
     effective = min(normalized_before, normalized_cutoff)
+    if dialect_name in {"postgresql", "mysql"}:
+        last_safe_instant = normalized_submitted.replace(microsecond=0) - timedelta(microseconds=1)
+        effective = min(effective, last_safe_instant)
     if dialect_name == "mysql":
-        safe_before = effective.replace(microsecond=0)
-        safe_submission_ceiling = normalized_submitted.replace(microsecond=0) - timedelta(seconds=1)
-        return min(safe_before, safe_submission_ceiling)
+        return effective.replace(microsecond=0)
     return effective
 
 
@@ -375,8 +368,6 @@ def collect_workflow_run_cleanup_artifacts(
     """Collect exclusive storage keys and candidate UploadFile IDs before deleting DB rows."""
     blob_keys: set[str] = set()
     candidate_file_ids: set[str] = set()
-    lease_ids: set[str] = set()
-    candidate_temp_keys: set[str] = set()
     for batch in id_batches(run_ids):
         blob_keys.update(
             key
@@ -386,35 +377,8 @@ def collect_workflow_run_cleanup_artifacts(
             if key
         )
         candidate_file_ids.update(_workflow_payload_upload_ids(session, tenant_id=tenant_id, run_ids=batch))
-        invocation_ids = select(ExternalAgentInvocation.id).where(
-            ExternalAgentInvocation.tenant_id == tenant_id,
-            ExternalAgentInvocation.workflow_run_id.in_(batch),
-        )
-        leases = select(
-            ExternalAgentFileLease.id,
-            ExternalAgentFileLease.file_id,
-            ExternalAgentFileLease.temporary_copy,
-            ExternalAgentFileLease.storage_key,
-        ).where(
-            ExternalAgentFileLease.tenant_id == tenant_id,
-            ExternalAgentFileLease.invocation_id.in_(invocation_ids),
-        )
-        for lease_id, file_id, temporary_copy, storage_key in session.execute(leases):
-            lease_ids.add(lease_id)
-            if file_id:
-                candidate_file_ids.add(file_id)
-            if temporary_copy and storage_key:
-                candidate_temp_keys.add(storage_key)
 
-    # A key can belong to leases from different chunks. Only a lease outside the entire deletion protects it.
-    for keys in id_batches(sorted(candidate_temp_keys)):
-        owners = select(ExternalAgentFileLease.id, ExternalAgentFileLease.storage_key).where(
-            ExternalAgentFileLease.tenant_id == tenant_id,
-            ExternalAgentFileLease.storage_key.in_(keys),
-        )
-        shared = {key for lease_id, key in session.execute(owners) if lease_id not in lease_ids}
-        blob_keys.update(key for key in keys if key not in shared)
-
+    # External Agent lease keys belong to its retention sweep, including pending writes and retries.
     return WorkflowRunCleanupArtifacts(
         exclusive_blob_keys=tuple(sorted(blob_keys)),
         candidate_upload_file_ids=tuple(sorted(candidate_file_ids)),
@@ -521,7 +485,7 @@ def delete_workflow_runs_in_session(
     app_id: str,
     run_ids: Sequence[str],
 ) -> WorkflowRunCascadeResult:
-    """Hard-delete a batch of exclusive terminal workflow runs and all dependent rows in one transaction.
+    """Delete exclusive terminal runs and revoke their External Agent data in one transaction.
 
     Caller owns the enclosing transaction and must have verified active task lease
     ownership beforehand.
@@ -617,42 +581,10 @@ def delete_workflow_runs_in_session(
     # 5. Execution extra contents.
     session.execute(delete(ExecutionExtraContent).where(ExecutionExtraContent.workflow_run_id.in_(run_id_list)))
 
-    # 6. External Agent invocations, commands, leases, context-slot reservations, and budgets.
-    invocation_ids = list(
-        session.scalars(
-            select(ExternalAgentInvocation.id).where(
-                ExternalAgentInvocation.tenant_id == tenant_id,
-                ExternalAgentInvocation.workflow_run_id.in_(run_id_list),
-            )
-        )
+    # 6. Revoke External Agent activity before removing the run. Its owner drains outstanding I/O.
+    ExternalObservabilityRepository.fence_log_parents_in_session(
+        session, tenant_id=tenant_id, app_id=app_id, kind=ExternalDeletionKind.WORKFLOW_RUN, owner_ids=run_id_list
     )
-    for batch in id_batches(invocation_ids):
-        session.execute(
-            update(ExternalAgentContextSlot)
-            .where(
-                ExternalAgentContextSlot.tenant_id == tenant_id,
-                ExternalAgentContextSlot.reserved_invocation_id.in_(batch),
-            )
-            .values(reserved_invocation_id=None)
-        )
-        session.execute(
-            delete(ExternalAgentCommand).where(
-                ExternalAgentCommand.tenant_id == tenant_id,
-                ExternalAgentCommand.invocation_id.in_(batch),
-            )
-        )
-        session.execute(
-            delete(ExternalAgentFileLease).where(
-                ExternalAgentFileLease.tenant_id == tenant_id,
-                ExternalAgentFileLease.invocation_id.in_(batch),
-            )
-        )
-        session.execute(
-            delete(ExternalAgentInvocation).where(
-                ExternalAgentInvocation.tenant_id == tenant_id,
-                ExternalAgentInvocation.id.in_(batch),
-            )
-        )
     session.execute(
         delete(ExternalWorkflowBudget).where(
             ExternalWorkflowBudget.tenant_id == tenant_id,

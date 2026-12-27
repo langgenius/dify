@@ -6,7 +6,7 @@ from time import monotonic
 import pytest
 from psycopg2.errors import LockNotAvailable, QueryCanceled
 from pymysql.err import OperationalError as PyMySQLOperationalError
-from sqlalchemy import event, select
+from sqlalchemy import event, insert, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
@@ -14,7 +14,21 @@ from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.agent import AgentWorkingResourceStatus, AgentWorkspace, AgentWorkspaceOwnerType
 from models.enums import ConversationFromSource, ExecutionOffLoadType, WorkflowRunTriggeredFrom
-from models.external_agent import ExternalAgentFileLease, ExternalAgentInvocation
+from models.external_agent import (
+    ExternalAgentCommand,
+    ExternalAgentContextSlot,
+    ExternalAgentFileLease,
+    ExternalAgentInvocation,
+)
+from models.external_agent_trace import (
+    ExternalAgentDataTombstone,
+    ExternalAgentTraceDelivery,
+    ExternalAgentTraceReceipt,
+    ExternalAgentTraceRecord,
+    ExternalAgentTraceStep,
+    ExternalAgentTraceTarget,
+    ExternalAgentTraceUsageSummary,
+)
 from models.model import MessageFile, UploadFile
 from models.workflow import (
     WorkflowNodeExecutionModel,
@@ -23,7 +37,6 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
-from repositories.log_deletion import workflow_run_cleanup
 from repositories.log_deletion.workflow_run_cleanup import (
     collect_workflow_run_cleanup_artifacts,
     delete_workflow_runs_in_session,
@@ -158,45 +171,180 @@ def _make_run() -> WorkflowRun:
     )
 
 
-def test_temporary_copy_ownership_spans_all_run_batches(
-    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Two selected runs can share an exclusive copy, but a surviving lease must protect its copy."""
-    monkeypatch.setattr(workflow_run_cleanup, "_ID_BATCH_SIZE", 1)
-    for run_id in ("first", "second", "survivor"):
-        sqlite_session.add(
-            ExternalAgentInvocation(
-                id=f"inv-{run_id}",
-                tenant_id="tenant-1",
-                agent_id="agent-1",
-                request_key=run_id,
-                execution_key=run_id,
-                origin="chatflow",
-                workflow_run_id=run_id,
-            )
+def _seed_external_call(session: Session, *, tenant_id: str, run_id: str, call_id: str) -> None:
+    """Stage a workflow invocation with pending trace delivery and in-flight command and file writes."""
+    now = datetime(2026, 5, 10)
+    lease_until = datetime(2030, 5, 10)
+    owner = {"tenant_id": tenant_id, "invocation_id": call_id}
+    payload = {"body": "private"}
+    session.add(
+        ExternalAgentInvocation(
+            id=call_id,
+            tenant_id=tenant_id,
+            agent_id="agent",
+            request_key=call_id,
+            execution_key=call_id,
+            origin="production",
+            app_id="nested-app",
+            tracing_enabled=True,
+            workflow_run_id=run_id,
+            context_slot_key=call_id,
+            request_payload=payload,
+            response_payload=payload,
+            job_config=payload,
+            outputs=payload,
+            error_message="private",
+            runtime_snapshot={"parts": [payload]},
         )
-        for key in ("exclusive", "shared") if run_id != "survivor" else ("shared",):
-            sqlite_session.add(
-                ExternalAgentFileLease(
-                    id=f"{run_id}-{key}",
-                    tenant_id="tenant-1",
-                    invocation_id=f"inv-{run_id}",
-                    file_id=f"file-{run_id}",
-                    owner_id="user",
-                    purpose="input",
-                    storage_key=key,
-                    temporary_copy=True,
-                    expires_at=datetime(2026, 5, 10),
-                )
-            )
-    sqlite_session.flush()
-
-    artifacts = collect_workflow_run_cleanup_artifacts(
-        sqlite_session, tenant_id="tenant-1", run_ids=["first", "second"]
+    )
+    session.add(
+        ExternalAgentCommand(
+            **owner,
+            id=call_id,
+            command_key=call_id,
+            kind="poll",
+            next_run_at=now,
+            state="leased",
+            lease_token="in-flight",
+            lease_until=lease_until,
+        )
+    )
+    session.add(
+        ExternalAgentFileLease(
+            **owner,
+            id=call_id,
+            file_id=f"file-{call_id}",
+            owner_id="user",
+            purpose="output",
+            storage_key=f"copy/{call_id}",
+            expires_at=lease_until,
+            write_state="planned",
+            write_lease_until=lease_until,
+        )
+    )
+    session.add(ExternalAgentTraceRecord(**owner, agent_id="agent", state="received"))
+    session.add(
+        ExternalAgentTraceReceipt(
+            **owner,
+            id=call_id,
+            receipt_key="receipt",
+            payload_hash="hash",
+            source_id="source",
+            dialect="trace",
+            received_at=now,
+        )
+    )
+    session.execute(
+        insert(ExternalAgentTraceStep).values(
+            **owner,
+            id=call_id,
+            step_key="step",
+            payload_hash="hash",
+            trace_path=["step"],
+            remote_trace_id="trace",
+            remote_step_id="step",
+            raw_data=payload,
+        )
+    )
+    session.add(
+        ExternalAgentTraceUsageSummary(
+            **owner,
+            total_tokens=10,
+            source_path="usage",
+            adapter="trace",
+            revision=1,
+            updated_at=now,
+        )
+    )
+    destination = dict(
+        **owner,
+        id=call_id,
+        target_kind="app",
+        target_id="app-1",
+        provider="provider",
+        config_revision="1",
+        encrypted_config={"secret": "encrypted"},
+        capture_content=True,
+    )
+    session.add(ExternalAgentTraceTarget(**destination))
+    session.add(
+        ExternalAgentTraceDelivery(**destination, delivery_key=call_id, payload_revision=1, trace_payload=payload)
     )
 
-    assert artifacts.exclusive_blob_keys == ("exclusive",)
-    assert artifacts.candidate_upload_file_ids == ("file-first", "file-second")
+
+def test_workflow_deletion_fences_external_calls_without_releasing_inflight_work(sqlite_session: Session) -> None:
+    """A rolled-back run must keep its external data. A committed deletion revokes only that run's data."""
+    target, other = _make_run(), _make_run()
+    sqlite_session.add_all([target, other])
+    _seed_external_call(sqlite_session, tenant_id=target.tenant_id, run_id=target.id, call_id="selected")
+    _seed_external_call(sqlite_session, tenant_id=other.tenant_id, run_id=other.id, call_id="other")
+    _seed_external_call(sqlite_session, tenant_id="tenant-2", run_id=target.id, call_id="foreign")
+    sqlite_session.add(
+        ExternalAgentContextSlot(
+            key="selected",
+            tenant_id=target.tenant_id,
+            app_id=target.app_id,
+            conversation_id="conversation",
+            node_id="node",
+            agent_id="agent",
+            connection_revision_id="revision",
+            binding_epoch="epoch",
+            reserved_invocation_id="selected",
+        )
+    )
+    tenant_id, app_id, run_id = target.tenant_id, target.app_id, target.id
+    sqlite_session.commit()
+    delete_run = partial(
+        delete_workflow_runs_in_session, sqlite_session, tenant_id=tenant_id, app_id=app_id, run_ids=[run_id]
+    )
+    assert delete_run().deleted_runs == 1
+    sqlite_session.rollback()
+    assert sqlite_session.get(WorkflowRun, run_id) is not None
+    assert sqlite_session.scalar(select(ExternalAgentDataTombstone.id)) is None
+    assert sqlite_session.get(ExternalAgentTraceRecord, "selected") is not None
+
+    artifacts = collect_workflow_run_cleanup_artifacts(sqlite_session, tenant_id=tenant_id, run_ids=[run_id])
+    assert artifacts.exclusive_blob_keys == ()
+    assert artifacts.candidate_upload_file_ids == ()
+    assert delete_run().deleted_runs == 1
+    sqlite_session.commit()
+    sqlite_session.expire_all()
+
+    assert sqlite_session.get(WorkflowRun, run_id) is None
+    [fence] = sqlite_session.scalars(select(ExternalAgentDataTombstone))
+    assert (fence.tenant_id, fence.owner_kind, fence.owner_id) == (tenant_id, "workflow_run", run_id)
+    call = sqlite_session.get_one(ExternalAgentInvocation, "selected")
+    assert call.deleted_at is not None
+    assert call.request_payload == call.job_config == {}
+    assert call.response_payload is None
+    assert call.outputs is None
+    assert call.error_message is None
+    assert call.runtime_snapshot["deleted"]
+    assert call.runtime_snapshot["parts"] == []
+    for model in (
+        ExternalAgentTraceReceipt,
+        ExternalAgentTraceStep,
+        ExternalAgentTraceRecord,
+        ExternalAgentTraceUsageSummary,
+        ExternalAgentTraceTarget,
+    ):
+        assert set(sqlite_session.scalars(select(model.invocation_id))) == {"other", "foreign"}
+    delivery = sqlite_session.get_one(ExternalAgentTraceDelivery, "selected")
+    assert delivery.state == "stopped"
+    assert delivery.trace_payload == delivery.encrypted_config == {}
+    command = sqlite_session.get_one(ExternalAgentCommand, "selected")
+    assert (command.state, command.lease_token, command.lease_until) == ("stopped", "in-flight", datetime(2030, 5, 10))
+    lease = sqlite_session.get_one(ExternalAgentFileLease, "selected")
+    assert lease.released_at is not None
+    assert lease.write_state == "planned"
+    assert lease.storage_key == "copy/selected"
+    assert lease.write_lease_until == datetime(2030, 5, 10)
+    assert sqlite_session.get_one(ExternalAgentContextSlot, "selected").reserved_invocation_id == "selected"
+    for survivor in ("other", "foreign"):
+        assert sqlite_session.get_one(ExternalAgentInvocation, survivor).request_payload == {"body": "private"}
+        assert sqlite_session.get_one(ExternalAgentTraceDelivery, survivor).state == "pending"
+        assert sqlite_session.get_one(ExternalAgentCommand, survivor).state == "leased"
+        assert sqlite_session.get_one(ExternalAgentFileLease, survivor).released_at is None
 
 
 def test_cleanup_streams_nested_nodes_and_scopes_offloads_to_selected_runs(sqlite_session: Session) -> None:
