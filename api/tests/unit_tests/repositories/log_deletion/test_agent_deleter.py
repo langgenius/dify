@@ -121,7 +121,8 @@ class _InMemoryWorkspaceQueue:
 class _RecordingDispatcher:
     dispatched: list[tuple[str, str, str]] = field(default_factory=list)
 
-    def dispatch(self, *, tenant_id: str, app_id: str, task_id: str) -> None:
+    def dispatch(self, *, tenant_id: str, app_id: str, task_id: str, countdown: int = 0) -> None:
+        del countdown
         self.dispatched.append((tenant_id, app_id, task_id))
 
 

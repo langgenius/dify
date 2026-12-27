@@ -121,9 +121,14 @@ class _BatchSpec:
 @dataclass
 class _RecordingDispatcher:
     dispatched: list[tuple[str, str, str]] = field(default_factory=list)
+    countdowns: list[int] = field(default_factory=list)
+    fail_dispatch: bool = False
 
-    def dispatch(self, *, tenant_id: str, app_id: str, task_id: str) -> None:
+    def dispatch(self, *, tenant_id: str, app_id: str, task_id: str, countdown: int = 0) -> None:
+        if self.fail_dispatch:
+            raise RuntimeError("broker unavailable")
         self.dispatched.append((tenant_id, app_id, task_id))
+        self.countdowns.append(countdown)
 
 
 @dataclass
@@ -464,6 +469,86 @@ def test_workspace_fifo_serialization_chunk_cursor_and_pacing(
     assert result_b.deleted_log_count == 4
 
 
+def test_lost_queue_cannot_start_another_app_before_the_worker_finishes(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """A new queue head must wait for the original worker, then wake without a recovery sweep."""
+    clock = _SteppingClock(datetime(2026, 6, 1, 12))
+    queue = _InMemoryWorkspaceQueue()
+    dispatcher = _RecordingDispatcher()
+    store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
+
+    def lose_queue(_task: str, _token: str, _cursor: str | None) -> _BatchSpec:
+        queue.queues.clear()
+        queue.dispatched.clear()
+        second = service.create_task(_workflow_command(app_id=_APP_2))
+        assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_2, task_id=second.task_id) is None
+        assert service.get_task(tenant_id=_TENANT_ID, app_id=_APP_2, task_id=second.task_id) == second
+        assert len(dispatcher.dispatched) == 2
+        return _BatchSpec(1, 1, 0, False)
+
+    service = LogDeletionTaskService(
+        store=store,
+        queue=queue,
+        dispatcher=dispatcher,
+        deleters={
+            LogDeletionKind.WORKFLOW: _ScriptedDeleter(sqlite_session_factory, [lose_queue, _BatchSpec(1, 1, 0, False)])
+        },
+        clock=clock,
+    )
+    first = service.create_task(_workflow_command())
+    result = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=first.task_id)
+    assert result is not None
+    assert result.status is LogDeletionStatus.COMPLETED
+    assert [app for _, app, _ in dispatcher.dispatched] == [_APP_1, _APP_2, _APP_2]
+    result = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_2, task_id=dispatcher.dispatched[-1][2])
+    assert result is not None
+    assert result.status is LogDeletionStatus.COMPLETED
+
+
+# spec: app-log-deletion/resume-after-interruption
+def test_expired_worker_is_recovered_ahead_of_a_rebuilt_queue(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """An expired lease permits takeover of the original task only, even if Redis lost that head."""
+    clock = _SteppingClock(datetime(2026, 6, 1, 12))
+    queue = _InMemoryWorkspaceQueue()
+    dispatcher = _RecordingDispatcher()
+    store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
+    service = LogDeletionTaskService(
+        store=store,
+        queue=queue,
+        dispatcher=dispatcher,
+        deleters={LogDeletionKind.WORKFLOW: _ScriptedDeleter(sqlite_session_factory, [_BatchSpec(1, 1, 0, False)])},
+        clock=clock,
+    )
+    first = service.create_task(_workflow_command())
+    assert (
+        store.claim_next_for_task(
+            tenant_id=_TENANT_ID,
+            app_id=_APP_1,
+            task_id=first.task_id,
+            claim_token="lost",
+            now=clock(),
+            lease_duration=timedelta(seconds=120),
+            max_attempts=3,
+        )
+        is not None
+    )
+    queue.queues.clear()
+    queue.dispatched.clear()
+    clock.advance(121)
+    second = service.create_task(_workflow_command(app_id=_APP_2))
+    assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_2, task_id=second.task_id) is None
+    assert service.recover_stalled_tasks() == 1
+    assert dispatcher.dispatched[-1] == (_TENANT_ID, _APP_1, first.task_id)
+    result = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=first.task_id)
+    assert result is not None
+    assert result.status is LogDeletionStatus.COMPLETED
+    assert result.attempt == 2
+    assert dispatcher.dispatched[-1] == (_TENANT_ID, _APP_2, second.task_id)
+
+
 # spec: app-log-deletion/cancel-while-cleanup-is-in-progress
 def test_cancel_pending_wakes_next_and_cancel_processing_stops_between_batches(
     sqlite_session_factory: sessionmaker[Session],
@@ -551,6 +636,7 @@ def test_retryable_errors_retry_up_to_max_attempts_and_fatal_errors_fail_safely(
     assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task_retry.task_id) is None
     assert len(dispatcher.dispatched) == 2
 
+    clock.advance(5)
     retried = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task_retry.task_id)
     assert retried is not None
     assert retried.status is LogDeletionStatus.COMPLETED
@@ -593,10 +679,11 @@ def test_retry_exhaustion_during_queue_outage_preserves_committed_counts_and_wak
     first = service.create_task(_workflow_command())
     second = service.create_task(_workflow_command(app_id=_APP_2))
 
-    queue.fail_operations = True
+    dispatcher.fail_dispatch = True
     assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=first.task_id) is None
-    queue.fail_operations = False
-    queue.dispatched.clear()  # The dispatch lease expires while Redis is unavailable.
+    dispatcher.fail_dispatch = False
+    assert service.recover_stalled_tasks() == 0
+    clock.advance(5)
     assert service.recover_stalled_tasks() == 1
     assert dispatcher.dispatched == [(_TENANT_ID, _APP_1, first.task_id)] * 2
 
@@ -809,6 +896,7 @@ def test_retry_resumes_from_persisted_cursor_without_recounting_skipped_rows(
         steps=[
             _BatchSpec(deleted_logs=10, deleted_rows=10, skipped=2, has_more=True, next_cursor="2026-05-01|id-10"),
             LogDeletionRetryableError("transient db blip", error_code="db_retry"),
+            LogDeletionRetryableError("second db blip", error_code="db_retry"),
             _BatchSpec(deleted_logs=5, deleted_rows=5, skipped=1, has_more=False, next_cursor="2026-05-02|id-15"),
         ],
     )
@@ -822,15 +910,21 @@ def test_retry_resumes_from_persisted_cursor_without_recounting_skipped_rows(
     )
 
     task = service.create_task(_workflow_command(app_id=_APP_1))
-    assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task.task_id) is None
-
-    # Attempt 2 resumes from persisted cursor "2026-05-01|id-10" rather than restarting from None.
+    for delay in (5, 15):
+        assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task.task_id) is None
+        assert dispatcher.countdowns[-1] == delay
+        clock.advance(delay - 1)
+        assert service.recover_stalled_tasks() == 0
+        # An early duplicate delivery must not consume an attempt.
+        assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task.task_id) is None
+        clock.advance(1)
+    assert dispatcher.countdowns == [0, 5, 15]
     completed = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task.task_id)
     assert completed is not None
     assert completed.status is LogDeletionStatus.COMPLETED
-    assert completed.attempt == 2
+    assert completed.attempt == 3
     assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (15, 15, 3)
-    assert deleter.cursors_seen == [None, "2026-05-01|id-10", "2026-05-01|id-10"]
+    assert deleter.cursors_seen == [None, "2026-05-01|id-10", "2026-05-01|id-10", "2026-05-01|id-10"]
 
 
 def test_stale_worker_losing_lease_does_not_release_reclaimed_queue_or_wake_next(

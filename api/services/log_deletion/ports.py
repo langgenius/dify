@@ -53,6 +53,10 @@ class LogDeletionTaskStore(Protocol):
 
     def request_cancel(self, *, tenant_id: str, app_id: str, task_id: str, now: datetime) -> LogDeletionTaskAgg: ...
 
+    def has_processing_task(self, *, tenant_id: str) -> bool:
+        """Check whether a task owns this workspace, including during retry or lease recovery."""
+        ...
+
     def claim_next_for_task(
         self,
         *,
@@ -66,7 +70,9 @@ class LogDeletionTaskStore(Protocol):
     ) -> LogDeletionTaskAgg | None:
         """Atomically claim a pending or stale-leased processing task for execution.
 
-        Return ``None`` if the task does not exist, is already terminal, is held by a
+        Only one task may enter processing per workspace. An expired lease
+        permits takeover of that task, never admission of another pending task.
+        Return ``None`` if the workspace is busy, the task is absent, terminal, held by a
         live lease, or reached ``max_attempts`` (in which case the adapter marks it
         ``failed`` with ``max_attempts_exceeded`` before returning ``None``).
         """
@@ -209,4 +215,6 @@ class LogDeletionWorkspaceQueue(Protocol):
 class LogDeletionDispatcher(Protocol):
     """Async worker dispatch port."""
 
-    def dispatch(self, *, tenant_id: str, app_id: str, task_id: str) -> None: ...
+    def dispatch(self, *, tenant_id: str, app_id: str, task_id: str, countdown: int = 0) -> None:
+        """Schedule a delivery after the requested delay in seconds, immediately by default."""
+        ...

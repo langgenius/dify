@@ -7,7 +7,8 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import override
 
-from psycopg2.errors import DeadlockDetected, LockNotAvailable, SerializationFailure
+from psycopg2 import IntegrityError as PostgreSQLIntegrityError
+from psycopg2.errors import DeadlockDetected, LockNotAvailable, SerializationFailure, UniqueViolation
 from pymysql.constants import ER
 from pymysql.err import OperationalError as PyMySQLOperationalError
 from sqlalchemy import and_, func, or_, select
@@ -24,6 +25,7 @@ from domain.log_deletion import (
     deserialize_log_deletion_filters,
     ensure_naive_utc_datetime,
 )
+from models.account import Tenant
 from models.log_deletion import AppLogDeletionTask
 from models.model import App
 from repositories.log_deletion.transaction import log_deletion_transaction
@@ -199,6 +201,7 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
 
     @override
     def create(self, task: LogDeletionTaskAgg) -> LogDeletionTaskAgg:
+        """Insert a new task atomically, raising a conflict for an existing active task in the same app."""
         try:
             with self._session_factory.begin() as session:
                 bind = session.get_bind()
@@ -241,7 +244,15 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
                 session.flush()
                 return _row_to_agg(row)
         except IntegrityError as exc:
-            if self._has_active_task(tenant_id=task.tenant_id, app_id=task.app_id):
+            # The winning task can finish or be canceled before a post-rollback lookup.
+            if isinstance(exc.orig, PostgreSQLIntegrityError):
+                conflict = (
+                    isinstance(exc.orig, UniqueViolation)
+                    and exc.orig.diag.constraint_name == "uq_app_log_deletion_active_app"
+                )
+            else:
+                conflict = self._has_active_task(tenant_id=task.tenant_id, app_id=task.app_id)
+            if conflict:
                 raise LogDeletionTaskInProgressError(
                     "An active log deletion task already exists for this application."
                 ) from exc
@@ -320,6 +331,27 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
             _apply_agg_to_row(row, agg)
             return agg
 
+    @staticmethod
+    def _has_processing_task_in_session(session: Session, tenant_id: str) -> bool:
+        """Check ownership in the caller's transaction, including expired or retrying tasks."""
+        return (
+            session.scalar(
+                select(AppLogDeletionTask.id)
+                .where(
+                    AppLogDeletionTask.tenant_id == tenant_id,
+                    AppLogDeletionTask.status == LogDeletionStatus.PROCESSING.value,
+                )
+                .limit(1)
+            )
+            is not None
+        )
+
+    @override
+    def has_processing_task(self, *, tenant_id: str) -> bool:
+        """Recheck workspace occupancy after returning a blocked task's dispatch reservation."""
+        with log_deletion_transaction(self._session_factory) as session:
+            return self._has_processing_task_in_session(session, tenant_id)
+
     @override
     def claim_next_for_task(
         self,
@@ -332,7 +364,11 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
         lease_duration: timedelta,
         max_attempts: int,
     ) -> LogDeletionTaskAgg | None:
-        """Claim an eligible task under its row lock. A failed transaction leaves the previous claim intact."""
+        """Admit one pending task per workspace or reclaim its existing processing task.
+
+        Serialize admission only until commit. A failed transaction leaves the
+        previous claim intact. Expiry alone cannot fence a late checkpoint.
+        """
         with log_deletion_transaction(self._session_factory) as session:
             row = _lock_task_row(session, task_id=task_id, tenant_id=tenant_id, app_id=app_id)
             if row is None:
@@ -340,6 +376,16 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
             agg = _row_to_agg(row)
             if agg.status.is_terminal or not agg.can_claim(now=now):
                 return None
+            if agg.status is LogDeletionStatus.PENDING:
+                # Different apps lock different task rows. Serialize new starts, then
+                # read the winner in a fresh READ COMMITTED statement.
+                if session.get_bind().dialect.name == "postgresql":
+                    key = func.hashtextextended(f"log_deletion:{row.tenant_id}", 0)
+                    session.execute(select(func.pg_advisory_xact_lock(key)))
+                else:
+                    session.scalar(select(Tenant.id).where(Tenant.id == row.tenant_id).with_for_update())
+                if self._has_processing_task_in_session(session, row.tenant_id):
+                    return None
             if agg.attempt >= max_attempts:
                 agg.fail(
                     claim_token=None,

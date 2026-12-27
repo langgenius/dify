@@ -219,6 +219,8 @@ class LogDeletionTaskService:
             existing = self._store.get(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
             if existing is None or existing.status.is_terminal:
                 self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+            elif existing.status is LogDeletionStatus.PENDING:
+                self._defer_pending(existing)
             return None
 
         deleter = self._deleters.get(claimed.log_kind)
@@ -329,7 +331,7 @@ class LogDeletionTaskService:
                     if released.status is LogDeletionStatus.CANCELED:
                         self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
                         return task_record_from_agg(released)
-                    self._release_dispatch_lease_and_redrive(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+                    self._redrive_processing(released, countdown=released.retry_delay_seconds)
                 return None
             terminal = self._store.fail(
                 task_id=current.id,
@@ -386,21 +388,50 @@ class LogDeletionTaskService:
                     self._release_and_wake_next(tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.id)
                     recovered += 1
                 continue
-            self._enqueue_and_dispatch_head(
-                tenant_id=task.tenant_id,
-                app_id=task.app_id,
-                task_id=task.id,
-            )
+            if task.status is LogDeletionStatus.PROCESSING:
+                self._redrive_processing(task, countdown=0)
+            else:
+                self._enqueue_and_dispatch_head(tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.id)
             recovered += 1
         return recovered
+
+    def _redrive_processing(self, task: LogDeletionTaskAgg, *, countdown: int) -> None:
+        """Redispatch the workspace owner directly, even if Redis lost its position.
+
+        The DB lease gates early or duplicate deliveries. Failed publishes remain
+        recoverable by the next sweep after the lease expires.
+        """
+        try:
+            self._dispatcher.dispatch(
+                tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.id, countdown=countdown
+            )
+        except Exception:
+            logger.exception("Could not redispatch processing log deletion: tenant=%s task=%s", task.tenant_id, task.id)
+
+    def _defer_pending(self, task: LogDeletionTaskAgg) -> None:
+        """Keep a blocked head queued but release its reservation so the owner can wake it.
+
+        Recheck after release in case the owner already tried to wake this head.
+        A queue outage leaves the pending task available to periodic recovery.
+        """
+        try:
+            self._queue.release_dispatch_lease(tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.id)
+            if not self._store.has_processing_task(tenant_id=task.tenant_id):
+                self._dispatch_head(task.tenant_id)
+        except Exception:
+            logger.exception("Could not defer pending log deletion: tenant=%s task=%s", task.tenant_id, task.id)
+
+    def _dispatch_head(self, tenant_id: str) -> None:
+        """Dispatch only a newly reserved head. The caller handles queue or broker failures."""
+        head = self._queue.reserve_head(tenant_id=tenant_id)
+        if head is not None:
+            app_id, task_id = head
+            self._dispatcher.dispatch(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
 
     def _enqueue_and_dispatch_head(self, *, tenant_id: str, app_id: str, task_id: str) -> None:
         try:
             self._queue.enqueue(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
-            head = self._queue.reserve_head(tenant_id=tenant_id)
-            if head is not None:
-                head_app_id, head_task_id = head
-                self._dispatcher.dispatch(tenant_id=tenant_id, app_id=head_app_id, task_id=head_task_id)
+            self._dispatch_head(tenant_id)
         except Exception:
             # DB remains source of truth; the periodic recovery sweep will pick up undispatched tasks.
             logger.exception(
@@ -415,25 +446,10 @@ class LogDeletionTaskService:
         try:
             next_head = self._queue.release_and_peek_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
             if next_head is not None:
-                reserved = self._queue.reserve_head(tenant_id=tenant_id)
-                if reserved is not None:
-                    next_app_id, next_task_id = reserved
-                    self._dispatcher.dispatch(tenant_id=tenant_id, app_id=next_app_id, task_id=next_task_id)
+                self._dispatch_head(tenant_id)
         except Exception:
             logger.exception(
                 "Could not release workspace queue or wake next log deletion task: tenant=%s app=%s task=%s",
-                tenant_id,
-                app_id,
-                task_id,
-            )
-
-    def _release_dispatch_lease_and_redrive(self, *, tenant_id: str, app_id: str, task_id: str) -> None:
-        try:
-            self._queue.release_dispatch_lease(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
-            self._enqueue_and_dispatch_head(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
-        except Exception:
-            logger.exception(
-                "Could not immediately redrive retryable log deletion task: tenant=%s app=%s task=%s",
                 tenant_id,
                 app_id,
                 task_id,

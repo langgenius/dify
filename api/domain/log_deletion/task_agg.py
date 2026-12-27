@@ -588,15 +588,24 @@ class LogDeletionTaskAgg:
         self.claim_token = None
         self.lease_expires_at = None
 
+    @property
+    def retry_delay_seconds(self) -> int:
+        """Return the backoff after the current attempt, capped for extended retry budgets."""
+        return 5 if self.attempt == 1 else 15
+
     def release_for_retry(self, *, claim_token: str, now: datetime) -> None:
-        """Release the current worker lease for retry, or finalize cancellation if requested."""
+        """Fence the current worker and delay takeover, or honor an accepted cancellation.
+
+        Keep the workspace occupied and the checkpoint intact. An invalid owner
+        cannot change the lease, even if its delivery arrives during backoff.
+        """
         current = ensure_naive_utc_datetime(now)
         self._require_active_owner(claim_token)
         if self.cancel_requested:
             self.finish_canceled(claim_token=claim_token, now=current)
             return
         self.claim_token = None
-        self.lease_expires_at = current
+        self.lease_expires_at = current + timedelta(seconds=self.retry_delay_seconds)
         self.updated_at = current
 
     def fail(

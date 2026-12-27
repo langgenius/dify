@@ -16,9 +16,11 @@ class CeleryLogDeletionDispatcher(LogDeletionDispatcher):
     """Dispatch log-deletion execution tasks onto the dedicated ``retention`` Celery queue."""
 
     @override
-    def dispatch(self, *, tenant_id: str, app_id: str, task_id: str) -> None:
+    def dispatch(self, *, tenant_id: str, app_id: str, task_id: str, countdown: int = 0) -> None:
+        """Publish a scoped delivery, passing retry delays in seconds to Celery without blocking a worker."""
         execute_log_deletion_task.apply_async(
             kwargs={"tenant_id": tenant_id, "app_id": app_id, "task_id": task_id},
+            countdown=countdown,
         )
 
 

@@ -6,7 +6,8 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from psycopg2.errors import DeadlockDetected, QueryCanceled, SerializationFailure
+from psycopg2.errors import DeadlockDetected, NotNullViolation, QueryCanceled, SerializationFailure, UniqueViolation
+from psycopg2.extensions import Diagnostics
 from pymysql.err import OperationalError as PyMySQLOperationalError
 from sqlalchemy import event
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
@@ -150,6 +151,39 @@ def test_create_enforces_single_active_task_per_app_and_preserves_history(
     assert total == 2
     assert len(page_items) == 1
     assert page_items[0].id == second.id
+
+
+# spec: app-log-deletion/a-second-submission-conflicts-with-active-work
+def test_create_uses_postgres_constraint_even_if_the_winning_task_already_ended(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Classify the failed insert even when the active task changes before rollback completes."""
+
+    class ActiveTaskDiagnostics(Diagnostics):
+        constraint_name = "uq_app_log_deletion_active_app"
+
+    class ActiveTaskViolation(UniqueViolation):
+        diag = ActiveTaskDiagnostics(UniqueViolation())
+
+    repo = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
+    now = datetime(2026, 6, 1)
+    first = repo.create(_make_workflow_task(now=now))
+    repo.request_cancel(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=first.id, now=now)
+    repo.create(_make_workflow_task(app_id=_OTHER_APP_ID, now=now))
+    errors = iter((ActiveTaskViolation(), UniqueViolation(), NotNullViolation()))
+
+    @event.listens_for(sqlite_session_factory, "before_flush")
+    def fail_insert(_session: Session, _context: object, _instances: object) -> None:
+        raise IntegrityError(None, None, next(errors))
+
+    with pytest.raises(LogDeletionTaskInProgressError):
+        repo.create(_make_workflow_task(now=now))
+
+    # An active task must not mask different integrity failures for its app.
+    for expected in (UniqueViolation, NotNullViolation):
+        with pytest.raises(IntegrityError) as caught:
+            repo.create(_make_workflow_task(app_id=_OTHER_APP_ID, now=now))
+        assert isinstance(caught.value.orig, expected)
 
 
 def test_claim_progress_cancel_and_max_attempts_exhaustion(

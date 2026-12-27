@@ -180,7 +180,8 @@ class _InMemoryWorkspaceQueue:
 class _RecordingDispatcher:
     dispatched: list[tuple[str, str, str]] = field(default_factory=list)
 
-    def dispatch(self, *, tenant_id: str, app_id: str, task_id: str) -> None:
+    def dispatch(self, *, tenant_id: str, app_id: str, task_id: str, countdown: int = 0) -> None:
+        del countdown
         self.dispatched.append((tenant_id, app_id, task_id))
 
 
@@ -1331,12 +1332,13 @@ def test_workflow_timeout_rolls_back_only_the_failed_batch_and_retries_only_lock
     deleter = SQLAlchemyWorkflowLogDeleter(
         session_factory=sqlite_session_factory, delete_blob=_InMemoryBlobStore().delete, batch_size=1
     )
+    clock = _SteppingClock(t0 + timedelta(days=1))
     service = LogDeletionTaskService(
         store=store,
         queue=_InMemoryWorkspaceQueue(),
         dispatcher=dispatcher,
         deleters={LogDeletionKind.WORKFLOW: deleter},
-        clock=_SteppingClock(t0 + timedelta(days=1)),
+        clock=clock,
     )
     task = service.create_task(
         CreateLogDeletionTaskCommand(
@@ -1379,6 +1381,7 @@ def test_workflow_timeout_rolls_back_only_the_failed_batch_and_retries_only_lock
     assert result is None
     assert released.status is LogDeletionStatus.PROCESSING
     assert dispatcher.dispatched == [(_TENANT_ID, _APP_ID, task.task_id)] * 2
+    clock.advance(5)
     completed = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
     assert completed is not None
     assert completed.status is LogDeletionStatus.COMPLETED

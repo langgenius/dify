@@ -235,6 +235,8 @@ def test_exhausted_retry_preserves_committed_progress_and_final_result() -> None
         lease_duration=lease,
     )
     task.release_for_retry(claim_token="worker", now=now)
+    assert not task.can_claim(now=now)
+    now += timedelta(seconds=5)
     with pytest.raises(InvalidLogDeletionStateTransitionError, match="attempt limit"):
         task.claim(claim_token="retry", now=now, lease_duration=lease, max_attempts=1)
 
