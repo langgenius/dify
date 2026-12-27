@@ -484,6 +484,35 @@ class TestConvertMcpSchemaToParameter:
         assert item.input_schema["properties"] == {"id": {"type": "integer"}, "extra": {"type": "string"}}
         assert sorted(item.input_schema["required"]) == ["extra", "id"]
 
+    def test_ref_sibling_pointing_at_the_same_definition_is_inlined(self) -> None:
+        schema: dict[str, object] = {
+            "type": "object",
+            "properties": {
+                "office": {"$ref": "#/$defs/Address"},
+                "shipping": {
+                    "$ref": "#/$defs/Address",
+                    "properties": {"billing": {"$ref": "#/$defs/Address"}},
+                },
+            },
+            "$defs": {
+                "Address": {
+                    "type": "object",
+                    "properties": {"city": {"type": "string"}},
+                    "required": ["city"],
+                }
+            },
+        }
+        address = {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}
+
+        office, shipping = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+
+        assert office.input_schema == address
+        assert shipping.input_schema == {
+            "type": "object",
+            "properties": {"city": {"type": "string"}, "billing": address},
+            "required": ["city"],
+        }
+
     def test_arguments_named_defs_or_definitions_are_kept(self) -> None:
         schema: dict[str, object] = {
             "type": "object",

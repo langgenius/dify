@@ -579,8 +579,11 @@ class ToolTransformService:
         if not isinstance(target, Mapping) or ref in chain or ref == "#":
             return ToolTransformService._inline_local_schema_refs(siblings, root, chain, walking)
 
-        merged = dict(target)
-        for key, value in siblings.items():
+        # Only the target is inside `ref`. Its siblings are inlined on the caller's chain, so one that
+        # points at the same definition is not mistaken for recursion.
+        inline = ToolTransformService._inline_local_schema_refs
+        merged = dict(inline(target, root, (*chain, ref), walking))
+        for key, value in inline(siblings, root, chain, walking).items():
             base = merged.get(key)
             if key == "required" and isinstance(base, list) and isinstance(value, list):
                 merged[key] = base + [v for v in value if v not in base]
@@ -588,7 +591,7 @@ class ToolTransformService:
                 merged[key] = {**base, **value}
             else:
                 merged[key] = value
-        return ToolTransformService._inline_local_schema_refs(merged, root, (*chain, ref), walking)
+        return merged
 
     @staticmethod
     def _resolve_local_ref(ref: str, root: Mapping[str, Any]) -> Any:
