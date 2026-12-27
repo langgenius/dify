@@ -1,4 +1,3 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'

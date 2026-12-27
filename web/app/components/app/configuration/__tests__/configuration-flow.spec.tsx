@@ -7,7 +7,6 @@ import userEvent from '@testing-library/user-event'
 import Cookies from 'js-cookie'
 import * as reactI18next from 'react-i18next'
 import { onTestFinished } from 'vite-plus/test'
-import ConsoleError from '@/app/(console)/error'
 import ErrorBoundary from '@/app/components/base/error-boundary'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import { DETAIL_SIDEBAR_COOKIE_NAME } from '@/app/components/detail-sidebar/cookie'
@@ -15,6 +14,7 @@ import { PermissionType } from '@/app/components/plugins/types'
 import { useStore as usePluginDependenciesStore } from '@/app/components/workflow/plugin-dependency/store'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { ConsoleError } from '@/app/routes/console/console-error'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
@@ -24,21 +24,28 @@ import {
   createProviderSummaryFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery,
-  seedAppDetail,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedAppDetail } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture, createAppModelConfigFixture } from '@/test/fixtures/app'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { resetViewportWidth, setViewportWidth } from '@/test/viewport'
 import { AppACLPermission } from '@/utils/permission'
 import Configuration from '../index'
 import { toast as configurationToast } from '../toast'
+
+const navigation = createTestNavigation({
+  url: '/app/app-1/configuration',
+  params: { appId: 'app-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const flags = vi.hoisted(() => ({ agentV2: false }))
 vi.mock('@/env', async (importOriginal) => {
@@ -131,11 +138,6 @@ vi.mock('@/service/marketplace', async (importOriginal) => {
   const { withMarketplaceResponses } = await import('@/test/marketplace-service')
   return withMarketplaceResponses(await importOriginal(), { pluginsByVersions: api.marketplace })
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  usePathname: () => '/app/app-1/configuration',
-}))
 
 const createApp = (overrides: Parameters<typeof createAppDetailFixture>[0] = {}) =>
   createAppDetailFixture({
@@ -383,7 +385,9 @@ it('selects another model and publishes only parameters supported by that model'
   await user.click(screen.getByRole('button', { name: /^GPT-4 CHAT$/ }))
   const chooser = await screen.findByRole('dialog', { name: 'plugin.detailPanel.configureModel' })
   await user.click(within(chooser).getByRole('button', { name: /^GPT-4.1/ }))
-  await screen.findByText(/modelProvider.modelProvider.parametersInvalidRemoved/)
+  await screen.findByText(
+    'modelProvider.modelProvider.parametersInvalidRemoved:{"parameters":"temperature"}',
+  )
   await publish(user)
   expect(api.publish.mock.lastCall![0]).toMatchObject({
     body: { model: { name: 'gpt-4.1' } },
@@ -610,7 +614,7 @@ it('preserves feature drafts across reopening and restores the last published fe
   expect(api.publish).toHaveBeenCalledTimes(1)
 })
 
-it('opens and closes the mobile debug drawer while preserving the configuration draft', async () => {
+it('opens and closes the mobile debug sheet while preserving the configuration draft', async () => {
   setViewportWidth(390)
   const { user } = setup()
   await waitForPage()
@@ -618,15 +622,29 @@ it('opens and closes the mobile debug drawer while preserving the configuration 
   const openDebug = () =>
     user.click(screen.getByRole('button', { name: 'appDebug.operation.debugConfig' }))
   await openDebug()
-  const drawer = await screen.findByRole('dialog')
-  const composer = await within(drawer).findByRole('textbox')
+  const sheet = await screen.findByRole('dialog', { name: 'appDebug.inputs.title' })
+  const composer = await within(sheet).findByRole('textbox')
   await user.type(composer, 'Try this draft')
   expect(composer).toHaveValue('Try this draft')
-  await user.click(within(drawer).getByRole('button', { name: 'common.operation.close' }))
+  await user.click(within(sheet).getByRole('button', { name: 'common.operation.close' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(prompt()).toHaveTextContent('Mobile draft.')
   await openDebug()
   expect(await within(await screen.findByRole('dialog')).findByRole('textbox')).toBeInTheDocument()
+})
+
+it('closes the mobile debug sheet when resizing to desktop and keeps it closed on return to mobile', async () => {
+  const { user } = setup()
+  await waitForPage()
+  act(() => setViewportWidth(390))
+  await user.click(await screen.findByRole('button', { name: 'appDebug.operation.debugConfig' }))
+  expect(await screen.findByRole('dialog', { name: 'appDebug.inputs.title' })).toBeInTheDocument()
+  act(() => setViewportWidth(1024))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  act(() => setViewportWidth(390))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await user.click(await screen.findByRole('button', { name: 'appDebug.operation.debugConfig' }))
+  expect(await screen.findByRole('dialog', { name: 'appDebug.inputs.title' })).toBeInTheDocument()
 })
 
 async function setupLegacyAgent(agentV2: boolean) {

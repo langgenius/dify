@@ -1,5 +1,6 @@
 """In-memory Redis command handling for tests that patch the client's ``execute_command``."""
 
+from fnmatch import fnmatchcase
 from hashlib import sha1
 from operator import itemgetter
 
@@ -54,7 +55,17 @@ class RedisCommandEmulator:
             self.values[key] = _as_bytes(value)
             return b"OK"
         if command == "DEL":
-            return int(self.values.pop(key, None) is not None)
+            return sum(int(self.values.pop(str(name), None) is not None) for name in args)
+        if command == "SCAN":
+            pattern = "*"
+            for index, arg in enumerate(args):
+                token = arg.decode() if isinstance(arg, bytes) else str(arg)
+                if token.upper() == "MATCH" and index + 1 < len(args):
+                    raw_pattern = args[index + 1]
+                    pattern = raw_pattern.decode() if isinstance(raw_pattern, bytes) else str(raw_pattern)
+                    break
+            matched = [name.encode() for name in self.values if fnmatchcase(name, pattern)]
+            return 0, matched
         if command == "LPUSH":
             entries = self.lists.setdefault(key, [])
             for value in args[1:]:

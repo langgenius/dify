@@ -35,6 +35,9 @@ const componentTemplate = ['Usage guidelines', 'Anatomy', 'Examples', 'Keyboard'
 
 const optionalTemplateSections = new Set(['Keyboard'])
 
+// Providers that render no UI and have no visual behavior to demonstrate live.
+const nonVisualComponents = new Set(['csp-provider'])
+
 const alertTypes = {
   NOTE: 'note',
   TIP: 'tip',
@@ -69,7 +72,7 @@ function headingText(heading: Heading) {
   return heading.children.map((child) => ('value' in child ? child.value : '')).join('')
 }
 
-function checkComponentTemplate(tree: Root, file: VFile) {
+function checkComponentTemplate(tree: Root, file: VFile, slug: string) {
   const sections = tree.children
     .filter((node): node is Heading => node.type === 'heading' && node.depth === 2)
     .map(headingText)
@@ -82,6 +85,7 @@ function checkComponentTemplate(tree: Root, file: VFile) {
       `Component pages use the sections ${componentTemplate.join(', ')} (Keyboard is optional); found ${sections.join(', ') || 'none'}`,
     )
   }
+  if (nonVisualComponents.has(slug)) return
   const firstSection = tree.children.findIndex((node) => node.type === 'heading')
   const hero = tree.children.findIndex(
     (node) => node.type === 'mdxJsxFlowElement' && node.name === 'Demo',
@@ -470,7 +474,7 @@ function remarkDocs({ contentDir, paths }: RemarkDocsOptions) {
         )
     })
 
-    if (section === 'components') checkComponentTemplate(tree, file)
+    if (section === 'components') checkComponentTemplate(tree, file, slug)
 
     const declarations: RootContent[] = []
     let apiCount = 0

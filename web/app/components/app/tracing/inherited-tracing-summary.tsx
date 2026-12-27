@@ -2,15 +2,15 @@ import type { TracingResource } from './resource'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { Link } from 'react-router'
+import { permissionContextAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { traceCapabilitiesQueryOptions } from './capabilities'
@@ -21,17 +21,9 @@ function useAppTracingAccess(appId: string) {
   const { data: appDetail } = useQuery(
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
-  const { data: currentUserId } = useQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   if (!appDetail) return { canMonitor: false, canConfigureTracing: false }
-  return getAppACLCapabilities(appDetail.permission_keys, {
-    currentUserId,
-    resourceMaintainer: appDetail.maintainer,
-    workspacePermissionKeys,
-  })
+  return getAppACLCapabilities(appDetail, permissionContext)
 }
 
 /** Read-only summary for Agents that run under the tracing settings of the calling Workflow. */
@@ -86,7 +78,12 @@ export function InheritedTracingSummary({
   )
 
   return (
-    <div role="group" aria-labelledby={titleId} className="flex flex-col gap-1 px-4 py-2">
+    <div
+      role="group"
+      aria-labelledby={titleId}
+      aria-busy={statusQuery.isPending || undefined}
+      className="flex flex-col gap-1 px-4 py-2"
+    >
       <div className="flex min-h-6 items-center gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-0.5">
           <span id={titleId} className="system-sm-semibold-uppercase text-text-secondary">
@@ -129,10 +126,10 @@ export function InheritedTracingSummary({
             </Button>
           </>
         ) : !policy ? (
-          <span aria-hidden className="h-2.5 w-24 rounded-xs bg-text-quaternary/20" />
+          <SkeletonText className="w-24 system-xs-medium" />
         ) : canMonitor && canConfigureTracing ? (
           <Link
-            href={serializeTracingSearchParams(`/app/${appId}/overview`, {
+            to={serializeTracingSearchParams(`/app/${appId}/overview`, {
               tracing: 'configure',
             })}
             target="_blank"

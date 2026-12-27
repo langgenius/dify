@@ -13,6 +13,22 @@ class ToolFileRepository:
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._sessions = session_factory
 
+    def owned_mp4_ids(self, *, tenant_id: str, user_id: str, file_ids: Collection[str]) -> set[str]:
+        """Return only stored MP4 IDs owned by the given workspace and user, without loading file contents."""
+        if not file_ids:
+            return set()
+        with self._sessions() as session:
+            return set(
+                session.scalars(
+                    select(ToolFile.id).where(
+                        ToolFile.tenant_id == tenant_id,
+                        ToolFile.user_id == user_id,
+                        ToolFile.mimetype == "video/mp4",
+                        ToolFile.id.in_(file_ids),
+                    )
+                )
+            )
+
     def read_metadata(self, *, tenant_id: str, file_ids: Collection[str]) -> dict[str, ToolFileMetadata]:
         """Return the tenant's committed metadata in a fresh, independently owned read session.
 

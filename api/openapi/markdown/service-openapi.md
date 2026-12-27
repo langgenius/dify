@@ -1971,7 +1971,7 @@ Updates the question and answer of an existing annotation.
 ### [POST] /audio-to-text
 **Convert Audio to Text**
 
-Convert audio file to text. Supported MIME types: `audio/mp3`, `audio/mpga`, `audio/m4a`, `audio/x-m4a`, `audio/wav`, and `audio/amr`. File size limit is `30 MB`.
+Convert audio to text. Supported MIME types are `audio/mpeg`, `audio/mp3`, `audio/mpga`, `audio/mp4`, `audio/m4a`, `audio/x-m4a`, `audio/wav`, `audio/x-wav`, `audio/amr`. The file size limit is `30 MiB`.
 
 #### Request Body
 
@@ -1984,9 +1984,9 @@ Convert audio file to text. Supported MIME types: `audio/mp3`, `audio/mpga`, `au
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Successfully converted audio to text. | **application/json**: [AudioTranscriptResponse](#audiotranscriptresponse)<br> |
-| 400 | - `app_unavailable` : App unavailable or misconfigured. - `speech_to_text_disabled` : Speech-to-text is disabled for this app. - `provider_not_support_speech_to_text` : Model provider does not support speech-to-text. - `provider_not_initialize` : No valid model provider credentials found. - `provider_quota_exceeded` : Model provider quota exhausted. - `model_currently_not_support` : Current model does not support this operation. - `completion_request_error` : Speech recognition request failed. | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderNotSupportSpeechToTextError](#providernotsupportspeechtotexterror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[SpeechToTextDisabledError](#speechtotextdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | - `app_unavailable` : App unavailable or misconfigured. - `speech_to_text_disabled` : Speech-to-text is disabled for this app. - `provider_not_initialize` : No valid model provider credentials found. - `provider_quota_exceeded` : Model provider quota exhausted. - `model_currently_not_support` : Current model does not support this operation. - `completion_request_error` : Speech recognition request failed. | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[SpeechToTextDisabledError](#speechtotextdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 401 | Unauthorized - invalid API token | **application/json**: [ErrorResponse](#errorresponse)<br> |
-| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 413 | `audio_too_large` : Audio file size exceeded the limit. | **application/json**: [AudioTooLargeError](#audiotoolargeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 415 | `unsupported_audio_type` : Audio type is not allowed. | **application/json**: [UnsupportedAudioTypeError](#unsupportedaudiotypeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 500 | `internal_server_error` : Internal server error. | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -2001,16 +2001,17 @@ Convert text to speech.
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [TextToAudioPayloadWithUser](#texttoaudiopayloadwithuser)<br> |
+|  Yes | **application/json**: [ServiceSpeechPayloadWithUser](#servicespeechpayloadwithuser)<br> |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Returns the generated audio. The `Content-Type` header reflects the provider audio container, verified from the response bytes when recognizable. The binary response can be AAC, FLAC, MP4, MP3, Ogg, WAV, or WebM. | **audio/aac**: binary<br>**audio/flac**: binary<br>**audio/mp4**: binary<br>**audio/mpeg**: binary<br>**audio/ogg**: binary<br>**audio/wav**: binary<br>**audio/webm**: binary<br> |
+| 200 | Returns the generated audio. The `Content-Type` header reflects the provider audio container, verified from the response bytes when recognizable. The binary response can be AAC, FLAC, MP4, MP3, Ogg, WAV, or WebM. | **application/json**: null<br>**audio/aac**: binary<br>**audio/flac**: binary<br>**audio/mp4**: binary<br>**audio/mpeg**: binary<br>**audio/ogg**: binary<br>**audio/wav**: binary<br>**audio/webm**: binary<br> |
 | 400 | - `app_unavailable` : App unavailable or misconfigured. - `provider_not_initialize` : No valid model provider credentials found. - `provider_quota_exceeded` : Model provider quota exhausted. - `model_currently_not_support` : Current model does not support this operation. - `completion_request_error` : Text-to-speech request failed. | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 401 | Unauthorized - invalid API token | **application/json**: [ErrorResponse](#errorresponse)<br> |
-| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 422 | Supply nonblank text or a valid message UUID. | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 500 | `internal_server_error` : Internal server error. | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -5770,6 +5771,7 @@ The metadata content is incorrect. Please check and verify.
 | ---- | ---- | ----------- | -------- |
 | activeDocumentIds | [ string ] |  | No |
 | activeEntityIds | [ string ] |  | No |
+| filters | [KnowledgeFSRetrievalMetadataFilters](#knowledgefsretrievalmetadatafilters) |  | No |
 | knowledgeSpaceId | string |  | Yes |
 | mode | string, <br>**Available values:** "auto", "deep", "fast", "research" |  | No |
 | query | string |  | No |
@@ -6412,10 +6414,13 @@ The metadata content is incorrect. Please check and verify.
 
 #### KnowledgeFSQueryCreatePayload
 
+Public interactive query. Filters narrow one request and confer no permission.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | activeDocumentIds | [ string ] |  | No |
 | activeEntityIds | [ string ] |  | No |
+| filters | [KnowledgeFSRetrievalMetadataFilters](#knowledgefsretrievalmetadatafilters) |  | No |
 | mode | string, <br>**Available values:** "auto", "deep", "fast", "research" |  | No |
 | query | string |  | No |
 | queryImages | [ [KnowledgeFSQueryImageReference](#knowledgefsqueryimagereference) ] |  | No |
@@ -6585,6 +6590,39 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | ---- | ---- | ----------- | -------- |
 | document_id | string |  | Yes |
 | revision | integer |  | Yes |
+
+#### KnowledgeFSRetrievalCustomMetadataCondition
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| comparisonOperator | string, <br>**Available values:** "<", "=", ">", "after", "before", "contains", "empty", "end with", "in", "is", "is not", "not contains", "not empty", "not in", "start with", "≠", "≤", "≥" | *Enum:* `"<"`, `"="`, `">"`, `"after"`, `"before"`, `"contains"`, `"empty"`, `"end with"`, `"in"`, `"is"`, `"is not"`, `"not contains"`, `"not empty"`, `"not in"`, `"start with"`, `"≠"`, `"≤"`, `"≥"` | Yes |
+| fieldType | string, <br>**Available values:** "number", "string", "time" | *Enum:* `"number"`, `"string"`, `"time"` | Yes |
+| name | string |  | Yes |
+| value | string<br>integer<br>number |  | No |
+
+#### KnowledgeFSRetrievalCustomMetadataFilter
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| conditions | [ [KnowledgeFSRetrievalCustomMetadataCondition](#knowledgefsretrievalcustommetadatacondition) ] |  | No |
+| logicalOperator | string, <br>**Available values:** "and", "or", <br>**Default:** and | *Enum:* `"and"`, `"or"` | No |
+
+#### KnowledgeFSRetrievalMetadataFilters
+
+Accept workflow field names and public aliases, emitting only supplied filters on admission.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| createdAfter | string |  | No |
+| createdBefore | string |  | No |
+| customMetadata | [KnowledgeFSRetrievalCustomMetadataFilter](#knowledgefsretrievalcustommetadatafilter) |  | No |
+| documentTypes | [ string ] |  | No |
+| entities | [ string ] |  | No |
+| freshnessStatuses | [ string ] |  | No |
+| languages | [ string ] |  | No |
+| nodeKinds | [ string, <br>**Available values:** "chunk", "image", "section", "summary", "table" ] |  | No |
+| sourceIds | [ string ] |  | No |
+| tags | [ string ] |  | No |
 
 #### KnowledgeFSRetrievalSettingsResponse
 
@@ -7640,14 +7678,6 @@ No valid model provider credentials found. Please go to Settings -> Model Provid
 | ---- | ---- | ----------- | -------- |
 | ProviderNotInitializeError |  | No valid model provider credentials found. Please go to Settings -> Model Provider to complete your provider credentials. |  |
 
-#### ProviderNotSupportSpeechToTextError
-
-Provider not support speech to text.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ProviderNotSupportSpeechToTextError |  | Provider not support speech to text. |  |
-
 #### ProviderQuotaExceededError
 
 Your quota for Dify Hosted OpenAI has been exhausted. Please go to Settings -> Model Provider to complete your own provider credentials.
@@ -7898,6 +7928,29 @@ Rate Limit Error
 | output_variable_name | string |  | Yes |
 | type | string |  | No |
 
+#### ServiceSpeechPayload
+
+Reject an empty command before provisioning a Service API identity.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| message_id | string |  | No |
+| streaming | boolean | Reserved for compatibility; TTS response streaming is determined by the provider output. | No |
+| text | string | Speech content to convert. | No |
+| voice | string | Voice to use for text-to-speech. Available voices depend on the TTS provider configured for this app. TTS must be enabled. Omit the voice or send an empty string to use the app's configured voice. The configured voice is exposed by [Get App Parameters](/api-reference/applications/get-app-parameters) as `text_to_speech.voice`. | No |
+
+#### ServiceSpeechPayloadWithUser
+
+Reject an empty command before provisioning a Service API identity.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| message_id | string |  | No |
+| streaming | boolean | Reserved for compatibility; TTS response streaming is determined by the provider output. | No |
+| text | string | Speech content to convert. | No |
+| user | string | End-user identifier, defined by your app and unique within it. Identifies the end user for this request. See [End User Identity](/api-reference/guides/end-user-identity) for endpoint-specific access rules. | No |
+| voice | string | Voice to use for text-to-speech. Available voices depend on the TTS provider configured for this app. TTS must be enabled. Omit the voice or send an empty string to use the app's configured voice. The configured voice is exposed by [Get App Parameters](/api-reference/applications/get-app-parameters) as `text_to_speech.voice`. | No |
+
 #### SimpleAccountResponse
 
 | Name | Type | Description | Required |
@@ -8035,25 +8088,6 @@ Accepts either the legacy tag_id payload or the normalized tag_ids payload.
 | ---- | ---- | ----------- | -------- |
 | name | string | Tag name. | Yes |
 | tag_id | string | Tag ID to update. | Yes |
-
-#### TextToAudioPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| message_id | string | Message ID. Takes priority over `text` when both are provided. | No |
-| streaming | boolean | Reserved for compatibility; TTS response streaming is determined by the provider output. | No |
-| text | string | Speech content to convert. | No |
-| voice | string | Voice to use for text-to-speech. Available voices depend on the TTS provider configured for this app. Omit to use the app's configured voice when available; that value is exposed by [Get App Parameters](/api-reference/applications/get-app-parameters) as `text_to_speech.voice`. | No |
-
-#### TextToAudioPayloadWithUser
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| message_id | string | Message ID. Takes priority over `text` when both are provided. | No |
-| streaming | boolean | Reserved for compatibility; TTS response streaming is determined by the provider output. | No |
-| text | string | Speech content to convert. | No |
-| user | string | End-user identifier, defined by your app and unique within it. Identifies the end user for this request. See [End User Identity](/api-reference/guides/end-user-identity) for endpoint-specific access rules. | No |
-| voice | string | Voice to use for text-to-speech. Available voices depend on the TTS provider configured for this app. Omit to use the app's configured voice when available; that value is exposed by [Get App Parameters](/api-reference/applications/get-app-parameters) as `text_to_speech.voice`. | No |
 
 #### TooManyFilesError
 

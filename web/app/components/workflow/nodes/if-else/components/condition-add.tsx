@@ -2,7 +2,7 @@ import type { HandleAddCondition } from '../types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarReferenceVars from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
 
@@ -25,13 +25,10 @@ const ConditionAdd = ({
   const { t } = useTranslation(['workflowLogic'])
   const [open, setOpen] = useState(false)
 
-  const handleSelectVariable = useCallback(
-    (valueSelector: ValueSelector, varItem: Var) => {
-      onSelectVariable(caseId, valueSelector, varItem)
-      setOpen(false)
-    },
-    [caseId, onSelectVariable],
-  )
+  const handleSelectVariable = (valueSelector: ValueSelector, varItem: Var) => {
+    onSelectVariable(caseId, valueSelector, varItem)
+    setOpen(false)
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>

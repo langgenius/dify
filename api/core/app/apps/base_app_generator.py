@@ -1,6 +1,6 @@
 import logging
 import threading
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any, final
 
@@ -23,7 +23,7 @@ from factories import file_factory
 from graphon.enums import NodeType
 from graphon.file import File, FileUploadConfig
 from graphon.variables.input_entities import VariableEntityType
-from libs.orjson import orjson_dumps
+from libs.sse import encode_sse_data
 from models import Account, EndUser, Workflow, WorkflowRun
 from services.app.file_input_defaults import apply_file_input_defaults
 from services.file_adapters import build_file_service
@@ -151,7 +151,9 @@ class BaseAppGenerator:
         variables: Sequence["VariableEntity"],
         tenant_id: str,
         strict_type_validation: bool = False,
+        on_admitted_files: Callable[[Sequence[File]], None] | None = None,
     ) -> Mapping[str, Any]:
+        """Prepare Start inputs and report only files resolved by the admission factory."""
         user_inputs = apply_file_input_defaults(user_inputs, variables)
         # Filter input variables from form configuration, handle required fields, default values, and option values
         user_inputs = {
@@ -218,6 +220,10 @@ class BaseAppGenerator:
         if invalid_list_dict_keys:
             raise ValueError(f"Invalid input type for {invalid_list_dict_keys}")
 
+        if on_admitted_files is not None:
+            on_admitted_files(
+                [*files_inputs.values(), *(file for files in file_list_inputs.values() for file in files)]
+            )
         return user_inputs
 
     def _validate_inputs(
@@ -341,7 +347,7 @@ class BaseAppGenerator:
             def gen():
                 for message in generator:
                     if isinstance(message, Mapping | dict):
-                        yield f"data: {orjson_dumps(message)}\n\n"
+                        yield encode_sse_data(message)
                     else:
                         yield f"event: {message}\n\n"
 

@@ -32,6 +32,8 @@ from core.app.app_config.entities import (
 )
 from core.app.entities.app_invoke_entities import ChatAppGenerateEntity
 from core.app.entities.app_invoke_entities import InvokeFrom as AppInvokeFrom
+from enums import WebAppAccessMode
+from extensions.ext_application_services import build_webapp_access
 from extensions.ext_redis import RedisClientWrapper, redis_client
 from libs.passport import PassportService
 from models.account import Account, AccountStatus
@@ -47,6 +49,7 @@ from models.workflow import Workflow, WorkflowType
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.web_migration_repository import WebMigrationRepository
 from repositories.web_passport_repository import WebPassportRepository
+from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from services.app_task_service import AppTaskControlService
 from services.end_user_connections.entities import WebConnectionContext
 from services.end_user_connections.errors import ConnectionConflictError
@@ -57,7 +60,7 @@ from services.web_identity_service import WebIdentityService
 from services.web_login_handoff import WebLoginHandoffService
 from services.web_login_handoff_adapters import RedisWebLoginGrantStore
 from services.web_migration_service import WebMigrationService
-from services.web_passport_gateways import DeploymentWebPassportAuthGateway, PassportTokenGateway
+from services.web_passport_gateways import PassportTokenGateway
 from services.web_passport_service import WebAppAuthType, WebPassportService
 from tests.helpers.end_user_api_key import PROVIDER
 from tests.helpers.end_user_conversation import make_selection_service
@@ -70,7 +73,7 @@ from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_k
 class MigrationServices:
     connection_selections: ConnectionSelectionService
     web_identity: WebIdentityService
-    web_passport: WebPassportService
+    web_passport: WebPassportService[tuple[App, EndUser]]
     end_user_connections: ConnectionService
     web_migration: WebMigrationService
     web_login_handoff: WebLoginHandoffService
@@ -113,8 +116,18 @@ def account_proof(signer: PassportService, account_id: str, *, expired: bool = F
     )
 
 
+@pytest.fixture(scope="module")
+def _migration_app() -> Flask:
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    app.register_blueprint(bp)
+    app.register_blueprint(console_bp)
+    return app
+
+
 @pytest.fixture
 def harness(
+    _migration_app: Flask,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
@@ -181,14 +194,12 @@ def harness(
     accounts = SQLAlchemyAccountRepository(sqlite_session_factory)
     identity = WebIdentityService(accounts=accounts, allow_console_login=True, allow_webapp_login=False)
     tokens = PassportTokenGateway(passport=signer)
+    repository = WebPassportRepository(session_factory=sqlite_session_factory, generate_session_id=lambda: str(uuid4()))
     passports = WebPassportService(
-        passports=WebPassportRepository(
-            session_factory=sqlite_session_factory, generate_session_id=lambda: str(uuid4())
-        ),
-        auth=DeploymentWebPassportAuthGateway(
+        passports=repository,
+        auth=build_webapp_access(
+            webapp_access_repository=WebAppAccessQueryRepository(session_factory=sqlite_session_factory),
             webapp_auth_enabled=False,
-            get_app_access_mode=lambda _: pytest.fail("No Cloud App ACL"),
-            is_user_allowed=lambda _user, _app: pytest.fail("No Cloud App ACL"),
         ),
         tokens=tokens,
         identities=identity,
@@ -211,9 +222,7 @@ def harness(
         web_login_handoff=WebLoginHandoffService(
             grants=RedisWebLoginGrantStore(redis=redis_client),
             onboarding=accounts,
-            apps=WebPassportRepository(
-                session_factory=sqlite_session_factory, generate_session_id=lambda: str(uuid4())
-            ),
+            apps=repository,
             identities=identity,
             tokens=tokens,
             enabled=True,
@@ -224,15 +233,10 @@ def harness(
     )
     for module in (wraps, migration, connections, passport, console_login):
         monkeypatch.setattr(module, "application_services", lambda: services)
-    monkeypatch.setattr(wraps.SystemFeatureService, "is_webapp_auth_enabled", lambda: False)
     monkeypatch.setattr(console_wraps, "_is_setup_completed", lambda: True)
     guest_token = passports.issue(WebPassportRequest(oauth.app_code, guest_session, None)).access_token
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.register_blueprint(bp)
-    app.register_blueprint(console_bp)
     assert account.account_id is not None
-    with app.test_client() as client:
+    with _migration_app.test_client() as client:
         yield ClaimHarness(
             oauth, account, services, signer, account_proof(signer, account.account_id), guest_token, client
         )
@@ -395,12 +399,12 @@ def test_retries_and_other_accounts_cannot_reclaim_transferred_connections(harne
     assert base.service.get_connection(other_guest, untouched.id).id == untouched.id
 
 
-@pytest.mark.parametrize(
-    "failure",
-    [
+def test_claim_requires_both_valid_scoped_identities(harness: ClaimHarness) -> None:
+    base = harness.oauth.base
+    selected = base.service.create_api_key(base.context, base.command())
+    failures = [
         "missing_account",
         "expired_account",
-        "unavailable_account",
         "guest_as_account",
         "console_as_account",
         "expired_guest",
@@ -408,63 +412,65 @@ def test_retries_and_other_accounts_cannot_reclaim_transferred_connections(harne
         "wrong_app",
         "authority_payload",
         "handoff_payload",
-    ],
-)
-def test_claim_requires_both_valid_scoped_identities(harness: ClaimHarness, failure: str) -> None:
-    headers = harness.headers()
-    passports = [harness.guest_passport]
-    payload: dict[str, object] = {"passports": passports}
-    base = harness.oauth.base
-    selected = base.service.create_api_key(base.context, base.command())
-    if failure == "missing_account":
-        headers.pop("Authorization")
-    elif failure == "expired_account":
-        headers["Authorization"] = (
-            f"Bearer {account_proof(harness.signer, harness.account.account_id or '', expired=True)}"
-        )
-    elif failure == "unavailable_account":
-        with base.sessions.begin() as session:
-            session.execute(
-                sa.update(Account).where(Account.id == harness.account.account_id).values(status=AccountStatus.BANNED)
+        "unavailable_account",
+    ]
+    for failure in failures:
+        headers = harness.headers()
+        passports = [harness.guest_passport]
+        payload: dict[str, object] = {"passports": passports}
+        if failure == "missing_account":
+            headers.pop("Authorization")
+        elif failure == "expired_account":
+            headers["Authorization"] = (
+                f"Bearer {account_proof(harness.signer, harness.account.account_id or '', expired=True)}"
             )
-    elif failure == "guest_as_account":
-        headers["Authorization"] = f"Bearer {harness.guest_passport}"
-    elif failure == "console_as_account":
-        token = harness.signer.issue(
-            {
-                "sub": "Console API Passport",
-                "user_id": harness.account.account_id,
-                "exp": int((datetime.now(UTC) + timedelta(hours=1)).timestamp()),
-            }
-        )
-        headers["Authorization"] = f"Bearer {token}"
-    elif failure == "expired_guest":
-        claims = harness.signer.verify(harness.guest_passport)
-        claims["exp"] = 1
-        passports[0] = harness.signer.issue(claims)
-    elif failure == "account_as_guest":
-        passports[0] = harness.services.web_passport.issue_for_account(
-            app_code=harness.oauth.app_code, access_token=harness.proof
-        ).access_token
-    elif failure == "wrong_app":
-        passports[0] = harness.signer.issue({**harness.signer.verify(harness.guest_passport), "app_code": "other-app"})
-    elif failure == "handoff_payload":
-        payload.update(login_code="untrusted-secret", code_verifier="v" * 43)
-    else:
-        payload["account_id"] = "untrusted-secret"
-    response = harness.client.post("/api/migration/claim", headers=headers, json=payload)
-    if failure in {"authority_payload", "handoff_payload"}:
-        assert response.status_code == 422
-    elif failure in {"expired_guest", "account_as_guest", "wrong_app"}:
-        assert response.status_code == 400
-        assert response.get_json()["code"] == "connection_claim_preflight_failed"
-        item = response.get_json()["details"]["failures"][0]
-        assert item["status"] == "failed"
-        assert item["error"]["status"] == (404 if failure == "wrong_app" else 401)
-    else:
-        assert response.status_code == 401
-        assert harness.proof not in response.get_data(as_text=True)
-    assert base.service.get_connection(base.context, selected.id).id == selected.id
+        elif failure == "unavailable_account":
+            with base.sessions.begin() as session:
+                session.execute(
+                    sa.update(Account)
+                    .where(Account.id == harness.account.account_id)
+                    .values(status=AccountStatus.BANNED)
+                )
+        elif failure == "guest_as_account":
+            headers["Authorization"] = f"Bearer {harness.guest_passport}"
+        elif failure == "console_as_account":
+            token = harness.signer.issue(
+                {
+                    "sub": "Console API Passport",
+                    "user_id": harness.account.account_id,
+                    "exp": int((datetime.now(UTC) + timedelta(hours=1)).timestamp()),
+                }
+            )
+            headers["Authorization"] = f"Bearer {token}"
+        elif failure == "expired_guest":
+            claims = harness.signer.verify(harness.guest_passport)
+            claims["exp"] = 1
+            passports[0] = harness.signer.issue(claims)
+        elif failure == "account_as_guest":
+            passports[0] = harness.services.web_passport.issue_for_account(
+                app_code=harness.oauth.app_code, access_token=harness.proof
+            ).access_token
+        elif failure == "wrong_app":
+            passports[0] = harness.signer.issue(
+                {**harness.signer.verify(harness.guest_passport), "app_code": "other-app"}
+            )
+        elif failure == "handoff_payload":
+            payload.update(login_code="untrusted-secret", code_verifier="v" * 43)
+        else:
+            payload["account_id"] = "untrusted-secret"
+        response = harness.client.post("/api/migration/claim", headers=headers, json=payload)
+        if failure in {"authority_payload", "handoff_payload"}:
+            assert response.status_code == 422
+        elif failure in {"expired_guest", "account_as_guest", "wrong_app"}:
+            assert response.status_code == 400
+            assert response.get_json()["code"] == "connection_claim_preflight_failed"
+            item = response.get_json()["details"]["failures"][0]
+            assert item["status"] == "failed"
+            assert item["error"]["status"] == (404 if failure == "wrong_app" else 401)
+        else:
+            assert response.status_code == 401
+            assert harness.proof not in response.get_data(as_text=True)
+        assert base.service.get_connection(base.context, selected.id).id == selected.id
 
 
 def test_guest_check_cannot_write_credentials_after_claim(harness: ClaimHarness) -> None:
@@ -799,10 +805,10 @@ def test_discovery_and_batch_claim_are_scoped_across_apps(
         patch.setattr(auth, "is_webapp_auth_enabled", lambda: True)
         patch.setattr(
             auth,
-            "get_app_auth_type",
-            lambda app_id: WebAppAuthType.PUBLIC if app_id == base.context.app_id else WebAppAuthType.INTERNAL,
+            "get_configured_access_mode",
+            lambda app_id: WebAppAccessMode.PUBLIC if app_id == base.context.app_id else WebAppAccessMode.PRIVATE,
         )
-        patch.setattr(auth, "is_account_allowed", lambda _app, _account: False)
+        patch.setattr(auth, "is_user_allowed", lambda **_kwargs: False)
         response = harness.client.post(
             "/api/migration/claim",
             headers={"Authorization": f"Bearer {harness.proof}"},
@@ -1045,14 +1051,15 @@ def test_batch_retry_transfers_remaining_connections_only(harness: ClaimHarness)
     assert base.service.get_connection(harness.account, newest.id).id == newest.id
 
 
-@pytest.mark.parametrize("payload", [{"passports": []}, {"passports": ["candidate"] * 51}])
-def test_claim_rejects_invalid_batch_sizes(harness: ClaimHarness, payload: dict[str, object]) -> None:
-    assert (
-        harness.client.post(
-            "/api/migration/claim", headers={"Authorization": f"Bearer {harness.proof}"}, json=payload
-        ).status_code
-        == 422
-    )
+def test_claim_rejects_invalid_batch_sizes(harness: ClaimHarness) -> None:
+    payloads: tuple[dict[str, list[str]], ...] = ({"passports": []}, {"passports": ["candidate"] * 51})
+    for payload in payloads:
+        assert (
+            harness.client.post(
+                "/api/migration/claim", headers={"Authorization": f"Bearer {harness.proof}"}, json=payload
+            ).status_code
+            == 422
+        )
 
 
 def test_claim_rejects_disabled_capability_before_any_transfer(
@@ -1073,8 +1080,14 @@ def test_batch_claim_preserves_enterprise_app_admission(
     selected = base.service.create_api_key(base.context, base.command())
     auth = harness.services.web_passport._auth
     monkeypatch.setattr(auth, "is_webapp_auth_enabled", lambda: True)
-    monkeypatch.setattr(auth, "get_app_auth_type", lambda _app: auth_type)
-    monkeypatch.setattr(auth, "is_account_allowed", lambda _app, _account: False)
+    monkeypatch.setattr(
+        auth,
+        "get_configured_access_mode",
+        lambda **_kwargs: (
+            WebAppAccessMode.PRIVATE if auth_type == WebAppAuthType.INTERNAL else WebAppAccessMode.SSO_VERIFIED
+        ),
+    )
+    monkeypatch.setattr(auth, "is_user_allowed", lambda **_kwargs: False)
     response = harness.claim()
     assert response.status_code == 400
     assert response.get_json()["code"] == "connection_claim_preflight_failed"
@@ -1262,6 +1275,7 @@ def test_full_passport_claim_preserves_provenance_and_transfers_history_access(
     from models.model import Message, MessageFeedback
     from models.web import PinnedConversation, SavedMessage
     from models.workflow import WorkflowRun
+    from repositories.app.audio import speech_source
     from repositories.conversation_access import (
         ConversationAccessDeniedError,
         may_read_conversation_run,
@@ -1270,8 +1284,6 @@ def test_full_passport_claim_preserves_provenance_and_transfers_history_access(
     from repositories.conversation_variable_repository import ConversationVariableRepository
     from repositories.message_repository import MessageRepository
     from repositories.saved_message_repository import SQLAlchemySavedMessageRepository
-    from services.app_ref_service import AppRef, MessageRef
-    from services.audio_service import AudioService
     from services.conversation_service import ConversationService
     from services.entities.conversation_entities import EndUserConversationRef
     from services.entities.message_entities import MessageEndUser
@@ -1339,15 +1351,19 @@ def test_full_passport_claim_preserves_provenance_and_transfers_history_access(
                 message_id=message_id,
             )
         assert (
-            AudioService._get_message_by_ref(
-                session, MessageRef(AppRef(app.tenant_id, app.id), message_id, end_user_id=account.id, is_web_app=True)
-            )
-            is not None
+            speech_source(
+                session, app=app, actor=MessageEndUser(account.id, is_web_app=True), message_id=message_id
+            ).message_answer
+            == "original"
         )
         assert (
-            AudioService._get_message_by_ref(
-                session, MessageRef(AppRef(app.tenant_id, app.id), message_id, end_user_id=guest.id, is_web_app=True)
-            )
+            speech_source(
+                session, app=app, actor=MessageEndUser(guest.id, is_web_app=True), message_id=message_id
+            ).message_answer
+            is None
+        )
+        assert (
+            speech_source(session, app=app, actor=MessageEndUser(account.id), message_id=message_id).message_answer
             is None
         )
         assert may_read_conversation_run(

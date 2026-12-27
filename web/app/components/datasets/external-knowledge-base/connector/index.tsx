@@ -1,20 +1,18 @@
-'use client'
-
 import type { CreateKnowledgeBaseReq } from '@/app/components/datasets/external-knowledge-base/create/declarations'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import ExternalKnowledgeBaseCreate from '@/app/components/datasets/external-knowledge-base/create'
 import { toast } from '@/app/notifications'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 
 const ExternalKnowledgeBaseConnector = () => {
   const [loading, setLoading] = useState(false)
-  const router = useRouter()
+  const navigate = useNavigate()
   const { t } = useTranslation(['dataset', 'onboarding'])
   useDocumentTitle(
     t(($) => $['stepByStepTour.guides.knowledge.empty.connect.title'], { ns: 'onboarding' }),
@@ -35,7 +33,7 @@ const ExternalKnowledgeBaseConnector = () => {
           provider: formValue.provider,
           name: formValue.name,
         })
-        router.back()
+        void navigate(-1)
       } else {
         throw new Error('Failed to create external knowledge base')
       }

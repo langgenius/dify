@@ -14,7 +14,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, TypedDict, cast
+from typing import Any, NotRequired
 
 import click
 from pydantic import TypeAdapter
@@ -23,6 +23,7 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from typing_extensions import TypedDict
 
 from extensions.ext_database import db
 from libs.archive_storage import (
@@ -54,7 +55,19 @@ class ArchiveManifest(TypedDict, total=False):
     schema_version: str
 
 
+class ArchiveTableRecord(TypedDict, extra_items=Any):
+    """One archived table row as stored in a JSONL table payload.
+
+    Each table has its own columns; ``id`` is the only column every table shares
+    and is what restore uses for idempotency. Unknown JSON columns stay legal
+    through ``extra_items``.
+    """
+
+    id: NotRequired[str]
+
+
 _manifest_adapter: TypeAdapter[ArchiveManifest] = TypeAdapter(ArchiveManifest)
+_table_records_adapter: TypeAdapter[list[ArchiveTableRecord]] = TypeAdapter(list[ArchiveTableRecord])
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +83,7 @@ TABLE_MODELS = {
     "workflow_trigger_logs": WorkflowTriggerLog,
 }
 
-SchemaMapper = Callable[[dict[str, Any]], dict[str, Any]]
+SchemaMapper = Callable[[ArchiveTableRecord], ArchiveTableRecord]
 
 SCHEMA_MAPPERS: dict[str, dict[str, SchemaMapper]] = {
     "1.0": {},
@@ -98,25 +111,32 @@ class WorkflowRunRestore:
     exist in the database.
     """
 
-    def __init__(self, dry_run: bool = False, workers: int = 1):
-        """
-        Initialize the restore service.
+    def __init__(
+        self,
+        dry_run: bool = False,
+        workers: int = 1,
+        *,
+        session_maker: sessionmaker[Session] | None = None,
+    ):
+        """Initialize restore behavior and its database session dependency.
 
-        Args:
-            dry_run: If True, only preview without making changes
-            workers: Number of concurrent workflow runs to restore
+        Preconditions: an injected session maker targets the database containing the workflow
+        and archive rows. When omitted, the Flask database engine is used lazily.
+        Postconditions: the service retains the selected dependency without opening a session;
+        all restore-owned sessions continue to use expire_on_commit=False by default.
         """
         self.dry_run = dry_run
         if workers < 1:
             raise ValueError("workers must be at least 1")
         self.workers = workers
+        self._session_maker = session_maker
         self.workflow_run_repo: APIWorkflowRunRepository | None = None
 
     def _restore_from_run(
         self,
         run: WorkflowRun | WorkflowArchiveLog,
         *,
-        session_maker: sessionmaker,
+        session_maker: sessionmaker[Session],
     ) -> RestoreResult:
         start_time = time.time()
         run_id = run.workflow_run_id if isinstance(run, WorkflowArchiveLog) else run.id
@@ -192,7 +212,7 @@ class WorkflowRunRestore:
                             result.restored_counts[table_name] = 0
                             continue
 
-                        records = ArchiveStorage.deserialize_from_jsonl(data)
+                        records = _table_records_adapter.validate_python(ArchiveStorage.deserialize_from_jsonl(data))
                         restored = self._restore_table_records(
                             session,
                             table_name,
@@ -244,13 +264,21 @@ class WorkflowRunRestore:
         result.elapsed_time = time.time() - start_time
         return result
 
+    def _get_session_maker(self) -> sessionmaker[Session]:
+        """Return the injected session maker or one bound to the Flask database engine.
+
+        Preconditions: when injected, the session maker is bound to the workflow database.
+        Postconditions: returns a session maker without opening a session or transaction.
+        """
+        if self._session_maker is not None:
+            return self._session_maker
+        return sessionmaker(bind=db.engine, expire_on_commit=False)
+
     def _get_workflow_run_repo(self) -> APIWorkflowRunRepository:
         if self.workflow_run_repo is not None:
             return self.workflow_run_repo
 
-        self.workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(
-            sessionmaker(bind=db.engine, expire_on_commit=False)
-        )
+        self.workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(self._get_session_maker())
         return self.workflow_run_repo
 
     @staticmethod
@@ -265,7 +293,7 @@ class WorkflowRunRestore:
         self,
         session: Session,
         table_name: str,
-        records: list[dict[str, Any]],
+        records: list[ArchiveTableRecord],
         *,
         schema_version: str,
     ) -> int:
@@ -286,6 +314,9 @@ class WorkflowRunRestore:
 
         Returns:
             Number of records actually inserted
+
+        Raises:
+            TypeError: If the insert result does not expose cursor rowcount.
         """
         if not records:
             return 0
@@ -339,7 +370,9 @@ class WorkflowRunRestore:
 
         stmt = pg_insert(model).values(converted_records).on_conflict_do_nothing(index_elements=["id"])
         result = session.execute(stmt)
-        return cast(CursorResult, result).rowcount or 0
+        if not isinstance(result, CursorResult):
+            raise TypeError("Expected a cursor result for workflow-run insert rowcount")
+        return result.rowcount or 0
 
     def _convert_datetime_fields(
         self,
@@ -365,7 +398,6 @@ class WorkflowRunRestore:
         if not schema_version:
             logger.warning("Manifest missing schema_version; defaulting to 1.0")
             schema_version = "1.0"
-        schema_version = str(schema_version)
         if schema_version not in SCHEMA_MAPPERS:
             raise ValueError(f"Unsupported schema_version {schema_version}. Add a mapping before restoring.")
         return schema_version
@@ -374,12 +406,12 @@ class WorkflowRunRestore:
         self,
         table_name: str,
         schema_version: str,
-        record: dict[str, Any],
-    ) -> dict[str, Any]:
+        record: ArchiveTableRecord,
+    ) -> ArchiveTableRecord:
         # Keep hook for forward/backward compatibility when schema evolves.
         mapper = SCHEMA_MAPPERS.get(schema_version, {}).get(table_name)
         if mapper is None:
-            return dict(record)
+            return record
         return mapper(record)
 
     def _get_model_column_info(
@@ -424,7 +456,7 @@ class WorkflowRunRestore:
         results: list[RestoreResult] = []
         if tenant_ids is not None and not tenant_ids:
             return results
-        session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+        session_maker = self._get_session_maker()
         repo = self._get_workflow_run_repo()
 
         with session_maker() as session:
@@ -495,7 +527,7 @@ class WorkflowRunRestore:
                 error=f"Workflow run archive {run_id} not found",
             )
 
-        session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+        session_maker = self._get_session_maker()
         result = self._restore_from_run(archive_log, session_maker=session_maker)
         if self.dry_run and result.success:
             click.echo(

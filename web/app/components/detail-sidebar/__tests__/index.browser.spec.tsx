@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { DetailSidebarMode } from '../cookie'
-import type { TestNavigation } from '@/test/next-navigation'
+import type { TestNavigation } from '@/test/navigation'
 import { HotkeysProvider } from '@tanstack/react-hotkeys'
 import { useHydrateAtoms } from 'jotai/utils'
 import Cookies from 'js-cookie'
@@ -8,11 +8,13 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { ThemeProvider } from '@/features/theme/provider'
+import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createStepByStepTourService } from '@/test/fixtures/onboarding'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { DetailSidebarFrame } from '..'
 import { DETAIL_SIDEBAR_COOKIE_NAME } from '../cookie'
@@ -60,6 +62,10 @@ async function renderSidebar({
   seedAccountProfileQuery(queryClient, {}, { currentEnv })
   seedCurrentWorkspaceQuery(queryClient)
   seedSystemFeatures(queryClient, { deployment_edition: plan ? 'CLOUD' : 'COMMUNITY' })
+  queryClient.setQueryData(
+    consoleQuery.onboarding.stepByStepTour.state.get.queryKey(),
+    createStepByStepTourService().state,
+  )
   if (plan) seedFeatures(queryClient, { billing: { subscription: { plan } } })
   navigation = createTestNavigation({ url: '/app/app-1/overview' })
   const screen = await render(

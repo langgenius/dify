@@ -13,8 +13,14 @@ The system SHALL read the credential from the `Authorization` header using the `
 #### Scenario: Credential kinds are fixed by prefix
 
 - **GIVEN** the surface's reserved credential prefixes
-- **THEN** `dfoa_` is an account bearer from the browser device flow, `dpat_` a personal access token, `sk-` a resource access token and `dfoe_` an external SSO bearer, and the identity and scopes each carries are fixed by its kind — no request field can widen them
-- **AND** `dfok_` belongs to the Agent Knowledge Base surface and answers as an unknown kind here
+- **THEN** `dfoa_` is an account bearer from the browser device flow or from an MCP sign-in, `dpat_` a personal access token, `sk-` a resource access token and `dfoe_` an external SSO bearer, and the identity each authenticates is fixed by its kind
+- **AND** what a credential may do is fixed when it is issued: by its kind, or for an MCP sign-in by what the account approved — no request field can widen it
+
+#### Scenario: Credential issued for another MCP server
+
+- **GIVEN** a credential issued for the Agent Knowledge Base MCP server, with the `dfoa_` prefix or the older `dfok_` one
+- **WHEN** it is presented to a guarded operation or to this surface's MCP endpoint
+- **THEN** the response is 401 `invalid bearer`, as for any invalid credential
 
 #### Scenario: Bearer scheme required
 
@@ -42,7 +48,7 @@ The system SHALL read the credential from the `Authorization` header using the `
 
 ### Requirement: Authenticate an account bearer from the device flow
 
-A `dfoa_` credential SHALL authenticate the Dify account that approved a device authorization and SHALL carry the `full` scope. The identity SHALL reach a workspace through the route: the app's workspace on an app-scoped route, otherwise the path or query `workspace_id`. An expired or revoked credential SHALL answer 401 `invalid bearer`.
+A `dfoa_` credential issued by the device flow SHALL authenticate the Dify account that approved a device authorization and SHALL carry the `full` scope. The identity SHALL reach a workspace through the route: the app's workspace on an app-scoped route, otherwise the path or query `workspace_id`. An expired or revoked credential SHALL answer 401 `invalid bearer`.
 
 #### Scenario: Device flow obtains the credential
 
@@ -84,17 +90,107 @@ A `dfoa_` credential SHALL authenticate the Dify account that approved a device 
 - **WHEN** an account bearer calls a run operation on it
 - **THEN** the response is 403 `service_api_disabled` and `hints` names the operation that turns the Service API on
 
-#### Scenario: Enterprise web-app access mode applies to accounts
+#### Scenario: Member runs an app they may test in the console
 
-- **GIVEN** an Enterprise deployment with web-app sign-in enabled
-- **WHEN** an account bearer calls an app-scoped operation
-- **THEN** the app's access mode SHALL be `PUBLIC`, `SSO_VERIFIED`, `PRIVATE_ALL` or `PRIVATE`, and `PRIVATE` SHALL additionally require the per-user grant
+- **GIVEN** an Enterprise deployment and an app whose web access does not name the account
+- **WHEN** the account may test that app in the console, as its maintainer, through its RBAC permission, or as an editor, admin or owner where RBAC is off
+- **THEN** a run operation on the published app starts, whatever the app's access mode
+
+#### Scenario: Member who may not test the app needs its web access
+
+- **GIVEN** an Enterprise deployment and an account that may not test the app in the console
+- **WHEN** it calls a run operation on that app
+- **THEN** the enterprise server's web access decision for that account and app decides, and a refusal is 403 `private_app_access_denied` with a hint naming the operations that change web access
+
+#### Scenario: Member describes an app
+
+- **WHEN** an account bearer calls `GET /openapi/v1/apps/{app_id}`
+- **THEN** it is served when the account may view the app in the console or may run it
+
+#### Scenario: Web access cannot be checked
+
+- **GIVEN** an Enterprise deployment whose enterprise server gives no usable web access answer
+- **WHEN** a login that needs that answer calls an app-scoped operation
+- **THEN** the response is 503, and the app is not run
 
 #### Scenario: Expired account bearer
 
 - **GIVEN** an account bearer past its `expires_at`
 - **WHEN** it calls a guarded operation
 - **THEN** the response is 401 `invalid bearer`
+
+### Requirement: Authenticate an MCP sign-in bearer
+
+A `dfoa_` credential issued when an account signs an MCP client in to this surface's MCP server SHALL authenticate that account and SHALL be held to the access the account approved: `openapi:read` or also `openapi:write`, in one workspace or in every workspace the account belongs to. `openapi:write` SHALL include reading. It SHALL be accepted on the operations themselves as well as on the MCP endpoint, SHALL never carry the `full` scope, and SHALL otherwise be admitted as an account bearer. It SHALL answer 401 `invalid bearer` once it expires, its connection is ended, or the deployment turns this surface's MCP server off.
+
+#### Scenario: Read-only sign-in calls a write operation
+
+- **GIVEN** a sign-in approved for `openapi:read` only
+- **WHEN** it calls an operation that changes or deletes something, or one that reveals a secret such as an API key
+- **THEN** the response is 403 `insufficient_scope`, and its `WWW-Authenticate` header asks the client to sign in again for `openapi:write`
+- **AND** an operation that would refuse the account anyway, for its workspace role or its permissions, answers that refusal instead, without the header
+- **AND** a refused call counts nothing against the workspace's knowledge request rate limit
+
+#### Scenario: Read-only sign-in calls a write operation over MCP
+
+- **GIVEN** a sign-in approved for `openapi:read` only
+- **WHEN** a tool call on the MCP endpoint runs an operation that needs `openapi:write`
+- **THEN** the MCP endpoint itself answers that 403 with the same `WWW-Authenticate` header, instead of a tool error
+- **AND** a refusal that signing in again cannot lift, such as `workspace_not_granted`, stays a tool error
+
+#### Scenario: Sign-in with write access
+
+- **GIVEN** a sign-in approved for `openapi:write`
+- **WHEN** it calls a read operation and a write operation in a workspace it reaches
+- **THEN** the approved access admits both, and only the operation's remaining admission requirements decide the outcome
+
+#### Scenario: Sign-in for one workspace
+
+- **GIVEN** a sign-in approved for workspace `ws-1` and an account that also belongs to `ws-2`
+- **WHEN** it calls an operation for `ws-2` or for an app in `ws-2`
+- **THEN** the response is 403 `workspace_not_granted`, before the operation's own role or permission checks and without asking the client to sign in again
+- **AND** workspace and app discovery list only `ws-1` and its apps
+
+#### Scenario: Sign-in for every workspace
+
+- **GIVEN** a sign-in approved for every workspace
+- **WHEN** it lists workspaces, or calls an operation for a workspace the account does not belong to
+- **THEN** the list holds only the account's own workspaces, and the other call answers 404 `workspace not found`
+
+#### Scenario: Operation that needs the full scope
+
+- **GIVEN** a sign-in approved for `openapi:read`, or for `openapi:write`
+- **WHEN** it calls an operation that requires `full`, such as ending one of the account's sessions
+- **THEN** the response is 403 `insufficient_scope` without a `WWW-Authenticate` header, because signing in again cannot grant it
+
+#### Scenario: MCP endpoint sends the client to sign in
+
+- **GIVEN** a deployment with this surface's MCP server turned on
+- **WHEN** a client initializes, lists tools or runs an operation through the MCP endpoint without a valid credential
+- **THEN** the response is 401 and its `WWW-Authenticate` header points to the MCP server's sign-in metadata and names `openapi:read`
+
+#### Scenario: Other credentials on the MCP endpoint
+
+- **GIVEN** a valid device-flow bearer or personal access token
+- **WHEN** it is presented to the MCP endpoint
+- **THEN** it is accepted, and each operation run through it is admitted as if the credential had called that operation directly
+
+### Requirement: Show what an MCP sign-in is approved for
+
+The consent page SHALL start at read-only access, whatever the client asked for. A one-workspace sign-in SHALL belong to the workspace the page showed when the account allowed it.
+
+#### Scenario: Agent asks for write access
+
+- **GIVEN** a client whose authorization request asks for `openapi:write`
+- **WHEN** the consent page is shown with read-only chosen
+- **THEN** the page says that the client asked for read and write access and what it cannot do with read-only
+
+#### Scenario: Workspace changed after the consent page opened
+
+- **GIVEN** a consent page that shows one workspace, and an account that has since switched to another
+- **WHEN** the account allows the client
+- **THEN** it is refused with 409 `workspace_changed` and no code is issued
+- **AND** the page asks the account to reload and cannot be allowed again before that
 
 ### Requirement: Authenticate a personal access token
 
@@ -190,7 +286,7 @@ An `sk-` credential SHALL authenticate a workspace-bound machine identity with s
 
 ### Requirement: Authenticate an external SSO bearer
 
-A `dfoe_` credential SHALL authenticate an external identity asserted by the deployment's SSO provider and SHALL carry the `apps:run` and `apps:read:permitted-external` scopes. It SHALL be accepted only on Enterprise deployments, for permitted-app discovery or on app-scoped operations that serve external identities. On those app-scoped operations the caller acts as an end user of the addressed app.
+A `dfoe_` credential SHALL authenticate an external identity asserted by the deployment's SSO provider and SHALL carry the `apps:run` and `apps:read` scopes. It SHALL be accepted only on Enterprise deployments, for app discovery or on app-scoped operations that serve external identities. It SHALL reach only apps whose access mode is `PUBLIC` or `SSO_VERIFIED`, in any workspace, and console permissions SHALL never apply to it. On those app-scoped operations the caller acts as an end user of the addressed app.
 
 #### Scenario: SSO branch of the device flow
 
@@ -206,7 +302,7 @@ A `dfoe_` credential SHALL authenticate an external identity asserted by the dep
 #### Scenario: External identity discovers permitted apps without an app id
 
 - **GIVEN** a licensed Enterprise deployment and a valid `dfoe_` bearer
-- **WHEN** the caller requests `GET /openapi/v1/permitted-external-apps` without an `app_id`
+- **WHEN** the caller requests `GET /openapi/v1/apps`
 - **THEN** the response is 200 with a paginated list of apps available to external identities, without resolving the caller as an end user of any app
 
 #### Scenario: External identity runs a signed-in app
@@ -229,8 +325,8 @@ A `dfoe_` credential SHALL authenticate an external identity asserted by the dep
 
 #### Scenario: App mode excludes external identities
 
-- **GIVEN** an app whose access mode is `PRIVATE_ALL` and web-app sign-in is enabled
-- **WHEN** a `dfoe_` bearer calls a run operation on it
+- **GIVEN** an app whose access mode is `PRIVATE_ALL` or `PRIVATE`
+- **WHEN** a `dfoe_` bearer calls a run operation on it or reads its detail
 - **THEN** the response is 403 `subject_not_allowed_for_access_mode`
 
 #### Scenario: Asserted email belongs to a Dify account
@@ -241,7 +337,7 @@ A `dfoe_` credential SHALL authenticate an external identity asserted by the dep
 
 ### Requirement: Serve an operation only the identities and scopes it declares
 
-Each operation SHALL declare the identities it serves and the scope it requires. An identity it does not serve SHALL answer 403 `unsupported_token_type`. One without the required scope SHALL answer 403 `insufficient_scope`, except that `full` satisfies every scope and a personal access token is authorized by its own policy instead.
+Each operation SHALL declare the identities it serves and the scope it requires. An identity it does not serve SHALL answer 403 `unsupported_token_type`. One without the required scope SHALL answer 403 `insufficient_scope`, except that `full` satisfies every scope, a personal access token is authorized by its own policy instead, and an MCP sign-in bearer is held to the access its account approved.
 
 #### Scenario: Identity the operation does not serve
 
@@ -257,7 +353,7 @@ Each operation SHALL declare the identities it serves and the scope it requires.
 
 #### Scenario: Full scope satisfies a route scope
 
-- **GIVEN** an account bearer carrying `full`
+- **GIVEN** a device-flow account bearer carrying `full`
 - **WHEN** it calls an operation requiring `workspace:write`
 - **THEN** the scope check passes, and only the route's remaining admission requirements decide the outcome
 

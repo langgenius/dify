@@ -11,13 +11,16 @@ import {
   renderWorkflowCanvasHook,
 } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
+import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-workflow-panel-interactions'
 import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { createDeferred } from '@/test/deferred'
 import { useWorkflowStartRun } from '../use-workflow-start-run'
 
 // Draft persistence and the run stream are owned by their own hooks and suites.
 const mockHandleRun = vi.fn()
 const mockDoSyncWorkflowDraft = vi.fn()
 const useStartRun = () => useWorkflowStartRun(mockHandleRun, mockDoSyncWorkflowDraft)
+const useStartRunWithPanel = () => ({ ...useStartRun(), ...useWorkflowInteractions() })
 
 let workflowStoreState: Partial<Shape>
 let canvasNodes: Node[]
@@ -336,6 +339,51 @@ describe('useWorkflowStartRun', () => {
       expect(mockHandleRun).toHaveBeenCalledWith(expectedParams, undefined, expectedOptions)
     },
   )
+
+  it.each([BlockEnum.Start, BlockEnum.TriggerSchedule])(
+    'keeps Test Run closed when history cancels a %s run during draft sync',
+    async (type) => {
+      canvasNodes = toNodes([{ id: 'start', data: { type, variables: [] } }])
+      const sync = createDeferred<void>()
+      mockDoSyncWorkflowDraft.mockReturnValueOnce(sync.promise)
+      const { result } = renderHook(useStartRunWithPanel, {
+        resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+      })
+
+      await act(async () => {
+        const start =
+          type === BlockEnum.Start
+            ? result.current.handleWorkflowStartRunInWorkflow()
+            : result.current.handleWorkflowTriggerScheduleRunInWorkflow('start')
+        expect(mockDoSyncWorkflowDraft).toHaveBeenCalledOnce()
+        result.current.handleCancelDebugAndPreviewPanel()
+        sync.resolve()
+        await start
+      })
+
+      expect(mockHandleRun).not.toHaveBeenCalled()
+      expect(workflowStore.getState().showDebugAndPreviewPanel).toBe(false)
+    },
+  )
+
+  it('ignores a pending trigger start if the preview closes and reopens during draft sync', async () => {
+    const sync = createDeferred<void>()
+    mockDoSyncWorkflowDraft.mockReturnValueOnce(sync.promise)
+    const { result } = renderHook(useStartRunWithPanel, {
+      resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+    })
+    await act(async () => {
+      const first = result.current.handleWorkflowRunAllTriggersInWorkflow(['first'])
+      result.current.handleCancelDebugAndPreviewPanel()
+      await result.current.handleWorkflowRunAllTriggersInWorkflow(['second'])
+      sync.resolve()
+      await first
+    })
+    expect(mockHandleRun).toHaveBeenCalledExactlyOnceWith({ node_ids: ['second'] }, undefined, {
+      mode: TriggerType.All,
+      allNodeIds: ['second'],
+    })
+  })
 
   it('should run all triggers and mark the listener state as global', async () => {
     const { result } = renderHook(useStartRun, {

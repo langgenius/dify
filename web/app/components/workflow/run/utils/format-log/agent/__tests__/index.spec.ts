@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { AgentLogItem, NodeTracing } from '@/types/workflow'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { BlockEnum } from '@/app/components/workflow/types'
