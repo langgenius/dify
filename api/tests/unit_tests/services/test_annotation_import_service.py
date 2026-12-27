@@ -126,3 +126,14 @@ def test_parser_and_encoding_errors_are_validation_errors(content: bytes) -> Non
 def test_quota_rejects_positive_limit_overflow(size: int, record_count: int) -> None:
     with pytest.raises(AnnotationImportValidationError, match="exceeds the limit of your subscription"):
         AnnotationImportQuota(limit=5, size=size).validate(record_count=record_count)
+
+
+@pytest.mark.parametrize(
+    "first_row",
+    [b"How do I start?,Press Start,extra", b"How do I start?,Press Start,"],
+)
+def test_rejects_overwide_first_row_before_it_shifts_annotation_columns(first_row: bytes) -> None:
+    stream = BytesIO(b"question,answer\n" + first_row + b"\nHow do I stop?,Press Stop\n")
+
+    with pytest.raises(AnnotationImportValidationError, match="more fields than the CSV header"):
+        parse_annotation_csv(stream, min_records=1, max_records=5)

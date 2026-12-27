@@ -145,3 +145,29 @@ class TestCSVExtractor:
 
         with pytest.raises(csv.Error, match="bad csv"):
             extractor._read_from_file(io.StringIO("x"))
+
+    @pytest.mark.parametrize("extra_field", ["", "extra"])
+    def test_extract_rejects_first_row_wider_than_header(self, tmp_path: Path, extra_field: str) -> None:
+        file_path = tmp_path / "products.csv"
+        file_path.write_text(f"sku,description\n00123,Blue pen,{extra_field}\n00456,Black pen\n", encoding="utf-8")
+
+        with pytest.raises(ValueError, match="more fields than the CSV header"):
+            CSVExtractor(str(file_path), encoding="utf-8").extract()
+
+    def test_extract_keeps_columns_aligned_when_later_row_is_wider(self, tmp_path: Path) -> None:
+        file_path = tmp_path / "products.csv"
+        file_path.write_text("sku,description\n00123,Blue pen\n00456,Black pen,extra\n", encoding="utf-8")
+
+        docs = CSVExtractor(str(file_path), encoding="utf-8").extract()
+
+        assert [doc.page_content for doc in docs] == ["sku: 00123;description: Blue pen"]
+
+    def test_extract_honors_explicit_index_column(self, tmp_path: Path) -> None:
+        file_path = tmp_path / "products.csv"
+        file_path.write_text("sku,description\n00123,Blue pen\n", encoding="utf-8")
+
+        docs = CSVExtractor(str(file_path), encoding="utf-8", csv_args={"index_col": "sku"}).extract()
+
+        assert len(docs) == 1
+        assert docs[0].page_content == "description: Blue pen"
+        assert docs[0].metadata["row"] == "00123"
