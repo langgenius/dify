@@ -32,9 +32,19 @@ from services.app_definition_query_service import (
 )
 
 
+@dataclass
+class _SummaryAppDefinitions:
+    summary: AppDefinitionSummary
+    requested_app_ids: list[str]
+
+    def get_summary(self, app_id: str) -> AppDefinitionSummary:
+        self.requested_app_ids.append(app_id)
+        return self.summary
+
+
 @dataclass(frozen=True)
 class _Services:
-    app_definitions: Mock
+    app_definitions: Mock | _SummaryAppDefinitions
 
 
 @dataclass(frozen=True)
@@ -270,14 +280,16 @@ def test_get_info_returns_workflow_id_for_workflow_app(
     authenticated_controller: AppDatabase,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    app_definitions = Mock()
-    app_definitions.get_summary.return_value = AppDefinitionSummary(
-        name="Workflow App",
-        description="A workflow application",
-        tags=("wf",),
-        mode=AppMode.WORKFLOW.value,
-        author_name="Test Author",
-        workflow_id="44444444-4444-4444-4444-444444444444",
+    app_definitions = _SummaryAppDefinitions(
+        summary=AppDefinitionSummary(
+            name="Workflow App",
+            description="A workflow application",
+            tags=("wf",),
+            mode=AppMode.WORKFLOW.value,
+            author_name="Test Author",
+            workflow_id="44444444-4444-4444-4444-444444444444",
+        ),
+        requested_app_ids=[],
     )
     monkeypatch.setattr(
         app_controller,
@@ -288,7 +300,7 @@ def test_get_info_returns_workflow_id_for_workflow_app(
     with flask_app.test_request_context("/info", headers={"Authorization": "Bearer token"}):
         response = AppInfoApi().get(app_model=App())
 
-    app_definitions.get_summary.assert_called_once_with(authenticated_controller.app_id)
+    assert app_definitions.requested_app_ids == [authenticated_controller.app_id]
     assert response == {
         "name": "Workflow App",
         "description": "A workflow application",
