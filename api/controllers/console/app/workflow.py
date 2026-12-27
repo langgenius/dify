@@ -1691,10 +1691,11 @@ class DraftWorkflowNodeLastRunApi(Resource):
     @login_required
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
+    @with_session(write=False)
     @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def get(self, app_model: App, node_id: str):
-        srv = WorkflowService()
-        workflow = srv.get_draft_workflow(app_model, session=db.session())
+    def get(self, session: Session, app_model: App, node_id: str):
+        srv = WorkflowService(session_maker=sessionmaker_for(session))
+        workflow = srv.get_draft_workflow(app_model, session=session)
         if not workflow:
             raise NotFound("Workflow not found")
         node_exec = srv.get_node_last_run(
@@ -1705,7 +1706,7 @@ class DraftWorkflowNodeLastRunApi(Resource):
         if node_exec is None:
             raise NotFound("last run not found")
         return WorkflowRunNodeExecutionResponse.model_validate(
-            node_execution_response_source(node_exec, session=db.session()), from_attributes=True
+            node_execution_response_source(node_exec, session=session), from_attributes=True
         ).model_dump(mode="json")
 
 

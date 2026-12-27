@@ -24,12 +24,19 @@ from controllers.console.app.workflow import EvaluationPublishedWorkflowApi, Wor
 from core.helper import encrypter
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from extensions.ext_application_services import ApplicationServices
+from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.variables import SecretVariable, StringVariable
 from graphon.variables.variables import RAGPipelineVariable
 from models.account import Account
+from models.enums import CreatorUserRole
 from models.model import App, AppMode
-from models.workflow import Workflow, WorkflowType
+from models.workflow import (
+    Workflow,
+    WorkflowNodeExecutionModel,
+    WorkflowNodeExecutionTriggeredFrom,
+    WorkflowType,
+)
 from services import workflow_variable_reference_validator as variable_reference_validator
 from services.app.access import AppAccessFilter
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
@@ -861,6 +868,94 @@ def test_published_workflow_get_returns_none_when_absent(
     handler = inspect.unwrap(api.get)
 
     assert handler(api, sqlite_session, app_model=app_model) is None
+
+
+def _make_node_execution(*, node_id: str = "node-1") -> WorkflowNodeExecutionModel:
+    created_at = datetime(2026, 1, 2, 3, 4, 5)
+    execution = WorkflowNodeExecutionModel(
+        id="node-exec-1",
+        tenant_id="t1",
+        app_id="app",
+        workflow_id="workflow-1",
+        triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        workflow_run_id="run-1",
+        index=1,
+        predecessor_node_id=None,
+        node_execution_id="node-execution-1",
+        node_id=node_id,
+        node_type="start",
+        title="Start",
+        inputs=json.dumps({"query": "hello"}),
+        process_data=json.dumps({"step": "prepared"}),
+        outputs=json.dumps({"answer": "world"}),
+        status=WorkflowNodeExecutionStatus.SUCCEEDED,
+        error=None,
+        elapsed_time=1.0,
+        execution_metadata=json.dumps({"total_tokens": 3}),
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="user-1",
+        finished_at=created_at,
+    )
+    execution.created_at = created_at
+    execution.offload_data = []
+    return execution
+
+
+def test_draft_workflow_node_last_run_returns_latest_execution(
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app_model = _app()
+    workflow = _make_workflow(version=Workflow.VERSION_DRAFT)
+    sqlite_session.add_all([_account(), app_model, workflow, _make_node_execution()])
+    sqlite_session.commit()
+
+    class _NoGlobalSession:
+        @property
+        def session(self) -> NoReturn:
+            raise AssertionError("handler must not touch the global db.session")
+
+    monkeypatch.setattr(workflow_module, "db", _NoGlobalSession())
+
+    api = workflow_module.DraftWorkflowNodeLastRunApi()
+    handler = inspect.unwrap(api.get)
+
+    response = handler(api, sqlite_session, app_model=app_model, node_id="node-1")
+
+    assert response["id"] == "node-exec-1"
+    assert response["node_id"] == "node-1"
+    assert response["index"] == 1
+    assert response["inputs"] == {"query": "hello"}
+    assert response["process_data"] == {"step": "prepared"}
+    assert response["outputs"] == {"answer": "world"}
+    assert response["status"] == "succeeded"
+    assert response["created_by_account"] == {"id": "user-1", "name": "Alice", "email": "alice@example.com"}
+    assert response["created_by_end_user"] is None
+
+
+def test_draft_workflow_node_last_run_raises_not_found_without_draft(sqlite_session: Session) -> None:
+    app_model = _app()
+    sqlite_session.add(app_model)
+    sqlite_session.commit()
+
+    api = workflow_module.DraftWorkflowNodeLastRunApi()
+    handler = inspect.unwrap(api.get)
+
+    with pytest.raises(NotFound, match="Workflow not found"):
+        handler(api, sqlite_session, app_model=app_model, node_id="node-1")
+
+
+def test_draft_workflow_node_last_run_raises_not_found_without_execution(sqlite_session: Session) -> None:
+    app_model = _app()
+    workflow = _make_workflow(version=Workflow.VERSION_DRAFT)
+    sqlite_session.add_all([app_model, workflow])
+    sqlite_session.commit()
+
+    api = workflow_module.DraftWorkflowNodeLastRunApi()
+    handler = inspect.unwrap(api.get)
+
+    with pytest.raises(NotFound, match="last run not found"):
+        handler(api, sqlite_session, app_model=app_model, node_id="node-1")
 
 
 def test_pipeline_variable_response_accepts_legacy_file_field_names() -> None:
