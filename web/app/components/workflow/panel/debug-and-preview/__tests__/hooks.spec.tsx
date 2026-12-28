@@ -14,6 +14,8 @@ import {
 import { fullWorkflowAccessControl } from '../../../hooks-store/store'
 import { BlockEnum, WorkflowRunningStatus } from '../../../types'
 import { useChat } from '../hooks'
+// `WorkflowProcessItem` loads this panel on demand. Its first import can take longer than `findBy*` waits.
+import '../../../run/tracing-panel'
 
 type HandleRun = ReturnType<typeof useWorkflowRun>['handleRun']
 type RunCallbacks = NonNullable<Parameters<HandleRun>[1]>
@@ -329,7 +331,7 @@ describe('useChat', () => {
     expect(
       screen.getByRole('img', { name: 'workflow.common.workflowProcessSucceeded' }),
     ).toBeVisible()
-    await user.click(screen.getByRole('button', { name: /Downstream workflow tool/ }))
+    await user.click(await screen.findByRole('button', { name: /Downstream workflow tool/ }))
     await user.click(screen.getByRole('button', { name: 'runLog.tracing' }))
     expect(await screen.findByText('common.noData')).toBeVisible()
     expect(mockRequest).toHaveBeenCalledWith(

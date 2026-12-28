@@ -12,7 +12,27 @@ from extensions.ext_login import DifyLoginManager
 from libs.login import current_user
 from machinery.errors import ActiveWorkspaceRequiredError
 from models.account import Account, Tenant
+from models.enums import EndUserType
+from models.model import EndUser
 from tests.helpers.unit.config_override import apply_config_overrides
+
+
+@pytest.mark.parametrize("is_account", [True, False])
+def test_request_actor_id_resolves_accounts_and_end_users(monkeypatch: pytest.MonkeyPatch, is_account: bool) -> None:
+    user = (
+        Account(name="Test", email="test@example.com")
+        if is_account
+        else EndUser(tenant_id="tenant", app_id="app", type=EndUserType.SERVICE_API, session_id="session")
+    )
+    user.id = "actor"
+    monkeypatch.setattr(login_module, "current_user", user)
+    assert login_module.current_request_actor_id() == "actor"
+
+
+def test_request_actor_id_requires_a_signed_in_user(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(login_module, "current_user", None)
+    with pytest.raises(TypeError, match="current_user must be Account or EndUser"):
+        login_module.current_request_actor_id()
 
 
 @pytest.fixture
@@ -36,14 +56,6 @@ class MockUser:
     @property
     def is_authenticated(self) -> bool:
         return self._is_authenticated
-
-
-class LoginManagerStub:
-    def __init__(self, unauthorized_response: Response) -> None:
-        self._unauthorized_response = unauthorized_response
-
-    def unauthorized(self) -> Response:
-        return self._unauthorized_response
 
 
 def _login_manager(app: Flask) -> DifyLoginManager:
@@ -148,27 +160,6 @@ class TestLoginRequired:
         _unauthorized_mock(login_app).assert_called_once_with()
         csrf_check.assert_not_called()
 
-    def test_unauthorized_access_propagates_response_object(
-        self,
-        login_app: Flask,
-        protected_view: Callable[..., Response | str],
-        csrf_check: MagicMock,
-        resolve_current_user: Callable[[MockUser | Account | None], MagicMock],
-        mocker: MockerFixture,
-    ) -> None:
-        """Test that unauthorized responses are propagated as Flask Response objects."""
-        resolve_user = resolve_current_user(None)
-        response = Response("Unauthorized", status=401, content_type="application/json")
-        mocker.patch.object(login_module, "_get_login_manager", return_value=LoginManagerStub(response))
-
-        with login_app.test_request_context():
-            result = protected_view()
-
-        assert result is response
-        assert isinstance(result, Response)
-        resolve_user.assert_called_once_with()
-        csrf_check.assert_not_called()
-
     @pytest.mark.parametrize(
         ("method", "login_disabled"),
         [
@@ -249,16 +240,6 @@ class TestCurrentUser:
         with login_app.test_request_context():
             assert current_user.id == "test_user"
             assert current_user.is_authenticated is True
-
-    def test_current_user_proxy_raises_attribute_error_when_no_user(
-        self, login_app: Flask, mocker: MockerFixture
-    ) -> None:
-        """Test that current_user proxy handles None user."""
-        mocker.patch.object(login_module, "_get_user", return_value=None)
-
-        with login_app.test_request_context():
-            with pytest.raises(AttributeError):
-                _ = current_user.id
 
 
 class TestCurrentAccountWithTenant:

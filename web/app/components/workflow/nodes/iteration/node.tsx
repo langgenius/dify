@@ -1,8 +1,7 @@
-import type { FC } from 'react'
 import type { IterationNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Background, useNodesInitialized, useViewport } from 'reactflow'
 import { toast } from '@/app/notifications'
@@ -12,7 +11,7 @@ import { useNodeIterationInteractions } from './use-interactions'
 
 const i18nPrefix = 'nodes.iteration'
 
-const Node: FC<NodeProps<IterationNodeType>> = ({ id, data }) => {
+const Node = ({ id, data }: NodeProps<IterationNodeType>) => {
   const { zoom } = useViewport()
   const nodesInitialized = useNodesInitialized()
   const { handleNodeIterationRerender } = useNodeIterationInteractions()
@@ -46,4 +45,4 @@ const Node: FC<NodeProps<IterationNodeType>> = ({ id, data }) => {
   )
 }
 
-export default memo(Node)
+export default Node

@@ -64,7 +64,7 @@ it('renames an output from the task editor and keeps its declaration synchronize
   await userEvent.keyboard('/')
   await page
     .getByRole('listbox', { name: 'Typeahead menu', exact: true })
-    .getByRole('button', { name: 'New output', exact: true })
+    .getByRole('option', { name: 'New output', exact: true })
     .click()
   const name = page.getByRole('textbox', { name: 'Field name', exact: true })
   await expect.element(name).toHaveFocus()
@@ -197,11 +197,21 @@ it('switches the open editor to the second output without carrying over the firs
 })
 
 it('starts with output variables collapsed and retains edits after reopening the node', async () => {
-  const { panel } = await setup()
+  const { panel } = await setup({ locale: 'ja-JP' })
   const outputs = panel.getByRole('button', { name: 'Output Variables', exact: true })
   const newOutput = panel.getByRole('button', { name: 'New output', exact: true })
+  const help = panel.getByRole('button', { name: 'Output Variables help', exact: true })
   await expect.element(outputs).toHaveAttribute('aria-expanded', 'false')
   await expect.element(newOutput).not.toBeInTheDocument()
+  await help.click()
+  const helpDialog = page.getByRole('dialog', { name: 'Output Variables', exact: true })
+  await expect
+    .element(helpDialog.getByRole('link', { name: /Learn more/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/ja/self-host/use-dify/nodes/agent#external-outputs',
+    )
+  await expect.element(outputs).toHaveAttribute('aria-expanded', 'false')
   await outputs.click()
   await expect.element(panel.getByText('text', { exact: true })).toBeVisible()
   await panel.getByText('text', { exact: true }).last().hover()

@@ -7,6 +7,8 @@
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",
+    "test-utils/**/*.ts",
+    "test-utils/**/*.tsx",
     "vite.config.ts",
     "vitest.setup.ts",
     "vitest.visual.setup.ts",

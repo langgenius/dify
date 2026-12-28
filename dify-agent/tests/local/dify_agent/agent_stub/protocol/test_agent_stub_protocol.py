@@ -96,7 +96,7 @@ def test_agent_stub_file_mapping_validates_reference_and_url_by_transfer_method(
         _ = AgentStubFileMapping(transfer_method="remote_url")
 
 
-@pytest.mark.parametrize("reference", ["raw-tool-file-uuid", "dify-file-ref:W10="])
+@pytest.mark.parametrize("reference", ["raw-tool-file-uuid", "dify-file-ref:W10=", _reference("tool-file-1") + "!"])
 def test_agent_stub_file_mapping_rejects_noncanonical_references(reference: str) -> None:
     with pytest.raises(ValidationError, match="canonical Dify file reference"):
         _ = AgentStubFileMapping(transfer_method="tool_file", reference=reference)

@@ -29,7 +29,9 @@ from dify_agent.agent_stub.protocol import (
 )
 from dify_agent.agent_stub.protocol.agent_stub import AgentStubFileUploadResponse
 from dify_agent.agent_stub.server.agent_stub_files import AgentStubFileRequestHandler
+import httpx as std_httpx
 from dify_agent.agent_stub.server.router import create_agent_stub_router
+from dify_agent.agent_stub.server.routes.difyctl import create_difyctl_router
 from dify_agent.agent_stub.server.routes.agent_stub import AGENT_STUB_TRUSTED_PRINCIPAL_SCOPE_KEY
 from dify_agent.agent_stub.server.tokens.agent_stub import (
     AGENT_STUB_TOKEN_SCOPE_CONNECT,
@@ -416,6 +418,174 @@ async def test_shell_capability_tunnel_lifecycle_env_isolation_and_teardown_orde
         "delete_job:job-1",
         "delete_tunnel:tun-shell-1",
     ]
+
+
+@pytest.mark.anyio
+async def test_shell_capability_wrap_run_binds_difyctl_token_over_reverse_tunnel() -> None:
+    """Verify ShellCapability.wrap_run binds difyctl_token in tunnel server memory only."""
+    captured_upstream: list[std_httpx.Request] = []
+    run_calls: list[tuple[str, dict[str, str] | None, str | None]] = []
+    difyctl_secret = "pat_wrap_run_memory_only_secret"
+
+    class _JsonStream(std_httpx.AsyncByteStream):
+        def __init__(self, payload: bytes) -> None:
+            self._payload = payload
+
+        async def __aiter__(self):
+            yield self._payload
+
+        async def aclose(self) -> None:
+            return None
+
+    def upstream_handler(request: std_httpx.Request) -> std_httpx.Response:
+        captured_upstream.append(request)
+        return std_httpx.Response(
+            200,
+            headers={"Content-Type": "application/json"},
+            stream=_JsonStream(b'{"workspaces":[{"id":"tenant-1"}]}'),
+        )
+
+    upstream_http = std_httpx.AsyncClient(transport=std_httpx.MockTransport(upstream_handler))
+    embedded = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    embedded.include_router(create_agent_stub_router(token_codec=None))
+    embedded.include_router(
+        create_difyctl_router(
+            inner_api_url="http://dify-api.internal:5001",
+            get_http_client=lambda: upstream_http,
+        )
+    )
+
+    class FakeCommands:
+        async def run(
+            self,
+            script: str,
+            *,
+            cwd: str | None = None,
+            env: dict[str, str] | None = None,
+            timeout: float,
+            mode: ShellExecutionMode = "pty",
+            tunnel_id: str | None = None,
+        ) -> ShellCommandResult:
+            del cwd, timeout, mode
+            run_calls.append((script, dict(env) if env is not None else None, tunnel_id))
+            return ShellCommandResult(
+                job_id=f"job-difyctl-{len(run_calls)}",
+                status="exited",
+                done=True,
+                exit_code=0,
+                output="ok\n",
+                offset=3,
+                truncated=False,
+            )
+
+        async def wait(self, job_id: str, *, offset: int, timeout: float) -> ShellCommandResult:
+            raise AssertionError((job_id, offset, timeout))
+
+        async def read_output(self, job_id: str, *, offset: int) -> ShellCommandResult:
+            raise AssertionError((job_id, offset))
+
+        async def input(self, job_id: str, text: str, *, offset: int, timeout: float) -> ShellCommandResult:
+            raise AssertionError((job_id, text, offset, timeout))
+
+        async def interrupt(self, job_id: str, *, grace_seconds: float):
+            raise AssertionError((job_id, grace_seconds))
+
+        async def tail(self, job_id: str) -> ShellCommandResult:
+            raise AssertionError(job_id)
+
+        async def delete(self, job_id: str, *, force: bool = False, grace_seconds: float | None = None) -> None:
+            del job_id, force, grace_seconds
+
+    class FakeShellctlClient:
+        async def health(self) -> HealthResponse:
+            return HealthResponse(status="ok", capabilities=["tunnel_v1"])
+
+        async def create_tunnel(self) -> CreateTunnelResponse:
+            return CreateTunnelResponse(tunnel_id="tun-difyctl-1")
+
+        async def delete_tunnel(self, tunnel_id: str) -> None:
+            del tunnel_id
+
+    h2_client_ready: asyncio.Future[_H2ClientOverWS] = asyncio.get_running_loop().create_future()
+    ws_done = asyncio.Event()
+
+    async def ws_handler(ws: ServerConnection) -> None:
+        client = _H2ClientOverWS(ws)
+        await client.start()
+        if not h2_client_ready.done():
+            h2_client_ready.set_result(client)
+        await ws_done.wait()
+        await client.aclose()
+
+    try:
+        async with websockets.serve(ws_handler, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            lease = _FakeRuntimeLease(
+                commands=FakeCommands(),
+                layout=RuntimeLayout(home_dir="/home/agent", workspace_dir="/workspace"),
+                agent_stub_tunnel_target=AgentStubTunnelTarget(
+                    client=cast(ShellctlClientProtocol, cast(object, FakeShellctlClient())),
+                    dial_config=TunnelDialConfig(ws_base_url=f"ws://127.0.0.1:{port}", use_env_proxy=False),
+                ),
+            )
+            async with httpx.AsyncClient() as http_client:
+                deps = Deps(
+                    layers={
+                        "execution_context": {
+                            "config": _execution_context().model_dump(mode="json"),
+                            "state": {},
+                        },
+                        "shell": {
+                            "config": DifyShellLayerConfig(
+                                execution_context="execution_context",
+                                difyctl_token=difyctl_secret,
+                            ).model_dump(mode="json"),
+                            "state": ShellState().model_dump(mode="json"),
+                        },
+                    },
+                    services=Services(
+                        plugin_daemon_http_client=http_client,
+                        dify_api_http_client=http_client,
+                        agent_stub_channel_mode="tunnel",
+                        embedded_agent_stub_app=cast(ASGIApp, embedded),
+                        agent_stub_api_base_url=None,
+                        agent_stub_token_factory=None,
+                    ),
+                    run_id="run-difyctl-1",
+                )
+                deps.resources.leases["runtime"] = lease
+                ctx = RunContext(deps=deps, model=TestModel(), usage=RunUsage())
+                cap = ShellCapability("shell")
+
+                async def handler() -> object:
+                    try:
+                        session = deps.resources.shells["shell"]
+                        await session._tool_run("dify-agent difyctl list workspaces")
+
+                        h2_client = await asyncio.wait_for(h2_client_ready, timeout=5.0)
+                        status, _, body = await h2_client.request(
+                            "GET",
+                            "/difyctl/openapi/v1/workspaces",
+                            headers=[("accept", "application/json")],
+                        )
+                        assert status == 200
+                        assert json.loads(body) == {"workspaces": [{"id": "tenant-1"}]}
+                        return "ok"
+                    finally:
+                        ws_done.set()
+
+                result = await cap.wrap_run(ctx, handler=handler)  # pyright: ignore[reportArgumentType]
+                assert result == "ok"
+    finally:
+        await upstream_http.aclose()
+
+    assert len(captured_upstream) == 1
+    assert str(captured_upstream[0].url) == "http://dify-api.internal:5001/openapi/v1/workspaces"
+    assert captured_upstream[0].headers["authorization"] == f"Bearer {difyctl_secret}"
+    assert run_calls and all(
+        difyctl_secret not in script and difyctl_secret not in (env or {}).values() and "DIFY_TOKEN" not in (env or {})
+        for script, env, _tunnel_id in run_calls
+    )
 
 
 @pytest.mark.anyio

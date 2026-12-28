@@ -55,7 +55,7 @@ function CodeBlockPre({ label, className, children, ...props }: CodeBlockPreProp
           className={cn(
             'docs-code w-max min-w-full px-4 py-3 text-(--docs-syntax-plain)',
             '[&_span]:text-(--shiki-docs)',
-            '[&>code]:grid',
+            '[&>code]:block [&>code:has(>.line)]:grid',
             '[&_.line]:-mx-4 [&_.line]:min-h-lh [&_.line]:px-4',
             '[&_.highlighted]:bg-state-accent-active [&_.highlighted]:shadow-[inset_2px_0_0_var(--color-state-accent-solid)]',
             '[&_.highlighted-word]:rounded-sm [&_.highlighted-word]:bg-state-accent-hover [&_.highlighted-word]:px-0.5',
@@ -147,7 +147,7 @@ function CodeBlock({ title, 'data-lines': _lines, ...props }: CodeBlockProps) {
             <CodeBlockCopyButton />
           </CodeBlockHeader>
         ) : (
-          <CodeBlockCopyButton className="absolute end-2.5 top-3 z-10 bg-background-default transition-opacity duration-150 hover:bg-background-default-hover active:bg-background-default-dimmed motion-reduce:transition-none pointer-fine:opacity-0 pointer-fine:group-focus-within/code:opacity-100 pointer-fine:group-hover/code:opacity-100 pointer-fine:data-copied:opacity-100 pointer-fine:data-popup-open:opacity-100" />
+          <CodeBlockCopyButton className="absolute inset-e-2.5 top-3 z-10 bg-background-default transition-opacity duration-150 hover:bg-background-default-hover active:bg-background-default-dimmed motion-reduce:transition-none pointer-fine:opacity-0 pointer-fine:group-focus-within/code:opacity-100 pointer-fine:group-hover/code:opacity-100 pointer-fine:data-copied:opacity-100 pointer-fine:data-popup-open:opacity-100" />
         )}
         <CodeBlockPre {...props} label={label ?? 'Code'} />
       </figure>

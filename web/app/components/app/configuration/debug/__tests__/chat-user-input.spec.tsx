@@ -39,9 +39,9 @@ function renderInputs(
       },
     })
     return (
-      <DebugConfigurationContext.Provider value={value}>
+      <DebugConfigurationContext value={value}>
         <ChatUserInput inputs={inputs} />
-      </DebugConfigurationContext.Provider>
+      </DebugConfigurationContext>
     )
   }
   return { ...render(<Form />), onChange }

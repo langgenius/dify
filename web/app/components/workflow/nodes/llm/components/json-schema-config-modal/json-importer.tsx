@@ -1,9 +1,6 @@
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiCloseLine } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
 import { checkJsonDepth } from '../../utils'
@@ -17,7 +14,7 @@ type JsonImporterProps = {
   updateBtnWidth: (width: number) => void
 }
 
-const JsonImporter: FC<JsonImporterProps> = ({ onSubmit, updateBtnWidth }) => {
+const JsonImporter = ({ onSubmit, updateBtnWidth }: JsonImporterProps) => {
   const { t } = useTranslation(['common', 'workflowModels'])
   const [open, setOpen] = useState(false)
   const [json, setJson] = useState('')
@@ -34,19 +31,16 @@ const JsonImporter: FC<JsonImporterProps> = ({ onSubmit, updateBtnWidth }) => {
     }
   }, [updateBtnWidth])
 
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      if (nextOpen && (advancedEditing || isAddingNewField)) emit('quitEditing', {})
-      setOpen(nextOpen)
-    },
-    [advancedEditing, emit, isAddingNewField],
-  )
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen && (advancedEditing || isAddingNewField)) emit('quitEditing', {})
+    setOpen(nextOpen)
+  }
 
-  const onClose = useCallback(() => {
+  const onClose = () => {
     setOpen(false)
-  }, [])
+  }
 
-  const handleSubmit = useCallback(() => {
+  const handleSubmit = () => {
     try {
       const parsedJSON = JSON.parse(json)
       if (typeof parsedJSON !== 'object' || Array.isArray(parsedJSON)) {
@@ -68,7 +62,7 @@ const JsonImporter: FC<JsonImporterProps> = ({ onSubmit, updateBtnWidth }) => {
       if (e instanceof Error) setParseError(e)
       else setParseError(new Error('Invalid JSON'))
     }
-  }, [onSubmit, json])
+  }
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
@@ -96,7 +90,7 @@ const JsonImporter: FC<JsonImporterProps> = ({ onSubmit, updateBtnWidth }) => {
               className="absolute inset-e-2.5 bottom-0 flex size-8 items-center justify-center border-none bg-transparent p-0"
               onClick={onClose}
             >
-              <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+              <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
             </button>
             <div className="flex ps-1 pe-8 system-xl-semibold text-text-primary">
               {t(($) => $['nodes.llm.jsonSchema.import'], { ns: 'workflowModels' })}
@@ -106,7 +100,7 @@ const JsonImporter: FC<JsonImporterProps> = ({ onSubmit, updateBtnWidth }) => {
           <div className="px-4 py-2">
             <CodeEditor
               className="rounded-lg"
-              editorWrapperClassName="h-[340px]"
+              editorWrapperClassName="h-85"
               value={json}
               onUpdate={setJson}
               showFormatButton={false}

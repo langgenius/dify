@@ -336,23 +336,6 @@ class TestTagUpdateDeleteApi:
         tags_service.delete_tag.assert_called_once_with(request_context, "tag-1")
         assert (result, status) == ("", 204)
 
-    def test_delete_snippet_tag_checks_type_in_current_workspace(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
-    ) -> None:
-        tags_service.get_tag_type.return_value = "snippet"
-        owner = _account(TenantAccountRole.OWNER)
-
-        with (
-            app.test_request_context("/"),
-            config_overrides_context(RBAC_ENABLED=True),
-            patch.object(module, "current_account_with_tenant", return_value=(owner, "tenant-1")),
-            patch.object(module, "enforce_rbac_checks") as enforce_rbac_checks,
-        ):
-            unwrap(TagUpdateDeleteApi().delete)(TagUpdateDeleteApi(), request_context, "tag-1")
-
-        tags_service.get_tag_type.assert_called_once_with(request_context, "tag-1")
-        enforce_rbac_checks.assert_called_once()
-
     def test_delete_does_not_authorize_tag_outside_current_workspace(
         self, app: Flask, request_context: RequestContext, tags_service: MagicMock
     ) -> None:

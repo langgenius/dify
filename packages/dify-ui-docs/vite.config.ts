@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
@@ -15,6 +16,14 @@ import { createPaths } from './src/site/paths'
 import { siteUrl } from './src/site/seo'
 
 const contentDir = path.resolve(import.meta.dirname, 'content')
+const difyUiPackagePath = path.resolve(import.meta.dirname, '../dify-ui/package.json')
+const difyUiPackage = JSON.parse(fs.readFileSync(difyUiPackagePath, 'utf8')) as {
+  version?: unknown
+}
+const difyUiVersion =
+  typeof difyUiPackage.version === 'string' && difyUiPackage.version.trim() !== ''
+    ? difyUiPackage.version.trim()
+    : ''
 
 const contentSource = readContentSource(contentDir)
 const paths = createPaths(createNavigation(contentSource))
@@ -60,6 +69,7 @@ function createMdxPlugin() {
 export default defineConfig({
   define: {
     'import.meta.env.VITE_SITE_URL': JSON.stringify(siteUrl),
+    'import.meta.env.VITE_DIFY_UI_VERSION': JSON.stringify(difyUiVersion),
   },
   resolve: {
     tsconfigPaths: true,
@@ -94,6 +104,9 @@ export default defineConfig({
       },
       {
         extends: false,
+        define: {
+          'import.meta.env.VITE_DIFY_UI_VERSION': JSON.stringify(difyUiVersion),
+        },
         plugins: [createMdxPlugin(), tailwindcss(), react()],
         resolve: {
           tsconfigPaths: true,

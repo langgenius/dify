@@ -1080,6 +1080,7 @@ def test_chat_scope_allows_supported_modes_and_returns_account_timezone(
         tenant_id=console_data.context.active_workspace_id,
         app_mode=mode,
         timezone="Asia/Shanghai",
+        app_name="Chat app",
     )
 
 

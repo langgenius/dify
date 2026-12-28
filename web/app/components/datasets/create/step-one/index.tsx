@@ -1,24 +1,21 @@
-'use client'
-
 import type { DatasourceProviderAuthResponse } from '@dify/contracts/api/console/auth/types.gen'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { DataSourceProvider, NotionPage } from '@/models/common'
 import type { CrawlOptions, CrawlResultItem, FileItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { RiFolder6Line } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
-import { useCallback, useId, useMemo, useRef } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import NotionConnector from '@/app/components/base/notion-connector'
 import NotionPageSelector from '@/app/components/base/notion-page-selector/base'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { getVectorSpaceQuota, isQuotaReached } from '@/app/components/billing/quota'
 import VectorSpaceFull from '@/app/components/billing/vector-space-full'
 import VectorSpaceUnavailable from '@/app/components/billing/vector-space-unavailable'
 import { toCreationDataSourceType } from '@/app/components/datasets/dataset-fields'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { DataSourceType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
@@ -83,6 +80,9 @@ const MULTIPLE_ITEMS_CHECK: Record<
   [DataSourceType.WEB]: ({ websitePages }) => websitePages.length > 1,
 }
 
+const EMPTY_NOTION_PAGES: NotionPage[] = []
+const EMPTY_WEBSITE_PAGES: CrawlResultItem[] = []
+
 const StepOne = ({
   datasetId,
   dataSourceType: inCreatePageDataSourceType,
@@ -93,11 +93,11 @@ const StepOne = ({
   files,
   updateFileList,
   updateFile,
-  notionPages = [],
+  notionPages = EMPTY_NOTION_PAGES,
   notionCredentialId,
   updateNotionPages,
   updateNotionCredentialId,
-  websitePages = [],
+  websitePages = EMPTY_WEBSITE_PAGES,
   updateWebsitePages,
   onWebsiteCrawlProviderChange,
   onWebsiteCrawlJobIdChange,
@@ -105,9 +105,9 @@ const StepOne = ({
   onCrawlOptionsChange,
   authedDataSourceList,
 }: IStepOneProps) => {
-  const { t } = useTranslation(['datasetCreation'])
+  const { t } = useTranslation(['datasetCreation', 'billing'])
   const sourceLabelId = useId()
-  const dataset = useDatasetDetailContextWithSelector((state) => state.dataset)
+  const { dataset } = useDatasetDetailContext()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -132,11 +132,7 @@ const StepOne = ({
   const emptyDatasetDialogActionsRef = useRef<DialogActions>(null)
   const isCreatingEmptyDatasetRef = useRef(false)
 
-  // Plan upgrade modal state
-  const [
-    isShowPlanUpgradeModal,
-    { setTrue: showPlanUpgradeModal, setFalse: hidePlanUpgradeModal },
-  ] = useBoolean(false)
+  const [isShowPlanUpgradeModal, setIsShowPlanUpgradeModal] = useState(false)
 
   // Computed values
   const shouldShowDataSourceTypeList = !datasetId || (datasetId && !dataset?.data_source_type)
@@ -166,14 +162,8 @@ const StepOne = ({
   const supportBatchUpload =
     deploymentEdition !== 'CLOUD' || plan === 'professional' || plan === 'team'
 
-  const isNotionAuthed = useMemo(
-    () => checkNotionAuth(authedDataSourceList),
-    [authedDataSourceList],
-  )
-  const notionCredentialList = useMemo(
-    () => getNotionCredentialList(authedDataSourceList),
-    [authedDataSourceList],
-  )
+  const isNotionAuthed = checkNotionAuth(authedDataSourceList)
+  const notionCredentialList = getNotionCredentialList(authedDataSourceList)
 
   const fileNextDisabled = useMemo(() => {
     if (!files.length) return true
@@ -183,36 +173,24 @@ const StepOne = ({
   }, [files, isCheckingVectorSpace, isShowVectorSpaceFull, isVectorSpaceUnavailable])
 
   // Clear previews when switching data source type
-  const handleClearPreviews = useCallback(
-    (newType: DataSourceType) => {
-      if (newType !== DataSourceType.FILE) hideFilePreview()
-      if (newType !== DataSourceType.NOTION) hideNotionPagePreview()
-      if (newType !== DataSourceType.WEB) hideWebsitePreview()
-    },
-    [hideFilePreview, hideNotionPagePreview, hideWebsitePreview],
-  )
+  const handleClearPreviews = (newType: DataSourceType) => {
+    if (newType !== DataSourceType.FILE) hideFilePreview()
+    if (newType !== DataSourceType.NOTION) hideNotionPagePreview()
+    if (newType !== DataSourceType.WEB) hideWebsitePreview()
+  }
 
   // Handle step change with batch upload check
-  const onStepChange = useCallback(() => {
+  const onStepChange = () => {
     if (isPlanUnavailable) return
     if (!supportBatchUpload && dataSourceType) {
       const checkFn = MULTIPLE_ITEMS_CHECK[dataSourceType]
       if (checkFn?.({ files, notionPages, websitePages })) {
-        showPlanUpgradeModal()
+        setIsShowPlanUpgradeModal(true)
         return
       }
     }
     doOnStepChange()
-  }, [
-    dataSourceType,
-    doOnStepChange,
-    files,
-    isPlanUnavailable,
-    supportBatchUpload,
-    notionPages,
-    showPlanUpgradeModal,
-    websitePages,
-  ])
+  }
 
   return (
     <div className="size-full min-w-0 overflow-y-auto">
@@ -220,7 +198,7 @@ const StepOne = ({
         {/* Left Panel - Form */}
         <div className="relative w-full min-w-0 xl:h-full xl:w-1/2 xl:overflow-y-auto">
           <div className="flex min-w-0 justify-end">
-            <div className={cn(s.form)}>
+            <div className={cn(s.form, 'min-w-0')}>
               {shouldShowDataSourceTypeList && (
                 <>
                   <h1
@@ -245,7 +223,7 @@ const StepOne = ({
                   <FileUploader
                     fileList={files}
                     titleClassName={
-                      !shouldShowDataSourceTypeList ? 'mt-[30px] mb-[44px]! text-lg!' : undefined
+                      !shouldShowDataSourceTypeList ? 'mt-7.5 mb-11! text-lg!' : undefined
                     }
                     prepareFileList={updateFileList}
                     onFileListUpdate={updateFileList}
@@ -382,7 +360,10 @@ const StepOne = ({
                       type="button"
                       className="inline-flex items-center rounded-sm text-start text-[13px] leading-4 text-text-accent"
                     >
-                      <RiFolder6Line aria-hidden="true" className="me-1 size-4 shrink-0" />
+                      <span
+                        aria-hidden="true"
+                        className="me-1 i-ri-folder-6-line size-4 shrink-0"
+                      />
                       {t(($) => $['stepOne.emptyDatasetCreation'], { ns: 'datasetCreation' })}
                     </DialogTrigger>
                     <DialogContent className="w-130">
@@ -406,13 +387,17 @@ const StepOne = ({
           currentNotionPage={currentNotionPage}
           currentWebsite={currentWebsite}
           notionCredentialId={notionCredentialId}
-          isShowPlanUpgradeModal={isShowPlanUpgradeModal}
           hideFilePreview={() => hideFilePreview(true)}
           hideNotionPagePreview={hideNotionPagePreview}
           hideWebsitePreview={hideWebsitePreview}
-          hidePlanUpgradeModal={hidePlanUpgradeModal}
         />
       </div>
+      <Dialog open={isShowPlanUpgradeModal} onOpenChange={setIsShowPlanUpgradeModal}>
+        <PlanUpgradeDialogContent
+          title={t(($) => $['upgrade.uploadMultiplePages.title'], { ns: 'billing' })}
+          description={t(($) => $['upgrade.uploadMultiplePages.description'], { ns: 'billing' })}
+        />
+      </Dialog>
     </div>
   )
 }

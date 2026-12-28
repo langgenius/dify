@@ -35,13 +35,13 @@ from core.entities.embedding_type import EmbeddingInputType
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle, bind_model_route
 from core.entities.provider_entities import (
     ModelLoadBalancingConfiguration,
-    ProviderQuotaType,
     current_quota_configuration,
 )
 from core.errors.error import InsufficientHostedCreditsError, ModelCurrentlyNotSupportError, ProviderTokenNotInitError
 from core.model_context import get_credit_usage_metadata
 from core.plugin.impl.model_runtime_factory import bind_model_moderation_policy, create_plugin_provider_manager
 from core.provider_manager import ProviderManager
+from enums.provider import ProviderQuotaType
 from extensions.ext_redis import redis_client
 from graphon.model_runtime.callbacks.base_callback import Callback
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
@@ -56,6 +56,7 @@ from graphon.model_runtime.model_providers.base.rerank_model import RerankModel
 from graphon.model_runtime.model_providers.base.speech2text_model import Speech2TextModel
 from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel
 from graphon.model_runtime.model_providers.base.tts_model import TTSModel
+from graphon.model_runtime.protocols.tts_runtime import TTSModelVoice
 from models.provider import ProviderType
 
 if TYPE_CHECKING:
@@ -795,7 +796,7 @@ class ModelInstance:
                 raise TypeError("Streaming model invocation did not return an iterator.") from None
             stream = next_result
 
-    def get_tts_voices(self, language: str | None = None):
+    def get_tts_voices(self, language: str | None = None) -> list[TTSModelVoice]:
         """
         Invoke large language tts model voices
 

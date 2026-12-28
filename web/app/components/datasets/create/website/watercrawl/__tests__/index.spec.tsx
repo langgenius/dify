@@ -1,27 +1,46 @@
 import type { Mock } from 'vite-plus/test'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
-import { act, render as renderWithoutUrlState, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  render as renderWithoutUrlStateWithoutRouter,
+  waitFor as rtlWaitFor,
+  screen,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { checkWatercrawlTaskStatus, createWatercrawlTask } from '@/service/datasets'
 import { createHttpError } from '@/service/http-error'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { sleep } from '@/utils'
 import WaterCrawl from '../index'
 
-const { mockRouterPush } = vi.hoisted(() => ({
-  mockRouterPush: vi.fn(),
-}))
+const navigation = createTestNavigation()
+const renderWithoutUrlState = createRouterTestRenderer(
+  renderWithoutUrlStateWithoutRouter,
+  navigation,
+)
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockRouterPush,
-  }),
+const { createWatercrawlTask, checkWatercrawlTaskStatus } = vi.hoisted(() => ({
+  createWatercrawlTask:
+    vi.fn<typeof import('@/service/console').consoleClient.website.crawl.post>(),
+  checkWatercrawlTaskStatus:
+    vi.fn<typeof import('@/service/console').consoleClient.website.crawl.status.byJobId.get>(),
 }))
+const statusInput = (jobId: string) => ({
+  params: { job_id: jobId },
+  query: { provider: 'watercrawl' },
+})
 
-vi.mock('@/service/datasets', () => ({
-  createWatercrawlTask: vi.fn(),
-  checkWatercrawlTaskStatus: vi.fn(),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'website.crawl.post': createWatercrawlTask,
+      'website.crawl.status.byJobId.get': checkWatercrawlTaskStatus,
+    }),
+  }
+})
 
 vi.mock('@/utils', () => ({
   sleep: vi.fn(() => Promise.resolve()),
@@ -66,6 +85,8 @@ const createDefaultProps = (overrides: Partial<Parameters<typeof WaterCrawl>[0]>
 
 const onUrlUpdate = vi.fn()
 const render = createNuqsTestRenderer(renderWithoutUrlState, () => ({ onUrlUpdate }))
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, { interval: 1, ...options })
 
 describe('WaterCrawl', () => {
   beforeEach(() => {
@@ -73,12 +94,6 @@ describe('WaterCrawl', () => {
     vi.mocked(createWatercrawlTask).mockReset()
     vi.mocked(checkWatercrawlTaskStatus).mockReset()
     vi.mocked(sleep).mockReset().mockResolvedValue(undefined)
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-  })
-
-  afterEach(() => {
-    vi.runOnlyPendingTimers()
-    vi.useRealTimers()
   })
 
   // Tests for initial component rendering
@@ -95,7 +110,7 @@ describe('WaterCrawl', () => {
 
   describe('Props', () => {
     it('should call onCrawlOptionsChange when options change', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const onCrawlOptionsChange = vi.fn()
       const props = createDefaultProps({ onCrawlOptionsChange })
 
@@ -116,7 +131,7 @@ describe('WaterCrawl', () => {
 
   describe('State Management', () => {
     it('should transition from init to running state when run is clicked', async () => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       let resolvePromise: () => void
       mockCreateTask.mockImplementation(
@@ -145,7 +160,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should fold options when step changes from init', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -184,7 +199,7 @@ describe('WaterCrawl', () => {
   // User Interactions and Event Handlers Tests
   describe('User Interactions', () => {
     it('should open account settings when configuration button is clicked', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const props = createDefaultProps()
 
       render(<WaterCrawl {...props} />)
@@ -194,11 +209,11 @@ describe('WaterCrawl', () => {
       await waitFor(() =>
         expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe('data-source'),
       )
-      expect(mockRouterPush).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
     })
 
     it('should handle checkbox changes in options', async () => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const user = userEvent.setup({ delay: null })
       const onCrawlOptionsChange = vi.fn()
       const props = createDefaultProps({
         onCrawlOptionsChange,
@@ -214,7 +229,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should toggle options visibility when clicking options header', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const props = createDefaultProps()
 
       render(<WaterCrawl {...props} />)
@@ -240,7 +255,7 @@ describe('WaterCrawl', () => {
   // API Calls Tests
   describe('API Calls', () => {
     it('should call createWatercrawlTask with correct parameters', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -270,14 +285,17 @@ describe('WaterCrawl', () => {
 
       await waitFor(() => {
         expect(mockCreateTask).toHaveBeenCalledWith({
-          url: 'https://api-test.com',
-          options: crawlOptions,
+          body: {
+            url: 'https://api-test.com',
+            options: crawlOptions,
+            provider: 'watercrawl',
+          },
         })
       })
     })
 
     it('should delete max_depth from options when it is empty string', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -300,12 +318,12 @@ describe('WaterCrawl', () => {
       // Assert - max_depth should be deleted from the request
       await waitFor(() => {
         const callArgs = mockCreateTask.mock.calls[0]![0]
-        expect(callArgs.options).not.toHaveProperty('max_depth')
+        expect(callArgs.body.options).not.toHaveProperty('max_depth')
       })
     })
 
     it('should handle error status from polling', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -332,7 +350,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should handle API error during status check', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -384,7 +402,7 @@ describe('WaterCrawl', () => {
           data: [createCrawlResultItem()],
         })
       const props = createDefaultProps({ crawlOptions: createDefaultCrawlOptions({ limit: 5 }) })
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const user = userEvent.setup({ delay: null })
       render(<WaterCrawl {...props} />)
       await user.type(
         screen.getByPlaceholderText('https://docs.dify.ai/en/'),
@@ -392,14 +410,14 @@ describe('WaterCrawl', () => {
       )
       await user.click(screen.getByRole('button', { name: /run/i }))
       await waitFor(() => expect(screen.getByText(/totalPageScraped/)).toHaveTextContent('1/5'))
-      expect(checkWatercrawlTaskStatus).toHaveBeenCalledExactlyOnceWith('limit-job')
+      expect(checkWatercrawlTaskStatus).toHaveBeenCalledExactlyOnceWith(statusInput('limit-job'))
       await act(async () => resume())
       await screen.findByText('Test Page Title')
       expect(props.onCheckedCrawlResultChange).toHaveBeenLastCalledWith([createCrawlResultItem()])
     })
 
     it('should handle response without status field as error', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -427,7 +445,7 @@ describe('WaterCrawl', () => {
   // Edge Cases and Error Handling Tests
   describe('Edge Cases and Error Handling', () => {
     it('should show error for empty URL', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const props = createDefaultProps()
 
       render(<WaterCrawl {...props} />)
@@ -440,7 +458,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should show error for invalid URL format', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const props = createDefaultProps()
 
       render(<WaterCrawl {...props} />)
@@ -454,7 +472,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should show error for URL without protocol', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const props = createDefaultProps()
 
       render(<WaterCrawl {...props} />)
@@ -468,7 +486,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should accept URL with http:// protocol', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -493,7 +511,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should show error when limit is empty', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const props = createDefaultProps({
         crawlOptions: createDefaultCrawlOptions({ limit: '' }),
       })
@@ -509,7 +527,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should handle API throwing an exception', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       mockCreateTask.mockRejectedValueOnce(new Error('Network error'))
       // Suppress console output during test to avoid noisy logs
@@ -533,7 +551,7 @@ describe('WaterCrawl', () => {
     })
 
     it('shows the translated error code when task creation fails with an HTTP error', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       mockCreateTask.mockRejectedValueOnce(
         createHttpError(new Response(null, { status: 400 }), {
@@ -559,7 +577,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should show unknown error when error message is empty', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -582,7 +600,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should handle empty data array from API', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
       const onCheckedCrawlResultChange = vi.fn()
@@ -608,7 +626,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should handle null data from running status', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
       const onCheckedCrawlResultChange = vi.fn()
@@ -641,7 +659,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should handle undefined data from completed job polling', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
       const onCheckedCrawlResultChange = vi.fn()
@@ -667,7 +685,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should handle crawlResult with zero current value', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -695,7 +713,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should handle crawlResult with zero total and empty limit', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -723,7 +741,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should handle crawlResult with current=0 and total=0 during running', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -760,7 +778,7 @@ describe('WaterCrawl', () => {
   // Display and UI State Tests
   describe('Display and UI States', () => {
     it('should display time consumed after crawl completion', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -788,7 +806,7 @@ describe('WaterCrawl', () => {
 
   describe('Integration', () => {
     it('should complete full crawl workflow with job polling', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
       const onCheckedCrawlResultChange = vi.fn()
@@ -843,12 +861,15 @@ describe('WaterCrawl', () => {
       })
 
       expect(mockCreateTask).toHaveBeenCalledExactlyOnceWith({
-        url: 'https://full-workflow.com',
-        options: props.crawlOptions,
+        body: {
+          url: 'https://full-workflow.com',
+          options: props.crawlOptions,
+          provider: 'watercrawl',
+        },
       })
       expect(mockCheckStatus).toHaveBeenCalledTimes(2)
-      expect(mockCheckStatus).toHaveBeenNthCalledWith(1, 'full-workflow-job')
-      expect(mockCheckStatus).toHaveBeenNthCalledWith(2, 'full-workflow-job')
+      expect(mockCheckStatus).toHaveBeenNthCalledWith(1, statusInput('full-workflow-job'))
+      expect(mockCheckStatus).toHaveBeenNthCalledWith(2, statusInput('full-workflow-job'))
       // Assert - checked results should be updated
       expect(onCheckedCrawlResultChange).toHaveBeenLastCalledWith(
         [1, 2, 3, 4, 5].map((index) =>
@@ -858,7 +879,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should handle complete workflow from input to preview', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
       const onPreview = vi.fn()
