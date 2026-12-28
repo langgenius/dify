@@ -80,6 +80,29 @@ class _FakeUnexpectedStatusCodeError(Exception):
         self.status_code = status_code
 
 
+class _FakeCollections:
+    """In-memory stand-in for the client's collections handle."""
+
+    def exists(self, name: str) -> bool:
+        return False
+
+    def create(self, *, name: str, properties: list, vector_config: Any) -> None:
+        return None
+
+    def use(self, name: str) -> "_FakeCollections":
+        return self
+
+    def delete(self, name: str) -> None:
+        return None
+
+
+class _FakeClient:
+    """Real client stand-in so construction never tries to connect."""
+
+    def __init__(self) -> None:
+        self.collections = _FakeCollections()
+
+
 def _build_vector(
     collection_name: str = "Test_Collection",
     client: MagicMock | None = None,
@@ -91,14 +114,14 @@ def _build_vector(
     never tries to connect, and tests that exercise ``_init_client``
     itself still call the real method afterwards.
     """
-    mock_client = client if client is not None else MagicMock()
+    injected_client = client if client is not None else _FakeClient()
     return WeaviateVector(
         collection_name=collection_name,
         config=WeaviateConfig(endpoint="https://weaviate.example.com"),
         attributes=attributes
         if attributes is not None
         else ["doc_id", "dataset_id", "document_id", "doc_hash", "doc_type"],
-        client_factory=lambda _config: mock_client,
+        client_factory=lambda _config: injected_client,
     )
 
 
