@@ -1,11 +1,9 @@
 import type { ReactNode } from 'react'
-import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import type { ConsoleQueryTestOptions } from './console/query-data'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ModalContextProvider } from '@/context/modal-context-provider'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { createConsoleQueryWrapper } from './console/query-data'
+import { createNuqsTestWrapper } from './nuqs-testing'
 
 export function createConfigurationModalTestWrapper(options: ConsoleQueryTestOptions = {}) {
   const { queryClient, wrapper: ConsoleProvider } = createConsoleQueryWrapper(options)
@@ -16,9 +14,7 @@ export function createConfigurationModalTestWrapper(options: ConsoleQueryTestOpt
       <ConsoleProvider>
         <UrlState>
           <EventEmitterContextProvider>
-            <FeaturesContext value={featuresStore}>
-              <ModalContextProvider>{children}</ModalContextProvider>
-            </FeaturesContext>
+            <FeaturesContext value={featuresStore}>{children}</FeaturesContext>
           </EventEmitterContextProvider>
         </UrlState>
       </ConsoleProvider>

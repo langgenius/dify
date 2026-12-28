@@ -1,6 +1,8 @@
+from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
 from http import HTTPStatus
+from typing import Protocol
 from uuid import UUID
 
 from flask_restx import Resource
@@ -152,6 +154,44 @@ def _resolve_statistic_time_range(
     return start_date, end_date, timezone
 
 
+class _StatisticQueryFn(Protocol):
+    def __call__(
+        self,
+        *,
+        app_id: str,
+        start_date: datetime | None,
+        end_date: datetime | None,
+        timezone: str,
+    ) -> Sequence[object]: ...
+
+
+def _get_app_statistic_response(
+    *,
+    req_data: StatisticTimeRangeQuery,
+    request_context: RequestContext,
+    app_id: UUID,
+    fetch_statistics: _StatisticQueryFn,
+    response_model: type[ResponseModel],
+    supported_modes: tuple[AppMode, ...] | None = None,
+) -> dict[str, object]:
+    """Resolve app, validate optional mode constraints, and serialize statistics."""
+    try:
+        app = application_services().apps.console.get_reference(request_context, str(app_id))
+    except ConsoleAppNotFoundError as error:
+        raise AppNotFoundError() from error
+    if supported_modes is not None and app.mode not in supported_modes:
+        mode_values = {mode.value for mode in supported_modes}
+        raise AppNotFoundError(f"App mode is not in the supported list: {mode_values}")
+    start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
+    response_data = fetch_statistics(
+        app_id=app.id,
+        start_date=start_date,
+        end_date=end_date,
+        timezone=timezone,
+    )
+    return dump_response(response_model, {"data": response_data})
+
+
 @console_ns.route("/apps/<uuid:app_id>/statistics/daily-messages")
 class DailyMessageStatistic(Resource):
     @console_ns.doc("get_daily_message_statistics")
@@ -170,19 +210,13 @@ class DailyMessageStatistic(Resource):
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_daily_messages(
-            app_id=app.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_daily_messages,
+            response_model=DailyMessageStatisticResponse,
         )
-
-        return dump_response(DailyMessageStatisticResponse, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/daily-conversations")
@@ -203,19 +237,13 @@ class DailyConversationStatistic(Resource):
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_daily_conversations(
-            app_id=app.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_daily_conversations,
+            response_model=DailyConversationStatisticResponse,
         )
-
-        return dump_response(DailyConversationStatisticResponse, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/daily-end-users")
@@ -236,19 +264,13 @@ class DailyTerminalsStatistic(Resource):
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_daily_terminals(
-            app_id=app.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_daily_terminals,
+            response_model=DailyTerminalStatisticResponse,
         )
-
-        return dump_response(DailyTerminalStatisticResponse, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/token-costs")
@@ -269,19 +291,13 @@ class DailyTokenCostStatistic(Resource):
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_daily_token_costs(
-            app_id=app.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_daily_token_costs,
+            response_model=DailyTokenCostStatisticResponse,
         )
-
-        return dump_response(DailyTokenCostStatisticResponse, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/average-session-interactions")
@@ -302,23 +318,14 @@ class AverageSessionInteractionStatistic(Resource):
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
-        supported_modes = (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT)
-        if app.mode not in supported_modes:
-            mode_values = {mode.value for mode in supported_modes}
-            raise AppNotFoundError(f"App mode is not in the supported list: {mode_values}")
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_average_session_interactions(
-            app_id=app.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_average_session_interactions,
+            response_model=AverageSessionInteractionStatisticResponse,
+            supported_modes=(AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT),
         )
-
-        return dump_response(AverageSessionInteractionStatisticResponse, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/user-satisfaction-rate")
@@ -339,19 +346,13 @@ class UserSatisfactionRateStatistic(Resource):
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_user_satisfaction_rates(
-            app_id=app.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_user_satisfaction_rates,
+            response_model=UserSatisfactionRateStatisticResponse,
         )
-
-        return dump_response(UserSatisfactionRateStatisticResponse, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/average-response-time")
@@ -372,23 +373,14 @@ class AverageResponseTimeStatistic(Resource):
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
-        supported_modes = (AppMode.COMPLETION,)
-        if app.mode not in supported_modes:
-            mode_values = {mode.value for mode in supported_modes}
-            raise AppNotFoundError(f"App mode is not in the supported list: {mode_values}")
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_average_response_times(
-            app_id=app.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_average_response_times,
+            response_model=AverageResponseTimeStatisticResponse,
+            supported_modes=(AppMode.COMPLETION,),
         )
-
-        return dump_response(AverageResponseTimeStatisticResponse, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/tokens-per-second")
@@ -409,16 +401,10 @@ class TokensPerSecondStatistic(Resource):
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_tokens_per_second(
-            app_id=app.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_tokens_per_second,
+            response_model=TokensPerSecondStatisticResponse,
         )
-
-        return dump_response(TokensPerSecondStatisticResponse, {"data": response_data})

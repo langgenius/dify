@@ -5,7 +5,7 @@ import { renderBaseField } from './base-field-test-env'
 
 const mockCopy = vi.fn()
 
-// boundary: the system clipboard is outside Browser Mode; the real copy action remains rendered.
+// boundary: the system clipboard is shared by spec files running in parallel; the real copy action remains rendered.
 vi.mock('foxact/use-clipboard', () => ({
   useClipboard: () => ({ copy: mockCopy, copied: false }),
 }))
@@ -14,6 +14,7 @@ describe('BaseField values', () => {
   it.each([
     { type: FormTypeEnum.textInput, value: 'server-value', copied: 'server-value' },
     { type: FormTypeEnum.textNumber, value: 0, copied: '0' },
+    { type: FormTypeEnum.secretInput, value: 'sk-secret', copied: 'sk-secret' },
   ])(
     'copies the $type field value through its keyboard-accessible action',
     async ({ type, value, copied }) => {

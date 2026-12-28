@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { PluginInstallationScope } from '@dify/contracts/api/console/system-features/types.gen'
 import { zPluginInstallationScope } from '@dify/contracts/api/console/system-features/zod.gen'
 import { describe, expect, it } from 'vite-plus/test'
