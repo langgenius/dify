@@ -1,19 +1,57 @@
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Generator, Mapping
-from typing import Any, Union, cast
+from typing import Any, cast
 
 from dify_agent.protocol import RunFailureType
 from pydantic import JsonValue
 
-from clients.agent_backend.errors import AgentBackendError, AgentBackendRunFailedError
-from core.app.apps.exc import AppGenerateError
+from clients.agent_backend.errors import (
+    AgentBackendError,
+    AgentBackendHTTPError,
+    AgentBackendRunFailedError,
+    AgentBackendStreamError,
+    AgentBackendTransportError,
+    AgentBackendValidationError,
+    backend_error_detail,
+    backend_reported_failure,
+)
+from core.app.apps.exc import ModerationInvocationError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.task_entities import AppBlockingResponse, AppStreamResponse
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError, InvokeRateLimitError
+from libs.exception import BaseHTTPException
 
 logger = logging.getLogger(__name__)
+
+
+class ModerationRejectedHTTPError(BaseHTTPException):
+    """Represent an unhandled rejection on a transport, never an app's successful preset reply."""
+
+    error_code = "moderation_rejected"
+    code = 400
+    description = "The content was rejected by moderation."
+
+
+class ModerationUnavailableHTTPError(BaseHTTPException):
+    """Expose a safe retryable transport error without provider diagnostics."""
+
+    error_code = "moderation_unavailable"
+    code = 503
+    description = "This message can’t be processed right now. Please try again later."
+
+
+def moderation_http_exception(
+    error: ModerationInvocationError,
+) -> ModerationRejectedHTTPError | ModerationUnavailableHTTPError:
+    """Convert a classified invocation failure only after app replacement handling; share HTTP/SSE semantics."""
+    error_type = (
+        ModerationUnavailableHTTPError
+        if error.error_code == ModerationUnavailableHTTPError.error_code
+        else ModerationRejectedHTTPError
+    )
+    return error_type(description=str(error))
 
 
 class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
@@ -23,9 +61,9 @@ class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
 
     @classmethod
     def convert(
-        cls, response: Union[AppBlockingResponse, Generator[AppStreamResponse, Any]], invoke_from: InvokeFrom
+        cls, response: AppBlockingResponse | Generator[AppStreamResponse, Any], invoke_from: InvokeFrom
     ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any], Any]:
-        if invoke_from in {InvokeFrom.DEBUGGER, InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI}:
+        if invoke_from in {InvokeFrom.DEBUGGER, InvokeFrom.SERVICE_API}:
             if isinstance(response, AppBlockingResponse):
                 return cls.convert_blocking_full_response(cls._cast_blocking_response(response))
             else:
@@ -82,12 +120,16 @@ class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
                 updated_resources.append(
                     {
                         "dataset_id": resource.get("dataset_id"),
+                        "knowledge_fs_citation": resource.get("knowledge_fs_citation"),
                         "dataset_name": resource.get("dataset_name"),
                         "document_id": resource.get("document_id"),
+                        "document_asset_id": resource.get("document_asset_id"),
                         "segment_id": resource.get("segment_id", ""),
                         "position": resource["position"],
                         "data_source_type": resource.get("data_source_type"),
                         "document_name": resource["document_name"],
+                        "document_revision": resource.get("document_revision"),
+                        "document_version": resource.get("document_version"),
                         "score": resource["score"],
                         "hit_count": resource.get("hit_count"),
                         "word_count": resource.get("word_count"),
@@ -114,11 +156,7 @@ class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
 
     @classmethod
     def _error_to_stream_response(cls, e: Exception) -> dict[str, JsonValue]:
-        """
-        Error to stream response.
-        :param e: exception
-        :return:
-        """
+        """Return a fresh public error body, retaining backend status and logging unexpected causes."""
         if isinstance(e, AgentBackendRunFailedError) and e.error_type == RunFailureType.AGENT_RUN_LIMIT_EXCEEDED:
             return {
                 "code": RunFailureType.AGENT_RUN_LIMIT_EXCEEDED.value,
@@ -126,11 +164,23 @@ class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
                 "message": str(e),
             }
 
-        if isinstance(e, AppGenerateError):
+        if isinstance(e, AgentBackendHTTPError):
+            reported_failure = backend_reported_failure(e)
             return {
-                "code": e.error_code,
-                "status": e.status_code,
+                "code": backend_error_detail(e)[0] if reported_failure else "agent_backend_error",
+                "status": e.status_code if reported_failure else 502,
                 "message": str(e),
+            }
+
+        if isinstance(e, AgentBackendTransportError | AgentBackendStreamError | AgentBackendValidationError):
+            return {"code": "agent_backend_error", "status": 502, "message": str(e)}
+
+        if isinstance(e, ModerationInvocationError):
+            http_error = moderation_http_exception(e)
+            return {
+                "code": http_error.error_code,
+                "status": http_error.code,
+                "message": http_error.description,
             }
 
         error_responses: dict[type[Exception], dict[str, JsonValue]] = {
@@ -152,12 +202,12 @@ class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
         data: dict[str, JsonValue] | None = None
         for k, v in error_responses.items():
             if isinstance(e, k):
-                data = v
+                data = v.copy()
 
         if data:
-            data.setdefault("message", getattr(e, "description", str(e)))
+            data.setdefault("message", getattr(e, "description", None) or str(e))
         else:
-            logger.error(e)
+            logger.error("Unhandled error in app generate stream", exc_info=e.__cause__ or e)
             data = {
                 "code": "internal_server_error",
                 "message": "Internal Server Error, please contact support.",

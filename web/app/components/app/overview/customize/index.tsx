@@ -1,20 +1,20 @@
-'use client'
 import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactNode } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
-  DialogClose,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogHeader,
+  DialogHeaderCloseButton,
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTranslation } from 'react-i18next'
 import { useDocLink } from '@/context/i18n'
-import { AppModeEnum } from '@/types/app'
 
 type CustomizeDialogProps = {
   disabled?: boolean
@@ -26,7 +26,7 @@ type CustomizeDialogProps = {
 }
 
 const StepNum = ({ children }: { children: ReactNode }) => (
-  <div className="mr-3 flex size-7 shrink-0 items-center justify-center rounded-2xl bg-util-colors-blue-blue-50 text-text-accent">
+  <div className="me-3 flex size-7 shrink-0 items-center justify-center rounded-2xl bg-util-colors-blue-blue-50 text-text-accent">
     {children}
   </div>
 )
@@ -62,7 +62,7 @@ export function CustomizeDialog({
 }: CustomizeDialogProps) {
   const { t } = useTranslation(['appOverview', 'common'])
   const docLink = useDocLink()
-  const isChatApp = mode === AppModeEnum.CHAT || mode === AppModeEnum.ADVANCED_CHAT
+  const isChatApp = mode === 'chat' || mode === 'advanced-chat'
   const repository =
     sourceCodeRepository ?? (isChatApp ? 'webapp-conversation' : 'webapp-text-generator')
   const apiDocLink = docLink('/api-reference/guides/get-started')
@@ -76,29 +76,21 @@ export function CustomizeDialog({
         <span aria-hidden className="i-custom-vender-deploy-code-block size-4" />
         {triggerLabel ?? t(($) => $['overview.appInfo.customize.entry'], { ns: 'appOverview' })}
       </DialogTrigger>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-160 flex-col overflow-hidden!">
-        <DialogTitle className="shrink-0 title-2xl-semi-bold text-text-primary">
-          {t(($) => $[`${prefixCustomize}.title`], { ns: 'appOverview' })}
-        </DialogTitle>
-        <DialogDescription className="mt-2 shrink-0 body-md-regular text-text-secondary">
-          {t(($) => $[`${prefixCustomize}.explanation`], { ns: 'appOverview' })}
-        </DialogDescription>
-        <DialogClose
-          render={
-            <IconButton
-              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              size="lg"
-              className="absolute inset-e-6 top-6"
-            >
-              <span aria-hidden className="i-ri-close-line size-4" />
-            </IconButton>
-          }
-        />
-        <div className="mt-4 min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <DialogContent className="w-160">
+        <DialogHeader>
+          <DialogTitle>
+            {t(($) => $[`${prefixCustomize}.title`], { ns: 'appOverview' })}
+          </DialogTitle>
+          <DialogDescription>
+            {t(($) => $[`${prefixCustomize}.explanation`], { ns: 'appOverview' })}
+          </DialogDescription>
+          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+        </DialogHeader>
+        <DialogBody>
           <div className="w-full rounded-lg border-[0.5px] border-components-panel-border px-6 py-5">
-            <span className="inline-flex shrink-0 rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent-secondary">
+            <Badge tone="accent" size="xs">
               {t(($) => $[`${prefixCustomize}.way`], { ns: 'appOverview' })} 1
-            </span>
+            </Badge>
             <p className="my-2 system-sm-medium text-text-secondary">
               {t(($) => $[`${prefixCustomize}.way1.name`], { ns: 'appOverview' })}
             </p>
@@ -137,7 +129,7 @@ export function CustomizeDialog({
                   rel="noopener noreferrer"
                   className={buttonVariants()}
                 >
-                  <div className="border-t-0 border-r-[7px] border-b-12 border-l-[7px] border-solid border-text-primary border-t-transparent border-r-transparent border-l-transparent"></div>
+                  <div className="border-s-[7px] border-e-[7px] border-t-0 border-b-12 border-solid border-text-primary border-s-transparent border-e-transparent border-t-transparent"></div>
                   <span>
                     {t(($) => $[`${prefixCustomize}.way1.step2Operation`], { ns: 'appOverview' })}
                   </span>
@@ -165,9 +157,9 @@ export function CustomizeDialog({
             </div>
           </div>
           <div className="mt-4 w-full rounded-lg border-[0.5px] border-components-panel-border px-6 py-5">
-            <span className="inline-flex shrink-0 rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent-secondary">
+            <Badge tone="accent" size="xs">
               {t(($) => $[`${prefixCustomize}.way`], { ns: 'appOverview' })} 2
-            </span>
+            </Badge>
             <p className="my-2 system-sm-medium text-text-secondary">
               {t(($) => $[`${prefixCustomize}.way2.name`], { ns: 'appOverview' })}
             </p>
@@ -182,11 +174,11 @@ export function CustomizeDialog({
               </span>
               <span
                 aria-hidden="true"
-                className="i-heroicons-arrow-top-right-on-square size-4 shrink-0 text-text-secondary"
+                className="i-ri-external-link-line size-4 shrink-0 text-text-secondary"
               />
             </a>
           </div>
-        </div>
+        </DialogBody>
       </DialogContent>
     </Dialog>
   )

@@ -2,16 +2,13 @@
 Tests for trace_span decorator.
 
 Test coverage:
-- Decorator basic functionality
-- Enable/disable logic
-- Handler singleton management
-- Integration with OpenTelemetry SDK
+- Arguments and return value of the decorated function
+- Spans exported by the default handler
 """
 
 from collections.abc import Callable
 
 import pytest
-from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
 
@@ -23,81 +20,40 @@ def _otel_enabled(config_overrides: Callable[..., None]) -> None:
     config_overrides(ENABLE_OTEL=True)
 
 
-class TestTraceSpanDecorator:
-    """Test trace_span decorator basic functionality."""
+class TestTraceSpan:
+    """Test functions decorated with trace_span."""
 
-    def test_decorated_function_executes_normally(self, tracer_provider_with_memory_exporter: TracerProvider) -> None:
-        """Test that decorated function executes and returns correct value."""
-
-        @trace_span()
-        def test_func(x: int, y: int) -> int:
-            return x + y
-
-        result = test_func(2, 3)
-        assert result == 5
-
-    def test_decorator_with_args_and_kwargs(self, tracer_provider_with_memory_exporter: TracerProvider) -> None:
-        """Test that decorator correctly handles args and kwargs."""
+    @pytest.mark.usefixtures("tracer_provider_with_memory_exporter")
+    def test_decorated_function_receives_arguments(self) -> None:
+        """Test that each call passes on its own positional, keyword and default arguments."""
 
         @trace_span()
-        def test_func(a: int, b: int, c: int = 10) -> int:
+        def add(a: int, b: int, c: int = 10) -> int:
             return a + b + c
 
-        result = test_func(1, 2, c=3)
-        assert result == 6
+        assert add(2, 3) == 15
+        assert add(1, 2, c=3) == 6
 
-
-class TestTraceSpanWithMemoryExporter:
-    """Test trace_span with MemorySpanExporter to verify span creation."""
-
-    def test_span_is_created_and_exported(
-        self, tracer_provider_with_memory_exporter: TracerProvider, memory_span_exporter: InMemorySpanExporter
-    ) -> None:
-        """Test that span is created and exported to memory exporter."""
-
-        @trace_span()
-        def test_func() -> str:
-            return "result"
-
-        test_func()
-
-        spans = memory_span_exporter.get_finished_spans()
-        assert len(spans) == 1
-
-    def test_span_name_matches_function(
-        self, tracer_provider_with_memory_exporter: TracerProvider, memory_span_exporter: InMemorySpanExporter
-    ) -> None:
-        """Test that span name matches the decorated function."""
+    @pytest.mark.usefixtures("tracer_provider_with_memory_exporter")
+    def test_success_exports_ok_span_named_after_function(self, memory_span_exporter: InMemorySpanExporter) -> None:
+        """Test that a call without arguments exports exactly one OK span."""
 
         @trace_span()
         def my_test_function() -> str:
             return "result"
 
-        my_test_function()
+        assert my_test_function() == "result"
 
         spans = memory_span_exporter.get_finished_spans()
         assert len(spans) == 1
-        assert "my_test_function" in spans[0].name
-
-    def test_span_status_is_ok_on_success(
-        self, tracer_provider_with_memory_exporter: TracerProvider, memory_span_exporter: InMemorySpanExporter
-    ) -> None:
-        """Test that span status is OK when function succeeds."""
-
-        @trace_span()
-        def test_func() -> str:
-            return "result"
-
-        test_func()
-
-        spans = memory_span_exporter.get_finished_spans()
-        assert len(spans) == 1
+        assert spans[0].name == (
+            f"{__name__}.TestTraceSpan.test_success_exports_ok_span_named_after_function.<locals>.my_test_function"
+        )
         assert spans[0].status.status_code == StatusCode.OK
 
-    def test_span_status_is_error_on_exception(
-        self, tracer_provider_with_memory_exporter: TracerProvider, memory_span_exporter: InMemorySpanExporter
-    ) -> None:
-        """Test that span status is ERROR when function raises exception."""
+    @pytest.mark.usefixtures("tracer_provider_with_memory_exporter")
+    def test_exception_is_raised_and_recorded_in_span(self, memory_span_exporter: InMemorySpanExporter) -> None:
+        """Test that a failing call exports exactly one error span with the exception."""
 
         @trace_span()
         def test_func() -> None:
@@ -109,21 +65,9 @@ class TestTraceSpanWithMemoryExporter:
         spans = memory_span_exporter.get_finished_spans()
         assert len(spans) == 1
         assert spans[0].status.status_code == StatusCode.ERROR
-
-    def test_exception_is_recorded_in_span(
-        self, tracer_provider_with_memory_exporter: TracerProvider, memory_span_exporter: InMemorySpanExporter
-    ) -> None:
-        """Test that exception details are recorded in span events."""
-
-        @trace_span()
-        def test_func() -> None:
-            raise ValueError("test error")
-
-        with pytest.raises(ValueError):
-            test_func()
-
-        spans = memory_span_exporter.get_finished_spans()
-        assert len(spans) == 1
-        events = spans[0].events
-        assert len(events) > 0
-        assert any("exception" in event.name.lower() for event in events)
+        assert spans[0].events
+        for event in spans[0].events:
+            assert event.name == "exception"
+            assert event.attributes is not None
+            assert event.attributes["exception.type"] == "ValueError"
+            assert event.attributes["exception.message"] == "test error"

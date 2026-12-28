@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { AccessPointAvailability } from '@/app/components/base/access-point/status'
 import { useMutation } from '@tanstack/react-query'
@@ -7,8 +5,10 @@ import { useTranslation } from 'react-i18next'
 import { getAccessPointStatus } from '@/app/components/base/access-point/status'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { ServiceApiCardView } from '../shared/service-api-card-view'
 import { getBuiltInAccessUrls } from '../shared/utils'
+import { ApiSecretKeyButton } from './api-secret-key-button'
 
 type ServiceApiAccessPointCardProps = {
   appInfo: AppDetailWithSite
@@ -26,11 +26,15 @@ export function ServiceApiAccessPointCard({
   const { t } = useTranslation(['common'])
   const toggleApiMutation = useMutation(
     consoleQuery.apps.byAppId.apiEnable.post.mutationOptions({
+      meta: { errorToast: false },
       scope: {
         id: `app-service-api-toggle:${appInfo.id}`,
       },
-      onError: () => {
-        toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+      onError: (error) => {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+        )
       },
     }),
   )
@@ -58,11 +62,13 @@ export function ServiceApiAccessPointCard({
 
   return (
     <ServiceApiCardView
-      apiKeyButtonProps={{
-        appId: appInfo.id,
-        canManage,
-        disabled: availability !== 'available',
-      }}
+      apiKeyAction={
+        <ApiSecretKeyButton
+          appId={appInfo.id}
+          canManage={canManage}
+          disabled={availability !== 'available'}
+        />
+      }
       apiUrl={apiUrl}
       appMode={appInfo.mode}
       available={availability === 'available'}

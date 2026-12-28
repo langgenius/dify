@@ -1,5 +1,5 @@
 import type { RefObject } from 'react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 
 const BANNER_VIEWABILITY_THRESHOLD = 0.5
 const BANNER_VIEWABILITY_DWELL_MS = 1000
@@ -9,8 +9,7 @@ export function useBannerViewability(
   onImpression: () => void,
   enabled = true,
 ) {
-  const onImpressionRef = useRef(onImpression)
-  onImpressionRef.current = onImpression
+  const handleImpression = useEffectEvent(onImpression)
 
   useEffect(() => {
     if (!enabled) return
@@ -42,7 +41,7 @@ export function useBannerViewability(
         dwellTimer = setTimeout(() => {
           dwellTimer = undefined
           didImpress = true
-          onImpressionRef.current()
+          handleImpression()
         }, BANNER_VIEWABILITY_DWELL_MS)
       },
       { threshold: BANNER_VIEWABILITY_THRESHOLD },

@@ -1,5 +1,3 @@
-'use client'
-
 import { cn } from '@langgenius/dify-ui/cn'
 import PluginTypeSwitch from './plugin-type-switch'
 import { MarketplacePluginSearch } from './search-input'

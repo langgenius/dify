@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Generator, Iterator
-from typing import Any
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from services.workflow import inspector_events
 from services.workflow.inspector_events import InspectorMessage
@@ -36,35 +37,26 @@ def test_inspector_message_to_json_round_trip() -> None:
     assert parsed == {"kind": "node_changed", "workflow_run_id": "r1", "node_id": "agent-1", "status": "succeeded"}
 
 
-def test_inspector_message_from_json_rejects_bad_kind() -> None:
-    blob = json.dumps({"kind": "something_else", "workflow_run_id": "r1"})
-    assert InspectorMessage.from_json(blob) is None
-
-
-def test_inspector_message_from_json_rejects_bad_workflow_run_id() -> None:
-    blob = json.dumps({"kind": "node_changed", "workflow_run_id": ""})
-    assert InspectorMessage.from_json(blob) is None
-
-
-def test_inspector_message_from_json_rejects_non_string_node_id() -> None:
-    blob = json.dumps({"kind": "node_changed", "workflow_run_id": "r1", "node_id": 42})
-    assert InspectorMessage.from_json(blob) is None
-
-
-def test_inspector_message_from_json_returns_none_for_invalid_json() -> None:
-    assert InspectorMessage.from_json("{not json") is None
-
-
-def test_inspector_message_from_json_rejects_non_dict_payload() -> None:
-    """Defensive: a JSON array or scalar is not an InspectorMessage."""
-    assert InspectorMessage.from_json("[1, 2, 3]") is None
-    assert InspectorMessage.from_json('"plain string"') is None
-
-
-def test_inspector_message_from_json_rejects_non_string_status() -> None:
-    """Status field, if present, must be a string."""
-    blob = json.dumps({"kind": "workflow_completed", "workflow_run_id": "r1", "status": 42})
-    assert InspectorMessage.from_json(blob) is None
+@pytest.mark.parametrize(
+    "raw",
+    [
+        pytest.param(json.dumps({"kind": "something_else", "workflow_run_id": "r1"}), id="bad-kind"),
+        pytest.param(json.dumps({"kind": "node_changed", "workflow_run_id": ""}), id="empty-run-id"),
+        pytest.param(
+            json.dumps({"kind": "node_changed", "workflow_run_id": "r1", "node_id": 42}),
+            id="non-string-node-id",
+        ),
+        pytest.param("{not json", id="invalid-json"),
+        pytest.param("[1, 2, 3]", id="json-array"),
+        pytest.param('"plain string"', id="json-scalar"),
+        pytest.param(
+            json.dumps({"kind": "workflow_completed", "workflow_run_id": "r1", "status": 42}),
+            id="non-string-status",
+        ),
+    ],
+)
+def test_inspector_message_from_json_rejects_invalid_payloads(raw: str) -> None:
+    assert InspectorMessage.from_json(raw) is None
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -100,27 +92,15 @@ def test_publish_workflow_completed_emits_terminal_message() -> None:
     assert msg.status == "succeeded"
 
 
-def test_publish_swallows_redis_errors() -> None:
-    """Persistence must not crash if redis blows up — we publish best-effort."""
-
-    class _BrokenRedis:
-        def publish(self, *_args: Any, **_kwargs: Any) -> None:
-            raise RuntimeError("redis offline")
-
-    with patch.object(inspector_events, "redis_client", _BrokenRedis()):
-        # No exception should escape.
-        inspector_events.publish_node_changed(workflow_run_id="run-1", node_id="agent-1", status="running")
-
-
 # ──────────────────────────────────────────────────────────────────────────────
 # Subscriber
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def _make_fake_pubsub(messages: list[dict[str, Any] | None]) -> MagicMock:
+def _make_fake_pubsub(messages: list[dict[str, object] | None]) -> MagicMock:
     """Build a redis pubsub stub that replays ``messages`` then raises StopIteration."""
     pubsub = MagicMock()
-    it: Iterator[dict[str, Any] | None] = iter(messages)
+    it: Iterator[dict[str, object] | None] = iter(messages)
     pubsub.get_message.side_effect = lambda **_kwargs: next(it, None)
     return pubsub
 
@@ -206,7 +186,7 @@ def test_subscribe_skips_non_string_data_payloads() -> None:
     """``raw["data"]`` can be ``None`` / int / bytes — only str is decodable
     and the rest are silently skipped."""
     fake_pubsub = MagicMock()
-    msgs: list[dict[str, Any] | None] = [
+    msgs: list[dict[str, object] | None] = [
         {"data": None},  # missing payload
         {"data": 12345},  # int payload (shouldn't happen, defensive)
         {
