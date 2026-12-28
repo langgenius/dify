@@ -2,6 +2,11 @@
 
 Use these rules wherever a system grants authority, accepts untrusted data or exposes a result.
 
+See [transport admission](../../docs/BACKEND_ARCHITECTURE.md#transport-layer),
+[API identity and authorization](../../api/README.md#api-contracts) and
+[outbound HTTP and validated references](../../api/AGENTS.md#additional-backend-rules).
+[DIFY-DATA-01](data-access-and-concurrency.md#dify-data-01) covers tenant scoping.
+
 ## Rules
 
 <a name="dify-sec-01"></a>
@@ -9,7 +14,8 @@ Use these rules wherever a system grants authority, accepts untrusted data or ex
 ### DIFY-SEC-01 — Authorise each operation by its effect
 
 **Rule.** Every entry point MUST check the acting principal's permission for the actual effect
-on each target before dispatch. Use the same policy for interactive, bulk and background calls.
+on each target before dispatch. Resolve permissions on the server through the same policy
+for interactive, bulk and background calls, including requests that bypass the client.
 When an operation can create or overwrite, check the effect it will perform. If a required
 policy cannot be evaluated, refuse the operation.
 
@@ -19,9 +25,10 @@ who has an explicit download grant.
 **Evidence.** [f6561d8cc0d] replaced a shared edit check with separate grants for deletion,
 use and download.
 
-**Check.** Give one caller edit permission and another download permission. Try each action
-through both direct and bulk entry points. Disable the policy service and repeat. Refused
-calls must leave protected records and downstream queues untouched.
+**Check.** Enumerate the routes and their required permissions. Give one caller edit permission
+and another download permission. Try each action through both direct and bulk entry points.
+Disable the policy service and repeat. Refused calls must leave protected records and
+downstream queues untouched.
 
 <a name="dify-sec-02"></a>
 

@@ -1,7 +1,7 @@
 {
   "allExternalTip": "仅使用外部知识时，用户可以选择是否启用 Rerank 模型。如果不启用，检索到的文本块将根据分数排序。当不同知识库的检索策略不一致时，结果可能不准确。",
   "allKnowledge": "所有知识库",
-  "allKnowledgeDescription": "选择以显示该工作区内所有知识库。只有工作区所有者才能管理所有知识库。",
+  "allKnowledgeDescription": "选择后显示此工作空间的全部知识库。可执行的管理操作取决于你对各知识库的权限。",
   "appCount": " 关联应用",
   "batchAction.archive": "归档",
   "batchAction.cancel": "取消",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "已有知识库？通过 API 直接接入，无需迁移数据。",
   "firstEmpty.createDescription": "上传文档，剩下的交给 Dify。最快的上手方式。",
   "firstEmpty.createTitle": "创建即用型知识库",
-  "firstEmpty.noCreatePermission": "暂无可访问的知识库。\n请联系资源维护者或工作区所有者获取权限。",
+  "firstEmpty.noCreatePermission": "暂无可访问的知识库。\n请向负责管理目标知识库访问权限的人员申请访问。",
   "firstEmpty.or": "或",
   "firstEmpty.pipelineDescription": "用灵活的节点和步骤搭建自定义的数据处理工作流。",
   "firstEmpty.pipelineTitle": "构建自定义知识库",

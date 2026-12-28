@@ -3,6 +3,11 @@
 Use these rules when reading or changing shared state, coordinating concurrent work or
 recovering from interruptions.
 
+See [SQLAlchemy](../../docs/BACKEND_SQLALCHEMY.md),
+[database schemas](../../docs/BACKEND_DATABASE_SCHEMA.md),
+[consistency](../../docs/BACKEND_ARCHITECTURE.md#consistency) and
+[background tasks](../../api/AGENTS.md#additional-backend-rules).
+
 ## Rules
 
 <a name="dify-data-01"></a>
@@ -85,14 +90,16 @@ commit a batch, fail the second delivery and verify recovery sends only outstand
 ### DIFY-DATA-05 — Make the write and its precondition atomic
 
 **Rule.** A guarded write MUST use a constraint, a conditional mutation with an observed
-outcome, or a lock held through commit. Re-read current state after waiting. For overlapping
-batches, lock shared rows in a consistent order or partition work by the keys actually written.
+outcome, or a lock held through commit. Consume a single-use value in one atomic operation.
+When locking an aggregate, lock its root before its children and re-read state after waiting.
+For overlapping batches, lock shared rows in a consistent order or partition work by the keys
+actually written.
 
 **Why.** Two callers can pass the same pre-check. Opposite lock orders can deadlock even when
 each update is atomic. The order of values in an `IN` clause cannot guarantee lock order.
 
 **Evidence.** [bb2945a1a3a] locked rows in key order before a bulk update. [e84bf35e2ac] routed
-equal keys to the same worker.
+equal keys to the same worker. [266ac82d5b2] made all writers lock the grant first.
 
 **Check.** Run two writers with reversed, overlapping inputs. Change a guarded value while one
 waits. Check that both terminate, stale writes fail and every accepted update survives.
@@ -102,36 +109,42 @@ waits. Check that both terminate, stale writes fail and every accepted update su
 ### DIFY-DATA-06 — Arbitrate concurrent creation on the logical key
 
 **Rule.** Concurrent creators MUST agree on one winner through a unique constraint or a
-reservation for the complete logical key. Reuse the winner only when the caller asked to ensure
-existence. Report duplicate creation separately from unrelated failures. On retry, verify every
-required setup step before declaring readiness.
+reservation for the complete logical key. Reserve a requested identity before preparing its
+resources. Bound lock waits and re-read the result. Reuse it only if the request permits reuse
+and the stored selection matches. Report contention as a retryable conflict and distinguish
+unrelated failures. Verify every required setup step before declaring readiness.
 
 **Why.** Two callers can both see absence. A generated identifier collision proves nothing about
 the requested resource, and a partially created table may still lack a required index.
 
 **Evidence.** [0c5f2507d0b] rechecked the scoped key in a fresh transaction after a failed
-insert to distinguish a concurrent winner from another constraint failure.
+insert to distinguish a concurrent winner from another constraint failure. [ccaf0d64b5b]
+reserved an identifier before setup. [859a417d0e3] preserved the first credential selection.
 
-**Check.** Race two initialisers. Verify one durable record, matching returned identities and no
-orphaned children. Repeat with a collision on an unrelated key and expect an error.
+**Check.** Race two initialisers with identical selections. Verify one durable record, matching
+returned identities and no orphaned children. Race different selections and verify the loser
+reports a conflict without changing the winner. Repeat with an unrelated key collision and
+expect a distinct error.
 
 <a name="dify-data-07"></a>
 
 ### DIFY-DATA-07 — Resolve known keys directly and follow complete scans to their end
 
 **Rule.** A lookup MUST query the requested keys in scoped batches and account for missing
-matches. Respect a pinned revision. A full scan MUST follow valid continuation tokens even
-across empty pages. Bound the scan and report incompleteness if a token repeats or the budget
-runs out.
+matches. Resolve each key within its source and respect a pinned revision. A full scan MUST
+follow valid continuation tokens even across empty pages. Bound the scan and report
+incompleteness if a token repeats or the budget runs out.
 
 **Why.** The first page can exclude a valid key. Inferring the active version from creation time
 can select a newer, inactive revision.
 
 **Evidence.** [cb35c6fa98f] replaced a maximum timestamp with an explicit revision reference.
-[36f9bb69e6c] followed subsequent pages and detected repeated cursors.
+[36f9bb69e6c] followed subsequent pages and detected repeated cursors. [5082a08ea66] resolved
+session identifiers separately for each source.
 
-**Check.** Place a pinned record beyond page one and add a newer version. Verify direct lookup
-and full traversal independently. Repeat a cursor and expect an explicit incomplete result.
+**Check.** Place a pinned record beyond page one. Add a newer version and a matching key in
+another source. Verify direct lookup and full traversal return the right revision and source.
+Repeat a cursor and expect an explicit incomplete result.
 
 <a name="dify-data-08"></a>
 
@@ -403,9 +416,13 @@ gap.
 [06b8640c4ae]: https://github.com/langgenius/dify/commit/06b8640c4aedcff6737723b5799e8f9f0bb48f1d '2026-10-26'
 [bb2945a1a3a]: https://github.com/langgenius/dify/commit/bb2945a1a3a56f5ba802173344f01bff593e6ce3 '2026-09-09'
 [e84bf35e2ac]: https://github.com/langgenius/dify/commit/e84bf35e2acd1bb24036e8a7b617e0efc344be67 '2025-01-09'
+[266ac82d5b2]: https://github.com/langgenius/dify/commit/266ac82d5b2233b5209424d63c60dd1b5f3760b5 '2026-12-17'
 [0c5f2507d0b]: https://github.com/langgenius/dify/commit/0c5f2507d0bbc1c100c96fc536e0aa8d8597f0f3 '2026-09-28'
+[ccaf0d64b5b]: https://github.com/langgenius/dify/commit/ccaf0d64b5b071b06dc509a1394d2f101bbe248f '2026-12-22'
+[859a417d0e3]: https://github.com/langgenius/dify/commit/859a417d0e32fe00aa543886a6afbd39df24b42b '2026-12-22'
 [cb35c6fa98f]: https://github.com/langgenius/dify/commit/cb35c6fa98f9c609210d38b0c9191055c4610ea2 '2026-06-29'
 [36f9bb69e6c]: https://github.com/langgenius/dify/commit/36f9bb69e6c2ff629586d93ab463bd4da3d89af6 '2026-10-15'
+[5082a08ea66]: https://github.com/langgenius/dify/commit/5082a08ea66a3b56cc9eb7fae1272e64ee91e1ef '2026-12-18'
 [f5cae556ed9]: https://github.com/langgenius/dify/commit/f5cae556ed968ff2dc61ebdfc37c82f00b39c6c4 '2026-11-23'
 [c55bbbb69b7]: https://github.com/langgenius/dify/commit/c55bbbb69b7670215de798a698dac04393b32e85 '2026-12-14'
 [26b4798e880]: https://github.com/langgenius/dify/commit/26b4798e880ec4bf94849e4ec1adc4689ee71c0d '2026-08-03'

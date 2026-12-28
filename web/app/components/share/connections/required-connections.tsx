@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppIconProps } from '@/app/components/base/app-icon'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'

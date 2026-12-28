@@ -3,6 +3,11 @@
 Use these rules when a change crosses a layer, introduces a type or changes how a value is
 interpreted.
 
+See [backend architecture](../../docs/BACKEND_ARCHITECTURE.md),
+[repository boundaries](../../docs/BACKEND_REPOSITORIES.md),
+[model rules](../../docs/BACKEND_DATABASE_SCHEMA.md) and
+[API typing and validation](../../api/AGENTS.md#typing-best-practises).
+
 ## Rules
 
 <a name="dify-arch-01"></a>
@@ -155,9 +160,10 @@ UTC value. Exercise both daylight saving transitions for the same local schedule
 ### DIFY-ARCH-09 — Apply one availability policy and preserve authorised recovery
 
 **Rule.** A capability MUST have one availability policy across deployments and entry points.
-Enforce it on the server, including retries. Suppress discovery hints for hidden operations. A
-global restriction must leave a minimal, independently authorised path to diagnose and lift
-it.
+Enforce it on the server, including retries. Clients read availability from the features
+payload without probing endpoints. Suppress hints for hidden operations. Disabled routes,
+including discovery and registration, return 404. A global restriction must leave a minimal,
+independently authorised path to diagnose and lift it.
 
 **Why.** Hiding a control still allows direct requests. A global restriction can also block
 the only action that restores service.

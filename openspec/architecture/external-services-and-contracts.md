@@ -2,6 +2,11 @@
 
 Use these rules when calling another service, publishing an interface or transferring data.
 
+See [API schemas](../../api/controllers/API_SCHEMA_GUIDE.md),
+[API contracts](../../api/README.md#api-contracts) and
+[billing and SaaS calls](../../api/AGENTS.md#billing-and-saas-calls).
+[DIFY-SEC-08](security-and-authorization.md#dify-sec-08) covers outbound request security.
+
 ## Rules
 
 <a name="dify-ext-01"></a>
@@ -46,9 +51,9 @@ actual response.
 ### DIFY-EXT-03 — Preserve failures as validated, machine-readable outcomes
 
 **Rule.** Adapters MUST check transport status and the operation's own success signal. Map
-known failures to stable public codes with validated details. Keep a safe fallback for unknown
-failures. Propagate errors on later pages and within open streams to every consumer that
-requires a complete result.
+known failures to stable, documented public codes with validated details and approved messages.
+Keep a safe fallback for unknown failures. Propagate errors on later pages and within open
+streams to every consumer that requires a complete result.
 
 **Why.** A successful handshake can precede a failed operation. A collector that returns the
 partial output as complete hides the failure and can replace good data with an incomplete copy.
@@ -139,23 +144,24 @@ the connection slot.
 
 <a name="dify-ext-08"></a>
 
-### DIFY-EXT-08 — Decode streamed records independently of network chunks
+### DIFY-EXT-08 — Coordinate backend app-invocation entry-point changes with the SaaS proxy
 
-**Rule.** Stream readers MUST retain incomplete characters, delimiters and records across
-reads. Split only at protocol boundaries and preserve payload whitespace. Process data in a
-terminal record before signalling completion. Apply backpressure or bound the queue between
-reader and consumer.
+**Rule.** When a proxy enforces usage limits, the backend and proxy MUST agree on which
+requests start work and which workspace incurs the charge. Coordinate changes to routes,
+multiplexed operations, credentials, request parsing, attribution and refusal responses before
+rollout. Validate the complete request body before dispatching a body-dependent operation.
 
-**Why.** Transport buffering can split a character or combine several records. A parser that
-assumes one event per read loses data. An eager reader can buffer the entire stream for a slow
-consumer.
+**Why.** A new entry point can bypass enforcement. A different interpretation of the same
+credential can charge the wrong workspace. Starting work before the proxy can refuse it
+makes the limit ineffective.
 
-**Evidence.** [75b2eac4b9b] decoded lines incrementally across reads. [969572d1537] let the
-consumer control when reading continued.
+**Evidence.** [09fea62ca9e] recorded the [SaaS invocation contract](#saas-invocation-contract)
+and added [checks for route coverage and attribution](../../api/tests/unit_tests/controllers/test_proxied_app_invocation_contracts.py).
 
-**Check.** Replay a stream containing multibyte text, a split delimiter and a final data record
-at every possible byte split. Compare the complete event sequence and payloads. Pause the
-consumer and confirm the buffered data stays bounded.
+**Check.** Compare registered routes and multiplexed operations with the proxy's inventory.
+Exercise each credential type and verify that both sides resolve the same app and workspace.
+Send a truncated request and a request over the limit. Verify that neither starts execution
+and that the client can read the refusal.
 
 <a name="dify-ext-09"></a>
 
@@ -234,6 +240,65 @@ objects for cleanup.
 the file order and compare the resolved references. Inject a failure after the first creation.
 Verify the shared object survives and the new object is removed.
 
+<a name="dify-ext-13"></a>
+
+### DIFY-EXT-13 — Decode streamed records independently of network chunks
+
+**Rule.** Stream readers MUST retain incomplete characters, delimiters and records across
+reads. Split only at protocol boundaries and preserve payload whitespace. Process data in a
+terminal record before signalling completion. Apply backpressure or bound the queue between
+reader and consumer.
+
+**Why.** Transport buffering can split a character or combine several records. A parser that
+assumes one event per read loses data. An eager reader can buffer the entire stream for a slow
+consumer.
+
+**Evidence.** [75b2eac4b9b] decoded lines incrementally across reads. [969572d1537] let the
+consumer control when reading continued.
+
+**Check.** Replay a stream containing multibyte text, a split delimiter and a final data record
+at every possible byte split. Compare the complete event sequence and payloads. Pause the
+consumer and confirm the buffered data stays bounded.
+
+## SaaS invocation contract
+
+The SaaS proxy enforces App Runs and RPM limits before requests reach `api/`.
+[DIFY-EXT-08](#dify-ext-08) applies to the following entry points and attribution fields.
+
+| Surface            | Proxied invocation entry points                                                                                                                                                                          | Target-app / workspace attribution contract                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Service API        | `POST /v1/completion-messages`, `POST /v1/chat-messages`, `POST /v1/workflows/run`, `POST /v1/workflows/<workflow_id>/run`                                                                               | `Authorization: Bearer` legacy app API key (`api_tokens` with `type = 'app'`) or Resource Access Token / AT (`sk-` via `resource_access_tokens` + `resource_access_tokens_relation` with optional `X-Dify-App-ID` selector or unique app binding, requiring active tenant/app and `enable_api`)                                                                                                                                                      |
+| WebApp             | `POST /api/completion-messages`, `POST /api/chat-messages`, `POST /api/workflows/run`, `GET /api/messages/<message_id>/more-like-this`                                                                   | Signed WebApp passport (`<cookie_prefix>passport-<app_code>` via `X-App-Code`, falling back to `X-App-Passport`; HS256 JWT signed with `SECRET_KEY`, `sub = "Web API Passport"`, `app_id` claim)                                                                                                                                                                                                                                                     |
+| Console            | `POST /console/api/apps/<app_id>/completion-messages`, `/chat-messages`, `/workflows/draft/run`, `/advanced-chat/workflows/draft/run`                                                                    | Path `<app_id>` (`apps.tenant_id`)                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Installed App      | `POST /console/api/installed-apps/<installed_app_id>/completion-messages`, `/chat-messages`, `/workflows/run`, `GET /console/api/installed-apps/<installed_app_id>/messages/<message_id>/more-like-this` | Path `<installed_app_id>` (`installed_apps.app_id` → `apps.tenant_id`)                                                                                                                                                                                                                                                                                                                                                                               |
+| Agent Console      | `POST /console/api/agent/<agent_id>/chat-messages`, `/build-chat/finalize`                                                                                                                               | Path `<agent_id>` (`COALESCE(agents.backing_app_id, agents.app_id)` → `apps.tenant_id`)                                                                                                                                                                                                                                                                                                                                                              |
+| OpenAPI            | `POST /openapi/v1/apps/<app_id>/workflow:run`, `/chat:run`, `/advanced-chat:run`, `/completion:run`, `/draft/workflow:run`, `/draft/advanced-chat:run`                                                   | Path `<app_id>` and OpenAPI `Authorization: Bearer` credential: OAuth Access Token (`dfoa_` / `dfoe_` via SHA-256 hash in `oauth_access_tokens`), Personal Access Token / PAT (`dpat_` via `dify.pat.v1` HMAC with `SECRET_KEY` against `personal_access_tokens` + active `accounts`), or Resource Access Token / AT (`sk-` via `resource_access_tokens` + `resource_access_tokens_relation`, selecting the app by path rather than `X-Dify-App-ID`) |
+| OpenAPI MCP bridge | `POST /openapi/v1/mcp` JSON-RPC 2.0 `tools/call` on `dify_write` for `run.console_app.workflow`, `run.console_app.advanced_chat`, `test.console_app.workflow`, `test.console_app.advanced_chat`          | `params.arguments.op`, `params.arguments.input.app_id`, JSON-RPC `id`, the same OpenAPI bearer credentials (OAuth AT `dfoa_`/`dfoe_`, PAT `dpat_`, Resource AT `sk-`), and `MCP_MAX_BODY_BYTES` size limit                                                                                                                                                                                                                                           |
+| App MCP server     | `POST /mcp/server/<server_code>/mcp` JSON-RPC 2.0 `tools/call`                                                                                                                                           | Path `<server_code>` (`app_mcp_servers.server_code` → `apps.tenant_id`) and top-level JSON-RPC `method` / `id`. The handler MUST read and validate the complete HTTP body before dispatching execution                                                                                                                                                                                                                                               |
+| Plugin inner API   | `POST /inner/api/invoke/app`                                                                                                                                                                             | Top-level JSON body `app_id` (within bounded JSON inspection)                                                                                                                                                                                                                                                                                                                                                                                        |
+
+Non-invocation endpoints (management, task stop and event reconnect, file uploads, node-only
+debugging, human-input submission, and non-`tools/call` MCP metadata methods) are outside App Runs
+and RPM proxy interception. Trigger webhooks, plugin trigger callbacks, and schedules are governed
+separately.
+
+Coordinate updates to `api/` and the corresponding SaaS proxy components before rolling out
+any of the following changes.
+
+- Add, remove or change an invocation route, method or multiplexed execution operation.
+  This includes exposing additional `run.console_app.*` or `test.console_app.*` operations
+  through MCP.
+- Change credential prefixes, bearer header parsing, cookie names, the `X-Dify-App-ID`
+  selector or token verification. This includes `SECRET_KEY`, HS256 `Web API Passport`
+  claims, `dify.pat.v1` HMAC and OAuth SHA-256 token hashes.
+- Change body or JSON-RPC envelopes, `MCP_MAX_BODY_BYTES` or when App MCP dispatches work.
+  App MCP must read and validate the complete HTTP body before dispatch.
+- Change attribution tables or columns in `apps`, `tenants`, `accounts`, `api_tokens`,
+  `resource_access_tokens`, `resource_access_tokens_relation`, `personal_access_tokens`,
+  `oauth_access_tokens`, `installed_apps`, `agents` or `app_mcp_servers`.
+- Change per-channel CORS, OpenAPI frame-protection headers or how clients handle HTTP 429,
+  HTTP 403 and MCP JSON-RPC limit errors returned by the proxy.
+
 [c01cb5d119a]: https://github.com/langgenius/dify/commit/c01cb5d119a69532df73ec20da8daa18cf44e0fb '2026-10-28'
 [fbb9c1c249b]: https://github.com/langgenius/dify/commit/fbb9c1c249b8e3a956a708975c2780a8abf0baa6 '2024-11-14'
 [d80a16f715c]: https://github.com/langgenius/dify/commit/d80a16f715c91d0dbeee21fa2c280fcd2a8c726b '2026-11-27'
@@ -248,8 +313,7 @@ Verify the shared object survives and the new object is removed.
 [e11a20ace4a]: https://github.com/langgenius/dify/commit/e11a20ace4ac9614ef9081638183792719f3f9dd '2026-09-23'
 [61f39edfd35]: https://github.com/langgenius/dify/commit/61f39edfd35507bcd929c2014cf43f144d20c628 '2026-11-20'
 [64fab8ec0d6]: https://github.com/langgenius/dify/commit/64fab8ec0d6ce76d011e59cbd55f57cd0a6519ff '2026-11-19'
-[75b2eac4b9b]: https://github.com/langgenius/dify/commit/75b2eac4b9b3bc7e31154a70afdd21f34994fbed '2026-12-01'
-[969572d1537]: https://github.com/langgenius/dify/commit/969572d1537a3f1d066278556f401fe111966d50 '2026-11-24'
+[09fea62ca9e]: https://github.com/langgenius/dify/commit/09fea62ca9e09b56f6d914c78f7cce21e22cec1b '2026-12-22'
 [0cd3824608d]: https://github.com/langgenius/dify/commit/0cd3824608d5e518e3613b380aa111080b413fa7 '2026-10-06'
 [0be453d27b2]: https://github.com/langgenius/dify/commit/0be453d27b22f8495009bd1fd4ae4cd7f39773cd '2026-11-05'
 [905f6b77829]: https://github.com/langgenius/dify/commit/905f6b778290e445fa90fa23c95327e4ff98a78c '2026-10-14'
@@ -258,3 +322,5 @@ Verify the shared object survives and the new object is removed.
 [8d81c30003c]: https://github.com/langgenius/dify/commit/8d81c30003cb481aa05701b38095d3da15572996 '2026-12-09'
 [dad74d78465]: https://github.com/langgenius/dify/commit/dad74d78465ebfeb6c3093e8863474da2bd0b9f7 '2026-10-13'
 [2fc0a671250]: https://github.com/langgenius/dify/commit/2fc0a6712505dd160af6e7d6ea7f19e607d2f122 '2026-10-27'
+[75b2eac4b9b]: https://github.com/langgenius/dify/commit/75b2eac4b9b3bc7e31154a70afdd21f34994fbed '2026-12-01'
+[969572d1537]: https://github.com/langgenius/dify/commit/969572d1537a3f1d066278556f401fe111966d50 '2026-11-24'

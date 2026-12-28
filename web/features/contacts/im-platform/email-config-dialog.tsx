@@ -1,9 +1,8 @@
-'use client'
-
 import type { ContactImIntegrationView, ContactImProviderDefinition } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   DialogBody,
+  DialogClose,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -35,13 +34,13 @@ type EmailConfigValues = {
 export type ContactEmailConfigDialogProps = {
   integration: ContactImIntegrationView | null
   provider: ContactImProviderDefinition
-  onOpenChange: (open: boolean) => void
+  onClose: () => void
 }
 
 export function ContactEmailConfigContent({
   integration,
   provider,
-  onOpenChange,
+  onClose,
 }: ContactEmailConfigDialogProps) {
   const { t } = useTranslation(['contacts'])
   const { t: tCommon } = useTranslation(['common'])
@@ -92,11 +91,6 @@ export function ContactEmailConfigContent({
 
   const validateForm = () => formRef.current?.reportValidity() ?? false
 
-  const closeDialog = () => {
-    if (isPending) return
-    onOpenChange(false)
-  }
-
   const handleTestConnection = async () => {
     if (credentialsDisabled || !validateForm()) return
 
@@ -120,7 +114,7 @@ export function ContactEmailConfigContent({
         expectedConfigVersion: integration?.config_version,
       })
       setApiKey('')
-      onOpenChange(false)
+      onClose()
     } catch (error) {
       if (
         error instanceof ContactImRepositoryError &&
@@ -354,9 +348,9 @@ export function ContactEmailConfigContent({
               </span>
             </Button>
             <div className="flex gap-2">
-              <Button className="min-w-18" disabled={isPending} onClick={closeDialog}>
+              <DialogClose render={<Button className="min-w-18" disabled={isPending} />}>
                 {tCommon(($) => $['operation.cancel'])}
-              </Button>
+              </DialogClose>
               <Button
                 aria-labelledby={saveLabelId}
                 type="submit"

@@ -2,6 +2,9 @@
 
 Use these rules when configuring a service, admitting work or managing resources across processes.
 
+See [deployment configuration](../../docker/README.md#configure-dify) and
+[worker queues and webhooks](../../docker/README.md#configure-worker-queues-and-webhooks).
+
 ## Rules
 
 <a name="dify-ops-01"></a>

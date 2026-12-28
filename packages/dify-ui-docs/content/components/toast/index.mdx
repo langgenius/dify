@@ -6,6 +6,7 @@ description: Transient notifications sent from anywhere in the app through a sha
 import { ToastActionDemo } from './demos/action'
 import { ToastHeroDemo } from './demos/hero'
 import { ToastPromiseDemo } from './demos/promise'
+import { ToastSideDemo } from './demos/side'
 import { ToastTypesDemo } from './demos/types'
 import { ToastUpdateDemo } from './demos/update'
 
@@ -19,6 +20,7 @@ import { ToastUpdateDemo } from './demos/update'
 - Do not use a toast for a form rejection. A field error goes to that field through `Form` `errors`, and a rejection that belongs to no field stays inside the form as an `Alert`.
 - Create one manager in a module with `createToastManager()` and export `createToast(manager)` from it. The returned `toast` is a plain function, so event handlers, mutation callbacks and code outside React all call it the same way.
 - Render one `Toaster` for that manager near the application root, inside the isolated root element. `Toaster` includes the provider and portals its viewport to `document.body`, so the app needs no other wrapper. It sets the default `timeout` (5000 ms) and the visible stack `limit` (3).
+- Set `side="bottom"` when notifications belong in the bottom inline-end corner instead of the default top corner; stacking, expansion, and swipe dismissal mirror automatically.
 - Create another manager with its own `Toaster` only when a part of the app needs a separate stack, for example a test or an embedded surface. Toasts never cross between managers.
 - The title is the message and names the notification for assistive technology; add a `description` only for detail. Every toast has a type that sets its icon and halo.
 - A toast closes on its own, so its action must not be the only way to reach that outcome. Use `timeout: 0` for a toast that stays until the user or the code closes it.
@@ -48,7 +50,7 @@ toast.success('Workflow published', { description: 'The new version is live.' })
 `Toaster` renders the cards itself: icon, title, description, an optional action button and a close button. Call sites pass content through the `toast` API rather than composing parts.
 
 > [!NOTE]
-> The demos on this page share one manager from a `notifications.ts` module like the one above. The hero demo renders its `Toaster`, standing in for the application root, and the other demos only call `toast`.
+> Most demos on this page share one manager from a `notifications.ts` module like the one above: the hero demo renders its `Toaster`, standing in for the application root, and those demos only call `toast`. The bottom-corner example mounts its own `Toaster` with a separate manager so it can anchor independently.
 
 ## Examples
 
@@ -82,6 +84,14 @@ Every call returns the toast ID. Pass it to `toast.update` to change the card in
 
 <Demo preview={<ToastUpdateDemo />}>
   <include meta='title="update.tsx"'>./demos/update.tsx</include>
+</Demo>
+
+### Bottom corner
+
+Pass `side="bottom"` to anchor notifications to the bottom inline-end edge and stack upward.
+
+<Demo preview={<ToastSideDemo />}>
+  <include meta='title="side.tsx"'>./demos/side.tsx</include>
 </Demo>
 
 ## Keyboard

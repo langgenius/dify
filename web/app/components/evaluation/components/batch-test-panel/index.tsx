@@ -1,5 +1,3 @@
-'use client'
-
 import type { BatchTestTab, EvaluationResourceProps } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'

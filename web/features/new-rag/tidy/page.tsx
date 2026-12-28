@@ -1,5 +1,3 @@
-'use client'
-
 import type { Confirmation } from './confirmation'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -91,11 +89,9 @@ export function TidyPage() {
       />
 
       <TidyDialog
-        request={dialog.request}
-        open={dialog.open}
-        opening={dialog.opening}
+        handle={dialog.handle}
         pending={pending}
-        onClose={dialog.close}
+        onOpenChange={dialog.onOpenChange}
         finalFocus={() => {
           if (!restoreQueueFocusRef.current) return true
           focusQueue()

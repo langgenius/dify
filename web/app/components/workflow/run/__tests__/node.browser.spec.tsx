@@ -183,7 +183,7 @@ describe('Tracing node status placement', () => {
     const loopTrigger = screen.getByRole('button', { name: 'Loops 1' })
     const retryTrigger = screen.getByRole('button', { name: 'Retries 1' })
 
-    await expect.element(statuses.nth(0)).toMatchTextContent(/Alice/)
+    await expect.element(statuses.nth(0)).toHaveTextContent('Stopped')
     await expect.element(statuses.nth(1)).toBeVisible()
     await expect.element(statuses.nth(2)).toMatchTextContent(/Execution hit exception branch/)
     await expect.element(iterTrigger).toBeVisible()

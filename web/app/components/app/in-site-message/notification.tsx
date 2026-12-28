@@ -1,11 +1,9 @@
-'use client'
-
 import type { InSiteMessageActionItem } from './index'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import { useLocale } from '#i18n'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import InSiteMessage from './index'
 
@@ -62,7 +60,7 @@ const hiddenPathnames: ReadonlySet<string> = new Set(['/collaboration-demo'])
 function InSiteMessageNotification() {
   const { t } = useTranslation(['common'])
   const locale = useLocale()
-  const hidden = hiddenPathnames.has(usePathname())
+  const hidden = hiddenPathnames.has(useLocation().pathname)
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,

@@ -2,6 +2,11 @@
 
 Use these rules to decide what a test proves, which checks must run and which revision can ship.
 
+See [backend testing](../../api/README.md#testing),
+[backend commands](../../api/AGENTS.md#commands),
+[import boundaries](../../docs/BACKEND_ARCHITECTURE.md#boundary-contracts) and
+[scenario verification](../README.md#how-a-scenario-is-verified).
+
 ## Rules
 
 <a name="dify-test-01"></a>
@@ -45,8 +50,9 @@ reason for rejection and verify that the downstream operation never ran.
 
 **Rule.** New behaviour MUST have tests for success and meaningful refusals. A bug fix must
 include a case that fails on the original defect. Exercise routing, validation and encoding
-through the registered interface when they affect the result. Verify durable effects by
-reading the affected resource again.
+through the registered interface when they affect the result. Compare the registered routes
+with the tested cases so new routes cannot escape coverage. Verify durable effects by reading
+the affected resource again.
 
 **Why.** Calling a handler directly bypasses routing. A success notification can also appear
 before a write fails or after a different record changed.
@@ -69,20 +75,23 @@ the work saved and compare the complete result, including order and identity.
 or a reversed page.
 
 **Evidence.** [284707c3a82] removed a count query by reading one extra row. [126202648f5]
-restored the output order while keeping the cheaper query.
+restored the output order while keeping the cheaper query. [695c7e7ee54] verified that
+interleaved updates preserve resolved attachments during replay.
 
 **Check.** Compare ordered results and statement counts for an empty page, an exact page and
 one extra row. For a concurrent update, pause two callers after the same read. Allow one to
-commit and verify the loser cannot overwrite it.
+commit and verify the loser cannot overwrite it. Replay partial updates in order and check
+that earlier fields survive unrelated changes.
 
 <a name="dify-test-05"></a>
 
 ### DIFY-TEST-05 — Control time and wait for the event that proves completion
 
 **Rule.** Time-sensitive tests MUST use one controllable clock for setup and execution.
-Control retry delays and external responses in isolated tests. When exercising real
-asynchronous work, wait for an observable condition with a deadline and report the last
-observed state on timeout.
+In isolated tests, replace real sleeps and network requests with controlled delays and
+responses. Fix the time zone, locale and random seed. When exercising real asynchronous
+work, wait for an observable condition with a deadline and report the last observed state
+on timeout.
 
 **Why.** Fixed sleeps assume a particular machine speed. Two independent clocks can place
 the same fixture on opposite sides of an expiry boundary.
@@ -93,48 +102,14 @@ fixed an archive timestamp so identical inputs produced identical bytes.
 **Check.** Run immediately before, at and after expiry by advancing the clock. Delay a
 response until the assertion is ready and verify that only the response unblocks the test.
 
-<a name="dify-test-06"></a>
-
-### DIFY-TEST-06 — Validate browser test traffic against the service contract
-
-**Rule.** Isolated browser tests MUST exercise the production request builder and response
-decoder. Substitute the service at the network boundary, validate requests and responses
-against the contract and fail on unexpected traffic. Match concurrent requests by their
-distinguishing inputs.
-
-**Why.** Replacing a client method can hide an invalid request or let the browser consume a
-response the service could never send. A catch-all handler can also hide duplicate writes.
-
-**Evidence.** [854931071ff] introduced contract validation for browser fixtures.
-[db206174068] made an additional background read explicit in the test setup.
-
-**Check.** Hold a write pending and submit again. Count requests before releasing the reply.
-Change a required response field to an invalid type and confirm the fixture rejects it.
-
-<a name="dify-test-07"></a>
-
-### DIFY-TEST-07 — Give every skipped test a reason and a condition for restoring it
-
-**Rule.** A temporary skip MUST identify the failure, the work needed to restore coverage
-and who will follow it up. Preserve the assertion. Re-enable the test with the fix and
-confirm that the normal runner executes it.
-
-**Why.** An empty test can report success indefinitely. A timing failure can reveal that
-one test leaves background work running when the next starts.
-
-**Evidence.** [7df36fe9f53] left a passing case with its operation and assertion commented
-out. [626bc98a6f7] restored skipped tests after coordinating worker startup and shutdown.
-
-**Check.** Compare collected, executed and skipped cases. Repeat the restored case with its
-neighbours. Break the expected result deliberately and verify the case fails.
-
 <a name="dify-test-08"></a>
 
 ### DIFY-TEST-08 — Fix the finding or narrow the exception to its cause
 
 **Rule.** A suppression MUST identify the specific check, the smallest affected scope and
-why a code change cannot resolve it. Give temporary exceptions a removal condition.
-Review changes in checker coverage separately from changes in the number of findings.
+why a code change cannot resolve it. Record the reason beside the suppression and give it a
+removal condition. Keep legacy baselines from growing and remove exceptions for corrected
+code. Review changes in checker coverage separately from changes in the number of findings.
 
 **Why.** Removing a rule can make hundreds of findings disappear while the underlying
 defects remain. A directory-wide exemption can hide later violations.
@@ -145,32 +120,15 @@ confined exceptions to particular elements and test directories.
 **Check.** Exercise the justified exception, a nearby violation of the same rule and an
 unrelated violation in the same file. Only the justified case should pass.
 
-<a name="dify-test-09"></a>
-
-### DIFY-TEST-09 — Review the exact files and dependency versions being committed
-
-**Rule.** A commit MUST contain only intended source changes and required generated files.
-Inspect the staged paths and diff after automatic repairs. Exclude local reports and caches.
-For dependency changes, check the resolved versions used by each affected consumer and
-reproduce the install from a clean checkout.
-
-**Why.** A broad staging command can include local output. A successful install can reproduce
-an unintended downgrade or depend on an untracked lockfile.
-
-**Evidence.** [715bc7cd95e] limited automatic repairs to staged files. [e2037cf22be]
-restored a deleted lockfile still required by the build.
-
-**Check.** Run the normal hooks with an unrelated local edit and a generated report present.
-Inspect the staged result, then run a frozen install using only committed files.
-
 <a name="dify-test-10"></a>
 
 ### DIFY-TEST-10 — Require explicit check results on every path to deployment
 
 **Rule.** Every revision eligible for deployment MUST satisfy the applicable checks,
-including direct pushes and combined changes. An aggregate result must depend on all
-required jobs. Allow a skip only when a successful classification proves the job does
-not apply. Keep the required status visible even when the work can be skipped.
+including direct pushes and combined changes. Match the branches in check triggers to
+those in deployment workflows. An aggregate result must depend on all required jobs. Allow
+a skip only when a successful classification proves the job does not apply. Keep the required
+status visible even when the work can be skipped.
 
 **Why.** An absent status can stall a safe change. Treating cancellation or a failed change
 detector as a successful skip can release an unchecked revision.
@@ -241,18 +199,21 @@ multiplicities across shards with the intended selection before splitting.
 ### DIFY-TEST-14 — Trace each release to the reviewed source and tested revision
 
 **Rule.** A release MUST identify the source revision, the successful build and the exact
-artefact being promoted. Verify the source of each backport against approved history.
-Check the triggering revision again before deployment if a newer change can supersede it.
+artefact being promoted. Verify that each release tag and backport comes from approved
+history. Block publication if the ancestry check fails. Check the triggering revision again
+before deployment if a newer change can supersede it.
 
 **Why.** A moving tag can point to a different build by the time a job runs. A merge can
 introduce changes that a check of only the first parent will miss.
 
 **Evidence.** [75d7fc05269] checked backport references against source history.
 [fd2db631842] tied deployment to CI for the triggering revision and rechecked the branch tip.
+[e20644ed16f] required a successful ancestry check against `main` before publishing.
 
 **Check.** Hold a build for approval and advance the target branch. Confirm that the
 superseded build stays blocked. Offer a successful build for a different revision and verify
-the release rejects that substitution too.
+the release rejects that substitution too. Try an unmerged tag and an unavailable comparison
+service. Neither case may publish.
 
 [4cc3f6045b7]: https://github.com/langgenius/dify/commit/4cc3f6045b7cb49b2360f608bd4141cbd4695ca8 '2025-09-19'
 [ae6319f7576]: https://github.com/langgenius/dify/commit/ae6319f7576bba3d4bc0cf8d1f593ec9099e8529 '2026-10-23'
@@ -262,16 +223,11 @@ the release rejects that substitution too.
 [06482af260b]: https://github.com/langgenius/dify/commit/06482af260b5a1247c042c2fbdd793fa9f96d564 '2026-08-26'
 [284707c3a82]: https://github.com/langgenius/dify/commit/284707c3a821bf466ca5127fec3e578dc2a2a715 '2025-02-15'
 [126202648f5]: https://github.com/langgenius/dify/commit/126202648f5d1fa57d83b798036a486a983669fd '2025-03-07'
+[695c7e7ee54]: https://github.com/langgenius/dify/commit/695c7e7ee546f469f044f23d36b4ab955c502c1d '2026-12-17'
 [7958d72f891]: https://github.com/langgenius/dify/commit/7958d72f891c2c35b023c68e15d0b48c8c66e722 '2026-12-03'
 [2a1211baa5d]: https://github.com/langgenius/dify/commit/2a1211baa5d8854bc795b52d474de3b712b2e12e '2026-09-29'
-[854931071ff]: https://github.com/langgenius/dify/commit/854931071ff49180255b6a4daa4971ec6d44b311 '2026-11-23'
-[db206174068]: https://github.com/langgenius/dify/commit/db2061740689d9f7fd7a004c7fa077a333038ec9 '2026-12-02'
-[7df36fe9f53]: https://github.com/langgenius/dify/commit/7df36fe9f53578f5f6957eaaa62ef09c939fff98 '2025-03-31'
-[626bc98a6f7]: https://github.com/langgenius/dify/commit/626bc98a6f7ede00d32435ce7d18e6e5e20b538d '2026-11-24'
 [b3902374ac6]: https://github.com/langgenius/dify/commit/b3902374ac6dfd038b65c506e878ec8123450c1c '2026-01-19'
 [2b28de9171f]: https://github.com/langgenius/dify/commit/2b28de9171f14e7d1756dce7a6f8c7a67e4d44c5 '2026-12-03'
-[715bc7cd95e]: https://github.com/langgenius/dify/commit/715bc7cd95e37ea86446dc42335c3eaf67151a03 '2026-09-07'
-[e2037cf22be]: https://github.com/langgenius/dify/commit/e2037cf22bec1256fa20417cadd5523242a934d4 '2024-06-28'
 [1f96da5e6d7]: https://github.com/langgenius/dify/commit/1f96da5e6d78dfc2afe9923994ebe0e509a732dd '2026-08-13'
 [c389d67c284]: https://github.com/langgenius/dify/commit/c389d67c284286fd7ac09f68012e34169b6df84c '2026-11-25'
 [fa34054254e]: https://github.com/langgenius/dify/commit/fa34054254ecdc030656487b5f5e67b43feb18e8 '2026-12-13'
@@ -280,3 +236,4 @@ the release rejects that substitution too.
 [bf189daea9b]: https://github.com/langgenius/dify/commit/bf189daea9b632ba37a43ce06cd3f7d46c768e3a '2026-09-20'
 [75d7fc05269]: https://github.com/langgenius/dify/commit/75d7fc05269b48fff6929035b01d24422923f2e2 '2026-05-18'
 [fd2db631842]: https://github.com/langgenius/dify/commit/fd2db6318425a8c63a7e5c7252c97b4e3fc8ea75 '2026-10-23'
+[e20644ed16f]: https://github.com/langgenius/dify/commit/e20644ed16fa33588988457270bdfbee076b07ac '2026-12-17'
