@@ -1953,10 +1953,17 @@ describe('HITL contact recipient availability', () => {
     await waitFor(() => expect(result.current.run.isValidationPending).toBe(false))
   })
 
-  it('keeps run validation blocked when a required catalog lookup fails or is invalidated while refetching', async () => {
+  it('distinguishes failed validation catalogs from loading, exposes retryValidation, and blocks invalidated refetches', async () => {
+    let resolveRetry!: (value: { data: { provider: string }[]; plugins: unknown[] }) => void
     let resolveRefetch!: (value: { data: { provider: string }[]; plugins: unknown[] }) => void
     resolveModelProvidersSummary
       .mockRejectedValueOnce(new Error('Provider service unavailable'))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRetry = resolve
+          }),
+      )
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -1993,30 +2000,38 @@ describe('HITL contact recipient availability', () => {
     )
     const { result } = renderHook(() => useWorkflowRunValidation(), { wrapper })
 
-    await waitFor(() => expect(resolveModelProvidersSummary).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(result.current.hasValidationLoadError).toBe(true))
     expect(result.current.hasValidationErrors).toBe(false)
-    expect(result.current.isValidationPending).toBe(true)
+    expect(result.current.isValidationPending).toBe(false)
     expect(result.current.validateBeforeRun()).toBe(false)
 
-    // Seed a cached catalog, then invalidate it: while replacement is in flight, run stays blocked.
     act(() => {
-      queryClient.setQueryData(
-        consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
-        {
-          data: [{ provider: 'langgenius/openai/openai' }],
-          plugins: [],
-        } as never,
-      )
+      result.current.retryValidation()
+    })
+    await waitFor(() => expect(resolveModelProvidersSummary).toHaveBeenCalledTimes(2))
+    expect(result.current.isValidationPending).toBe(true)
+    expect(result.current.hasValidationLoadError).toBe(false)
+    expect(result.current.validateBeforeRun()).toBe(false)
+
+    await act(async () => {
+      resolveRetry({
+        data: [{ provider: 'langgenius/openai/openai' }],
+        plugins: [],
+      })
     })
     await waitFor(() => expect(result.current.isValidationPending).toBe(false))
+    expect(result.current.hasValidationLoadError).toBe(false)
+    expect(result.current.validateBeforeRun()).toBe(true)
 
+    // Invalidate the cached catalog: while replacement is in flight, run stays blocked.
     act(() => {
       void queryClient.invalidateQueries({
         queryKey: consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
       })
     })
-    await waitFor(() => expect(resolveModelProvidersSummary).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(resolveModelProvidersSummary).toHaveBeenCalledTimes(3))
     expect(result.current.isValidationPending).toBe(true)
+    expect(result.current.hasValidationLoadError).toBe(false)
     expect(result.current.validateBeforeRun()).toBe(false)
 
     await act(async () => {

@@ -43,6 +43,8 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
   const {
     hasValidationErrors,
     isValidationPending = false,
+    hasValidationLoadError = false,
+    retryValidation,
     warningNodes,
   } = useWorkflowRunValidation()
   const status = useStore((s) => s.workflowRunningData?.result.status)
@@ -56,7 +58,7 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
   const isListening = useStore((s) => s.isListening)
   const canRun = useHooksStore((s) => s.accessControl.canRun)
   const isRunUnavailable = disabled || !canRun
-  const isRunBlocked = hasValidationErrors || isValidationPending
+  const isRunBlocked = hasValidationErrors || isValidationPending || hasValidationLoadError
   const isRunDisabled = isRunUnavailable || isRunBlocked
 
   const isRunning =
@@ -157,8 +159,10 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
                 {firstWarning?.errorMessages[0] ??
                   t(($) => $['common.needConnectTip'], { ns: 'workflow' })}
               </>
-            ) : (
+            ) : isValidationPending ? (
               t(($) => $.loading, { ns: 'common' })
+            ) : (
+              t(($) => $['operation.retry'], { ns: 'common' })
             )}
           </TooltipContent>
         </Tooltip>
@@ -188,6 +192,23 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
           </button>
         </TestRunMenu>
       )}
+      {hasValidationLoadError &&
+        !hasValidationErrors &&
+        !isValidationPending &&
+        !isRunning &&
+        !isRunUnavailable &&
+        retryValidation && (
+          <button
+            type="button"
+            aria-label={t(($) => $['operation.retry'], { ns: 'common' })}
+            className={cn(
+              'flex size-7 items-center justify-center rounded-md hover:bg-state-accent-hover',
+            )}
+            onClick={retryValidation}
+          >
+            <span aria-hidden className="i-ri-refresh-line size-4 text-text-accent" />
+          </button>
+        )}
       {isRunning && !isRunUnavailable && (
         <button
           type="button"

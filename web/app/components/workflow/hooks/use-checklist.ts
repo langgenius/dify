@@ -140,12 +140,11 @@ export type ChecklistItem = ToolIconSources & {
   missingTestConnection?: boolean
 }
 
-const isRequiredQueryUnready = (
-  required: boolean,
-  isPending: boolean,
-  isFetching: boolean,
-  isError: boolean,
-) => required && (isPending || isFetching || isError)
+const isRequiredQueryLoading = (required: boolean, isPending: boolean, isFetching: boolean) =>
+  required && (isPending || isFetching)
+
+const isRequiredQueryError = (required: boolean, isFetching: boolean, isError: boolean) =>
+  required && !isFetching && isError
 
 export const hasWorkflowError = (item: ChecklistItem) =>
   item.errorMessages.length > 0 || !!item.unConnected
@@ -333,6 +332,8 @@ export const useChecklist = (
     workflowToolsError,
     mcpToolsError,
     isToolsPending,
+    isToolsError,
+    refetchTools,
   } = useToolCollections(nodeQueryNeeds.tools)
   const inlineAgentToolProviderCatalog = createAgentToolProviderCatalog({
     buildInTools,
@@ -353,9 +354,13 @@ export const useChecklist = (
     }),
   )
   const strategyProviders = strategyProvidersQuery.data
-  const isStrategyProvidersUnready = isRequiredQueryUnready(
+  const isStrategyProvidersLoading = isRequiredQueryLoading(
     nodeQueryNeeds.hasLegacyAgent,
     strategyProvidersQuery.isPending,
+    strategyProvidersQuery.isFetching,
+  )
+  const isStrategyProvidersError = isRequiredQueryError(
+    nodeQueryNeeds.hasLegacyAgent,
     strategyProvidersQuery.isFetching,
     strategyProvidersQuery.isError,
   )
@@ -363,9 +368,13 @@ export const useChecklist = (
     allTriggerPluginsQueryOptions(nodeQueryNeeds.hasTriggerPlugin),
   )
   const triggerPlugins = triggerPluginsQuery.data
-  const isTriggerPluginsUnready = isRequiredQueryUnready(
+  const isTriggerPluginsLoading = isRequiredQueryLoading(
     nodeQueryNeeds.hasTriggerPlugin,
     triggerPluginsQuery.isPending,
+    triggerPluginsQuery.isFetching,
+  )
+  const isTriggerPluginsError = isRequiredQueryError(
+    nodeQueryNeeds.hasTriggerPlugin,
     triggerPluginsQuery.isFetching,
     triggerPluginsQuery.isError,
   )
@@ -387,10 +396,16 @@ export const useChecklist = (
   )
   const modelProviders = modelProvidersQuery.data ?? EMPTY_MODEL_PROVIDERS
   const isModelProvidersPending =
-    nodeQueryNeeds.hasLLM && modelProvidersQuery.data === undefined && modelProvidersQuery.isPending
-  const isModelProvidersUnready = isRequiredQueryUnready(
+    nodeQueryNeeds.hasLLM &&
+    modelProvidersQuery.data === undefined &&
+    (modelProvidersQuery.isPending || modelProvidersQuery.isError)
+  const isModelProvidersLoading = isRequiredQueryLoading(
     nodeQueryNeeds.hasLLM,
     modelProvidersQuery.isPending,
+    modelProvidersQuery.isFetching,
+  )
+  const isModelProvidersError = isRequiredQueryError(
+    nodeQueryNeeds.hasLLM,
     modelProvidersQuery.isFetching,
     modelProvidersQuery.isError,
   )
@@ -536,23 +551,36 @@ export const useChecklist = (
   const isKnowledgeBaseEmbeddingPending =
     nodeQueryNeeds.hasKnowledgeBaseEmbedding &&
     embeddingModelQuery.data === undefined &&
-    embeddingModelQuery.isPending
-  const isKnowledgeBaseEmbeddingUnready = isRequiredQueryUnready(
+    (embeddingModelQuery.isPending || embeddingModelQuery.isError)
+  const isKnowledgeBaseEmbeddingLoading = isRequiredQueryLoading(
     nodeQueryNeeds.hasKnowledgeBaseEmbedding,
     embeddingModelQuery.isPending,
+    embeddingModelQuery.isFetching,
+  )
+  const isKnowledgeBaseEmbeddingError = isRequiredQueryError(
+    nodeQueryNeeds.hasKnowledgeBaseEmbedding,
     embeddingModelQuery.isFetching,
     embeddingModelQuery.isError,
   )
   const isKnowledgeBaseRerankPending =
     nodeQueryNeeds.hasKnowledgeBaseRerank &&
     rerankModelQuery.data === undefined &&
-    rerankModelQuery.isPending
-  const isKnowledgeBaseRerankUnready = isRequiredQueryUnready(
+    (rerankModelQuery.isPending || rerankModelQuery.isError)
+  const isKnowledgeBaseRerankLoading = isRequiredQueryLoading(
     nodeQueryNeeds.hasKnowledgeBaseRerank,
     rerankModelQuery.isPending,
     rerankModelQuery.isFetching,
+  )
+  const isKnowledgeBaseRerankError = isRequiredQueryError(
+    nodeQueryNeeds.hasKnowledgeBaseRerank,
+    rerankModelQuery.isFetching,
     rerankModelQuery.isError,
   )
+  const refetchModelProviders = modelProvidersQuery.refetch
+  const refetchEmbeddingModels = embeddingModelQuery.refetch
+  const refetchRerankModels = rerankModelQuery.refetch
+  const refetchStrategyProviders = strategyProvidersQuery.refetch
+  const refetchTriggerPlugins = triggerPluginsQuery.refetch
   const knowledgeBaseEmbeddingProviders = useMemo(() => {
     const providers = new Set<string>()
 
@@ -957,14 +985,39 @@ export const useChecklist = (
   }, [needWarningNodes, workflowStore])
 
   const isValidationPending =
-    isModelProvidersUnready ||
-    isKnowledgeBaseEmbeddingUnready ||
-    isKnowledgeBaseRerankUnready ||
+    isModelProvidersLoading ||
+    isKnowledgeBaseEmbeddingLoading ||
+    isKnowledgeBaseRerankLoading ||
     isToolsPending ||
-    isStrategyProvidersUnready ||
-    isTriggerPluginsUnready
+    isStrategyProvidersLoading ||
+    isTriggerPluginsLoading
 
-  return { needWarningNodes, displayItems, testConnections, maxDepth, isValidationPending }
+  const hasValidationLoadError =
+    isModelProvidersError ||
+    isKnowledgeBaseEmbeddingError ||
+    isKnowledgeBaseRerankError ||
+    isToolsError ||
+    isStrategyProvidersError ||
+    isTriggerPluginsError
+
+  const retryValidation = () => {
+    if (isModelProvidersError) void refetchModelProviders()
+    if (isKnowledgeBaseEmbeddingError) void refetchEmbeddingModels()
+    if (isKnowledgeBaseRerankError) void refetchRerankModels()
+    if (isStrategyProvidersError) void refetchStrategyProviders()
+    if (isTriggerPluginsError) void refetchTriggerPlugins()
+    if (isToolsError) refetchTools()
+  }
+
+  return {
+    needWarningNodes,
+    displayItems,
+    testConnections,
+    maxDepth,
+    isValidationPending,
+    hasValidationLoadError,
+    retryValidation,
+  }
 }
 
 type PublishChecklistOptions = {
@@ -1651,10 +1704,11 @@ export const useWorkflowRunValidation = () => {
   const { t } = useTranslation(['workflow'] as const)
   const nodes = useNodes()
   const connections = useWorkflowConnections()
-  const { needWarningNodes, isValidationPending } = useChecklist(nodes, connections)
+  const { needWarningNodes, isValidationPending, hasValidationLoadError, retryValidation } =
+    useChecklist(nodes, connections)
 
   const validateBeforeRun = () => {
-    if (isValidationPending) return false
+    if (isValidationPending || hasValidationLoadError) return false
     if (needWarningNodes.length > 0) {
       toast.error(t(($) => $['panel.checklistTip'], { ns: 'workflow' }))
       return false
@@ -1666,6 +1720,8 @@ export const useWorkflowRunValidation = () => {
     validateBeforeRun,
     hasValidationErrors: needWarningNodes.length > 0,
     isValidationPending,
+    hasValidationLoadError,
+    retryValidation,
     warningNodes: needWarningNodes,
   }
 }

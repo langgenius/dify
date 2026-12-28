@@ -20,6 +20,8 @@ const mockHandleStopRun = vi.fn()
 const mockUseWorkflowRunValidation = vi.fn()
 let mockWarningNodes: Array<{ id: string }> = []
 let mockIsValidationPending = false
+let mockHasValidationLoadError = false
+const mockRetryValidation = vi.fn()
 let mockDynamicOptions: TestRunOptions
 
 vi.mock('../../hooks/use-checklist', async (importOriginal) => {
@@ -33,6 +35,8 @@ vi.mock('../../hooks/use-checklist', async (importOriginal) => {
         warningNodes: mockWarningNodes,
         hasValidationErrors: mockWarningNodes.length > 0,
         isValidationPending: mockIsValidationPending,
+        hasValidationLoadError: mockHasValidationLoadError,
+        retryValidation: mockRetryValidation,
       }
     },
   }
@@ -66,6 +70,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mockWarningNodes = []
   mockIsValidationPending = false
+  mockHasValidationLoadError = false
   mockDynamicOptions = {
     userInput: {
       id: 'start',
@@ -190,5 +195,21 @@ it('disables Test Run with a loading hint instead of an unconnected error while 
   expect(screen.getByRole('tooltip')).not.toHaveTextContent('workflow.common.needConnectTip')
   await user.click(run)
   await user.keyboard('{Alt>}r{/Alt}')
+  expect(mockHandleWorkflowStartRunInWorkflow).not.toHaveBeenCalled()
+})
+
+it('shows a retry action instead of loading when validation catalogs fail to load', async () => {
+  const user = userEvent.setup()
+  mockHasValidationLoadError = true
+  renderWorkflowComponent(<RunMode />)
+
+  const run = screen.getByRole('button', { name: /workflow.common.run/ })
+  expect(run).toHaveAttribute('aria-disabled', 'true')
+  await user.hover(run)
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('common.operation.retry')
+  expect(screen.getByRole('tooltip')).not.toHaveTextContent('common.loading')
+
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+  expect(mockRetryValidation).toHaveBeenCalledOnce()
   expect(mockHandleWorkflowStartRunInWorkflow).not.toHaveBeenCalled()
 })

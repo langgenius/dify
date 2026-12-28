@@ -3,10 +3,13 @@ import { useQuery } from '@tanstack/react-query'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { consoleQuery } from '@/service/console'
 
-const isToolQueryUnready = (
+const isToolQueryLoading = (
   required: boolean,
-  query: { isPending: boolean; isFetching: boolean; isError: boolean },
-) => required && (query.isPending || query.isFetching || query.isError)
+  query: { isPending: boolean; isFetching: boolean },
+) => required && (query.isPending || query.isFetching)
+
+const isToolQueryError = (required: boolean, query: { isFetching: boolean; isError: boolean }) =>
+  required && !query.isFetching && query.isError
 
 export const useToolCollections = (needs: ToolCollectionNeeds) => {
   const buildInQuery = useQuery(
@@ -35,10 +38,23 @@ export const useToolCollections = (needs: ToolCollectionNeeds) => {
   )
 
   const isToolsPending =
-    isToolQueryUnready(needs.buildIn, buildInQuery) ||
-    isToolQueryUnready(needs.custom, customQuery) ||
-    isToolQueryUnready(needs.workflow, workflowQuery) ||
-    isToolQueryUnready(needs.mcp, mcpQuery)
+    isToolQueryLoading(needs.buildIn, buildInQuery) ||
+    isToolQueryLoading(needs.custom, customQuery) ||
+    isToolQueryLoading(needs.workflow, workflowQuery) ||
+    isToolQueryLoading(needs.mcp, mcpQuery)
+
+  const isToolsError =
+    isToolQueryError(needs.buildIn, buildInQuery) ||
+    isToolQueryError(needs.custom, customQuery) ||
+    isToolQueryError(needs.workflow, workflowQuery) ||
+    isToolQueryError(needs.mcp, mcpQuery)
+
+  const refetchTools = () => {
+    if (needs.buildIn && buildInQuery.isError) void buildInQuery.refetch()
+    if (needs.custom && customQuery.isError) void customQuery.refetch()
+    if (needs.workflow && workflowQuery.isError) void workflowQuery.refetch()
+    if (needs.mcp && mcpQuery.isError) void mcpQuery.refetch()
+  }
 
   return {
     buildInTools: buildInQuery.data,
@@ -50,5 +66,7 @@ export const useToolCollections = (needs: ToolCollectionNeeds) => {
     workflowToolsError: workflowQuery.isError,
     mcpToolsError: mcpQuery.isError,
     isToolsPending,
+    isToolsError,
+    refetchTools,
   }
 }
