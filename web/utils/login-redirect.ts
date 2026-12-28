@@ -151,12 +151,6 @@ function validateLoginRedirectTarget(
   return { kind: 'absolute', href: url.href }
 }
 
-function normalizeBasePath(value: string) {
-  if (!value || value === '/') return ''
-  const withLeadingSlash = value.startsWith('/') ? value : `/${value}`
-  return withLeadingSlash.replace(/\/+$/, '')
-}
-
 export function resolveLoginRedirectTarget(
   raw: string | null | undefined,
   options: ResolveLoginRedirectOptions = {},
@@ -177,9 +171,4 @@ export function resolveLoginRedirectTarget(
 
 export function getClientLoginFallback(): LoginRedirectTarget {
   return { kind: 'internal', href: '/' }
-}
-
-export function getServerLoginFallback(basePath: string): LoginRedirectTarget {
-  const normalizedBasePath = normalizeBasePath(basePath)
-  return { kind: 'internal', href: normalizedBasePath ? `${normalizedBasePath}/` : '/' }
 }
