@@ -169,7 +169,7 @@ function SubagentCallRow({
   const agent = useCallAgent(forbidden || (targetName && targetIcon) ? undefined : call)
   const loadingDetail = detailPages.isPending || detailPages.isRefetching
   const checking = Boolean(source && loadingDetail && !detail)
-  const fallback = parentFallback ?? (checking ? <CallLogLoading /> : null)
+  const fallback = parentFallback ?? (checking ? <CallLogLoading announce /> : null)
   const taskName =
     savedDetail?.task_name?.trim() ||
     call.task_name?.trim() ||

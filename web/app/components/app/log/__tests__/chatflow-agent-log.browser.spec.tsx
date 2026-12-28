@@ -236,7 +236,13 @@ it('opens Thinking from the Chatflow logs route and shows calls for the selected
   await expect.element(dialog.getByText(result)).toBeVisible()
 })
 
-it('keeps the answer and Thinking trigger visible while activity translations load on first open', async () => {
+it('announces loading once for two nodes and keeps the answer and Thinking trigger visible', async () => {
+  getRunLog().agentCallNodeExecutions.get.mockImplementationOnce(() => ({
+    data: [
+      { node_execution_id: executionId, node_id: 'planner', title: 'Planner' },
+      { node_execution_id: otherRunId, node_id: 'auditor', title: 'Auditor' },
+    ],
+  }))
   const roster = createDeferred()
   const i18n = createInstance()
   await i18n
@@ -264,7 +270,9 @@ it('keeps the answer and Thinking trigger visible while activity translations lo
   } finally {
     roster.resolve()
   }
-  await expect.element(page.getByRole('button', { name: /Delivery analyst/ })).toBeVisible()
+  await expect
+    .poll(() => page.getByRole('button', { name: /Delivery analyst/ }).all().length)
+    .toBe(2)
   await expect.element(page.getByText(answer.content)).toBeVisible()
 })
 
