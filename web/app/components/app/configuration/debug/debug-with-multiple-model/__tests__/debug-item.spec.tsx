@@ -10,7 +10,8 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDebugConfigurationFixture } from '@/test/fixtures/debug-configuration'
 import { DebugWithMultipleModelContext } from '../context'
 import DebugItem from '../debug-item'
@@ -54,8 +55,8 @@ function renderItems({
     const [configs, setConfigs] = useState(models)
     const [single, setSingle] = useState<ModelAndParameter>()
     return (
-      <DebugConfigurationContext.Provider value={createDebugConfigurationFixture({ mode })}>
-        <DebugWithMultipleModelContext.Provider
+      <DebugConfigurationContext value={createDebugConfigurationFixture({ mode })}>
+        <DebugWithMultipleModelContext
           value={{
             multipleModelConfigs: configs,
             onMultipleModelConfigsChange: (_, next) => setConfigs(next),
@@ -73,8 +74,8 @@ function renderItems({
               </section>
             ))
           )}
-        </DebugWithMultipleModelContext.Provider>
-      </DebugConfigurationContext.Provider>
+        </DebugWithMultipleModelContext>
+      </DebugConfigurationContext>
     )
   }
   const queryClient = createConsoleQueryClient()
@@ -92,7 +93,7 @@ function renderItems({
   return renderWithConsoleQuery(<Caller />, { queryClient })
 }
 const readModels = (): ModelAndParameter[] =>
-  JSON.parse(screen.getByLabelText('Model configurations').textContent!)
+  JSON.parse(screen.getByLabelText('Model configurations').textContent)
 
 it.each(['chat', 'agent-chat', 'completion'] as const)(
   'renders the active %s model runner',
@@ -168,7 +169,7 @@ it('selects the complete configuration for single-model debugging', async () => 
     }),
   )
   await user.click(screen.getByRole('menuitem', { name: 'appDebug.debugAsSingleModel' }))
-  expect(JSON.parse(screen.getByLabelText('Single model').textContent!)).toEqual(
+  expect(JSON.parse(screen.getByLabelText('Single model').textContent)).toEqual(
     model('second', 'gpt-3.5-turbo'),
   )
   expect(screen.queryByRole('region')).not.toBeInTheDocument()

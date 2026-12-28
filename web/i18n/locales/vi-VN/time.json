@@ -8,6 +8,7 @@
   "operation.pickDate": "Chọn Ngày",
   "picker.chooseMonthAndYear": "Chọn tháng và năm",
   "picker.endDate": "Ngày kết thúc",
+  "picker.from": "Từ",
   "picker.hour": "Giờ",
   "picker.minute": "Phút",
   "picker.month": "Tháng",
@@ -17,6 +18,7 @@
   "picker.required": "Chọn một giá trị.",
   "picker.requiredLabel": "Bắt buộc",
   "picker.startDate": "Ngày bắt đầu",
+  "picker.to": "Đến",
   "picker.unavailable": "Ngày hoặc giờ này không khả dụng.",
   "picker.year": "Năm",
   "title.pickTime": "Chọn Thời Gian"

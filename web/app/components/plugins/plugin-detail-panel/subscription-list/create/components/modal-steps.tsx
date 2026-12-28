@@ -1,13 +1,11 @@
-'use client'
+import type { RefObject } from 'react'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import type {
   TriggerLogEntity,
   TriggerSubscriptionBuilder,
 } from '@/app/components/workflow/block-selector/types'
-import { RiLoader2Line } from '@remixicon/react'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { BaseForm } from '@/app/components/base/form/components/base'
+import BaseForm from '@/app/components/base/form/components/base/base-form'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import LogViewer from '../../log-viewer'
@@ -59,7 +57,7 @@ export const MultiSteps = ({ currentStep }: MultiStepsProps) => {
 
 type VerifyStepContentProps = {
   apiKeyCredentialsSchema: SchemaItem[]
-  apiKeyCredentialsFormRef: React.RefObject<FormRefObject | null>
+  apiKeyCredentialsFormRef: RefObject<FormRefObject | null>
   onChange: () => void
 }
 
@@ -85,38 +83,35 @@ export const VerifyStepContent = ({
 }
 
 type SubscriptionFormProps = {
-  subscriptionFormRef: React.RefObject<FormRefObject | null>
+  subscriptionFormRef: RefObject<FormRefObject | null>
   endpoint?: string
 }
 
 const SubscriptionForm = ({ subscriptionFormRef, endpoint }: SubscriptionFormProps) => {
   const { t } = useTranslation(['pluginTrigger'])
 
-  const formSchemas = React.useMemo(
-    () => [
-      {
-        name: 'subscription_name',
-        label: t(($) => $['modal.form.subscriptionName.label'], { ns: 'pluginTrigger' }),
-        placeholder: t(($) => $['modal.form.subscriptionName.placeholder'], {
-          ns: 'pluginTrigger',
-        }),
-        type: FormTypeEnum.textInput,
-        required: true,
-      },
-      {
-        name: 'callback_url',
-        label: t(($) => $['modal.form.callbackUrl.label'], { ns: 'pluginTrigger' }),
-        placeholder: t(($) => $['modal.form.callbackUrl.placeholder'], { ns: 'pluginTrigger' }),
-        type: FormTypeEnum.textInput,
-        required: false,
-        default: endpoint || '',
-        disabled: true,
-        tooltip: t(($) => $['modal.form.callbackUrl.tooltip'], { ns: 'pluginTrigger' }),
-        showCopy: true,
-      },
-    ],
-    [endpoint, t],
-  )
+  const formSchemas = [
+    {
+      name: 'subscription_name',
+      label: t(($) => $['modal.form.subscriptionName.label'], { ns: 'pluginTrigger' }),
+      placeholder: t(($) => $['modal.form.subscriptionName.placeholder'], {
+        ns: 'pluginTrigger',
+      }),
+      type: FormTypeEnum.textInput,
+      required: true,
+    },
+    {
+      name: 'callback_url',
+      label: t(($) => $['modal.form.callbackUrl.label'], { ns: 'pluginTrigger' }),
+      placeholder: t(($) => $['modal.form.callbackUrl.placeholder'], { ns: 'pluginTrigger' }),
+      type: FormTypeEnum.textInput,
+      required: false,
+      default: endpoint || '',
+      disabled: true,
+      tooltip: t(($) => $['modal.form.callbackUrl.tooltip'], { ns: 'pluginTrigger' }),
+      showCopy: true,
+    },
+  ]
 
   return (
     <BaseForm
@@ -128,7 +123,7 @@ const SubscriptionForm = ({ subscriptionFormRef, endpoint }: SubscriptionFormPro
   )
 }
 
-const normalizeFormType = (type: FormTypeEnum | string): FormTypeEnum => {
+const normalizeFormType = (type: string): FormTypeEnum => {
   if (Object.values(FormTypeEnum).includes(type as FormTypeEnum)) return type as FormTypeEnum
 
   const TYPE_MAP: Record<string, FormTypeEnum> = {
@@ -146,7 +141,7 @@ const normalizeFormType = (type: FormTypeEnum | string): FormTypeEnum => {
 
 type AutoParametersFormProps = {
   schemas: SchemaItem[]
-  formRef: React.RefObject<FormRefObject | null>
+  formRef: RefObject<FormRefObject | null>
   pluginId: string
   provider: string
   credentialId: string
@@ -159,33 +154,27 @@ const AutoParametersForm = ({
   provider,
   credentialId,
 }: AutoParametersFormProps) => {
-  const formSchemas = React.useMemo(
-    () =>
-      schemas.map((schema) => {
-        const normalizedType = normalizeFormType(schema.type || FormTypeEnum.textInput)
-        return {
-          ...schema,
-          tooltip: schema.description,
-          type: normalizedType,
-          dynamicSelectParams:
-            normalizedType === FormTypeEnum.dynamicSelect
-              ? {
-                  plugin_id: pluginId,
-                  provider,
-                  action: 'provider',
-                  parameter: schema.name,
-                  credential_id: credentialId,
-                }
-              : undefined,
-          fieldClassName:
-            normalizedType === FormTypeEnum.boolean
-              ? 'flex items-center justify-between'
-              : undefined,
-          labelClassName: normalizedType === FormTypeEnum.boolean ? 'mb-0' : undefined,
-        }
-      }) as FormSchema[],
-    [schemas, pluginId, provider, credentialId],
-  )
+  const formSchemas = schemas.map((schema) => {
+    const normalizedType = normalizeFormType(schema.type || FormTypeEnum.textInput)
+    return {
+      ...schema,
+      tooltip: schema.description,
+      type: normalizedType,
+      dynamicSelectParams:
+        normalizedType === FormTypeEnum.dynamicSelect
+          ? {
+              plugin_id: pluginId,
+              provider,
+              action: 'provider',
+              parameter: schema.name,
+              credential_id: credentialId,
+            }
+          : undefined,
+      fieldClassName:
+        normalizedType === FormTypeEnum.boolean ? 'flex items-center justify-between' : undefined,
+      labelClassName: normalizedType === FormTypeEnum.boolean ? 'mb-0' : undefined,
+    }
+  }) as FormSchema[]
 
   if (!schemas.length) return null
 
@@ -201,7 +190,7 @@ const AutoParametersForm = ({
 
 type ManualPropertiesSectionProps = {
   schemas: SchemaItem[]
-  formRef: React.RefObject<FormRefObject | null>
+  formRef: RefObject<FormRefObject | null>
   onChange: () => void
   logs: TriggerLogEntity[]
   pluginName: string
@@ -216,14 +205,10 @@ const ManualPropertiesSection = ({
 }: ManualPropertiesSectionProps) => {
   const { t } = useTranslation(['pluginTrigger'])
 
-  const formSchemas = React.useMemo(
-    () =>
-      schemas.map((schema) => ({
-        ...schema,
-        tooltip: schema.description,
-      })) as FormSchema[],
-    [schemas],
-  )
+  const formSchemas = schemas.map((schema) => ({
+    ...schema,
+    tooltip: schema.description,
+  })) as FormSchema[]
 
   return (
     <>
@@ -248,7 +233,7 @@ const ManualPropertiesSection = ({
 
         <div className="mb-1 flex items-center justify-center gap-1 rounded-lg bg-background-section p-3">
           <div className="size-3.5">
-            <RiLoader2Line className="size-full animate-spin" />
+            <span aria-hidden="true" className="i-ri-loader-2-line size-full animate-spin" />
           </div>
           <div className="system-xs-regular text-text-tertiary">
             {t(($) => $['modal.manual.logs.loading'], { ns: 'pluginTrigger', pluginName })}
@@ -263,11 +248,11 @@ const ManualPropertiesSection = ({
 type ConfigurationStepContentProps = {
   createType: SupportedCreationMethods
   subscriptionBuilder?: TriggerSubscriptionBuilder
-  subscriptionFormRef: React.RefObject<FormRefObject | null>
+  subscriptionFormRef: RefObject<FormRefObject | null>
   autoCommonParametersSchema: SchemaItem[]
-  autoCommonParametersFormRef: React.RefObject<FormRefObject | null>
+  autoCommonParametersFormRef: RefObject<FormRefObject | null>
   manualPropertiesSchema: SchemaItem[]
-  manualPropertiesFormRef: React.RefObject<FormRefObject | null>
+  manualPropertiesFormRef: RefObject<FormRefObject | null>
   onManualPropertiesChange: () => void
   logs: TriggerLogEntity[]
   pluginId: string

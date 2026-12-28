@@ -19,10 +19,11 @@ from models.account import Account
 from tasks.delete_account_task import delete_account_task
 
 
-def _create_account(db_session: Session, *, email: str = "user@example.com") -> Account:
+def _create_account(db_session: Session, *, email: str = "user@example.com", language: str | None = None) -> Account:
     account = Account(
         name=f"account-{uuid4()}",
         email=email,
+        interface_language=language,
     )
     db_session.add(account)
     db_session.commit()
@@ -42,13 +43,13 @@ def test_cloud_account_exists_calls_billing_and_sends_email(
     mocker: MockerFixture,
 ) -> None:
     billing_service, mail_task = mock_external_dependencies
-    account = _create_account(db_session_with_containers, email="a@b.com")
+    account = _create_account(db_session_with_containers, email="a@b.com", language="ja-JP")
     mocker.patch("tasks.delete_account_task.dify_config.DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
 
     delete_account_task(account.id)
 
     billing_service.delete_account.assert_called_once_with(account.id)
-    mail_task.delay.assert_called_once_with(account.email)
+    mail_task.delay.assert_called_once_with(account.email, language="ja-JP")
 
 
 def test_community_account_exists_sends_email_only(
@@ -63,7 +64,7 @@ def test_community_account_exists_sends_email_only(
     delete_account_task(account.id)
 
     billing_service.delete_account.assert_not_called()
-    mail_task.delay.assert_called_once_with(account.email)
+    mail_task.delay.assert_called_once_with(account.email, language="en-US")
 
 
 @pytest.mark.usefixtures("db_session_with_containers")

@@ -1,14 +1,13 @@
-'use client'
-
 import type { MetricChange } from './overview-format'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import ReactECharts from 'echarts-for-react'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+import ReactECharts from 'echarts-for-react/lib/core'
 import { useAtomValueRawSync } from 'jotai'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { echarts } from './echarts'
 import { compactNumber, formatDuration, formatMetricChange } from './overview-format'
-import { EmptyInline, OverviewErrorInline, Panel, Skeleton } from './overview-panel'
+import { EmptyInline, OverviewErrorInline, Panel } from './overview-panel'
 import { buildQueryOutcomesChartOptions } from './query-outcomes-chart-options'
 import {
   overviewOutcomesDataAtom,
@@ -44,13 +43,13 @@ function MetricCard({
         <h2 className="system-xs-medium">{title}</h2>
         {help && (
           <Infotip>
-            <InfotipTrigger aria-label={help} className="size-4" />
-            <InfotipContent className="max-w-[260px]">{help}</InfotipContent>
+            <InfotipTrigger aria-label={help} />
+            <InfotipContent className="max-w-65">{help}</InfotipContent>
           </Infotip>
         )}
       </div>
       {loading ? (
-        <Skeleton className="h-5.5 w-24" />
+        <SkeletonText className="w-24 text-[28px] leading-8.5" />
       ) : (
         <div className="flex min-w-0 items-end gap-2">
           <span
@@ -155,19 +154,15 @@ export function QueryOutcomesChart() {
   const loading = useAtomValueRawSync(overviewOutcomesPendingAtom)
   const buckets = outcomes?.buckets
   const { t, i18n } = useTranslation(['knowledgeSpace', 'knowledgeOverview'])
-  const chartOptions = useMemo(
-    () =>
-      buildQueryOutcomesChartOptions({
-        buckets: buckets ?? [],
-        labels: {
-          answered: t(($) => $['overview.answered'], { ns: 'knowledgeOverview' }),
-          lowConfidence: t(($) => $['overview.lowConfidence'], { ns: 'knowledgeOverview' }),
-          noEvidence: t(($) => $['overview.noEvidence'], { ns: 'knowledgeOverview' }),
-        },
-        locale: i18n.language,
-      }),
-    [buckets, i18n.language, t],
-  )
+  const chartOptions = buildQueryOutcomesChartOptions({
+    buckets: buckets ?? [],
+    labels: {
+      answered: t(($) => $['overview.answered'], { ns: 'knowledgeOverview' }),
+      lowConfidence: t(($) => $['overview.lowConfidence'], { ns: 'knowledgeOverview' }),
+      noEvidence: t(($) => $['overview.noEvidence'], { ns: 'knowledgeOverview' }),
+    },
+    locale: i18n.language,
+  })
 
   if (error)
     return (
@@ -192,9 +187,9 @@ export function QueryOutcomesChart() {
             <Infotip>
               <InfotipTrigger
                 aria-label={t(($) => $['overview.answerRateHelp'], { ns: 'knowledgeOverview' })}
-                className="ml-1 inline-flex size-4 align-middle"
+                className="ms-1 align-middle"
               />
-              <InfotipContent className="max-w-[260px]">
+              <InfotipContent className="max-w-65">
                 {t(($) => $['overview.answerRateHelp'], { ns: 'knowledgeOverview' })}
               </InfotipContent>
             </Infotip>
@@ -220,9 +215,9 @@ export function QueryOutcomesChart() {
           <Infotip>
             <InfotipTrigger
               aria-label={t(($) => $['overview.answerRateHelp'], { ns: 'knowledgeOverview' })}
-              className="ml-1 inline-flex size-4 align-middle"
+              className="ms-1 align-middle"
             />
-            <InfotipContent className="max-w-[260px]">
+            <InfotipContent className="max-w-65">
               {t(($) => $['overview.answerRateHelp'], { ns: 'knowledgeOverview' })}
             </InfotipContent>
           </Infotip>
@@ -230,23 +225,14 @@ export function QueryOutcomesChart() {
       </div>
       <Panel className="flex h-79.25 flex-col overflow-hidden border border-divider-subtle p-4 shadow-none">
         {loading ? (
-          <div className="space-y-6 pt-2">
-            {[
-              ['outcome-1', 100],
-              ['outcome-2', 100],
-              ['outcome-3', 100],
-              ['outcome-4', 100],
-              ['outcome-5', 55],
-            ].map(([key, width]) => (
-              <Skeleton key={key} className="h-3" style={{ width: `${width}%` }} />
-            ))}
-          </div>
+          <Skeleton className="h-71.25 rounded-lg" />
         ) : buckets?.length ? (
           <>
             <p className="sr-only">
               {t(($) => $['overview.queryOutcomes'], { ns: 'knowledgeOverview' })}: {buckets.length}
             </p>
             <ReactECharts
+              echarts={echarts}
               option={chartOptions}
               opts={{ renderer: 'svg' }}
               style={{ height: 285, width: '100%' }}
