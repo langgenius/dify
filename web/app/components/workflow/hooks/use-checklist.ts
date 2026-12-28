@@ -23,6 +23,7 @@ import { useStore as useReactFlowStore, useStoreApi } from 'reactflow'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { normalizeModelProviderModelsResponse } from '@/app/components/header/account-setting/model-provider-page/utils'
 import { useToolIssueMessage } from '@/app/components/tools/utils/agent-settings'
+import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import {
   editorResourceAtom,
   editorResourceKindAtom,
@@ -363,7 +364,8 @@ export const useChecklist = (
     }),
   )
   const modelProviders = modelProvidersQuery.data ?? EMPTY_MODEL_PROVIDERS
-  const hasModelProviders = modelProvidersQuery.data !== undefined
+  const isModelProvidersPending =
+    nodeQueryNeeds.hasLLM && modelProvidersQuery.data === undefined && modelProvidersQuery.isPending
   const workflowStore = useWorkflowStore()
   const resource = useAtomValue(editorResourceAtom)
 
@@ -709,7 +711,7 @@ export const useChecklist = (
         if (isPluginMissing) {
           errorMessages.push(t(($) => $['nodes.common.pluginNotInstalled'], { ns: 'workflow' }))
         } else {
-          if (node!.data.type === BlockEnum.LLM && hasModelProviders) {
+          if (node!.data.type === BlockEnum.LLM && !isModelProvidersPending) {
             const llmNodeData = node!.data as LLMNodeType
             const modelProvider = resolveLLMNodeModel(
               llmNodeData.model,
@@ -902,7 +904,7 @@ export const useChecklist = (
     getToolMessage,
     resourceKind,
     contactLookup,
-    hasModelProviders,
+    isModelProvidersPending,
     isKnowledgeBaseEmbeddingPending,
     isKnowledgeBaseRerankPending,
   ])
@@ -1186,6 +1188,51 @@ export const useChecklistBeforePublish = ({
       }
     }
 
+    const fetchLatestBuiltInTools = async () => {
+      if (!filteredNeeds.tools.buildIn) return buildInTools ?? []
+      try {
+        const response = await queryClient.query(
+          consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+            staleTime: 'static',
+          }),
+        )
+        return selectToolsWithProvider(response)
+      } catch (error) {
+        reportRequestError(error)
+        return null
+      }
+    }
+
+    const fetchLatestCustomTools = async () => {
+      if (!filteredNeeds.tools.custom) return customTools ?? []
+      try {
+        const response = await queryClient.query(
+          consoleQuery.workspaces.current.tools.api.get.queryOptions({
+            staleTime: 'static',
+          }),
+        )
+        return selectToolsWithProvider(response)
+      } catch (error) {
+        reportRequestError(error)
+        return null
+      }
+    }
+
+    const fetchLatestWorkflowTools = async () => {
+      if (!filteredNeeds.tools.workflow) return workflowTools ?? []
+      try {
+        const response = await queryClient.query(
+          consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+            staleTime: 'static',
+          }),
+        )
+        return selectToolsWithProvider(response)
+      } catch (error) {
+        reportRequestError(error)
+        return null
+      }
+    }
+
     const [
       embeddingProviderModelMap,
       datasets,
@@ -1193,6 +1240,9 @@ export const useChecklistBeforePublish = ({
       resolvedModelProviders,
       resolvedEmbeddingModelList,
       resolvedRerankModelList,
+      resolvedBuiltInTools,
+      resolvedCustomTools,
+      resolvedWorkflowTools,
     ] = await Promise.all([
       fetchKnowledgeBaseProviderModelMap(),
       fetchLatestDatasets(),
@@ -1200,13 +1250,19 @@ export const useChecklistBeforePublish = ({
       fetchLatestModelProviders(),
       fetchLatestEmbeddingModels(),
       fetchLatestRerankModels(),
+      fetchLatestBuiltInTools(),
+      fetchLatestCustomTools(),
+      fetchLatestWorkflowTools(),
     ])
 
     if (
       datasets === null ||
       resolvedModelProviders === null ||
       resolvedEmbeddingModelList === null ||
-      resolvedRerankModelList === null
+      resolvedRerankModelList === null ||
+      resolvedBuiltInTools === null ||
+      resolvedCustomTools === null ||
+      resolvedWorkflowTools === null
     )
       return false
 
@@ -1280,9 +1336,9 @@ export const useChecklistBeforePublish = ({
         }
         moreDataForCheckValid = getToolCheckParams(
           node!.data as ToolNodeType,
-          buildInTools || [],
-          customTools || [],
-          workflowTools || [],
+          resolvedBuiltInTools,
+          resolvedCustomTools,
+          resolvedWorkflowTools,
           language,
         )
         const authorization = resolveToolAuthorization({ node: node!, nodes })
