@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 from opentelemetry.util.types import AttributeValue
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from enterprise.telemetry.enterprise_trace import EnterpriseOtelTrace
 from enterprise.telemetry.entities import EnterpriseTelemetryCounter, EnterpriseTelemetryHistogram
@@ -135,10 +135,10 @@ class _Telemetry:
 
 
 @pytest.fixture
-def telemetry(caplog: pytest.LogCaptureFixture) -> _Telemetry:
+def telemetry(caplog: pytest.LogCaptureFixture, sqlite_session_factory: sessionmaker[Session]) -> _Telemetry:
     exporter = _RecordingExporter()
     with patch("extensions.ext_enterprise_telemetry.get_enterprise_exporter", return_value=exporter):
-        handler = EnterpriseOtelTrace()
+        handler = EnterpriseOtelTrace(session_factory=sqlite_session_factory)
     return _Telemetry(handler, exporter, caplog)
 
 
@@ -425,10 +425,10 @@ _COMMON_ATTRIBUTES = {
 # ---------------------------------------------------------------------------
 
 
-def test_init_raises_when_exporter_is_none():
+def test_init_raises_when_exporter_is_none(sqlite_session_factory: sessionmaker[Session]) -> None:
     with patch("extensions.ext_enterprise_telemetry.get_enterprise_exporter", return_value=None):
         with pytest.raises(RuntimeError, match="exporter is not initialized"):
-            EnterpriseOtelTrace()
+            EnterpriseOtelTrace(session_factory=sqlite_session_factory)
 
 
 @pytest.mark.parametrize(

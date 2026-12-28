@@ -1,6 +1,7 @@
 """Composition of the trace pipeline, Agent trace collection, and tracing provider configurations."""
 
 from dataclasses import dataclass
+from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -96,7 +97,9 @@ def build_tracing_services(*, database_client: sessionmaker[Session]) -> Tracing
             builder=builder,
             egress=egress,
             retries=CeleryExportRetryQueue(),
-            enterprise_sink=send_to_enterprise_telemetry if enterprise_telemetry else None,
+            enterprise_sink=(
+                partial(send_to_enterprise_telemetry, session_factory=database_client) if enterprise_telemetry else None
+            ),
             collector=agent_traces if agent_settings.enabled else None,
             max_export_attempts=dify_config.OPS_TRACE_EXPORT_MAX_ATTEMPTS,
         ),
