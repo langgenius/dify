@@ -1,79 +1,93 @@
-'use client'
-import type { FC } from 'react'
+import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
 import { Button } from '@langgenius/dify-ui/button'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import {
-  RiArrowRightUpLine,
-  RiBugLine,
-} from '@remixicon/react'
-import * as React from 'react'
+import { PopoverContent } from '@langgenius/dify-ui/popover'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
-import { useDebugKey } from '@/service/use-plugins'
+import { consoleQuery } from '@/service/console'
 import KeyValueItem from '../base/key-value-item'
+import { PluginSidecarPanel } from './plugin-sidecar-panel'
 
-const i18nPrefix = 'debugInfo'
+function DebugConnection() {
+  const { t } = useTranslation(['common'])
+  const {
+    data: info,
+    isPending,
+    refetch,
+  } = useQuery(consoleQuery.workspaces.current.plugin.debuggingKey.get.queryOptions())
 
-const DebugInfo: FC = () => {
-  const { t } = useTranslation()
-  const docLink = useDocLink()
-  const { data: info, isLoading } = useDebugKey()
-
-  // info.key likes 4580bdb7-b878-471c-a8a4-bfd760263a53 mask the middle part using *.
-  const maskedKey = info?.key?.replace(/(.{8})(.*)(.{8})/, '$1********$3')
-
-  if (isLoading)
-    return null
+  if (isPending) {
+    return (
+      <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })} className="w-full">
+        <div className="flex h-6 items-center">
+          <SkeletonText className="w-40 system-xs-medium" />
+        </div>
+        <div className="mt-1 flex h-6 items-center">
+          <SkeletonText className="w-56 system-xs-medium" />
+        </div>
+      </div>
+    )
+  }
 
   if (!info) {
     return (
-      <Button className="h-full w-full p-2 text-components-button-secondary-text" disabled>
-        <RiBugLine className="h-4 w-4" />
-      </Button>
+      <div className="flex h-13 w-full items-center gap-2">
+        <span role="alert" className="system-xs-regular text-text-tertiary">
+          {t(($) => $['errorBoundary.title'], { ns: 'common' })}
+        </span>
+        <Button size="sm" onClick={() => void refetch()}>
+          {t(($) => $['operation.retry'], { ns: 'common' })}
+        </Button>
+      </div>
     )
   }
 
   return (
-    <Popover>
-      <PopoverTrigger
-        render={(
-          <Button className="h-full w-full p-2 text-components-button-secondary-text">
-            <RiBugLine className="h-4 w-4" />
-          </Button>
-        )}
+    <>
+      <KeyValueItem label="Port" value={`${info.host}:${info.port}`} />
+      <KeyValueItem
+        label="Key"
+        value={info.key}
+        maskedValue={info.key.replace(/(.{8})(.*)(.{8})/, '$1********$3')}
+        valueMaxWidthClassName="max-w-56"
       />
-      <PopoverContent
-        placement="bottom"
-        popupClassName="flex w-[256px] flex-col items-start gap-1 rounded-xl border border-components-panel-border bg-components-tooltip-bg px-4 py-3.5 shadow-lg"
-      >
-        <div className="flex items-center gap-1 self-stretch">
-          <span className="flex shrink-0 grow basis-0 flex-col items-start justify-center system-sm-semibold text-text-secondary">
-            {t(`${i18nPrefix}.title`, { ns: 'plugin' })}
-          </span>
-          <a
-            href={docLink('/develop-plugin/features-and-specs/plugin-types/remote-debug-a-plugin')}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex cursor-pointer items-center gap-0.5 text-text-accent-light-mode-only"
-          >
-            <span className="system-xs-medium">{t(`${i18nPrefix}.viewDocs`, { ns: 'plugin' })}</span>
-            <RiArrowRightUpLine className="h-3 w-3" />
-          </a>
-        </div>
-        <div className="space-y-0.5">
-          <KeyValueItem
-            label="URL"
-            value={`${info.host}:${info.port}`}
-          />
-          <KeyValueItem
-            label="Key"
-            value={info.key || ''}
-            maskedValue={maskedKey}
-          />
-        </div>
-      </PopoverContent>
-    </Popover>
+    </>
   )
 }
 
-export default React.memo(DebugInfo)
+/** The key loads when the popover opens. */
+export function DebugInfoContent(props: Pick<PopoverContentProps, 'align' | 'side'>) {
+  const { t } = useTranslation(['plugin'])
+  const docLink = useDocLink()
+
+  return (
+    <PopoverContent {...props} className="border-0 bg-transparent p-0 shadow-none">
+      <PluginSidecarPanel
+        title={t(($) => $['debugInfo.title'], { ns: 'plugin' })}
+        footer={
+          <div className="flex w-full shrink-0 flex-col items-start">
+            <div className="flex w-full shrink-0 items-center justify-end gap-2 px-4 pt-2 pb-4">
+              <div className="flex min-w-0 flex-1 items-center gap-1">
+                <TextLink
+                  href={docLink(
+                    '/develop-plugin/features-and-specs/plugin-types/remote-debug-a-plugin',
+                  )}
+                  target="_blank"
+                  className="system-xs-regular"
+                >
+                  {t(($) => $['debugInfo.viewDocs'], { ns: 'plugin' })}
+                </TextLink>
+              </div>
+            </div>
+          </div>
+        }
+      >
+        <div className="flex w-full shrink-0 flex-col items-start justify-center gap-1 px-4 py-2">
+          <DebugConnection />
+        </div>
+      </PluginSidecarPanel>
+    </PopoverContent>
+  )
+}

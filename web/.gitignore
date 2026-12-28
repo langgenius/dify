@@ -8,11 +8,9 @@
 # testing
 /coverage
 
-# next.js
-/.next/
+# build output
+/dist/
 /out/
-
-# production
 /build
 
 /.history
@@ -35,7 +33,6 @@ yarn-error.log*
 
 # typescript
 *.tsbuildinfo
-next-env.d.ts
 
 # npm
 package-lock.json
@@ -47,20 +44,13 @@ package-lock.json
 
 .favorites.json
 
-# storybook
-/storybook-static
-*storybook.log
-
 # mise
 mise.toml
 
 
-# PWA generated files
-public/sw.js
-public/sw.js.map
-public/workbox-*.js
-public/workbox-*.js.map
-public/fallback-*.js
-
 .vscode/settings.json
 .vscode/mcp.json
+.vitest/
+
+# Cloudflare Workers build output
+.cloudflare/

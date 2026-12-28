@@ -1,7 +1,4 @@
-'use client'
-import type { FC } from 'react'
 import type { KeyValue } from '../../types'
-import * as React from 'react'
 import KeyValueEdit from './key-value-edit'
 
 type Props = {
@@ -14,7 +11,7 @@ type Props = {
   // toggleKeyValueEdit: () => void
 }
 
-const KeyValueList: FC<Props> = ({
+const KeyValueList = ({
   readonly,
   nodeId,
   list,
@@ -22,7 +19,7 @@ const KeyValueList: FC<Props> = ({
   onAdd,
   isSupportFile,
   // toggleKeyValueEdit,
-}) => {
+}: Props) => {
   // const handleBulkValueChange = useCallback((value: string) => {
   //   const newList = value.split('\n').map((item) => {
   //     const [key, value] = item.split(':')
@@ -61,4 +58,4 @@ const KeyValueList: FC<Props> = ({
   //   onSwitchToKeyValueEdit={toggleKeyValueEdit}
   // />
 }
-export default React.memo(KeyValueList)
+export default KeyValueList

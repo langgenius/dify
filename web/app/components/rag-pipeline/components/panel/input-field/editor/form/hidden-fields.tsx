@@ -1,21 +1,18 @@
-import { useStore } from '@tanstack/react-form'
-import * as React from 'react'
+import { useSelector } from '@tanstack/react-form'
 import { withForm } from '@/app/components/base/form'
 import InputField from '@/app/components/base/form/form-scenarios/input-field/field'
 import { useHiddenConfigurations } from './hooks'
 
-type HiddenFieldsProps = {
-  initialData?: Record<string, any>
+type HiddenFieldsFormValues = Record<string, unknown> & {
+  options?: string[]
 }
 
-const HiddenFields = ({
-  initialData,
-}: HiddenFieldsProps) => withForm({
-  defaultValues: initialData,
-  render: function Render({
-    form,
-  }) {
-    const options = useStore(form.store, state => state.values.options)
+const defaultFormValues: HiddenFieldsFormValues = {}
+
+const HiddenFields = withForm({
+  defaultValues: defaultFormValues,
+  render: function Render({ form }) {
+    const options = useSelector(form.store, (state) => state.values.options)
 
     const hiddenConfigurations = useHiddenConfigurations({
       options,
@@ -23,12 +20,17 @@ const HiddenFields = ({
 
     return (
       <>
-        {hiddenConfigurations.map((config, index) => {
-          const FieldComponent = InputField({
-            initialData,
-            config,
-          })
-          return <FieldComponent key={index} form={form} />
+        {hiddenConfigurations.map((config) => {
+          const conditionKey = config.showConditions
+            .map((condition) => `${condition.variable}:${String(condition.value)}`)
+            .join(',')
+          return (
+            <InputField
+              key={`${config.variable}-${config.type}-${conditionKey}`}
+              form={form}
+              config={config}
+            />
+          )
         })}
       </>
     )

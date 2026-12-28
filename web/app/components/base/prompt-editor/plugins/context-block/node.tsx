@@ -1,9 +1,13 @@
-import type { LexicalNode, NodeKey, SerializedLexicalNode } from 'lexical'
-import type { Dataset } from './index'
+import type { NodeKey, SerializedLexicalNode } from 'lexical'
+import type { Dataset } from '../../types'
 import { DecoratorNode } from 'lexical'
 import ContextBlockComponent from './component'
 
-type SerializedNode = SerializedLexicalNode & { datasets: Dataset[], onAddContext: () => void, canNotAddContext: boolean }
+type SerializedNode = SerializedLexicalNode & {
+  datasets: Dataset[]
+  onAddContext: () => void
+  canNotAddContext: boolean
+}
 
 export class ContextBlockNode extends DecoratorNode<React.JSX.Element> {
   __datasets: Dataset[]
@@ -15,14 +19,24 @@ export class ContextBlockNode extends DecoratorNode<React.JSX.Element> {
   }
 
   static override clone(node: ContextBlockNode): ContextBlockNode {
-    return new ContextBlockNode(node.__datasets, node.__onAddContext, node.getKey(), node.__canNotAddContext)
+    return new ContextBlockNode(
+      node.__datasets,
+      node.__onAddContext,
+      node.getKey(),
+      node.__canNotAddContext,
+    )
   }
 
   override isInline(): boolean {
     return true
   }
 
-  constructor(datasets: Dataset[], onAddContext: () => void, key?: NodeKey, canNotAddContext?: boolean) {
+  constructor(
+    datasets: Dataset[],
+    onAddContext: () => void,
+    key?: NodeKey,
+    canNotAddContext?: boolean,
+  ) {
     super(key)
 
     this.__datasets = datasets
@@ -31,9 +45,9 @@ export class ContextBlockNode extends DecoratorNode<React.JSX.Element> {
   }
 
   override createDOM(): HTMLElement {
-    const div = document.createElement('div')
-    div.classList.add('inline-flex', 'items-center', 'align-middle')
-    return div
+    const span = document.createElement('span')
+    span.classList.add('inline-flex', 'items-center', 'align-middle')
+    return span
   }
 
   override updateDOM(): false {
@@ -70,15 +84,19 @@ export class ContextBlockNode extends DecoratorNode<React.JSX.Element> {
   }
 
   static override importJSON(serializedNode: SerializedNode): ContextBlockNode {
-    const node = $createContextBlockNode(serializedNode.datasets, serializedNode.onAddContext, serializedNode.canNotAddContext)
+    const node = $createContextBlockNode(
+      serializedNode.datasets,
+      serializedNode.onAddContext,
+      serializedNode.canNotAddContext,
+    )
 
     return node
   }
 
   override exportJSON(): SerializedNode {
     return {
+      ...super.exportJSON(),
       type: 'context-block',
-      version: 1,
       datasets: this.getDatasets(),
       onAddContext: this.getOnAddContext(),
       canNotAddContext: this.getCanNotAddContext(),
@@ -89,12 +107,10 @@ export class ContextBlockNode extends DecoratorNode<React.JSX.Element> {
     return '{{#context#}}'
   }
 }
-export function $createContextBlockNode(datasets: Dataset[], onAddContext: () => void, canNotAddContext?: boolean): ContextBlockNode {
+export function $createContextBlockNode(
+  datasets: Dataset[],
+  onAddContext: () => void,
+  canNotAddContext?: boolean,
+): ContextBlockNode {
   return new ContextBlockNode(datasets, onAddContext, undefined, canNotAddContext)
-}
-
-export function $isContextBlockNode(
-  node: ContextBlockNode | LexicalNode | null | undefined,
-): boolean {
-  return node instanceof ContextBlockNode
 }

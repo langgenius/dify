@@ -1,212 +1,116 @@
-'use client'
-import type {
-  OffsetOptions,
-  Placement,
-} from '@floating-ui/react'
-import type { FC } from 'react'
-import type { App } from '@/types/app'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@langgenius/dify-ui/popover'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
+import type { PopoverActions } from '@langgenius/dify-ui/popover'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import AppInputsPanel from '@/app/components/plugins/plugin-detail-panel/app-selector/app-inputs-panel'
-import AppPicker from '@/app/components/plugins/plugin-detail-panel/app-selector/app-picker'
-import AppTrigger from '@/app/components/plugins/plugin-detail-panel/app-selector/app-trigger'
-import { useAppDetail, useInfiniteAppList } from '@/service/use-apps'
+import { consoleQuery } from '@/service/console'
+import AppInputsPanel from './app-inputs-panel'
+import { appListOptions } from './app-list-query'
+import { AppPicker } from './app-picker'
+import { AppTrigger } from './app-trigger'
 
-const PAGE_SIZE = 20
-
-type Props = {
-  value?: {
-    app_id: string
-    inputs: Record<string, unknown>
-    files?: unknown[]
-  }
-  scope?: string
-  disabled?: boolean
-  placement?: Placement
-  offset?: OffsetOptions
-  onSelect: (app: {
-    app_id: string
-    inputs: Record<string, unknown>
-    files?: unknown[]
-  }) => void
-  supportAddCustomTool?: boolean
+export type AppSelectorValue = {
+  app_id: string
+  inputs: Record<string, unknown>
+  files?: unknown[]
 }
 
-const AppSelector: FC<Props> = ({
-  value,
-  scope,
-  disabled,
-  placement = 'bottom',
-  offset = 4,
-  onSelect,
-}) => {
-  const { t } = useTranslation()
-  const [isShow, setIsShow] = useState(false)
-  const [searchText, setSearchText] = useState('')
+type AppSelectorProps = {
+  value?: AppSelectorValue
+  disabled?: boolean
+  onSelect: (app: AppSelectorValue) => void
+}
 
-  const {
-    data,
-    isLoading,
-    isFetchingNextPage,
-    fetchNextPage,
-    hasNextPage,
-  } = useInfiniteAppList({
-    page: 1,
-    limit: PAGE_SIZE,
-    name: searchText,
-  })
+export function AppSelector({ value, disabled, onSelect }: AppSelectorProps) {
+  const { t } = useTranslation(['app'])
+  const pickerActionsRef = useRef<PopoverActions>(null)
+  const [selectedApp, setSelectedApp] = useState<AppPartial>()
+  const { data } = useInfiniteQuery(appListOptions())
+  const appId = value?.app_id
+  const appInputs = value?.inputs
+  const appFiles = value?.files
+  const appPages = data?.pages
 
-  const displayedApps = useMemo(() => {
-    const pages = data?.pages ?? []
-    if (!pages.length)
-      return []
-    return pages.flatMap(({ data: apps }) => apps)
-  }, [data?.pages])
+  const { data: selectedAppDetail } = useQuery(
+    consoleQuery.apps.byAppId.get.queryOptions({
+      input: appId ? { params: { app_id: appId } } : skipToken,
+    }),
+  )
 
-  // fetch selected app by id to avoid pagination gaps
-  const { data: selectedAppDetail } = useAppDetail(value?.app_id || '')
-
-  // Ensure the currently selected app is available for display and in the picker options
   const currentAppInfo = useMemo(() => {
-    if (!value?.app_id)
-      return undefined
-    return selectedAppDetail || displayedApps.find(app => app.id === value.app_id)
-  }, [value?.app_id, selectedAppDetail, displayedApps])
+    if (!appId) return undefined
 
-  const appsForPicker = useMemo(() => {
-    if (!currentAppInfo)
-      return displayedApps
+    return (
+      selectedAppDetail ||
+      (selectedApp?.id === appId ? selectedApp : undefined) ||
+      appPages?.flatMap((page) => page.data).find((app) => app.id === appId)
+    )
+  }, [appPages, selectedApp, selectedAppDetail, appId])
 
-    const appIndex = displayedApps.findIndex(a => a.id === currentAppInfo.id)
+  const handleSelectApp = (app: AppPartial) => {
+    setSelectedApp(app)
+    pickerActionsRef.current?.close()
+    const shouldClearValue = app.id !== appId
 
-    if (appIndex === -1)
-      return [currentAppInfo, ...displayedApps]
-
-    const updatedApps = [...displayedApps]
-    updatedApps[appIndex] = currentAppInfo
-    return updatedApps
-  }, [currentAppInfo, displayedApps])
-
-  const hasMore = hasNextPage ?? true
-  const resolvedOffset = typeof offset === 'number' || typeof offset === 'function' ? undefined : offset
-  const sideOffset = typeof offset === 'number' ? offset : resolvedOffset?.mainAxis ?? 0
-  const alignOffset = typeof offset === 'number' ? 0 : resolvedOffset?.crossAxis ?? resolvedOffset?.alignmentAxis ?? 0
-
-  const handleLoadMore = useCallback(async () => {
-    if (isFetchingNextPage || !hasMore)
-      return
-
-    await fetchNextPage()
-  }, [fetchNextPage, hasMore, isFetchingNextPage])
-
-  const handleTriggerClick = useCallback((event: React.MouseEvent<HTMLElement>) => {
-    event.preventDefault()
-    if (disabled || isShow)
-      return
-
-    setIsShow(true)
-  }, [disabled, isShow])
-
-  const [isShowChooseApp, setIsShowChooseApp] = useState(false)
-  const handleSelectApp = (app: App) => {
-    const clearValue = app.id !== value?.app_id
-    const appValue = {
+    onSelect({
       app_id: app.id,
-      inputs: clearValue ? {} : value?.inputs || {},
-      files: clearValue ? [] : value?.files || [],
-    }
-    onSelect(appValue)
-    setIsShowChooseApp(false)
+      inputs: shouldClearValue ? {} : appInputs || {},
+      files: shouldClearValue ? [] : appFiles || [],
+    })
   }
 
   const handleFormChange = (inputs: Record<string, unknown>) => {
     const newFiles = inputs['#image#']
-    delete inputs['#image#']
-    const newValue = {
-      app_id: value?.app_id || '',
-      inputs,
-      files: newFiles ? [newFiles] : value?.files || [],
-    }
-    onSelect(newValue)
+    const nextInputs = { ...inputs }
+    delete nextInputs['#image#']
+
+    onSelect({
+      app_id: appId || '',
+      inputs: nextInputs,
+      files: newFiles ? [newFiles] : appFiles || [],
+    })
   }
 
-  const formattedValue = useMemo(() => {
-    return {
-      app_id: value?.app_id || '',
-      inputs: {
-        ...value?.inputs,
-        ...(value?.files?.length ? { '#image#': value.files[0] } : {}),
-      },
-    }
-  }, [value])
+  const formattedInputs = {
+    ...appInputs,
+    ...(appFiles?.length ? { '#image#': appFiles[0] } : {}),
+  }
 
   return (
-    <>
-      <Popover
-        open={isShow}
-        onOpenChange={setIsShow}
+    <Popover>
+      <PopoverTrigger disabled={disabled} render={<AppTrigger appDetail={currentAppInfo} />} />
+      <PopoverContent
+        sideOffset={4}
+        className="relative min-h-20 w-97.25 max-w-(--available-width) bg-components-panel-bg-blur backdrop-blur-xs"
       >
-        <PopoverTrigger
-          render={(
-            <div className="w-full">
-              <AppTrigger
-                open={isShow}
-                appDetail={currentAppInfo}
-              />
-            </div>
-          )}
-          onClick={handleTriggerClick}
-        />
-        <PopoverContent
-          placement={placement}
-          sideOffset={sideOffset}
-          alignOffset={alignOffset}
-          popupClassName="border-0 bg-transparent p-0 shadow-none backdrop-blur-none"
-        >
-          <div className="relative min-h-20 w-[389px] rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs">
-            <div className="flex flex-col gap-1 px-4 py-3">
-              <div className="flex h-6 items-center system-sm-semibold text-text-secondary">{t('appSelector.label', { ns: 'app' })}</div>
-              <AppPicker
-                placement="bottom"
-                offset={offset}
-                trigger={(
-                  <AppTrigger
-                    open={isShowChooseApp}
-                    appDetail={currentAppInfo}
-                  />
-                )}
-                isShow={isShowChooseApp}
-                onShowChange={setIsShowChooseApp}
-                disabled={false}
-                onSelect={handleSelectApp}
-                scope={scope || 'all'}
-                apps={appsForPicker}
-                isLoading={isLoading || isFetchingNextPage}
-                hasMore={hasMore}
-                onLoadMore={handleLoadMore}
-                searchText={searchText}
-                onSearchChange={setSearchText}
-              />
-            </div>
-            {/* app inputs config panel */}
-            {currentAppInfo && (
-              <AppInputsPanel
-                value={formattedValue}
-                appDetail={currentAppInfo}
-                onFormChange={handleFormChange}
-              />
-            )}
-          </div>
-        </PopoverContent>
-      </Popover>
-    </>
+        <div className="flex flex-col gap-1 px-4 py-3">
+          <PopoverTitle className="flex h-6 items-center system-sm-semibold text-text-secondary">
+            {t(($) => $['appSelector.label'], { ns: 'app' })}
+          </PopoverTitle>
+          <Popover actionsRef={pickerActionsRef}>
+            <PopoverTrigger render={<AppTrigger appDetail={currentAppInfo} />} />
+            <PopoverContent
+              align="center"
+              sideOffset={4}
+              className="relative flex max-h-[min(25rem,var(--available-height))] min-h-20 w-89 max-w-(--available-width) flex-col bg-components-panel-bg-blur backdrop-blur-xs"
+            >
+              <PopoverTitle className="sr-only">
+                {t(($) => $['appSelector.label'], { ns: 'app' })}
+              </PopoverTitle>
+              <AppPicker value={currentAppInfo ?? null} onSelect={handleSelectApp} />
+            </PopoverContent>
+          </Popover>
+        </div>
+        {currentAppInfo && (
+          <AppInputsPanel
+            key={currentAppInfo.id}
+            inputs={formattedInputs}
+            appDetail={currentAppInfo}
+            onFormChange={handleFormChange}
+          />
+        )}
+      </PopoverContent>
+    </Popover>
   )
 }
-
-export default React.memo(AppSelector)

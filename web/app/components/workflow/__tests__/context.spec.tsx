@@ -1,10 +1,10 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { WorkflowContextProvider } from '../context'
-import { useStore, useWorkflowStore } from '../store'
+import { useStore, useWorkflowStore } from '../store/workflow'
 
 const StoreConsumer = () => {
-  const showSingleRunPanel = useStore(s => s.showSingleRunPanel)
+  const showSingleRunPanel = useStore((s) => s.showSingleRunPanel)
   const store = useWorkflowStore()
 
   return (

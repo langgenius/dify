@@ -5,33 +5,49 @@ Dify-owned field spellings and value shapes. Adapt them here before handing the
 payload to Graphon so Graphon-owned models only see current contracts.
 """
 
+# TODO(QuantumGhost): This should be migrated back to human_input.HumanInputNodeData.
+
 from __future__ import annotations
 
 import enum
 import uuid
 from collections.abc import Mapping, Sequence
-from typing import Annotated, Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal, override
 
 import bleach
 import markdown
 from markdown.extensions.tables import TableExtension
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, TypeAdapter
 
+from domain.workflow.agent_node import is_dify_agent_node_data
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from graphon.runtime import VariablePool
 from graphon.variables.consts import SELECTORS_LENGTH
+from graphon.variables.template_resolution import convert_template
 
 
 class DeliveryMethodType(enum.StrEnum):
     WEBAPP = enum.auto()
     EMAIL = enum.auto()
+    IM = enum.auto()
 
 
 class EmailRecipientType(enum.StrEnum):
     BOUND = "member"
     MEMBER = BOUND
     EXTERNAL = "external"
+
+
+class InstantMessageProvider(enum.StrEnum):
+    SLACK = "slack"
+    TEAMS = "teams"
+    DISCORD = "discord"
+
+
+class InstantMessageRecipientType(enum.StrEnum):
+    CHANNEL = "channel"
+    USER = "user"
 
 
 class _InteractiveSurfaceDeliveryConfig(BaseModel):
@@ -56,6 +72,25 @@ MemberRecipient = BoundRecipient
 EmailRecipient = Annotated[BoundRecipient | ExternalRecipient, Field(discriminator="type")]
 
 
+class InstantMessageChannelRecipient(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal[InstantMessageRecipientType.CHANNEL] = InstantMessageRecipientType.CHANNEL
+    channel_id: str
+
+
+class InstantMessageUserRecipient(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal[InstantMessageRecipientType.USER] = InstantMessageRecipientType.USER
+    user_id: str
+
+
+InstantMessageRecipient = Annotated[
+    InstantMessageChannelRecipient | InstantMessageUserRecipient, Field(discriminator="type")
+]
+
+
 class EmailRecipients(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -66,6 +101,12 @@ class EmailRecipients(BaseModel):
     items: list[EmailRecipient] = Field(default_factory=list)
 
 
+class InstantMessageRecipients(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[InstantMessageRecipient] = Field(default_factory=list)
+
+
 class EmailDeliveryConfig(BaseModel):
     URL_PLACEHOLDER: ClassVar[str] = "{{#url#}}"
     _ALLOWED_HTML_TAGS: ClassVar[list[str]] = [
@@ -73,6 +114,12 @@ class EmailDeliveryConfig(BaseModel):
         "br",
         "code",
         "em",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
         "li",
         "ol",
         "p",
@@ -116,7 +163,7 @@ class EmailDeliveryConfig(BaseModel):
         templated_body = cls.replace_url_placeholder(body, url)
         if variable_pool is None:
             return templated_body
-        return variable_pool.convert_template(templated_body).text
+        return convert_template(variable_pool, templated_body).text
 
     @classmethod
     def render_markdown_body(cls, body: str) -> str:
@@ -141,6 +188,14 @@ class EmailDeliveryConfig(BaseModel):
         return " ".join(sanitized.split())
 
 
+class InstantMessageDeliveryConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: InstantMessageProvider
+    recipients: InstantMessageRecipients = Field(default_factory=InstantMessageRecipients)
+    message: str | None = None
+
+
 class _DeliveryMethodBase(BaseModel):
     enabled: bool = True
     id: uuid.UUID = Field(default_factory=uuid.uuid4)
@@ -158,8 +213,27 @@ class EmailDeliveryMethod(_DeliveryMethodBase):
     type: Literal[DeliveryMethodType.EMAIL] = DeliveryMethodType.EMAIL
     config: EmailDeliveryConfig
 
+    @override
     def extract_variable_selectors(self) -> Sequence[Sequence[str]]:
         variable_template_parser = VariableTemplateParser(template=self.config.body)
+        selectors: list[Sequence[str]] = []
+        for variable_selector in variable_template_parser.extract_variable_selectors():
+            value_selector = list(variable_selector.value_selector)
+            if len(value_selector) < SELECTORS_LENGTH:
+                continue
+            selectors.append(value_selector[:SELECTORS_LENGTH])
+        return selectors
+
+
+class InstantMessageDeliveryMethod(_DeliveryMethodBase):
+    type: Literal[DeliveryMethodType.IM] = DeliveryMethodType.IM
+    config: InstantMessageDeliveryConfig
+
+    @override
+    def extract_variable_selectors(self) -> Sequence[Sequence[str]]:
+        if not self.config.message:
+            return ()
+        variable_template_parser = VariableTemplateParser(template=self.config.message)
         selectors: list[Sequence[str]] = []
         for variable_selector in variable_template_parser.extract_variable_selectors():
             value_selector = list(variable_selector.value_selector)
@@ -172,7 +246,10 @@ class EmailDeliveryMethod(_DeliveryMethodBase):
 WebAppDeliveryMethod = InteractiveSurfaceDeliveryMethod
 _WebAppDeliveryConfig = _InteractiveSurfaceDeliveryConfig
 
-DeliveryChannelConfig = Annotated[InteractiveSurfaceDeliveryMethod | EmailDeliveryMethod, Field(discriminator="type")]
+DeliveryChannelConfig = Annotated[
+    InteractiveSurfaceDeliveryMethod | EmailDeliveryMethod | InstantMessageDeliveryMethod,
+    Field(discriminator="type"),
+]
 
 _DELIVERY_METHODS_ADAPTER = TypeAdapter(list[DeliveryChannelConfig])
 
@@ -203,9 +280,10 @@ def adapt_human_input_node_data_for_graph(node_data: Mapping[str, Any] | BaseMod
 
         config_mapping = _copy_mapping(method_mapping.get("config"))
         if config_mapping is not None:
-            recipients_mapping = _copy_mapping(config_mapping.get("recipients"))
-            if recipients_mapping is not None:
-                config_mapping["recipients"] = _normalize_email_recipients(recipients_mapping)
+            if method_mapping.get("type") == DeliveryMethodType.EMAIL:
+                recipients_mapping = _copy_mapping(config_mapping.get("recipients"))
+                if recipients_mapping is not None:
+                    config_mapping["recipients"] = _normalize_email_recipients(recipients_mapping)
             method_mapping["config"] = config_mapping
 
         normalized_methods.append(method_mapping)
@@ -230,11 +308,18 @@ def is_human_input_webapp_enabled(node_data: Mapping[str, Any] | BaseModel) -> b
 
 
 def adapt_node_data_for_graph(node_data: Mapping[str, Any] | BaseModel) -> dict[str, Any]:
+    """Return a new node payload with persisted editor spellings normalized for Graphon."""
     normalized = _copy_mapping(node_data)
     if normalized is None:
         raise TypeError(f"node data must be a mapping, got {type(node_data).__name__}")
 
     node_type = normalized.get("type")
+    if node_type == BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR:
+        normalized["type"] = BuiltinNodeTypes.VARIABLE_AGGREGATOR
+    if node_type == "agent-v2":
+        agent_data = {**normalized, "type": BuiltinNodeTypes.AGENT}
+        if is_dify_agent_node_data(agent_data):
+            return agent_data
     if node_type == BuiltinNodeTypes.HUMAN_INPUT:
         return adapt_human_input_node_data_for_graph(normalized)
     if node_type == BuiltinNodeTypes.TOOL:
@@ -258,6 +343,15 @@ def adapt_node_config_for_graph(node_config: Mapping[str, Any] | BaseModel) -> d
 def _adapt_tool_node_data_for_graph(node_data: Mapping[str, Any]) -> dict[str, Any]:
     normalized = dict(node_data)
 
+    # The editor saves an input left in variable mode with no variable picked as "" or [].
+    # That input is unset, so drop it here like the graph drops inputs whose value is None.
+    for key in ("tool_parameters", "tool_configurations"):
+        tool_inputs = normalized.get(key)
+        if isinstance(tool_inputs, Mapping):
+            normalized[key] = {
+                name: value for name, value in tool_inputs.items() if not _is_unset_variable_tool_input(value)
+            }
+
     raw_tool_configurations = normalized.get("tool_configurations")
     if not isinstance(raw_tool_configurations, Mapping):
         return normalized
@@ -270,6 +364,14 @@ def _adapt_tool_node_data_for_graph(node_data: Mapping[str, Any]) -> dict[str, A
     for name, value in raw_tool_configurations.items():
         if not isinstance(value, Mapping):
             normalized_tool_configurations[name] = value
+            continue
+
+        selector_value = _extract_selector_configuration(value)
+        if selector_value is not None:
+            # Model/app selectors are dictionaries even when they come through the legacy tool configuration path.
+            # Move them to tool_parameters so graph validation does not flatten them as primitive constants.
+            found_legacy_tool_inputs = True
+            normalized_tool_parameters.setdefault(name, {"type": "constant", "value": selector_value})
             continue
 
         input_type = value.get("type")
@@ -296,6 +398,12 @@ def _adapt_tool_node_data_for_graph(node_data: Mapping[str, Any]) -> dict[str, A
     return normalized
 
 
+def _is_unset_variable_tool_input(tool_input: Any) -> bool:
+    return (
+        isinstance(tool_input, Mapping) and tool_input.get("type") == "variable" and tool_input.get("value") in ("", [])
+    )
+
+
 def _flatten_legacy_tool_configuration_value(*, input_type: Any, input_value: Any) -> str | int | float | bool | None:
     if input_type in {"mixed", "constant"} and isinstance(input_value, str | int | float | bool):
         return input_value
@@ -308,6 +416,28 @@ def _flatten_legacy_tool_configuration_value(*, input_type: Any, input_value: An
         return "{{#" + ".".join(input_value) + "#}}"
 
     return None
+
+
+def _extract_selector_configuration(value: Mapping[str, Any]) -> dict[str, Any] | None:
+    input_value = value.get("value")
+    if isinstance(input_value, Mapping) and _is_selector_configuration(input_value):
+        return dict(input_value)
+
+    if _is_selector_configuration(value):
+        selector_value = dict(value)
+        selector_value.pop("type", None)
+        selector_value.pop("value", None)
+        return selector_value
+
+    return None
+
+
+def _is_selector_configuration(value: Mapping[str, Any]) -> bool:
+    return (
+        isinstance(value.get("provider"), str)
+        and isinstance(value.get("model"), str)
+        and isinstance(value.get("model_type"), str)
+    ) or isinstance(value.get("app_id"), str)
 
 
 def _normalize_email_recipients(recipients: Mapping[str, Any]) -> dict[str, Any]:
@@ -346,6 +476,13 @@ __all__ = [
     "EmailRecipientType",
     "EmailRecipients",
     "ExternalRecipient",
+    "InstantMessageChannelRecipient",
+    "InstantMessageDeliveryConfig",
+    "InstantMessageDeliveryMethod",
+    "InstantMessageProvider",
+    "InstantMessageRecipientType",
+    "InstantMessageRecipients",
+    "InstantMessageUserRecipient",
     "MemberRecipient",
     "WebAppDeliveryMethod",
     "_WebAppDeliveryConfig",

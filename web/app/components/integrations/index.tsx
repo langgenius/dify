@@ -1,0 +1,168 @@
+import type { CSSProperties, ReactNode } from 'react'
+import type { IntegrationSection } from './routes'
+import type { DocPathWithoutLang } from '@/types/doc-paths'
+import { Suspense, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
+import { UpdateSettingDialog } from '@/app/components/header/account-setting/update-setting-dialog'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
+import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
+import { useDocLink } from '@/context/i18n'
+import useDocumentTitle from '@/hooks/use-document-title'
+import { getPluginCategoryBySection, useIntegrationNav } from './hooks/use-integration-nav'
+import { useIntegrationSection } from './hooks/use-integration-section'
+import { IntegrationsNavigation } from './integrations-nav'
+import { toolCategoryBySection } from './routes'
+import IntegrationSectionRenderer from './section-renderer'
+
+type IntegrationsPageProps = {
+  onSectionChange?: (section: IntegrationSection) => void
+  section?: IntegrationSection
+  syncDocumentTitle?: boolean
+}
+
+const SIDEBAR_WIDTH_STYLE = {
+  '--integrations-sidebar-width': '200px',
+  '--model-provider-warning-left': 'calc(240px + 200px)',
+} as CSSProperties &
+  Record<'--integrations-sidebar-width' | '--model-provider-warning-left', string>
+
+const IntegrationsDocumentTitle = ({ title }: { title: string }) => {
+  useDocumentTitle(title)
+
+  return null
+}
+
+// Sections without a documentation page, such as the malware scanners, show no learn-more link.
+const headerDescriptionDocPaths: Partial<Record<IntegrationSection, DocPathWithoutLang>> = {
+  provider: '/use-dify/workspace/model-providers',
+  'data-source':
+    '/develop-plugin/dev-guides-and-walkthroughs/datasource-plugin#data-source-plugin-types',
+  builtin: '/use-dify/workspace/tools',
+  'custom-tool': '/use-dify/workspace/tools#swagger-api',
+  'workflow-tool': '/use-dify/workspace/tools#workflow',
+  mcp: '/use-dify/workspace/tools#mcp',
+  'custom-endpoint': '/develop-plugin/dev-guides-and-walkthroughs/endpoint',
+  trigger: '/develop-plugin/dev-guides-and-walkthroughs/trigger-plugin',
+  extension: '/use-dify/workspace/api-extension/api-extension',
+  'agent-strategy': '/develop-plugin/dev-guides-and-walkthroughs/agent-strategy-plugin',
+}
+
+type DescriptionWithLearnMoreProps = {
+  children: ReactNode
+  href: string
+  label: string
+}
+
+const DescriptionWithLearnMore = ({ children, href, label }: DescriptionWithLearnMoreProps) => {
+  const title = typeof children === 'string' ? children : undefined
+
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center gap-0.5">
+      <span className="min-w-0 wrap-break-word whitespace-normal sm:truncate" title={title}>
+        {children}
+      </span>
+      <TextLink className="shrink-0" href={href} target="_blank">
+        {label}
+      </TextLink>
+    </span>
+  )
+}
+
+export default function IntegrationsPage({
+  onSectionChange,
+  section: routeSection,
+  syncDocumentTitle = false,
+}: IntegrationsPageProps) {
+  const { t } = useTranslation(['navigation', 'modelProvider'])
+  const docLink = useDocLink()
+  const section = useIntegrationSection(routeSection)
+  const { canSetPreferences } = usePluginAccess()
+  const [providerSearchText, setProviderSearchText] = useState('')
+  const { activeItem, integrationHeader } = useIntegrationNav(section)
+  const integrationsTitle = t(($) => $['mainNav.integrations'], { ns: 'navigation' })
+  const sectionTitle = integrationHeader?.title ?? activeItem?.label ?? integrationsTitle
+  const pluginCategory = getPluginCategoryBySection(section)
+  const isToolSection = Boolean(toolCategoryBySection[section])
+  const useFillLayout =
+    section === 'provider' ||
+    section === 'data-source' ||
+    section === 'custom-endpoint' ||
+    section === 'file-scan' ||
+    isToolSection ||
+    pluginCategory !== undefined
+  const scrollAreaLabel = sectionTitle
+  const pluginSettingAction =
+    pluginCategory && canSetPreferences ? (
+      <div
+        data-step-by-step-tour-target={
+          section === 'builtin' ? STEP_BY_STEP_TOUR_TARGETS.integrationUpdateSettings : undefined
+        }
+      >
+        <UpdateSettingDialog category={pluginCategory} />
+      </div>
+    ) : undefined
+  const headerDescription =
+    integrationHeader?.description ??
+    (section === 'provider'
+      ? t(($) => $['modelProvider.pageDesc'], { ns: 'modelProvider' })
+      : undefined)
+  const headerDescriptionDocPath = headerDescriptionDocPaths[section]
+  const headerDescriptionWithLink =
+    headerDescription && headerDescriptionDocPath ? (
+      <DescriptionWithLearnMore
+        href={docLink(headerDescriptionDocPath)}
+        label={t(($) => $['modelProvider.learnMore'], { ns: 'modelProvider' })}
+      >
+        {headerDescription}
+      </DescriptionWithLearnMore>
+    ) : (
+      headerDescription
+    )
+
+  return (
+    <div
+      className="flex h-full min-h-0 w-full flex-1 flex-col bg-components-panel-bg max-md:h-auto max-md:min-h-full md:flex-row"
+      style={SIDEBAR_WIDTH_STYLE}
+    >
+      {syncDocumentTitle && (
+        <IntegrationsDocumentTitle title={`${sectionTitle} · ${integrationsTitle}`} />
+      )}
+      <IntegrationsNavigation onSectionChange={onSectionChange} section={section} />
+      <section className="flex min-w-0 flex-1 flex-col overflow-hidden max-md:overflow-visible">
+        {useFillLayout ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden max-md:overflow-visible">
+            <Suspense key={section} fallback={null}>
+              <IntegrationSectionRenderer
+                section={section}
+                title={integrationHeader?.title ?? activeItem?.label}
+                description={headerDescriptionWithLink}
+                scrollAreaLabel={scrollAreaLabel}
+                providerSearchText={providerSearchText}
+                onProviderSearchTextChange={setProviderSearchText}
+                pluginCategoryToolbarAction={pluginSettingAction}
+              />
+            </Suspense>
+          </div>
+        ) : (
+          <div
+            aria-label={scrollAreaLabel}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+            role={scrollAreaLabel ? 'region' : undefined}
+          >
+            <Suspense key={section} fallback={null}>
+              <IntegrationSectionRenderer
+                section={section}
+                title={integrationHeader?.title ?? activeItem?.label}
+                description={headerDescriptionWithLink}
+                providerSearchText={providerSearchText}
+                onProviderSearchTextChange={setProviderSearchText}
+                pluginCategoryToolbarAction={pluginSettingAction}
+              />
+            </Suspense>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}

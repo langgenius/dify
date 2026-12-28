@@ -1,15 +1,4 @@
-'use client'
-import type { Placement } from '@langgenius/dify-ui/dropdown-menu'
-import type { FC } from 'react'
-import { cn } from '@langgenius/dify-ui/cn'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -20,10 +9,13 @@ type Props = {
   isShowDelete: boolean
   togglePin: () => void
   onDelete: () => void
-  placement?: Placement
 }
 
-const Operation: FC<Props> = ({
+const deferAction = (action: () => void) => {
+  queueMicrotask(action)
+}
+
+const Operation = ({
   title,
   isPinned,
   togglePin,
@@ -31,55 +23,42 @@ const Operation: FC<Props> = ({
   onRenameConversation,
   isShowDelete,
   onDelete,
-  placement = 'bottom-start',
-}) => {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  const handleDeferredAction = useCallback((action: () => void) => {
-    setOpen(false)
-    queueMicrotask(action)
-  }, [])
+}: Props) => {
+  const { t } = useTranslation(['explore'])
 
   return (
-    <DropdownMenu
-      open={open}
-      onOpenChange={setOpen}
-    >
-      <DropdownMenuTrigger
-        render={<div />}
-      >
-        <div className={cn('flex cursor-pointer items-center rounded-lg p-1.5 pl-2 text-text-secondary hover:bg-state-base-hover', open && 'bg-state-base-hover')}>
-          <div className="system-md-semibold">{title}</div>
-          <span aria-hidden className="i-ri-arrow-down-s-line h-4 w-4" />
-        </div>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        placement={placement}
-        sideOffset={4}
-        popupClassName="min-w-[120px]"
-      >
-        <DropdownMenuItem className="system-md-regular" onClick={togglePin}>
-          <span className="grow">{isPinned ? t('sidebar.action.unpin', { ns: 'explore' }) : t('sidebar.action.pin', { ns: 'explore' })}</span>
-        </DropdownMenuItem>
+    <Menu>
+      <MenuTrigger className="flex items-center rounded-lg border-none bg-transparent p-1.5 ps-2 text-text-secondary hover:bg-state-base-hover data-popup-open:bg-state-base-hover">
+        <span className="system-md-semibold">{title}</span>
+        <span aria-hidden className="i-ri-arrow-down-s-line size-4" />
+      </MenuTrigger>
+      <MenuContent align="start" className="min-w-30">
+        <MenuItem className="system-md-regular" onClick={togglePin}>
+          <span className="grow">
+            {isPinned
+              ? t(($) => $['sidebar.action.unpin'], { ns: 'explore' })
+              : t(($) => $['sidebar.action.pin'], { ns: 'explore' })}
+          </span>
+        </MenuItem>
         {isShowRenameConversation && (
-          <DropdownMenuItem
+          <MenuItem
             className="system-md-regular"
-            onClick={() => onRenameConversation && handleDeferredAction(onRenameConversation)}
+            onClick={() => onRenameConversation && deferAction(onRenameConversation)}
           >
-            <span className="grow">{t('sidebar.action.rename', { ns: 'explore' })}</span>
-          </DropdownMenuItem>
+            <span className="grow">{t(($) => $['sidebar.action.rename'], { ns: 'explore' })}</span>
+          </MenuItem>
         )}
         {isShowDelete && (
-          <DropdownMenuItem
+          <MenuItem
             variant="destructive"
             className="system-md-regular"
-            onClick={() => handleDeferredAction(onDelete)}
+            onClick={() => deferAction(onDelete)}
           >
-            <span className="grow">{t('sidebar.action.delete', { ns: 'explore' })}</span>
-          </DropdownMenuItem>
+            <span className="grow">{t(($) => $['sidebar.action.delete'], { ns: 'explore' })}</span>
+          </MenuItem>
         )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </MenuContent>
+    </Menu>
   )
 }
-export default React.memo(Operation)
+export default Operation

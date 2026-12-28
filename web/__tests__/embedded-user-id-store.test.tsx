@@ -1,34 +1,32 @@
 import { screen, waitFor } from '@testing-library/react'
-import * as React from 'react'
-import { renderWithSystemFeatures } from '@/__tests__/utils/mock-system-features'
-import WebAppStoreProvider, { useWebAppStore } from '@/context/web-app-context'
-
+import { useWebAppStore } from '@/context/web-app-context'
+import WebAppStoreProvider from '@/context/web-app-provider'
 import { AccessMode } from '@/models/access-control'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: vi.fn(() => '/chatbot/sample-app'),
-  useSearchParams: vi.fn(() => {
-    const params = new URLSearchParams()
-    return params
-  }),
-}))
+const navigation = createTestNavigation({ url: '/chatbot/sample-app' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
-vi.mock('@/service/use-share', () => ({
-  useGetWebAppAccessModeByCode: vi.fn(() => ({
-    isLoading: false,
-    data: { accessMode: AccessMode.PUBLIC },
-  })),
+const webAppAccessModeQueryOptionsMock = vi.hoisted(() => vi.fn())
+
+vi.mock('@/service/share-queries', () => ({
+  webAppAccessModeQueryOptions: (...args: unknown[]) => webAppAccessModeQueryOptionsMock(...args),
 }))
 
 const mockGetProcessedSystemVariablesFromUrlParams = vi.fn()
 
 vi.mock('@/app/components/base/chat/utils', () => ({
-  getProcessedSystemVariablesFromUrlParams: (...args: any[]) => mockGetProcessedSystemVariablesFromUrlParams(...args),
+  getProcessedSystemVariablesFromUrlParams: (...args: unknown[]) =>
+    mockGetProcessedSystemVariablesFromUrlParams(...args),
 }))
 
 const TestConsumer = () => {
-  const embeddedUserId = useWebAppStore(state => state.embeddedUserId)
-  const embeddedConversationId = useWebAppStore(state => state.embeddedConversationId)
+  const embeddedUserId = useWebAppStore((state) => state.embeddedUserId)
+  const embeddedConversationId = useWebAppStore((state) => state.embeddedConversationId)
   return (
     <>
       <div data-testid="embedded-user-id">{embeddedUserId ?? 'null'}</div>
@@ -37,41 +35,76 @@ const TestConsumer = () => {
   )
 }
 
-const initialWebAppStore = (() => {
-  const snapshot = useWebAppStore.getState()
-  return {
-    shareCode: null as string | null,
-    appInfo: null,
-    appParams: null,
-    webAppAccessMode: snapshot.webAppAccessMode,
-    appMeta: null,
-    userCanAccessApp: false,
-    embeddedUserId: null,
-    embeddedConversationId: null,
-    updateShareCode: snapshot.updateShareCode,
-    updateAppInfo: snapshot.updateAppInfo,
-    updateAppParams: snapshot.updateAppParams,
-    updateWebAppAccessMode: snapshot.updateWebAppAccessMode,
-    updateWebAppMeta: snapshot.updateWebAppMeta,
-    updateUserCanAccessApp: snapshot.updateUserCanAccessApp,
-    updateEmbeddedUserId: snapshot.updateEmbeddedUserId,
-    updateEmbeddedConversationId: snapshot.updateEmbeddedConversationId,
-  }
-})()
+const initialWebAppStore = useWebAppStore.getInitialState()
 
 beforeEach(() => {
   mockGetProcessedSystemVariablesFromUrlParams.mockReset()
+  navigation.navigate('/chatbot/sample-app')
+  webAppAccessModeQueryOptionsMock.mockReset()
+  webAppAccessModeQueryOptionsMock.mockImplementation((code: string | null) => ({
+    queryKey: ['webapp-access-mode', code],
+    queryFn: () => ({ accessMode: AccessMode.PUBLIC }),
+    initialData: { accessMode: AccessMode.PUBLIC },
+  }))
   useWebAppStore.setState(initialWebAppStore, true)
 })
 
 describe('WebAppStoreProvider embedded user id handling', () => {
-  it('hydrates embedded user and conversation ids from system variables', async () => {
+  it.each(['/chatbot/redirected-app', `${window.location.origin}/chatbot/redirected-app`])(
+    'reads the share code from the redirect target %s',
+    (target) => {
+      const params = new URLSearchParams({ redirect_url: encodeURIComponent(target) })
+      navigation.navigate(`/webapp-signin?${params}`)
+      mockGetProcessedSystemVariablesFromUrlParams.mockResolvedValue({})
+
+      renderWithConsoleQuery(
+        <WebAppStoreProvider>
+          <TestConsumer />
+        </WebAppStoreProvider>,
+      )
+
+      expect(webAppAccessModeQueryOptionsMock).toHaveBeenCalledWith('redirected-app')
+    },
+  )
+
+  it('does not derive a share code from an external redirect target', () => {
+    const params = new URLSearchParams()
+    params.set('redirect_url', 'https://evil.example/chatbot/evil-app')
+    navigation.navigate(`/webapp-signin?${params}`)
+    mockGetProcessedSystemVariablesFromUrlParams.mockResolvedValue({})
+
+    renderWithConsoleQuery(
+      <WebAppStoreProvider>
+        <TestConsumer />
+      </WebAppStoreProvider>,
+    )
+
+    expect(webAppAccessModeQueryOptionsMock).toHaveBeenCalledWith(null)
+  })
+
+  it.each(['/webapp-signin/check-code', '/console/webapp-signin/check-code'])(
+    'does not derive a share code from the sign-in route %s',
+    (pathname) => {
+      navigation.navigate(pathname)
+      mockGetProcessedSystemVariablesFromUrlParams.mockResolvedValue({})
+
+      renderWithConsoleQuery(
+        <WebAppStoreProvider>
+          <TestConsumer />
+        </WebAppStoreProvider>,
+      )
+
+      expect(webAppAccessModeQueryOptionsMock).toHaveBeenCalledWith(null)
+    },
+  )
+
+  it('loads embedded user and conversation ids from system variables', async () => {
     mockGetProcessedSystemVariablesFromUrlParams.mockResolvedValue({
       user_id: 'iframe-user-123',
       conversation_id: 'conversation-456',
     })
 
-    renderWithSystemFeatures(
+    renderWithConsoleQuery(
       <WebAppStoreProvider>
         <TestConsumer />
       </WebAppStoreProvider>,
@@ -81,19 +114,17 @@ describe('WebAppStoreProvider embedded user id handling', () => {
       expect(screen.getByTestId('embedded-user-id')).toHaveTextContent('iframe-user-123')
       expect(screen.getByTestId('embedded-conversation-id')).toHaveTextContent('conversation-456')
     })
-    expect(useWebAppStore.getState().embeddedUserId).toBe('iframe-user-123')
-    expect(useWebAppStore.getState().embeddedConversationId).toBe('conversation-456')
   })
 
   it('clears embedded user id when system variable is absent', async () => {
-    useWebAppStore.setState(state => ({
+    useWebAppStore.setState((state) => ({
       ...state,
       embeddedUserId: 'previous-user',
       embeddedConversationId: 'existing-conversation',
     }))
     mockGetProcessedSystemVariablesFromUrlParams.mockResolvedValue({})
 
-    renderWithSystemFeatures(
+    renderWithConsoleQuery(
       <WebAppStoreProvider>
         <TestConsumer />
       </WebAppStoreProvider>,
@@ -103,7 +134,5 @@ describe('WebAppStoreProvider embedded user id handling', () => {
       expect(screen.getByTestId('embedded-user-id')).toHaveTextContent('null')
       expect(screen.getByTestId('embedded-conversation-id')).toHaveTextContent('null')
     })
-    expect(useWebAppStore.getState().embeddedUserId).toBeNull()
-    expect(useWebAppStore.getState().embeddedConversationId).toBeNull()
   })
 })

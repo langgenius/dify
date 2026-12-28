@@ -1,123 +1,96 @@
-import type { FC } from 'react'
-import type { Label } from '@/app/components/tools/labels/constant'
-import { cn } from '@langgenius/dify-ui/cn'
+import type { ReactNode } from 'react'
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@langgenius/dify-ui/popover'
-import { RiArrowDownSLine } from '@remixicon/react'
-import { useDebounceFn } from 'ahooks'
-import { noop } from 'es-toolkit/function'
-import { useMemo, useState } from 'react'
+  Select,
+  SelectClear,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectIcon,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectLabel,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
-import Checkbox from '@/app/components/base/checkbox'
-import { Tag03 } from '@/app/components/base/icons/src/vender/line/financeAndECommerce'
-import Input from '@/app/components/base/input'
 import { useTags } from '@/app/components/plugins/hooks'
 
-type LabelSelectorProps = {
+type LabelSelectorProps = Readonly<{
+  label?: ReactNode
   value: string[]
   onChange: (v: string[]) => void
-}
+}>
 
-const LabelSelector: FC<LabelSelectorProps> = ({
-  value,
-  onChange,
-}) => {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
+function LabelSelector({ label, value, onChange }: LabelSelectorProps) {
+  const { t } = useTranslation(['common', 'tools'])
+  const { tags: labelList, getTagLabel } = useTags()
 
-  const { tags: labelList } = useTags()
+  const labelItems = labelList.map((item) => ({ label: item.label, value: item.name }))
 
-  const [keywords, setKeywords] = useState('')
-  const [searchKeywords, setSearchKeywords] = useState('')
-  const { run: handleSearch } = useDebounceFn(() => {
-    setSearchKeywords(keywords)
-  }, { wait: 500 })
-
-  const handleKeywordsChange = (value: string) => {
-    setKeywords(value)
-    handleSearch()
-  }
-
-  const filteredLabelList = useMemo(() => {
-    return labelList.filter(label => label.name.includes(searchKeywords))
-  }, [labelList, searchKeywords])
-
-  const selectedLabels = useMemo(() => {
-    return value.map(v => labelList.find(l => l.name === v)?.label).join(', ')
-  }, [value, labelList])
-
-  const selectLabel = (label: Label) => {
-    if (value.includes(label.name))
-      onChange(value.filter(v => v !== label.name))
-    else
-      onChange([...value, label.name])
-  }
+  const placeholder = t(($) => $['createTool.toolInput.labelPlaceholder'], { ns: 'tools' })
+  const searchLabel = t(($) => $['operation.search'], { ns: 'common' })
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <div className="relative">
-        <PopoverTrigger
-          render={(
-            <div className={cn(
-              'flex h-10 cursor-pointer items-center gap-1 rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal px-3 hover:bg-components-input-bg-hover',
-              open && '!hover:bg-components-input-bg-hover hover:bg-components-input-bg-hover',
-            )}
-            >
-              <div title={value.length > 0 ? selectedLabels : ''} className={cn('grow truncate text-[13px] leading-[18px] text-text-secondary', !value.length && 'text-text-quaternary!')}>
-                {!value.length && t('createTool.toolInput.labelPlaceholder', { ns: 'tools' })}
-                {!!value.length && selectedLabels}
-              </div>
-              <div className="ml-1 shrink-0 text-text-secondary opacity-60">
-                <RiArrowDownSLine className="h-4 w-4" />
-              </div>
-            </div>
-          )}
-        />
-        <PopoverContent
-          placement="bottom-start"
-          sideOffset={4}
-          popupClassName="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
-          positionerProps={{ style: { zIndex: 1040 } }}
-        >
-          <div className="relative w-[591px] rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-[5px]">
-            <div className="border-b-[0.5px] border-divider-regular p-2">
-              <Input
-                showLeftIcon
-                showClearIcon
-                value={keywords}
-                onChange={e => handleKeywordsChange(e.target.value)}
-                onClear={() => handleKeywordsChange('')}
-              />
-            </div>
-            <div className="max-h-[264px] overflow-y-auto p-1">
-              {filteredLabelList.map(label => (
-                <div
-                  key={label.name}
-                  className="flex cursor-pointer items-center gap-2 rounded-lg py-[6px] pr-2 pl-3 hover:bg-components-panel-on-panel-item-bg-hover"
-                  onClick={() => selectLabel(label)}
-                >
-                  <Checkbox
-                    className="shrink-0"
-                    checked={value.includes(label.name)}
-                    onCheck={noop}
+    <SelectFilterProvider>
+      <Select<string, true>
+        multiple
+        items={labelItems}
+        value={value}
+        onValueChange={(nextValue) => onChange(nextValue)}
+      >
+        {label ? <SelectLabel className="py-2 text-text-primary">{label}</SelectLabel> : null}
+        <SelectTrigger size="lg">
+          <SelectValue<string, true>>
+            {(selected) => (selected?.length ? selected.map(getTagLabel).join(', ') : placeholder)}
+          </SelectValue>
+          <SelectIcon />
+        </SelectTrigger>
+        <SelectPortal>
+          <SelectPositioner>
+            <SelectPopup>
+              <SelectInputGroup>
+                <span
+                  aria-hidden="true"
+                  className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+                />
+                <SelectInput
+                  aria-label={searchLabel}
+                  placeholder={searchLabel}
+                  spellCheck={false}
+                  enterKeyHint="search"
+                />
+                <SelectClear />
+              </SelectInputGroup>
+              <SelectEmpty>
+                <div className="flex flex-col items-center gap-1 p-1">
+                  <span
+                    aria-hidden="true"
+                    className="i-custom-vender-line-financeAndECommerce-tag-03 size-6 text-text-quaternary"
                   />
-                  <div title={label.label} className="grow truncate text-sm leading-5 text-text-secondary">{label.label}</div>
+                  <div className="text-xs leading-3.5 text-text-tertiary">
+                    {t(($) => $['tag.noTag'], { ns: 'common' })}
+                  </div>
                 </div>
-              ))}
-              {!filteredLabelList.length && (
-                <div className="flex flex-col items-center gap-1 p-3">
-                  <Tag03 className="h-6 w-6 text-text-quaternary" />
-                  <div className="text-xs leading-[14px] text-text-tertiary">{t('tag.noTag', { ns: 'common' })}</div>
-                </div>
-              )}
-            </div>
-          </div>
-        </PopoverContent>
-      </div>
-    </Popover>
+              </SelectEmpty>
+              <SelectList>
+                {labelList.map((item) => (
+                  <SelectItem<string> key={item.name} value={item.name}>
+                    <SelectItemText>{item.label}</SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                ))}
+              </SelectList>
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
+    </SelectFilterProvider>
   )
 }
 

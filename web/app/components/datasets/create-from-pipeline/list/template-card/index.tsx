@@ -1,30 +1,17 @@
 import type { PipelineTemplate } from '@/models/pipeline'
-import {
-  AlertDialog,
-  AlertDialogActions,
-  AlertDialogCancelButton,
-  AlertDialogConfirmButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from '@langgenius/dify-ui/alert-dialog'
-import { toast } from '@langgenius/dify-ui/toast'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
-import Modal from '@/app/components/base/modal'
+import { useNavigate } from 'react-router'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
+import { prepareNewPipeline } from '@/app/components/rag-pipeline/utils/imported-draft'
+import { selectPipelineTemplate } from '@/app/components/rag-pipeline/utils/query-select'
 import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
-import { useRouter } from '@/next/navigation'
-import { useCreatePipelineDatasetFromCustomized } from '@/service/knowledge/use-create-dataset'
-import { useInvalidDatasetList } from '@/service/knowledge/use-dataset'
-import {
-  useDeleteTemplate,
-  useExportTemplateDSL,
-  useInvalidCustomizedTemplateList,
-  usePipelineTemplateById,
-} from '@/service/use-pipeline'
+import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
+import { getErrorMessage } from '@/utils/error-message'
 import Actions from './actions'
 import Content from './content'
 import Details from './details'
@@ -32,172 +19,142 @@ import EditPipelineInfo from './edit-pipeline-info'
 
 type TemplateCardProps = {
   pipeline: PipelineTemplate
-  showMoreOperations?: boolean
+  onDelete?: (id: string) => void
   type: 'customized' | 'built-in'
 }
 
-const TemplateCard = ({
-  pipeline,
-  showMoreOperations = true,
-  type,
-}: TemplateCardProps) => {
-  const { t } = useTranslation()
-  const { push } = useRouter()
+const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
+  const { t } = useTranslation(['common', 'datasetPipeline'])
+  const navigate = useNavigate()
   const [showEditModal, setShowEditModal] = useState(false)
-  const [showDeleteConfirm, setShowConfirmDelete] = useState(false)
-  const [showDetailModal, setShowDetailModal] = useState(false)
 
-  const { refetch: getPipelineTemplateInfo } = usePipelineTemplateById({
-    template_id: pipeline.id,
-    type,
-  }, false)
-  const { mutateAsync: createDataset } = useCreatePipelineDatasetFromCustomized()
+  const { refetch: getPipelineTemplateInfo } = useQuery(
+    consoleQuery.rag.pipeline.templates.byTemplateId.get.queryOptions({
+      input: { params: { template_id: pipeline.id }, query: { type } },
+      enabled: false,
+      select: selectPipelineTemplate,
+      // handleUseTemplate fetches on demand and reports a failure itself.
+      meta: { errorToast: false },
+    }),
+  )
+  const { mutate: createDataset } = useMutation(
+    consoleQuery.rag.pipeline.dataset.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
   const { handleCheckPluginDependencies } = usePluginDependencies()
-  const invalidDatasetList = useInvalidDatasetList()
 
-  const handleUseTemplate = useCallback(async () => {
-    const { data: pipelineTemplateInfo } = await getPipelineTemplateInfo()
-    if (!pipelineTemplateInfo) {
-      toast.error(t('creation.errorTip', { ns: 'datasetPipeline' }))
+  const handleUseTemplate = async () => {
+    const { data: pipelineTemplateInfo, error } = await getPipelineTemplateInfo()
+    if (error || !pipelineTemplateInfo) {
+      toast.error(
+        getErrorMessage(error) ?? t(($) => $['creation.errorTip'], { ns: 'datasetPipeline' }),
+      )
       return
     }
     const request = {
       yaml_content: pipelineTemplateInfo.export_data,
+      icon_info: pipelineTemplateInfo.icon_info,
     }
-    await createDataset(request, {
-      onSuccess: async (newDataset) => {
-        toast.success(t('creation.successTip', { ns: 'datasetPipeline' }))
-        invalidDatasetList()
-        if (newDataset.pipeline_id)
-          await handleCheckPluginDependencies(newDataset.pipeline_id, true)
-        trackEvent('create_datasets_with_pipeline', {
-          template_name: pipeline.name,
-          template_id: pipeline.id,
-          template_type: type,
-        })
-        push(`/datasets/${newDataset.dataset_id}/pipeline`)
+    createDataset(
+      { body: request },
+      {
+        onSuccess: async (newDataset) => {
+          toast.success(t(($) => $['creation.successTip'], { ns: 'datasetPipeline' }))
+          if (newDataset.pipeline_id) {
+            await prepareNewPipeline(newDataset.pipeline_id, handleCheckPluginDependencies)
+          }
+          trackEvent('create_datasets_with_pipeline', {
+            template_name: pipeline.name,
+            template_id: pipeline.id,
+            template_type: type,
+          })
+          void navigate(`/datasets/${newDataset.dataset_id}/pipeline`)
+        },
+        onError: (error) => {
+          toast.error(
+            getErrorMessage(error) ?? t(($) => $['creation.errorTip'], { ns: 'datasetPipeline' }),
+          )
+        },
       },
-      onError: () => {
-        toast.error(t('creation.errorTip', { ns: 'datasetPipeline' }))
-      },
-    })
-  }, [getPipelineTemplateInfo, createDataset, t, handleCheckPluginDependencies, push, invalidDatasetList, pipeline.name, pipeline.id, type])
+    )
+  }
 
-  const handleShowTemplateDetails = useCallback(() => {
-    setShowDetailModal(true)
-  }, [])
-
-  const openEditModal = useCallback(() => {
+  const openEditModal = () => {
     setShowEditModal(true)
-  }, [])
+  }
 
-  const closeEditModal = useCallback(() => {
+  const closeEditModal = () => {
     setShowEditModal(false)
-  }, [])
+  }
 
-  const closeDetailsModal = useCallback(() => {
-    setShowDetailModal(false)
-  }, [])
+  const { mutate: exportPipelineDSL, isPending: isExporting } = useMutation(
+    consoleQuery.rag.pipeline.customized.templates.byTemplateId.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
 
-  const { mutateAsync: exportPipelineDSL, isPending: isExporting } = useExportTemplateDSL()
-
-  const handleExportDSL = useCallback(async () => {
-    if (isExporting)
-      return
-    await exportPipelineDSL(pipeline.id, {
-      onSuccess: (res) => {
-        const blob = new Blob([res.data], { type: 'application/yaml' })
-        downloadBlob({ data: blob, fileName: `${pipeline.name}.pipeline` })
-        toast.success(t('exportDSL.successTip', { ns: 'datasetPipeline' }))
+  const handleExportDSL = () => {
+    if (isExporting) return
+    exportPipelineDSL(
+      { params: { template_id: pipeline.id } },
+      {
+        onSuccess: (res) => {
+          const blob = new Blob([res.data], { type: 'application/yaml' })
+          downloadBlob({ data: blob, fileName: `${pipeline.name}.pipeline` })
+          toast.success(t(($) => $['exportDSL.successTip'], { ns: 'datasetPipeline' }))
+        },
+        onError: (error) => {
+          toast.error(
+            getErrorMessage(error) ?? t(($) => $['exportDSL.errorTip'], { ns: 'datasetPipeline' }),
+          )
+        },
       },
-      onError: () => {
-        toast.error(t('exportDSL.errorTip', { ns: 'datasetPipeline' }))
-      },
-    })
-  }, [t, isExporting, pipeline.id, pipeline.name, exportPipelineDSL])
-
-  const handleDelete = useCallback(() => {
-    setShowConfirmDelete(true)
-  }, [])
-
-  const onCancelDelete = useCallback(() => {
-    setShowConfirmDelete(false)
-  }, [])
-
-  const { mutateAsync: deletePipeline } = useDeleteTemplate()
-  const invalidCustomizedTemplateList = useInvalidCustomizedTemplateList()
-
-  const onConfirmDelete = useCallback(async () => {
-    await deletePipeline(pipeline.id, {
-      onSuccess: () => {
-        invalidCustomizedTemplateList()
-        setShowConfirmDelete(false)
-      },
-    })
-  }, [pipeline.id, deletePipeline, invalidCustomizedTemplateList])
+    )
+  }
 
   return (
-    <div className="group relative flex h-[132px] cursor-pointer flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg pb-3 shadow-xs shadow-shadow-shadow-3">
+    <div className="group relative flex h-33 cursor-pointer flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg pb-3 shadow-xs shadow-shadow-shadow-3">
       <Content
         name={pipeline.name}
         description={pipeline.description}
         iconInfo={pipeline.icon}
         chunkStructure={pipeline.chunk_structure}
       />
-      <Actions
-        onApplyTemplate={handleUseTemplate}
-        handleShowTemplateDetails={handleShowTemplateDetails}
-        showMoreOperations={showMoreOperations}
-        openEditModal={openEditModal}
-        handleExportDSL={handleExportDSL}
-        handleDelete={handleDelete}
-      />
-      {showEditModal && (
-        <Modal
-          isShow={showEditModal}
-          onClose={closeEditModal}
-          className="max-w-[520px] p-0"
-        >
-          <EditPipelineInfo
-            pipeline={pipeline}
-            onClose={closeEditModal}
-          />
-        </Modal>
-      )}
-      <AlertDialog open={showDeleteConfirm} onOpenChange={open => !open && onCancelDelete()}>
-        <AlertDialogContent>
-          <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
-            <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
-              {t('deletePipeline.title', { ns: 'datasetPipeline' })}
-            </AlertDialogTitle>
-            <AlertDialogDescription className="w-full system-md-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
-              {t('deletePipeline.content', { ns: 'datasetPipeline' })}
-            </AlertDialogDescription>
-          </div>
-          <AlertDialogActions>
-            <AlertDialogCancelButton>{t('operation.cancel', { ns: 'common' })}</AlertDialogCancelButton>
-            <AlertDialogConfirmButton onClick={onConfirmDelete}>
-              {t('operation.confirm', { ns: 'common' })}
-            </AlertDialogConfirmButton>
-          </AlertDialogActions>
-        </AlertDialogContent>
-      </AlertDialog>
-      {showDetailModal && (
-        <Modal
-          isShow={showDetailModal}
-          onClose={closeDetailsModal}
-          className="h-[calc(100vh-64px)] max-w-[1680px] rounded-3xl p-0"
+      <Dialog>
+        <Actions
+          onApplyTemplate={handleUseTemplate}
+          openEditModal={openEditModal}
+          handleExportDSL={handleExportDSL}
+          onDelete={onDelete ? () => onDelete(pipeline.id) : undefined}
+        />
+        <DialogContent
+          // oxlint-disable-next-line shadcn/no-restyle -- Full-page template preview keeps its larger radius.
+          className="h-dvh max-h-[calc(100dvh-4rem)] w-420 overflow-hidden rounded-3xl"
         >
           <Details
             id={pipeline.id}
             type={type}
-            onClose={closeDetailsModal}
+            name={pipeline.name}
             onApplyTemplate={handleUseTemplate}
           />
-        </Modal>
+        </DialogContent>
+      </Dialog>
+      {showEditModal && (
+        <Dialog
+          open={showEditModal}
+          disablePointerDismissal
+          onOpenChange={(open) => {
+            if (!open) closeEditModal()
+          }}
+        >
+          <DialogContent className="w-130">
+            <EditPipelineInfo pipeline={pipeline} onClose={closeEditModal} />
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   )
 }
 
-export default React.memo(TemplateCard)
+export default memo(TemplateCard)

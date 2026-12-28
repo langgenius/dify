@@ -1,17 +1,14 @@
-'use client'
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
 import type { TriggerEvent } from '@/app/components/plugins/types'
 import type { TriggerProviderApiEntity } from '@/app/components/workflow/block-selector/types'
-import { cn } from '@langgenius/dify-ui/cn'
+import { Separator } from '@langgenius/dify-ui/separator'
 import {
-  RiArrowLeftLine,
-  RiCloseLine,
-} from '@remixicon/react'
+  SheetBody,
+  SheetClose,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { useTranslation } from 'react-i18next'
-import ActionButton from '@/app/components/base/action-button'
-import Divider from '@/app/components/base/divider'
-import Drawer from '@/app/components/base/drawer'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import Description from '@/app/components/plugins/card/base/description'
@@ -19,21 +16,16 @@ import OrgInfo from '@/app/components/plugins/card/base/org-info'
 import { triggerEventParametersToFormSchemas } from '@/app/components/tools/utils/to-form-schema'
 import Field from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/show/field'
 
-type EventDetailDrawerProps = {
+type EventDetailContentProps = {
   eventInfo: TriggerEvent
   providerInfo: TriggerProviderApiEntity
-  onClose: () => void
 }
 
-const getType = (type: string, t: TFunction) => {
-  if (type === 'number-input')
-    return t('setBuiltInTools.number', { ns: 'tools' })
-  if (type === 'text-input')
-    return t('setBuiltInTools.string', { ns: 'tools' })
-  if (type === 'checkbox')
-    return 'boolean'
-  if (type === 'file')
-    return t('setBuiltInTools.file', { ns: 'tools' })
+const getType = (type: string, t: TFunction<['tools']>) => {
+  if (type === 'number-input') return t(($) => $['setBuiltInTools.number'], { ns: 'tools' })
+  if (type === 'text-input') return t(($) => $['setBuiltInTools.string'], { ns: 'tools' })
+  if (type === 'checkbox') return 'boolean'
+  if (type === 'file') return t(($) => $['setBuiltInTools.file'], { ns: 'tools' })
   return type
 }
 
@@ -43,33 +35,32 @@ const convertSchemaToField = (schema: any): any => {
     type: Array.isArray(schema.type) ? schema.type[0] : schema.type || 'string',
   }
 
-  if (schema.description)
-    field.description = schema.description
+  if (schema.description) field.description = schema.description
 
   if (schema.properties) {
-    field.properties = Object.entries(schema.properties).reduce((acc, [key, value]: [string, any]) => ({
-      ...acc,
-      [key]: convertSchemaToField(value),
-    }), {})
+    field.properties = Object.entries(schema.properties).reduce(
+      (acc, [key, value]: [string, any]) => ({
+        ...acc,
+        [key]: convertSchemaToField(value),
+      }),
+      {},
+    )
   }
 
-  if (schema.required)
-    field.required = schema.required
+  if (schema.required) field.required = schema.required
 
-  if (schema.items)
-    field.items = convertSchemaToField(schema.items)
+  if (schema.items) field.items = convertSchemaToField(schema.items)
 
-  if (schema.enum)
-    field.enum = schema.enum
+  if (schema.enum) field.enum = schema.enum
 
   return field
 }
 
-export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
-  const { eventInfo, providerInfo, onClose } = props
+export const EventDetailContent = ({ eventInfo, providerInfo }: EventDetailContentProps) => {
   const language = useLanguage()
-  const { t } = useTranslation()
+  const { t } = useTranslation(['tools', 'common', 'plugin', 'pluginTrigger'])
   const parametersSchemas = triggerEventParametersToFormSchemas(eventInfo.parameters)
+  const title = eventInfo?.identity?.label[language]
 
   // Convert output_schema properties to array for direct rendering
   const outputFields = eventInfo.output_schema?.properties
@@ -81,68 +72,71 @@ export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
     : []
 
   return (
-    <Drawer
-      isOpen
-      clickOutsideNotOpen={false}
-      onClose={onClose}
-      footer={null}
-      mask={false}
-      positionCenter={false}
-      panelClassName={cn('mt-[64px] mr-2 mb-2 w-[420px]! max-w-[420px]! justify-start rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg! p-0! shadow-xl')}
-    >
-      <div className="relative border-b border-divider-subtle p-4 pb-3">
-        <div className="absolute top-3 right-3">
-          <ActionButton onClick={onClose}>
-            <RiCloseLine className="h-4 w-4" />
-          </ActionButton>
-        </div>
-        <div
-          className="mb-2 flex cursor-pointer items-center gap-1 system-xs-semibold-uppercase text-text-accent-secondary"
-          onClick={onClose}
-        >
-          <RiArrowLeftLine className="h-4 w-4" />
-          {t('detailPanel.operation.back', { ns: 'plugin' })}
-        </div>
+    <>
+      <div className="relative shrink-0 border-b border-divider-subtle p-4 pb-3">
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+        <SheetClose className="mb-2 flex items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid">
+          <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
+          {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
+        </SheetClose>
         <div className="flex items-center gap-1">
-          <Icon size="tiny" className="h-6 w-6" src={providerInfo.icon!} />
+          <Icon
+            size="tiny"
+            src={providerInfo.icon}
+            darkSrc={providerInfo.icon_dark}
+            category="trigger"
+          />
           <OrgInfo
             packageNameClassName="w-auto"
             orgName={providerInfo.author}
             packageName={providerInfo.name.split('/').pop() || ''}
           />
         </div>
-        <div className="mt-1 system-md-semibold text-text-primary">{eventInfo?.identity?.label[language]}</div>
-        <Description className="mt-3 mb-2 h-auto" text={eventInfo.description[language]!} descriptionLineRows={2}></Description>
+        <SheetTitle className="sr-only">{title}</SheetTitle>
+        <div aria-hidden="true" className="mt-1 system-md-semibold text-text-primary">
+          {title}
+        </div>
+        <Description
+          className="mt-3 mb-2 h-auto"
+          text={eventInfo.description[language]!}
+          descriptionLineRows={2}
+        />
       </div>
-      <div className="flex h-full flex-col gap-2 overflow-y-auto px-4 pt-4 pb-2">
-        <div className="system-sm-semibold-uppercase text-text-secondary">{t('setBuiltInTools.parameters', { ns: 'tools' })}</div>
-        {parametersSchemas.length > 0
-          ? (
-              parametersSchemas.map((item, index) => (
-                <div key={index} className="py-1">
-                  <div className="flex items-center gap-2">
-                    <div className="code-sm-semibold text-text-secondary">{item.label[language]}</div>
-                    <div className="system-xs-regular text-text-tertiary">
-                      {getType(item.type, t)}
-                    </div>
-                    {item.required && (
-                      <div className="system-xs-medium text-text-warning-secondary">{t('setBuiltInTools.required', { ns: 'tools' })}</div>
-                    )}
+      <SheetBody className="flex flex-col gap-2">
+        <div className="pt-2 system-sm-semibold-uppercase text-text-secondary">
+          {t(($) => $['setBuiltInTools.parameters'], { ns: 'tools' })}
+        </div>
+        {parametersSchemas.length > 0 ? (
+          parametersSchemas.map((item, index) => (
+            <div key={index} className="py-1">
+              <div className="flex items-center gap-2">
+                <div className="code-sm-semibold text-text-secondary">{item.label[language]}</div>
+                <div className="system-xs-regular text-text-tertiary">{getType(item.type, t)}</div>
+                {item.required && (
+                  <div className="system-xs-medium text-text-warning-secondary">
+                    {t(($) => $['setBuiltInTools.required'], { ns: 'tools' })}
                   </div>
-                  {item.description && (
-                    <div className="mt-0.5 system-xs-regular text-text-tertiary">
-                      {item.description?.[language]}
-                    </div>
-                  )}
+                )}
+              </div>
+              {item.description && (
+                <div className="mt-0.5 system-xs-regular text-text-tertiary">
+                  {item.description?.[language]}
                 </div>
-              ))
-            )
-          : <div className="system-xs-regular text-text-tertiary">{t('events.item.noParameters', { ns: 'pluginTrigger' })}</div>}
-        <Divider className="mt-1 mb-2 h-px" />
+              )}
+            </div>
+          ))
+        ) : (
+          <div className="system-xs-regular text-text-tertiary">
+            {t(($) => $['events.item.noParameters'], { ns: 'pluginTrigger' })}
+          </div>
+        )}
+        <Separator className="mt-1 mb-2" />
         <div className="flex flex-col gap-2">
-          <div className="system-sm-semibold-uppercase text-text-secondary">{t('events.output', { ns: 'pluginTrigger' })}</div>
-          <div className="relative left-[-7px]">
-            {outputFields.map(item => (
+          <div className="system-sm-semibold-uppercase text-text-secondary">
+            {t(($) => $['events.output'], { ns: 'pluginTrigger' })}
+          </div>
+          <div className="relative -inset-s-1.75">
+            {outputFields.map((item) => (
               <Field
                 key={item.name}
                 name={item.name}
@@ -153,7 +147,7 @@ export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
             ))}
           </div>
         </div>
-      </div>
-    </Drawer>
+      </SheetBody>
+    </>
   )
 }

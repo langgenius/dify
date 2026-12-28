@@ -1,32 +1,27 @@
-import type { FC } from 'react'
 import type { QuestionClassifierNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import { FieldCollapse } from '@/app/components/workflow/nodes/_base/components/collapse'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/components/output-vars'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
+import ClassList from '../_base/components/branch-list/class-list'
 import ConfigVision from '../_base/components/config-vision'
 import VarReferencePicker from '../_base/components/variable/var-reference-picker'
 import AdvancedSetting from './components/advanced-setting'
-import ClassList from './components/class-list'
 import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.questionClassifiers'
 
-const Panel: FC<NodePanelProps<QuestionClassifierNodeType>> = ({
-  id,
-  data,
-}) => {
-  const { t } = useTranslation()
+const Panel = ({ id, data }: NodePanelProps<QuestionClassifierNodeType>) => {
+  const { t } = useTranslation(['workflow', 'workflowModels'])
 
   const {
     readOnly,
     inputs,
     handleModelChanged,
-    isChatMode,
+    isChatflow,
     isChatModel,
     handleCompletionParamsChange,
     handleQueryVarChange,
@@ -48,10 +43,7 @@ const Panel: FC<NodePanelProps<QuestionClassifierNodeType>> = ({
   return (
     <div className="pt-2">
       <div className="space-y-4 px-4">
-        <Field
-          title={t(`${i18nPrefix}.model`, { ns: 'workflow' })}
-          required
-        >
+        <Field title={t(($) => $[`${i18nPrefix}.model`], { ns: 'workflow' })} required>
           <ModelParameterModal
             popupClassName="w-[387px]!"
             isInWorkflow
@@ -68,10 +60,7 @@ const Panel: FC<NodePanelProps<QuestionClassifierNodeType>> = ({
             availableNodes={availableNodesWithParent}
           />
         </Field>
-        <Field
-          title={t(`${i18nPrefix}.inputVars`, { ns: 'workflow' })}
-          required
-        >
+        <Field title={t(($) => $[`${i18nPrefix}.inputVars`], { ns: 'workflow' })} required>
           <VarReferencePicker
             readonly={readOnly}
             isShowNodeName
@@ -101,17 +90,15 @@ const Panel: FC<NodePanelProps<QuestionClassifierNodeType>> = ({
         />
         <Split />
       </div>
-      <FieldCollapse
-        title={t(`${i18nPrefix}.advancedSetting`, { ns: 'workflow' })}
-      >
+      <FieldCollapse title={t(($) => $[`${i18nPrefix}.advancedSetting`], { ns: 'workflowModels' })}>
         <AdvancedSetting
-          hideMemorySetting={!isChatMode}
+          hideMemorySetting={!isChatflow}
           instruction={inputs.instruction}
           onInstructionChange={handleInstructionChange}
           memory={inputs.memory}
           onMemoryChange={handleMemoryChange}
           readonly={readOnly}
-          isChatApp={isChatMode}
+          isChatApp={isChatflow}
           isChatModel={isChatModel}
           hasSetBlockStatus={hasSetBlockStatus}
           nodesOutputVars={availableVars}
@@ -125,12 +112,21 @@ const Panel: FC<NodePanelProps<QuestionClassifierNodeType>> = ({
             <VarItem
               name="class_name"
               type="string"
-              description={t(`${i18nPrefix}.outputVars.className`, { ns: 'workflow' })}
+              description={t(($) => $[`${i18nPrefix}.outputVars.className`], {
+                ns: 'workflowModels',
+              })}
+            />
+            <VarItem
+              name="class_label"
+              type="string"
+              description={t(($) => $[`${i18nPrefix}.outputVars.classLabel`], {
+                ns: 'workflowModels',
+              })}
             />
             <VarItem
               name="usage"
               type="object"
-              description={t(`${i18nPrefix}.outputVars.usage`, { ns: 'workflow' })}
+              description={t(($) => $[`${i18nPrefix}.outputVars.usage`], { ns: 'workflowModels' })}
             />
           </>
         </OutputVars>
@@ -139,4 +135,4 @@ const Panel: FC<NodePanelProps<QuestionClassifierNodeType>> = ({
   )
 }
 
-export default React.memo(Panel)
+export default Panel

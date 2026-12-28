@@ -1,13 +1,25 @@
-import type { Emoji, WorkflowToolProviderOutputParameter, WorkflowToolProviderParameter, WorkflowToolProviderRequest, WorkflowToolProviderResponse } from '@/app/components/tools/types'
-import type { InputVar, Variable } from '@/app/components/workflow/types'
+import type {
+  Emoji,
+  WorkflowToolOutputVariable,
+  WorkflowToolProviderOutputParameter,
+  WorkflowToolProviderParameter,
+  WorkflowToolProviderRequest,
+  WorkflowToolProviderResponse,
+} from '@/app/components/tools/types'
+import type { InputVar } from '@/app/components/workflow/types'
 import type { PublishWorkflowParams } from '@/types/workflow'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useAppContext } from '@/context/app-context'
-import { useRouter } from '@/next/navigation'
-import { createWorkflowToolProvider, saveWorkflowToolProvider } from '@/service/tools'
-import { useInvalidateAllWorkflowTools, useInvalidateWorkflowToolDetailByAppID, useWorkflowToolDetailByAppID } from '@/service/use-tools'
+import { selectWorkflowToolDetail } from '@/app/components/tools/utils/query-select'
+import {
+  toWorkflowToolCreateBody,
+  toWorkflowToolUpdateBody,
+} from '@/app/components/tools/utils/request-body'
+import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { getErrorMessage } from '@/utils/error-message'
 
 // region Pure helpers
 
@@ -19,27 +31,22 @@ export function isParametersOutdated(
   detail: WorkflowToolProviderResponse | undefined,
   inputs: InputVar[] | undefined,
 ): boolean {
-  if (!detail)
-    return false
-  if (detail.tool.parameters.length !== (inputs?.length ?? 0))
-    return true
+  if (!detail) return false
+  if (detail.tool.parameters.length !== (inputs?.length ?? 0)) return true
 
   for (const item of inputs || []) {
-    const param = detail.tool.parameters.find(p => p.name === item.variable)
-    if (!param)
-      return true
-    if (param.required !== item.required)
-      return true
+    const param = detail.tool.parameters.find((p) => p.name === item.variable)
+    if (!param) return true
+    if (param.required !== item.required) return true
     const needsStringType = item.type === 'paragraph' || item.type === 'text-input'
-    if (needsStringType && param.type !== 'string')
-      return true
+    if (needsStringType && param.type !== 'string') return true
   }
 
   return false
 }
 
 function buildNewParameters(inputs?: InputVar[]): WorkflowToolProviderParameter[] {
-  return (inputs || []).map(item => ({
+  return (inputs || []).map((item) => ({
     name: item.variable,
     description: '',
     form: 'llm',
@@ -53,7 +60,7 @@ function buildExistingParameters(
   detail: WorkflowToolProviderResponse,
 ): WorkflowToolProviderParameter[] {
   return (inputs || []).map((item) => {
-    const matched = detail.tool.parameters.find(p => p.name === item.variable)
+    const matched = detail.tool.parameters.find((p) => p.name === item.variable)
     return {
       name: item.variable,
       required: item.required,
@@ -64,16 +71,19 @@ function buildExistingParameters(
   })
 }
 
-function buildNewOutputParameters(outputs?: Variable[]): WorkflowToolProviderOutputParameter[] {
-  return (outputs || []).map(item => ({
+function buildNewOutputParameters(
+  outputs?: WorkflowToolOutputVariable[],
+): WorkflowToolProviderOutputParameter[] {
+  return (outputs || []).map((item) => ({
     name: item.variable,
     description: '',
     type: item.value_type,
+    source: item.source,
   }))
 }
 
 function buildExistingOutputParameters(
-  outputs: Variable[] | undefined,
+  outputs: WorkflowToolOutputVariable[] | undefined,
   detail: WorkflowToolProviderResponse,
 ): WorkflowToolProviderOutputParameter[] {
   return (outputs || []).map((item) => {
@@ -82,6 +92,7 @@ function buildExistingOutputParameters(
       name: item.variable,
       description: found ? found.description : '',
       type: item.value_type,
+      source: item.source,
     }
   })
 }
@@ -89,6 +100,7 @@ function buildExistingOutputParameters(
 // endregion
 
 type UseConfigureButtonOptions = {
+  enabled: boolean
   published: boolean
   detailNeedUpdate: boolean
   workflowAppId: string
@@ -96,13 +108,15 @@ type UseConfigureButtonOptions = {
   name: string
   description: string
   inputs?: InputVar[]
-  outputs?: Variable[]
+  outputs?: WorkflowToolOutputVariable[]
   handlePublish: (params?: PublishWorkflowParams) => Promise<void>
   onRefreshData?: () => void
+  onConfigured?: () => void
 }
 
 export function useConfigureButton(options: UseConfigureButtonOptions) {
   const {
+    enabled,
     published,
     detailNeedUpdate,
     workflowAppId,
@@ -113,117 +127,110 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
     outputs,
     handlePublish,
     onRefreshData,
+    onConfigured,
   } = options
-
-  const { t } = useTranslation()
-  const router = useRouter()
-  const { isCurrentWorkspaceManager } = useAppContext()
-
-  const [showModal, setShowModal] = useState(false)
+  const { t } = useTranslation(['common'])
 
   // Data fetching via React Query
-  const { data: detail, isLoading } = useWorkflowToolDetailByAppID(workflowAppId, published)
+  const queryClient = useQueryClient()
+  const detailQueryKey = consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryKey({
+    input: { query: { workflow_app_id: workflowAppId } },
+  })
+  const { data: detail, isLoading } = useQuery(
+    consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryOptions({
+      input:
+        enabled && published && workflowAppId
+          ? { query: { workflow_app_id: workflowAppId } }
+          : skipToken,
+      select: selectWorkflowToolDetail,
+    }),
+  )
 
-  // Invalidation functions (store in ref for stable effect dependency)
-  const invalidateDetail = useInvalidateWorkflowToolDetailByAppID()
-  const invalidateAllWorkflowTools = useInvalidateAllWorkflowTools()
-
-  const invalidateDetailRef = useRef(invalidateDetail)
-  invalidateDetailRef.current = invalidateDetail
+  // The mutations below toast a failed save together with a failed publish.
+  const { mutateAsync: createWorkflowToolProvider } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.workflow.create.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const { mutateAsync: saveWorkflowToolProvider } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.workflow.update.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
 
   // Refetch when detailNeedUpdate becomes true
   useEffect(() => {
-    if (detailNeedUpdate)
-      invalidateDetailRef.current(workflowAppId)
-  }, [detailNeedUpdate, workflowAppId])
+    if (enabled && detailNeedUpdate) void invalidateQueryKeys(queryClient, [detailQueryKey])
+  }, [detailNeedUpdate, detailQueryKey, enabled, queryClient])
+
+  // Replaces a read already under way, which may predate the latest change.
+  const refreshDetail = () => void invalidateQueryKeys(queryClient, [detailQueryKey])
 
   // Computed values
-  const outdated = useMemo(
-    () => isParametersOutdated(detail, inputs),
-    [detail, inputs],
-  )
+  const outdated = isParametersOutdated(detail, inputs)
 
-  const payload = useMemo(() => {
-    const hasPublishedDetail = published && detail?.tool
-
-    const parameters = !published
-      ? buildNewParameters(inputs)
-      : hasPublishedDetail
-        ? buildExistingParameters(inputs, detail)
-        : []
-
-    const outputParameters = !published
-      ? buildNewOutputParameters(outputs)
-      : hasPublishedDetail
-        ? buildExistingOutputParameters(outputs, detail)
-        : []
-
-    return {
-      icon: detail?.icon || icon,
-      label: detail?.label || name,
-      name: detail?.name || '',
-      description: detail?.description || description,
-      parameters,
-      outputParameters,
-      labels: detail?.tool?.labels || [],
-      privacy_policy: detail?.privacy_policy || '',
-      ...(published
-        ? { workflow_tool_id: detail?.workflow_tool_id }
-        : { workflow_app_id: workflowAppId }),
-    }
-  }, [detail, published, workflowAppId, icon, name, description, inputs, outputs])
-
-  // Modal controls (stable callbacks)
-  const openModal = useCallback(() => setShowModal(true), [])
-  const closeModal = useCallback(() => setShowModal(false), [])
-  const navigateToTools = useCallback(
-    () => router.push('/tools?category=workflow'),
-    [router],
-  )
-
-  // Mutation handlers (not memoized — only used in conditionally-rendered modal)
-  const handleCreate = async (data: WorkflowToolProviderRequest & { workflow_app_id: string }) => {
-    try {
-      await createWorkflowToolProvider(data)
-      invalidateAllWorkflowTools()
-      onRefreshData?.()
-      invalidateDetail(workflowAppId)
-      toast.success(t('api.actionSuccess', { ns: 'common' }))
-      setShowModal(false)
-    }
-    catch (e) {
-      toast.error((e as Error).message)
-    }
+  const createPayload = {
+    icon,
+    label: name,
+    name: '',
+    description,
+    parameters: buildNewParameters(inputs),
+    outputParameters: buildNewOutputParameters(outputs),
+    labels: [],
+    privacy_policy: '',
+    workflow_app_id: workflowAppId,
   }
+  const getUpdatePayload = (detail: WorkflowToolProviderResponse) => ({
+    icon: detail.icon,
+    label: detail.label || name,
+    name: detail.name,
+    description: detail.description || description,
+    parameters: buildExistingParameters(inputs, detail),
+    outputParameters: buildExistingOutputParameters(outputs, detail),
+    labels: detail.tool.labels,
+    privacy_policy: detail.privacy_policy,
+    workflow_tool_id: detail.workflow_tool_id,
+  })
 
-  const handleUpdate = async (data: WorkflowToolProviderRequest & Partial<{
-    workflow_app_id: string
-    workflow_tool_id: string
-  }>) => {
-    try {
+  const handleConfigured = () => {
+    onRefreshData?.()
+    toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+    onConfigured?.()
+  }
+  // Publishing and saving are one action for the user, pending and failing as one.
+  const creation = useMutation({
+    mutationFn: async (data: WorkflowToolProviderRequest & { workflow_app_id: string }) => {
       await handlePublish()
-      await saveWorkflowToolProvider(data)
-      onRefreshData?.()
-      invalidateAllWorkflowTools()
-      invalidateDetail(workflowAppId)
-      toast.success(t('api.actionSuccess', { ns: 'common' }))
-      setShowModal(false)
-    }
-    catch (e) {
-      toast.error((e as Error).message)
-    }
-  }
+      await createWorkflowToolProvider({ body: toWorkflowToolCreateBody(data) })
+    },
+    onSuccess: handleConfigured,
+    onError: (error) => toast.error(getErrorMessage(error)),
+    meta: { errorToast: false },
+  })
+  const update = useMutation({
+    mutationFn: async (
+      data: WorkflowToolProviderRequest &
+        Partial<{
+          workflow_app_id: string
+          workflow_tool_id: string
+        }>,
+    ) => {
+      await handlePublish()
+      await saveWorkflowToolProvider({ body: toWorkflowToolUpdateBody(data) })
+    },
+    onSuccess: handleConfigured,
+    onError: (error) => toast.error(getErrorMessage(error)),
+    meta: { errorToast: false },
+  })
 
   return {
-    showModal,
     isLoading,
     outdated,
-    payload,
-    isCurrentWorkspaceManager,
-    openModal,
-    closeModal,
-    handleCreate,
-    handleUpdate,
-    navigateToTools,
+    refreshDetail,
+    isSaving: creation.isPending || update.isPending,
+    createPayload,
+    getUpdatePayload,
+    handleCreate: creation.mutate,
+    handleUpdate: update.mutate,
   }
 }

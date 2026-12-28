@@ -1,44 +1,61 @@
-import type { FC } from 'react'
-import type { VersionHistory } from '@/types/workflow'
-import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import type { WorkflowVersionListItem } from '@/service/workflow-queries'
+import {
+  AlertDialog,
+  AlertDialogCancelButton,
+  AlertDialogConfirmButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@langgenius/dify-ui/alert-dialog'
 import { useTranslation } from 'react-i18next'
-import Modal from '@/app/components/base/modal'
+import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 
 type DeleteConfirmModalProps = {
   isOpen: boolean
-  versionInfo: VersionHistory
+  versionInfo: WorkflowVersionListItem
   onClose: () => void
   onDelete: (id: string) => void
 }
 
-const DeleteConfirmModal: FC<DeleteConfirmModalProps> = ({
+const DeleteConfirmModal = ({
   isOpen,
   versionInfo,
   onClose,
   onDelete,
-}) => {
-  const { t } = useTranslation()
+}: DeleteConfirmModalProps) => {
+  const { t } = useTranslation(['common', 'workflowHistory'])
 
   return (
-    <Modal className="p-0" isShow={isOpen} onClose={onClose}>
-      <div className="flex flex-col gap-y-2 p-6 pb-4">
-        <div className="title-2xl-semi-bold text-text-primary">
-          {`${t('operation.delete', { ns: 'common' })} ${versionInfo.marked_name || t('versionHistory.defaultName', { ns: 'workflow' })}`}
-        </div>
-        <p className="system-md-regular text-text-secondary">
-          {t('versionHistory.deletionTip', { ns: 'workflow' })}
-        </p>
-      </div>
-      <div className="flex items-center justify-end gap-x-2 p-6">
-        <Button onClick={onClose}>
-          {t('operation.cancel', { ns: 'common' })}
-        </Button>
-        <Button variant="primary" tone="destructive" onClick={onDelete.bind(null, versionInfo.id)}>
-          {t('operation.delete', { ns: 'common' })}
-        </Button>
-      </div>
-    </Modal>
+    <AlertDialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {`${t(($) => $['operation.delete'], { ns: 'common' })} ${getWorkflowVersionName(
+              versionInfo,
+              t(($) => $['versionHistory.defaultName'], { ns: 'workflowHistory' }),
+            )}`}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {t(($) => $['versionHistory.deletionTip'], { ns: 'workflowHistory' })}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancelButton>
+            {t(($) => $['operation.cancel'], { ns: 'common' })}
+          </AlertDialogCancelButton>
+          <AlertDialogConfirmButton onClick={onDelete.bind(null, versionInfo.id)}>
+            {t(($) => $['operation.delete'], { ns: 'common' })}
+          </AlertDialogConfirmButton>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 

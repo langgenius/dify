@@ -1,14 +1,9 @@
-import type { WorkflowHistoryEventMeta } from '../workflow-history-store'
-import { debounce } from 'es-toolkit/compat'
-import {
-  useCallback,
-  useRef,
-  useState,
-} from 'react'
+import type { WorkflowHistoryEventMeta } from '../store/workflow/history-slice'
+import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
+import debounce from 'es-toolkit/compat/debounce'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  useStoreApi,
-} from 'reactflow'
+import { useStoreApi } from 'reactflow'
 import { useWorkflowHistoryStore } from '../workflow-history-store'
 
 /**
@@ -34,6 +29,7 @@ export const WorkflowHistoryEvent = {
   NoteChange: 'NoteChange',
   NoteDelete: 'NoteDelete',
   LayoutOrganize: 'LayoutOrganize',
+  HumanInputMigration: 'HumanInputMigration',
 } as const
 
 export type WorkflowHistoryEventT = keyof typeof WorkflowHistoryEvent
@@ -41,44 +37,46 @@ export type WorkflowHistoryEventT = keyof typeof WorkflowHistoryEvent
 export const useWorkflowHistory = () => {
   const store = useStoreApi()
   const { store: workflowHistoryStore } = useWorkflowHistoryStore()
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
 
   const [undoCallbacks, setUndoCallbacks] = useState<(() => void)[]>([])
   const [redoCallbacks, setRedoCallbacks] = useState<(() => void)[]>([])
 
-  const onUndo = useCallback((callback: () => void) => {
-    setUndoCallbacks(prev => [...prev, callback])
-    return () => setUndoCallbacks(prev => prev.filter(cb => cb !== callback))
-  }, [])
+  const onUndo = (callback: () => void) => {
+    setUndoCallbacks((prev) => [...prev, callback])
+    return () => setUndoCallbacks((prev) => prev.filter((cb) => cb !== callback))
+  }
 
-  const onRedo = useCallback((callback: () => void) => {
-    setRedoCallbacks(prev => [...prev, callback])
-    return () => setRedoCallbacks(prev => prev.filter(cb => cb !== callback))
-  }, [])
+  const onRedo = (callback: () => void) => {
+    setRedoCallbacks((prev) => [...prev, callback])
+    return () => setRedoCallbacks((prev) => prev.filter((cb) => cb !== callback))
+  }
 
-  const undo = useCallback(() => {
+  const undo = () => {
     workflowHistoryStore.temporal.getState().undo()
-    undoCallbacks.forEach(callback => callback())
-  }, [undoCallbacks, workflowHistoryStore.temporal])
+    undoCallbacks.forEach((callback) => callback())
+  }
 
   const redo = useCallback(() => {
     workflowHistoryStore.temporal.getState().redo()
-    redoCallbacks.forEach(callback => callback())
+    redoCallbacks.forEach((callback) => callback())
   }, [redoCallbacks, workflowHistoryStore.temporal])
 
   // Some events may be triggered multiple times in a short period of time.
   // We debounce the history state update to avoid creating multiple history states
   // with minimal changes.
-  const saveStateToHistoryRef = useRef(debounce((event: WorkflowHistoryEventT, meta?: WorkflowHistoryEventMeta) => {
-    workflowHistoryStore.setState({
-      workflowHistoryEvent: event,
-      workflowHistoryEventMeta: meta,
-      nodes: store.getState().getNodes(),
-      edges: store.getState().edges,
-    })
-  }, 500))
+  const saveStateToHistoryRef = useRefWithInit(() =>
+    debounce((event: WorkflowHistoryEventT, meta?: WorkflowHistoryEventMeta) => {
+      workflowHistoryStore.setState({
+        workflowHistoryEvent: event,
+        workflowHistoryEventMeta: meta,
+        nodes: store.getState().getNodes(),
+        edges: store.getState().edges,
+      })
+    }, 500),
+  )
 
-  const saveStateToHistory = useCallback((event: WorkflowHistoryEventT, meta?: WorkflowHistoryEventMeta) => {
+  const saveStateToHistory = (event: WorkflowHistoryEventT, meta?: WorkflowHistoryEventMeta) => {
     switch (event) {
       case WorkflowHistoryEvent.NoteChange:
         // Hint: Note change does not trigger when note text changes,
@@ -99,6 +97,7 @@ export const useWorkflowHistory = () => {
       case WorkflowHistoryEvent.NoteAdd:
       case WorkflowHistoryEvent.LayoutOrganize:
       case WorkflowHistoryEvent.NoteDelete:
+      case WorkflowHistoryEvent.HumanInputMigration:
         saveStateToHistoryRef.current(event, meta)
         break
       default:
@@ -107,42 +106,44 @@ export const useWorkflowHistory = () => {
         // For example: UI state changes like selecting a node.
         break
     }
-  }, [])
+  }
 
-  const getHistoryLabel = useCallback((event: WorkflowHistoryEventT) => {
+  const getHistoryLabel = (event: WorkflowHistoryEventT) => {
     switch (event) {
       case WorkflowHistoryEvent.NodeTitleChange:
-        return t('changeHistory.nodeTitleChange', { ns: 'workflow' })
+        return t(($) => $['changeHistory.nodeTitleChange'], { ns: 'workflow' })
       case WorkflowHistoryEvent.NodeDescriptionChange:
-        return t('changeHistory.nodeDescriptionChange', { ns: 'workflow' })
+        return t(($) => $['changeHistory.nodeDescriptionChange'], { ns: 'workflow' })
       case WorkflowHistoryEvent.LayoutOrganize:
       case WorkflowHistoryEvent.NodeDragStop:
-        return t('changeHistory.nodeDragStop', { ns: 'workflow' })
+        return t(($) => $['changeHistory.nodeDragStop'], { ns: 'workflow' })
       case WorkflowHistoryEvent.NodeChange:
-        return t('changeHistory.nodeChange', { ns: 'workflow' })
+        return t(($) => $['changeHistory.nodeChange'], { ns: 'workflow' })
       case WorkflowHistoryEvent.NodeConnect:
-        return t('changeHistory.nodeConnect', { ns: 'workflow' })
+        return t(($) => $['changeHistory.nodeConnect'], { ns: 'workflow' })
       case WorkflowHistoryEvent.NodePaste:
-        return t('changeHistory.nodePaste', { ns: 'workflow' })
+        return t(($) => $['changeHistory.nodePaste'], { ns: 'workflow' })
       case WorkflowHistoryEvent.NodeDelete:
-        return t('changeHistory.nodeDelete', { ns: 'workflow' })
+        return t(($) => $['changeHistory.nodeDelete'], { ns: 'workflow' })
       case WorkflowHistoryEvent.NodeAdd:
-        return t('changeHistory.nodeAdd', { ns: 'workflow' })
+        return t(($) => $['changeHistory.nodeAdd'], { ns: 'workflow' })
       case WorkflowHistoryEvent.EdgeDelete:
       case WorkflowHistoryEvent.EdgeDeleteByDeleteBranch:
-        return t('changeHistory.edgeDelete', { ns: 'workflow' })
+        return t(($) => $['changeHistory.edgeDelete'], { ns: 'workflow' })
       case WorkflowHistoryEvent.NodeResize:
-        return t('changeHistory.nodeResize', { ns: 'workflow' })
+        return t(($) => $['changeHistory.nodeResize'], { ns: 'workflow' })
       case WorkflowHistoryEvent.NoteAdd:
-        return t('changeHistory.noteAdd', { ns: 'workflow' })
+        return t(($) => $['changeHistory.noteAdd'], { ns: 'workflow' })
       case WorkflowHistoryEvent.NoteChange:
-        return t('changeHistory.noteChange', { ns: 'workflow' })
+        return t(($) => $['changeHistory.noteChange'], { ns: 'workflow' })
       case WorkflowHistoryEvent.NoteDelete:
-        return t('changeHistory.noteDelete', { ns: 'workflow' })
+        return t(($) => $['changeHistory.noteDelete'], { ns: 'workflow' })
+      case WorkflowHistoryEvent.HumanInputMigration:
+        return t(($) => $['changeHistory.humanInputMigration'], { ns: 'workflow' })
       default:
         return 'Unknown Event'
     }
-  }, [t])
+  }
 
   return {
     store: workflowHistoryStore,

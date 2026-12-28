@@ -9,24 +9,24 @@ import { CrawlStep } from '@/models/datasets'
 import { TestRunStep } from '../types'
 
 export const useTestRunSteps = () => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetPipeline'])
   const [currentStep, setCurrentStep] = useState(1)
 
-  const handleNextStep = useCallback(() => {
-    setCurrentStep(preStep => preStep + 1)
-  }, [])
+  const handleNextStep = () => {
+    setCurrentStep((preStep) => preStep + 1)
+  }
 
-  const handleBackStep = useCallback(() => {
-    setCurrentStep(preStep => preStep - 1)
-  }, [])
+  const handleBackStep = () => {
+    setCurrentStep((preStep) => preStep - 1)
+  }
 
   const steps = [
     {
-      label: t('testRun.steps.dataSource', { ns: 'datasetPipeline' }),
+      label: t(($) => $['testRun.steps.dataSource'], { ns: 'datasetPipeline' }),
       value: TestRunStep.dataSource,
     },
     {
-      label: t('testRun.steps.documentProcessing', { ns: 'datasetPipeline' }),
+      label: t(($) => $['testRun.steps.documentProcessing'], { ns: 'datasetPipeline' }),
       value: TestRunStep.documentProcessing,
     },
   ]
@@ -41,7 +41,7 @@ export const useTestRunSteps = () => {
 
 export const useDatasourceOptions = () => {
   const nodes = useNodes<DataSourceNodeType>()
-  const datasourceNodes = nodes.filter(node => node.data.type === BlockEnum.DataSource)
+  const datasourceNodes = nodes.filter((node) => node.data.type === BlockEnum.DataSource)
 
   const options = useMemo(() => {
     const options: DataSourceOption[] = []
@@ -63,14 +63,8 @@ export const useOnlineDocument = () => {
   const dataSourceStore = useDataSourceStore()
 
   const clearOnlineDocumentData = useCallback(() => {
-    const {
-      setDocumentsData,
-      setSearchValue,
-      setSelectedPagesId,
-      setOnlineDocuments,
-      setCurrentDocument,
-    } = dataSourceStore.getState()
-    setDocumentsData([])
+    const { setSearchValue, setSelectedPagesId, setOnlineDocuments, setCurrentDocument } =
+      dataSourceStore.getState()
     setSearchValue('')
     setSelectedPagesId(new Set())
     setOnlineDocuments([])
@@ -86,13 +80,8 @@ export const useWebsiteCrawl = () => {
   const dataSourceStore = useDataSourceStore()
 
   const clearWebsiteCrawlData = useCallback(() => {
-    const {
-      setStep,
-      setCrawlResult,
-      setWebsitePages,
-      setPreviewIndex,
-      setCurrentWebsite,
-    } = dataSourceStore.getState()
+    const { setStep, setCrawlResult, setWebsitePages, setPreviewIndex, setCurrentWebsite } =
+      dataSourceStore.getState()
     setStep(CrawlStep.init)
     setCrawlResult(undefined)
     setCurrentWebsite(undefined)
@@ -109,13 +98,8 @@ export const useOnlineDrive = () => {
   const dataSourceStore = useDataSourceStore()
 
   const clearOnlineDriveData = useCallback(() => {
-    const {
-      setOnlineDriveFileList,
-      setBucket,
-      setPrefix,
-      setKeywords,
-      setSelectedFileIds,
-    } = dataSourceStore.getState()
+    const { setOnlineDriveFileList, setBucket, setPrefix, setKeywords, setSelectedFileIds } =
+      dataSourceStore.getState()
     setOnlineDriveFileList([])
     setBucket('')
     setPrefix([])

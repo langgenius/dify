@@ -1,40 +1,49 @@
-import { useThrottleFn } from 'ahooks'
-import * as React from 'react'
+import type { RefObject } from 'react'
+import { throttle } from 'es-toolkit/function'
+import { useLayoutEffect, useRef, useState } from 'react'
 
-export enum ScrollPosition {
-  belowTheWrap = 'belowTheWrap',
-  showing = 'showing',
-  aboveTheWrap = 'aboveTheWrap',
-}
+export const ScrollPosition = {
+  belowTheWrap: 'belowTheWrap',
+  showing: 'showing',
+  aboveTheWrap: 'aboveTheWrap',
+} as const
+
+export type ScrollPosition = (typeof ScrollPosition)[keyof typeof ScrollPosition]
 
 type Params = {
-  wrapElemRef: React.RefObject<HTMLElement | null>
-  nextToStickyELemRef: React.RefObject<HTMLElement | null>
+  wrapElemRef: RefObject<HTMLElement | null>
+  nextToStickyELemRef: RefObject<HTMLElement | null>
 }
-const useStickyScroll = ({
-  wrapElemRef,
-  nextToStickyELemRef,
-}: Params) => {
-  const [scrollPosition, setScrollPosition] = React.useState<ScrollPosition>(ScrollPosition.belowTheWrap)
-  const { run: handleScroll } = useThrottleFn(() => {
-    const wrapDom = wrapElemRef.current
-    const stickyDOM = nextToStickyELemRef.current
-    if (!wrapDom || !stickyDOM)
-      return
-    const { height: wrapHeight, top: wrapTop } = wrapDom.getBoundingClientRect()
-    const { top: nextToStickyTop } = stickyDOM.getBoundingClientRect()
-    let scrollPositionNew: ScrollPosition
+const useStickyScroll = ({ wrapElemRef, nextToStickyELemRef }: Params) => {
+  const [scrollPosition, setScrollPosition] = useState<ScrollPosition>(ScrollPosition.belowTheWrap)
+  const throttledScrollRef = useRef<(() => void) | null>(null)
 
-    if (nextToStickyTop - wrapTop >= wrapHeight)
-      scrollPositionNew = ScrollPosition.belowTheWrap
-    else if (nextToStickyTop <= wrapTop)
-      scrollPositionNew = ScrollPosition.aboveTheWrap
-    else
-      scrollPositionNew = ScrollPosition.showing
+  useLayoutEffect(() => {
+    const throttledScroll = throttle(() => {
+      const wrapDom = wrapElemRef.current
+      const stickyDOM = nextToStickyELemRef.current
+      if (!wrapDom || !stickyDOM) return
+      const { height: wrapHeight, top: wrapTop } = wrapDom.getBoundingClientRect()
+      const { top: nextToStickyTop } = stickyDOM.getBoundingClientRect()
+      let scrollPositionNew: ScrollPosition
 
-    if (scrollPosition !== scrollPositionNew)
+      if (nextToStickyTop - wrapTop >= wrapHeight) scrollPositionNew = ScrollPosition.belowTheWrap
+      else if (nextToStickyTop <= wrapTop) scrollPositionNew = ScrollPosition.aboveTheWrap
+      else scrollPositionNew = ScrollPosition.showing
+
       setScrollPosition(scrollPositionNew)
-  }, { wait: 100 })
+    }, 100)
+    throttledScrollRef.current = throttledScroll
+
+    return () => {
+      throttledScroll.cancel()
+      throttledScrollRef.current = null
+    }
+  }, [wrapElemRef, nextToStickyELemRef])
+
+  const handleScroll = () => {
+    throttledScrollRef.current?.()
+  }
 
   return {
     handleScroll,

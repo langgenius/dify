@@ -3,8 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { capitalize } from 'es-toolkit/string'
 import { memo } from 'react'
-import { Warning } from '@/app/components/base/icons/src/vender/line/alertsAndFeedback'
-import { isConversationVar, isENV, isGlobalVar, isRagVariableVar } from '../../utils'
+import { isConversationVar, isENV, isGlobalVar, isRagVariableVar } from '../../var-prefix'
 import { useVarColor } from '../hooks'
 import VariableIcon from './variable-icon'
 import VariableName from './variable-name'
@@ -17,6 +16,7 @@ const VariableLabel = ({
   variableType,
   className,
   errorMsg,
+  warningMsg,
   onClick,
   isExceptionVariable,
   ref,
@@ -24,66 +24,90 @@ const VariableLabel = ({
   rightSlot,
 }: VariablePayload) => {
   const varColorClassName = useVarColor(variables, isExceptionVariable)
-  const isShowNodeLabel = !(isENV(variables) || isConversationVar(variables) || isGlobalVar(variables) || isRagVariableVar(variables))
+  const message = errorMsg || warningMsg
+  const isShowNodeLabel = !(
+    isENV(variables) ||
+    isConversationVar(variables) ||
+    isGlobalVar(variables) ||
+    isRagVariableVar(variables)
+  )
 
-  const badge = (
-    <div
-      className={cn(
-        'inline-flex h-6 max-w-full items-center space-x-0.5 rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 shadow-xs',
-        className,
+  const badgeClassName = cn(
+    'inline-flex h-6 max-w-full items-center space-x-0.5 rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 shadow-xs',
+    onClick &&
+      'cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+    className,
+  )
+  const badgeChildren = (
+    <>
+      {isShowNodeLabel && <VariableNodeLabel nodeType={nodeType} nodeTitle={nodeTitle} />}
+      {notShowFullPath && (
+        <>
+          <span className="i-ri-more-line size-3 shrink-0 text-text-secondary" />
+          <span className="shrink-0 system-xs-regular text-divider-deep">/</span>
+        </>
       )}
-      onClick={onClick}
-      ref={ref}
-      {...(isExceptionVariable ? { 'data-testid': 'exception-variable' } : {})}
-    >
-      {isShowNodeLabel && (
-        <VariableNodeLabel
-          nodeType={nodeType}
-          nodeTitle={nodeTitle}
-        />
-      )}
-      {
-        notShowFullPath && (
-          <>
-            <span className="i-ri-more-line h-3 w-3 shrink-0 text-text-secondary" />
-            <div className="shrink-0 system-xs-regular text-divider-deep">/</div>
-          </>
-        )
-      }
-      <VariableIcon
-        variables={variables}
-        className={varColorClassName}
-      />
+      <VariableIcon variables={variables} className={varColorClassName} />
       <VariableName
         variables={variables}
         className={cn(varColorClassName)}
         notShowFullPath={notShowFullPath}
       />
-      {
-        !!variableType && (
-          <div className="shrink-0 system-xs-regular text-text-tertiary">
-            {capitalize(variableType)}
-          </div>
-        )
-      }
-      {
-        !!errorMsg && (
-          <Warning className="h-3 w-3 shrink-0 text-text-warning" />
-        )
-      }
-      {
-        rightSlot
-      }
-    </div>
+      {!!variableType && (
+        <span className="shrink-0 system-xs-regular text-text-tertiary">
+          {capitalize(variableType)}
+        </span>
+      )}
+      {!!message && (
+        <span
+          aria-hidden
+          className="i-custom-vender-line-alertsAndFeedback-warning size-3 shrink-0 text-text-warning"
+        />
+      )}
+      {rightSlot}
+    </>
+  )
+  const badge = onClick ? (
+    <span
+      role="button"
+      tabIndex={0}
+      className={badgeClassName}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          e.currentTarget.dispatchEvent(
+            new MouseEvent('click', {
+              bubbles: true,
+              cancelable: true,
+              ctrlKey: e.ctrlKey,
+              metaKey: e.metaKey,
+            }),
+          )
+        }
+      }}
+      ref={ref}
+      {...(isExceptionVariable ? { 'data-testid': 'exception-variable' } : {})}
+    >
+      {badgeChildren}
+    </span>
+  ) : (
+    <span
+      className={badgeClassName}
+      ref={ref}
+      {...(isExceptionVariable ? { 'data-testid': 'exception-variable' } : {})}
+    >
+      {badgeChildren}
+    </span>
   )
 
-  if (!errorMsg)
-    return badge
+  if (!message) return badge
 
   return (
     <Tooltip>
       <TooltipTrigger render={badge} />
-      <TooltipContent>{errorMsg}</TooltipContent>
+      <TooltipContent>{message}</TooltipContent>
     </Tooltip>
   )
 }

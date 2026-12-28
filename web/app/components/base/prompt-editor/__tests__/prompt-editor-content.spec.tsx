@@ -1,12 +1,14 @@
-import type { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import type { LexicalEditor } from 'lexical'
 import type { ComponentProps } from 'react'
-import type { EventEmitterValue } from '@/context/event-emitter'
-import { CodeNode } from '@lexical/code'
-import { LexicalComposer } from '@lexical/react/LexicalComposer'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
+import { CodeNode } from '@lexical/code-core'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import {
+  $getRoot,
+  $insertNodes,
+  $isElementNode,
   BLUR_COMMAND,
   COMMAND_PRIORITY_EDITOR,
   createCommand,
@@ -17,25 +19,45 @@ import { useEffect } from 'react'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextBlockNode } from '../plugins/context-block'
-import { CurrentBlockNode } from '../plugins/current-block'
+import { TestLexicalComposer } from '@/test/lexical'
+import { AgentOutputBlockNode } from '../plugins/agent-output-block/node'
+import { ContextBlockNode } from '../plugins/context-block/node'
+import { CurrentBlockNode } from '../plugins/current-block/node'
 import { CustomTextNode } from '../plugins/custom-text/node'
-import { ErrorMessageBlockNode } from '../plugins/error-message-block'
-import { HistoryBlockNode } from '../plugins/history-block'
-import { HITLInputNode } from '../plugins/hitl-input-block'
-import { LastRunBlockNode } from '../plugins/last-run-block'
-import { QueryBlockNode } from '../plugins/query-block'
-import { RequestURLBlockNode } from '../plugins/request-url-block'
+import { ErrorMessageBlockNode } from '../plugins/error-message-block/node'
+import { HistoryBlockNode } from '../plugins/history-block/node'
+import { HITLInputNode } from '../plugins/hitl-input-block/node'
+import { LastRunBlockNode } from '../plugins/last-run-block/node'
+import { QueryBlockNode } from '../plugins/query-block/node'
+import { RequestURLBlockNode } from '../plugins/request-url-block/node'
+import { RosterReferenceBlockNode } from '../plugins/roster-reference-block/node'
 import { PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER } from '../plugins/update-block'
 import { VariableValueBlockNode } from '../plugins/variable-value-block/node'
-import { WorkflowVariableBlockNode } from '../plugins/workflow-variable-block'
+import { WorkflowVariableBlockNode } from '../plugins/workflow-variable-block/node'
 import PromptEditorContent from '../prompt-editor-content'
 import { textToEditorState } from '../utils'
 
-type Captures = {
-  editor: LexicalEditor | null
-  eventEmitter: EventEmitter<EventEmitterValue> | null
+function createCaptures() {
+  let editor: LexicalEditor | null = null
+  let eventEmitter: EventEmitter<EventEmitterValue> | null = null
+
+  return {
+    get editor() {
+      return editor
+    },
+    get eventEmitter() {
+      return eventEmitter
+    },
+    setEditor(value: LexicalEditor) {
+      editor = value
+    },
+    setEventEmitter(value: EventEmitter<EventEmitterValue> | null) {
+      eventEmitter = value
+    },
+  }
 }
+
+type Captures = ReturnType<typeof createCaptures>
 
 const mockDOMRect = {
   x: 100,
@@ -59,8 +81,7 @@ const setSelectionOnEditable = (editable: HTMLElement) => {
   if (lexicalTextNode) {
     range.setStart(lexicalTextNode, 0)
     range.setEnd(lexicalTextNode, 1)
-  }
-  else {
+  } else {
     range.selectNodeContents(editable)
   }
 
@@ -74,11 +95,11 @@ const CaptureEditorAndEmitter = ({ captures }: { captures: Captures }) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
-    captures.editor = editor
+    captures.setEditor(editor)
   }, [captures, editor])
 
   useEffect(() => {
-    captures.eventEmitter = eventEmitter
+    captures.setEventEmitter(eventEmitter)
   }, [captures, eventEmitter])
 
   return null
@@ -88,9 +109,9 @@ const PromptEditorContentHarness = ({
   captures,
   initialText = '',
   ...props
-}: ComponentProps<typeof PromptEditorContent> & { captures: Captures, initialText?: string }) => (
+}: ComponentProps<typeof PromptEditorContent> & { captures: Captures; initialText?: string }) => (
   <EventEmitterContextProvider>
-    <LexicalComposer
+    <TestLexicalComposer
       initialConfig={{
         namespace: 'prompt-editor-content-test',
         editable: true,
@@ -108,10 +129,12 @@ const PromptEditorContentHarness = ({
           RequestURLBlockNode,
           WorkflowVariableBlockNode,
           VariableValueBlockNode,
+          RosterReferenceBlockNode,
           HITLInputNode,
           CurrentBlockNode,
           ErrorMessageBlockNode,
           LastRunBlockNode,
+          AgentOutputBlockNode,
         ],
         editorState: textToEditorState(initialText),
         onError: (error: Error) => {
@@ -121,7 +144,7 @@ const PromptEditorContentHarness = ({
     >
       <CaptureEditorAndEmitter captures={captures} />
       <PromptEditorContent {...props} />
-    </LexicalComposer>
+    </TestLexicalComposer>
   </EventEmitterContextProvider>
 )
 
@@ -130,7 +153,9 @@ describe('PromptEditorContent', () => {
     Range.prototype.getClientRects = vi.fn(() => {
       const rectList = [mockDOMRect] as unknown as DOMRectList
       Object.defineProperty(rectList, 'length', { value: 1 })
-      Object.defineProperty(rectList, 'item', { value: (index: number) => index === 0 ? mockDOMRect : null })
+      Object.defineProperty(rectList, 'item', {
+        value: (index: number) => (index === 0 ? mockDOMRect : null),
+      })
       return rectList
     })
     Range.prototype.getBoundingClientRect = vi.fn(() => mockDOMRect as DOMRect)
@@ -148,13 +173,13 @@ describe('PromptEditorContent', () => {
   // The extracted content shell should run with the real Lexical stack and forward editor commands through its composed plugins.
   describe('Rendering', () => {
     it('should render with real dependencies and forward update/focus/blur events', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const captures = createCaptures()
       const onEditorChange = vi.fn()
       const onFocus = vi.fn()
       const onBlur = vi.fn()
       const anchorElem = document.createElement('div')
 
-      const { container } = render(
+      render(
         <PromptEditorContentHarness
           captures={captures}
           compact={true}
@@ -171,9 +196,6 @@ describe('PromptEditorContent', () => {
 
       expect(screen.getByText('Type prompt')).toBeInTheDocument()
 
-      const editable = container.querySelector('[contenteditable="true"]') as HTMLElement
-      expect(editable.className).toContain('text-[13px]')
-
       await waitFor(() => {
         expect(captures.editor).not.toBeNull()
         expect(captures.eventEmitter).not.toBeNull()
@@ -188,12 +210,16 @@ describe('PromptEditorContent', () => {
       })
 
       await waitFor(() => {
+        expect(screen.getByRole('textbox')).toHaveTextContent('updated prompt')
         expect(onEditorChange).toHaveBeenCalled()
       })
 
       act(() => {
         captures.editor?.dispatchCommand(FOCUS_COMMAND, new FocusEvent('focus'))
-        captures.editor?.dispatchCommand(BLUR_COMMAND, new FocusEvent('blur', { relatedTarget: null }))
+        captures.editor?.dispatchCommand(
+          BLUR_COMMAND,
+          new FocusEvent('blur', { relatedTarget: null }),
+        )
       })
 
       expect(onFocus).toHaveBeenCalledTimes(1)
@@ -201,22 +227,234 @@ describe('PromptEditorContent', () => {
       expect(screen.getByRole('textbox')).toBeInTheDocument()
     })
 
+    it('should render adjacent agent output tokens as inline output blocks', async () => {
+      const captures = createCaptures()
+      const initialText =
+        '[§output:ccc:ccc§][§output:output_3ggg:output_3ggg§][§output:ggg:ggg§][§output:output_3fdfdf:output_3fdfdf§]'
+
+      const { container } = render(
+        <PromptEditorContentHarness
+          captures={captures}
+          initialText={initialText}
+          shortcutPopups={[]}
+          floatingAnchorElem={document.createElement('div')}
+          onEditorChange={vi.fn()}
+          agentOutputBlock={{
+            show: true,
+            outputs: [
+              { name: 'ccc', type: 'string' },
+              { name: 'output_3ggg', type: 'string' },
+              { name: 'ggg', type: 'string' },
+              { name: 'output_3fdfdf', type: 'string' },
+            ],
+          }}
+        />,
+      )
+
+      await waitFor(() => {
+        expect(screen.getByText('ccc')).toBeInTheDocument()
+        expect(screen.getByText('output_3ggg')).toBeInTheDocument()
+        expect(screen.getByText('ggg')).toBeInTheDocument()
+        expect(screen.getByText('output_3fdfdf')).toBeInTheDocument()
+      })
+      expect(container).not.toHaveTextContent('[§output:ccc:ccc§]')
+
+      await waitFor(() => {
+        expect(captures.editor).not.toBeNull()
+      })
+      captures.editor!.getEditorState().read(() => {
+        expect($getRoot().getTextContent()).toBe(initialText)
+      })
+    })
+
+    it('should render file-name output tokens with the declared output type', async () => {
+      const captures = createCaptures()
+
+      render(
+        <PromptEditorContentHarness
+          captures={captures}
+          initialText="[§output:qna_report.pdf:qna_report.pdf§]"
+          shortcutPopups={[]}
+          floatingAnchorElem={document.createElement('div')}
+          onEditorChange={vi.fn()}
+          agentOutputBlock={{
+            show: true,
+            outputs: [{ name: 'qna_report.pdf', type: 'string' }],
+          }}
+        />,
+      )
+
+      await waitFor(() => {
+        expect(screen.getByText('qna_report.pdf')).toBeInTheDocument()
+        expect(screen.getByText('string')).toBeInTheDocument()
+      })
+    })
+
+    it('should update rendered output block type when declared output config changes', async () => {
+      const captures = createCaptures()
+      const outputBlock = {
+        show: true,
+        outputs: [{ name: 'summary', type: 'string' as const }],
+      }
+
+      const { rerender } = render(
+        <PromptEditorContentHarness
+          captures={captures}
+          initialText="[§output:summary:summary§]"
+          shortcutPopups={[]}
+          floatingAnchorElem={document.createElement('div')}
+          onEditorChange={vi.fn()}
+          agentOutputBlock={outputBlock}
+        />,
+      )
+
+      await waitFor(() => {
+        expect(screen.getByText('summary')).toBeInTheDocument()
+        expect(screen.getByText('string')).toBeInTheDocument()
+      })
+
+      rerender(
+        <PromptEditorContentHarness
+          captures={captures}
+          initialText="[§output:summary:summary§]"
+          shortcutPopups={[]}
+          floatingAnchorElem={document.createElement('div')}
+          onEditorChange={vi.fn()}
+          agentOutputBlock={{
+            show: true,
+            outputs: [{ name: 'summary', type: 'file' }],
+          }}
+        />,
+      )
+
+      await waitFor(() => {
+        expect(screen.getByText('file')).toBeInTheDocument()
+      })
+      expect(screen.queryByText('string')).not.toBeInTheDocument()
+    })
+
+    it('should preserve committed output name selection state when refreshing output block props', async () => {
+      const captures = createCaptures()
+      const initialOnChange = vi.fn()
+      const nextOnChange = vi.fn()
+      const nextOutputs = [{ name: 'summary', type: 'string' as const }]
+
+      const { rerender } = render(
+        <PromptEditorContentHarness
+          captures={captures}
+          initialText="[§output:output:output§]"
+          shortcutPopups={[]}
+          floatingAnchorElem={document.createElement('div')}
+          onEditorChange={vi.fn()}
+          agentOutputBlock={{
+            show: true,
+            outputs: [{ name: 'output', type: 'string' }],
+            onChange: initialOnChange,
+          }}
+        />,
+      )
+
+      await waitFor(() => {
+        expect(captures.editor).not.toBeNull()
+        expect(screen.getByText('output')).toBeInTheDocument()
+      })
+
+      act(() => {
+        captures.editor?.update(() => {
+          const visitNode = (node: Parameters<typeof $isElementNode>[0]) => {
+            if (!$isElementNode(node)) return
+
+            node.getChildren().forEach((child) => {
+              if (child instanceof AgentOutputBlockNode) {
+                child.setOutput(
+                  'summary',
+                  'string',
+                  true,
+                  nextOutputs,
+                  initialOnChange,
+                  false,
+                  true,
+                )
+                return
+              }
+
+              visitNode(child)
+            })
+          }
+
+          visitNode($getRoot())
+        })
+      })
+
+      rerender(
+        <PromptEditorContentHarness
+          captures={captures}
+          initialText="[§output:output:output§]"
+          shortcutPopups={[]}
+          floatingAnchorElem={document.createElement('div')}
+          onEditorChange={vi.fn()}
+          agentOutputBlock={{
+            show: true,
+            outputs: [...nextOutputs],
+            onChange: nextOnChange,
+          }}
+        />,
+      )
+
+      await waitFor(() => {
+        captures.editor!.getEditorState().read(() => {
+          const root = $getRoot()
+
+          const findOutputNode = (
+            node: Parameters<typeof $isElementNode>[0],
+          ): AgentOutputBlockNode | null => {
+            if (!$isElementNode(node)) return null
+
+            for (const child of node.getChildren()) {
+              if (child instanceof AgentOutputBlockNode) return child
+
+              const outputNode = findOutputNode(child)
+              if (outputNode) return outputNode
+            }
+
+            return null
+          }
+
+          const outputNode = findOutputNode(root)
+          expect(outputNode?.shouldSelectNameOnEdit()).toBe(false)
+          expect(outputNode?.shouldOpenTypeSelectOnEdit()).toBe(true)
+          expect(outputNode?.getOnChange()).toBe(nextOnChange)
+        })
+      })
+    })
+
     it('should render optional blocks and open shortcut popups with the real editor runtime', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+      const user = userEvent.setup()
+      const captures = createCaptures()
       const onEditorChange = vi.fn()
       const insertCommand = createCommand<string[]>('prompt-editor-shortcut-insert')
       const insertSpy = vi.fn()
-      const Popup = ({ onClose, onInsert }: { onClose: () => void, onInsert: (command: typeof insertCommand, params: string[]) => void }) => (
+      const Popup = ({
+        onClose,
+        onInsert,
+      }: {
+        onClose: () => void
+        onInsert: (command: typeof insertCommand, params: string[]) => void
+      }) => (
         <>
-          <button type="button" onClick={() => onInsert(insertCommand, ['from-shortcut'])}>Insert shortcut</button>
-          <button type="button" onClick={onClose}>Close shortcut</button>
+          <button type="button" onClick={() => onInsert(insertCommand, ['from-shortcut'])}>
+            Insert shortcut
+          </button>
+          <button type="button" onClick={onClose}>
+            Close shortcut
+          </button>
         </>
       )
 
       const { container } = render(
         <PromptEditorContentHarness
           captures={captures}
-          shortcutPopups={[{ hotkey: 'ctrl+/', Popup }]}
+          shortcutPopups={[{ hotkey: 'Control+/', Popup }]}
           initialText="seed prompt"
           floatingAnchorElem={document.createElement('div')}
           onEditorChange={onEditorChange}
@@ -248,6 +486,7 @@ describe('PromptEditorContent', () => {
         insertCommand,
         (payload) => {
           insertSpy(payload)
+          $insertNodes([new CustomTextNode(payload.join(' '))])
           return true
         },
         COMMAND_PRIORITY_EDITOR,
@@ -257,12 +496,13 @@ describe('PromptEditorContent', () => {
       editable.focus()
       setSelectionOnEditable(editable)
 
-      fireEvent.keyDown(document, { key: '/', ctrlKey: true })
+      fireEvent.keyDown(editable, { key: '/', ctrlKey: true })
 
       const insertButton = await screen.findByRole('button', { name: 'Insert shortcut' })
-      fireEvent.click(insertButton)
+      await user.click(insertButton)
 
       expect(insertSpy).toHaveBeenCalledWith(['from-shortcut'])
+      await waitFor(() => expect(editable).toHaveTextContent('from-shortcut'))
       expect(onEditorChange).toHaveBeenCalled()
 
       await waitFor(() => {
@@ -272,15 +512,17 @@ describe('PromptEditorContent', () => {
       unregister?.()
     })
 
-    it('should keep the shell stable without optional anchor or placeholder overrides', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
+    it('should render roster references as inline token pills when enabled', async () => {
+      const captures = createCaptures()
 
-      render(
+      const { container } = render(
         <PromptEditorContentHarness
           captures={captures}
           shortcutPopups={[]}
+          initialText="Use [§file:file-1:qna_report.pdf§]"
           floatingAnchorElem={null}
           onEditorChange={vi.fn()}
+          rosterReferenceBlock={{ show: true }}
         />,
       )
 
@@ -288,8 +530,12 @@ describe('PromptEditorContent', () => {
         expect(captures.editor).not.toBeNull()
       })
 
-      expect(screen.queryByTestId('draggable-target-line')).not.toBeInTheDocument()
-      expect(screen.getByText('common.promptEditor.placeholder')).toBeInTheDocument()
+      const token = container.querySelector('[data-roster-reference-kind="file"]') as HTMLElement
+      expect(token).toBeInTheDocument()
+      expect(token).toHaveTextContent('qna_report.pdf')
+      captures.editor!.getEditorState().read(() => {
+        expect($getRoot().getTextContent()).toBe('Use [§file:file-1:qna_report.pdf§]')
+      })
     })
   })
 })
