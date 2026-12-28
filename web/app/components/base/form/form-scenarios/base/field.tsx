@@ -1,22 +1,18 @@
 import type { BaseConfiguration } from './types'
-import { useStore } from '@tanstack/react-form'
-import * as React from 'react'
+import { useSelector } from '@tanstack/react-form'
 import { withForm } from '../..'
 import { BaseFieldType } from './types'
 
+const defaultFormValues: Record<string, unknown> = {}
+
 type BaseFieldProps = {
-  initialData?: Record<string, any>
   config: BaseConfiguration
 }
 
-const BaseField = ({
-  initialData,
-  config,
-}: BaseFieldProps) => withForm({
-  defaultValues: initialData,
-  render: function Render({
-    form,
-  }) {
+const BaseField = withForm({
+  defaultValues: defaultFormValues,
+  props: {} as BaseFieldProps,
+  render: function Render({ form, config }) {
     const {
       type,
       label,
@@ -29,7 +25,6 @@ const BaseField = ({
       options,
       required,
       showOptional,
-      popupProps,
       allowedFileExtensions,
       allowedFileTypes,
       allowedFileUploadMethods,
@@ -37,25 +32,22 @@ const BaseField = ({
       unit,
     } = config
 
-    const isAllConditionsMet = useStore(form.store, (state) => {
+    const isAllConditionsMet = useSelector(form.store, (state) => {
       const fieldValues = state.values
-      if (!showConditions.length)
-        return true
+      if (!showConditions.length) return true
       return showConditions.every((condition) => {
         const { variable, value } = condition
-        const fieldValue = fieldValues[variable as keyof typeof fieldValues]
+        const fieldValue = fieldValues[variable]
         return fieldValue === value
       })
     })
 
-    if (!isAllConditionsMet)
-      return <></>
+    if (!isAllConditionsMet) return null
 
     if (type === BaseFieldType.textInput) {
       return (
-        <form.AppField
-          name={variable}
-          children={field => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.TextField
               label={label}
               labelOptions={{
@@ -66,15 +58,14 @@ const BaseField = ({
               placeholder={placeholder}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === BaseFieldType.paragraph) {
       return (
-        <form.AppField
-          name={variable}
-          children={field => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.TextAreaField
               label={label}
               labelOptions={{
@@ -85,15 +76,14 @@ const BaseField = ({
               placeholder={placeholder}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === BaseFieldType.numberInput) {
       return (
-        <form.AppField
-          name={variable}
-          children={field => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.NumberInputField
               label={label}
               labelOptions={{
@@ -107,28 +97,22 @@ const BaseField = ({
               unit={unit}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === BaseFieldType.checkbox) {
       return (
-        <form.AppField
-          name={variable}
-          children={field => (
-            <field.CheckboxField
-              label={label}
-            />
-          )}
-        />
+        <form.AppField name={variable}>
+          {(field) => <field.CheckboxField label={label} />}
+        </form.AppField>
       )
     }
 
     if (type === BaseFieldType.select) {
       return (
-        <form.AppField
-          name={variable}
-          children={field => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.SelectField
               label={label}
               labelOptions={{
@@ -137,18 +121,16 @@ const BaseField = ({
                 showOptional,
               }}
               options={options!}
-              popupProps={popupProps}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === BaseFieldType.file) {
       return (
-        <form.AppField
-          name={variable}
-          children={field => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.FileUploaderField
               label={label}
               labelOptions={{
@@ -164,15 +146,14 @@ const BaseField = ({
               }}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === BaseFieldType.fileList) {
       return (
-        <form.AppField
-          name={variable}
-          children={field => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.FileUploaderField
               label={label}
               labelOptions={{
@@ -188,11 +169,11 @@ const BaseField = ({
               }}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
-    return <></>
+    return null
   },
 })
 

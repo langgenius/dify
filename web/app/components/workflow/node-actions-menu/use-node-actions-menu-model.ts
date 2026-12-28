@@ -1,18 +1,19 @@
 import type { Node } from '@/app/components/workflow/types'
-import { useCallback, useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { useEdges } from 'reactflow'
 import { CollectionType } from '@/app/components/tools/types'
-import {
-  useNodeDataUpdate,
-  useNodeMetaData,
-  useNodesInteractions,
-  useNodesReadOnly,
-  useNodesSyncDraft,
-} from '@/app/components/workflow/hooks'
-import { BlockEnum } from '@/app/components/workflow/types'
-import { canRunBySingle } from '@/app/components/workflow/utils'
-import { useAllWorkflowTools } from '@/service/use-tools'
-import { canFindTool } from '@/utils'
+import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
+import { canRunBySingle } from '@/app/components/workflow/utils/workflow'
+import { consoleQuery } from '@/service/console'
+import { matchesProviderReference } from '@/utils/provider-reference'
+import { useNodeMetaData } from '../hooks/use-node-meta-data'
+import { useNodesInteractions } from '../hooks/use-nodes-interactions'
+import { useSingleRunAuthorization } from '../hooks/use-single-run-authorization'
+import { useNodesReadOnly } from '../hooks/use-workflow'
 
 type UseNodeActionsMenuModelParams = {
   id: string
@@ -28,58 +29,65 @@ export function useNodeActionsMenuModel({
   showHelpLink = true,
 }: UseNodeActionsMenuModelParams) {
   const edges = useEdges()
-  const {
-    handleNodeDelete,
-    handleNodesDuplicate,
-    handleNodeSelect,
-    handleNodesCopy,
-  } = useNodesInteractions()
-  const { handleNodeDataUpdate } = useNodeDataUpdate()
-  const { handleSyncWorkflowDraft } = useNodesSyncDraft()
+  const { handleNodeDelete, handleNodesDuplicate, handleNodeSelect, handleNodesCopy } =
+    useNodesInteractions()
+  const workflowStore = useWorkflowStore()
   const { nodesReadOnly } = useNodesReadOnly()
+  const canRunWorkflow = useHooksStore((s) => s.accessControl.canRun)
   const nodeMetaData = useNodeMetaData({ id, data } as Node)
-  const { data: workflowTools } = useAllWorkflowTools()
+  const { data: workflowTools } = useQuery(
+    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
 
   const isChildNode = !!(data.isInIteration || data.isInLoop)
-  const canRun = canRunBySingle(data.type, isChildNode)
+  const canRun = canRunWorkflow && !nodesReadOnly && canRunBySingle(data.type, isChildNode)
+  const isSingleRunning = data._singleRunningStatus === NodeRunningStatus.Running
+  const { disabledReason } = useSingleRunAuthorization(id, data)
+  const singleRunDisabledReason = isSingleRunning ? undefined : disabledReason
   const canChangeBlock = !nodeMetaData.isTypeFixed && !nodeMetaData.isUndeletable && !nodesReadOnly
-  const sourceHandle = useMemo(() => {
-    return edges.find(edge => edge.target === id)?.sourceHandle || 'source'
-  }, [edges, id])
+  const sourceHandle = edges.find((edge) => edge.target === id)?.sourceHandle || 'source'
 
   const workflowAppHref = useMemo(() => {
-    const isWorkflowTool = data.type === BlockEnum.Tool && data.provider_type === CollectionType.workflow
-    if (!isWorkflowTool || !workflowTools || !data.provider_id)
-      return undefined
+    const isWorkflowTool =
+      data.type === BlockEnum.Tool && data.provider_type === CollectionType.workflow
+    if (!isWorkflowTool || !workflowTools || !data.provider_id) return undefined
 
-    const workflowTool = workflowTools.find(item => canFindTool(item.id, data.provider_id))
-    if (!workflowTool?.workflow_app_id)
-      return undefined
+    const workflowTool = workflowTools.find((item) =>
+      matchesProviderReference(item, data.provider_id),
+    )
+    if (!workflowTool?.workflow_app_id) return undefined
 
     return `/app/${workflowTool.workflow_app_id}/workflow`
   }, [data.provider_id, data.provider_type, data.type, workflowTools])
 
-  const handleRun = useCallback(() => {
+  const handleRun = () => {
+    if (!canRun || singleRunDisabledReason) return
+    const store = workflowStore.getState()
+    store.setInitShowLastRunTab(true)
+    store.setPendingSingleRun({
+      nodeId: id,
+      action: isSingleRunning ? 'stop' : 'run',
+    })
     handleNodeSelect(id)
-    handleNodeDataUpdate({ id, data: { _isSingleRun: true } })
-    handleSyncWorkflowDraft(true)
     onClose()
-  }, [handleNodeDataUpdate, handleNodeSelect, handleSyncWorkflowDraft, id, onClose])
+  }
 
-  const handleCopy = useCallback(() => {
+  const handleCopy = () => {
     onClose()
     handleNodesCopy(id)
-  }, [handleNodesCopy, id, onClose])
+  }
 
-  const handleDuplicate = useCallback(() => {
+  const handleDuplicate = () => {
     onClose()
     handleNodesDuplicate(id)
-  }, [handleNodesDuplicate, id, onClose])
+  }
 
-  const handleDelete = useCallback(() => {
+  const handleDelete = () => {
     onClose()
     handleNodeDelete(id)
-  }, [handleNodeDelete, id, onClose])
+  }
 
   return {
     about: {
@@ -96,6 +104,8 @@ export function useNodeActionsMenuModel({
     helpLinkUri: showHelpLink ? nodeMetaData.helpLinkUri : undefined,
     id,
     isSingleton: nodeMetaData.isSingleton,
+    isSingleRunning,
+    singleRunDisabledReason,
     isUndeletable: nodeMetaData.isUndeletable,
     nodesReadOnly,
     sourceHandle,

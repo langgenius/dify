@@ -1,82 +1,71 @@
-'use client'
-import type { FC } from 'react'
-import type { DataSet } from '@/models/datasets'
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { useAtomValue } from 'jotai'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSelector as useAppContextSelector } from '@/context/app-context'
-import { hasEditPermissionForDataset } from '@/utils/permission'
+import { permissionContextAtom } from '@/context/permission-state'
+import { getDatasetACLCapabilities } from '@/utils/permission'
 import Item from './dataset-item'
 
 type Props = {
-  list: DataSet[]
-  onChange: (list: DataSet[]) => void
+  list: DatasetDetailWithPartialMembersResponse[]
+  onChange: (list: DatasetDetailWithPartialMembersResponse[]) => void
   readonly?: boolean
 }
 
-const DatasetList: FC<Props> = ({
-  list,
-  onChange,
-  readonly,
-}) => {
-  const { t } = useTranslation()
-  const userProfile = useAppContextSelector(s => s.userProfile)
+const DatasetList = ({ list, onChange, readonly }: Props) => {
+  const { t } = useTranslation(['appDebug'])
+  const permissionContext = useAtomValue(permissionContextAtom)
 
-  const handleRemove = useCallback((index: number) => {
+  const handleRemove = (index: number) => {
     return () => {
       const newList = produce(list, (draft) => {
         draft.splice(index, 1)
       })
       onChange(newList)
     }
-  }, [list, onChange])
+  }
 
-  const handleChange = useCallback((index: number) => {
-    return (value: DataSet) => {
+  const handleChange = (index: number) => {
+    return (value: DatasetDetailWithPartialMembersResponse) => {
       const newList = produce(list, (draft) => {
         draft[index] = value
       })
       onChange(newList)
     }
-  }, [list, onChange])
+  }
 
   const formattedList = useMemo(() => {
     return list.map((item) => {
-      const datasetConfig = {
-        createdBy: item.created_by,
-        partialMemberList: item.partial_member_list || [],
-        permission: item.permission,
-      }
+      const datasetACLCapabilities = getDatasetACLCapabilities(item, permissionContext)
       return {
         ...item,
-        editable: hasEditPermissionForDataset(userProfile?.id || '', datasetConfig),
+        editable: datasetACLCapabilities.canEdit,
       }
     })
-  }, [list, userProfile?.id])
+  }, [list, permissionContext])
 
   return (
     <div className="space-y-1">
-      {formattedList.length
-        ? formattedList.map((item, index) => {
-            return (
-              <Item
-                key={index}
-                payload={item}
-                onRemove={handleRemove(index)}
-                onChange={handleChange(index)}
-                readonly={readonly}
-                editable={item.editable}
-              />
-            )
-          })
-        : (
-            <div className="cursor-default rounded-lg bg-background-section p-3 text-center text-xs text-text-tertiary select-none">
-              {t('datasetConfig.knowledgeTip', { ns: 'appDebug' })}
-            </div>
-          )}
-
+      {formattedList.length ? (
+        formattedList.map((item, index) => {
+          return (
+            <Item
+              key={index}
+              payload={item}
+              onRemove={handleRemove(index)}
+              onChange={handleChange(index)}
+              readonly={readonly}
+              editable={item.editable}
+            />
+          )
+        })
+      ) : (
+        <div className="cursor-default rounded-lg bg-background-section p-3 text-center text-xs text-text-tertiary select-none">
+          {t(($) => $['datasetConfig.knowledgeTip'], { ns: 'appDebug' })}
+        </div>
+      )}
     </div>
   )
 }
-export default React.memo(DatasetList)
+export default DatasetList

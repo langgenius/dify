@@ -1,36 +1,41 @@
-import type { FC } from 'react'
 import type { Plugin, PluginStatus } from '@/app/components/plugins/types'
-import type { Locale } from '@/i18n-config'
+import type { PluginLanguage } from '@/i18n/metadata'
 import { Button } from '@langgenius/dify-ui/button'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
+import { toPluginText } from '@/app/components/plugins/install-plugin/utils'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginSource } from '@/app/components/plugins/types'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
+import { reportRequestError } from '@/app/query-error-toast'
+import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import PluginItem from './plugin-item'
 
 type ErrorPluginItemProps = {
   plugin: PluginStatus
   getIconUrl: (icon: string) => string
-  language: Locale
+  language: PluginLanguage
   onClear: () => void
 }
 
-const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, language, onClear }) => {
-  const { t } = useTranslation()
+const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginItemProps) => {
+  const { t } = useTranslation(['plugin'])
   const source = plugin.source
   const [showInstallModal, setShowInstallModal] = useState(false)
-  const [installPayload, setInstallPayload] = useState<{ uniqueIdentifier: string, manifest: Plugin } | null>(null)
+  const [installPayload, setInstallPayload] = useState<{
+    uniqueIdentifier: string
+    manifest: Plugin
+  } | null>(null)
   const [isFetching, setIsFetching] = useState(false)
+  const { canInstall } = usePluginAccess()
 
   const handleInstallFromMarketplace = useCallback(async () => {
     const parts = plugin.plugin_id.split('/')
-    if (parts.length < 2)
-      return
+    if (parts.length < 2) return
     const [org, name] = parts
     setIsFetching(true)
     try {
-      const response = await fetchPluginInfoFromMarketPlace({ org: org!, name: name! })
+      const response = await fetchMarketplacePluginDetail({ org: org!, name: name! })
       const info = response.data.plugin
       const manifest: Plugin = {
         plugin_id: plugin.plugin_id,
@@ -41,7 +46,7 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
         version: info.latest_version,
         latest_version: info.latest_version,
         latest_package_identifier: info.latest_package_identifier,
-        label: plugin.labels,
+        label: toPluginText(plugin.labels),
         brief: {},
         description: {},
         icon: plugin.icon,
@@ -57,38 +62,45 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
       }
       setInstallPayload({ uniqueIdentifier: info.latest_package_identifier, manifest })
       setShowInstallModal(true)
-    }
-    catch {
-      // silently fail
-    }
-    finally {
+    } catch (error) {
+      reportRequestError(error)
+    } finally {
       setIsFetching(false)
     }
   }, [plugin.plugin_id, plugin.labels, plugin.icon])
 
-  const errorMsgKey: 'task.errorMsg.marketplace' | 'task.errorMsg.github' | 'task.errorMsg.unknown' = source === PluginSource.marketplace
-    ? 'task.errorMsg.marketplace'
-    : source === PluginSource.github
-      ? 'task.errorMsg.github'
-      : 'task.errorMsg.unknown'
+  const errorMsgKey:
+    | 'task.errorMsg.marketplace'
+    | 'task.errorMsg.github'
+    | 'task.errorMsg.unknown' =
+    source === PluginSource.marketplace
+      ? 'task.errorMsg.marketplace'
+      : source === PluginSource.github
+        ? 'task.errorMsg.github'
+        : 'task.errorMsg.unknown'
 
-  const errorMsg = t(errorMsgKey, { ns: 'plugin' })
+  const errorMsg = t(($) => $[errorMsgKey], { ns: 'plugin' })
 
   const renderAction = () => {
-    if (source === PluginSource.marketplace) {
+    if (source === PluginSource.marketplace && canInstall) {
       return (
         <div className="pt-1">
-          <Button variant="secondary" size="small" loading={isFetching} onClick={handleInstallFromMarketplace}>
-            {t('task.installFromMarketplace', { ns: 'plugin' })}
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={isFetching}
+            onClick={handleInstallFromMarketplace}
+          >
+            {t(($) => $['task.installFromMarketplace'], { ns: 'plugin' })}
           </Button>
         </div>
       )
     }
-    if (source === PluginSource.github) {
+    if (source === PluginSource.github && canInstall) {
       return (
         <div className="pt-1">
-          <Button variant="secondary" size="small">
-            {t('task.installFromGithub', { ns: 'plugin' })}
+          <Button variant="secondary" size="sm">
+            {t(($) => $['task.installFromGithub'], { ns: 'plugin' })}
           </Button>
         </div>
       )
@@ -102,22 +114,23 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
         plugin={plugin}
         getIconUrl={getIconUrl}
         language={language}
-        statusIcon={(
+        statusIcon={
           <span className="flex size-4 items-center justify-center rounded-full border border-components-panel-bg bg-components-panel-bg">
             <span className="i-ri-error-warning-fill size-4 text-text-destructive" />
           </span>
-        )}
-        statusText={(
-          <span className="block max-w-full wrap-break-word whitespace-pre-line">
+        }
+        statusText={
+          <span className="block max-w-full min-w-0 wrap-anywhere wrap-break-word whitespace-pre-wrap">
             {plugin.message || errorMsg}
           </span>
-        )}
+        }
         statusClassName="text-text-destructive"
         action={renderAction()}
         onClear={onClear}
       />
-      {showInstallModal && installPayload && (
+      {installPayload && canInstall && (
         <InstallFromMarketplace
+          open={showInstallModal}
           uniqueIdentifier={installPayload.uniqueIdentifier}
           manifest={installPayload.manifest}
           onClose={() => setShowInstallModal(false)}

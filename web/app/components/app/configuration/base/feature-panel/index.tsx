@@ -1,7 +1,6 @@
-'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 
 type IFeaturePanelProps = {
   className?: string
@@ -13,7 +12,7 @@ type IFeaturePanelProps = {
   children?: ReactNode
 }
 
-const FeaturePanel: FC<IFeaturePanelProps> = ({
+const FeaturePanel = ({
   className,
   headerIcon,
   title,
@@ -21,19 +20,28 @@ const FeaturePanel: FC<IFeaturePanelProps> = ({
   hasHeaderBottomBorder,
   noBodySpacing,
   children,
-}) => {
+}: IFeaturePanelProps) => {
   return (
-    <div className={cn('rounded-xl border-t-[0.5px] border-l-[0.5px] border-effects-highlight bg-background-section-burn pb-3', noBodySpacing && 'pb-0', className)}>
+    <div
+      className={cn(
+        'rounded-xl border-s-[0.5px] border-t-[0.5px] border-effects-highlight bg-background-section-burn pb-3',
+        noBodySpacing && 'pb-0',
+        className,
+      )}
+    >
       {/* Header */}
-      <div className={cn('px-3 pt-2', hasHeaderBottomBorder && 'border-b border-divider-subtle')} data-testid="feature-panel-header">
+      <div
+        className={cn('px-3 pt-2', hasHeaderBottomBorder && 'border-b border-divider-subtle')}
+        data-testid="feature-panel-header"
+      >
         <div className="flex h-8 items-center justify-between">
           <div className="flex shrink-0 items-center space-x-1">
-            {!!headerIcon && <div className="flex size-6 items-center justify-center">{headerIcon}</div>}
+            {!!headerIcon && (
+              <div className="flex size-6 items-center justify-center">{headerIcon}</div>
+            )}
             <div className="system-sm-semibold text-text-secondary">{title}</div>
           </div>
-          <div className="flex items-center gap-2">
-            {!!headerRight && <div>{headerRight}</div>}
-          </div>
+          <div className="flex items-center gap-2">{!!headerRight && <div>{headerRight}</div>}</div>
         </div>
       </div>
       {/* Body */}
@@ -45,4 +53,4 @@ const FeaturePanel: FC<IFeaturePanelProps> = ({
     </div>
   )
 }
-export default React.memo(FeaturePanel)
+export default memo(FeaturePanel)

@@ -1,15 +1,15 @@
 """
 Queue dispatcher system for async workflow execution.
 
-Implements an ABC-based pattern for handling different subscription tiers
+Implements a Protocol-based pattern for handling different subscription tiers
 with appropriate queue routing and priority assignment.
 """
 
-from abc import ABC, abstractmethod
 from enum import StrEnum
+from typing import Protocol, override
 
-from configs import dify_config
-from services.billing_service import BillingService
+from enums import CloudPlan
+from services.feature_service import FeatureService
 
 
 class QueuePriority(StrEnum):
@@ -20,26 +20,26 @@ class QueuePriority(StrEnum):
     SANDBOX = "workflow_sandbox"  # Free tier
 
 
-class BaseQueueDispatcher(ABC):
-    """Abstract base class for queue dispatchers"""
+class BaseQueueDispatcher(Protocol):
+    """Protocol for queue dispatchers"""
 
-    @abstractmethod
     def get_queue_name(self) -> str:
         """Get the queue name for this dispatcher"""
-        pass
+        ...
 
-    @abstractmethod
     def get_priority(self) -> int:
         """Get task priority level"""
-        pass
+        ...
 
 
 class ProfessionalQueueDispatcher(BaseQueueDispatcher):
     """Dispatcher for professional tier"""
 
+    @override
     def get_queue_name(self) -> str:
         return QueuePriority.PROFESSIONAL
 
+    @override
     def get_priority(self) -> int:
         return 100
 
@@ -47,9 +47,11 @@ class ProfessionalQueueDispatcher(BaseQueueDispatcher):
 class TeamQueueDispatcher(BaseQueueDispatcher):
     """Dispatcher for team tier"""
 
+    @override
     def get_queue_name(self) -> str:
         return QueuePriority.TEAM
 
+    @override
     def get_priority(self) -> int:
         return 50
 
@@ -57,9 +59,11 @@ class TeamQueueDispatcher(BaseQueueDispatcher):
 class SandboxQueueDispatcher(BaseQueueDispatcher):
     """Dispatcher for free/sandbox tier"""
 
+    @override
     def get_queue_name(self) -> str:
         return QueuePriority.SANDBOX
 
+    @override
     def get_priority(self) -> int:
         return 10
 
@@ -87,16 +91,14 @@ class QueueDispatcherManager:
         Returns:
             Appropriate queue dispatcher instance
         """
-        if dify_config.BILLING_ENABLED:
-            try:
-                billing_info = BillingService.get_info(tenant_id)
-                plan = billing_info.get("subscription", {}).get("plan", "sandbox")
-            except Exception:
-                # If billing service fails, default to sandbox
-                plan = "sandbox"
-        else:
-            # If billing is disabled, use team tier as default
-            plan = "team"
+        try:
+            plan = FeatureService.get_workspace_plan(tenant_id)
+        except Exception:
+            # Queue routing degrades to the sandbox queue when billing fails.
+            plan = CloudPlan.SANDBOX
+        if plan is None:
+            # Self-hosted editions have no plan and use the team queue.
+            return TeamQueueDispatcher()
 
         dispatcher_class = cls.PLAN_DISPATCHER_MAP.get(
             plan,
@@ -104,3 +106,27 @@ class QueueDispatcherManager:
         )
 
         return dispatcher_class()  # type: ignore
+
+
+class CeleryWorkflowQueuePublisher:
+    """Resolve the existing plan queue and publish through its existing Celery task."""
+
+    def get_queue(self, tenant_id: str) -> str:
+        return QueueDispatcherManager.get_dispatcher(tenant_id).get_queue_name()
+
+    def publish(self, *, queue: str, trigger_log_id: str) -> str:
+        from services.workflow.entities import WorkflowTaskData
+        from tasks.async_workflow_tasks import (
+            execute_workflow_professional,
+            execute_workflow_sandbox,
+            execute_workflow_team,
+        )
+
+        payload = WorkflowTaskData(workflow_trigger_log_id=trigger_log_id).model_dump(mode="json")
+        if queue == QueuePriority.PROFESSIONAL:
+            task = execute_workflow_professional.delay(payload)
+        elif queue == QueuePriority.TEAM:
+            task = execute_workflow_team.delay(payload)
+        else:
+            task = execute_workflow_sandbox.delay(payload)
+        return task.id
