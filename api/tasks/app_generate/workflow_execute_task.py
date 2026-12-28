@@ -309,7 +309,9 @@ class _AppRunner:
             )
         if exec_params.app_mode == AppMode.WORKFLOW:
             return WorkflowAppGenerator(
-                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+                execution_driver=WorkflowRunAgg.run,
+                knowledge_retrieval=self._knowledge_retrieval,
+                repository_session_factory=self._session_factory,
             ).generate(
                 app_model=app,
                 workflow=workflow,
@@ -1045,7 +1047,11 @@ def _resume_workflow(
         files=build_file_service(session_factory=session_factory),
     )
 
-    generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run, knowledge_retrieval=knowledge_retrieval)
+    generator = WorkflowAppGenerator(
+        execution_driver=WorkflowRunAgg.run,
+        knowledge_retrieval=knowledge_retrieval,
+        repository_session_factory=session_factory,
+    )
 
     try:
         response = generator.resume(

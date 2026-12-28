@@ -20,6 +20,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db import session_factory
+from core.db.session_factory import sessionmaker_for
 from core.logging.context import get_request_id, is_trace_correlation_suppressed, task_logging_context
 from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
@@ -495,8 +496,9 @@ class AppGenerateService:
                         request_id,
                     )
 
+                repository_session_factory = sessionmaker_for(session)
                 pause_config = PauseStateLayerConfig(
-                    session_factory=session_factory.get_session_maker(),
+                    session_factory=repository_session_factory,
                     state_owner_user_id=workflow.created_by,
                 )
                 # A blocking run executes inside this call and opens its own sessions.
@@ -506,6 +508,7 @@ class AppGenerateService:
                         WorkflowAppGenerator(
                             execution_driver=WorkflowRunAgg.run,
                             knowledge_retrieval=self._knowledge_retrieval,
+                            repository_session_factory=repository_session_factory,
                         ).generate(
                             app_model=app_model,
                             workflow=workflow,
@@ -611,6 +614,7 @@ class AppGenerateService:
                     WorkflowAppGenerator(
                         execution_driver=WorkflowRunAgg.run,
                         knowledge_retrieval=self._knowledge_retrieval,
+                        repository_session_factory=sessionmaker_for(session),
                     ).single_iteration_generate(
                         app_model=app_model,
                         workflow=workflow,
@@ -674,6 +678,7 @@ class AppGenerateService:
                     WorkflowAppGenerator(
                         execution_driver=WorkflowRunAgg.run,
                         knowledge_retrieval=self._knowledge_retrieval,
+                        repository_session_factory=sessionmaker_for(session),
                     ).single_loop_generate(
                         app_model=app_model,
                         workflow=workflow,

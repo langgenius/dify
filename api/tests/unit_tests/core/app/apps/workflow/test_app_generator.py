@@ -653,7 +653,9 @@ class TestWorkflowAppGeneratorCases:
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         generator = WorkflowAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+            execution_driver=WorkflowRunAgg.run,
+            knowledge_retrieval=make_knowledge_retriever(),
+            repository_session_factory=sqlite_session_factory,
         )
         app, workflow, end_user = _persist_generator_rows(sqlite_session)
         mock_generate = MagicMock(return_value="ok")
@@ -701,7 +703,9 @@ class TestWorkflowAppGeneratorCases:
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         generator = WorkflowAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+            execution_driver=WorkflowRunAgg.run,
+            knowledge_retrieval=make_knowledge_retriever(),
+            repository_session_factory=sqlite_session_factory,
         )
         app, workflow, end_user = _persist_generator_rows(sqlite_session)
 
@@ -804,7 +808,9 @@ class TestWorkflowAppGeneratorCases:
         invoke_from: InvokeFrom,
     ) -> None:
         generator = WorkflowAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+            execution_driver=WorkflowRunAgg.run,
+            knowledge_retrieval=make_knowledge_retriever(),
+            repository_session_factory=sqlite_session_factory,
         )
         app, workflow, end_user = _persist_generator_rows(sqlite_session)
         default_file, unrelated_file = [
@@ -1316,7 +1322,9 @@ class TestAppGeneratorExtraCases:
             observed.append((context.user_id, context.user_from, system_user_id or ""))
 
         generator = WorkflowAppGenerator(
-            execution_driver=inspect_execution, knowledge_retrieval=make_knowledge_retriever()
+            execution_driver=inspect_execution,
+            knowledge_retrieval=make_knowledge_retriever(),
+            repository_session_factory=sqlite_session_factory,
         )
         monkeypatch.setattr(generator, "_handle_response", lambda **kwargs: {})
         monkeypatch.setattr(
@@ -1720,11 +1728,16 @@ class TestAppGeneratorExtraCases:
     class TestWorkflowAppGeneratorGenerate:
         @pytest.fixture
         def generation(
-            self, monkeypatch: pytest.MonkeyPatch, sqlite_generator_session: Session
+            self,
+            monkeypatch: pytest.MonkeyPatch,
+            sqlite_generator_session: Session,
+            sqlite_session_factory: sessionmaker[Session],
         ) -> tuple[WorkflowAppGenerator, App, Workflow, EndUser, Mock]:
             """Keep input preparation real and stop at the execution boundary."""
             generator = WorkflowAppGenerator(
-                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+                execution_driver=WorkflowRunAgg.run,
+                knowledge_retrieval=make_knowledge_retriever(),
+                repository_session_factory=sqlite_session_factory,
             )
             app = _persist_app(sqlite_generator_session)
             workflow = _persist_workflow(sqlite_generator_session)
@@ -2017,12 +2030,16 @@ class TestAppGeneratorExtraCases:
 
 
 def test_workflow_admitted_uploads_are_granted_in_the_fresh_execution_scope(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     app, workflow, end_user = _persist_generator_rows(sqlite_session)
     editor = make_account()
     generator = WorkflowAppGenerator(
-        execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+        execution_driver=WorkflowRunAgg.run,
+        knowledge_retrieval=make_knowledge_retriever(),
+        repository_session_factory=sqlite_session_factory,
     )
     system_upload, start_upload, list_upload, unadmitted = [
         make_upload_file(tenant_id=app.tenant_id, name=name, key=name)

@@ -360,7 +360,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
             # Create the repository session factory bound to the request's database.
             repository_session_factory = self._repository_session_factory
             if repository_session_factory is None:
-                repository_session_factory = session_factory.get_session_maker()
+                raise RuntimeError("WorkflowAppGenerator requires an injected repository_session_factory.")
             # Create workflow execution(aka workflow run) repository
             if triggered_from is not None:
                 # Use explicitly provided triggered_from (for async triggers)

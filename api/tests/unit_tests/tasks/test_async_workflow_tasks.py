@@ -342,7 +342,13 @@ def test_execute_workflow_marks_running_before_generation(
     generated: list[dict[str, object]] = []
 
     class Generator:
-        def __init__(self, *, execution_driver: object, knowledge_retrieval: KnowledgeRetriever) -> None:
+        def __init__(
+            self,
+            *,
+            execution_driver: object,
+            knowledge_retrieval: KnowledgeRetriever,
+            **_kwargs: object,
+        ) -> None:
             assert execution_driver is async_workflow_tasks.WorkflowRunAgg.run
             assert knowledge_retrieval is retrieval
 

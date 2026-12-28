@@ -239,7 +239,9 @@ class PluginAppInvocationService:
         )
 
         return WorkflowAppGenerator(
-            execution_driver=self._execution_driver, knowledge_retrieval=self._knowledge_retrieval
+            execution_driver=self._execution_driver,
+            knowledge_retrieval=self._knowledge_retrieval,
+            repository_session_factory=self._sessions,
         ).generate(
             app_model=app,
             workflow=workflow,

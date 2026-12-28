@@ -220,7 +220,9 @@ class SnippetGenerateService:
         app_proxy = cast(App, _SnippetAsApp(snippet))
 
         response = WorkflowAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+            execution_driver=WorkflowRunAgg.run,
+            knowledge_retrieval=self._knowledge_retrieval,
+            repository_session_factory=self._sessions,
         ).generate(
             app_model=app_proxy,
             workflow=workflow,
@@ -274,7 +276,9 @@ class SnippetGenerateService:
         app_proxy = cast(App, _SnippetAsApp(snippet))
 
         response = WorkflowAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+            execution_driver=WorkflowRunAgg.run,
+            knowledge_retrieval=self._knowledge_retrieval,
+            repository_session_factory=self._sessions,
         ).generate(
             app_model=app_proxy,
             workflow=workflow,
@@ -479,7 +483,9 @@ class SnippetGenerateService:
         with self._sessions() as session:
             return WorkflowAppGenerator.convert_to_event_stream(
                 WorkflowAppGenerator(
-                    execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+                    execution_driver=WorkflowRunAgg.run,
+                    knowledge_retrieval=self._knowledge_retrieval,
+                    repository_session_factory=self._sessions,
                 ).single_iteration_generate(
                     app_model=app_proxy,
                     workflow=workflow,
@@ -524,7 +530,9 @@ class SnippetGenerateService:
         with self._sessions() as session:
             return WorkflowAppGenerator.convert_to_event_stream(
                 WorkflowAppGenerator(
-                    execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+                    execution_driver=WorkflowRunAgg.run,
+                    knowledge_retrieval=self._knowledge_retrieval,
+                    repository_session_factory=self._sessions,
                 ).single_loop_generate(
                     app_model=app_proxy,
                     workflow=workflow,

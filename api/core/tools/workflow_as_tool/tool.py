@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.app.file_access import DatabaseFileAccessController
-from core.db.session_factory import session_factory
+from core.db.session_factory import session_factory, sessionmaker_for
 from core.helper.trace_id_helper import (
     ParentTraceContext,
     extract_parent_trace_context_from_args,
@@ -117,6 +117,7 @@ class WorkflowTool(Tool):
         generator = WorkflowAppGenerator(
             execution_driver=self.execution_driver,
             knowledge_retrieval=knowledge_retrieval,
+            repository_session_factory=sessionmaker_for(session),
         )
         assert self.runtime is not None
         assert self.runtime.invoke_from is not None

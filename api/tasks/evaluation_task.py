@@ -31,7 +31,7 @@ from clients.agent_backend import (
 from clients.agent_backend.factory import allocate_execution_binding
 from configs import dify_config
 from core.credit_usage import CreditUsageAppType
-from core.db.session_factory import session_factory
+from core.db.session_factory import session_factory, sessionmaker_for
 from core.errors.error import AppInvokeQuotaWaitTimeoutError
 from core.evaluation.agent.agent_v2_trace_collector import AgentV2TraceCollector
 from core.evaluation.agent.customized_workflow_adapter import (
@@ -149,6 +149,7 @@ def _evaluate_with_customized_workflow(
         raise ValueError("customized_metrics must contain 'evaluation_workflow_id' for customized evaluator")
 
     with session_factory.create_session() as session:
+        repository_session_factory = sessionmaker_for(session)
         app = session.query(App).filter_by(id=workflow_id, tenant_id=tenant_id).first()
         if not app:
             raise ValueError(f"Evaluation workflow app {workflow_id} not found in tenant {tenant_id}")
@@ -182,6 +183,7 @@ def _evaluate_with_customized_workflow(
             generator = WorkflowAppGenerator(
                 execution_driver=WorkflowRunAgg.run,
                 knowledge_retrieval=application_services().knowledge.retrieval,
+                repository_session_factory=repository_session_factory,
             )
             response = EvaluationService.run_app_for_evaluation(
                 app=app,
