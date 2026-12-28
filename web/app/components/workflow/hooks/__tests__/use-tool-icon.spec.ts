@@ -311,4 +311,30 @@ describe('useGetToolIconSources', () => {
 
     expect(result.current(data).toolIcon).toBeUndefined()
   })
+
+  it('should not fetch tool or trigger collections for non-tool nodes', () => {
+    const { queryClient } = createConsoleQueryWrapper()
+    renderWorkflowHookBase(
+      () =>
+        useToolIconSources({
+          ...baseNodeData,
+          type: BlockEnum.Start,
+        }),
+      { queryClient },
+    )
+
+    const tools = consoleQuery.workspaces.current.tools
+    const keys = [
+      tools.builtin.get.queryKey(),
+      tools.api.get.queryKey(),
+      tools.workflow.get.queryKey(),
+      tools.mcp.get.queryKey(),
+      consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }),
+    ]
+    for (const key of keys) {
+      const state = queryClient.getQueryState(key)
+      expect(state?.fetchStatus).toBe('idle')
+      expect(state?.dataUpdatedAt).toBe(0)
+    }
+  })
 })

@@ -11,26 +11,36 @@ import { renderI18nObject } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { matchDataSource } from '../utils/plugin-install-check'
+import { getNeededToolCollections } from '../utils/tool-provider'
 import { useNodesMetaData } from './use-nodes-meta-data'
 
 export const useNodeMetaData = (node: Node) => {
   const language = useGetLanguage()
+  const { data } = node
+  const toolNeeds =
+    data.type === BlockEnum.Tool
+      ? getNeededToolCollections(data.provider_type)
+      : { buildIn: false, custom: false, workflow: false, mcp: false }
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      enabled: toolNeeds.buildIn,
       select: selectToolsWithProvider,
     }),
   )
   const { data: customTools } = useQuery(
-    consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({
+      enabled: toolNeeds.custom,
+      select: selectToolsWithProvider,
+    }),
   )
   const { data: workflowTools } = useQuery(
     consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      enabled: toolNeeds.workflow,
       select: selectToolsWithProvider,
     }),
   )
   const dataSourceList = useStore((s) => s.dataSourceList)
   const availableNodesMetaData = useNodesMetaData()
-  const { data } = node
   const nodeMetaData = availableNodesMetaData.nodesMap?.[getNodeCatalogType(data)]
   const author = useMemo(() => {
     if (data.type === BlockEnum.DataSource)

@@ -12,6 +12,7 @@ import { consoleQuery } from '@/service/console'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { BlockEnum } from '../types'
 import { setupNodeSelectionListener } from '../utils/node-navigation'
+import { getWorkflowToolCollectionNeeds } from '../utils/tool-provider'
 import { useNodesInteractions } from './use-nodes-interactions'
 
 /**
@@ -22,21 +23,30 @@ export const useWorkflowSearch = () => {
   const { handleNodeSelect } = useNodesInteractions()
 
   // Filter and process nodes for search
+  const toolNeeds = useMemo(() => getWorkflowToolCollectionNeeds(nodes), [nodes])
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      enabled: toolNeeds.buildIn,
       select: selectToolsWithProvider,
     }),
   )
   const { data: customTools } = useQuery(
-    consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({
+      enabled: toolNeeds.custom,
+      select: selectToolsWithProvider,
+    }),
   )
   const { data: workflowTools } = useQuery(
     consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      enabled: toolNeeds.workflow,
       select: selectToolsWithProvider,
     }),
   )
   const { data: mcpTools } = useQuery(
-    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
+      enabled: toolNeeds.mcp,
+      select: selectToolsWithProvider,
+    }),
   )
 
   // Extract tool icon logic - clean separation of concerns

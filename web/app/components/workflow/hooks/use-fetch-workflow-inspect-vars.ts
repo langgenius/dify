@@ -8,6 +8,7 @@ import { useStoreApi } from 'reactflow'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
@@ -18,6 +19,7 @@ import {
 } from '@/service/workflow-queries'
 import useMatchSchemaType from '../nodes/_base/components/variable/use-match-schema-type'
 import { toNodeOutputVars } from '../nodes/_base/components/variable/utils'
+import { getWorkflowToolCollectionNeeds } from '../utils/tool-provider'
 import { useNodesInteractionsWithoutSync } from './use-nodes-interactions-without-sync'
 
 export const useSetWorkflowVarsWithValue = () => {
@@ -35,21 +37,31 @@ export const useSetWorkflowVarsWithValue = () => {
   )
   const { handleCancelAllNodeSuccessStatus } = useNodesInteractionsWithoutSync()
   const { schemaTypeDefinitions } = useMatchSchemaType()
+  const nodes = useNodes()
+  const toolNeeds = useMemo(() => getWorkflowToolCollectionNeeds(nodes), [nodes])
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      enabled: toolNeeds.buildIn,
       select: selectToolsWithProvider,
     }),
   )
   const { data: customTools } = useQuery(
-    consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({
+      enabled: toolNeeds.custom,
+      select: selectToolsWithProvider,
+    }),
   )
   const { data: workflowTools } = useQuery(
     consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      enabled: toolNeeds.workflow,
       select: selectToolsWithProvider,
     }),
   )
   const { data: mcpTools } = useQuery(
-    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
+      enabled: toolNeeds.mcp,
+      select: selectToolsWithProvider,
+    }),
   )
   const dataSourceList = useStore((s) => s.dataSourceList)
 

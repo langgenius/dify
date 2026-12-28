@@ -10,6 +10,7 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { toNodeOutputVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars } from '@/service/workflow'
@@ -23,6 +24,7 @@ import {
   sysVarValuesQueryOptions,
 } from '@/service/workflow-queries'
 import { VarInInspectType } from '@/types/workflow'
+import { getWorkflowToolCollectionNeeds } from '../utils/tool-provider'
 import { useEdgesInteractionsWithoutSync } from './use-edges-interactions-without-sync'
 import { useNodesInteractionsWithoutSync } from './use-nodes-interactions-without-sync'
 
@@ -52,21 +54,31 @@ export const useInspectVarsCrudCommon = () => {
   const { mutateAsync: doEditInspectorVar } = useMutation(editInspectorVarMutationOptions(resource))
   const { handleCancelNodeSuccessStatus } = useNodesInteractionsWithoutSync()
   const { handleEdgeCancelRunningStatus } = useEdgesInteractionsWithoutSync()
+  const nodes = useNodes()
+  const toolNeeds = getWorkflowToolCollectionNeeds(nodes)
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      enabled: toolNeeds.buildIn,
       select: selectToolsWithProvider,
     }),
   )
   const { data: customTools } = useQuery(
-    consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({
+      enabled: toolNeeds.custom,
+      select: selectToolsWithProvider,
+    }),
   )
   const { data: workflowTools } = useQuery(
     consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      enabled: toolNeeds.workflow,
       select: selectToolsWithProvider,
     }),
   )
   const { data: mcpTools } = useQuery(
-    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
+      enabled: toolNeeds.mcp,
+      select: selectToolsWithProvider,
+    }),
   )
 
   const getNodeInspectVars = useCallback(

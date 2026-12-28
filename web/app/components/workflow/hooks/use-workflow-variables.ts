@@ -12,6 +12,8 @@ import {
 import { consoleQuery } from '@/service/console'
 import useMatchSchemaType from '../nodes/_base/components/variable/use-match-schema-type'
 import { useStore } from '../store/workflow'
+import useNodes from '../store/workflow/use-nodes'
+import { getWorkflowToolCollectionNeeds } from '../utils/tool-provider'
 import { useWorkflowGraphSnapshot } from './use-workflow'
 
 export const useWorkflowVariables = () => {
@@ -21,22 +23,32 @@ export const useWorkflowVariables = () => {
   const ragPipelineVariables = useStore((s) => s.ragPipelineVariables)
   const dataSourceList = useStore((s) => s.dataSourceList)
   const { schemaTypeDefinitions } = useMatchSchemaType()
+  const nodes = useNodes()
+  const toolNeeds = getWorkflowToolCollectionNeeds(nodes)
 
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      enabled: toolNeeds.buildIn,
       select: selectToolsWithProvider,
     }),
   )
   const { data: customTools } = useQuery(
-    consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({
+      enabled: toolNeeds.custom,
+      select: selectToolsWithProvider,
+    }),
   )
   const { data: workflowTools } = useQuery(
     consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      enabled: toolNeeds.workflow,
       select: selectToolsWithProvider,
     }),
   )
   const { data: mcpTools } = useQuery(
-    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
+      enabled: toolNeeds.mcp,
+      select: selectToolsWithProvider,
+    }),
   )
 
   const getNodeAvailableVars = ({

@@ -17,7 +17,11 @@ import { canFindTool } from '@/utils'
 import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import { matchDataSource } from '../utils/plugin-install-check'
-import { findToolProvider, getToolProviders } from '../utils/tool-provider'
+import {
+  findToolProvider,
+  getNeededToolCollections,
+  getToolProviders,
+} from '../utils/tool-provider'
 
 const isTriggerPluginNode = (data: Node['data']): data is PluginTriggerNodeType =>
   data.type === BlockEnum.TriggerPlugin
@@ -85,24 +89,37 @@ export const findNodeIcon = (options: NodeIconOptions & { theme?: string }) =>
   resolveIconByTheme(options.theme, findNodeIconSources(options))
 
 export const useToolIconSources = (data?: Node['data']) => {
+  const toolNeeds =
+    data && isToolNode(data)
+      ? getNeededToolCollections(data.provider_type)
+      : { buildIn: false, custom: false, workflow: false, mcp: false }
+  const isTriggerPlugin = Boolean(data && isTriggerPluginNode(data))
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      enabled: toolNeeds.buildIn,
       select: selectToolsWithProvider,
     }),
   )
   const { data: customTools } = useQuery(
-    consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({
+      enabled: toolNeeds.custom,
+      select: selectToolsWithProvider,
+    }),
   )
   const { data: workflowTools } = useQuery(
     consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      enabled: toolNeeds.workflow,
       select: selectToolsWithProvider,
     }),
   )
   const { data: mcpTools } = useQuery(
-    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
+      enabled: toolNeeds.mcp,
+      select: selectToolsWithProvider,
+    }),
   )
   const dataSourceList = useStore((s) => s.dataSourceList)
-  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions())
+  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions(isTriggerPlugin))
   return useMemo(
     () =>
       findNodeIconSources({
@@ -120,24 +137,41 @@ export const useToolIcon = (data?: Node['data']) => {
   return resolveIconByTheme(useResolvedTheme(), sources) || ''
 }
 
-export const useGetToolIconSources = () => {
+type ToolIconQueryOptions = {
+  buildIn?: boolean
+  custom?: boolean
+  workflow?: boolean
+  mcp?: boolean
+  triggers?: boolean
+}
+
+export const useGetToolIconSources = (options: ToolIconQueryOptions = {}) => {
+  const { buildIn = true, custom = true, workflow = true, mcp = true, triggers = true } = options
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      enabled: buildIn,
       select: selectToolsWithProvider,
     }),
   )
   const { data: customTools } = useQuery(
-    consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({
+      enabled: custom,
+      select: selectToolsWithProvider,
+    }),
   )
   const { data: workflowTools } = useQuery(
     consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      enabled: workflow,
       select: selectToolsWithProvider,
     }),
   )
   const { data: mcpTools } = useQuery(
-    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
+      enabled: mcp,
+      select: selectToolsWithProvider,
+    }),
   )
-  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions())
+  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions(triggers))
   const storeBuiltInTools = useStore((s) => s.buildInTools)
   const storeCustomTools = useStore((s) => s.customTools)
   const storeWorkflowTools = useStore((s) => s.workflowTools)

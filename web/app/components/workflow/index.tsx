@@ -27,6 +27,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -101,6 +102,7 @@ import { useStore, useWorkflowStore } from './store/workflow'
 import SyncingDataModal from './syncing-data-modal'
 import { ControlMode, WorkflowRunningStatus } from './types'
 import { setupScrollToNodeListener } from './utils/node-navigation'
+import { getWorkflowToolCollectionNeeds } from './utils/tool-provider'
 import { WorkflowContextmenu } from './workflow-contextmenu'
 import 'reactflow/dist/style.css'
 import './style.css'
@@ -464,26 +466,6 @@ export const Workflow = memo(
 
     const { schemaTypeDefinitions } = useMatchSchemaType()
     const { fetchInspectVars } = useSetWorkflowVarsWithValue()
-    const { data: buildInTools } = useQuery(
-      consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
-        select: selectToolsWithProvider,
-      }),
-    )
-    const { data: customTools } = useQuery(
-      consoleQuery.workspaces.current.tools.api.get.queryOptions({
-        select: selectToolsWithProvider,
-      }),
-    )
-    const { data: workflowTools } = useQuery(
-      consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
-        select: selectToolsWithProvider,
-      }),
-    )
-    const { data: mcpTools } = useQuery(
-      consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
-        select: selectToolsWithProvider,
-      }),
-    )
     const dataSourceList = useStore((s) => s.dataSourceList)
     // buildInTools, customTools, workflowTools, mcpTools, dataSourceList
     const resource = useAtomValue(editorResourceAtom)
@@ -500,6 +482,34 @@ export const Workflow = memo(
       enabled: canUsePointAndTalk,
     })
     const pointAndTalkActive = canUsePointAndTalk && pointAndTalkApp === resource.appId
+    const toolCollectionNeeds = useMemo(
+      () => getWorkflowToolCollectionNeeds(currentNodes, pointAndTalkActive),
+      [currentNodes, pointAndTalkActive],
+    )
+    const { data: buildInTools } = useQuery(
+      consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+        enabled: toolCollectionNeeds.buildIn,
+        select: selectToolsWithProvider,
+      }),
+    )
+    const { data: customTools } = useQuery(
+      consoleQuery.workspaces.current.tools.api.get.queryOptions({
+        enabled: toolCollectionNeeds.custom,
+        select: selectToolsWithProvider,
+      }),
+    )
+    const { data: workflowTools } = useQuery(
+      consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+        enabled: toolCollectionNeeds.workflow,
+        select: selectToolsWithProvider,
+      }),
+    )
+    const { data: mcpTools } = useQuery(
+      consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
+        enabled: toolCollectionNeeds.mcp,
+        select: selectToolsWithProvider,
+      }),
+    )
     const triggerRef = useRef<HTMLButtonElement>(null)
     const closePointAndTalk = useCallback(() => setPointAndTalkApp(undefined), [])
     const pointAndTalkToolbar = showPointAndTalk
