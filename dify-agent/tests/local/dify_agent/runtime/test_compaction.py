@@ -1,9 +1,9 @@
 import pytest
 from pydantic_ai import Agent
 from pydantic_ai.messages import (
+    CompactionPart,
     ModelRequest,
     ModelResponse,
-    SystemPromptPart,
     TextPart,
     ToolCallPart,
     ToolReturnPart,
@@ -120,10 +120,14 @@ def test_compaction_summary_is_present_in_full_run_history() -> None:
 
     messages = result.all_messages()
     assert len(messages) < len(history)
-    assert isinstance(messages[0], ModelRequest)
-    assert len(messages[0].parts) == 1
-    assert isinstance(messages[0].parts[0], SystemPromptPart)
-    assert messages[0].parts[0].content == "Summary of previous conversation:\n\nsummary body"
+    summaries = [
+        part.content
+        for message in messages
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, CompactionPart)
+    ]
+    assert summaries == ["summary body"]
     assert any(
         isinstance(part, UserPromptPart) and str(part.content).startswith("user-0-")
         for message in messages

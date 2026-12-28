@@ -15,9 +15,32 @@ const setup = (state: Partial<Shape> = {}) =>
     {
       nodes: [createNode({ id: 'a', data: { _isBundled: true } }), createNode({ id: 'b' })],
       edges: [createEdge({ source: 'a', target: 'b', data: { _isBundled: true } })],
-      initialStoreState: { controlMode: ControlMode.Pointer, ...state },
+      resource: { kind: 'app', appId: 'app-1', mode: 'workflow', collaborationEnabled: true },
+      initialStoreState: {
+        controlMode: ControlMode.Pointer,
+        ...state,
+      },
     },
   )
+
+it('blocks hand and pointer modes on a plain readonly canvas', () => {
+  const { result, store } = setup({ canvasReadOnly: true })
+  expect(result.current.mode.moveModeReadOnly).toBe(true)
+  act(() => result.current.mode.handleModeHand())
+  expect(store.getState().controlMode).toBe(ControlMode.Pointer)
+})
+
+it('allows hand and pointer modes while canvas editing is locked with interactive viewport', () => {
+  const { result, store } = setup({
+    canvasReadOnly: true,
+    viewportInteractiveWhileReadOnly: true,
+  })
+  expect(result.current.mode.moveModeReadOnly).toBe(false)
+  act(() => result.current.mode.handleModeHand())
+  expect(store.getState().controlMode).toBe(ControlMode.Hand)
+  act(() => result.current.mode.handleModePointer())
+  expect(store.getState().controlMode).toBe(ControlMode.Pointer)
+})
 
 it('switches from pointer to hand and clears the real graph selection', () => {
   const { result, store } = setup()
@@ -29,16 +52,19 @@ it('switches from pointer to hand and clears the real graph selection', () => {
   expect(store.getState().controlMode).toBe(ControlMode.Pointer)
 })
 
-it('blocks edit modes but allows comments on a readonly canvas', () => {
-  const { result, store } = setup({ canvasReadOnly: true })
+it('allows navigation and comments on a readonly canvas with interactive viewport', () => {
+  const { result, store } = setup({
+    canvasReadOnly: true,
+    viewportInteractiveWhileReadOnly: true,
+  })
   act(() => result.current.mode.handleModeHand())
-  expect(store.getState().controlMode).toBe(ControlMode.Pointer)
-  expect(result.current.flow.getNode('a')?.data._isBundled).toBe(true)
+  expect(store.getState().controlMode).toBe(ControlMode.Hand)
+  expect(result.current.flow.getNode('a')?.data._isBundled).toBe(false)
   act(() => result.current.mode.handleModeComment())
   expect(store.getState().controlMode).toBe(ControlMode.Comment)
   expect(result.current.flow.getNode('a')?.data._isBundled).toBe(false)
   act(() => result.current.mode.handleModePointer())
-  expect(store.getState().controlMode).toBe(ControlMode.Comment)
+  expect(store.getState().controlMode).toBe(ControlMode.Pointer)
 })
 
 it('preserves mode and graph selection while a workflow run blocks comments', () => {

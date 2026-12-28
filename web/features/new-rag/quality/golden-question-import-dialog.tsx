@@ -1,12 +1,10 @@
-'use client'
-
 import type { KnowledgeFsGoldenQuestionBulkImportRowPayload } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { ChangeEvent } from 'react'
 import type { GoldenQuestionCsvError } from './golden-question-csv'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -14,48 +12,42 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { useKnowledgeSpace } from '../space/context'
-import {
-  maxGoldenQuestionCsvBytes,
-  maxGoldenQuestionCsvRows,
-  parseGoldenQuestionCsv,
-} from './golden-question-csv'
-import { goldenQuestionQueriesKey } from './quality-model'
+import { maxGoldenQuestionCsvBytes, maxGoldenQuestionCsvRows } from './golden-question-csv-limits'
 
-export function GoldenQuestionImportDialog({
-  onOpenChange,
-  open,
-}: {
-  onOpenChange: (open: boolean) => void
-  open: boolean
-}) {
+const goldenQuestionBulkImport =
+  consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.bulkImport.post
+
+export function GoldenQuestionImportDialogContent() {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-180">
-        <GoldenQuestionImportSession onOpenChange={onOpenChange} />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className="w-180">
+      <GoldenQuestionImportSession />
+    </DialogContent>
   )
 }
 
-function GoldenQuestionImportSession({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
+function GoldenQuestionImportSession() {
   const { t } = useTranslation(['dataset', 'knowledgeQuality', 'knowledgeSpace'])
+  const describeRequestError = useRequestErrorDescriber()
   const { space } = useKnowledgeSpace()
   const knowledgeSpaceId = space.control_space_id
-  const queryClient = useQueryClient()
   const [rows, setRows] = useState<KnowledgeFsGoldenQuestionBulkImportRowPayload[]>([])
   const [fileName, setFileName] = useState('')
   const [csvError, setCsvError] = useState<GoldenQuestionCsvError>()
-  const [submitError, setSubmitError] = useState(false)
+  const [submitError, setSubmitError] = useState<{ error: unknown }>()
   const [reading, setReading] = useState(false)
   // Only the latest file selection may publish rows; earlier reads can resolve later.
   const readGenerationRef = useRef(0)
   const mutation = useMutation(
-    consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.bulkImport.post.mutationOptions(),
+    goldenQuestionBulkImport.mutationOptions({
+      // The dialog shows the failure next to its submit button.
+      meta: { errorToast: false },
+    }),
   )
   const previewRows = (() => {
     const occurrences = new Map<string, number>()
@@ -75,7 +67,7 @@ function GoldenQuestionImportSession({ onOpenChange }: { onOpenChange: (open: bo
     setRows([])
     setFileName(file.name)
     setCsvError(undefined)
-    setSubmitError(false)
+    setSubmitError(undefined)
     mutation.reset()
     if (file.size > maxGoldenQuestionCsvBytes) {
       setReading(false)
@@ -86,7 +78,11 @@ function GoldenQuestionImportSession({ onOpenChange }: { onOpenChange: (open: bo
     let nextRows: KnowledgeFsGoldenQuestionBulkImportRowPayload[] = []
     let nextError: GoldenQuestionCsvError | undefined
     try {
-      nextRows = parseGoldenQuestionCsv(await file.text())
+      const [{ parseGoldenQuestionCsv }, csv] = await Promise.all([
+        import('./golden-question-csv'),
+        file.text(),
+      ])
+      nextRows = parseGoldenQuestionCsv(csv)
     } catch (error) {
       const code = error instanceof Error ? error.message : 'parse'
       nextError = ['empty', 'headers', 'parse', 'required', 'tooManyRows'].includes(code)
@@ -100,17 +96,14 @@ function GoldenQuestionImportSession({ onOpenChange }: { onOpenChange: (open: bo
   }
 
   const submit = async () => {
-    setSubmitError(false)
+    setSubmitError(undefined)
     try {
       await mutation.mutateAsync({
         body: { rows },
         params: { control_space_id: knowledgeSpaceId },
       })
-      await queryClient.invalidateQueries({
-        queryKey: goldenQuestionQueriesKey(knowledgeSpaceId),
-      })
-    } catch {
-      setSubmitError(true)
+    } catch (error) {
+      setSubmitError({ error })
     }
   }
 
@@ -126,6 +119,7 @@ function GoldenQuestionImportSession({ onOpenChange }: { onOpenChange: (open: bo
           </DialogDescription>
         )}
         <DialogHeaderCloseButton
+          disabled={mutation.isPending}
           aria-label={t(($) => $['qualityPage.closeDialog'], { ns: 'knowledgeQuality' })}
         />
       </DialogHeader>
@@ -147,18 +141,24 @@ function GoldenQuestionImportSession({ onOpenChange }: { onOpenChange: (open: bo
             </div>
           </DialogBody>
           <DialogFooter>
-            <Button variant="primary" onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button variant="primary" />}>
               {t(($) => $['qualityPage.closeDialog'], { ns: 'knowledgeQuality' })}
-            </Button>
+            </DialogClose>
           </DialogFooter>
         </>
       ) : (
-        <>
+        <form
+          className="contents"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submit()
+          }}
+        >
           <DialogBody>
             <label
               htmlFor="golden-question-csv-file"
               aria-label={t(($) => $['qualityPage.chooseCsv'], { ns: 'knowledgeQuality' })}
-              className="flex h-24 cursor-pointer items-center justify-center rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg text-center outline-hidden focus-within:ring-2 focus-within:ring-state-accent-solid"
+              className="flex h-24 cursor-pointer items-center justify-center rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg text-center outline-hidden focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-state-accent-solid focus-within:outline-solid"
             >
               <input
                 id="golden-question-csv-file"
@@ -215,25 +215,27 @@ function GoldenQuestionImportSession({ onOpenChange }: { onOpenChange: (open: bo
             )}
             {submitError && (
               <p role="alert" className="mt-3 body-xs-regular text-text-destructive">
-                {t(($) => $.unknownError, { ns: 'dataset' })}
+                {describeRequestError(
+                  submitError.error,
+                  t(($) => $.unknownError, { ns: 'dataset' }),
+                )}
               </p>
             )}
           </DialogBody>
           <DialogFooter>
-            <Button type="button" disabled={mutation.isPending} onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button type="button" disabled={mutation.isPending} />}>
               {t(($) => $['qualityPage.cancel'], { ns: 'knowledgeQuality' })}
-            </Button>
+            </DialogClose>
             <Button
-              type="button"
+              type="submit"
               variant="primary"
               loading={mutation.isPending}
               disabled={rows.length === 0 || reading}
-              onClick={() => void submit()}
             >
               {t(($) => $['qualityPage.importCsv'], { ns: 'knowledgeQuality' })}
             </Button>
           </DialogFooter>
-        </>
+        </form>
       )}
     </>
   )
