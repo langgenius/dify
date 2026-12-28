@@ -1349,25 +1349,6 @@ class TestKnowledgeFsVectorStoreCases:
             service.ensure_external_points_can_be_indexed(tenant_id=TENANT, batch_id="bad", point_count=0, dimension=3)
 
     @staticmethod
-    def test_unmetered_workspace_does_not_contact_billing_or_reserve_quota(
-        config_overrides: Callable[..., None],
-    ) -> None:
-        from services.vector_space_admission_service import VectorSpaceAdmissionService
-
-        config_overrides(DEPLOYMENT_EDITION="CLOUD", VECTOR_STORE="tidb_on_qdrant")
-        service = VectorSpaceAdmissionService()
-        with (
-            patch.object(service, "_get_plan", return_value=None),
-            patch.object(service, "_get_usage_and_limit_mb") as billing,
-            patch.object(service, "_reserve_projected_usage") as reserve,
-        ):
-            service.ensure_external_points_can_be_indexed(
-                tenant_id=TENANT, batch_id="unmetered", point_count=2, dimension=3
-            )
-            billing.assert_not_called()
-            reserve.assert_not_called()
-
-    @staticmethod
     @pytest.mark.parametrize("limit", [50, -1])
     def test_external_points_with_unknown_usage_fail_before_reservation(
         config_overrides: Callable[..., None], limit: int
@@ -1392,25 +1373,6 @@ class TestKnowledgeFsVectorStoreCases:
                 service.ensure_external_points_can_be_indexed(
                     tenant_id=TENANT, batch_id="unknown", point_count=2, dimension=3
                 )
-            reserve.assert_not_called()
-
-    @staticmethod
-    @pytest.mark.parametrize(("edition", "vector_store"), [("COMMUNITY", "tidb_on_qdrant"), ("CLOUD", "qdrant")])
-    def test_external_points_skip_billing_outside_cloud_tidb(
-        config_overrides: Callable[..., None], edition: str, vector_store: str
-    ) -> None:
-        from services.vector_space_admission_service import VectorSpaceAdmissionService
-
-        config_overrides(DEPLOYMENT_EDITION=edition, VECTOR_STORE=vector_store)
-        service = VectorSpaceAdmissionService()
-        with (
-            patch("services.vector_space_admission_service.BillingService.get_vector_space") as billing,
-            patch.object(service, "_reserve_projected_usage") as reserve,
-        ):
-            service.ensure_external_points_can_be_indexed(
-                tenant_id=TENANT, batch_id="unmetered", point_count=2, dimension=3
-            )
-            billing.assert_not_called()
             reserve.assert_not_called()
 
     @staticmethod

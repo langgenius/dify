@@ -9,7 +9,7 @@ from typing import cast
 
 import sqlalchemy as sa
 from pydantic import JsonValue
-from sqlalchemy import DateTime, Select, and_, case, exists, func, literal, null, or_, select, tuple_, update
+from sqlalchemy import DateTime, Select, and_, case, exists, func, literal, null, or_, select, tuple_
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
 from configs import dify_config
@@ -24,7 +24,11 @@ from models.model import App, AppMode, Conversation, EndUser, InstalledApp, Mess
 from models.web import PinnedConversation
 from models.workflow import WorkflowRun
 from repositories.app.console_repository import find_console_app
-from repositories.conversation.lifecycle import retire_conversation, retire_debug_conversation_workspaces
+from repositories.conversation.lifecycle import (
+    mark_conversation_read,
+    retire_conversation,
+    retire_debug_conversation_workspaces,
+)
 from repositories.log_export_queries import execute_log_export_count, read_log_export_with_retry
 from repositories.log_identity_queries import search_log_identities
 from repositories.message_projection import snapshot_console_message
@@ -636,26 +640,14 @@ class ConversationRepository:
     def mark_console_read(
         self, context: RequestContext, app_id: str, conversation_id: str, *, kind: ConsoleConversationKind
     ) -> None:
+        """Commit the first read of an admitted conversation or raise if the App or conversation is absent."""
         with self._session_factory.begin() as session:
             app = self._get_console_app(
                 session=session, context=context, app_id=app_id, allowed_modes=_CONSOLE_APP_MODES_BY_KIND[kind]
             )
             self._get_console_conversation(session=session, app_id=app.id, conversation_id=conversation_id)
-            session.execute(
-                update(Conversation)
-                .where(
-                    Conversation.id == conversation_id,
-                    Conversation.app_id == app.id,
-                    Conversation.read_at.is_(None),
-                )
-                .values(
-                    {
-                        Conversation.read_at: naive_utc_now(),
-                        Conversation.read_account_id: context.account_id,
-                        # Marking a log read must not reorder the conversation list.
-                        Conversation.updated_at: Conversation.updated_at,
-                    }
-                )
+            mark_conversation_read(
+                session=session, app_id=app.id, conversation_id=conversation_id, account_id=context.account_id
             )
 
     @staticmethod

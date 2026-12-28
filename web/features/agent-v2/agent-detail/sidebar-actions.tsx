@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentFormSource } from '@/features/agent-v2/roster/components/agent-form'
 import {
@@ -13,14 +11,13 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langge
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { toast } from '@/app/notifications'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
-import { useCanCreateAgents } from '@/features/agent-v2/permissions'
+import { useAgentACLCapabilities, useCanCreateAgents } from '@/features/agent-v2/permissions'
 import { DuplicateAgentDialogContent } from '@/features/agent-v2/roster/components/duplicate-agent-dialog'
 import { EditAgentDialogContent } from '@/features/agent-v2/roster/components/edit-agent-dialog'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 
@@ -43,8 +40,8 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
   const agentUpdate = useMutation(consoleQuery.agent.byAgentId.put.mutationOptions())
   const agentCopy = useMutation(consoleQuery.agent.byAgentId.copy.post.mutationOptions())
   const { exportAppDsl, isExporting } = useExportAppDsl()
-  const router = useRouter()
-  const capabilities = getAgentACLCapabilities(agent.permission_keys)
+  const navigate = useNavigate()
+  const capabilities = useAgentACLCapabilities(agent.permission_keys)
   const canDuplicate = useCanCreateAgents() && capabilities.canPreview
   const handleExport = () => {
     if (!agent.app_id) {
@@ -84,7 +81,7 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
             </IconButton>
           }
         />
-        <MenuContent align="end" className="w-max min-w-40">
+        <MenuContent align="end" className="min-w-40">
           {capabilities.canEdit && (
             <MenuItem className="gap-2" onClick={() => editDialog.open(null)}>
               <span aria-hidden className="i-ri-edit-line size-4 shrink-0 text-text-tertiary" />
@@ -188,7 +185,7 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
         >
           <AlertDialogContent>
             <DeleteAgentForm
-              agentName={agent.name}
+              agent={agent}
               isPending={deletion.isPending}
               error={
                 deletion.isError
@@ -205,7 +202,7 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
                   {
                     onSuccess: () => {
                       deleteDialog.close()
-                      router.replace('/agents')
+                      void navigate('/agents', { replace: true })
                     },
                   },
                 )

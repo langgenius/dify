@@ -8,9 +8,11 @@ from pydantic import Field
 
 from core.app.app_config.common.parameters_mapping import AppParametersDict, get_parameters_from_feature_dict
 from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
+from services.auth.api_key_contracts import ServiceApiCredential
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.revision import ConnectionRevisions
 from services.errors.app import AppAbnormalStatusError, AppApiDisabledError
+from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError
 from services.workflow.tool_credentials import (
     ToolConnectionRequirement,
@@ -80,6 +82,8 @@ class ServiceApiAppRecord(NamedTuple):
     status: str
     enable_api: bool
     tenant_status: str | None
+    workflow_id: str | None = None
+    workflow_graph: str | None = None
 
 
 class AppSiteConfiguration(NamedTuple):
@@ -103,19 +107,17 @@ class AppSiteConfiguration(NamedTuple):
 class AppDefinitionQuery(Protocol):
     def get_mode(self, app_id: str) -> str | None: ...
 
-    def get_service_api_record(self, app_id: str, *, tenant_id: str | None = None) -> ServiceApiAppRecord | None: ...
+    def get_service_api_record(
+        self,
+        app_id: str,
+        *,
+        tenant_id: str | None = None,
+        for_end_user: bool = False,
+        credential: ServiceApiCredential | None = None,
+    ) -> ServiceApiAppRecord | None: ...
 
     def get_service_api_owner_id(self, tenant_id: str) -> str | None:
         """Return the active workspace's owner ID, or None when that identity is unavailable."""
-        ...
-
-    def get_published_workflow_graph(self, tenant_id: str, app_id: str) -> Mapping[str, Any] | None:
-        """Return the app's current published graph after closing the scoped read session.
-
-        Match both app and workflow ownership. Return None for non-workflow apps
-        or when no owned, non-draft publication is selected. Never read a draft
-        or another publication merely because it belongs to the same app.
-        """
         ...
 
     def get_published_parameter_config(
@@ -181,7 +183,14 @@ class AppDefinitionQueryService:
         self._plugin_readme = plugin_readme
         self._plugin_asset = plugin_asset
 
-    def get_service_api_app(self, app_id: str | None, *, tenant_id: str | None = None) -> ServiceApiAppRecord:
+    def get_service_api_app(
+        self,
+        app_id: str | None,
+        *,
+        tenant_id: str | None = None,
+        for_end_user: bool = False,
+        credential: ServiceApiCredential | None = None,
+    ) -> ServiceApiAppRecord:
         """Return an app admitted for Service API access, or raise a domain error.
 
         ``None`` means the API token no longer references an app. The repository
@@ -191,7 +200,9 @@ class AppDefinitionQueryService:
         """
         if app_id is None:
             raise AppDefinitionUnavailableError("The app no longer exists.")
-        app = self._definitions.get_service_api_record(app_id, tenant_id=tenant_id)
+        app = self._definitions.get_service_api_record(
+            app_id, tenant_id=tenant_id, for_end_user=for_end_user, credential=credential
+        )
         if app is None:
             raise AppDefinitionUnavailableError("The app no longer exists.")
         if app.status != "normal":
@@ -202,24 +213,20 @@ class AppDefinitionQueryService:
             raise WorkspaceNotFoundError("Tenant does not exist.")
         if app.tenant_status == "archive":
             raise WorkspaceArchivedError("The workspace's status is archived.")
+        if for_end_user and app.workflow_id is not None:
+            try:
+                graph = json.loads(app.workflow_graph or "")
+            except (ValueError, RecursionError):
+                raise AppModelConfigBrokenError() from None
+            if not isinstance(graph, dict) or not isinstance(graph.get("nodes", []), list):
+                raise AppModelConfigBrokenError()
+            require_service_api_end_user_workflow_access(graph)
+            return app._replace(workflow_graph=None)
         return app
 
     def get_service_api_owner_id(self, tenant_id: str) -> str | None:
         """Return the active workspace's legacy owner identity; None means unavailable."""
         return self._definitions.get_service_api_owner_id(tenant_id)
-
-    def require_service_api_end_user_access(self, tenant_id: str, app_id: str) -> None:
-        """Check an admitted app before resolving any Service API EndUser identity.
-
-        Reject a published graph declaring personal tool authentication, including
-        incomplete settings, with ServiceApiEndUserAuthError. Otherwise return
-        without provisioning users or accessing personal credentials. Draft-only
-        requirements do not affect the published API; app/account-only operations
-        do not call this policy. Repository failures propagate without admission.
-        """
-        graph = self._definitions.get_published_workflow_graph(tenant_id, app_id)
-        if graph is not None:
-            require_service_api_end_user_workflow_access(graph)
 
     def get_mode(self, app_id: str) -> str:
         mode = self._definitions.get_mode(app_id)

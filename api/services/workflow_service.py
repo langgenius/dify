@@ -8,11 +8,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
+from pydantic import ValidationError
 from sqlalchemy import and_, exists, inspect, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from constants.trigger import is_trigger_node_type
+from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
 from core.app.file_access import DatabaseFileAccessController
@@ -31,6 +33,7 @@ from core.workflow.llm_environment_variable import (
     should_resolve_llm_model_selector,
     validate_llm_environment_model_references,
 )
+from core.workflow.node_execution_process_data import recover_agent_input_text_truncations
 from core.workflow.node_factory import (
     LATEST_VERSION,
     get_node_type_classes_mapping,
@@ -39,7 +42,9 @@ from core.workflow.node_factory import (
 from core.workflow.node_runtime import (
     apply_dify_debug_email_recipient,
 )
+from core.workflow.node_validation_error import format_node_validation_error
 from core.workflow.nodes.agent_v2.workspace_retirement_layer import retire_standalone_node_execution_workspaces
+from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
 from core.workflow.nodes.human_input.callback import (
     DifyHITLCallback,
     render_form_content_before_submission,
@@ -97,6 +102,7 @@ from graphon.variables.input_entities import VariableEntityType
 from graphon.variables.variables import Variable
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
 from libs.helper import escape_like_pattern
+from machinery.context import RequestContext
 from models import Account
 from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
@@ -109,11 +115,19 @@ from models.workflow import (
     WorkflowType,
     resolve_workflow_kind,
 )
+from repositories.app.console_repository import require_console_app
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
-from repositories.workflow.version_repository import delete_workflow, list_workflow_versions, update_workflow
+from repositories.workflow.version_repository import (
+    delete_workflow,
+    find_draft_workflow,
+    list_workflow_versions,
+    update_workflow,
+)
+from services.agent_call_publication import PublicationCheckResult, incomplete_publication_check
 from services.app.access import AppRunAccessFilter
-from services.enterprise.enterprise_service import EnterpriseService
+from services.app.console_service import ConsoleAppNotFoundError
+from services.app.initial_access import start_like_source
 from services.errors.app import (
     IsDraftWorkflowError,
     TriggerNodeLimitExceededError,
@@ -263,15 +277,25 @@ class WorkflowService:
         transaction as the surrounding request or task. No service construction
         or Flask database binding is needed for this read.
         """
-        return session.scalar(
-            select(Workflow)
-            .where(
-                Workflow.tenant_id == app_model.tenant_id,
-                Workflow.app_id == app_model.id,
-                Workflow.version == Workflow.VERSION_DRAFT,
-            )
-            .limit(1)
-        )
+        return find_draft_workflow(session, tenant_id=app_model.tenant_id, app_id=app_model.id)
+
+    @staticmethod
+    def call_agent_checklist(*, context: RequestContext, app_id: str, session: Session) -> PublicationCheckResult:
+        """Read the admitted draft in its owner's session. Do not publish or open another transaction."""
+        from sqlalchemy.exc import SQLAlchemyError
+
+        from services.agent.workflow_publish_service import WorkflowAgentPublishService
+
+        app_model = require_console_app(session, context, app_id)
+        if app_model.mode not in (AppMode.ADVANCED_CHAT, AppMode.WORKFLOW):
+            raise ConsoleAppNotFoundError("Unsupported app mode.")
+        try:
+            draft = WorkflowService.get_draft_workflow(app_model, session=session)
+            if draft is None:
+                raise WorkflowNotFoundError("No workflow draft found.")
+            return WorkflowAgentPublishService.check_call_agent_references(session=session, draft_workflow=draft)
+        except SQLAlchemyError:
+            return incomplete_publication_check()
 
     def get_draft_workflow_for_update(self, app_model: App, *, session: Session) -> Workflow | None:
         """Lock and refresh the admitted App's draft for the caller's transaction.
@@ -789,6 +813,11 @@ class WorkflowService:
                 plan=publish_entitlement.plan if publish_entitlement is not None else None,
             )
 
+        from services.agent.workflow_publish_service import WorkflowAgentPublishService
+
+        tool_checks = WorkflowAgentPublishService.prepare_tool_checks(
+            session=session, tenant_id=app_model.tenant_id, app_id=app_model.id
+        )
         draft_workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
         if not draft_workflow:
             raise ValueError("No valid workflow found.")
@@ -820,9 +849,8 @@ class WorkflowService:
         if workflow_kind == WorkflowKind.EVALUATION:
             self._validate_evaluation_workflow_nodes(draft_workflow)
 
-        from services.agent.workflow_publish_service import WorkflowAgentPublishService
-
         WorkflowAgentPublishService.validate_agent_nodes_for_publish(
+            tool_checks=tool_checks,
             session=session,
             draft_workflow=draft_workflow,
         )
@@ -1513,8 +1541,12 @@ class WorkflowService:
         files: Sequence[File] | None = None,
         *,
         knowledge_retrieval: "KnowledgeRetriever",
+        reject_unread_inputs: bool = False,
     ) -> WorkflowNodeExecutionModel:
         """Run a node of the app's draft workflow with the supplied debug inputs.
+
+        ``reject_unread_inputs`` raises ``ValueError`` for inputs the node does not read, instead of
+        dropping them and using the values the last draft run saved.
 
         Return its recorded execution. Save Secret outputs from the runtime result so
         the draft retains their type and value while execution outputs stay masked.
@@ -1551,7 +1583,11 @@ class WorkflowService:
                     workflow=draft_workflow,
                 )
                 if node_type == BuiltinNodeTypes.START:
-                    start_data = StartNodeData.model_validate(node_data, from_attributes=True)
+                    try:
+                        start_data = StartNodeData.model_validate(node_data, from_attributes=True)
+                    except ValidationError as exc:
+                        raw_data = node_data if isinstance(node_data, Mapping) else node_data.model_dump(mode="python")
+                        raise format_node_validation_error(node_id=node_id, raw_data=raw_data, error=exc) from exc
                     user_inputs = _rebuild_file_for_user_inputs_in_start_node(
                         tenant_id=draft_workflow.tenant_id, start_node_data=start_data, user_inputs=user_inputs
                     )
@@ -1574,7 +1610,8 @@ class WorkflowService:
             add_variables_to_pool(
                 variable_pool,
                 build_bootstrap_variables(
-                    system_variables=build_system_variables(),
+                    # Any node reading sys.query gets the caller's query, whatever its input key.
+                    system_variables=build_system_variables(query=query or None),
                     environment_variables=draft_workflow.environment_variables,
                 ),
             )
@@ -1601,6 +1638,7 @@ class WorkflowService:
             user_id=account.id,
             variable_pool=variable_pool,
             variable_loader=variable_loader,
+            reject_unread_inputs=reject_unread_inputs,
         )
 
         draft_variable_sessions = sessionmaker(bind=db.engine, expire_on_commit=False)
@@ -2212,12 +2250,12 @@ class WorkflowService:
             return node, node_run_result, run_succeeded, error
 
     def _apply_error_strategy(self, node: Node, node_run_result: NodeRunResult) -> NodeRunResult:
-        """Apply configured failure outputs, retaining External execution facts.
+        """Apply configured failure outputs, retaining Agent input diagnostics.
 
         Preconditions: node_run_result is the failed result of this node.
         Postconditions: explicit External nodes retain their frozen inputs and
-        reported-usage metadata while selecting error handling. Other node
-        profiles keep their existing metadata behavior; no execution is retried.
+        reported-usage metadata. Dify Agent input diagnostics survive a failure
+        after request acceptance. No execution is retried.
         """
         # TODO(Novice): Maybe we should apply error strategy to node level?
         error_outputs = {
@@ -2232,6 +2270,10 @@ class WorkflowService:
         metadata = {WorkflowNodeExecutionMetadataKey.ERROR_STRATEGY: node.error_strategy}
         if is_external_node(node.node_data.model_dump()):
             metadata = {**node_run_result.metadata, **metadata}
+        elif self._has_agent_input_text_truncations(node_run_result):
+            metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG] = node_run_result.metadata[
+                WorkflowNodeExecutionMetadataKey.AGENT_LOG
+            ]
         return NodeRunResult(
             status=WorkflowNodeExecutionStatus.EXCEPTION,
             error=node_run_result.error,
@@ -2247,8 +2289,14 @@ class WorkflowService:
         run_succeeded: bool,
         error: str | None,
     ) -> None:
-        """Populate node execution with result data."""
-        if run_succeeded and node_run_result:
+        """Save completed preview data, including Agent Input after an accepted request fails.
+
+        A missing result or a failure without input diagnostics keeps the usual
+        error-only record. A result with diagnostics retains the Input it describes.
+        """
+        if node_run_result is not None:
+            node_run_result = recover_agent_input_text_truncations(node_run_result)
+        if node_run_result and (run_succeeded or self._has_agent_input_text_truncations(node_run_result)):
             node_execution.inputs = (
                 WorkflowEntry.handle_special_values(node_run_result.inputs) if node_run_result.inputs else None
             )
@@ -2264,11 +2312,17 @@ class WorkflowService:
             node_execution.status = node_run_result.status
             if node_run_result.status == WorkflowNodeExecutionStatus.PAUSED:
                 node_execution.finished_at = None
-            if node_run_result.status == WorkflowNodeExecutionStatus.EXCEPTION:
-                node_execution.error = node_run_result.error
+            if node_run_result.status in {WorkflowNodeExecutionStatus.EXCEPTION, WorkflowNodeExecutionStatus.FAILED}:
+                node_execution.error = error or node_run_result.error
         else:
             node_execution.status = WorkflowNodeExecutionStatus.FAILED
             node_execution.error = error
+
+    @staticmethod
+    def _has_agent_input_text_truncations(node_run_result: NodeRunResult) -> bool:
+        """Return whether the node result contains diagnostics for an accepted Agent request."""
+        agent_log = node_run_result.metadata.get(WorkflowNodeExecutionMetadataKey.AGENT_LOG)
+        return isinstance(agent_log, Mapping) and bool(agent_log.get(WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY))
 
     def convert_to_workflow(self, app_model: App, account: Account, args: dict[str, Any], *, session: Session) -> App:
         """
@@ -2303,41 +2357,56 @@ class WorkflowService:
             # opening another database transaction before calling Enterprise.
             identity = inspect(new_app).identity
             assert identity is not None
-            EnterpriseService.WebAppAuth.inherit_app_access_mode(source_app_id, str(identity[0]))
+            start_like_source(source_app_id, str(identity[0]))
 
         return new_app
 
-    def validate_graph_structure(self, graph: Mapping[str, Any]):
+    def validate_graph_structure(self, graph: Mapping[str, Any]) -> None:
         """
         Validate workflow graph structure.
 
         This performs a lightweight validation on the graph, checking for structural
         inconsistencies such as the coexistence of start and trigger nodes.
         """
-        node_configs = graph.get("nodes", [])
-        node_configs = cast(list[dict[str, Any]], node_configs)
+        if not isinstance(graph, Mapping):
+            raise ValueError("Invalid workflow graph: graph must be an object.")
+
+        if "nodes" not in graph:
+            return
+
+        node_configs = graph["nodes"]
+        if not isinstance(node_configs, list):
+            raise ValueError("Invalid workflow graph: nodes must be a list.")
 
         # is empty graph
         if not node_configs:
             return
 
         node_types: set[NodeType] = set()
-        for node in node_configs:
-            node_type = node.get("data", {}).get("type")
+        executable_nodes: list[tuple[Mapping[str, Any], Mapping[str, Any]]] = []
+        for index, node in enumerate(node_configs):
+            if not isinstance(node, Mapping):
+                raise ValueError(f"Invalid workflow graph: nodes[{index}] must be an object.")
+            node_data = node.get("data", {})
+            if not isinstance(node_data, Mapping):
+                raise ValueError(f"Invalid workflow graph: nodes[{index}].data must be an object.")
+            if node.get("type") == "custom-note":
+                continue
+            node_type = node_data.get("type")
+            if node_type is not None and not isinstance(node_type, str):
+                raise ValueError(f"Invalid workflow graph: nodes[{index}].data.type must be text.")
             if node_type:
                 node_types.add(node_type)
+            executable_nodes.append((node, node_data))
 
         # start node and trigger node cannot coexist
         if BuiltinNodeTypes.START in node_types:
             if any(is_trigger_node_type(nt) for nt in node_types):
                 raise ValueError("Start node and trigger nodes cannot coexist in the same workflow")
 
-        for node in node_configs:
-            node_data = node.get("data", {})
-            node_type = node_data.get("type")
-
-            if node_type == BuiltinNodeTypes.HUMAN_INPUT:
-                self._validate_human_input_node_data(node_data)
+        for node, node_data in executable_nodes:
+            if node_data.get("type") == BuiltinNodeTypes.HUMAN_INPUT:
+                self._validate_human_input_node_data(node_data, node_id=str(node.get("id", "")))
 
         if issues := check_tool_credentials(graph, complete=False):
             issue = issues[0]
@@ -2357,22 +2426,36 @@ class WorkflowService:
             case _:
                 raise ValueError(f"Invalid app mode: {app_model.mode}")
 
-    def _validate_human_input_node_data(self, node_data: dict[str, Any]) -> None:
+    def _validate_human_input_node_data(self, node_data: Mapping[str, Any], *, node_id: str = "") -> None:
         """
         Validate HumanInput node data format.
 
         Args:
             node_data: The node data dictionary
+            node_id: Optional node ID for user-facing error reporting
 
         Raises:
-            ValueError: If the node data format is invalid
+            NodeConfigValidationError: If the node data format is invalid
         """
-        from core.workflow.nodes.human_input.entities import HumanInputNodeData
-
+        adapted: Mapping[str, Any] | None = None
         try:
-            HumanInputNodeData.model_validate(adapt_human_input_node_data_for_graph(node_data))
-        except Exception as e:
-            raise ValueError(f"Invalid HumanInput node data: {str(e)}") from e
+            adapted = adapt_human_input_node_data_for_graph(node_data)
+            HumanInputNodeData.model_validate(adapted)
+        except (
+            ValidationError,
+            HumanInputInvalidConfigError,
+            KeyError,
+            IndexError,
+            TypeError,
+            ValueError,
+            AttributeError,
+        ) as e:
+            raise format_node_validation_error(
+                node_id=node_id,
+                raw_data=node_data,
+                adapted_data=adapted,
+                error=e,
+            ) from e
 
     update_workflow = staticmethod(update_workflow)
     delete_workflow = staticmethod(delete_workflow)
