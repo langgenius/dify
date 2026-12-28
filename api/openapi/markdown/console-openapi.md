@@ -29438,7 +29438,7 @@ selects an LLM, so the runtime identifies why the model is used.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DatasetModelType | string | The model runtime a knowledge-base reference belongs to.  ``LLM`` is the summary-index model today; no other knowledge-base setting selects an LLM, so the runtime identifies why the model is used. |  |
+| DatasetModelType | string, <br>**Available values:** "llm", "rerank", "text-embedding" | The model runtime a knowledge-base reference belongs to.  ``LLM`` is the summary-index model today; no other knowledge-base setting selects an LLM, so the runtime identifies why the model is used. |  |
 
 #### DatasetNameDuplicateError
 
@@ -38456,7 +38456,7 @@ node can hold a query model, a metadata model, and a reranking model.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelReferenceKind | string | Why the workflow needs the referenced model.  The kind tells an operator which editor field to open when replacing a discontinued model. Node types alone are not enough: one knowledge-retrieval node can hold a query model, a metadata model, and a reranking model. |  |
+| ModelReferenceKind | string, <br>**Available values:** "agent", "llm", "metadata", "rerank" | Why the workflow needs the referenced model.  The kind tells an operator which editor field to open when replacing a discontinued model. Node types alone are not enough: one knowledge-retrieval node can hold a query model, a metadata model, and a reranking model. |  |
 
 #### ModelReferenceType
 
@@ -38464,7 +38464,7 @@ The model runtime a reference belongs to.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelReferenceType | string | The model runtime a reference belongs to. |  |
+| ModelReferenceType | string, <br>**Available values:** "llm", "rerank" | The model runtime a reference belongs to. |  |
 
 #### ModelRuntimeI18nObject
 
@@ -38562,7 +38562,7 @@ Publication-state filter accepted by the inventory queries.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelUsageScope | string | Publication-state filter accepted by the inventory queries. |  |
+| ModelUsageScope | string, <br>**Available values:** "all", "published", "unpublished" | Publication-state filter accepted by the inventory queries. |  |
 
 #### ModelUsageSummaryResponse
 

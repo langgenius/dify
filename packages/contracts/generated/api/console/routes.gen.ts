@@ -2311,6 +2311,10 @@ export const consoleRoutes: ConsoleRoutes = {
           testChannels: { get: 'GET /workspaces/current/human-input/v2/test-channels' },
         },
       },
+      knowledgeModelUsages: {
+        get: 'GET /workspaces/current/knowledge-model-usages',
+        references: { get: 'GET /workspaces/current/knowledge-model-usages/references' },
+      },
       logExports: {
         results: {
           get: 'GET /workspaces/current/log-exports/results',
@@ -2394,6 +2398,10 @@ export const consoleRoutes: ConsoleRoutes = {
             post: 'POST /workspaces/current/model-providers/{provider}/preferred-provider-type',
           },
         },
+      },
+      modelUsages: {
+        get: 'GET /workspaces/current/model-usages',
+        references: { get: 'GET /workspaces/current/model-usages/references' },
       },
       models: {
         modelTypes: {
