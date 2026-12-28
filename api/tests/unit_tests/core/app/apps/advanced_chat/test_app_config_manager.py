@@ -1,9 +1,10 @@
+from collections.abc import Callable
 from unittest.mock import patch
 
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
-from tests.unit_tests.model_factories import make_app, make_workflow
+from tests.helpers.unit.model_factories import make_app, make_workflow
 
 
 def _app() -> App:
@@ -15,7 +16,7 @@ def _workflow() -> Workflow:
 
 
 class TestAdvancedChatAppConfigManager:
-    def test_get_app_config(self):
+    def test_get_app_config(self) -> None:
         app_model = _app()
         workflow = _workflow()
 
@@ -31,15 +32,14 @@ class TestAdvancedChatAppConfigManager:
         ):
             app_config = AdvancedChatAppConfigManager.get_app_config(app_model, workflow)
 
+        assert (app_config.tenant_id, app_config.app_id) == (app_model.tenant_id, app_model.id)
         assert app_config.workflow_id == "wf-1"
         assert app_config.app_mode == AppMode.ADVANCED_CHAT
 
-    def test_config_validate_filters_keys(self):
-        def _add_key(key, value):
-            def _inner[**P](*args: P.args, **kwargs: P.kwargs):
-                config = kwargs.get("config") if kwargs else args[-1]
-                config = {**config, key: value}
-                return config, [key]
+    def test_config_validate_filters_keys(self) -> None:
+        def _add_key(key: str, value: object) -> Callable[..., tuple[dict[str, object], list[str]]]:
+            def _inner(config: dict[str, object], **_: object) -> tuple[dict[str, object], list[str]]:
+                return {**config, key: value}, [key]
 
             return _inner
 
@@ -73,12 +73,14 @@ class TestAdvancedChatAppConfigManager:
                 side_effect=_add_key("sensitive_word_avoidance", 7),
             ),
         ):
-            filtered = AdvancedChatAppConfigManager.config_validate(tenant_id="t1", config={})
+            filtered = AdvancedChatAppConfigManager.config_validate(tenant_id="t1", config={"unknown": "dropped"})
 
-        assert filtered["file_upload"] == 1
-        assert filtered["opening_statement"] == 2
-        assert filtered["suggested_questions_after_answer"] == 3
-        assert filtered["speech_to_text"] == 4
-        assert filtered["text_to_speech"] == 5
-        assert filtered["retriever_resource"] == 6
-        assert filtered["sensitive_word_avoidance"] == 7
+        assert filtered == {
+            "file_upload": 1,
+            "opening_statement": 2,
+            "suggested_questions_after_answer": 3,
+            "speech_to_text": 4,
+            "text_to_speech": 5,
+            "retriever_resource": 6,
+            "sensitive_word_avoidance": 7,
+        }
