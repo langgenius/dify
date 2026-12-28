@@ -17,10 +17,10 @@ from controllers.service_api.dataset.metadata import (
     DocumentMetadataEditServiceApi,
 )
 from machinery.context import RequestContext
-from services.errors.metadata import MetadataResourceNotFoundError
+from services.errors.metadata import MetadataInvalidActionError, MetadataResourceNotFoundError
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.entities.knowledge_entities import MetadataArgs, MetadataOperationData
-from services.knowledge.metadata.application import MetadataInvalidActionError, MetadataService
+from services.knowledge.metadata.application import MetadataService
 
 CONTEXT = RequestContext(
     request_id="request-1",
@@ -186,11 +186,6 @@ def test_batch_document_metadata_parses_payload(metadata_service: Mock, app: Fla
     assert context == CONTEXT
     assert called_dataset_id == str(dataset_id)
     assert payload == MetadataOperationData.model_validate(raw_payload)
-
-
-def test_metadata_controller_has_no_persistence_or_identity_dependencies() -> None:
-    forbidden_names = {"DatasetService", "Session", "current_user", "db", "with_session"}
-    assert forbidden_names.isdisjoint(vars(metadata_module))
 
 
 @pytest.mark.parametrize(

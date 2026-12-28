@@ -58,48 +58,63 @@ async function setup(readOnly = false) {
   )
 }
 
-it.each([true, false])(
-  'saves App consent without selecting or enabling an App exporter (Native tracing: %s)',
-  async (nativeTracingEnabled) => {
-    const { writes } = server(nativeTracingEnabled)
-    const screen = await setup()
-    await screen.getByRole('button', { name: 'app.tracing.title' }).click()
-    const authorization = screen.getByRole('switch', {
-      name: 'app.tracing.appContentAuthorization',
-    })
-    await expect.element(authorization).toBeVisible()
-    await expect
-      .element(authorization)
-      .toHaveAccessibleDescription('app.tracing.appContentAuthorizationDescription')
-    await expect.element(authorization).not.toBeChecked()
-    if (!nativeTracingEnabled)
-      await expect
-        .element(screen.getByRole('note'))
-        .toHaveTextContent('app.tracing.appAgentTracingUnavailable')
-    await authorization.click()
-    await expect
-      .poll(() => writes)
-      .toEqual([
-        {
-          enabled: false,
-          tracing_provider: null,
-          capture_content: true,
-          capture_agent: true,
-        },
-      ])
-    await expect.element(authorization).toBeChecked()
-    await screen.getByRole('button', { name: 'app.tracing.title' }).click()
-    await expect.element(authorization).not.toBeInTheDocument()
-    await screen.getByRole('button', { name: 'app.tracing.title' }).click()
-    await expect
-      .element(screen.getByRole('switch', { name: 'app.tracing.appContentAuthorization' }))
-      .toBeChecked()
-    await expect
-      .element(screen.getByRole('switch', { name: 'app.tracing.tracing' }))
-      .not.toBeChecked()
-    await expect.element(screen.getByRole('switch', { name: 'app.tracing.tracing' })).toBeDisabled()
-  },
-)
+async function openAppConsentAuthorization(nativeTracingEnabled: boolean) {
+  const { writes } = server(nativeTracingEnabled)
+  const screen = await setup()
+  await screen.getByRole('button', { name: 'app.tracing.title' }).click()
+  const authorization = screen.getByRole('switch', {
+    name: 'app.tracing.appContentAuthorization',
+  })
+  await expect.element(authorization).toBeVisible()
+  await expect
+    .element(authorization)
+    .toHaveAccessibleDescription('app.tracing.appContentAuthorizationDescription')
+  await expect.element(authorization).not.toBeChecked()
+  return { screen, authorization, writes }
+}
+
+async function expectConsentPersistedWithoutExporter(
+  screen: Awaited<ReturnType<typeof setup>>,
+  authorization: ReturnType<Awaited<ReturnType<typeof setup>>['getByRole']>,
+  writes: ReturnType<typeof server>['writes'],
+) {
+  await authorization.click()
+  await expect
+    .poll(() => writes)
+    .toEqual([
+      {
+        enabled: false,
+        tracing_provider: null,
+        capture_content: true,
+        capture_agent: true,
+      },
+    ])
+  await expect.element(authorization).toBeChecked()
+  await screen.getByRole('button', { name: 'app.tracing.title' }).click()
+  await expect.element(authorization).not.toBeInTheDocument()
+  await screen.getByRole('button', { name: 'app.tracing.title' }).click()
+  await expect
+    .element(screen.getByRole('switch', { name: 'app.tracing.appContentAuthorization' }))
+    .toBeChecked()
+  await expect
+    .element(screen.getByRole('switch', { name: 'app.tracing.tracing' }))
+    .not.toBeChecked()
+  await expect.element(screen.getByRole('switch', { name: 'app.tracing.tracing' })).toBeDisabled()
+}
+
+it('saves App consent without selecting or enabling an App exporter when Native tracing is enabled', async () => {
+  const { screen, authorization, writes } = await openAppConsentAuthorization(true)
+  await expect.element(screen.getByRole('note')).not.toBeInTheDocument()
+  await expectConsentPersistedWithoutExporter(screen, authorization, writes)
+})
+
+it('saves App consent and shows unavailable note when Native tracing is disabled', async () => {
+  const { screen, authorization, writes } = await openAppConsentAuthorization(false)
+  await expect
+    .element(screen.getByRole('note'))
+    .toHaveTextContent('app.tracing.appAgentTracingUnavailable')
+  await expectConsentPersistedWithoutExporter(screen, authorization, writes)
+})
 
 it('shows independent consent read-only without an App destination or Native tracing', async () => {
   const { writes, fake } = server(false)

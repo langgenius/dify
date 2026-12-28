@@ -1,17 +1,16 @@
 import { act } from '@testing-library/react'
-import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { useWorkflowNodeCatalog } from '@/app/components/workflow/node-catalog'
 import { createDefaultFormInputByType } from '@/app/components/workflow/nodes/human-input/types'
 import { BlockEnum, InputVarType } from '@/app/components/workflow/types'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createNode } from './fixtures'
+import { renderWorkflowCanvasHook } from './workflow-test-env'
 
 // The node catalog reads KnowledgeFS availability from the console features query.
 const catalogQueryClient = ({ enabled = true } = {}) =>
   createConsoleQueryWrapper({ features: { enable_knowledge_fs: enabled } }).queryClient
 
 const mockIsAgentV2Enabled = vi.hoisted(() => vi.fn(() => true))
-const mockIsAgentV2InChatflowEnabled = vi.hoisted(() => vi.fn(() => false))
 const releaseGate = vi.hoisted(() => ({ enabled: true }))
 
 vi.mock('@/config', async (importOriginal) => ({
@@ -23,7 +22,6 @@ vi.mock('@/config', async (importOriginal) => ({
 
 vi.mock('@/features/agent-v2/feature-flag', () => ({
   isAgentV2Enabled: () => mockIsAgentV2Enabled(),
-  isAgentV2InChatflowEnabled: () => mockIsAgentV2InChatflowEnabled(),
 }))
 
 vi.mock('@/context/i18n', () => ({
@@ -49,7 +47,6 @@ describe('useWorkflowNodeCatalog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockIsAgentV2Enabled.mockReturnValue(true)
-    mockIsAgentV2InChatflowEnabled.mockReturnValue(false)
     releaseGate.enabled = true
   })
 
@@ -130,62 +127,6 @@ describe('useWorkflowNodeCatalog', () => {
     expect(result.current.nodesMap?.[BlockEnum.Start]?.metaData.helpLinkUri).toContain(
       '/docs/use-dify/nodes/',
     )
-  })
-
-  it('should expose only legacy Agent in chat mode by default even when Agent v2 is enabled', () => {
-    const { result } = renderCatalog({
-      queryClient: catalogQueryClient(),
-      resource: {
-        kind: 'app',
-        appId: 'app-1',
-        mode: 'advanced-chat',
-      },
-    })
-    const nodeTypes = result.current.nodes.map((node) => node.metaData.type)
-
-    expect(nodeTypes).toContain(BlockEnum.Agent)
-    expect(nodeTypes).not.toContain(BlockEnum.AgentV2)
-    expect(result.current.nodesMap?.[BlockEnum.Agent]).toBeDefined()
-    expect(result.current.nodesMap?.[BlockEnum.AgentV2]).toBeDefined()
-  })
-
-  it('should expose Agent v2 in chat mode when the Chatflow gate is enabled', () => {
-    mockIsAgentV2InChatflowEnabled.mockReturnValue(true)
-
-    const { result } = renderCatalog({
-      queryClient: catalogQueryClient(),
-      resource: {
-        kind: 'app',
-        appId: 'app-1',
-        mode: 'advanced-chat',
-      },
-    })
-    const nodeTypes = result.current.nodes.map((node) => node.metaData.type)
-
-    expect(nodeTypes).toContain(BlockEnum.AgentV2)
-    expect(nodeTypes).not.toContain(BlockEnum.Agent)
-    expect(result.current.nodesMap?.[BlockEnum.AgentV2]).toBeDefined()
-    expect(result.current.nodesMap?.[BlockEnum.Agent]).toBeDefined()
-  })
-
-  it('should expose only legacy Agent in chat mode when Agent v2 is disabled', () => {
-    mockIsAgentV2Enabled.mockReturnValue(false)
-    mockIsAgentV2InChatflowEnabled.mockReturnValue(true)
-
-    const { result } = renderCatalog({
-      queryClient: catalogQueryClient(),
-      resource: {
-        kind: 'app',
-        appId: 'app-1',
-        mode: 'advanced-chat',
-      },
-    })
-    const nodeTypes = result.current.nodes.map((node) => node.metaData.type)
-
-    expect(nodeTypes).toContain(BlockEnum.Agent)
-    expect(nodeTypes).not.toContain(BlockEnum.AgentV2)
-    expect(result.current.nodesMap?.[BlockEnum.Agent]).toBeDefined()
-    expect(result.current.nodesMap?.[BlockEnum.AgentV2]).toBeDefined()
   })
 
   it('should include workflow-specific trigger and end nodes outside chat mode', () => {
@@ -309,47 +250,44 @@ describe('useWorkflowNodeCatalog', () => {
     )
   })
 
-  it('should hide legacy Agent from the node picker but retain its validator when Agent v2 is enabled', () => {
-    const { result } = renderCatalog({
-      queryClient: catalogQueryClient(),
-      resource: {
-        kind: 'app',
-        appId: 'app-1',
-        mode: 'workflow',
-      },
-    })
-    const nodeTypes = result.current.nodes.map((node) => node.metaData.type)
+  it.each(['workflow', 'advanced-chat'] as const)(
+    'offers New Agent and retains both validators in %s when the global flag is enabled',
+    (mode) => {
+      const { result } = renderCatalog({
+        queryClient: catalogQueryClient(),
+        resource: { kind: 'app', appId: 'app-1', mode },
+      })
+      const nodeTypes = result.current.nodes.map((node) => node.metaData.type)
 
-    expect(nodeTypes).toContain(BlockEnum.AgentV2)
-    expect(nodeTypes).not.toContain(BlockEnum.Agent)
-    expect(result.current.nodesMap?.[BlockEnum.AgentV2]?.checkValid).toEqual(expect.any(Function))
-    expect(result.current.nodesMap?.[BlockEnum.Agent]?.checkValid).toEqual(expect.any(Function))
-    expect(result.current.nodesMap?.[BlockEnum.AgentV2]?.metaData.helpLinkUri).toBe(
-      '/docs/use-dify/nodes/agent#new-agent',
-    )
-  })
+      expect(nodeTypes).toContain(BlockEnum.AgentV2)
+      expect(nodeTypes).not.toContain(BlockEnum.Agent)
+      expect(result.current.nodesMap?.[BlockEnum.AgentV2]?.checkValid).toEqual(expect.any(Function))
+      expect(result.current.nodesMap?.[BlockEnum.Agent]?.checkValid).toEqual(expect.any(Function))
+      expect(result.current.nodesMap?.[BlockEnum.AgentV2]?.metaData.helpLinkUri).toBe(
+        '/docs/use-dify/nodes/agent#new-agent',
+      )
+    },
+  )
 
-  it('should expose only legacy Agent while retaining Agent v2 metadata when Agent v2 is disabled', () => {
-    mockIsAgentV2Enabled.mockReturnValue(false)
+  it.each(['workflow', 'advanced-chat'] as const)(
+    'offers only Classic Agent in %s when the global flag is disabled',
+    (mode) => {
+      mockIsAgentV2Enabled.mockReturnValue(false)
 
-    const { result } = renderCatalog({
-      queryClient: catalogQueryClient(),
-      resource: {
-        kind: 'app',
-        appId: 'app-1',
-        mode: 'workflow',
-      },
-    })
-    const nodeTypes = result.current.nodes.map((node) => node.metaData.type)
+      const { result } = renderCatalog({
+        queryClient: catalogQueryClient(),
+        resource: { kind: 'app', appId: 'app-1', mode },
+      })
+      const nodeTypes = result.current.nodes.map((node) => node.metaData.type)
 
-    expect(nodeTypes).toContain(BlockEnum.Agent)
-    expect(nodeTypes).not.toContain(BlockEnum.AgentV2)
-    expect(result.current.nodesMap?.[BlockEnum.Agent]).toBeDefined()
-    expect(result.current.nodesMap?.[BlockEnum.AgentV2]).toBeDefined()
-    expect(result.current.nodesMap?.[BlockEnum.Agent]?.metaData.helpLinkUri).toBe(
-      '/docs/use-dify/nodes/agent#classic-agent',
-    )
-  })
+      expect(nodeTypes).toContain(BlockEnum.Agent)
+      expect(nodeTypes).not.toContain(BlockEnum.AgentV2)
+      expect(result.current.nodesMap?.[BlockEnum.AgentV2]).toBeDefined()
+      expect(result.current.nodesMap?.[BlockEnum.Agent]?.metaData.helpLinkUri).toBe(
+        '/docs/use-dify/nodes/agent#classic-agent',
+      )
+    },
+  )
 
   it('should hide Knowledge Retrieval v2 when KnowledgeFS is disabled', () => {
     const { result } = renderCatalog({

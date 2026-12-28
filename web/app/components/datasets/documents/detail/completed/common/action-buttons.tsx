@@ -33,8 +33,7 @@ export function ActionButtons({
 }: ActionButtonsProps) {
   const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['common'])
-  const docForm = useDocumentContext((s) => s.docForm)
-  const parentMode = useDocumentContext((s) => s.parentMode)
+  const { docForm, parentMode } = useDocumentContext()
 
   useHotkey(
     CANCEL_HOTKEY,

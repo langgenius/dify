@@ -47,7 +47,10 @@ it('shows a current avatar even when the collaboration session has no avatar sna
   await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
   await trigger.click()
   await expect.element(trigger).toHaveAttribute('aria-expanded', 'true')
-  await expect.element(screen.getByRole('button', { name: 'Dana' }).getByAltText('')).toBeVisible()
+  const danaButton = screen.getByRole('button', { name: 'Dana' })
+  await expect.element(danaButton.getByAltText('')).toBeVisible()
+  await danaButton.click()
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
 })
 
 it('keeps the last visible avatars when a room refresh fails', async () => {

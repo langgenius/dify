@@ -4,6 +4,7 @@ import { I18nextProvider } from 'react-i18next'
 import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import appDebug from '@/i18n/locales/en-US/app-debug.json'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import common from '@/i18n/locales/en-US/common.json'
@@ -18,7 +19,7 @@ export async function renderAgentLog(ui: ReactElement) {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { appDebug, appLog, common, runLog } },
+    resources: { 'en-US': { agentRoster, appDebug, appLog, common, runLog } },
     keySeparator: false,
   })
   const view = (content: ReactElement) => (

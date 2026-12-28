@@ -52,15 +52,15 @@ const rule: TSESLint.RuleModule<'preferInvalidateQueryKeys', []> = {
     type: 'problem',
     docs: {
       description:
-        'Require `invalidateQueryKeys` from `@/service/query-invalidation` instead of calling `.invalidateQueries()` directly in the policy layer.',
+        'Require `invalidateQueryKeys` from `@/service/query-invalidation` instead of calling `.invalidateQueries()` directly in `web/`.',
     },
     schema: [],
+    defaultOptions: [],
     messages: {
       preferInvalidateQueryKeys:
-        'Use `invalidateQueryKeys(client, [queryKey])` from `@/service/query-invalidation` instead of calling `.invalidateQueries()` directly, so in-flight first loads and unobserved reads are cancelled first.',
+        'Use `invalidateQueryKeys(client, [queryKey], options?)` from `@/service/query-invalidation` instead of calling `.invalidateQueries()` directly, so in-flight first loads and unobserved reads are cancelled first.',
     },
   },
-  defaultOptions: [],
   create(context) {
     const invalidateQueriesVariables = new Set<TSESLint.Scope.Variable>()
 

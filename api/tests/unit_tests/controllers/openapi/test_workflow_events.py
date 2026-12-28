@@ -11,16 +11,17 @@ runs, and the allow/deny answers live in `test_auth_matrix.py`.
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from flask import Flask, Response
+from flask import Flask
 from werkzeug.exceptions import NotFound
 
 from controllers.openapi.workflow_events import OpenApiWorkflowEventsApi, WorkflowEventsQuery
+from core.app.entities.task_entities import WorkflowFinishStreamResponse
 from core.db.session_factory import session_factory
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
@@ -112,7 +113,7 @@ def _make_end_user() -> EndUser:
     )
 
 
-def _handler(api: OpenApiWorkflowEventsApi) -> Callable[..., Response]:
+def _handler(api: OpenApiWorkflowEventsApi) -> Callable[..., Iterable[str]]:
     """Return the bare view the contract decorator attaches as ``__handler__``.
 
     ``__handler__`` is injected at decoration time, so it is absent from the
@@ -124,21 +125,9 @@ def _handler(api: OpenApiWorkflowEventsApi) -> Callable[..., Response]:
     return handler
 
 
-def _sse_body(response: Response) -> str:
-    """Read the streamed SSE body as text, decoding any byte chunks.
-
-    Flask types ``Response.response`` as ``Iterable[bytes] | Iterable[str]``
-    because a view may yield either; the SSE view under test yields ``str``.
-    Iterating chunk by chunk keeps the two arms separate, so no union has to be
-    handed to ``str.join`` or ``bytes.join``.
-    """
-    parts: list[str] = []
-    for chunk in response.response:
-        if isinstance(chunk, bytes):
-            parts.append(chunk.decode())
-        else:
-            parts.append(chunk)
-    return "".join(parts)
+def _sse_body(frames: Iterable[str]) -> str:
+    """Read the frames the handler hands back; the stream layer around it builds the response."""
+    return "".join(frames)
 
 
 class TestOpenApiWorkflowEventsApi:
@@ -218,7 +207,7 @@ class TestOpenApiWorkflowEventsApi:
                 run_id=_RUN_ID,
                 query=WorkflowEventsQuery(),
             )
-        assert resp.mimetype == "text/event-stream"
+            assert _sse_body(resp) == ""
 
     def _bind_finished_run(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from datetime import UTC, datetime
@@ -233,9 +222,20 @@ class TestOpenApiWorkflowEventsApi:
             ),
         )
 
-        finish_response = SimpleNamespace(
-            event=SimpleNamespace(value="workflow_finished"),
-            model_dump=lambda mode=None: {"task_id": "wf-run-1", "status": "succeeded"},
+        finish_response = WorkflowFinishStreamResponse(
+            task_id="wf-run-1",
+            workflow_run_id="wf-run-1",
+            data=WorkflowFinishStreamResponse.Data(
+                id="wf-run-1",
+                workflow_id="workflow-1",
+                status=WorkflowExecutionStatus.SUCCEEDED,
+                outputs={"answer": "done"},
+                elapsed_time=1.0,
+                total_tokens=7,
+                total_steps=1,
+                created_at=1,
+                finished_at=2,
+            ),
         )
         converter_mock = Mock()
         converter_mock.workflow_run_result_to_finish_response.return_value = finish_response
@@ -257,8 +257,9 @@ class TestOpenApiWorkflowEventsApi:
             ctx.seal()
             body = _sse_body(resp)
 
-        assert resp.mimetype == "text/event-stream"
         assert "workflow_finished" in body
+        assert '"answer": "done"' in body
+        assert "total_tokens" not in body
 
     @pytest.mark.parametrize("include_state_snapshot", [False, True], ids=["events", "snapshot"])
     def test_stream_reads_everything_off_the_context_before_streaming(
@@ -287,7 +288,6 @@ class TestOpenApiWorkflowEventsApi:
             ctx.seal()
             body = _sse_body(resp)
 
-        assert resp.mimetype == "text/event-stream"
         assert body == "event: a\n\nevent: b\n\n"
 
     @pytest.mark.parametrize("continue_on_pause", [False, True], ids=["close", "keep_open"])

@@ -411,44 +411,67 @@ describe('Human Input v2 Message Template', () => {
     },
   )
 
+  async function prepareValidationCorrection(
+    openEditor: (user: ReturnType<typeof userEvent.setup>) => Promise<void>,
+    submit: (user: ReturnType<typeof userEvent.setup>) => Promise<void>,
+    body: string,
+    error: string,
+  ) {
+    const user = userEvent.setup()
+    const { props } = renderTemplate()
+    await openEditor(user)
+    await setBody(body)
+
+    expect(screen.queryByText(`workflow.nodes.humanInputV2.error.${error}`)).not.toBeInTheDocument()
+    await submit(user)
+    expect(screen.getByText(`workflow.nodes.humanInputV2.error.${error}`)).toBeInTheDocument()
+    await waitFor(() => expect(getBodyEditor()).toHaveFocus())
+    expect(props.onChange).not.toHaveBeenCalled()
+    expect(mocks.syncDraft).not.toHaveBeenCalled()
+    expectNoTemplateTest()
+
+    await setBody('Review {{#url#}}')
+    expect(screen.queryByText(`workflow.nodes.humanInputV2.error.${error}`)).not.toBeInTheDocument()
+    return { user, props }
+  }
+
   it.each([
-    { action: 'save', body: 'Review this request', error: 'requestURLRequired' },
-    { action: 'save', body: 'Review {{#url#}} or {{#url#}}', error: 'requestURLDuplicate' },
-    { action: 'test', body: 'Review this request', error: 'requestURLRequired' },
-    { action: 'test', body: 'Review {{#url#}} or {{#url#}}', error: 'requestURLDuplicate' },
+    { body: 'Review this request', error: 'requestURLRequired' },
+    { body: 'Review {{#url#}} or {{#url#}}', error: 'requestURLDuplicate' },
   ])(
-    'waits for $action before validating $error, then clears it when corrected',
-    async ({ action, body, error }) => {
-      const user = userEvent.setup()
-      const { props } = renderTemplate()
-      if (action === 'test') await openTest(user)
-      else await openTemplate(user)
-      await setBody(body)
+    'waits for save before validating $error, then clears it when corrected',
+    async ({ body, error }) => {
+      const clickSave = async (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+      const { user, props } = await prepareValidationCorrection(
+        openTemplate,
+        clickSave,
+        body,
+        error,
+      )
 
-      expect(
-        screen.queryByText(`workflow.nodes.humanInputV2.error.${error}`),
-      ).not.toBeInTheDocument()
-      if (action === 'test') await sendTest(user)
-      else await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
-      expect(screen.getByText(`workflow.nodes.humanInputV2.error.${error}`)).toBeInTheDocument()
-      await waitFor(() => expect(getBodyEditor()).toHaveFocus())
-      expect(props.onChange).not.toHaveBeenCalled()
-      expect(mocks.syncDraft).not.toHaveBeenCalled()
-      expectNoTemplateTest()
+      await clickSave(user)
+      expect(props.onChange).toHaveBeenCalledOnce()
+      expect(props.onChange).toHaveBeenCalledWith({
+        subject: 'Original subject',
+        body: 'Review {{#url#}}',
+      })
+    },
+  )
 
-      await setBody('Review {{#url#}}')
+  it.each([
+    { body: 'Review this request', error: 'requestURLRequired' },
+    { body: 'Review {{#url#}} or {{#url#}}', error: 'requestURLDuplicate' },
+  ])(
+    'waits for test before validating $error, then clears it when corrected',
+    async ({ body, error }) => {
+      const { user, props } = await prepareValidationCorrection(openTest, sendTest, body, error)
+
+      await sendTest(user)
       expect(
-        screen.queryByText(`workflow.nodes.humanInputV2.error.${error}`),
-      ).not.toBeInTheDocument()
-      if (action === 'test') {
-        await sendTest(user)
-        expect(
-          await screen.findByText('workflow.nodes.humanInputV2.template.testCompleted'),
-        ).toBeInTheDocument()
-        expect(mocks.workflowTest).toHaveBeenCalledOnce()
-      } else {
-        await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
-      }
+        await screen.findByText('workflow.nodes.humanInputV2.template.testCompleted'),
+      ).toBeInTheDocument()
+      expect(mocks.workflowTest).toHaveBeenCalledOnce()
       expect(props.onChange).toHaveBeenCalledOnce()
       expect(props.onChange).toHaveBeenCalledWith({
         subject: 'Original subject',
@@ -676,62 +699,73 @@ describe('Human Input v2 Message Template', () => {
     expect(otherService).not.toHaveBeenCalled()
   })
 
-  it.each(['app changes', 'run permission is revoked'] as const)(
-    'does not send a stale test when %s while the draft save is pending',
-    async (change) => {
-      const user = userEvent.setup()
-      let completeSave = () => {}
-      mocks.syncDraft.mockImplementationOnce(
-        (_notRefresh, callbacks) =>
-          new Promise((resolve) => {
-            completeSave = () => {
-              callbacks?.onSuccess?.()
-              resolve({ hash: 'saved-before-context-change', updatedAt: 3 })
-            }
-          }),
-      )
-      const { rerenderEnvironment } = renderTemplate()
-      await openTest(user)
-      await sendTest(user)
-      expect(mocks.syncDraft).toHaveBeenCalledTimes(1)
-      expect(getSubjectEditor()).toHaveAttribute('contenteditable', 'false')
-      expect(getSubjectEditor()).toHaveAttribute('aria-disabled', 'true')
+  async function startPendingTestSave() {
+    const user = userEvent.setup()
+    let completeSave = () => {}
+    mocks.syncDraft.mockImplementationOnce(
+      (_notRefresh, callbacks) =>
+        new Promise((resolve) => {
+          completeSave = () => {
+            callbacks?.onSuccess?.()
+            resolve({ hash: 'saved-before-context-change', updatedAt: 3 })
+          }
+        }),
+    )
+    const { rerenderEnvironment } = renderTemplate()
+    await openTest(user)
+    await sendTest(user)
+    expect(mocks.syncDraft).toHaveBeenCalledTimes(1)
+    expect(getSubjectEditor()).toHaveAttribute('contenteditable', 'false')
+    expect(getSubjectEditor()).toHaveAttribute('aria-disabled', 'true')
+    return {
+      rerenderEnvironment,
+      finishSave: () => act(async () => completeSave()),
+    }
+  }
 
-      if (change === 'app changes') {
-        rerenderEnvironment({
-          resource: {
-            kind: 'app',
-            collaborationEnabled: false,
-            appId: 'another-app',
-            mode: 'workflow',
-          },
-        })
-      } else {
-        rerenderEnvironment({
-          hooksStoreProps: {
-            doSyncWorkflowDraft: mocks.syncDraft,
-            accessControl: {
-              canEdit: true,
-              canRun: false,
-              canImportExportDSL: true,
-              canReleaseAndVersion: true,
-            },
-          },
-        })
-      }
-      await act(async () => completeSave())
+  it('does not send a stale test when app changes while the draft save is pending', async () => {
+    const { rerenderEnvironment, finishSave } = await startPendingTestSave()
 
-      expectNoTemplateTest()
-      expect(
-        screen.queryByText('workflow.nodes.humanInputV2.template.testCompleted'),
-      ).not.toBeInTheDocument()
-      if (change === 'run permission is revoked') {
-        expect(
-          screen.queryByRole('button', { name: 'workflow.nodes.humanInputV2.template.test' }),
-        ).not.toBeInTheDocument()
-      }
-    },
-  )
+    rerenderEnvironment({
+      resource: {
+        kind: 'app',
+        collaborationEnabled: false,
+        appId: 'another-app',
+        mode: 'workflow',
+      },
+    })
+    await finishSave()
+
+    expectNoTemplateTest()
+    expect(
+      screen.queryByText('workflow.nodes.humanInputV2.template.testCompleted'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('does not send a stale test when run permission is revoked while the draft save is pending', async () => {
+    const { rerenderEnvironment, finishSave } = await startPendingTestSave()
+
+    rerenderEnvironment({
+      hooksStoreProps: {
+        doSyncWorkflowDraft: mocks.syncDraft,
+        accessControl: {
+          canEdit: true,
+          canRun: false,
+          canImportExportDSL: true,
+          canReleaseAndVersion: true,
+        },
+      },
+    })
+    await finishSave()
+
+    expectNoTemplateTest()
+    expect(
+      screen.queryByText('workflow.nodes.humanInputV2.template.testCompleted'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'workflow.nodes.humanInputV2.template.test' }),
+    ).not.toBeInTheDocument()
+  })
 
   it.each(['failed', 'skipped'] as const)(
     'does not send against a %s draft save',

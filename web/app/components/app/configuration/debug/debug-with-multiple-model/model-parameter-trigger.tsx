@@ -1,10 +1,9 @@
-import type { ComponentPropsWithRef, FC } from 'react'
+import type { ComponentProps } from 'react'
 import type { ModelAndParameter } from '../types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   DERIVED_MODEL_STATUS_BADGE_I18N,
@@ -15,7 +14,7 @@ import { useTextGenerationCurrentProviderAndModelAndModelList } from '@/app/comp
 import ModelIcon from '@/app/components/header/account-setting/model-provider-page/model-icon'
 import ModelName from '@/app/components/header/account-setting/model-provider-page/model-name'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
-import { useCredentialPanelState } from '@/app/components/header/account-setting/model-provider-page/provider-added-card/use-credential-panel-state'
+import { useCredentialPanel } from '@/app/components/header/account-setting/model-provider-page/provider-added-card/use-credential-panel-state'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { consoleQuery } from '@/service/console'
 import { useDebugWithMultipleModelContext } from './context'
@@ -24,13 +23,13 @@ type ModelParameterTriggerProps = {
   modelAndParameter: ModelAndParameter
 }
 
-type DebugModelParameterTriggerProps = ComponentPropsWithRef<'button'> & ModelParameterTriggerProps
+type DebugModelParameterTriggerProps = ComponentProps<'button'> & ModelParameterTriggerProps
 
-const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
+const DebugModelParameterTrigger = ({
   modelAndParameter,
   className,
   ...triggerProps
-}) => {
+}: DebugModelParameterTriggerProps) => {
   const { t } = useTranslation(['modelProvider'])
   const { currentProvider, currentModel } = useTextGenerationCurrentProviderAndModelAndModelList({
     provider: modelAndParameter.provider,
@@ -41,7 +40,7 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
     enabled: !!modelAndParameter.provider,
     select: ({ data }) => data.find((provider) => provider.provider === modelAndParameter.provider),
   })
-  const credentialPanel = useCredentialPanelState(providerMeta)
+  const credentialPanel = useCredentialPanel(providerMeta)
   const status = deriveModelStatus(
     modelAndParameter.model,
     modelAndParameter.provider,
@@ -77,7 +76,8 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
           >
             {iconProvider && !isEmpty && (
               <ModelIcon
-                className="me-1 size-4!"
+                size={16}
+                className="me-1"
                 provider={iconProvider}
                 modelName={currentModel?.model || modelAndParameter.model}
               />
@@ -120,7 +120,7 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
   )
 }
 
-const ModelParameterTrigger: FC<ModelParameterTriggerProps> = ({ modelAndParameter }) => {
+const ModelParameterTrigger = ({ modelAndParameter }: ModelParameterTriggerProps) => {
   const { isAdvancedMode } = useDebugConfigurationContext()
   const { multipleModelConfigs, onMultipleModelConfigsChange, onDebugWithMultipleModelChange } =
     useDebugWithMultipleModelContext()
@@ -159,4 +159,4 @@ const ModelParameterTrigger: FC<ModelParameterTriggerProps> = ({ modelAndParamet
   )
 }
 
-export default memo(ModelParameterTrigger)
+export default ModelParameterTrigger

@@ -12,7 +12,7 @@ import { useAccessPointActions } from '../shared/use-access-point-actions'
 
 const mocks = vi.hoisted(() => ({
   fetchAppDetail: vi.fn(),
-  toast: vi.fn(),
+  toast: { error: vi.fn(), success: vi.fn() },
   updateAppSiteConfig: vi.fn(),
 }))
 
@@ -87,16 +87,15 @@ describe('useAccessPointActions', () => {
     } satisfies AppSiteResponse)
   })
 
-  it('reports a failed save without invalidating app details', async () => {
+  it('leaves a failed save to the mutation cache and does not refresh app details', async () => {
     mocks.updateAppSiteConfig.mockRejectedValueOnce(new Error('request failed'))
     const { result } = renderActions()
     await act(async () => {
       expect(await result.current.saveSiteConfig(siteConfig)).toBe(false)
     })
     expect(mocks.fetchAppDetail).not.toHaveBeenCalled()
-    expect(mocks.toast).toHaveBeenCalledWith('common.actionMsg.modifiedUnsuccessfully', {
-      type: 'error',
-    })
+    expect(mocks.toast.error).not.toHaveBeenCalled()
+    expect(mocks.toast.success).not.toHaveBeenCalled()
   })
 
   it('waits for the app detail after saving site configuration', async () => {
@@ -134,9 +133,9 @@ describe('useAccessPointActions', () => {
     })
 
     await waitFor(() => expect(mocks.fetchAppDetail).toHaveBeenCalledOnce())
-    expect(mocks.toast).toHaveBeenCalledExactlyOnceWith('common.actionMsg.modifiedSuccessfully', {
-      type: 'success',
-    })
+    expect(mocks.toast.success).toHaveBeenCalledExactlyOnceWith(
+      'common.actionMsg.modifiedSuccessfully',
+    )
   })
 
   it('keeps site configuration behind Access Point management permission', async () => {

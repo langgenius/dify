@@ -1,5 +1,4 @@
-import * as React from 'react'
-import { useCallback } from 'react'
+import type { MouseEvent } from 'react'
 
 type MoreProps = {
   count: number
@@ -14,14 +13,11 @@ const More = ({ count, onClick }: MoreProps) => {
     return `${(num / 1000000).toFixed(1)}M`
   }
 
-  const handleClick = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation()
-      e.preventDefault()
-      onClick?.()
-    },
-    [onClick],
-  )
+  const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation()
+    e.preventDefault()
+    onClick?.()
+  }
 
   const label = `+${formatNumber(count)}`
 
@@ -41,4 +37,4 @@ const More = ({ count, onClick }: MoreProps) => {
   )
 }
 
-export default React.memo(More)
+export default More

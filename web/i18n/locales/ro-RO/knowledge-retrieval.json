@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Calitate",
   "retrievalTest.queryImages": "Imagini pentru interogare",
   "retrievalTest.queryPlaceholder": "Introduceți o interogare pentru a testa recuperarea…",
+  "retrievalTest.recordCount": "Fragmente găsite ({{count}})",
   "retrievalTest.recordSummary": "{{count}} fragmente în {{duration}}",
   "retrievalTest.records": "Istoric",
   "retrievalTest.removeImage": "Elimină {{name}}",

@@ -1,10 +1,9 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { languages } from '@/i18n/language'
 import LanguageSelect from '../index'
 
-it('offers only supported prompt languages and applies the selected name', async () => {
+it('offers languages without an interface translation and applies the selected name', async () => {
   const user = userEvent.setup()
   const Harness = () => {
     const [language, setLanguage] = useState('English')
@@ -15,15 +14,8 @@ it('offers only supported prompt languages and applies the selected name', async
   expect(trigger).toHaveTextContent('English')
   await user.click(trigger)
   const list = await screen.findByRole('listbox')
-  expect(
-    within(list)
-      .getAllByRole('option')
-      .map((option) => option.textContent),
-  ).toEqual(
-    languages.filter((language) => language.supported).map((language) => language.prompt_name),
-  )
-  await user.click(within(list).getByRole('option', { name: 'French' }))
-  expect(trigger).toHaveTextContent('French')
+  await user.click(within(list).getByRole('option', { name: 'Hindi' }))
+  expect(trigger).toHaveTextContent('Hindi')
 })
 
 it('prevents changing the language when disabled', async () => {

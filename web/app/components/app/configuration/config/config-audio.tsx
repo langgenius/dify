@@ -1,46 +1,39 @@
-'use client'
-import type { FC } from 'react'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 
-const ConfigAudio: FC = () => {
-  const titleId = React.useId()
+const ConfigAudio = () => {
+  const titleId = useId()
 
   const { t } = useTranslation(['fileUpload'])
   const file = useFeatures((s) => s.features.file)
   const featuresStore = useFeaturesStore()
-  const { isShowAudioConfig, readonly } = useContext(ConfigContext)
+  const { isShowAudioConfig, readonly } = useDebugConfigurationContext()
 
   const isAudioEnabled = file?.allowed_file_types?.includes(SupportUploadFileTypes.audio) ?? false
 
-  const handleChange = useCallback(
-    (value: boolean) => {
-      const { features, setFeatures } = featuresStore!.getState()
+  const handleChange = (value: boolean) => {
+    const { features, setFeatures } = featuresStore!.getState()
 
-      const newFeatures = produce(features, (draft) => {
-        if (value) {
-          draft.file!.allowed_file_types = Array.from(
-            new Set([...(draft.file?.allowed_file_types || []), SupportUploadFileTypes.audio]),
-          )
-        } else {
-          draft.file!.allowed_file_types = draft.file!.allowed_file_types?.filter(
-            (type) => type !== SupportUploadFileTypes.audio,
-          )
-        }
-        if (draft.file) draft.file.enabled = (draft.file.allowed_file_types?.length ?? 0) > 0
-      })
-      setFeatures(newFeatures)
-    },
-    [featuresStore],
-  )
+    const newFeatures = produce(features, (draft) => {
+      if (value) {
+        draft.file!.allowed_file_types = Array.from(
+          new Set([...(draft.file?.allowed_file_types || []), SupportUploadFileTypes.audio]),
+        )
+      } else {
+        draft.file!.allowed_file_types = draft.file!.allowed_file_types?.filter(
+          (type) => type !== SupportUploadFileTypes.audio,
+        )
+      }
+      if (draft.file) draft.file.enabled = (draft.file.allowed_file_types?.length ?? 0) > 0
+    })
+    setFeatures(newFeatures)
+  }
 
   if (!isShowAudioConfig || (readonly && !isAudioEnabled)) return null
 
@@ -74,4 +67,4 @@ const ConfigAudio: FC = () => {
     </div>
   )
 }
-export default React.memo(ConfigAudio)
+export default ConfigAudio

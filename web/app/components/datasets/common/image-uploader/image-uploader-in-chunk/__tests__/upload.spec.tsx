@@ -2,13 +2,13 @@ import type { FileEntity } from '../../types'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import ImageUploaderInChunk from '../index'
 
 const { upload, error } = vi.hoisted(() => ({ upload: vi.fn(), error: vi.fn() }))
-vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
+vi.mock('@/app/components/base/file-uploader/file-upload', () => ({
   fileUpload: (options: unknown) => upload(options),
 }))
 vi.mock('@/app/notifications', () => ({ toast: { error } }))
@@ -102,18 +102,27 @@ it('keeps a failed image available for retry and updates the same attachment', a
   ])
 })
 
-it.each(['extension', 'size'])(
-  'rejects an image with invalid %s before uploading',
-  async (reason) => {
+it.each([
+  {
+    reason: 'extension',
+    makeFile: () => new File(['bad'], 'malware.exe'),
+    expectedError: 'common.fileUploader.fileExtensionNotSupport',
+  },
+  {
+    reason: 'size',
+    makeFile: () => {
+      const file = image()
+      Object.defineProperty(file, 'size', { value: 16 * 1024 * 1024 })
+      return file
+    },
+    expectedError: expect.stringContaining('dataset.imageUploader.fileSizeLimitExceeded'),
+  },
+])(
+  'rejects an image with invalid $reason before uploading',
+  async ({ makeFile, expectedError }) => {
     const { user } = setup()
-    const file = reason === 'extension' ? new File(['bad'], 'malware.exe') : image()
-    if (reason === 'size') Object.defineProperty(file, 'size', { value: 16 * 1024 * 1024 })
-    await user.upload(input(), file)
-    expect(error).toHaveBeenCalledWith(
-      reason === 'extension'
-        ? 'common.fileUploader.fileExtensionNotSupport'
-        : expect.stringContaining('dataset.imageUploader.fileSizeLimitExceeded'),
-    )
+    await user.upload(input(), makeFile())
+    expect(error).toHaveBeenCalledWith(expectedError)
     expect(upload).not.toHaveBeenCalled()
   },
 )

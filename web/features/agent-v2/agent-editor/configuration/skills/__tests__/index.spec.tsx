@@ -2,7 +2,13 @@ import type { SkillResponse } from '@dify/contracts/api/console/workspaces/types
 import type { AgentConfigApiContext } from '../../config-context'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { QueryClient, QueryClientProvider, skipToken } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
@@ -16,6 +22,7 @@ import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { seedFeatures } from '@/test/console/query-data'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { AgentSkills, AgentTemplateSkills } from '..'
 import { AgentOrchestrateAddActionsProvider } from '../../add-actions'
 import { useAgentOrchestrateAddActions } from '../../add-actions-context'
@@ -24,6 +31,8 @@ import {
   AgentOrchestrateReadOnlyContext,
   AgentOrchestrateViewingVersionContext,
 } from '../../read-only-context'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 type ConfigSkillInspectQueryOptionsInput = {
   input: {
@@ -1104,6 +1113,22 @@ describe('AgentSkills', () => {
     expect(screen.queryByRole('button', { name: 'common.tag.manageTags' })).not.toBeInTheDocument()
   })
 
+  it('should clear the workspace skill search and return focus to it', async () => {
+    const user = userEvent.setup()
+    renderAgentSkills({ initialDraft: defaultAgentSoulConfigFormState })
+
+    await openWorkspaceSkills(user)
+
+    const search = await screen.findByRole('searchbox', { name: 'common.operation.search' })
+    expect(screen.queryByRole('button', { name: 'common.operation.clear' })).not.toBeInTheDocument()
+    await user.type(search, 'support')
+    await user.click(screen.getByRole('button', { name: 'common.operation.clear' }))
+
+    expect(search).toHaveValue('')
+    expect(search).toHaveFocus()
+    expect(screen.queryByRole('button', { name: 'common.operation.clear' })).not.toBeInTheDocument()
+  })
+
   it('should open the library flow from the prompt and return the selected skill', async () => {
     const user = userEvent.setup()
     mocks.workspaceSkillsInfiniteOptions.mockImplementation((options) => {
@@ -1384,7 +1409,6 @@ describe('AgentSkills', () => {
 
   it('should open workspace skill details in a new tab from the row menu', async () => {
     const user = userEvent.setup()
-    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
     mocks.agentSkillBindingsQueryOptions.mockImplementation((options) => {
       const { input } = options as { input: { params: { agent_id: string } } }
 
@@ -1411,13 +1435,12 @@ describe('AgentSkills', () => {
         name: 'agentV2.agentDetail.configure.skills.moreActions:{"name":"Refund approval"}',
       }),
     )
-    await user.click(await screen.findByText('agentV2.agentDetail.configure.skills.openInLibrary'))
+    const openInLibrary = await screen.findByRole('menuitem', {
+      name: 'agentV2.agentDetail.configure.skills.openInLibrary',
+    })
 
-    expect(openSpy).toHaveBeenCalledWith(
-      '/skills/workspace-skill-1',
-      '_blank',
-      'noopener,noreferrer',
-    )
+    expect(openInLibrary).toHaveAttribute('href', '/skills/workspace-skill-1')
+    expect(openInLibrary).toHaveAttribute('target', '_blank')
   })
 
   it('should show skill package guidance after failure and hide it when retrying', async () => {
@@ -1907,7 +1930,7 @@ describe('AgentSkills', () => {
     const image = await screen.findByRole('img', { name: 'icon.png' })
     expect(image).toHaveAttribute('src', 'blob:skill-image')
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
-    await expect((createObjectURL.mock.calls[0]?.[0] as Blob).text()).resolves.toBe(
+    await expect((createObjectURL.mock.calls[0]?.[0] as Blob | undefined)?.text()).resolves.toBe(
       'current skill image',
     )
 

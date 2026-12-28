@@ -1,4 +1,3 @@
-'use client'
 import type { MCPServerParam } from './mcp-server-param-item'
 import type { MCPServerDetail } from '@/app/components/tools/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -15,10 +14,10 @@ import {
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useMutation } from '@tanstack/react-query'
-import * as React from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import MCPServerParamItem from '@/app/components/tools/mcp/mcp-server-param-item'
 import { consoleQuery } from '@/service/console'
+import MCPServerParamItem from './mcp-server-param-item'
 
 type ModalProps = {
   appID: string
@@ -42,9 +41,9 @@ const MCPServerModal = ({ appID, latestParams = [], data, show, onHide, appInfo 
   const isSaving = creating || updating
 
   const defaultDescription = data?.description || appInfo?.description || ''
-  const [description, setDescription] = React.useState(defaultDescription)
-  const [params, setParams] = React.useState<Record<string, string>>(data?.parameters || {})
-  const descriptionId = React.useId()
+  const [description, setDescription] = useState(defaultDescription)
+  const [params, setParams] = useState<Record<string, string>>(data?.parameters || {})
+  const descriptionId = useId()
 
   const handleParamChange = (variable: string, value: string) => {
     setParams((prev) => ({

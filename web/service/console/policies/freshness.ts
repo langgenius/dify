@@ -1,5 +1,8 @@
 import type { ConsolePolicies } from './types'
 
+// Recheck access before restoring recorded exchanges and their authorized log links.
+const logPages = { infiniteOptions: { staleTime: 0, gcTime: 0 } }
+
 /**
  * Read freshness that differs from the QueryClient default (`staleTime` five
  * minutes), set once per procedure instead of at every call site.
@@ -43,18 +46,33 @@ export const freshnessPolicies: ConsolePolicies = {
       },
     },
     webAppAuth: {
-      getWebAppWhitelistSubjects: {
-        queryOptions: { staleTime: 0, gcTime: 0 },
-      },
       searchForWhilteListCandidates: {
         infiniteOptions: { gcTime: 0, staleTime: 0 },
+      },
+      isUserAllowedToAccessWebApp: {
+        queryOptions: { staleTime: 0, gcTime: 0 },
       },
     },
   },
   apps: {
     byAppId: {
+      webappAccess: {
+        subjects: {
+          get: { queryOptions: { staleTime: 0, gcTime: 0 } },
+        },
+      },
+      workflowAppLogs: {
+        byWorkflowRunId: {
+          nodeExecutions: { byNodeExecutionId: { agentCalls: { get: logPages } } },
+        },
+      },
       workflows: {
         draft: {
+          callAgentChecklist: {
+            get: {
+              queryOptions: { staleTime: 0, gcTime: 0 },
+            },
+          },
           environmentVariables: {
             get: {
               queryOptions: { staleTime: 0 },
@@ -138,6 +156,17 @@ export const freshnessPolicies: ConsolePolicies = {
   },
   datasets: {
     byDatasetId: {
+      documents: {
+        byDocumentId: {
+          segments: {
+            get: {
+              // Reopening a document must revalidate chunks changed in the background (such as an
+              // import that finishes after leaving) while keeping staleTime for mounted paging.
+              queryOptions: { refetchOnMount: 'always' },
+            },
+          },
+        },
+      },
       useCheck: {
         get: {
           queryOptions: { staleTime: 0 },
@@ -230,6 +259,8 @@ export const freshnessPolicies: ConsolePolicies = {
         },
       },
       toolProvider: {
+        // Fills the custom tool editor.
+        api: { get: { get: { queryOptions: { staleTime: 0, gcTime: 0 } } } },
         builtin: {
           byProvider: {
             credential: {
@@ -291,6 +322,21 @@ export const freshnessPolicies: ConsolePolicies = {
       },
     },
     byAgentId: {
+      logs: {
+        agentCalls: { bySourceCallId: { get: logPages } },
+        byConversationId: {
+          messages: {
+            get: logPages,
+            byMessageId: { agentCalls: { get: logPages } },
+          },
+        },
+      },
+      difyctlPat: {
+        get: {
+          // Status can change outside the editor via /account revocations, membership changes, or runtime last_used_at.
+          queryOptions: { staleTime: 0 },
+        },
+      },
       config: {
         files: {
           byName: {

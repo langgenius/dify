@@ -2,6 +2,7 @@ import type { SkeletonRow } from './data'
 import { cn } from '@langgenius/dify-ui/cn'
 import { ACCESS_POINT_ICONS, SKELETON_HEADER_LABELS, SKELETON_ROWS } from './data'
 
+// oxlint-disable-next-line dify/no-handwritten-skeleton -- Decorates the empty and failed table; nothing is loading.
 const SKELETON_CLASS_NAME = 'bg-text-quaternary opacity-20'
 
 function HiddenSkeletonText({ children, className }: { children: string; className: string }) {
@@ -185,7 +186,7 @@ export function EmptyTableSkeleton() {
           ))}
         </tbody>
       </table>
-      <div className="pointer-events-none absolute inset-0 z-10 bg-linear-to-b from-components-panel-bg-transparent to-components-panel-bg" />
+      <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-components-panel-bg-transparent to-components-panel-bg" />
     </div>
   )
 }

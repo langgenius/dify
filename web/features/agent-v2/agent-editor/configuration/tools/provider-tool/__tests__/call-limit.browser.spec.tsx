@@ -134,7 +134,7 @@ it('restores the saved limit after disabling and loading a new editor session', 
   const saved = page.getByRole('status', { name: 'Saved configuration' })
   await expect.element(saved).toMatchTextContent('"last_max_calls_per_run":7')
   const configuration = formStateToAgentSoulConfig({ formState: initialDraft })
-  configuration.tools = { dify_tools: JSON.parse(saved.element().textContent!) }
+  configuration.tools = { dify_tools: JSON.parse(saved.element().textContent) }
   await view.unmount()
   await renderChatOwner(
     <AgentComposerProvider initialDraft={agentSoulConfigToFormState(configuration)}>

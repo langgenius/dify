@@ -1,11 +1,9 @@
-'use client'
-
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { ReactNode, Ref } from 'react'
 import type { AgentChatMessageSender, AgentPreviewChatController } from './chat-conversation'
 import type { AnswerActionPosition } from '@/app/components/base/chat/chat/answer/operation'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
 import { getFormattedAgentDebugChatTree } from './chat-history'
@@ -20,6 +18,7 @@ export type AgentChatRuntimeProps = {
   answerActionPosition?: AnswerActionPosition
   agentName?: string
   agentSoulConfig?: AgentSoulConfig
+  canReadCallAgentReferences?: boolean
   clearChatList: boolean
   controllerRef?: Ref<AgentPreviewChatController>
   conversationId?: string | null
@@ -39,11 +38,20 @@ export type AgentChatRuntimeProps = {
   onSendInterrupted?: () => void
 }
 
+const CURRENT_SESSION_KEY = 'current-session'
+
+type CurrentChatSession = {
+  conversationId: string
+  conversationSessionKey: string
+  inputSessionKey: string
+}
+
 export function AgentChatRuntime({
   agentId,
   answerActionPosition,
   agentName,
   agentSoulConfig,
+  canReadCallAgentReferences,
   clearChatList,
   controllerRef,
   conversationId,
@@ -62,16 +70,11 @@ export function AgentChatRuntime({
   onSendInterrupted,
   onSaveDraftBeforeRun,
 }: AgentChatRuntimeProps) {
-  const [currentSessionConversationId, setCurrentSessionConversationId] = useState<string | null>(
-    null,
-  )
-  const handleClearChatListChange = useCallback(
-    (nextClearChatList: boolean) => {
-      if (!nextClearChatList) setCurrentSessionConversationId(null)
-      onClearChatListChange(nextClearChatList)
-    },
-    [onClearChatListChange],
-  )
+  const [currentSession, setCurrentSession] = useState<CurrentChatSession | null>(null)
+  const handleClearChatListChange = (nextClearChatList: boolean) => {
+    if (!nextClearChatList) setCurrentSession(null)
+    onClearChatListChange(nextClearChatList)
+  }
   const historyQuery = useQuery(
     consoleQuery.agent.byAgentId.chatMessages.get.queryOptions({
       input: conversationId
@@ -86,21 +89,33 @@ export function AgentChatRuntime({
         : skipToken,
     }),
   )
-  const conversationBelongsToCurrentSession =
-    !!conversationId && conversationId === currentSessionConversationId
-  const initialChatTree = useMemo(
-    () => getFormattedAgentDebugChatTree(historyQuery.data?.data ?? []),
-    [historyQuery.data?.data],
-  )
-  if (conversationId && historyQuery.isPending && !conversationBelongsToCurrentSession) {
+  const sessionOfConversation =
+    conversationId && conversationId === currentSession?.conversationId ? currentSession : null
+  // A loaded conversation remounts when its history is updated elsewhere; one this session sends
+  // in keeps its keys, so the session's own history refresh cannot unmount an in-flight answer.
+  const inputSessionKey = !conversationId
+    ? CURRENT_SESSION_KEY
+    : (sessionOfConversation?.inputSessionKey ?? conversationId)
+  const conversationSessionKey = !conversationId
+    ? CURRENT_SESSION_KEY
+    : (sessionOfConversation?.conversationSessionKey ??
+      `${conversationId}-${historyQuery.dataUpdatedAt}`)
+  const handleCurrentSessionConversationIdChange = (sessionConversationId: string) => {
+    setCurrentSession((current) => {
+      if (current?.conversationId === sessionConversationId) return current
+      return sessionConversationId === conversationId
+        ? { conversationId: sessionConversationId, inputSessionKey, conversationSessionKey }
+        : {
+            conversationId: sessionConversationId,
+            inputSessionKey: CURRENT_SESSION_KEY,
+            conversationSessionKey: CURRENT_SESSION_KEY,
+          }
+    })
+  }
+  const initialChatTree = getFormattedAgentDebugChatTree(historyQuery.data?.data ?? [])
+  if (conversationId && historyQuery.isPending && !sessionOfConversation) {
     return <LoadingPlaceholder className="h-full" />
   }
-  const inputSessionKey =
-    !conversationId || conversationBelongsToCurrentSession ? 'current-session' : conversationId
-  const conversationSessionKey =
-    !conversationId || conversationBelongsToCurrentSession
-      ? 'current-session'
-      : `${conversationId}-${historyQuery.dataUpdatedAt}`
 
   return (
     <AgentPreviewChatSession
@@ -110,6 +125,7 @@ export function AgentChatRuntime({
       answerActionPosition={answerActionPosition}
       agentName={agentName}
       agentSoulConfig={agentSoulConfig}
+      canReadCallAgentReferences={canReadCallAgentReferences}
       clearChatList={clearChatList}
       controllerRef={controllerRef}
       conversationId={conversationId}
@@ -125,7 +141,7 @@ export function AgentChatRuntime({
       onClearChatListChange={handleClearChatListChange}
       onConversationComplete={onConversationComplete}
       onConversationIdChange={onConversationIdChange}
-      onCurrentSessionConversationIdChange={setCurrentSessionConversationId}
+      onCurrentSessionConversationIdChange={handleCurrentSessionConversationIdChange}
       onBeforeSpeechToText={onBeforeSpeechToText}
       onSendInterrupted={onSendInterrupted}
       onSaveDraftBeforeRun={onSaveDraftBeforeRun}

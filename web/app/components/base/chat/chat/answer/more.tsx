@@ -1,13 +1,11 @@
-import type { FC } from 'react'
 import type { ChatItem } from '../../types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatNumber } from '@/utils/format'
 
 type MoreProps = {
   more: ChatItem['more']
 }
-const More: FC<MoreProps> = ({ more }) => {
+const More = ({ more }: MoreProps) => {
   const { t } = useTranslation(['appLog'])
 
   return (
@@ -58,4 +56,4 @@ const More: FC<MoreProps> = ({ more }) => {
   )
 }
 
-export default memo(More)
+export default More

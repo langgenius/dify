@@ -13,6 +13,7 @@ from pydantic import Field
 from controllers.common.rbac import AgentId, RBACCheck
 from controllers.common.schema import register_response_schema_models
 from controllers.console import console_ns
+from controllers.console.agent.app_references import AgentAppReferenceResponse
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
@@ -38,6 +39,7 @@ class AgentReferencingWorkflowResponse(ResponseModel):
 
 
 class AgentReferencingWorkflowsResponse(ResponseModel):
+    agent_app_references: list[AgentAppReferenceResponse] = Field(default_factory=list)
     data: list[AgentReferencingWorkflowResponse] = Field(default_factory=list)
 
 
@@ -48,7 +50,7 @@ register_response_schema_models(console_ns, AgentReferencingWorkflowsResponse)
 class AgentAppReferencingWorkflowsResource(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.doc("list_agent_app_referencing_workflows")
-    @console_ns.doc(description="List workflow apps that reference this Agent App's bound Agent (read-only)")
+    @console_ns.doc(description="List published workflows and visible direct Agent App callers (read-only)")
     @console_ns.doc(params={"agent_id": "Agent ID"})
     @console_ns.response(
         200,
@@ -59,7 +61,9 @@ class AgentAppReferencingWorkflowsResource(Resource):
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId()),))
     def get(self, context: RequestContext, agent_id: UUID):
         try:
-            workflows = application_services().agent_apps.access.list_referencing_workflows(context, str(agent_id))
+            access = application_services().agent_apps.access
+            workflows = access.list_referencing_workflows(context, str(agent_id))
+            parents = access.list_calling_apps(context, str(agent_id))
         except AgentAppNotFoundError as exc:
             raise AgentNotFoundError from exc
-        return dump_response(AgentReferencingWorkflowsResponse, {"data": workflows})
+        return dump_response(AgentReferencingWorkflowsResponse, {"data": workflows, "agent_app_references": parents})
