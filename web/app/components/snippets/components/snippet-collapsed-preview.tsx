@@ -1,5 +1,3 @@
-'use client'
-
 import type { SnippetSection } from '@/models/snippet'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
@@ -10,17 +8,12 @@ export function SnippetCollapsedPreview({
   inputFieldCount,
   snippetId,
   section,
-  isPublished,
   evaluationEnabled,
-  evaluationRequiresUpgrade = false,
 }: {
   inputFieldCount: number
   snippetId?: string
   section: SnippetSection
-  isPublished?: boolean
   evaluationEnabled: boolean
-  /** The plan excludes evaluation; the entry stays visible but says why it is disabled. */
-  evaluationRequiresUpgrade?: boolean
 }) {
   const { t } = useTranslation(['snippet', 'evaluation', 'common'])
   const orchestrateLabel = t(($) => $.sectionOrchestrate, { ns: 'snippet' })
@@ -48,12 +41,6 @@ export function SnippetCollapsedPreview({
               name={evaluationLabel}
               href={`/snippets/${snippetId}/evaluation`}
               active={section === 'evaluation'}
-              disabled={evaluationRequiresUpgrade || !isPublished}
-              disabledReason={
-                evaluationRequiresUpgrade
-                  ? t(($) => $['compliance.sandboxUpgradeTooltip'], { ns: 'common' })
-                  : t(($) => $.unavailableUntilPublished, { ns: 'evaluation' })
-              }
               iconMap={{ selected: 'i-ri-flask-fill', normal: 'i-ri-flask-line' }}
             />
           )}

@@ -18,6 +18,30 @@ export type ErrorResponse = {
   status: number
 }
 
+export type WorkspaceActivationPayload = {
+  name: string
+}
+
+export type WorkspaceActivationResponse = {
+  first_workspace_created_at: number | null
+  workspace_id: string
+}
+
+export type AccountNotFoundError = ErrorResponse & {
+  code: 'account_not_found'
+  status: 400
+}
+
+export type LimitExceededError = ErrorResponse & {
+  code: 'limit_exceeded'
+  status: 400
+}
+
+export type NotAllowedCreateWorkspaceError = ErrorResponse & {
+  code: 'not_allowed_create_workspace'
+  status: 400
+}
+
 export type AgentProviderResponse = {
   declaration: AgentProviderEntityWithPlugin
   meta: Meta
@@ -208,6 +232,14 @@ export type EmailChannelMutationResponse = {
   summary: ChannelSummary
 }
 
+export type ChannelProviderBadRequestResponse = {
+  code: string
+  message: string
+  provider_error_code?: string | null
+  provider_request_id?: string | null
+  status: number
+}
+
 export type EmailChannelTestPayload = {
   credentials: EmailProviderCredentials
   sender_email: string
@@ -215,6 +247,8 @@ export type EmailChannelTestPayload = {
 }
 
 export type ChannelTestResponse = {
+  provider_error_code?: string | null
+  provider_request_id?: string | null
   status: ChannelStatus
   status_description: string
 }
@@ -385,6 +419,10 @@ export type ListLatestImSyncRunResultsResponse = {
   total: number
 }
 
+export type WorkspaceMemberContactCountResponse = {
+  total: number
+}
+
 export type NodeDataMigrationPayload = {
   nodes: Array<NodeDataMigrationInput>
 }
@@ -405,6 +443,54 @@ export type ListOrganizationCandidatesResponse = {
   limit: number
   page: number
   total: number
+}
+
+export type HumanInputTestChannelsResponse = {
+  channels: Array<DebugChannel>
+}
+
+export type LogExportResultsResponse = {
+  has_active: boolean
+  next_offset: number | null
+  results: Array<LogExportResultResponse>
+}
+
+export type ForbiddenError = ErrorResponse & {
+  code: 'forbidden'
+  status: 403
+}
+
+export type AgentNotFoundError = ErrorResponse & {
+  code: 'agent_not_found_error'
+  status: 404
+}
+
+export type AppNotFoundError = ErrorResponse & {
+  code: 'app_not_found'
+  status: 404
+}
+
+export type LogExportRetryResponse = {
+  estimated_rows?: number | null
+  progress?: LogExportProgressResponse | null
+  status: LogExportStatus
+  task_id: string
+}
+
+export type LogExportResultNotFoundError = ErrorResponse & {
+  code: 'log_export_result_not_found'
+  status: 404
+}
+
+export type LogExportLimitReachedError = ErrorResponse & {
+  code: 'log_export_limit_reached'
+  status: 429
+}
+
+export type WorkspaceMemberListResponse = {
+  accounts: Array<AccountWithRoleResponse>
+  pending_total?: number | null
+  total?: number | null
 }
 
 export type MemberInvitePayload = {
@@ -429,11 +515,6 @@ export type MemberInviteErrorResponse = {
 
 export type InvalidRoleError = ErrorResponse & {
   code: 'invalid_role'
-  status: 400
-}
-
-export type LimitExceededError = ErrorResponse & {
-  code: 'limit_exceeded'
   status: 400
 }
 
@@ -500,11 +581,6 @@ export type MemberActionResponse = {
 export type CannotOperateSelfError = ErrorResponse & {
   code: 'cannot_operate_self'
   status: 400
-}
-
-export type ForbiddenError = ErrorResponse & {
-  code: 'forbidden'
-  status: 403
 }
 
 export type MemberNotFoundError = ErrorResponse & {
@@ -663,7 +739,7 @@ export type ParserDeleteModels = {
 
 export type LoadBalancingCredentialPayload = {
   credentials: {
-    [key: string]: unknown
+    [key: string]: string | boolean
   }
   model: string
   model_type: ModelType
@@ -1196,6 +1272,8 @@ export type SkillAssistMessagePayload = {
   target_path?: string | null
 }
 
+export type BinaryFileResponse = Blob | File
+
 export type SkillDraftFileOperationPayload = {
   content?: string | null
   expected_updated_at?: number | null
@@ -1391,6 +1469,11 @@ export type BuiltinToolAddPayload = {
   name?: string | null
   type: CredentialType
   visibility?: string | null
+}
+
+export type BuiltinToolProviderCreateResponse = {
+  id: string
+  result: string
 }
 
 export type ToolProviderCredentialInfoApiEntity = {
@@ -1776,6 +1859,19 @@ export type AccountNotLinkTenantError = ErrorResponse & {
   status: 403
 }
 
+export type PendingWorkspaceInvitationListResponse = {
+  invitations: Array<PendingWorkspaceInvitationResponse>
+}
+
+export type PendingInvitationRevokePayload = {
+  email: string
+}
+
+export type PendingInvitationNotFoundError = ErrorResponse & {
+  code: 'pending_invitation_not_found'
+  status: 404
+}
+
 export type TenantListItemResponse = {
   created_at?: number | null
   current: boolean
@@ -2155,6 +2251,33 @@ export type OrganizationCandidate = {
   name: string
 }
 
+export type DebugChannel =
+  | 'ding_talk'
+  | 'email'
+  | 'feishu'
+  | 'lark'
+  | 'ms_teams'
+  | 'slack'
+  | 'we_com'
+
+export type LogExportResultResponse = {
+  app_id: string
+  app_name: string
+  end: string | null
+  expires_at: string
+  kind: LogExportKind
+  start: string | null
+  status: LogExportResultStatus
+  task_id: string
+}
+
+export type LogExportProgressResponse = {
+  rows_written: number
+  stage: LogExportStage
+}
+
+export type LogExportStatus = 'canceled' | 'failed' | 'pending' | 'processing' | 'ready'
+
 export type MemberInviteSuccessResponse = {
   email: string
   status: 'success'
@@ -2400,6 +2523,7 @@ export type LatestPluginCache = {
 export type PluginParameterOption = {
   icon?: string | null
   label: I18nObject
+  show_on?: Array<PluginParameterShowOnCondition>
   value: string
 }
 
@@ -2817,6 +2941,12 @@ export type TenantInfoResponse = {
   trial_end_reason?: string | null
 }
 
+export type PendingWorkspaceInvitationResponse = {
+  email: string
+  expires_at: string
+  role: TenantAccountRole
+}
+
 export type AgentStrategyProviderIdentity = {
   author: string
   description: I18nObject
@@ -3108,6 +3238,12 @@ export type HumanInputNodeData = {
   version?: string
 }
 
+export type LogExportKind = 'agent' | 'conversation' | 'workflow'
+
+export type LogExportResultStatus = 'failed' | 'ready'
+
+export type LogExportStage = 'preparing' | 'uploading' | 'writing'
+
 export type ConfigurateMethod = 'customizable-model' | 'predefined-model'
 
 export type CustomConfigurationResponse = {
@@ -3364,6 +3500,11 @@ export type PluginDeclarationResponse = {
   version: string
 }
 
+export type PluginParameterShowOnCondition = {
+  value: string
+  variable: string
+}
+
 export type PluginBundleDependencyType = 'github' | 'marketplace' | 'package'
 
 export type PluginBundleDependencyGithub = {
@@ -3456,6 +3597,7 @@ export type ToolParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: ToolParameterType
 }
@@ -3569,6 +3711,7 @@ export type AgentStrategyParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: AgentStrategyParameterType
 }
@@ -3953,10 +4096,12 @@ export type EndpointProviderConfigScope =
   | 'workflow'
 
 export type DefaultValueType =
+  | 'array[boolean]'
   | 'array[file]'
   | 'array[number]'
   | 'array[object]'
   | 'array[string]'
+  | 'boolean'
   | 'number'
   | 'object'
   | 'string'
@@ -4008,15 +4153,6 @@ export type FileListInputConfig = {
 }
 
 export type ButtonStyle = 'accent' | 'default' | 'ghost' | 'primary'
-
-export type DebugChannel =
-  | 'ding_talk'
-  | 'email'
-  | 'feishu'
-  | 'lark'
-  | 'ms_teams'
-  | 'slack'
-  | 'we_com'
 
 export type FormOption = {
   label: ModelRuntimeI18nObject
@@ -4167,6 +4303,12 @@ export type ImChannelReplacementPayloadWritable = {
 
 export type DeleteImBindingResponseWritable = {
   [key: string]: unknown
+}
+
+export type WorkspaceMemberListResponseWritable = {
+  accounts: Array<AccountWithRoleResponseWritable>
+  pending_total?: number | null
+  total?: number | null
 }
 
 export type AccountWithRoleResponseWritable = {
@@ -4350,6 +4492,28 @@ export type GetWorkspacesResponses = {
 }
 
 export type GetWorkspacesResponse = GetWorkspacesResponses[keyof GetWorkspacesResponses]
+
+export type PostWorkspacesActivateData = {
+  body: WorkspaceActivationPayload
+  path?: never
+  query?: never
+  url: '/workspaces/activate'
+}
+
+export type PostWorkspacesActivateErrors = {
+  400: AccountNotFoundError | LimitExceededError | NotAllowedCreateWorkspaceError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkspacesActivateError =
+  PostWorkspacesActivateErrors[keyof PostWorkspacesActivateErrors]
+
+export type PostWorkspacesActivateResponses = {
+  200: WorkspaceActivationResponse
+}
+
+export type PostWorkspacesActivateResponse =
+  PostWorkspacesActivateResponses[keyof PostWorkspacesActivateResponses]
 
 export type GetWorkspacesCurrentAgentProviderByProviderNameData = {
   body?: never
@@ -5083,6 +5247,7 @@ export type PostWorkspacesCurrentHumanInputV2ChannelsEmailData = {
 }
 
 export type PostWorkspacesCurrentHumanInputV2ChannelsEmailErrors = {
+  400: ChannelProviderBadRequestResponse | ErrorResponse
   default: ErrorResponse
 }
 
@@ -5176,6 +5341,7 @@ export type PutWorkspacesCurrentHumanInputV2ChannelsEmailByChannelIdData = {
 }
 
 export type PutWorkspacesCurrentHumanInputV2ChannelsEmailByChannelIdErrors = {
+  400: ChannelProviderBadRequestResponse | ErrorResponse
   409: ChannelConflictResponse | ErrorResponse
   default: ErrorResponse
 }
@@ -5222,6 +5388,7 @@ export type PostWorkspacesCurrentHumanInputV2ChannelsImData = {
 }
 
 export type PostWorkspacesCurrentHumanInputV2ChannelsImErrors = {
+  400: ChannelProviderBadRequestResponse | ErrorResponse
   default: ErrorResponse
 }
 
@@ -5315,6 +5482,7 @@ export type PutWorkspacesCurrentHumanInputV2ChannelsImByChannelIdData = {
 }
 
 export type PutWorkspacesCurrentHumanInputV2ChannelsImByChannelIdErrors = {
+  400: ChannelProviderBadRequestResponse | ErrorResponse
   409: ChannelConflictResponse | ErrorResponse
   default: ErrorResponse
 }
@@ -5339,6 +5507,7 @@ export type PostWorkspacesCurrentHumanInputV2ChannelsImByChannelIdReplacementDat
 }
 
 export type PostWorkspacesCurrentHumanInputV2ChannelsImByChannelIdReplacementErrors = {
+  400: ChannelProviderBadRequestResponse | ErrorResponse
   409: ChannelConflictResponse | ErrorResponse
   default: ErrorResponse
 }
@@ -5363,7 +5532,7 @@ export type PostWorkspacesCurrentHumanInputV2ChannelsImByChannelIdTestData = {
 }
 
 export type PostWorkspacesCurrentHumanInputV2ChannelsImByChannelIdTestErrors = {
-  400: ErrorResponse
+  400: ChannelProviderBadRequestResponse | ErrorResponse
   409: ChannelConflictResponse | ErrorResponse
   default: ErrorResponse
 }
@@ -5791,6 +5960,27 @@ export type GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses = {
 export type GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponse =
   GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses[keyof GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses]
 
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/workspaces/current/human-input/v2/member-contacts/count'
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountError =
+  GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors[keyof GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors]
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses = {
+  200: WorkspaceMemberContactCountResponse
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountResponse =
+  GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses[keyof GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses]
+
 export type PostWorkspacesCurrentHumanInputV2NodeDataMigrationData = {
   body: NodeDataMigrationPayload
   path?: never
@@ -5838,11 +6028,122 @@ export type GetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponses = {
 export type GetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponse =
   GetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponses[keyof GetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponses]
 
+export type GetWorkspacesCurrentHumanInputV2TestChannelsData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/workspaces/current/human-input/v2/test-channels'
+}
+
+export type GetWorkspacesCurrentHumanInputV2TestChannelsErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentHumanInputV2TestChannelsError =
+  GetWorkspacesCurrentHumanInputV2TestChannelsErrors[keyof GetWorkspacesCurrentHumanInputV2TestChannelsErrors]
+
+export type GetWorkspacesCurrentHumanInputV2TestChannelsResponses = {
+  200: HumanInputTestChannelsResponse
+}
+
+export type GetWorkspacesCurrentHumanInputV2TestChannelsResponse =
+  GetWorkspacesCurrentHumanInputV2TestChannelsResponses[keyof GetWorkspacesCurrentHumanInputV2TestChannelsResponses]
+
+export type GetWorkspacesCurrentLogExportsResultsData = {
+  body?: never
+  path?: never
+  query: {
+    account_id: string
+    offset?: number
+    workspace_id: string
+  }
+  url: '/workspaces/current/log-exports/results'
+}
+
+export type GetWorkspacesCurrentLogExportsResultsErrors = {
+  403: ForbiddenError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentLogExportsResultsError =
+  GetWorkspacesCurrentLogExportsResultsErrors[keyof GetWorkspacesCurrentLogExportsResultsErrors]
+
+export type GetWorkspacesCurrentLogExportsResultsResponses = {
+  200: LogExportResultsResponse
+}
+
+export type GetWorkspacesCurrentLogExportsResultsResponse =
+  GetWorkspacesCurrentLogExportsResultsResponses[keyof GetWorkspacesCurrentLogExportsResultsResponses]
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdData = {
+  body?: never
+  path: {
+    export_kind: string
+    target_id: string
+    task_id: string
+  }
+  query: {
+    account_id: string
+    workspace_id: string
+  }
+  url: '/workspaces/current/log-exports/results/{export_kind}/{target_id}/{task_id}'
+}
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AgentNotFoundError | AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdError =
+  DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors[keyof DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors]
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses = {
+  204: void
+}
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse =
+  DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses[keyof DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses]
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdData = {
+  body?: never
+  path: {
+    export_kind: string
+    target_id: string
+    task_id: string
+  }
+  query: {
+    account_id: string
+    workspace_id: string
+  }
+  url: '/workspaces/current/log-exports/results/{export_kind}/{target_id}/{task_id}'
+}
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AgentNotFoundError | AppNotFoundError | LogExportResultNotFoundError | ErrorResponse
+  429: LogExportLimitReachedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdError =
+  PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors[keyof PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors]
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses = {
+  202: LogExportRetryResponse
+}
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse =
+  PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses[keyof PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses]
+
 export type GetWorkspacesCurrentMembersData = {
   body?: never
   path?: never
   query?: {
+    keyword?: string
     language?: 'en' | 'ja' | 'zh'
+    limit?: number
+    page?: number
   }
   url: '/workspaces/current/members'
 }
@@ -5855,7 +6156,7 @@ export type GetWorkspacesCurrentMembersError =
   GetWorkspacesCurrentMembersErrors[keyof GetWorkspacesCurrentMembersErrors]
 
 export type GetWorkspacesCurrentMembersResponses = {
-  200: AccountWithRoleListResponse
+  200: WorkspaceMemberListResponse
 }
 
 export type GetWorkspacesCurrentMembersResponse =
@@ -5939,7 +6240,9 @@ export type DeleteWorkspacesCurrentMembersByMemberIdData = {
   path: {
     member_id: string
   }
-  query?: never
+  query?: {
+    keep_as_platform_contact?: boolean
+  }
   url: '/workspaces/current/members/{member_id}'
 }
 
@@ -6001,7 +6304,7 @@ export type PutWorkspacesCurrentMembersByMemberIdUpdateRoleData = {
 
 export type PutWorkspacesCurrentMembersByMemberIdUpdateRoleErrors = {
   400: CannotOperateSelfError | InvalidRoleError | RoleAlreadyAssignedError | ErrorResponse
-  403: ForbiddenError | ErrorResponse
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
   404: MemberNotFoundError | ErrorResponse
   default: ErrorResponse
 }
@@ -6966,6 +7269,7 @@ export type GetWorkspacesCurrentPluginDebuggingKeyData = {
 
 export type GetWorkspacesCurrentPluginDebuggingKeyErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7037,6 +7341,7 @@ export type PostWorkspacesCurrentPluginInstallGithubData = {
 
 export type PostWorkspacesCurrentPluginInstallGithubErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7081,6 +7386,7 @@ export type PostWorkspacesCurrentPluginInstallPkgData = {
 
 export type PostWorkspacesCurrentPluginInstallPkgErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7479,6 +7785,7 @@ export type PostWorkspacesCurrentPluginUpgradeGithubData = {
 
 export type PostWorkspacesCurrentPluginUpgradeGithubErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7515,13 +7822,16 @@ export type PostWorkspacesCurrentPluginUpgradeMarketplaceResponse =
   PostWorkspacesCurrentPluginUpgradeMarketplaceResponses[keyof PostWorkspacesCurrentPluginUpgradeMarketplaceResponses]
 
 export type PostWorkspacesCurrentPluginUploadBundleData = {
-  body?: never
+  body: {
+    bundle: Blob | File
+  }
   path?: never
   query?: never
   url: '/workspaces/current/plugin/upload/bundle'
 }
 
 export type PostWorkspacesCurrentPluginUploadBundleErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7544,6 +7854,7 @@ export type PostWorkspacesCurrentPluginUploadGithubData = {
 
 export type PostWorkspacesCurrentPluginUploadGithubErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7568,6 +7879,7 @@ export type PostWorkspacesCurrentPluginUploadPkgData = {
 
 export type PostWorkspacesCurrentPluginUploadPkgErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7640,6 +7952,7 @@ export type PostWorkspacesCurrentRbacAccessPoliciesData = {
 }
 
 export type PostWorkspacesCurrentRbacAccessPoliciesErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7663,6 +7976,7 @@ export type DeleteWorkspacesCurrentRbacAccessPoliciesByPolicyIdData = {
 }
 
 export type DeleteWorkspacesCurrentRbacAccessPoliciesByPolicyIdErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7709,6 +8023,7 @@ export type PutWorkspacesCurrentRbacAccessPoliciesByPolicyIdData = {
 }
 
 export type PutWorkspacesCurrentRbacAccessPoliciesByPolicyIdErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7727,11 +8042,14 @@ export type PostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyData = {
   path: {
     policy_id: string
   }
-  query?: never
+  query?: {
+    language?: 'en' | 'ja' | 'zh'
+  }
   url: '/workspaces/current/rbac/access-policies/{policy_id}/copy'
 }
 
 export type PostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7755,6 +8073,7 @@ export type PutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdLockData = {
 }
 
 export type PutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdLockErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7778,6 +8097,7 @@ export type PutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdUnlockData = 
 }
 
 export type PutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdUnlockErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7803,6 +8123,7 @@ export type DeleteWorkspacesCurrentRbacAgentsByAgentIdAccessPoliciesByPolicyIdMe
 
 export type DeleteWorkspacesCurrentRbacAgentsByAgentIdAccessPoliciesByPolicyIdMemberBindingsErrors =
   {
+    403: PaidPlanRequiredError | ErrorResponse
     default: ErrorResponse
   }
 
@@ -7930,6 +8251,7 @@ export type PutWorkspacesCurrentRbacAgentsByAgentIdUsersByTargetAccountIdAccessP
 }
 
 export type PutWorkspacesCurrentRbacAgentsByAgentIdUsersByTargetAccountIdAccessPoliciesErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7976,6 +8298,7 @@ export type PutWorkspacesCurrentRbacAgentsByAgentIdWhitelistData = {
 }
 
 export type PutWorkspacesCurrentRbacAgentsByAgentIdWhitelistErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8023,6 +8346,7 @@ export type DeleteWorkspacesCurrentRbacAppsByAppIdAccessPoliciesByPolicyIdMember
 }
 
 export type DeleteWorkspacesCurrentRbacAppsByAppIdAccessPoliciesByPolicyIdMemberBindingsErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8149,6 +8473,7 @@ export type PutWorkspacesCurrentRbacAppsByAppIdUsersByTargetAccountIdAccessPolic
 }
 
 export type PutWorkspacesCurrentRbacAppsByAppIdUsersByTargetAccountIdAccessPoliciesErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8195,6 +8520,7 @@ export type PutWorkspacesCurrentRbacAppsByAppIdWhitelistData = {
 }
 
 export type PutWorkspacesCurrentRbacAppsByAppIdWhitelistErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8244,6 +8570,7 @@ export type DeleteWorkspacesCurrentRbacDatasetsByDatasetIdAccessPoliciesByPolicy
 
 export type DeleteWorkspacesCurrentRbacDatasetsByDatasetIdAccessPoliciesByPolicyIdMemberBindingsErrors =
   {
+    403: PaidPlanRequiredError | ErrorResponse
     default: ErrorResponse
   }
 
@@ -8376,6 +8703,7 @@ export type PutWorkspacesCurrentRbacDatasetsByDatasetIdUsersByTargetAccountIdAcc
 
 export type PutWorkspacesCurrentRbacDatasetsByDatasetIdUsersByTargetAccountIdAccessPoliciesErrors =
   {
+    403: PaidPlanRequiredError | ErrorResponse
     default: ErrorResponse
   }
 
@@ -8423,6 +8751,7 @@ export type PutWorkspacesCurrentRbacDatasetsByDatasetIdWhitelistData = {
 }
 
 export type PutWorkspacesCurrentRbacDatasetsByDatasetIdWhitelistErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8494,6 +8823,7 @@ export type PutWorkspacesCurrentRbacMembersByMemberIdRbacRolesData = {
 }
 
 export type PutWorkspacesCurrentRbacMembersByMemberIdRbacRolesErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8649,6 +8979,7 @@ export type PostWorkspacesCurrentRbacRolesData = {
 }
 
 export type PostWorkspacesCurrentRbacRolesErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8672,6 +9003,7 @@ export type DeleteWorkspacesCurrentRbacRolesByRoleIdData = {
 }
 
 export type DeleteWorkspacesCurrentRbacRolesByRoleIdErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8722,6 +9054,7 @@ export type PutWorkspacesCurrentRbacRolesByRoleIdData = {
 }
 
 export type PutWorkspacesCurrentRbacRolesByRoleIdErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8747,6 +9080,7 @@ export type PostWorkspacesCurrentRbacRolesByRoleIdCopyData = {
 }
 
 export type PostWorkspacesCurrentRbacRolesByRoleIdCopyErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8798,6 +9132,7 @@ export type PutWorkspacesCurrentRbacWorkspaceAgentsAccessPoliciesByPolicyIdBindi
 }
 
 export type PutWorkspacesCurrentRbacWorkspaceAgentsAccessPoliciesByPolicyIdBindingsErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8894,6 +9229,7 @@ export type PutWorkspacesCurrentRbacWorkspaceAppsAccessPoliciesByPolicyIdBinding
 }
 
 export type PutWorkspacesCurrentRbacWorkspaceAppsAccessPoliciesByPolicyIdBindingsErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8989,6 +9325,7 @@ export type PutWorkspacesCurrentRbacWorkspaceDatasetsAccessPoliciesByPolicyIdBin
 }
 
 export type PutWorkspacesCurrentRbacWorkspaceDatasetsAccessPoliciesByPolicyIdBindingsErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -9331,9 +9668,7 @@ export type GetWorkspacesCurrentSkillsBySkillIdExportError =
   GetWorkspacesCurrentSkillsBySkillIdExportErrors[keyof GetWorkspacesCurrentSkillsBySkillIdExportErrors]
 
 export type GetWorkspacesCurrentSkillsBySkillIdExportResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: BinaryFileResponse
 }
 
 export type GetWorkspacesCurrentSkillsBySkillIdExportResponse =
@@ -9867,7 +10202,7 @@ export type PostWorkspacesCurrentToolProviderBuiltinByProviderAddError =
   PostWorkspacesCurrentToolProviderBuiltinByProviderAddErrors[keyof PostWorkspacesCurrentToolProviderBuiltinByProviderAddErrors]
 
 export type PostWorkspacesCurrentToolProviderBuiltinByProviderAddResponses = {
-  200: SimpleResultResponse
+  200: BuiltinToolProviderCreateResponse
 }
 
 export type PostWorkspacesCurrentToolProviderBuiltinByProviderAddResponse =
@@ -11100,3 +11435,52 @@ export type GetWorkspacesByTenantIdModelProvidersByProviderByIconTypeByLangRespo
 
 export type GetWorkspacesByTenantIdModelProvidersByProviderByIconTypeByLangResponse =
   GetWorkspacesByTenantIdModelProvidersByProviderByIconTypeByLangResponses[keyof GetWorkspacesByTenantIdModelProvidersByProviderByIconTypeByLangResponses]
+
+export type GetWorkspacesByWorkspaceIdMembersPendingInvitationsData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/members/pending-invitations'
+}
+
+export type GetWorkspacesByWorkspaceIdMembersPendingInvitationsErrors = {
+  403: ForbiddenError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetWorkspacesByWorkspaceIdMembersPendingInvitationsError =
+  GetWorkspacesByWorkspaceIdMembersPendingInvitationsErrors[keyof GetWorkspacesByWorkspaceIdMembersPendingInvitationsErrors]
+
+export type GetWorkspacesByWorkspaceIdMembersPendingInvitationsResponses = {
+  200: PendingWorkspaceInvitationListResponse
+}
+
+export type GetWorkspacesByWorkspaceIdMembersPendingInvitationsResponse =
+  GetWorkspacesByWorkspaceIdMembersPendingInvitationsResponses[keyof GetWorkspacesByWorkspaceIdMembersPendingInvitationsResponses]
+
+export type PostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeData = {
+  body: PendingInvitationRevokePayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/members/pending-invitations/revoke'
+}
+
+export type PostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeErrors = {
+  403: ForbiddenError | ErrorResponse
+  404: PendingInvitationNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeError =
+  PostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeErrors[keyof PostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeErrors]
+
+export type PostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeResponses = {
+  200: SimpleResultResponse
+}
+
+export type PostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeResponse =
+  PostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeResponses[keyof PostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeResponses]

@@ -3,10 +3,6 @@ import type { consoleClient } from '@/service/console'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import {
-  appConfigurationToastManager,
-  toast as configurationToast,
-} from '@/app/components/app/configuration/toast'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { createFeaturesStore } from '@/app/components/base/features/store'
 import { toast } from '@/app/notifications'
@@ -20,27 +16,53 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import {
   createDebugConfigurationFixture,
   createModelConfigFixture,
 } from '@/test/fixtures/debug-configuration'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ModelModeType, TransferMethod } from '@/types/app'
 import { APP_CHAT_WITH_MULTIPLE_MODEL_RESTART } from '../../types'
 import DebugWithMultipleModel from '../index'
 
+const navigation = createTestNavigation({
+  url: '/app/app-1/configuration',
+  params: { appId: 'app-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const api = vi.hoisted(() => ({
-  stream: vi.fn<typeof import('@/service/base').ssePost>(),
-  upload: vi.fn<typeof import('@/service/base').upload>(),
+  stream: vi.fn<import('@/test/stream-recorder').RecordedStreamCall>(),
+  upload: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
   messages: vi.fn<typeof consoleClient.apps.byAppId.chatMessages.get>(),
   suggestions:
     vi.fn<typeof consoleClient.apps.byAppId.chatMessages.byMessageId.suggestedQuestions.get>(),
 }))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  ssePost: api.stream,
-  upload: api.upload,
+const streams = await vi.hoisted(async () => {
+  const { createStreamRecorder } = await import('@/test/stream-recorder')
+  return createStreamRecorder({ post: api.stream, get: vi.fn() })
+})
+vi.mock('@/service/event-stream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/event-stream')>()),
+  streamEvents: streams.streamEvents,
+}))
+vi.mock('@/service/workflow-events', () => ({
+  workflowRunEventsRequest: streams.workflowRunEventsRequest,
+}))
+vi.mock('@/service/console-chat-messages', () => streams.consoleChatMessages)
+vi.mock('@/service/debug', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/debug')>()),
+  appCompletionMessagesSender: streams.appCompletionMessagesSender,
+}))
+vi.mock('@/service/share', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/share')>()),
+  chatMessagesSender: streams.chatMessagesSender,
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -48,17 +70,13 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'files.upload.post': api.upload,
       'apps.byAppId.chatMessages.get': (input) => api.messages(input),
       'apps.byAppId.chatMessages.byMessageId.suggestedQuestions.get': (input) =>
         api.suggestions(input),
     }),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  usePathname: () => '/app/app-1/configuration',
-}))
 
 const models = [
   { id: 'first', model: 'gpt-4', provider: 'openai', parameters: { temperature: 0.2 } },
@@ -121,8 +139,7 @@ function setup({
   })
   renderWithConsoleQuery(
     <NuqsTestingAdapter>
-      {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its own Provider. */}
-      <ConfigContext.Provider value={config}>
+      <ConfigContext value={config}>
         <FeaturesProvider features={{ ...createFeaturesStore().getState().features, ...features }}>
           <EventEmitterContextProvider>
             <Restart />
@@ -134,10 +151,9 @@ function setup({
               checkCanSend={checkCanSend}
             />
             <AppToaster />
-            <AppToaster manager={appConfigurationToastManager} />
           </EventEmitterContextProvider>
         </FeaturesProvider>
-      </ConfigContext.Provider>
+      </ConfigContext>
     </NuqsTestingAdapter>,
     { queryClient },
   )
@@ -165,13 +181,12 @@ beforeEach(() => {
   onOpenFeatures.mockClear()
   onOpenLog.mockClear()
   api.stream.mockResolvedValue(undefined)
-  api.upload.mockResolvedValue({ id: 'uploaded-file-1' })
+  api.upload.mockResolvedValue({ id: 'uploaded-file-1', name: 'upload', size: 1 })
   api.messages.mockResolvedValue({ data: [], has_more: false, limit: 10 })
   api.suggestions.mockResolvedValue({ data: [] })
 })
 afterEach(() => {
   toast.dismiss()
-  configurationToast.dismiss()
 })
 
 it('sends one question to both configured models and keeps their streamed answers and conversations separate', async () => {
@@ -296,9 +311,9 @@ it('uploads once and includes the attachment only for the model supporting visio
     },
   })
   const file = new File(['image'], 'diagram.png', { type: 'image/png' })
-  fireEvent.drop(screen.getByRole('textbox'), { dataTransfer: { files: [file] } })
+  fireEvent.drop(screen.getByRole('textbox'), { dataTransfer: { types: ['Files'], files: [file] } })
   await waitFor(() => expect(api.upload).toHaveBeenCalledTimes(1))
-  expect(api.upload.mock.lastCall![0].data.get('file')).toEqual(file)
+  expect(api.upload.mock.lastCall![0].body.file).toEqual(file)
   await send(user, 'Describe this diagram')
   expect(api.stream).toHaveBeenCalledTimes(2)
   expect(api.stream.mock.calls[0]?.[1].body).toHaveProperty('files', [
@@ -355,11 +370,12 @@ it.each([true, false])(
   },
 )
 
-it('shows a model transport error while another model continues answering', async () => {
+it('keeps another model answering when one model transport fails', async () => {
   const user = setup()
   await send(user)
+  expect(api.stream.mock.calls[0]?.[2]?.onNotifyError).toBeUndefined()
   await act(async () => {
-    api.stream.mock.calls[0]?.[2]?.onNotifyError?.('Model is unavailable')
+    api.stream.mock.calls[0]?.[2]?.onError?.('Model is unavailable')
     api.stream.mock.calls[1]?.[2]?.onData?.('The other model answered', true, {
       messageId: 'answer-2',
       conversationId: 'conversation-2',
@@ -367,6 +383,5 @@ it('shows a model transport error while another model continues answering', asyn
     })
     await api.stream.mock.calls[1]?.[2]?.onCompleted?.()
   })
-  expect(await screen.findByText('Model is unavailable')).toBeVisible()
   expect(screen.getByText('The other model answered')).toBeVisible()
 })

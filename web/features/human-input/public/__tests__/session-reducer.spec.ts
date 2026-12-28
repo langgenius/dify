@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { humanInputV2SessionReducer, initialHumanInputV2SessionState } from '../session-reducer'
 import { createHumanInputV2MockScenario } from './fixtures/mock-transport'
 

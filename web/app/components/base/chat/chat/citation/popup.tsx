@@ -1,17 +1,16 @@
-import type { FC, MouseEvent } from 'react'
+import type { MouseEvent } from 'react'
 import type { Resources } from './index'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useMutation } from '@tanstack/react-query'
 import { Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router'
 import FileIcon from '@/app/components/base/file-icon'
 import { toast } from '@/app/notifications'
-import { resolveLogicalDocumentCitation } from '@/features/new-rag/documents/resolve-logical-document-id'
 import { newKnowledgeDocumentDetailPath } from '@/features/new-rag/routes'
-import Link from '@/next/link'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { resolveLogicalDocumentCitation } from '@/service/knowledge-fs/document-citation'
 import { downloadUrl } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
 import ProgressTooltip from './progress-tooltip'
@@ -27,7 +26,7 @@ const sourceActionClassName =
 
 function LegacyKnowledgeFSOpenAction({ source }: { source: Resources['sources'][number] }) {
   const { t } = useTranslation(['knowledgeCitation', 'common'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const [isResolving, setIsResolving] = useState(false)
 
   const handleOpen = async () => {
@@ -43,7 +42,7 @@ function LegacyKnowledgeFSOpenAction({ source }: { source: Resources['sources'][
         toast.error(t(($) => $.documentNotFoundDescription, { ns: 'knowledgeCitation' }))
         return
       }
-      router.push(
+      void navigate(
         newKnowledgeDocumentDetailPath(source.dataset_id, citation.documentId, {
           chunkId: source.segment_id,
           revision: citation.revision,
@@ -62,7 +61,7 @@ function LegacyKnowledgeFSOpenAction({ source }: { source: Resources['sources'][
   return (
     <Button
       variant="ghost-accent"
-      size="small"
+      size="sm"
       className={sourceActionClassName}
       loading={isResolving}
       onClick={handleOpen}
@@ -82,11 +81,11 @@ function SourceOpenAction({ source }: { source: Resources['sources'][number] }) 
   if (source.data_source_type !== 'knowledge_fs') {
     return (
       <Link
-        href={`/datasets/${source.dataset_id}/documents/${source.document_id}`}
+        to={`/datasets/${source.dataset_id}/documents/${source.document_id}`}
         className={sourceActionClassName}
       >
         {label}
-        <i className="ml-1 i-custom-vender-line-arrows-arrow-up-right size-3" aria-hidden />
+        <i className="ms-1 i-custom-vender-line-arrows-arrow-up-right size-3" aria-hidden />
       </Link>
     )
   }
@@ -96,19 +95,19 @@ function SourceOpenAction({ source }: { source: Resources['sources'][number] }) 
 
   return (
     <Link
-      href={newKnowledgeDocumentDetailPath(source.dataset_id, source.document_id, {
+      to={newKnowledgeDocumentDetailPath(source.dataset_id, source.document_id, {
         chunkId: source.segment_id,
         revision: source.document_revision,
       })}
       className={sourceActionClassName}
     >
       {label}
-      <i className="ml-1 i-custom-vender-line-arrows-arrow-up-right size-3" aria-hidden />
+      <i className="ms-1 i-custom-vender-line-arrows-arrow-up-right size-3" aria-hidden />
     </Link>
   )
 }
 
-const Popup: FC<PopupProps> = ({ data, showHitInfo = false }) => {
+const Popup = ({ data, showHitInfo = false }: PopupProps) => {
   const { t } = useTranslation(['common'])
   const fileType =
     data.dataSourceType !== 'notion' ? /\.([^.]*)$/.exec(data.documentName)?.[1] || '' : 'notion'
@@ -133,7 +132,7 @@ const Popup: FC<PopupProps> = ({ data, showHitInfo = false }) => {
       })
       if (res?.url) downloadUrl({ url: res.url, fileName: data.documentName })
     } catch {
-      // The request layer reports the error; allow retry without an unhandled rejection.
+      // The mutation cache reports the error; allow retry without an unhandled rejection.
     }
   }
 
@@ -146,7 +145,7 @@ const Popup: FC<PopupProps> = ({ data, showHitInfo = false }) => {
             data-testid="popup-trigger"
             className="flex h-7 max-w-60 items-center rounded-lg bg-components-button-secondary-bg px-2"
           >
-            <FileIcon type={fileType} className="mr-1 size-4 shrink-0" />
+            <FileIcon type={fileType} className="me-1 size-4 shrink-0" />
             <div className="truncate text-xs text-text-tertiary">{data.documentName}</div>
           </div>
         }
@@ -163,14 +162,14 @@ const Popup: FC<PopupProps> = ({ data, showHitInfo = false }) => {
         >
           <div className="px-4 pt-3 pb-2">
             <div className="flex h-4.5 items-center">
-              <FileIcon type={fileType} className="mr-1 size-4 shrink-0" />
+              <FileIcon type={fileType} className="me-1 size-4 shrink-0" />
               <div className="truncate system-xs-medium text-text-tertiary">
                 {(data.dataSourceType === 'upload_file' || data.dataSourceType === 'file') &&
                 !!data.sources?.[0]?.dataset_id &&
                 !!(data.documentId || data.sources?.[0]?.document_id) ? (
                   <button
                     type="button"
-                    className="cursor-pointer truncate border-none bg-transparent p-0 text-left text-text-tertiary hover:underline"
+                    className="truncate border-none bg-transparent p-0 text-start text-text-tertiary hover:underline"
                     onClick={handleDownloadUploadFile}
                     disabled={isDownloading}
                   >
@@ -195,7 +194,7 @@ const Popup: FC<PopupProps> = ({ data, showHitInfo = false }) => {
                         <div className="flex h-5 items-center rounded-md border border-divider-subtle px-1.5">
                           {/* replaced svg component with tailwind icon class per lint rule */}
                           <i
-                            className="mr-0.5 i-custom-vender-line-general-hash-02 size-3 text-text-quaternary"
+                            className="me-0.5 i-custom-vender-line-general-hash-02 size-3 text-text-quaternary"
                             aria-hidden
                           />
                           <div
@@ -223,7 +222,7 @@ const Popup: FC<PopupProps> = ({ data, showHitInfo = false }) => {
                             data={source.word_count}
                             icon={
                               <i
-                                className="mr-1 i-custom-vender-line-editor-type-square size-3"
+                                className="me-1 i-custom-vender-line-editor-type-square size-3"
                                 aria-hidden
                               />
                             }
@@ -233,7 +232,7 @@ const Popup: FC<PopupProps> = ({ data, showHitInfo = false }) => {
                             data={source.hit_count}
                             icon={
                               <i
-                                className="mr-1 i-custom-vender-line-general-target-04 size-3"
+                                className="me-1 i-custom-vender-line-general-target-04 size-3"
                                 aria-hidden
                               />
                             }
@@ -243,7 +242,7 @@ const Popup: FC<PopupProps> = ({ data, showHitInfo = false }) => {
                             data={source.index_node_hash?.substring(0, 7)}
                             icon={
                               <i
-                                className="mr-1 i-custom-vender-line-editor-bezier-curve-03 size-3"
+                                className="me-1 i-custom-vender-line-editor-bezier-curve-03 size-3"
                                 aria-hidden
                               />
                             }

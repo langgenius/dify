@@ -1,6 +1,6 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createNodeTracing } from '../../../__tests__/fixtures'
 import { NodeRunningStatus } from '../../../types'
 import RetryResultPanel from '../retry-result-panel'
@@ -36,10 +36,10 @@ describe('RetryResultPanel', () => {
     expect(screen.getByText('workflow.nodes.common.retry.retry 2')).toBeInTheDocument()
     expect(await screen.findByText('first failure')).toBeInTheDocument()
     expect(screen.getByText('second failure')).toBeInTheDocument()
-    expect(screen.getByText(/attempt-1/)).toBeInTheDocument()
-    expect(screen.getByText(/attempt-2/)).toBeInTheDocument()
-    expect(screen.getByText(/500/)).toBeInTheDocument()
-    expect(screen.getByText(/503/)).toBeInTheDocument()
+    expect(await screen.findByText(/attempt-1/)).toBeInTheDocument()
+    expect(await screen.findByText(/attempt-2/)).toBeInTheDocument()
+    expect(await screen.findByText(/500/)).toBeInTheDocument()
+    expect(await screen.findByText(/503/)).toBeInTheDocument()
     await user.click(screen.getByText('workflow.singleRun.back'))
     expect(onBack).toHaveBeenCalledOnce()
   })
