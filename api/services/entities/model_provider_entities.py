@@ -13,11 +13,11 @@ from core.entities.model_entities import (
 from core.entities.provider_entities import (
     CredentialConfiguration,
     CustomModelConfiguration,
-    ProviderQuotaType,
     QuotaConfiguration,
     UnaddedModelConfiguration,
 )
 from core.plugin.entities.plugin import PluginInstallationSource
+from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import (
     FetchFrom,
@@ -179,10 +179,12 @@ class ProviderWithModelsResponse(BaseModel):
 
     tenant_id: str
     provider: str
-    label: I18nObject
+    label: I18nObject = Field(description="Localized display name of the provider.")
     icon_small: I18nObject | None = None
     icon_small_dark: I18nObject | None = None
-    status: CustomConfigurationStatus
+    status: CustomConfigurationStatus = Field(
+        description="Provider status. `active` when credentials are configured and valid."
+    )
     models: list[ProviderModelWithStatusEntity]
 
     @model_validator(mode="after")

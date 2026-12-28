@@ -1,4 +1,3 @@
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import Breadcrumbs from './breadcrumbs'
@@ -22,13 +21,13 @@ const Header = ({
   searchResultsLength,
   onSearchValueChange,
 }: HeaderProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetPipeline'])
   const searchLabel = t(($) => $['onlineDrive.breadcrumbs.searchPlaceholder'], {
     ns: 'datasetPipeline',
   })
 
   return (
-    <div className="flex items-center gap-x-2 bg-components-panel-bg p-1 pl-3">
+    <div className="flex items-center gap-x-2 bg-components-panel-bg p-1 ps-3">
       <Breadcrumbs
         breadcrumbs={breadcrumbs}
         keywords={keywords}
@@ -37,7 +36,7 @@ const Header = ({
         isInPipeline={isInPipeline}
       />
       <SearchInput
-        className="h-8 w-50 shrink-0"
+        className="w-50 shrink-0"
         value={inputValue}
         onValueChange={onSearchValueChange}
         aria-label={searchLabel}
@@ -47,4 +46,4 @@ const Header = ({
   )
 }
 
-export default React.memo(Header)
+export default Header

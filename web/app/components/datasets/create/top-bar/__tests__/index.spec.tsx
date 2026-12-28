@@ -1,23 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { TopBar } from '../index'
 
-vi.mock('@/next/link', () => ({
-  default: ({
-    children,
-    href,
-    replace,
-    className,
-  }: {
-    children: React.ReactNode
-    href: string
-    replace?: boolean
-    className?: string
-  }) => (
-    <a href={href} data-replace={replace} className={className}>
-      {children}
-    </a>
-  ),
-}))
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 describe('TopBar', () => {
   it('returns to the dataset list while creating a new dataset', () => {

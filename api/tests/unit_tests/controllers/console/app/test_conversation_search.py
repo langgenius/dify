@@ -2,7 +2,7 @@ import uuid
 
 import sqlalchemy as sa
 
-from controllers.console.app.conversation import _build_conversation_id_search_condition
+from repositories.conversation_repository import _build_conversation_id_search_condition
 
 
 class TestBuildConversationIdSearchCondition:
