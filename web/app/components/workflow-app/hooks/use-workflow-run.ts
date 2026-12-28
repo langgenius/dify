@@ -136,7 +136,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   > = (run, executions) => {
     externalCallbacksRef.current.onExternalWorkflowSnapshot?.(run, executions)
   }
-  const completeExternalWaitRun = (run: WorkflowRunDetailResponse) => {
+  const completeExternalWaitRun = (run: Pick<WorkflowRunDetailResponse, 'status' | 'error'>) => {
     void fetchInspectVars({})
     invalidAllLastRun()
     invalidateRunHistory()
@@ -487,59 +487,70 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   }
 
   const { mutate: stopRun } = useMutation(
-    consoleQuery.apps.byAppId.workflowRuns.tasks.byTaskId.stop.post.mutationOptions({
-      onSuccess: (_, { params }) => {
-        const getActiveRun = () => {
-          const run = workflowStore.getState().workflowRunningData
-          if (
-            run?.task_id !== params.task_id ||
-            run.result.status !== WorkflowRunningStatus.Running
-          )
-            return
-          return run
-        }
-        // A stop receipt only confirms dispatch. Prefer workflow_finished, then check
-        // the persisted run if the stream has not supplied a terminal frame.
-        if (!getActiveRun()) return
-        workflowStore.getState().setShowVariableInspectPanel(true)
-        stopCheck.start(1500, async () => {
-          const active = getActiveRun()
-          if (!active) return
-          const runId = active.result.id
-          if (!runId) {
-            handleWorkflowStopped(false)
-            return
-          }
-          const run = await queryClient
-            .query(
-              consoleQuery.apps.byAppId.workflowRuns.byRunId.get.queryOptions({
-                input: { params: { app_id: appId, run_id: runId } },
-                staleTime: 0,
-                retry: false,
-                meta: { errorToast: false },
-              }),
-            )
-            .catch(() => undefined)
-          if (getActiveRun()?.result.id !== runId) return
-          if (run?.status === WorkflowRunningStatus.Failed)
-            handleWorkflowFailed(run.error ?? undefined)
-          else if (
-            run?.status === WorkflowRunningStatus.Succeeded ||
-            run?.status === 'partial-succeeded'
-          )
-            handleWorkflowFinished({
-              data: { id: runId, status: run.status, outputs: run.outputs },
-            })
-          else handleWorkflowStopped(run?.status === WorkflowRunningStatus.Stopped)
-          void invalidateRunHistory()
-        })
-      },
-    }),
+    consoleQuery.apps.byAppId.workflowRuns.tasks.byTaskId.stop.post.mutationOptions(),
   )
+
+  const onStopSuccess = (taskId: string) => {
+    const current = workflowStore.getState().workflowRunningData
+    if (current?.task_id !== taskId) return
+    // The server stops a paused external wait synchronously. Its stream has already closed.
+    if (
+      current.result.status === WorkflowRunningStatus.Paused &&
+      current.result.external_wait &&
+      !current.result.human_input_wait
+    ) {
+      workflowStore.getState().setShowVariableInspectPanel(true)
+      handleWorkflowStopped(true)
+      completeExternalWaitRun({ status: WorkflowRunningStatus.Stopped })
+      return
+    }
+    const getActiveRun = () => {
+      const run = workflowStore.getState().workflowRunningData
+      if (run?.task_id !== taskId || run.result.status !== WorkflowRunningStatus.Running) return
+      return run
+    }
+    // A stop receipt only confirms dispatch. Prefer workflow_finished, then check
+    // the persisted run if the stream has not supplied a terminal frame.
+    if (!getActiveRun()) return
+    workflowStore.getState().setShowVariableInspectPanel(true)
+    stopCheck.start(1500, async () => {
+      const active = getActiveRun()
+      if (!active) return
+      const runId = active.result.id
+      if (!runId) {
+        handleWorkflowStopped(false)
+        return
+      }
+      const run = await queryClient
+        .query(
+          consoleQuery.apps.byAppId.workflowRuns.byRunId.get.queryOptions({
+            input: { params: { app_id: appId, run_id: runId } },
+            staleTime: 0,
+            retry: false,
+            meta: { errorToast: false },
+          }),
+        )
+        .catch(() => undefined)
+      if (getActiveRun()?.result.id !== runId) return
+      if (run?.status === WorkflowRunningStatus.Failed) handleWorkflowFailed(run.error ?? undefined)
+      else if (
+        run?.status === WorkflowRunningStatus.Succeeded ||
+        run?.status === 'partial-succeeded'
+      )
+        handleWorkflowFinished({
+          data: { id: runId, status: run.status, outputs: run.outputs },
+        })
+      else handleWorkflowStopped(run?.status === WorkflowRunningStatus.Stopped)
+      void invalidateRunHistory()
+    })
+  }
 
   const handleStopRun = (taskId: string) => {
     if (taskId) {
-      stopRun({ params: { app_id: appId, task_id: taskId } })
+      stopRun(
+        { params: { app_id: appId, task_id: taskId } },
+        { onSuccess: () => onStopSuccess(taskId) },
+      )
       return
     }
 

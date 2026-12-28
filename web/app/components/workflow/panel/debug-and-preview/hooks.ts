@@ -843,7 +843,11 @@ export const useChat = (
             status: run.status as WorkflowRunningStatus,
             error: run.error ?? undefined,
             pauseReasons: keepPauseReasons ? pauseReasons : undefined,
-            tracing: mergeExternalRunTracing(responseItem.workflowProcess?.tracing, executions),
+            tracing: mergeExternalRunTracing(
+              responseItem.workflowProcess?.tracing,
+              executions,
+              run.status,
+            ),
           }
           const succeeded = run.status === 'succeeded' || run.status === 'partial-succeeded'
           let snapshotAnswer: string | undefined

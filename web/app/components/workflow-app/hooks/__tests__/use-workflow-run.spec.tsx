@@ -976,6 +976,74 @@ it.each([
   },
 )
 
+it('keeps a running workflow stoppable after the request fails', async () => {
+  const { result, store } = await setup()
+  api.stop.mockRejectedValueOnce(new Error('Offline'))
+  await act(async () => result.current.run.handleRun({ inputs: {} }))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  await act(async () => {
+    streamCallbacks()?.onWorkflowStarted?.(started)
+    result.current.run.handleStopRun('task-1')
+    await vi.advanceTimersByTimeAsync(1500)
+  })
+  expect(store.getState().workflowRunningData?.result.status).toBe('running')
+  expect(api.runDetail).not.toHaveBeenCalled()
+  api.runDetail.mockResolvedValue({
+    id: 'run-1',
+    status: 'stopped',
+    inputs: {},
+    outputs: {},
+    graph: {},
+  })
+  await act(async () => {
+    result.current.run.handleStopRun('task-1')
+    await vi.advanceTimersByTimeAsync(1500)
+  })
+  expect(api.stop).toHaveBeenCalledTimes(2)
+  expect(store.getState().workflowRunningData?.result.status).toBe('stopped')
+})
+
+it('settles a paused external wait as soon as its stop succeeds without waiting for polling', async () => {
+  const { result, store } = await setup()
+  const onCompleted = vi.fn()
+  api.runDetail.mockResolvedValue({
+    id: 'run-1',
+    status: 'paused',
+    inputs: {},
+    outputs: {},
+    graph: {},
+  })
+  api.executions.mockResolvedValue({
+    data: [{ id: 'execution-1', node_id: 'node-1', node_type: 'agent', status: 'paused' }],
+  })
+  await act(async () => result.current.run.handleRun({ inputs: {} }, { onCompleted }))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+  await act(async () => {
+    streamCallbacks()?.onWorkflowStarted?.(started)
+    streamCallbacks()?.onWorkflowPaused?.({
+      ...paused,
+      data: { ...paused.data, reasons: [{ TYPE: 'external_wait', node_id: 'node-1' }] },
+    })
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(store.getState().workflowRunningData?.result).toMatchObject({
+    status: 'paused',
+    external_wait: true,
+  })
+  await act(async () => {
+    result.current.run.handleStopRun('task-1')
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(store.getState().workflowRunningData).toMatchObject({
+    result: { status: 'stopped', external_wait: false },
+    tracing: [{ node_id: 'node-1', status: 'stopped' }],
+  })
+  expect(result.current.flow.getNode('node-1')?.data._runningStatus).toBe('stopped')
+  await act(async () => vi.advanceTimersByTimeAsync(3000))
+  expect(api.runDetail).toHaveBeenCalledOnce()
+  expect(onCompleted).toHaveBeenCalledOnce()
+})
+
 it('ignores an old stop readback once a new run replaces the stream', async () => {
   const { result, store } = await setup()
   const pending = createDeferred<Awaited<ReturnType<typeof api.runDetail>>>()
@@ -1228,17 +1296,22 @@ it.each([
         error,
         graph: {},
       })
-    api.executions.mockResolvedValue({
-      data: [
-        {
-          id: 'execution-1',
-          node_id: 'node-1',
-          node_type: 'agent',
-          status: 'succeeded',
-          process_data: { external_invocation_id: 'invocation-1' },
-        },
-      ],
-    })
+    api.executions
+      .mockResolvedValueOnce({
+        data: [{ id: 'execution-1', node_id: 'node-1', node_type: 'agent', status: 'paused' }],
+      })
+      .mockResolvedValue({
+        data: [
+          {
+            id: 'execution-1',
+            node_id: 'node-1',
+            node_type: 'agent',
+            status: status === 'stopped' ? 'failed' : 'succeeded',
+            error: status === 'stopped' ? 'User requested stop' : null,
+            process_data: { external_invocation_id: 'invocation-1' },
+          },
+        ],
+      })
     await act(async () =>
       result.current.run.handleRun(
         { inputs: {} },
@@ -1268,6 +1341,9 @@ it.each([
     })
     expect(store.getState().workflowRunningData?.result.status).toBe(status)
     expect(store.getState().workflowRunningData?.resultText).toBe(expectedResultText)
+    const nodeStatus = status === 'stopped' ? 'stopped' : 'succeeded'
+    expect(store.getState().workflowRunningData?.tracing?.[0]?.status).toBe(nodeStatus)
+    expect(result.current.flow.getNode('node-1')?.data._runningStatus).not.toBe('failed')
     expect(onSnapshot).toHaveBeenCalledTimes(2)
     expect(onCompleted).toHaveBeenCalledExactlyOnceWith(status !== 'succeeded', error)
     expect(api.run).toHaveBeenCalledOnce()

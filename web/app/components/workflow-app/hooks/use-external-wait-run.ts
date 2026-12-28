@@ -60,7 +60,7 @@ export function useExternalWaitRun(
     ) => {
       const { workflowRunningData, setWorkflowRunningData } = workflowStore.getState()
       if (!workflowRunningData || !run.status) return
-      const tracing = mergeExternalRunTracing(workflowRunningData.tracing, executions)
+      const tracing = mergeExternalRunTracing(workflowRunningData.tracing, executions, run.status)
       const humanInputWait = executions.some(
         (execution) => execution.status === 'paused' && execution.node_type === 'human-input',
       )
@@ -98,7 +98,7 @@ export function useExternalWaitRun(
       })
       if (next !== workflowRunningData) setWorkflowRunningData(next)
       const byNode = new Map(
-        executions
+        tracing
           .filter((execution) => execution.node_id)
           .map((execution) => [execution.node_id, execution]),
       )
