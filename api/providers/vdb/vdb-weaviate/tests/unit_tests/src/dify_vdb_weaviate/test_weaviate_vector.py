@@ -28,7 +28,7 @@ from weaviate.classes.init import Auth
 from weaviate.classes.query import Filter, FilterReturn
 from weaviate.collections.classes.batch import DeleteManyReturn
 from weaviate.connect import ConnectionParams
-from weaviate.exceptions import UnexpectedStatusCodeError
+from weaviate.exceptions import UnexpectedStatusCodeError, WeaviateClosedClientError
 
 from configs import dify_config
 from core.rag.models.document import Document
@@ -588,24 +588,23 @@ class TestWeaviateVector(unittest.TestCase):
 
         assert cache.entries == {key: (b"1", 120)}
 
-    @patch("dify_vdb_weaviate.weaviate_vector.redis_client")
-    def test_create_collection_logs_and_reraises_errors(self, mock_redis):
-        mock_lock = MagicMock()
-        mock_lock.__enter__ = MagicMock()
-        mock_lock.__exit__ = MagicMock(return_value=False)
-        mock_redis.lock.return_value = mock_lock
-        mock_redis.get.return_value = None
-
-        wv, client = self._create_weaviate_vector()
-        client.collections.exists.side_effect = RuntimeError("create failed")
+    def test_create_collection_logs_and_reraises_errors(self) -> None:
+        """With an empty cache and a disconnected client, log and propagate the error without caching success."""
+        WeaviateVector._init_client(self.config, _OfflineClient)
+        wv = WeaviateVector(self.collection_name, self.config, self.attributes)
+        cache = _CollectionCache({})
 
         with (
-            patch.object(weaviate_vector_module.logger, "exception") as mock_exception,
-            pytest.raises(RuntimeError, match="create failed"),
+            self.assertLogs(weaviate_vector_module.logger, level="ERROR") as logs,
+            pytest.raises(WeaviateClosedClientError) as error,
         ):
-            wv._create_collection()
+            wv._create_collection(cache)
 
-        mock_exception.assert_called_once()
+        assert cache.entries == {}
+        [record] = logs.records
+        assert record.getMessage() == f"Error creating collection {self.collection_name}"
+        assert record.exc_info
+        assert record.exc_info[1] is error.value
 
     @patch("dify_vdb_weaviate.weaviate_vector.weaviate")
     def test_ensure_properties_adds_missing_doc_type(self, mock_weaviate_module):
