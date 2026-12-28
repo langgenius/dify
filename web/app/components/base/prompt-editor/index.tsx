@@ -1,13 +1,9 @@
-'use client'
-
-import type { InitialConfigType } from '@lexical/react/LexicalComposer'
+import type { HotkeyChord } from '@tanstack/react-hotkeys'
+import type { EditorState, LexicalEditor } from 'lexical'
+import type { AriaAttributes, ComponentType, CSSProperties, ReactNode } from 'react'
+import type { ShortcutPopupInsertHandler } from './plugins/shortcuts-popup-plugin'
 import type {
-  EditorState,
-  LexicalCommand,
-} from 'lexical'
-import type { FC } from 'react'
-import type { Hotkey } from './plugins/shortcuts-popup-plugin'
-import type {
+  AgentOutputBlockType,
   ContextBlockType,
   CurrentBlockType,
   ErrorMessageBlockType,
@@ -17,97 +13,104 @@ import type {
   LastRunBlockType,
   QueryBlockType,
   RequestURLBlockType,
+  RosterReferenceBlockType,
   VariableBlockType,
   WorkflowVariableBlockType,
 } from './types'
-import { CodeNode } from '@lexical/code'
-import { LexicalComposer } from '@lexical/react/LexicalComposer'
-import { ContentEditable } from '@lexical/react/LexicalContentEditable'
-import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
-import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
-import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
-import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
-import {
-  $getRoot,
-  TextNode,
-} from 'lexical'
-import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { CodeNode } from '@lexical/code-core'
+import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
+import { LexicalExtensionComposer } from '@lexical/react/LexicalExtensionComposer'
+import { $getRoot, defineExtension, TextNode } from 'lexical'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
-import { cn } from '@/utils/classnames'
-import {
-  UPDATE_DATASETS_EVENT_EMITTER,
-  UPDATE_HISTORY_EVENT_EMITTER,
-} from './constants'
-import ComponentPickerBlock from './plugins/component-picker-block'
-import {
-  ContextBlock,
-  ContextBlockNode,
-  ContextBlockReplacementBlock,
-} from './plugins/context-block'
-import {
-  CurrentBlock,
-  CurrentBlockNode,
-  CurrentBlockReplacementBlock,
-} from './plugins/current-block'
+import { UPDATE_DATASETS_EVENT_EMITTER, UPDATE_HISTORY_EVENT_EMITTER } from './constants'
+import { AgentOutputBlockNode } from './plugins/agent-output-block/node'
+import { ContextBlockNode } from './plugins/context-block/node'
+import { CurrentBlockNode } from './plugins/current-block/node'
 import { CustomTextNode } from './plugins/custom-text/node'
-import DraggableBlockPlugin from './plugins/draggable-plugin'
-import {
-  ErrorMessageBlock,
-  ErrorMessageBlockNode,
-  ErrorMessageBlockReplacementBlock,
-} from './plugins/error-message-block'
-import {
-  HistoryBlock,
-  HistoryBlockNode,
-  HistoryBlockReplacementBlock,
-} from './plugins/history-block'
-
-import {
-  HITLInputBlock,
-  HITLInputBlockReplacementBlock,
-  HITLInputNode,
-} from './plugins/hitl-input-block'
-import {
-  LastRunBlock,
-  LastRunBlockNode,
-  LastRunReplacementBlock,
-} from './plugins/last-run-block'
-import OnBlurBlock from './plugins/on-blur-or-focus-block'
-// import TreeView from './plugins/tree-view'
-import Placeholder from './plugins/placeholder'
-import {
-  QueryBlock,
-  QueryBlockNode,
-  QueryBlockReplacementBlock,
-} from './plugins/query-block'
-import {
-  RequestURLBlock,
-  RequestURLBlockNode,
-  RequestURLBlockReplacementBlock,
-} from './plugins/request-url-block'
-import ShortcutsPopupPlugin from './plugins/shortcuts-popup-plugin'
-import UpdateBlock from './plugins/update-block'
-import VariableBlock from './plugins/variable-block'
-import VariableValueBlock from './plugins/variable-value-block'
+import { ErrorMessageBlockNode } from './plugins/error-message-block/node'
+import { HistoryBlockNode } from './plugins/history-block/node'
+import { HITLInputNode } from './plugins/hitl-input-block/node'
+import { LastRunBlockNode } from './plugins/last-run-block/node'
+import { QueryBlockNode } from './plugins/query-block/node'
+import { RequestURLBlockNode } from './plugins/request-url-block/node'
+import { RosterReferenceBlockContext } from './plugins/roster-reference-block/context'
+import { RosterReferenceBlockNode } from './plugins/roster-reference-block/node'
 import { VariableValueBlockNode } from './plugins/variable-value-block/node'
-import {
-  WorkflowVariableBlock,
-  WorkflowVariableBlockNode,
-  WorkflowVariableBlockReplacementBlock,
-} from './plugins/workflow-variable-block'
+import { WorkflowVariableWarningContext } from './plugins/workflow-variable-block/context'
+import { WorkflowVariableBlockNode } from './plugins/workflow-variable-block/node'
+import PromptEditorContent from './prompt-editor-content'
 import { textToEditorState } from './utils'
 
-export type PromptEditorProps = {
+const ValueSyncPlugin = ({ value }: { value?: string }) => {
+  const [editor] = useLexicalComposerContext()
+
+  useLayoutEffect(() => {
+    if (value === undefined) return
+
+    const incomingValue = value ?? ''
+    const shouldUpdate = editor.getEditorState().read(() => {
+      const currentText = $getRoot()
+        .getChildren()
+        .map((node) => node.getTextContent())
+        .join('\n')
+      return currentText !== incomingValue
+    })
+
+    if (!shouldUpdate) return
+
+    const editorState = editor.parseEditorState(textToEditorState(incomingValue))
+    editor.setEditorState(editorState)
+    editor.update(() => {
+      $getRoot()
+        .getAllTextNodes()
+        .forEach((node) => {
+          if (node instanceof CustomTextNode) node.markDirty()
+        })
+    })
+  }, [editor, value])
+
+  return null
+}
+
+const EditableSyncPlugin = ({ editable }: { editable: boolean }) => {
+  const [editor] = useLexicalComposerContext()
+
+  useEffect(() => {
+    editor.setEditable(editable)
+  }, [editor, editable])
+
+  return null
+}
+
+type PromptEditorAriaProps = Pick<
+  AriaAttributes,
+  | 'aria-controls'
+  | 'aria-haspopup'
+  | 'aria-label'
+  | 'aria-labelledby'
+  | 'aria-describedby'
+  | 'aria-invalid'
+  | 'aria-multiline'
+  | 'aria-disabled'
+>
+
+type PromptEditorProps = PromptEditorAriaProps & {
+  id?: string
   instanceId?: string
+  children?: ReactNode
   compact?: boolean
   wrapperClassName?: string
   className?: string
-  placeholder?: string | React.ReactNode
+  placeholder?: string | ReactNode
   placeholderClassName?: string
-  style?: React.CSSProperties
+  style?: CSSProperties
   value?: string
   editable?: boolean
+  batchChanges?: boolean
+  registerPromptFlush?: (flush: () => void) => () => void
   onChange?: (text: string) => void
   onBlur?: () => void
   onFocus?: () => void
@@ -116,18 +119,35 @@ export type PromptEditorProps = {
   requestURLBlock?: RequestURLBlockType
   historyBlock?: HistoryBlockType
   variableBlock?: VariableBlockType
+  rosterReferenceBlock?: RosterReferenceBlockType
   externalToolBlock?: ExternalToolBlockType
   workflowVariableBlock?: WorkflowVariableBlockType
+  agentOutputBlock?: AgentOutputBlockType
   hitlInputBlock?: HITLInputBlockType
   currentBlock?: CurrentBlockType
   errorMessageBlock?: ErrorMessageBlockType
   lastRunBlock?: LastRunBlockType
   isSupportFileVar?: boolean
-  shortcutPopups?: Array<{ hotkey: Hotkey, Popup: React.ComponentType<{ onClose: () => void, onInsert: (command: LexicalCommand<unknown>, params: any[]) => void }> }>
+  disableSlashPicker?: boolean
+  disableBracePicker?: boolean
+  shortcutPopups?: Array<{
+    hotkey: HotkeyChord
+    Popup: ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>
+  }>
 }
 
-const PromptEditor: FC<PromptEditorProps> = ({
+const PromptEditor = ({
+  'aria-controls': ariaControls,
+  'aria-haspopup': ariaHasPopup,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
+  'aria-describedby': ariaDescribedBy,
+  'aria-invalid': ariaInvalid,
+  'aria-multiline': ariaMultiline,
+  'aria-disabled': ariaDisabled,
+  id,
   instanceId,
+  children,
   compact,
   wrapperClassName,
   className,
@@ -136,6 +156,8 @@ const PromptEditor: FC<PromptEditorProps> = ({
   style,
   value,
   editable = true,
+  batchChanges = false,
+  registerPromptFlush,
   onChange,
   onBlur,
   onFocus,
@@ -144,224 +166,185 @@ const PromptEditor: FC<PromptEditorProps> = ({
   requestURLBlock,
   historyBlock,
   variableBlock,
+  rosterReferenceBlock,
   externalToolBlock,
   workflowVariableBlock,
+  agentOutputBlock,
   hitlInputBlock,
   currentBlock,
   errorMessageBlock,
   lastRunBlock,
   isSupportFileVar,
+  disableSlashPicker = false,
+  disableBracePicker = false,
   shortcutPopups = [],
-}) => {
+}: PromptEditorProps) => {
   const { eventEmitter } = useEventEmitterContextContext()
-  const initialConfig: InitialConfigType = {
-    theme: {
-      paragraph: 'group-[.clamp]:line-clamp-5 group-focus/editable:!line-clamp-none',
-    },
-    namespace: 'prompt-editor',
-    nodes: [
-      CodeNode,
-      CustomTextNode,
-      {
-        replace: TextNode,
-        with: (node: TextNode) => new CustomTextNode(node.__text),
+  const [extension] = useState(() =>
+    defineExtension({
+      name: 'prompt-editor',
+      editable,
+      theme: {
+        paragraph: 'group-[.clamp]:line-clamp-5 group-focus/editable:line-clamp-none!',
       },
-      ContextBlockNode,
-      HistoryBlockNode,
-      QueryBlockNode,
-      RequestURLBlockNode,
-      WorkflowVariableBlockNode,
-      VariableValueBlockNode,
-      HITLInputNode,
-      CurrentBlockNode,
-      ErrorMessageBlockNode,
-      LastRunBlockNode, // LastRunBlockNode is used for error message block replacement
-    ],
-    editorState: textToEditorState(value || ''),
-    onError: (error: Error) => {
-      throw error
-    },
+      namespace: 'prompt-editor',
+      nodes: [
+        CodeNode,
+        CustomTextNode,
+        {
+          replace: TextNode,
+          with: (node: TextNode) => new CustomTextNode(node.__text),
+          withKlass: CustomTextNode,
+        },
+        ContextBlockNode,
+        HistoryBlockNode,
+        QueryBlockNode,
+        RequestURLBlockNode,
+        WorkflowVariableBlockNode,
+        VariableValueBlockNode,
+        RosterReferenceBlockNode,
+        HITLInputNode,
+        CurrentBlockNode,
+        ErrorMessageBlockNode,
+        LastRunBlockNode, // LastRunBlockNode is used for error message block replacement
+        AgentOutputBlockNode,
+      ],
+      $initialEditorState: textToEditorState(value || ''),
+      onError: (error: Error) => {
+        throw error
+      },
+    }),
+  )
+
+  const changeTimeout = useTimeout()
+  const pendingRef = useRef<{ text: string; value?: string } | undefined>(undefined)
+  const onChangeRef = useRef(onChange)
+  useLayoutEffect(() => {
+    onChangeRef.current = onChange
+    if (!editable || pendingRef.current?.value !== value) {
+      changeTimeout.clear()
+      pendingRef.current = undefined
+    }
+  }, [changeTimeout, editable, onChange, value])
+
+  const flushChange = useCallback(() => {
+    changeTimeout.clear()
+    const pending = pendingRef.current
+    pendingRef.current = undefined
+    if (pending) onChangeRef.current?.(pending.text)
+  }, [changeTimeout])
+
+  useEffect(() => {
+    if (!batchChanges) return
+    const unregister = registerPromptFlush?.(flushChange)
+    return () => {
+      unregister?.()
+      flushChange()
+    }
+  }, [batchChanges, flushChange, registerPromptFlush])
+
+  const handleBlur = () => {
+    if (batchChanges) queueMicrotask(flushChange)
+    onBlur?.()
   }
 
-  const handleEditorChange = (editorState: EditorState) => {
+  const handleEditorChange = (editorState: EditorState, editor: LexicalEditor) => {
+    if (editor.isComposing()) return
+
     const text = editorState.read(() => {
-      return $getRoot().getChildren().map(p => p.getTextContent()).join('\n')
+      return $getRoot()
+        .getChildren()
+        .map((p) => p.getTextContent())
+        .join('\n')
     })
-    if (onChange)
-      onChange(text)
+    if (!batchChanges) {
+      onChange?.(text)
+      return
+    }
+
+    const overdue = pendingRef.current && !changeTimeout.isStarted()
+    pendingRef.current = text === value ? undefined : { text, value }
+    if (!pendingRef.current || changeTimeout.isStarted()) return
+    if (overdue) flushChange()
+    else
+      changeTimeout.start(250, () => {
+        if (!editor.isComposing()) flushChange()
+      })
   }
 
   useEffect(() => {
     eventEmitter?.emit({
       type: UPDATE_DATASETS_EVENT_EMITTER,
       payload: contextBlock?.datasets,
-    } as any)
+    })
   }, [eventEmitter, contextBlock?.datasets])
   useEffect(() => {
     eventEmitter?.emit({
       type: UPDATE_HISTORY_EVENT_EMITTER,
       payload: historyBlock?.history,
-    } as any)
+    })
   }, [eventEmitter, historyBlock?.history])
 
-  const [floatingAnchorElem, setFloatingAnchorElem] = useState(null)
+  const [floatingAnchorElem, setFloatingAnchorElem] = useState<HTMLDivElement | null>(null)
 
-  const onRef = (_floatingAnchorElem: any) => {
-    if (_floatingAnchorElem !== null)
-      setFloatingAnchorElem(_floatingAnchorElem)
+  const onRef = (nextFloatingAnchorElem: HTMLDivElement | null) => {
+    setFloatingAnchorElem((currentFloatingAnchorElem) => {
+      if (currentFloatingAnchorElem === nextFloatingAnchorElem) return currentFloatingAnchorElem
+
+      return nextFloatingAnchorElem
+    })
   }
 
   return (
-    <LexicalComposer initialConfig={{ ...initialConfig, editable }}>
-      <div className={cn('relative', wrapperClassName)} ref={onRef}>
-        <RichTextPlugin
-          contentEditable={(
-            <ContentEditable
-              className={cn(
-                'group/editable text-text-secondary outline-none group-[.clamp]:max-h-24 group-[.clamp]:overflow-y-auto',
-                compact ? 'text-[13px] leading-5' : 'text-sm leading-6',
-                className,
-              )}
-              style={style || {}}
-            />
-          )}
-          placeholder={(
-            <Placeholder
-              value={placeholder}
-              className={cn('truncate', placeholderClassName)}
+    <RosterReferenceBlockContext value={rosterReferenceBlock}>
+      <WorkflowVariableWarningContext value={workflowVariableBlock?.getWarning}>
+        <LexicalExtensionComposer extension={extension} contentEditable={null}>
+          <div className={cn('relative', wrapperClassName)} ref={onRef}>
+            <PromptEditorContent
+              id={id}
+              aria-controls={ariaControls}
+              aria-haspopup={ariaHasPopup}
+              aria-label={ariaLabel}
+              aria-labelledby={ariaLabelledBy}
+              aria-describedby={ariaDescribedBy}
+              aria-invalid={ariaInvalid}
+              aria-multiline={ariaMultiline}
+              aria-disabled={ariaDisabled}
               compact={compact}
+              className={className}
+              placeholder={placeholder}
+              placeholderClassName={placeholderClassName}
+              style={style}
+              shortcutPopups={shortcutPopups}
+              contextBlock={contextBlock}
+              queryBlock={queryBlock}
+              requestURLBlock={requestURLBlock}
+              historyBlock={historyBlock}
+              variableBlock={variableBlock}
+              rosterReferenceBlock={rosterReferenceBlock}
+              externalToolBlock={externalToolBlock}
+              workflowVariableBlock={workflowVariableBlock}
+              agentOutputBlock={agentOutputBlock}
+              hitlInputBlock={hitlInputBlock}
+              currentBlock={currentBlock}
+              errorMessageBlock={errorMessageBlock}
+              lastRunBlock={lastRunBlock}
+              isSupportFileVar={isSupportFileVar}
+              disableSlashPicker={disableSlashPicker}
+              disableBracePicker={disableBracePicker}
+              onBlur={handleBlur}
+              onFocus={onFocus}
+              instanceId={instanceId}
+              floatingAnchorElem={floatingAnchorElem}
+              onEditorChange={handleEditorChange}
             />
-          )}
-          ErrorBoundary={LexicalErrorBoundary}
-        />
-        {shortcutPopups?.map(({ hotkey, Popup }, idx) => (
-          <ShortcutsPopupPlugin key={idx} hotkey={hotkey}>
-            {(closePortal, onInsert) => <Popup onClose={closePortal} onInsert={onInsert} />}
-          </ShortcutsPopupPlugin>
-        ))}
-        <ComponentPickerBlock
-          triggerString="/"
-          contextBlock={contextBlock}
-          historyBlock={historyBlock}
-          queryBlock={queryBlock}
-          requestURLBlock={requestURLBlock}
-          variableBlock={variableBlock}
-          externalToolBlock={externalToolBlock}
-          workflowVariableBlock={workflowVariableBlock}
-          currentBlock={currentBlock}
-          errorMessageBlock={errorMessageBlock}
-          lastRunBlock={lastRunBlock}
-          isSupportFileVar={isSupportFileVar}
-        />
-        <ComponentPickerBlock
-          triggerString="{"
-          contextBlock={contextBlock}
-          historyBlock={historyBlock}
-          queryBlock={queryBlock}
-          requestURLBlock={requestURLBlock}
-          variableBlock={variableBlock}
-          externalToolBlock={externalToolBlock}
-          workflowVariableBlock={workflowVariableBlock}
-          currentBlock={currentBlock}
-          errorMessageBlock={errorMessageBlock}
-          lastRunBlock={lastRunBlock}
-          isSupportFileVar={isSupportFileVar}
-        />
-        {
-          contextBlock?.show && (
-            <>
-              <ContextBlock {...contextBlock} />
-              <ContextBlockReplacementBlock {...contextBlock} />
-            </>
-          )
-        }
-        {
-          queryBlock?.show && (
-            <>
-              <QueryBlock {...queryBlock} />
-              <QueryBlockReplacementBlock />
-            </>
-          )
-        }
-        {
-          historyBlock?.show && (
-            <>
-              <HistoryBlock {...historyBlock} />
-              <HistoryBlockReplacementBlock {...historyBlock} />
-            </>
-          )
-        }
-        {
-          (variableBlock?.show || externalToolBlock?.show) && (
-            <>
-              <VariableBlock />
-              <VariableValueBlock />
-            </>
-          )
-        }
-        {
-          workflowVariableBlock?.show && (
-            <>
-              <WorkflowVariableBlock {...workflowVariableBlock} />
-              <WorkflowVariableBlockReplacementBlock {...workflowVariableBlock} />
-            </>
-          )
-        }
-        {
-          hitlInputBlock?.show && (
-            <>
-              <HITLInputBlock {...hitlInputBlock} />
-              <HITLInputBlockReplacementBlock {...hitlInputBlock} />
-            </>
-          )
-        }
-        {
-          currentBlock?.show && (
-            <>
-              <CurrentBlock {...currentBlock} />
-              <CurrentBlockReplacementBlock {...currentBlock} />
-            </>
-          )
-        }
-        {
-          requestURLBlock?.show && (
-            <>
-              <RequestURLBlock {...requestURLBlock} />
-              <RequestURLBlockReplacementBlock {...requestURLBlock} />
-            </>
-          )
-        }
-        {
-          errorMessageBlock?.show && (
-            <>
-              <ErrorMessageBlock {...errorMessageBlock} />
-              <ErrorMessageBlockReplacementBlock {...errorMessageBlock} />
-            </>
-          )
-        }
-        {
-          lastRunBlock?.show && (
-            <>
-              <LastRunBlock {...lastRunBlock} />
-              <LastRunReplacementBlock {...lastRunBlock} />
-            </>
-          )
-        }
-        {
-          isSupportFileVar && (
-            <VariableValueBlock />
-          )
-        }
-        <OnChangePlugin onChange={handleEditorChange} />
-        <OnBlurBlock onBlur={onBlur} onFocus={onFocus} />
-        <UpdateBlock instanceId={instanceId} />
-        <HistoryPlugin />
-        {floatingAnchorElem && (
-          <DraggableBlockPlugin anchorElem={floatingAnchorElem} />
-        )}
-        {/* <TreeView /> */}
-      </div>
-    </LexicalComposer>
+            <ValueSyncPlugin value={value} />
+            <EditableSyncPlugin editable={editable} />
+            {children}
+          </div>
+        </LexicalExtensionComposer>
+      </WorkflowVariableWarningContext>
+    </RosterReferenceBlockContext>
   )
 }
 

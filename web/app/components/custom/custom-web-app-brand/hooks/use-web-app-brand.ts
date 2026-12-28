@@ -1,77 +1,85 @@
+import type { WorkspaceCustomConfigPayload } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ChangeEvent } from 'react'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getImageUploadErrorMessage, imageUpload } from '@/app/components/base/image-uploader/utils'
-import { useToastContext } from '@/app/components/base/toast/context'
-import { Plan } from '@/app/components/billing/type'
-import { useAppContext } from '@/context/app-context'
-import { useGlobalPublicStore } from '@/context/global-public-context'
-import { useProviderContext } from '@/context/provider-context'
-import { updateCurrentWorkspace } from '@/service/common'
+import { toast } from '@/app/notifications'
+import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { consoleClient, consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { hasPermission } from '@/utils/permission'
 
 const MAX_LOGO_FILE_SIZE = 5 * 1024 * 1024
-const CUSTOM_CONFIG_URL = '/workspaces/custom-config'
-const WEB_APP_LOGO_UPLOAD_URL = '/workspaces/custom-config/webapp-logo/upload'
-
 const useWebAppBrand = () => {
-  const { t } = useTranslation()
-  const { notify } = useToastContext()
-  const { plan, enableBilling } = useProviderContext()
-  const {
-    currentWorkspace,
-    mutateCurrentWorkspace,
-    isCurrentWorkspaceManager,
-  } = useAppContext()
+  const { t } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
+  const { data: canReplaceLogo } = useQuery(
+    consoleQuery.features.get.queryOptions({
+      select: (data) => data.can_replace_logo,
+    }),
+  )
+  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const [fileId, setFileId] = useState('')
   const [imgKey, setImgKey] = useState(() => Date.now())
   const [uploadProgress, setUploadProgress] = useState(0)
-  const systemFeatures = useGlobalPublicStore(s => s.systemFeatures)
-
-  const isSandbox = enableBilling && plan.type === Plan.sandbox
-  const uploading = uploadProgress > 0 && uploadProgress < 100
-  const webappLogo = currentWorkspace.custom_config?.replace_webapp_logo || ''
-  const webappBrandRemoved = currentWorkspace.custom_config?.remove_webapp_brand
-  const uploadDisabled = isSandbox || webappBrandRemoved || !isCurrentWorkspaceManager
-  const workspaceLogo = systemFeatures.branding.enabled ? systemFeatures.branding.workspace_logo : ''
-
-  const persistWorkspaceBrand = async (body: Record<string, unknown>) => {
-    await updateCurrentWorkspace({
-      url: CUSTOM_CONFIG_URL,
-      body,
-    })
-    mutateCurrentWorkspace()
+  const [uploading, setUploading] = useState(false)
+  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const customConfigQuery = useQuery(consoleQuery.workspaces.customConfig.get.queryOptions())
+  const { data: customConfig } = customConfigQuery
+  const updateCustomConfigMutation = useMutation(
+    consoleQuery.workspaces.customConfig.post.mutationOptions(),
+  )
+  const webappLogo = customConfig?.replace_webapp_logo || ''
+  const webappBrandRemoved = customConfig?.remove_webapp_brand ?? undefined
+  const canManageCustomBrand = hasPermission(workspacePermissionKeys, 'customization.manage')
+  const isCustomConfigUnavailable = customConfig === undefined || canReplaceLogo === undefined
+  const uploadDisabled =
+    isCustomConfigUnavailable || !canReplaceLogo || webappBrandRemoved || !canManageCustomBrand
+  const workspaceLogo = systemFeatures.branding.enabled
+    ? systemFeatures.branding.workspace_logo
+    : ''
+  const persistWorkspaceBrand = async (body: WorkspaceCustomConfigPayload) => {
+    if (isCustomConfigUnavailable || !canReplaceLogo || !canManageCustomBrand) return
+    await updateCustomConfigMutation.mutateAsync({ body })
   }
-
   const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
+    if (uploadDisabled || uploading) return
     const file = e.target.files?.[0]
-
-    if (!file)
-      return
-
+    if (!file) return
     if (file.size > MAX_LOGO_FILE_SIZE) {
-      notify({ type: 'error', message: t('imageUploader.uploadFromComputerLimit', { ns: 'common', size: 5 }) })
+      toast.error(t(($) => $['imageUploader.uploadFromComputerLimit'], { ns: 'common', size: 5 }))
       return
     }
-
-    imageUpload({
-      file,
-      onProgressCallback: setUploadProgress,
-      onSuccessCallback: (res) => {
+    setUploadProgress(0)
+    setUploading(true)
+    consoleClient.workspaces.customConfig.webappLogo.upload
+      .post(
+        { body: { file } },
+        {
+          context: {
+            onUploadProgress: ({ loaded, total }) => {
+              setUploadProgress(Math.floor((loaded / total) * 100))
+            },
+          },
+        },
+      )
+      .then((res) => {
         setUploadProgress(100)
         setFileId(res.id)
-      },
-      onErrorCallback: (error) => {
-        const errorMessage = getImageUploadErrorMessage(
+        setUploading(false)
+      })
+      .catch((error: unknown) => {
+        const errorMessage = describeRequestError(
           error,
-          t('imageUploader.uploadFromComputerUploadError', { ns: 'common' }),
-          t,
+          t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' }),
         )
-        notify({ type: 'error', message: errorMessage })
+        toast.error(errorMessage)
         setUploadProgress(-1)
-      },
-    }, false, WEB_APP_LOGO_UPLOAD_URL)
+        setUploading(false)
+      })
   }
-
   const handleApply = async () => {
     await persistWorkspaceBrand({
       remove_webapp_brand: webappBrandRemoved,
@@ -80,25 +88,21 @@ const useWebAppBrand = () => {
     setFileId('')
     setImgKey(Date.now())
   }
-
   const handleRestore = async () => {
     await persistWorkspaceBrand({
       remove_webapp_brand: false,
       replace_webapp_logo: '',
     })
   }
-
   const handleSwitch = async (checked: boolean) => {
     await persistWorkspaceBrand({
       remove_webapp_brand: checked,
     })
   }
-
   const handleCancel = () => {
     setFileId('')
     setUploadProgress(0)
   }
-
   return {
     fileId,
     imgKey,
@@ -106,10 +110,11 @@ const useWebAppBrand = () => {
     uploading,
     webappLogo,
     webappBrandRemoved,
+    isCustomConfigUnavailable,
     uploadDisabled,
     workspaceLogo,
-    isSandbox,
-    isCurrentWorkspaceManager,
+    canReplaceLogo,
+    canManageCustomBrand,
     handleApply,
     handleCancel,
     handleChange,
@@ -117,5 +122,4 @@ const useWebAppBrand = () => {
     handleSwitch,
   }
 }
-
 export default useWebAppBrand

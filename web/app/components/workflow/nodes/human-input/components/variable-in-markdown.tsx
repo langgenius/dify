@@ -1,140 +1,162 @@
-import type * as React from 'react'
-import type { FormInputItemDefault } from '../types'
+import type { TFunction } from 'i18next'
+import type { FormInputItem } from '../types'
+import { cn } from '@langgenius/dify-ui/cn'
+import {
+  Select,
+  SelectIcon,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { TransferMethod } from '@/types/app'
+import { isFileFormInput, isFileListFormInput, isSelectFormInput } from '../types'
 
-const variableRegex = /\{\{#(.+?)#\}\}/g
-const noteRegex = /\{\{#\$(.+?)#\}\}/g
-
-export function rehypeVariable() {
-  return (tree: any) => {
-    const iterate = (node: any, index: number, parent: any) => {
-      const value = node.value
-
-      variableRegex.lastIndex = 0
-      noteRegex.lastIndex = 0
-      if (node.type === 'text' && variableRegex.test(value) && !noteRegex.test(value)) {
-        let m: RegExpExecArray | null
-        let last = 0
-        const parts: any[] = []
-        variableRegex.lastIndex = 0
-        m = variableRegex.exec(value)
-        while (m !== null) {
-          if (m.index > last)
-            parts.push({ type: 'text', value: value.slice(last, m.index) })
-
-          parts.push({
-            type: 'element',
-            tagName: 'variable',
-            properties: { dataPath: m[0].trim() },
-            children: [],
-          })
-
-          last = m.index + m[0].length
-          m = variableRegex.exec(value)
-        }
-
-        if (parts.length) {
-          if (last < value.length)
-            parts.push({ type: 'text', value: value.slice(last) })
-
-          parent.children.splice(index, 1, ...parts)
-        }
-      }
-      if (node.children) {
-        let i = 0
-        // Caution: can not use forEach. Because the length of tree.children may be changed because of change content: parent.children.splice(index, 1, ...parts)
-        while (i < node.children.length) {
-          iterate(node.children[i], i, node)
-          i++
-        }
-      }
-    }
-    let i = 0
-    // Caution: can not use forEach. Because the length of tree.children may be changed because of change content: parent.children.splice(index, 1, ...parts)
-    while (i < tree.children.length) {
-      iterate(tree.children[i], i, tree)
-      i++
-    }
-  }
+const replaceNodeIdsWithNames = (path: string, nodeName: (nodeId: string) => string) => {
+  return path.replace(/#([^#.]+)([.#])/g, (_, nodeId: string, separator: string) => {
+    return `#${nodeName(nodeId)}${separator}`
+  })
 }
 
-export function rehypeNotes() {
-  return (tree: any) => {
-    const iterate = (node: any, index: number, parent: any) => {
-      const value = node.value
-
-      noteRegex.lastIndex = 0
-      if (node.type === 'text' && noteRegex.test(value)) {
-        let m: RegExpExecArray | null
-        let last = 0
-        const parts: any[] = []
-        noteRegex.lastIndex = 0
-        m = noteRegex.exec(value)
-        while (m !== null) {
-          if (m.index > last)
-            parts.push({ type: 'text', value: value.slice(last, m.index) })
-
-          const name = m[0].split('.').slice(-1)[0].replace('#}}', '')
-          parts.push({
-            type: 'element',
-            tagName: 'section',
-            properties: { dataName: name },
-            children: [],
-          })
-
-          last = m.index + m[0].length
-          m = noteRegex.exec(value)
-        }
-
-        if (parts.length) {
-          if (last < value.length)
-            parts.push({ type: 'text', value: value.slice(last) })
-
-          parent.children.splice(index, 1, ...parts)
-          parent.tagName = 'div' // h2 can not in p. In note content include the h2
-        }
-      }
-      if (node.children) {
-        let i = 0
-        // Caution: can not use forEach. Because the length of tree.children may be changed because of change content: parent.children.splice(index, 1, ...parts)
-        while (i < node.children.length) {
-          iterate(node.children[i], i, node)
-          i++
-        }
-      }
-    }
-    let i = 0
-    // Caution: can not use forEach. Because the length of tree.children may be changed because of change content: parent.children.splice(index, 1, ...parts)
-    while (i < tree.children.length) {
-      iterate(tree.children[i], i, tree)
-      i++
-    }
-  }
+const formatVariablePath = (path: string) => {
+  return path.replaceAll('.', '/').replace('{{#', '{{').replace('#}}', '}}')
 }
 
-export const Variable: React.FC<{ path: string }> = ({ path }) => {
+const sourceToVariablePath = (
+  source: { selector: string[] },
+  nodeName: (nodeId: string) => string,
+) => {
+  if (!source.selector.length) return ''
+
+  const path = `{{#${source.selector.join('.')}#}}`
+  return replaceNodeIdsWithNames(path, nodeName)
+}
+
+export const Variable = ({ path }: { path: string }) => {
+  return <span className="text-text-accent">{formatVariablePath(path)}</span>
+}
+
+const SelectPreview = ({ label, options }: { label: string; options: string[] }) => {
+  const [value, setValue] = useState(options[0] || label)
+
   return (
-    <span className="text-text-accent">
-      {
-        path.replaceAll('.', '/')
-          .replace('{{#', '{{')
-          .replace('#}}', '}}')
-      }
-    </span>
+    <div data-testid="human-input-note-select-preview" className="my-3">
+      <Select value={value} onValueChange={(nextValue) => nextValue && setValue(nextValue)}>
+        <SelectTrigger size="lg" aria-label="human-input-note-select">
+          <SelectValue />
+          <SelectIcon />
+        </SelectTrigger>
+        <SelectPortal>
+          <SelectPositioner>
+            <SelectPopup>
+              <SelectList className="max-h-35 overflow-y-auto">
+                {options.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    <SelectItemText>{option}</SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                ))}
+              </SelectList>
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
+    </div>
   )
 }
 
-export const Note: React.FC<{ defaultInput: FormInputItemDefault, nodeName: (nodeId: string) => string }> = ({ defaultInput, nodeName }) => {
-  const isVariable = defaultInput.type === 'variable'
-  const path = `{{#${defaultInput.selector.join('.')}#}}`
-  let newPath = path
-  if (path) {
-    newPath = path.replace(/#([^#.]+)([.#])/g, (match, nodeId, sep) => {
-      return `#${nodeName(nodeId)}${sep}`
-    })
+const FileUploadPreview = ({
+  methods,
+  t,
+}: {
+  methods: TransferMethod[]
+  t: TFunction<['common']>
+}) => {
+  const normalizedMethods = methods.length
+    ? methods
+    : [TransferMethod.local_file, TransferMethod.remote_url]
+  const actions = [
+    normalizedMethods.includes(TransferMethod.local_file) && {
+      iconClassName: 'i-ri-upload-cloud-2-line',
+      label: t(($) => $['fileUploader.uploadFromComputer'], { ns: 'common' }),
+    },
+    normalizedMethods.includes(TransferMethod.remote_url) && {
+      iconClassName: 'i-ri-link',
+      label: t(($) => $['fileUploader.pasteFileLink'], { ns: 'common' }),
+    },
+  ].filter(Boolean) as Array<{ iconClassName: string; label: string }>
+
+  return (
+    <div
+      data-testid="human-input-note-file-preview"
+      className={cn('my-3 grid gap-2', actions.length > 1 ? 'grid-cols-2' : 'grid-cols-1')}
+    >
+      {actions.map((action) => (
+        <div
+          key={action.label}
+          className="flex h-10 items-center justify-center rounded-xl bg-components-input-bg-normal px-3"
+        >
+          <span className={cn('me-2 size-5 shrink-0 text-text-tertiary', action.iconClassName)} />
+          <span className="truncate system-sm-medium text-text-tertiary">{action.label}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export const Note = ({
+  input,
+  nodeName,
+}: {
+  input: FormInputItem
+  nodeName: (nodeId: string) => string
+}) => {
+  const { t } = useTranslation(['common', 'appDebug', 'workflow', 'workflowHumanInput'])
+  if (isSelectFormInput(input)) {
+    const isVariable = input.option_source.type === 'variable'
+    if (isVariable) {
+      const variablePath = sourceToVariablePath(input.option_source, nodeName)
+      return (
+        <div className="my-3 rounded-[10px] bg-components-input-bg-normal px-2.5 py-2">
+          {variablePath ? (
+            <Variable path={variablePath} />
+          ) : (
+            <span>
+              {t(($) => $['nodes.humanInput.insertInputField.variable'], {
+                ns: 'workflowHumanInput',
+              })}
+            </span>
+          )}
+        </div>
+      )
+    }
+
+    const label =
+      input.option_source.value[0] || t(($) => $['variableConfig.select'], { ns: 'appDebug' })
+    return <SelectPreview label={label} options={input.option_source.value} />
   }
+
+  if (isFileFormInput(input)) {
+    return <FileUploadPreview methods={input.allowed_file_upload_methods} t={t} />
+  }
+
+  if (isFileListFormInput(input)) {
+    return <FileUploadPreview methods={input.allowed_file_upload_methods} t={t} />
+  }
+
+  const defaultValue = input.default
+  const isVariable = defaultValue?.type === 'variable'
+  const newPath = defaultValue ? sourceToVariablePath(defaultValue, nodeName) : ''
   return (
     <div className="my-3 rounded-[10px] bg-components-input-bg-normal px-2.5 py-2">
-      {isVariable ? <Variable path={newPath} /> : <span>{defaultInput.value}</span>}
+      {isVariable ? <Variable path={newPath} /> : <span>{defaultValue?.value ?? ''}</span>}
     </div>
   )
 }

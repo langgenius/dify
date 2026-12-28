@@ -1,82 +1,81 @@
-import type { GetVarType, WorkflowVariableBlockType } from '../../types'
-import type { Node } from '@/app/components/workflow/types'
+import type { WorkflowVariableBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
+import { COMMAND_PRIORITY_EDITOR, SKIP_DOM_SELECTION_TAG } from 'lexical'
+import { memo, useEffect } from 'react'
+import { $insertInlineBlockNode } from '../inline-trigger-menu/match'
 import {
-  $insertNodes,
-  COMMAND_PRIORITY_EDITOR,
-  createCommand,
-} from 'lexical'
-import {
-  memo,
-  useEffect,
-} from 'react'
-import {
-  $createWorkflowVariableBlockNode,
-  WorkflowVariableBlockNode,
-} from './node'
+  DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND,
+  INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,
+  UPDATE_WORKFLOW_NODES_MAP,
+} from './commands'
+import { $createWorkflowVariableBlockNode, WorkflowVariableBlockNode } from './node'
 
-export const INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND = createCommand('INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND')
-export const DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND = createCommand('DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND')
-export const CLEAR_HIDE_MENU_TIMEOUT = createCommand('CLEAR_HIDE_MENU_TIMEOUT')
-export const UPDATE_WORKFLOW_NODES_MAP = createCommand('UPDATE_WORKFLOW_NODES_MAP')
+const EMPTY_WORKFLOW_NODES_MAP: NonNullable<WorkflowVariableBlockType['workflowNodesMap']> = {}
 
-export type WorkflowVariableBlockProps = {
-  getWorkflowNode: (nodeId: string) => Node
-  onInsert?: () => void
-  onDelete?: () => void
-  getVarType: GetVarType
-}
-const WorkflowVariableBlock = memo(({
-  workflowNodesMap,
-  onInsert,
-  onDelete,
-  getVarType,
-}: WorkflowVariableBlockType) => {
-  const [editor] = useLexicalComposerContext()
+const WorkflowVariableBlock = memo(
+  ({
+    workflowNodesMap = EMPTY_WORKFLOW_NODES_MAP,
+    variables: workflowAvailableVariables,
+    onInsert,
+    onDelete,
+    getVarType,
+  }: WorkflowVariableBlockType) => {
+    const [editor] = useLexicalComposerContext()
 
-  useEffect(() => {
-    editor.update(() => {
-      editor.dispatchCommand(UPDATE_WORKFLOW_NODES_MAP, workflowNodesMap)
-    })
-  }, [editor, workflowNodesMap])
-
-  useEffect(() => {
-    if (!editor.hasNodes([WorkflowVariableBlockNode]))
-      throw new Error('WorkflowVariableBlockPlugin: WorkflowVariableBlock not registered on editor')
-
-    return mergeRegister(
-      editor.registerCommand(
-        INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,
-        (variables: string[]) => {
-          editor.dispatchCommand(CLEAR_HIDE_MENU_TIMEOUT, undefined)
-          const workflowVariableBlockNode = $createWorkflowVariableBlockNode(variables, workflowNodesMap, getVarType)
-
-          $insertNodes([workflowVariableBlockNode])
-          if (onInsert)
-            onInsert()
-
-          return true
-        },
-        COMMAND_PRIORITY_EDITOR,
-      ),
-      editor.registerCommand(
-        DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND,
+    useEffect(() => {
+      // Synchronizing reference metadata must not steal focus from an open configuration form.
+      editor.update(
         () => {
-          if (onDelete)
-            onDelete()
-
-          return true
+          editor.dispatchCommand(UPDATE_WORKFLOW_NODES_MAP, {
+            workflowNodesMap: workflowNodesMap || {},
+            availableVariables: workflowAvailableVariables || [],
+            getVarType,
+          })
         },
-        COMMAND_PRIORITY_EDITOR,
-      ),
-    )
-  }, [editor, onInsert, onDelete, workflowNodesMap, getVarType])
+        { tag: SKIP_DOM_SELECTION_TAG },
+      )
+    }, [editor, workflowNodesMap, workflowAvailableVariables, getVarType])
 
-  return null
-})
+    useEffect(() => {
+      if (!editor.hasNodes([WorkflowVariableBlockNode]))
+        throw new Error(
+          'WorkflowVariableBlockPlugin: WorkflowVariableBlock not registered on editor',
+        )
+
+      return mergeRegister(
+        editor.registerCommand(
+          INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,
+          (variables: string[]) => {
+            const workflowVariableBlockNode = $createWorkflowVariableBlockNode(
+              variables,
+              workflowNodesMap,
+              getVarType,
+              workflowAvailableVariables || [],
+            )
+
+            $insertInlineBlockNode(workflowVariableBlockNode)
+            if (onInsert) onInsert()
+
+            return true
+          },
+          COMMAND_PRIORITY_EDITOR,
+        ),
+        editor.registerCommand(
+          DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND,
+          () => {
+            if (onDelete) onDelete()
+
+            return true
+          },
+          COMMAND_PRIORITY_EDITOR,
+        ),
+      )
+    }, [editor, onInsert, onDelete, workflowNodesMap, getVarType, workflowAvailableVariables])
+
+    return null
+  },
+)
 WorkflowVariableBlock.displayName = 'WorkflowVariableBlock'
 
 export { WorkflowVariableBlock }
-export { WorkflowVariableBlockNode } from './node'
-export { default as WorkflowVariableBlockReplacementBlock } from './workflow-variable-block-replacement-block'

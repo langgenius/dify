@@ -1,29 +1,27 @@
-import type { ComponentProps, FC, PropsWithChildren, ReactNode } from 'react'
-import { cn } from '@/utils/classnames'
+import type { ComponentProps, PropsWithChildren, ReactNode } from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
 
-export type GroupLabelProps = ComponentProps<'div'>
+type GroupLabelProps = ComponentProps<'div'>
 
-export const GroupLabel: FC<GroupLabelProps> = (props) => {
+export const GroupLabel = (props: GroupLabelProps) => {
   const { children, className, ...rest } = props
   return (
-    <div {...rest} className={cn('system-2xs-medium-uppercase mb-1 text-text-tertiary', className)}>
+    <div {...rest} className={cn('mb-1 system-2xs-medium-uppercase text-text-tertiary', className)}>
       {children}
     </div>
   )
 }
 
-export type GroupProps = PropsWithChildren<{
+type GroupProps = PropsWithChildren<{
   label: ReactNode
 }>
 
-export const Group: FC<GroupProps> = (props) => {
+export const Group = (props: GroupProps) => {
   const { children, label } = props
   return (
     <div className={cn('py-1')}>
       {label}
-      <div className="space-y-0.5">
-        {children}
-      </div>
+      <div className="space-y-0.5">{children}</div>
     </div>
   )
 }

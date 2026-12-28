@@ -11,11 +11,12 @@
  * )
  * ```
  */
-import * as React from 'react'
+import type { ReactNode } from 'react'
+import { createElement, Fragment } from 'react'
 
 type MockNode = {
   id: string
-  position: { x: number, y: number }
+  position: { x: number; y: number }
   width?: number | null
   height?: number | null
   parentId?: string
@@ -57,11 +58,10 @@ export function resetReactFlowMockState() {
   rfState.setEdges.mockReset()
 }
 
-export function createReactFlowModuleMock() {
+export async function createReactFlowModuleMock() {
+  const actual = await vi.importActual<typeof import('reactflow')>('reactflow')
   return {
-    Position: { Left: 'left', Right: 'right', Top: 'top', Bottom: 'bottom' },
-    MarkerType: { Arrow: 'arrow', ArrowClosed: 'arrowclosed' },
-    ConnectionMode: { Strict: 'strict', Loose: 'loose' },
+    ...actual,
 
     useStoreApi: vi.fn(() => ({
       getState: () => ({
@@ -90,13 +90,15 @@ export function createReactFlowModuleMock() {
       setNodes: rfState.setNodes,
       setEdges: rfState.setEdges,
       getViewport: () => ({ x: 0, y: 0, zoom: 1 }),
-      screenToFlowPosition: (pos: { x: number, y: number }) => pos,
-      flowToScreenPosition: (pos: { x: number, y: number }) => pos,
+      screenToFlowPosition: (pos: { x: number; y: number }) => pos,
+      flowToScreenPosition: (pos: { x: number; y: number }) => pos,
       deleteElements: vi.fn(),
       addNodes: vi.fn(),
       addEdges: vi.fn(),
       getNode: vi.fn(),
-      toObject: vi.fn().mockReturnValue({ nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }),
+      toObject: vi
+        .fn()
+        .mockReturnValue({ nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }),
       viewportInitialized: true,
     })),
 
@@ -104,7 +106,6 @@ export function createReactFlowModuleMock() {
     useNodes: vi.fn(() => rfState.nodes),
     useEdges: vi.fn(() => rfState.edges),
     useViewport: vi.fn(() => ({ x: 0, y: 0, zoom: 1 })),
-    useKeyPress: vi.fn(() => false),
     useOnSelectionChange: vi.fn(),
     useOnViewportChange: vi.fn(),
     useUpdateNodeInternals: vi.fn(() => vi.fn()),
@@ -113,31 +114,18 @@ export function createReactFlowModuleMock() {
     useNodesState: vi.fn((initial: unknown[] = []) => [initial, vi.fn(), vi.fn()]),
     useEdgesState: vi.fn((initial: unknown[] = []) => [initial, vi.fn(), vi.fn()]),
 
-    ReactFlowProvider: ({ children }: { children?: React.ReactNode }) =>
-      React.createElement(React.Fragment, null, children),
-    ReactFlow: ({ children }: { children?: React.ReactNode }) =>
-      React.createElement('div', { 'data-testid': 'reactflow-mock' }, children),
+    ReactFlowProvider: ({ children }: { children?: ReactNode }) =>
+      createElement(Fragment, null, children),
+    ReactFlow: ({ children }: { children?: ReactNode }) =>
+      createElement('div', { 'data-testid': 'reactflow-mock' }, children),
     Background: () => null,
     MiniMap: () => null,
     Controls: () => null,
-    Handle: (props: Record<string, unknown>) => React.createElement('div', props),
-    BaseEdge: (props: Record<string, unknown>) => React.createElement('path', props),
-    EdgeLabelRenderer: ({ children }: { children?: React.ReactNode }) =>
-      React.createElement('div', null, children),
-
-    getOutgoers: vi.fn().mockReturnValue([]),
-    getIncomers: vi.fn().mockReturnValue([]),
-    getConnectedEdges: vi.fn().mockReturnValue([]),
-    isNode: vi.fn().mockReturnValue(true),
-    isEdge: vi.fn().mockReturnValue(false),
-    addEdge: vi.fn().mockImplementation((_e: unknown, edges: unknown[]) => edges),
-    applyNodeChanges: vi.fn().mockImplementation((_c: unknown[], nodes: unknown[]) => nodes),
-    applyEdgeChanges: vi.fn().mockImplementation((_c: unknown[], edges: unknown[]) => edges),
-    getBezierPath: vi.fn().mockReturnValue(['M 0 0', 0, 0]),
-    getSmoothStepPath: vi.fn().mockReturnValue(['M 0 0', 0, 0]),
-    getStraightPath: vi.fn().mockReturnValue(['M 0 0', 0, 0]),
-    internalsSymbol: Symbol('internals'),
+    Handle: (props: Record<string, unknown>) => createElement('div', props),
+    BaseEdge: (props: Record<string, unknown>) => createElement('path', props),
+    EdgeLabelRenderer: ({ children }: { children?: ReactNode }) =>
+      createElement('div', null, children),
   }
 }
 
-export type { MockEdge, MockNode, ReactFlowMockState }
+export type { ReactFlowMockState }

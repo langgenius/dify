@@ -1,18 +1,18 @@
-import * as React from 'react'
-import { cn } from '@/utils/classnames'
+import { cn } from '@langgenius/dify-ui/cn'
 
 type EffectProps = {
   className?: string
 }
 
-const Effect = ({
-  className,
-}: EffectProps) => {
+const Effect = ({ className }: EffectProps) => {
   return (
     <div
-      className={cn('absolute size-[112px] rounded-full bg-util-colors-blue-brand-blue-brand-500 blur-[80px]', className)}
+      className={cn(
+        'absolute size-28 rounded-full bg-util-colors-blue-brand-blue-brand-500 blur-[80px]',
+        className,
+      )}
     />
   )
 }
 
-export default React.memo(Effect)
+export default Effect

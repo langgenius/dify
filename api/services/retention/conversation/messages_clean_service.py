@@ -3,7 +3,7 @@ import logging
 import random
 import time
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TypedDict, cast
 
 import sqlalchemy as sa
 from sqlalchemy import delete, select, tuple_
@@ -11,7 +11,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from extensions.ext_database import db
+from core.db.session_factory import session_factory
 from libs.datetime_utils import naive_utc_now
 from models.model import (
     App,
@@ -25,6 +25,7 @@ from models.model import (
     MessageFile,
 )
 from models.web import SavedMessage
+from services.external_agents.retention import ExternalDeletionKind
 from services.retention.conversation.messages_clean_policy import (
     MessagesCleanPolicy,
     SimpleMessage,
@@ -158,12 +159,19 @@ class MessagesCleanupMetrics:
         self._record(self._job_duration_seconds, job_duration_seconds, attributes)
 
 
+class MessagesCleanStatsDict(TypedDict):
+    batches: int
+    total_messages: int
+    filtered_messages: int
+    total_deleted: int
+
+
 class MessagesCleanService:
     """
     Service for cleaning expired messages based on retention policies.
 
-    Compatible with non cloud edition (billing disabled): all messages in the time range will be deleted.
-    If billing is enabled: only sandbox plan tenant messages are deleted (with whitelist and grace period support).
+    In self-hosted editions, all messages in the time range are deleted.
+    In the Cloud edition, only sandbox-plan tenant messages are deleted, with whitelist and grace-period support.
     """
 
     def __init__(
@@ -299,7 +307,7 @@ class MessagesCleanService:
             task_label=task_label,
         )
 
-    def run(self) -> dict[str, int]:
+    def run(self) -> MessagesCleanStatsDict:
         """
         Execute the message cleanup operation.
 
@@ -319,7 +327,7 @@ class MessagesCleanService:
                 job_duration_seconds=time.monotonic() - run_start,
             )
 
-    def _clean_messages_by_time_range(self) -> dict[str, int]:
+    def _clean_messages_by_time_range(self) -> MessagesCleanStatsDict:
         """
         Clean messages within a time range using cursor-based pagination.
 
@@ -334,7 +342,7 @@ class MessagesCleanService:
         Returns:
             Dict with statistics: batches, filtered_messages, total_deleted
         """
-        stats = {
+        stats: MessagesCleanStatsDict = {
             "batches": 0,
             "total_messages": 0,
             "filtered_messages": 0,
@@ -362,7 +370,7 @@ class MessagesCleanService:
             batch_deleted_messages = 0
 
             # Step 1: Fetch a batch of messages using cursor
-            with Session(db.engine, expire_on_commit=False) as session:
+            with session_factory.create_session() as session, session.begin():
                 fetch_messages_start = time.monotonic()
                 msg_stmt = (
                     select(Message.id, Message.app_id, Message.created_at)
@@ -470,7 +478,13 @@ class MessagesCleanService:
 
             # Step 4: Batch delete messages and their relations
             if not self._dry_run:
-                with Session(db.engine, expire_on_commit=False) as session:
+                from extensions.application_services.external_agent_lifecycle import fence_external_parent
+
+                selected_ids = set(message_ids_to_delete)
+                for message in messages:
+                    if message.id in selected_ids and message.app_id in app_to_tenant:
+                        fence_external_parent(app_to_tenant[message.app_id], ExternalDeletionKind.MESSAGE, message.id)
+                with session_factory.create_session() as session, session.begin():
                     delete_relations_start = time.monotonic()
                     # Delete related records first
                     self._batch_delete_message_relations(session, message_ids_to_delete)
@@ -482,9 +496,7 @@ class MessagesCleanService:
                     delete_result = cast(CursorResult, session.execute(delete_stmt))
                     messages_deleted = delete_result.rowcount
                     delete_messages_ms = int((time.monotonic() - delete_messages_start) * 1000)
-                    commit_start = time.monotonic()
-                    session.commit()
-                    commit_ms = int((time.monotonic() - commit_start) * 1000)
+                    commit_ms = 0
 
                     stats["total_deleted"] += messages_deleted
                     batch_deleted_messages = messages_deleted

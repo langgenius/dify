@@ -1,72 +1,145 @@
-import type { FC } from 'react'
-import type { IChatItem } from '@/app/components/base/chat/chat/type'
-import { RiCloseLine } from '@remixicon/react'
-import { useClickAway } from 'ahooks'
-import { useEffect, useRef, useState } from 'react'
+import type { ChatItem } from '@/app/components/base/chat/types'
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogPopup,
+  DialogPortal,
+  DialogTitle,
+} from '@langgenius/dify-ui/dialog'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStore } from '@/app/components/app/store'
 import Run from '@/app/components/workflow/run'
-import { cn } from '@/utils/classnames'
+
+type RunActiveTab = 'RESULT' | 'DETAIL' | 'TRACING'
+
+const isRunActiveTab = (tab: string): tab is RunActiveTab =>
+  tab === 'RESULT' || tab === 'DETAIL' || tab === 'TRACING'
 
 type MessageLogModalProps = {
-  currentLogItem?: IChatItem
+  source: 'published' | 'preview'
+  open?: boolean
+  appId: string
+  currentLogItem?: ChatItem
   defaultTab?: string
   width: number
   fixedWidth?: boolean
   onCancel: () => void
 }
-const MessageLogModal: FC<MessageLogModalProps> = ({
+const MessageLogModal = ({
+  source,
+  open,
+  appId,
   currentLogItem,
   defaultTab = 'DETAIL',
   width,
   fixedWidth,
   onCancel,
-}) => {
-  const { t } = useTranslation()
-  const ref = useRef(null)
-  const [mounted, setMounted] = useState(false)
-  const appDetail = useStore(state => state.appDetail)
+}: MessageLogModalProps) => {
+  const { t } = useTranslation(['appLog', 'common'])
+  const portalContainerRef = useRef<HTMLDivElement>(null)
+  const hasLog = Boolean(currentLogItem?.workflow_run_id)
+  const isDialogOpen = (open ?? true) && hasLog
+  const [retainedLogItem, setRetainedLogItem] = useState<ChatItem | undefined>(() =>
+    isDialogOpen ? currentLogItem : undefined,
+  )
 
-  useClickAway(() => {
-    if (mounted)
-      onCancel()
-  }, ref)
+  if (isDialogOpen && currentLogItem && currentLogItem !== retainedLogItem) {
+    setRetainedLogItem(currentLogItem)
+  }
 
-  useEffect(() => {
-    setMounted(true)
-  }, [])
+  const activeLogItem = retainedLogItem?.workflow_run_id ? retainedLogItem : undefined
+  const subagentCalls = source === 'published' ? 'published' : activeLogItem?.workflowProcess
+  const activeTab = isRunActiveTab(defaultTab) ? defaultTab : 'DETAIL'
 
-  if (!currentLogItem || !currentLogItem.workflow_run_id)
-    return null
+  if (!fixedWidth) {
+    return (
+      <Dialog
+        open={isDialogOpen && Boolean(activeLogItem)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onCancel()
+        }}
+        onOpenChangeComplete={(nextOpen) => {
+          if (!nextOpen) setRetainedLogItem(undefined)
+        }}
+      >
+        <DialogPortal>
+          <DialogBackdrop className="bg-transparent" />
+          <DialogPopup className="fixed inset-s-[max(8px,calc(100vw-1136px))] top-16 bottom-4 flex w-120 max-w-[calc(100vw-16px)] flex-col overflow-hidden overscroll-contain rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg pt-3 shadow-xl">
+            {activeLogItem?.workflow_run_id && (
+              <>
+                <div className="shrink-0 px-4 py-1">
+                  <DialogTitle>{t(($) => $['runDetail.title'], { ns: 'appLog' })}</DialogTitle>
+                </div>
+                <button
+                  type="button"
+                  aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+                  className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
+                  onClick={onCancel}
+                >
+                  <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />
+                </button>
+                <Run
+                  appId={appId}
+                  hideResult
+                  activeTab={activeTab}
+                  runOwner={{ kind: 'app', appId }}
+                  runId={activeLogItem.workflow_run_id}
+                  subagentCalls={subagentCalls}
+                />
+              </>
+            )}
+          </DialogPopup>
+        </DialogPortal>
+      </Dialog>
+    )
+  }
 
   return (
-    <div
-      className={cn('relative z-10 flex flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg pt-3 shadow-xl')}
-      style={{
-        width: fixedWidth ? width : 480,
-        ...(!fixedWidth
-          ? {
-              position: 'fixed',
-              top: 56 + 8,
-              left: 8 + (width - 480),
-              bottom: 16,
-            }
-          : {
-              marginRight: 8,
-            }),
-      }}
-      ref={ref}
-    >
-      <h1 className="shrink-0 px-4 py-1 text-text-primary system-xl-semibold">{t('runDetail.title', { ns: 'appLog' })}</h1>
-      <span className="absolute right-3 top-4 z-20 cursor-pointer p-1" onClick={onCancel} data-testid="close-button">
-        <RiCloseLine className="h-4 w-4 text-text-tertiary" />
-      </span>
-      <Run
-        hideResult
-        activeTab={defaultTab as any}
-        runDetailUrl={`/apps/${appDetail?.id}/workflow-runs/${currentLogItem.workflow_run_id}`}
-        tracingListUrl={`/apps/${appDetail?.id}/workflow-runs/${currentLogItem.workflow_run_id}/node-executions`}
-      />
+    <div ref={portalContainerRef} className="contents">
+      <Dialog
+        open={isDialogOpen && Boolean(activeLogItem)}
+        modal={false}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onCancel()
+        }}
+        onOpenChangeComplete={(nextOpen) => {
+          if (!nextOpen) setRetainedLogItem(undefined)
+        }}
+      >
+        <DialogPortal container={portalContainerRef} className="contents">
+          <DialogPopup
+            initialFocus={false}
+            className="me-2 flex flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg pt-3 shadow-xl"
+            style={{
+              width,
+            }}
+          >
+            {activeLogItem?.workflow_run_id && (
+              <>
+                <div className="shrink-0 px-4 py-1">
+                  <DialogTitle>{t(($) => $['runDetail.title'], { ns: 'appLog' })}</DialogTitle>
+                </div>
+                <button
+                  type="button"
+                  aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+                  className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
+                  onClick={onCancel}
+                >
+                  <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />
+                </button>
+                <Run
+                  appId={appId}
+                  hideResult
+                  activeTab={activeTab}
+                  runOwner={{ kind: 'app', appId }}
+                  runId={activeLogItem.workflow_run_id}
+                  subagentCalls={subagentCalls}
+                />
+              </>
+            )}
+          </DialogPopup>
+        </DialogPortal>
+      </Dialog>
     </div>
   )
 }

@@ -1,8 +1,8 @@
-import { RiBookOpenLine, RiEqualizer2Line } from '@remixicon/react'
-import * as React from 'react'
-import Button from '@/app/components/base/button'
-import Divider from '@/app/components/base/divider'
-import { cn } from '@/utils/classnames'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Separator } from '@langgenius/dify-ui/separator'
+import { memo } from 'react'
+import { TextLink } from '@/app/components/base/text-link'
 
 type HeaderProps = {
   isInPipeline?: boolean
@@ -24,39 +24,36 @@ const Header = ({
   return (
     <div className="flex items-center gap-x-2">
       <div className="flex shrink-0 grow items-center gap-x-1">
-        <div className={cn(
-          'text-text-secondary',
-          isInPipeline ? 'system-sm-semibold' : 'system-md-semibold',
-        )}
+        <div
+          className={cn(
+            'text-text-secondary',
+            isInPipeline ? 'system-sm-semibold' : 'system-md-semibold',
+          )}
         >
           {title}
         </div>
-        <Divider type="vertical" className="mx-1 h-3.5" />
+        <Separator decorative orientation="vertical" className="mx-1 h-3.5" />
         <Button
           variant="secondary"
-          size="small"
-          className={cn(isInPipeline ? 'size-6 px-1' : 'gap-x-0.5 px-1.5')}
+          size="sm"
+          className={cn(isInPipeline ? 'size-6 px-1' : 'px-1.5')}
           onClick={onClickConfiguration}
         >
-          <RiEqualizer2Line className="size-4" />
-          {!isInPipeline && (
-            <span className="system-xs-medium">
-              {buttonText}
-            </span>
-          )}
+          <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
+          {!isInPipeline && <span className="system-xs-medium">{buttonText}</span>}
         </Button>
       </div>
-      <a
-        className="system-xs-medium flex items-center gap-x-1 overflow-hidden text-text-accent"
+      <TextLink
+        className="flex items-center overflow-hidden system-xs-medium"
         href={docLink}
         target="_blank"
-        rel="noopener noreferrer"
       >
-        <RiBookOpenLine className="size-3.5 shrink-0" />
-        <span className="grow truncate" title={docTitle}>{docTitle}</span>
-      </a>
+        <span className="min-w-0 truncate" title={docTitle}>
+          {docTitle}
+        </span>
+      </TextLink>
     </div>
   )
 }
 
-export default React.memo(Header)
+export default memo(Header)

@@ -1,33 +1,29 @@
-import type { FC } from 'react'
-import * as React from 'react'
+import type { CheckboxProps } from '@langgenius/dify-ui/checkbox'
+import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { cn } from '@langgenius/dify-ui/cn'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Checkbox from '@/app/components/base/checkbox'
-import { cn } from '@/utils/classnames'
 
-type AddAnotherProps = {
+type AddAnotherProps = Required<Pick<CheckboxProps, 'checked' | 'onCheckedChange'>> & {
   className?: string
-  isChecked: boolean
-  onCheck: () => void
 }
 
-const AddAnother: FC<AddAnotherProps> = ({
-  className,
-  isChecked,
-  onCheck,
-}) => {
-  const { t } = useTranslation()
+const AddAnother = ({ className, checked, onCheckedChange }: AddAnotherProps) => {
+  const { t } = useTranslation(['datasetDocuments'])
 
   return (
-    <div className={cn('flex items-center gap-x-1 pl-1', className)}>
+    <label className={cn('flex cursor-pointer items-center gap-x-1 ps-1', className)}>
       <Checkbox
         key="add-another-checkbox"
         className="shrink-0"
-        checked={isChecked}
-        onCheck={onCheck}
+        checked={checked}
+        onCheckedChange={onCheckedChange}
       />
-      <span className="system-xs-medium text-text-tertiary">{t('segment.addAnother', { ns: 'datasetDocuments' })}</span>
-    </div>
+      <span className="system-xs-medium text-text-tertiary">
+        {t(($) => $['segment.addAnother'], { ns: 'datasetDocuments' })}
+      </span>
+    </label>
   )
 }
 
-export default React.memo(AddAnother)
+export default memo(AddAnother)

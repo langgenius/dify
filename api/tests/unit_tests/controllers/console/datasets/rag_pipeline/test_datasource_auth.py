@@ -1,817 +1,335 @@
-from unittest.mock import MagicMock, patch
+"""Exercise the registered Flask routes, including admission, validation, response shapes and callback transport."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
 
 import pytest
-from werkzeug.exceptions import Forbidden, NotFound
+from flask import Flask
+from flask.testing import FlaskClient
+from flask_restx import Api
 
+from controllers.common.rbac import RBACPermission, Workspace
+from controllers.console import api as console_api
 from controllers.console import console_ns
-from controllers.console.datasets.rag_pipeline.datasource_auth import (
-    DatasourceAuth,
-    DatasourceAuthDefaultApi,
-    DatasourceAuthDeleteApi,
-    DatasourceAuthListApi,
-    DatasourceAuthOauthCustomClient,
-    DatasourceAuthUpdateApi,
-    DatasourceHardCodeAuthListApi,
-    DatasourceOAuthCallback,
-    DatasourcePluginOAuthAuthorizationUrl,
-    DatasourceUpdateProviderNameApi,
+from controllers.console.datasets.rag_pipeline import datasource_auth as routes_module
+from enums import DeploymentEdition
+from enums.account import TenantAccountRole
+from libs.login import AccountWithTenant
+from machinery.context import RequestContext
+from models.account import Account
+from services.data_source.entities.provider_auth import (
+    DatasourceAuthorization,
+    DatasourceCredentialRateLimitedError,
+    DatasourceCredentialRejectedError,
+    DatasourceCredentialValidationError,
+    DatasourceCredentialValidationUnavailableError,
+    DatasourceOAuthClientMissingError,
+    DatasourceOAuthContextError,
 )
-from core.plugin.impl.oauth import OAuthHandler
-from dify_graph.model_runtime.errors.validate import CredentialsValidateFailedError
-from services.datasource_provider_service import DatasourceProviderService
-from services.plugin.oauth_service import OAuthProxyService
-
-
-def unwrap(func):
-    while hasattr(func, "__wrapped__"):
-        func = func.__wrapped__
-    return func
-
-
-class TestDatasourcePluginOAuthAuthorizationUrl:
-    def test_get_success(self, app):
-        api = DatasourcePluginOAuthAuthorizationUrl()
-        method = unwrap(api.get)
-
-        user = MagicMock(id="user-1")
-
-        with (
-            app.test_request_context("/?credential_id=cred-1"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(user, "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "get_oauth_client",
-                return_value={"client_id": "abc"},
-            ),
-            patch.object(
-                OAuthProxyService,
-                "create_proxy_context",
-                return_value="ctx-1",
-            ),
-            patch.object(
-                OAuthHandler,
-                "get_authorization_url",
-                return_value={"url": "http://auth"},
-            ),
-        ):
-            response = method(api, "notion")
-
-        assert response.status_code == 200
-
-    def test_get_no_oauth_config(self, app):
-        api = DatasourcePluginOAuthAuthorizationUrl()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "get_oauth_client",
-                return_value=None,
-            ),
-        ):
-            with pytest.raises(ValueError):
-                method(api, "notion")
-
-    def test_get_without_credential_id_sets_cookie(self, app):
-        api = DatasourcePluginOAuthAuthorizationUrl()
-        method = unwrap(api.get)
-
-        user = MagicMock(id="user-1")
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(user, "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "get_oauth_client",
-                return_value={"client_id": "abc"},
-            ),
-            patch.object(
-                OAuthProxyService,
-                "create_proxy_context",
-                return_value="ctx-123",
-            ),
-            patch.object(
-                OAuthHandler,
-                "get_authorization_url",
-                return_value={"url": "http://auth"},
-            ),
-        ):
-            response = method(api, "notion")
-
-        assert response.status_code == 200
-        assert "context_id" in response.headers.get("Set-Cookie")
-
-
-class TestDatasourceOAuthCallback:
-    def test_callback_success_new_credential(self, app):
-        api = DatasourceOAuthCallback()
-        method = unwrap(api.get)
-
-        oauth_response = MagicMock()
-        oauth_response.credentials = {"token": "abc"}
-        oauth_response.expires_at = None
-        oauth_response.metadata = {"name": "test"}
-
-        context = {
-            "user_id": "user-1",
-            "tenant_id": "tenant-1",
-            "credential_id": None,
-        }
-
-        with (
-            app.test_request_context("/?context_id=ctx"),
-            patch.object(
-                OAuthProxyService,
-                "use_proxy_context",
-                return_value=context,
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "get_oauth_client",
-                return_value={"client_id": "abc"},
-            ),
-            patch.object(
-                OAuthHandler,
-                "get_credentials",
-                return_value=oauth_response,
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "add_datasource_oauth_provider",
-                return_value=None,
-            ),
-        ):
-            response = method(api, "notion")
-
-        assert response.status_code == 302
-
-    def test_callback_missing_context(self, app):
-        api = DatasourceOAuthCallback()
-        method = unwrap(api.get)
-
-        with app.test_request_context("/"):
-            with pytest.raises(Forbidden):
-                method(api, "notion")
-
-    def test_callback_invalid_context(self, app):
-        api = DatasourceOAuthCallback()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/?context_id=bad"),
-            patch.object(
-                OAuthProxyService,
-                "use_proxy_context",
-                return_value=None,
-            ),
-        ):
-            with pytest.raises(Forbidden):
-                method(api, "notion")
-
-    def test_callback_oauth_config_not_found(self, app):
-        api = DatasourceOAuthCallback()
-        method = unwrap(api.get)
-
-        context = {"user_id": "u", "tenant_id": "t"}
-
-        with (
-            app.test_request_context("/?context_id=ctx"),
-            patch.object(
-                OAuthProxyService,
-                "use_proxy_context",
-                return_value=context,
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "get_oauth_client",
-                return_value=None,
-            ),
-        ):
-            with pytest.raises(NotFound):
-                method(api, "notion")
-
-    def test_callback_reauthorize_existing_credential(self, app):
-        api = DatasourceOAuthCallback()
-        method = unwrap(api.get)
-
-        oauth_response = MagicMock()
-        oauth_response.credentials = {"token": "abc"}
-        oauth_response.expires_at = None
-        oauth_response.metadata = {}  # avatar + name missing
-
-        context = {
-            "user_id": "user-1",
-            "tenant_id": "tenant-1",
-            "credential_id": "cred-1",
-        }
-
-        with (
-            app.test_request_context("/?context_id=ctx"),
-            patch.object(
-                OAuthProxyService,
-                "use_proxy_context",
-                return_value=context,
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "get_oauth_client",
-                return_value={"client_id": "abc"},
-            ),
-            patch.object(
-                OAuthHandler,
-                "get_credentials",
-                return_value=oauth_response,
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "reauthorize_datasource_oauth_provider",
-                return_value=None,
-            ),
-        ):
-            response = method(api, "notion")
-
-        assert response.status_code == 302
-        assert "/oauth-callback" in response.location
-
-    def test_callback_context_id_from_cookie(self, app):
-        api = DatasourceOAuthCallback()
-        method = unwrap(api.get)
-
-        oauth_response = MagicMock()
-        oauth_response.credentials = {"token": "abc"}
-        oauth_response.expires_at = None
-        oauth_response.metadata = {}
-
-        context = {
-            "user_id": "user-1",
-            "tenant_id": "tenant-1",
-            "credential_id": None,
-        }
-
-        with (
-            app.test_request_context("/", headers={"Cookie": "context_id=ctx"}),
-            patch.object(
-                OAuthProxyService,
-                "use_proxy_context",
-                return_value=context,
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "get_oauth_client",
-                return_value={"client_id": "abc"},
-            ),
-            patch.object(
-                OAuthHandler,
-                "get_credentials",
-                return_value=oauth_response,
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "add_datasource_oauth_provider",
-                return_value=None,
-            ),
-        ):
-            response = method(api, "notion")
-
-        assert response.status_code == 302
-
-
-class TestDatasourceAuth:
-    def test_post_success(self, app):
-        api = DatasourceAuth()
-        method = unwrap(api.post)
-
-        payload = {"credentials": {"key": "val"}}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "add_datasource_api_key_provider",
-                return_value=None,
-            ),
-        ):
-            response, status = method(api, "notion")
-
-        assert status == 200
-
-    def test_post_invalid_credentials(self, app):
-        api = DatasourceAuth()
-        method = unwrap(api.post)
-
-        payload = {"credentials": {"key": "bad"}}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "add_datasource_api_key_provider",
-                side_effect=CredentialsValidateFailedError("invalid"),
-            ),
-        ):
-            with pytest.raises(ValueError):
-                method(api, "notion")
-
-    def test_get_success(self, app):
-        api = DatasourceAuth()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "list_datasource_credentials",
-                return_value=[{"id": "1"}],
-            ),
-        ):
-            response, status = method(api, "notion")
-
-        assert status == 200
-        assert response["result"]
-
-    def test_post_missing_credentials(self, app):
-        api = DatasourceAuth()
-        method = unwrap(api.post)
-
-        payload = {}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-        ):
-            with pytest.raises(ValueError):
-                method(api, "notion")
-
-    def test_get_empty_list(self, app):
-        api = DatasourceAuth()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "list_datasource_credentials",
-                return_value=[],
-            ),
-        ):
-            response, status = method(api, "notion")
-
-        assert status == 200
-        assert response["result"] == []
-
-
-class TestDatasourceAuthDeleteApi:
-    def test_delete_success(self, app):
-        api = DatasourceAuthDeleteApi()
-        method = unwrap(api.post)
-
-        payload = {"credential_id": "cred-1"}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "remove_datasource_credentials",
-                return_value=None,
-            ),
-        ):
-            response, status = method(api, "notion")
-
-        assert status == 200
-
-    def test_delete_missing_credential_id(self, app):
-        api = DatasourceAuthDeleteApi()
-        method = unwrap(api.post)
-
-        payload = {}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-        ):
-            with pytest.raises(ValueError):
-                method(api, "notion")
-
-
-class TestDatasourceAuthUpdateApi:
-    def test_update_success(self, app):
-        api = DatasourceAuthUpdateApi()
-        method = unwrap(api.post)
-
-        payload = {"credential_id": "id", "credentials": {"k": "v"}}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "update_datasource_credentials",
-                return_value=None,
-            ),
-        ):
-            response, status = method(api, "notion")
-
-        assert status == 201
-
-    def test_update_with_credentials_none(self, app):
-        api = DatasourceAuthUpdateApi()
-        method = unwrap(api.post)
-
-        payload = {"credential_id": "id", "credentials": None}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "update_datasource_credentials",
-                return_value=None,
-            ) as update_mock,
-        ):
-            response, status = method(api, "notion")
-
-        update_mock.assert_called_once()
-        assert status == 201
-
-    def test_update_name_only(self, app):
-        api = DatasourceAuthUpdateApi()
-        method = unwrap(api.post)
-
-        payload = {"credential_id": "id", "name": "New Name"}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "update_datasource_credentials",
-                return_value=None,
-            ),
-        ):
-            _, status = method(api, "notion")
-
-        assert status == 201
-
-    def test_update_with_empty_credentials_dict(self, app):
-        api = DatasourceAuthUpdateApi()
-        method = unwrap(api.post)
-
-        payload = {"credential_id": "id", "credentials": {}}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "update_datasource_credentials",
-                return_value=None,
-            ) as update_mock,
-        ):
-            _, status = method(api, "notion")
-
-        update_mock.assert_called_once()
-        assert status == 201
-
-
-class TestDatasourceAuthListApi:
-    def test_list_success(self, app):
-        api = DatasourceAuthListApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "get_all_datasource_credentials",
-                return_value=[{"id": "1"}],
-            ),
-        ):
-            response, status = method(api)
-
-        assert status == 200
-
-    def test_auth_list_empty(self, app):
-        api = DatasourceAuthListApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "get_all_datasource_credentials",
-                return_value=[],
-            ),
-        ):
-            response, status = method(api)
-
-        assert status == 200
-        assert response["result"] == []
-
-    def test_hardcode_list_empty(self, app):
-        api = DatasourceHardCodeAuthListApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "get_hard_code_datasource_credentials",
-                return_value=[],
-            ),
-        ):
-            response, status = method(api)
-
-        assert status == 200
-        assert response["result"] == []
-
-
-class TestDatasourceHardCodeAuthListApi:
-    def test_list_success(self, app):
-        api = DatasourceHardCodeAuthListApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "get_hard_code_datasource_credentials",
-                return_value=[{"id": "1"}],
-            ),
-        ):
-            response, status = method(api)
-
-        assert status == 200
-
-
-class TestDatasourceAuthOauthCustomClient:
-    def test_post_success(self, app):
-        api = DatasourceAuthOauthCustomClient()
-        method = unwrap(api.post)
-
-        payload = {"client_params": {}, "enable_oauth_custom_client": True}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "setup_oauth_custom_client_params",
-                return_value=None,
-            ),
-        ):
-            response, status = method(api, "notion")
-
-        assert status == 200
-
-    def test_delete_success(self, app):
-        api = DatasourceAuthOauthCustomClient()
-        method = unwrap(api.delete)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "remove_oauth_custom_client_params",
-                return_value=None,
-            ),
-        ):
-            response, status = method(api, "notion")
-
-        assert status == 200
-
-    def test_post_empty_payload(self, app):
-        api = DatasourceAuthOauthCustomClient()
-        method = unwrap(api.post)
-
-        payload = {}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "setup_oauth_custom_client_params",
-                return_value=None,
-            ),
-        ):
-            _, status = method(api, "notion")
-
-        assert status == 200
-
-    def test_post_disabled_flag(self, app):
-        api = DatasourceAuthOauthCustomClient()
-        method = unwrap(api.post)
-
-        payload = {
-            "client_params": {"a": 1},
-            "enable_oauth_custom_client": False,
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "setup_oauth_custom_client_params",
-                return_value=None,
-            ) as setup_mock,
-        ):
-            _, status = method(api, "notion")
-
-        setup_mock.assert_called_once()
-        assert status == 200
-
-
-class TestDatasourceAuthDefaultApi:
-    def test_set_default_success(self, app):
-        api = DatasourceAuthDefaultApi()
-        method = unwrap(api.post)
-
-        payload = {"id": "cred-1"}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "set_default_datasource_provider",
-                return_value=None,
-            ),
-        ):
-            response, status = method(api, "notion")
-
-        assert status == 200
-
-    def test_default_missing_id(self, app):
-        api = DatasourceAuthDefaultApi()
-        method = unwrap(api.post)
-
-        payload = {}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-        ):
-            with pytest.raises(ValueError):
-                method(api, "notion")
-
-
-class TestDatasourceUpdateProviderNameApi:
-    def test_update_name_success(self, app):
-        api = DatasourceUpdateProviderNameApi()
-        method = unwrap(api.post)
-
-        payload = {"credential_id": "id", "name": "New Name"}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-            patch.object(
-                DatasourceProviderService,
-                "update_datasource_provider_name",
-                return_value=None,
-            ),
-        ):
-            response, status = method(api, "notion")
-
-        assert status == 200
-
-    def test_update_name_too_long(self, app):
-        api = DatasourceUpdateProviderNameApi()
-        method = unwrap(api.post)
-
-        payload = {
-            "credential_id": "id",
-            "name": "x" * 101,
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-        ):
-            with pytest.raises(ValueError):
-                method(api, "notion")
-
-    def test_update_name_missing_credential_id(self, app):
-        api = DatasourceUpdateProviderNameApi()
-        method = unwrap(api.post)
-
-        payload = {"name": "Valid"}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.datasource_auth.current_account_with_tenant",
-                return_value=(MagicMock(), "tenant-1"),
-            ),
-        ):
-            with pytest.raises(ValueError):
-                method(api, "notion")
+from tests.helpers.unit.controllers.knowledge_fs_controller_fakes import FakeComponent, Recorder, narrowed
+from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
+from tests.helpers.unit.model_factories import make_account
+
+
+@dataclass
+class DataSources:
+    auth: FakeComponent
+
+
+@dataclass
+class Services:
+    data_sources: DataSources
+
+
+type Routes = tuple[FlaskClient, dict[str, Recorder], Account]
+
+
+@pytest.fixture(scope="module")
+def _datasource_auth_app() -> Flask:
+    app = Flask(__name__)
+    api = Api(app)
+    api.error_handlers = console_api.error_handlers.copy()
+    api.add_namespace(console_ns, path="/console/api")
+    return app
+
+
+@pytest.fixture
+def routes(
+    _datasource_auth_app: Flask, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+) -> Routes:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=False)
+    account = make_account(role=TenantAccountRole.EDITOR)
+    identity = AccountWithTenant(account=account, tenant_id="workspace")
+    monkeypatch.setattr("controllers.console.flask_admission.current_account_with_tenant", lambda: identity)
+    monkeypatch.setattr("controllers.console.wraps.current_account_with_tenant", lambda: identity)
+    operations = {
+        name: Recorder()
+        for name in (
+            "create_api_key",
+            "update",
+            "delete",
+            "set_default",
+            "rename",
+            "save_client",
+            "remove_client",
+            "list_providers",
+            "list_credentials",
+            "callback",
+            "authorize",
+        )
+    }
+    monkeypatch.setitem(
+        _datasource_auth_app.extensions, "application_services", Services(DataSources(FakeComponent(**operations)))
+    )
+    return _datasource_auth_app.test_client(), operations, account
+
+
+_CREDENTIAL = "aaaaaaaa-aaaa-4bbb-8ccc-aaaaaaaaaaaa"
+_PROVIDER = "org/plugin/provider"
+_AUTH = "/console/api/auth/plugin/datasource"
+_OAUTH = f"/console/api/oauth/plugin/{_PROVIDER}/datasource"
+
+
+@pytest.mark.parametrize(
+    ("suffix", "service_method"),
+    [("", "create_api_key"), ("/update", "update")],
+)
+@pytest.mark.parametrize(
+    ("make_error", "status", "code", "message"),
+    [
+        (
+            lambda: DatasourceCredentialRejectedError("API key is required"),
+            400,
+            "data_source_credential_validation_failed",
+            "Failed to validate credentials. Check the credentials and try again.",
+        ),
+        (
+            DatasourceCredentialRateLimitedError,
+            429,
+            "data_source_credential_validation_rate_limited",
+            "The provider rate limited credential validation. Try again later.",
+        ),
+        (
+            DatasourceCredentialValidationUnavailableError,
+            502,
+            "data_source_credential_validation_unavailable",
+            "Credential validation is temporarily unavailable. Try again later.",
+        ),
+    ],
+    ids=["rejected", "rate-limited", "unavailable"],
+)
+def test_credential_validation_error_http_contract(
+    routes: Routes,
+    monkeypatch: pytest.MonkeyPatch,
+    suffix: str,
+    service_method: str,
+    make_error: Callable[[], DatasourceCredentialValidationError],
+    status: int,
+    code: str,
+    message: str,
+) -> None:
+    client, operations, _ = routes
+    monkeypatch.setattr("controllers.console.flask_admission.get_request_id", lambda: "a1b2c3d4e5")
+    operations[service_method].raises = make_error()
+    payload: dict[str, object] = {"credentials": {"api_key": "test-credential"}}
+    if suffix:
+        payload["credential_id"] = _CREDENTIAL
+    response = client.post(f"{_AUTH}/{_PROVIDER}{suffix}", json=payload)
+    details = {"request_id": "a1b2c3d4e5"}
+    if status == 400:
+        details["provider_message"] = "API key is required"
+    assert response.status_code == status
+    assert response.get_json() == {"code": code, "message": message, "status": status, "details": details}
+
+
+def _i18n(text: str) -> dict[str, str]:
+    return {"en_US": text, "zh_Hans": text, "pt_BR": text, "ja_JP": text}
+
+
+def _provider_config(name: str, type_: str, label: str, *, required: bool = True) -> dict[str, object]:
+    return {
+        "type": type_,
+        "name": name,
+        "scope": None,
+        "required": required,
+        "default": None,
+        "options": None,
+        "multiple": False,
+        "label": _i18n(label),
+        "help": None,
+        "url": None,
+        "placeholder": None,
+    }
+
+
+def _datasource_credential(credential_id: str = "cred-1", *, is_default: bool = True) -> dict[str, object]:
+    return {
+        "credential": {
+            "api_key": "******",
+            "workspace": "engineering",
+            "database_id": "db-123",
+        },
+        "type": "api-key",
+        "name": "API Key",
+        "avatar_url": "https://cdn.example.com/notion.png",
+        "id": credential_id,
+        "is_default": is_default,
+    }
+
+
+def _datasource_auth() -> dict[str, object]:
+    return {
+        "author": "Dify",
+        "provider": "notion",
+        "plugin_id": "langgenius/notion_datasource",
+        "plugin_unique_identifier": "langgenius/notion_datasource:0.0.1",
+        "icon": "icon.svg",
+        "name": "notion",
+        "label": _i18n("Notion"),
+        "description": _i18n("Notion datasource"),
+        "credential_schema": [
+            _provider_config("api_key", "secret-input", "API key"),
+        ],
+        "oauth_schema": {
+            "client_schema": [
+                _provider_config("client_id", "text-input", "Client ID"),
+            ],
+            "credentials_schema": [
+                _provider_config("access_token", "secret-input", "Access token"),
+            ],
+            "oauth_custom_client_params": {"client_id": "masked-client", "client_secret": "********"},
+            "is_oauth_custom_client_enabled": True,
+            "is_system_oauth_params_exists": True,
+            "redirect_uri": "https://api.example.com/oauth/callback",
+        },
+        "credentials_list": [_datasource_credential(), _datasource_credential("cred-2", is_default=False)],
+    }
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix", "payload", "operation", "status"),
+    [
+        ("POST", "", {"credentials": {"key": "input"}}, "create_api_key", 200),
+        ("POST", "/update", {"credential_id": _CREDENTIAL}, "update", 201),
+        ("POST", "/delete", {"credential_id": _CREDENTIAL}, "delete", 200),
+        ("POST", "/default", {"id": _CREDENTIAL}, "set_default", 200),
+        ("POST", "/update-name", {"credential_id": _CREDENTIAL, "name": "new"}, "rename", 200),
+        ("POST", "/custom-client", {}, "save_client", 200),
+        ("POST", "/custom-client", {"client_params": {}}, "save_client", 200),
+        ("POST", "/custom-client", {"enable_oauth_custom_client": False}, "save_client", 200),
+        ("DELETE", "/custom-client", None, "remove_client", 200),
+    ],
+)
+def test_writes_admit_then_call_one_use_case(
+    routes: Routes, method: str, suffix: str, payload: dict[str, object] | None, operation: str, status: int
+) -> None:
+    client, operations, account = routes
+    path = f"{_AUTH}/{_PROVIDER}{suffix}"
+    response = client.open(path, method=method, json=payload)
+    assert (response.status_code, response.json) == (status, {"result": "success"})
+    call = operations[operation].only_call
+    context, provider_id, *_ = call.args
+    assert isinstance(context, RequestContext)
+    assert (context.active_workspace_id, context.account_id, provider_id) == ("workspace", account.id, _PROVIDER)
+    if suffix in ("/update", "/delete", "/default", "/update-name"):
+        assert call.args[2] == _CREDENTIAL
+    if operation == "save_client":
+        assert payload is not None
+        assert call.args[2:] == (payload.get("client_params"), payload.get("enable_oauth_custom_client"))
+    account.role = TenantAccountRole.NORMAL
+    assert client.open(path, method=method, json=payload).status_code == 403
+    assert len(operations[operation].calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("suffix", "payload"),
+    [
+        ("", {}),
+        ("/delete", {}),
+        ("/update-name", {"credential_id": _CREDENTIAL, "name": "x" * 101}),
+        ("/default", {}),
+    ],
+)
+def test_invalid_inputs_do_not_call_service(routes: Routes, suffix: str, payload: dict[str, object] | None) -> None:
+    client, operations, _ = routes
+    assert client.post(f"{_AUTH}/{_PROVIDER}{suffix}", json=payload).status_code == 422
+    assert not any(operation.calls for operation in operations.values())
+
+
+@pytest.mark.parametrize(("suffix", "defaults"), [("list", False), ("default-list", True)])
+def test_provider_lists_admit_normal_members(routes: Routes, suffix: str, defaults: bool) -> None:
+    client, operations, account = routes
+    account.role = TenantAccountRole.NORMAL
+    provider = _datasource_auth()
+    operations["list_providers"].return_value = [provider]
+    response = client.get(f"{_AUTH}/{suffix}")
+    assert (response.status_code, response.json) == (200, {"result": [provider]})
+    assert operations["list_providers"].only_call.kwargs == {"defaults_only": defaults}
+    assert narrowed(operations["list_providers"].only_call.args[0], RequestContext).account_id == account.id
+
+
+def test_credential_list_requires_edit_access_and_returns_public_contract(routes: Routes) -> None:
+    client, operations, account = routes
+    operations["list_credentials"].return_value = [_datasource_credential()]
+    response = client.get(f"{_AUTH}/{_PROVIDER}")
+    assert (response.status_code, response.json) == (200, {"result": [_datasource_credential()]})
+
+    account.role = TenantAccountRole.NORMAL
+    assert client.get(f"{_AUTH}/{_PROVIDER}").status_code == 403
+    assert len(operations["list_credentials"].calls) == 1
+
+
+def test_authorization_sets_the_oauth_proxy_cookie(routes: Routes) -> None:
+    client, operations, _ = routes
+    operations["authorize"].return_value = DatasourceAuthorization("https://provider/authorize?state=abc", "nonce", 300)
+    response = client.get(f"{_OAUTH}/get-authorization-url?credential_id={_CREDENTIAL}&visibility=only_me")
+    assert response.json == {"authorization_url": "https://provider/authorize?state=abc"}
+    assert operations["authorize"].only_call.kwargs == {"credential_id": _CREDENTIAL, "visibility": "only_me"}
+    cookie = response.headers["Set-Cookie"]
+    assert all(
+        value in cookie
+        for value in (
+            "context_id=nonce",
+            "HttpOnly",
+            "SameSite=Lax",
+            "Max-Age=300",
+            "Path=/",
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "code"),
+    [
+        (DatasourceOAuthContextError("context_id not found"), 403, "forbidden"),
+        (DatasourceOAuthClientMissingError(), 404, "not_found"),
+        (DatasourceOAuthContextError("context_id is invalid"), 403, "forbidden"),
+    ],
+)
+def test_callback_maps_failures_without_login(routes: Routes, error: Exception, status: int, code: str) -> None:
+    client, operations, _ = routes
+    operations["callback"].raises = error
+    response = client.get(f"{_OAUTH}/callback?state=abc&context_id=query")
+    assert response.status_code == status
+    assert response.get_json()["code"] == code
+    assert operations["callback"].only_call.args == (_PROVIDER, "query", b"state=abc")
+
+
+@pytest.mark.parametrize(
+    ("method", "permission"),
+    [
+        (routes_module.DatasourcePluginOAuthAuthorizationUrl.get, RBACPermission.CREDENTIAL_MANAGE),
+        (routes_module.DatasourceAuth.post, RBACPermission.CREDENTIAL_CREATE),
+        (routes_module.DatasourceAuth.get, RBACPermission.CREDENTIAL_MANAGE),
+        (routes_module.DatasourceAuthDefaultApi.post, RBACPermission.CREDENTIAL_MANAGE),
+        (routes_module.DatasourceAuthUpdateApi.post, RBACPermission.CREDENTIAL_MANAGE),
+        (routes_module.DatasourceAuthDeleteApi.post, RBACPermission.CREDENTIAL_MANAGE),
+        (routes_module.DatasourceAuthOauthCustomClient.post, RBACPermission.CREDENTIAL_MANAGE),
+        (routes_module.DatasourceAuthOauthCustomClient.delete, RBACPermission.CREDENTIAL_MANAGE),
+        (routes_module.DatasourceUpdateProviderNameApi.post, RBACPermission.CREDENTIAL_MANAGE),
+    ],
+)
+def test_credential_routes_enforce_workspace_rbac(method: Callable[..., object], permission: RBACPermission) -> None:
+    [check] = rbac_checks(method)
+    assert check.scene is permission
+    assert isinstance(check.locator, Workspace)

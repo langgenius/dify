@@ -1,41 +1,34 @@
-import type { ChildChunkDetail, SegmentDetailModel } from '@/models/datasets'
-import { useCallback, useState } from 'react'
+import type {
+  ChildChunkResponse,
+  SegmentResponse,
+} from '@dify/contracts/api/console/datasets/types.gen'
+import { useState } from 'react'
 
-export type CurrSegmentType = {
-  segInfo?: SegmentDetailModel
+type CurrSegmentType = {
+  segInfo?: SegmentResponse
   showModal: boolean
   isEditMode?: boolean
 }
 
-export type CurrChildChunkType = {
-  childChunkInfo?: ChildChunkDetail
+type CurrChildChunkType = {
+  childChunkInfo?: ChildChunkResponse
   showModal: boolean
 }
 
-export type UseModalStateReturn = {
-  // Segment detail modal
+type UseModalStateReturn = {
   currSegment: CurrSegmentType
-  onClickCard: (detail: SegmentDetailModel, isEditMode?: boolean) => void
+  onClickCard: (detail: SegmentResponse, isEditMode?: boolean) => void
   onCloseSegmentDetail: () => void
-  // Child segment detail modal
+  onSegmentDetailOpenChangeComplete: (open: boolean) => void
   currChildChunk: CurrChildChunkType
   currChunkId: string
-  onClickSlice: (detail: ChildChunkDetail) => void
+  onClickSlice: (detail: ChildChunkResponse) => void
   onCloseChildSegmentDetail: () => void
-  // New segment modal
+  onChildSegmentDetailOpenChangeComplete: (open: boolean) => void
   onCloseNewSegmentModal: () => void
-  // New child segment modal
   showNewChildSegmentModal: boolean
   handleAddNewChildChunk: (parentChunkId: string) => void
   onCloseNewChildChunkModal: () => void
-  // Regeneration modal
-  isRegenerationModalOpen: boolean
-  setIsRegenerationModalOpen: (open: boolean) => void
-  // Full screen
-  fullScreen: boolean
-  toggleFullScreen: () => void
-  setFullScreen: (fullScreen: boolean) => void
-  // Collapsed state
   isCollapsed: boolean
   toggleCollapsed: () => void
 }
@@ -47,94 +40,72 @@ type UseModalStateOptions = {
 export const useModalState = (options: UseModalStateOptions): UseModalStateReturn => {
   const { onNewSegmentModalChange } = options
 
-  // Segment detail modal state
   const [currSegment, setCurrSegment] = useState<CurrSegmentType>({ showModal: false })
-
-  // Child segment detail modal state
   const [currChildChunk, setCurrChildChunk] = useState<CurrChildChunkType>({ showModal: false })
   const [currChunkId, setCurrChunkId] = useState('')
-
-  // New child segment modal state
   const [showNewChildSegmentModal, setShowNewChildSegmentModal] = useState(false)
-
-  // Regeneration modal state
-  const [isRegenerationModalOpen, setIsRegenerationModalOpen] = useState(false)
-
-  // Display state
-  const [fullScreen, setFullScreen] = useState(false)
   const [isCollapsed, setIsCollapsed] = useState(true)
 
-  // Segment detail handlers
-  const onClickCard = useCallback((detail: SegmentDetailModel, isEditMode = false) => {
+  const onClickCard = (detail: SegmentResponse, isEditMode = false) => {
+    setCurrChildChunk((prev) => (prev.showModal ? { ...prev, showModal: false } : prev))
     setCurrSegment({ segInfo: detail, showModal: true, isEditMode })
-  }, [])
+  }
 
-  const onCloseSegmentDetail = useCallback(() => {
-    setCurrSegment({ showModal: false })
-    setFullScreen(false)
-  }, [])
+  const onCloseSegmentDetail = () => {
+    setCurrSegment((prev) => ({ ...prev, showModal: false }))
+  }
 
-  // Child segment detail handlers
-  const onClickSlice = useCallback((detail: ChildChunkDetail) => {
+  const onSegmentDetailOpenChangeComplete = (open: boolean) => {
+    if (open) return
+    setCurrSegment((prev) => (prev.showModal ? prev : { showModal: false }))
+  }
+
+  const onClickSlice = (detail: ChildChunkResponse) => {
+    setCurrSegment((prev) => (prev.showModal ? { ...prev, showModal: false } : prev))
     setCurrChildChunk({ childChunkInfo: detail, showModal: true })
     setCurrChunkId(detail.segment_id)
-  }, [])
+  }
 
-  const onCloseChildSegmentDetail = useCallback(() => {
-    setCurrChildChunk({ showModal: false })
-    setFullScreen(false)
-  }, [])
+  const onCloseChildSegmentDetail = () => {
+    setCurrChildChunk((prev) => ({ ...prev, showModal: false }))
+  }
 
-  // New segment modal handlers
-  const onCloseNewSegmentModal = useCallback(() => {
+  const onChildSegmentDetailOpenChangeComplete = (open: boolean) => {
+    if (open) return
+    setCurrChildChunk((prev) => (prev.showModal ? prev : { showModal: false }))
+  }
+
+  const onCloseNewSegmentModal = () => {
     onNewSegmentModalChange(false)
-    setFullScreen(false)
-  }, [onNewSegmentModalChange])
+  }
 
-  // New child segment modal handlers
-  const handleAddNewChildChunk = useCallback((parentChunkId: string) => {
+  const handleAddNewChildChunk = (parentChunkId: string) => {
     setShowNewChildSegmentModal(true)
     setCurrChunkId(parentChunkId)
-  }, [])
+  }
 
-  const onCloseNewChildChunkModal = useCallback(() => {
+  const onCloseNewChildChunkModal = () => {
     setShowNewChildSegmentModal(false)
-    setFullScreen(false)
-  }, [])
+  }
 
-  // Display handlers - handles both direct calls and click events
-  const toggleFullScreen = useCallback(() => {
-    setFullScreen(prev => !prev)
-  }, [])
-
-  const toggleCollapsed = useCallback(() => {
-    setIsCollapsed(prev => !prev)
-  }, [])
+  const toggleCollapsed = () => {
+    setIsCollapsed((prev) => !prev)
+  }
 
   return {
-    // Segment detail modal
     currSegment,
     onClickCard,
     onCloseSegmentDetail,
-    // Child segment detail modal
+    onSegmentDetailOpenChangeComplete,
     currChildChunk,
     currChunkId,
     onClickSlice,
     onCloseChildSegmentDetail,
-    // New segment modal
+    onChildSegmentDetailOpenChangeComplete,
     onCloseNewSegmentModal,
-    // New child segment modal
     showNewChildSegmentModal,
     handleAddNewChildChunk,
     onCloseNewChildChunkModal,
-    // Regeneration modal
-    isRegenerationModalOpen,
-    setIsRegenerationModalOpen,
-    // Full screen
-    fullScreen,
-    toggleFullScreen,
-    setFullScreen,
-    // Collapsed state
     isCollapsed,
     toggleCollapsed,
   }

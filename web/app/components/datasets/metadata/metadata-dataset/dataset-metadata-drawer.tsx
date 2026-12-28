@@ -1,35 +1,58 @@
-'use client'
-import type { FC } from 'react'
+import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { BuiltInMetadataItem, MetadataItemWithValueLength } from '../types'
-import { RiAddLine, RiDeleteBinLine, RiEditLine } from '@remixicon/react'
-import { useBoolean, useHover } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import {
+  AlertDialog,
+  AlertDialogCancelButton,
+  AlertDialogConfirmButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@langgenius/dify-ui/alert-dialog'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@langgenius/dify-ui/dialog'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Input } from '@langgenius/dify-ui/input'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
+import { Switch } from '@langgenius/dify-ui/switch'
+import { useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Button from '@/app/components/base/button'
-import Confirm from '@/app/components/base/confirm'
-import Drawer from '@/app/components/base/drawer'
-import Input from '@/app/components/base/input'
-import Modal from '@/app/components/base/modal'
-import Switch from '@/app/components/base/switch'
-import Toast from '@/app/components/base/toast'
-import Tooltip from '@/app/components/base/tooltip'
-import CreateModal from '@/app/components/datasets/metadata/metadata-dataset/create-metadata-modal'
-import { cn } from '@/utils/classnames'
-import { getIcon } from '../utils/get-icon'
+import { toast } from '@/app/notifications'
+import { getIconClassName } from '../utils/get-icon'
+import { CreateMetadataModal } from './create-metadata-modal'
 import Field from './field'
 
 const i18nPrefix = 'metadata.datasetMetadata'
 
 type Props = {
+  open?: boolean
   userMetadata: MetadataItemWithValueLength[]
   builtInMetadata: BuiltInMetadataItem[]
   isBuiltInEnabled: boolean
   onIsBuiltInEnabledChange: (value: boolean) => void
   onClose: () => void
-  onAdd: (payload: BuiltInMetadataItem) => void
-  onRename: (payload: MetadataItemWithValueLength) => void
-  onRemove: (metaDataId: string) => void
+  onAdd: (payload: BuiltInMetadataItem) => Promise<void> | void
+  onRename: (payload: MetadataItemWithValueLength) => Promise<void> | void
+  onRemove: (metaDataId: string) => Promise<void> | void
 }
 
 type ItemProps = {
@@ -37,162 +60,250 @@ type ItemProps = {
   disabled?: boolean
   payload: MetadataItemWithValueLength
   onRename?: () => void
-  onDelete?: () => void
+  onDelete?: () => Promise<void>
 }
-const Item: FC<ItemProps> = ({
-  readonly,
-  disabled,
-  payload,
-  onRename,
-  onDelete,
-}) => {
-  const { t } = useTranslation()
-  const Icon = getIcon(payload.type)
+const Item = ({ readonly, disabled, payload, onRename, onDelete }: ItemProps) => {
+  const { t } = useTranslation(['common', 'dataset'])
+  const iconClassName = getIconClassName(payload.type)
 
   const handleRename = useCallback(() => {
     onRename?.()
   }, [onRename])
 
-  const deleteBtnRef = useRef<HTMLDivElement>(null)
-  const isDeleteHovering = useHover(deleteBtnRef)
-  const [isShowDeleteConfirm, {
-    setTrue: showDeleteConfirm,
-    setFalse: hideDeleteConfirm,
-  }] = useBoolean(false)
-  const handleDelete = useCallback(() => {
-    hideDeleteConfirm()
-    onDelete?.()
-  }, [hideDeleteConfirm, onDelete])
+  const deleteActionsRef = useRef<AlertDialogActions>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const handleDelete = useCallback(async () => {
+    if (isDeleting) return
+    setIsDeleting(true)
+    try {
+      await onDelete?.()
+      deleteActionsRef.current?.close()
+    } catch {
+      // The owner reports the failure; keep the dialog open so the user can retry.
+    } finally {
+      setIsDeleting(false)
+    }
+  }, [isDeleting, onDelete])
 
   return (
     <div
       key={payload.name}
       className={cn(
-        !readonly && !disabled && 'group/item cursor-pointer hover:shadow-xs',
+        !readonly &&
+          !disabled &&
+          'group/item cursor-pointer hover:shadow-xs has-[[data-delete-trigger]:focus-visible]:border-state-destructive-border has-[[data-delete-trigger]:focus-visible]:bg-state-destructive-hover has-[[data-delete-trigger]:hover]:border-state-destructive-border has-[[data-delete-trigger]:hover]:bg-state-destructive-hover',
         'rounded-md border border-components-panel-border-subtle bg-components-panel-on-panel-item-bg',
-        isDeleteHovering && 'border border-state-destructive-border bg-state-destructive-hover',
       )}
     >
       <div
         className={cn(
-          'flex h-8 items-center justify-between  px-2',
+          'flex h-8 items-center justify-between px-2',
           disabled && 'opacity-30', // not include border and bg
         )}
       >
-        <div className="flex h-full items-center space-x-1 text-text-tertiary">
-          <Icon className="size-4 shrink-0" />
-          <div className="system-sm-medium max-w-[250px] truncate text-text-primary">{payload.name}</div>
-          <div className="system-xs-regular shrink-0">{payload.type}</div>
+        <div className="flex h-full min-w-0 items-center space-x-1 text-text-tertiary">
+          <span className={cn(iconClassName, 'size-4 shrink-0')} aria-hidden="true" />
+          <div className="max-w-62.5 truncate system-sm-medium text-text-primary">
+            {payload.name}
+          </div>
+          <div className="shrink-0 system-xs-regular">{payload.type}</div>
         </div>
         {(!readonly || disabled) && (
-          <div className="system-xs-regular ml-2 shrink-0 text-text-tertiary group-hover/item:hidden">
-            {disabled ? t(`${i18nPrefix}.disabled`, { ns: 'dataset' }) : t(`${i18nPrefix}.values`, { ns: 'dataset', num: payload.count || 0 })}
+          <div className="ms-2 shrink-0 system-xs-regular text-text-tertiary">
+            {disabled
+              ? t(($) => $[`${i18nPrefix}.disabled`], { ns: 'dataset' })
+              : t(($) => $[`${i18nPrefix}.values`], { ns: 'dataset', num: payload.count || 0 })}
           </div>
         )}
-        <div className="ml-2 hidden items-center space-x-1 text-text-tertiary group-hover/item:flex">
-          <RiEditLine className="size-4 cursor-pointer" onClick={handleRename} />
-          <div ref={deleteBtnRef} className="hover:text-text-destructive">
-            <RiDeleteBinLine className="size-4 cursor-pointer" onClick={showDeleteConfirm} />
+        {!readonly && !disabled && (
+          <div className="ms-2 flex shrink-0 items-center space-x-1 text-text-tertiary">
+            <IconButton
+              size="sm"
+              aria-label={t(($) => $['operation.edit'], { ns: 'common' })}
+              onClick={handleRename}
+            >
+              <span className="i-ri-edit-line size-4" aria-hidden="true" />
+            </IconButton>
+            <AlertDialog
+              actionsRef={deleteActionsRef}
+              onOpenChange={(open, details) => {
+                if (!open && isDeleting && details.reason !== 'imperative-action') details.cancel()
+              }}
+            >
+              <AlertDialogTrigger
+                render={
+                  <IconButton
+                    data-delete-trigger=""
+                    aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
+                    size="sm"
+                    tone="destructive"
+                  >
+                    <span className="i-ri-delete-bin-line size-4" aria-hidden="true" />
+                  </IconButton>
+                }
+              />
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    {t(($) => $['metadata.datasetMetadata.deleteTitle'], { ns: 'dataset' })}
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {t(($) => $['metadata.datasetMetadata.deleteContent'], {
+                      ns: 'dataset',
+                      name: payload.name,
+                    })}
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancelButton disabled={isDeleting}>
+                    {t(($) => $['operation.cancel'], { ns: 'common' })}
+                  </AlertDialogCancelButton>
+                  <AlertDialogConfirmButton loading={isDeleting} onClick={handleDelete}>
+                    {t(($) => $['operation.confirm'], { ns: 'common' })}
+                  </AlertDialogConfirmButton>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </div>
-        </div>
-        {isShowDeleteConfirm && (
-          <Confirm
-            isShow
-            type="warning"
-            title={t('metadata.datasetMetadata.deleteTitle', { ns: 'dataset' })}
-            content={t('metadata.datasetMetadata.deleteContent', { ns: 'dataset', name: payload.name })}
-            onConfirm={handleDelete}
-            onCancel={hideDeleteConfirm}
-          />
         )}
       </div>
     </div>
   )
 }
 
-const DatasetMetadataDrawer: FC<Props> = ({
+const RenameMetadataDialogContent = ({
+  initialName,
+  onCancel,
+  onConfirm,
+}: {
+  initialName: string
+  onCancel: () => void
+  onConfirm: (name: string) => Promise<void> | void
+}) => {
+  const { t } = useTranslation(['common', 'dataset'])
+  const [templeName, setTempleName] = useState(initialName)
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t(($) => $[`${i18nPrefix}.rename`], { ns: 'dataset' })}</DialogTitle>
+      </DialogHeader>
+
+      <form
+        className="contents"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void onConfirm(templeName)
+        }}
+      >
+        <DialogBody>
+          <Field label={t(($) => $[`${i18nPrefix}.name`], { ns: 'dataset' })}>
+            <Input
+              aria-label={t(($) => $[`${i18nPrefix}.name`], { ns: 'dataset' })}
+              value={templeName}
+              onValueChange={setTempleName}
+              placeholder={t(($) => $[`${i18nPrefix}.namePlaceholder`], {
+                ns: 'dataset',
+              })}
+            />
+          </Field>
+        </DialogBody>
+        <DialogFooter>
+          <Button onClick={onCancel}>{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
+          <Button type="submit" variant="primary" disabled={!templeName}>
+            {t(($) => $['operation.save'], { ns: 'common' })}
+          </Button>
+        </DialogFooter>
+      </form>
+    </>
+  )
+}
+
+const DatasetMetadataDrawer = ({ open = true, onClose, ...rest }: Props) => {
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
+      }}
+    >
+      <SheetContent className="w-105">
+        <DatasetMetadataDrawerContent {...rest} />
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+function DatasetMetadataDrawerContent({
   userMetadata,
   builtInMetadata,
   isBuiltInEnabled,
   onIsBuiltInEnabledChange,
-  onClose,
   onAdd,
   onRename,
   onRemove,
-}) => {
-  const { t } = useTranslation()
+}: Omit<Props, 'open' | 'onClose'>) {
+  const builtInLabelId = useId()
+
+  const { t } = useTranslation(['common', 'dataset'])
   const [isShowRenameModal, setIsShowRenameModal] = useState(false)
   const [currPayload, setCurrPayload] = useState<MetadataItemWithValueLength | null>(null)
-  const [templeName, setTempleName] = useState('')
-  const handleRename = useCallback((payload: MetadataItemWithValueLength) => {
+  const handleRename = (payload: MetadataItemWithValueLength) => {
     return () => {
       setCurrPayload(payload)
-      setTempleName(payload.name)
       setIsShowRenameModal(true)
     }
-  }, [setCurrPayload, setIsShowRenameModal])
+  }
 
   const [open, setOpen] = useState(false)
-  const handleAdd = useCallback(async (data: MetadataItemWithValueLength) => {
+  const handleAdd = async (data: BuiltInMetadataItem) => {
     await onAdd(data)
-    Toast.notify({
-      type: 'success',
-      message: t('api.actionSuccess', { ns: 'common' }),
-    })
     setOpen(false)
-  }, [onAdd, t])
+  }
 
-  const handleRenamed = useCallback(async () => {
-    const item = userMetadata.find(p => p.id === currPayload?.id)
+  const handleRenamed = async (name: string) => {
+    const item = userMetadata.find((p) => p.id === currPayload?.id)
     if (item) {
       await onRename({
         ...item,
-        name: templeName,
-      })
-      Toast.notify({
-        type: 'success',
-        message: t('api.actionSuccess', { ns: 'common' }),
+        name,
       })
     }
     setIsShowRenameModal(false)
-  }, [userMetadata, currPayload?.id, onRename, templeName, t])
+  }
 
-  const handleDelete = useCallback((payload: MetadataItemWithValueLength) => {
+  const handleDelete = (payload: MetadataItemWithValueLength) => {
     return async () => {
       await onRemove(payload.id)
-      Toast.notify({
-        type: 'success',
-        message: t('api.actionSuccess', { ns: 'common' }),
-      })
+      toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
     }
-  }, [onRemove, t])
+  }
 
   return (
-    <Drawer
-      isOpen={true}
-      onClose={onClose}
-      showClose
-      title={t('metadata.metadata', { ns: 'dataset' })}
-      footer={null}
-      panelClassName="px-4 block !max-w-[420px] my-2 rounded-l-2xl"
-    >
-      <div className="h-full overflow-y-auto">
-        <div className="system-sm-regular text-text-tertiary">{t(`${i18nPrefix}.description`, { ns: 'dataset' })}</div>
-        <CreateModal
+    <>
+      <SheetHeader>
+        <SheetTitle>{t(($) => $['metadata.metadata'], { ns: 'dataset' })}</SheetTitle>
+        <SheetDescription>
+          {t(($) => $[`${i18nPrefix}.description`], { ns: 'dataset' })}
+        </SheetDescription>
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </SheetHeader>
+      <SheetBody>
+        <CreateMetadataModal
           open={open}
           setOpen={setOpen}
-          trigger={(
-            <Button variant="primary" className="mt-3">
-              <RiAddLine className="mr-1" />
-              {t(`${i18nPrefix}.addMetaData`, { ns: 'dataset' })}
+          trigger={
+            <Button variant="primary">
+              <span aria-hidden="true" className="i-ri-add-line size-4" />
+              {t(($) => $[`${i18nPrefix}.addMetaData`], { ns: 'dataset' })}
             </Button>
-          )}
+          }
           hasBack
           onSave={handleAdd}
         />
 
         <div className="mt-3 space-y-1">
-          {userMetadata.map(payload => (
+          {userMetadata.map((payload) => (
             <Item
               key={payload.id}
               payload={payload}
@@ -204,15 +315,23 @@ const DatasetMetadataDrawer: FC<Props> = ({
 
         <div className="mt-3 flex h-6 items-center">
           <Switch
-            value={isBuiltInEnabled}
-            onChange={onIsBuiltInEnabledChange}
+            aria-labelledby={builtInLabelId}
+            checked={isBuiltInEnabled}
+            onCheckedChange={onIsBuiltInEnabledChange}
           />
-          <div className="system-sm-semibold ml-2 mr-0.5 text-text-secondary">{t(`${i18nPrefix}.builtIn`, { ns: 'dataset' })}</div>
-          <Tooltip popupContent={<div className="max-w-[100px]">{t(`${i18nPrefix}.builtInDescription`, { ns: 'dataset' })}</div>} />
+          <div id={builtInLabelId} className="ms-2 me-0.5 system-sm-semibold text-text-secondary">
+            {t(($) => $[`${i18nPrefix}.builtIn`], { ns: 'dataset' })}
+          </div>
+          <Infotip>
+            <InfotipTrigger aria-labelledby={builtInLabelId} />
+            <InfotipContent aria-labelledby={builtInLabelId} className="max-w-25">
+              {t(($) => $[`${i18nPrefix}.builtInDescription`], { ns: 'dataset' })}
+            </InfotipContent>
+          </Infotip>
         </div>
 
         <div className="mt-1 space-y-1">
-          {builtInMetadata.map(payload => (
+          {builtInMetadata.map((payload) => (
             <Item
               key={payload.name}
               readonly
@@ -221,38 +340,25 @@ const DatasetMetadataDrawer: FC<Props> = ({
             />
           ))}
         </div>
+      </SheetBody>
 
-        {isShowRenameModal && (
-          <Modal isShow title={t(`${i18nPrefix}.rename`, { ns: 'dataset' })} onClose={() => setIsShowRenameModal(false)}>
-            <Field label={t(`${i18nPrefix}.name`, { ns: 'dataset' })} className="mt-4">
-              <Input
-                value={templeName}
-                onChange={e => setTempleName(e.target.value)}
-                placeholder={t(`${i18nPrefix}.namePlaceholder`, { ns: 'dataset' })}
-              />
-            </Field>
-            <div className="mt-4 flex justify-end">
-              <Button
-                className="mr-2"
-                onClick={() => {
-                  setIsShowRenameModal(false)
-                  setTempleName(currPayload!.name)
-                }}
-              >
-                {t('operation.cancel', { ns: 'common' })}
-              </Button>
-              <Button
-                onClick={handleRenamed}
-                variant="primary"
-                disabled={!templeName}
-              >
-                {t('operation.save', { ns: 'common' })}
-              </Button>
-            </div>
-          </Modal>
-        )}
-      </div>
-    </Drawer>
+      <Dialog
+        open={isShowRenameModal}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setIsShowRenameModal(false)
+        }}
+      >
+        <DialogContent>
+          {currPayload && (
+            <RenameMetadataDialogContent
+              initialName={currPayload.name}
+              onCancel={() => setIsShowRenameModal(false)}
+              onConfirm={handleRenamed}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
-export default React.memo(DatasetMetadataDrawer)
+export default DatasetMetadataDrawer

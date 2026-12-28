@@ -3,7 +3,6 @@ import logging
 import os
 import platform
 import socket
-from typing import Union
 
 from configs import dify_config
 from dify_app import DifyApp
@@ -12,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 def init_app(app: DifyApp):
+    """Register platform telemetry, retaining SDK header defaults only when no HTTP API key is set."""
     from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter as GRPCMetricExporter
     from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter as GRPCSpanExporter
     from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter as HTTPMetricExporter
@@ -24,6 +24,7 @@ def init_app(app: DifyApp):
     from opentelemetry.sdk.trace.export import (
         BatchSpanProcessor,
         ConsoleSpanExporter,
+        SpanExporter,
     )
     from opentelemetry.sdk.trace.sampling import ParentBasedTraceIdRatio
     from opentelemetry.semconv._incubating.attributes.deployment_attributes import (  # type: ignore[import-untyped]
@@ -49,17 +50,23 @@ def init_app(app: DifyApp):
     from opentelemetry.trace import set_tracer_provider
 
     from extensions.otel.instrumentation import init_instruments
+    from extensions.otel.parser.base import should_include_content
+    from extensions.otel.redaction import ContentRedactingSpanExporter
     from extensions.otel.runtime import setup_context_propagation, shutdown_tracer
+    from libs.otlp import OTLPHeaderSession
+    from services.moderation_tracing import configure_moderation_tracing
 
+    include_content = should_include_content()
+    configure_moderation_tracing(include_content=include_content)
     setup_context_propagation()
     # Initialize OpenTelemetry
-    # Follow Semantic Convertions 1.32.0 to define resource attributes
+    # Follow Semantic Conventions 1.32.0 to define resource attributes
     resource = Resource(
         attributes={
             SERVICE_NAME: dify_config.APPLICATION_NAME,
             SERVICE_VERSION: f"dify-{dify_config.project.version}-{dify_config.COMMIT_SHA}",
             PROCESS_PID: os.getpid(),
-            DEPLOYMENT_ENVIRONMENT_NAME: f"{dify_config.DEPLOY_ENV}-{dify_config.EDITION}",
+            DEPLOYMENT_ENVIRONMENT_NAME: f"{dify_config.DEPLOY_ENV}-{dify_config.DEPLOYMENT_EDITION.value}",
             HOST_NAME: socket.gethostname(),
             HOST_ARCH: platform.machine(),
             "custom.deployment.git_commit": dify_config.COMMIT_SHA,
@@ -73,21 +80,29 @@ def init_app(app: DifyApp):
     provider = TracerProvider(resource=resource, sampler=sampler)
 
     set_tracer_provider(provider)
-    exporter: Union[GRPCSpanExporter, HTTPSpanExporter, ConsoleSpanExporter]
-    metric_exporter: Union[GRPCMetricExporter, HTTPMetricExporter, ConsoleMetricExporter]
+    exporter: GRPCSpanExporter | HTTPSpanExporter | ConsoleSpanExporter
+    metric_exporter: GRPCMetricExporter | HTTPMetricExporter | ConsoleMetricExporter
     protocol = (dify_config.OTEL_EXPORTER_OTLP_PROTOCOL or "").lower()
     if dify_config.OTEL_EXPORTER_TYPE == "otlp":
         if protocol == "grpc":
+            # Auto-detect TLS: https:// uses secure, everything else is insecure
+            endpoint = dify_config.OTLP_BASE_ENDPOINT
+            insecure = not endpoint.startswith("https://")
+
+            # Header field names must consist of lowercase letters, check RFC7540
+            grpc_headers = (
+                (("authorization", f"Bearer {dify_config.OTLP_API_KEY}"),) if dify_config.OTLP_API_KEY else ()
+            )
+
             exporter = GRPCSpanExporter(
-                endpoint=dify_config.OTLP_BASE_ENDPOINT,
-                # Header field names must consist of lowercase letters, check RFC7540
-                headers=(("authorization", f"Bearer {dify_config.OTLP_API_KEY}"),),
-                insecure=True,
+                endpoint=endpoint,
+                headers=grpc_headers,
+                insecure=insecure,
             )
             metric_exporter = GRPCMetricExporter(
-                endpoint=dify_config.OTLP_BASE_ENDPOINT,
-                headers=(("authorization", f"Bearer {dify_config.OTLP_API_KEY}"),),
-                insecure=True,
+                endpoint=endpoint,
+                headers=grpc_headers,
+                insecure=insecure,
             )
         else:
             headers = {"Authorization": f"Bearer {dify_config.OTLP_API_KEY}"} if dify_config.OTLP_API_KEY else None
@@ -97,7 +112,7 @@ def init_app(app: DifyApp):
                 trace_endpoint = dify_config.OTLP_BASE_ENDPOINT + "/v1/traces"
             exporter = HTTPSpanExporter(
                 endpoint=trace_endpoint,
-                headers=headers,
+                session=OTLPHeaderSession(headers) if headers else None,
             )
 
             metric_endpoint = dify_config.OTLP_METRIC_ENDPOINT
@@ -105,15 +120,16 @@ def init_app(app: DifyApp):
                 metric_endpoint = dify_config.OTLP_BASE_ENDPOINT + "/v1/metrics"
             metric_exporter = HTTPMetricExporter(
                 endpoint=metric_endpoint,
-                headers=headers,
+                session=OTLPHeaderSession(headers) if headers else None,
             )
     else:
         exporter = ConsoleSpanExporter()
         metric_exporter = ConsoleMetricExporter()
 
+    span_exporter: SpanExporter = exporter if include_content else ContentRedactingSpanExporter(exporter)
     provider.add_span_processor(
         BatchSpanProcessor(
-            exporter,
+            span_exporter,
             max_queue_size=dify_config.OTEL_MAX_QUEUE_SIZE,
             schedule_delay_millis=dify_config.OTEL_BATCH_EXPORT_SCHEDULE_DELAY,
             max_export_batch_size=dify_config.OTEL_MAX_EXPORT_BATCH_SIZE,

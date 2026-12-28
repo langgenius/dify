@@ -1,4 +1,4 @@
-import type { CommonEdgeType, CommonNodeType, Edge, Node, ToolWithProvider, WorkflowRunningData } from '../types'
+import type { CommonEdgeType, CommonNodeType, Edge, Node, WorkflowRunningData } from '../types'
 import type { NodeTracing } from '@/types/workflow'
 import { Position } from 'reactflow'
 import { CUSTOM_NODE } from '../constants'
@@ -13,7 +13,9 @@ export function resetFixtureCounters() {
 }
 
 export function createNode(
-  overrides: Omit<Partial<Node>, 'data'> & { data?: Partial<CommonNodeType> & Record<string, unknown> } = {},
+  overrides: Omit<Partial<Node>, 'data'> & {
+    data?: Partial<CommonNodeType> & Record<string, unknown>
+  } = {},
 ): Node {
   const id = overrides.id ?? `node-${++nodeIdCounter}`
   const { data: dataOverrides, ...rest } = overrides
@@ -30,28 +32,30 @@ export function createNode(
       _connectedSourceHandleIds: [],
       _connectedTargetHandleIds: [],
       ...dataOverrides,
-    } as CommonNodeType,
+    },
     ...rest,
-  } as Node
+  }
 }
 
-export function createStartNode(overrides: Omit<Partial<Node>, 'data'> & { data?: Partial<CommonNodeType> & Record<string, unknown> } = {}): Node {
+export function createStartNode(
+  overrides: Omit<Partial<Node>, 'data'> & {
+    data?: Partial<CommonNodeType> & Record<string, unknown>
+  } = {},
+): Node {
   return createNode({
     ...overrides,
     data: { type: BlockEnum.Start, title: 'Start', desc: '', ...overrides.data },
   })
 }
 
-export function createNodeDataFactory<T extends CommonNodeType & Record<string, unknown>>(defaults: T) {
-  return (overrides: Partial<T> = {}): T => ({
-    ...defaults,
-    ...overrides,
-  })
-}
-
 export function createTriggerNode(
-  triggerType: BlockEnum.TriggerSchedule | BlockEnum.TriggerWebhook | BlockEnum.TriggerPlugin = BlockEnum.TriggerWebhook,
-  overrides: Omit<Partial<Node>, 'data'> & { data?: Partial<CommonNodeType> & Record<string, unknown> } = {},
+  triggerType:
+    | typeof BlockEnum.TriggerSchedule
+    | typeof BlockEnum.TriggerWebhook
+    | typeof BlockEnum.TriggerPlugin = BlockEnum.TriggerWebhook,
+  overrides: Omit<Partial<Node>, 'data'> & {
+    data?: Partial<CommonNodeType> & Record<string, unknown>
+  } = {},
 ): Node {
   return createNode({
     ...overrides,
@@ -59,61 +63,47 @@ export function createTriggerNode(
   })
 }
 
-export function createIterationNode(overrides: Omit<Partial<Node>, 'data'> & { data?: Partial<CommonNodeType> & Record<string, unknown> } = {}): Node {
+export function createIterationNode(
+  overrides: Omit<Partial<Node>, 'data'> & {
+    data?: Partial<CommonNodeType> & Record<string, unknown>
+  } = {},
+): Node {
   return createNode({
     ...overrides,
     data: { type: BlockEnum.Iteration, title: 'Iteration', desc: '', ...overrides.data },
   })
 }
 
-export function createLoopNode(overrides: Omit<Partial<Node>, 'data'> & { data?: Partial<CommonNodeType> & Record<string, unknown> } = {}): Node {
+export function createLoopNode(
+  overrides: Omit<Partial<Node>, 'data'> & {
+    data?: Partial<CommonNodeType> & Record<string, unknown>
+  } = {},
+): Node {
   return createNode({
     ...overrides,
     data: { type: BlockEnum.Loop, title: 'Loop', desc: '', ...overrides.data },
   })
 }
 
-export function createEdge(overrides: Omit<Partial<Edge>, 'data'> & { data?: Partial<CommonEdgeType> & Record<string, unknown> } = {}): Edge {
+export function createEdge(
+  overrides: Omit<Partial<Edge>, 'data'> & {
+    data?: Partial<CommonEdgeType> & Record<string, unknown>
+  } = {},
+): Edge {
   const { data: dataOverrides, ...rest } = overrides
   return {
-    id: overrides.id ?? `edge-${overrides.source ?? 'src'}-${overrides.target ?? 'tgt'}-${++edgeIdCounter}`,
+    id:
+      overrides.id ??
+      `edge-${overrides.source ?? 'src'}-${overrides.target ?? 'tgt'}-${++edgeIdCounter}`,
     source: 'source-node',
     target: 'target-node',
     data: {
       sourceType: BlockEnum.Start,
       targetType: BlockEnum.Code,
       ...dataOverrides,
-    } as CommonEdgeType,
+    },
     ...rest,
-  } as Edge
-}
-
-export function createLinearGraph(nodeCount: number): { nodes: Node[], edges: Edge[] } {
-  const nodes: Node[] = []
-  const edges: Edge[] = []
-
-  for (let i = 0; i < nodeCount; i++) {
-    const type = i === 0 ? BlockEnum.Start : BlockEnum.Code
-    nodes.push(createNode({
-      id: `n${i}`,
-      position: { x: i * 300, y: 0 },
-      data: { type, title: `Node ${i}`, desc: '' },
-    }))
-    if (i > 0) {
-      edges.push(createEdge({
-        id: `e-n${i - 1}-n${i}`,
-        source: `n${i - 1}`,
-        target: `n${i}`,
-        sourceHandle: 'source',
-        targetHandle: 'target',
-        data: {
-          sourceType: i === 1 ? BlockEnum.Start : BlockEnum.Code,
-          targetType: BlockEnum.Code,
-        },
-      }))
-    }
   }
-  return { nodes, edges }
 }
 
 // ---------------------------------------------------------------------------
@@ -137,9 +127,7 @@ export function createWorkflowRunningData(
   }
 }
 
-export function createNodeTracing(
-  overrides?: Partial<NodeTracing>,
-): NodeTracing {
+export function createNodeTracing(overrides?: Partial<NodeTracing>): NodeTracing {
   const nodeId = overrides?.node_id ?? 'node-1'
   return {
     id: `trace-${nodeId}`,
@@ -163,27 +151,45 @@ export function createNodeTracing(
   }
 }
 
-export function createToolWithProvider(
-  overrides?: Partial<ToolWithProvider>,
-): ToolWithProvider {
-  return {
-    id: 'tool-provider-1',
-    name: 'test-tool',
-    author: 'test',
-    description: { en_US: 'Test tool', zh_Hans: '测试工具' },
-    icon: '/icon.svg',
-    icon_dark: '/icon-dark.svg',
-    label: { en_US: 'Test Tool', zh_Hans: '测试工具' },
-    type: 'builtin',
-    team_credentials: {},
-    is_team_authorization: false,
-    allow_delete: true,
-    labels: [],
-    tools: [],
-    meta: { version: '0.0.1' },
-    plugin_id: 'plugin-1',
-    ...overrides,
-  }
+export function createMultiRoundTrace(mode: 'iteration' | 'parallel iteration' | 'loop') {
+  const isLoop = mode === 'loop'
+  const isParallel = mode === 'parallel iteration'
+  const inputs = [1, 2, 3]
+  const roundKey = (index: number) => (isParallel ? `round-${index}` : String(index))
+  const container = createNodeTracing({
+    id: 'n1',
+    node_id: 'n1',
+    node_type: isLoop ? BlockEnum.Loop : BlockEnum.Iteration,
+    status: NodeRunningStatus.Succeeded,
+    execution_metadata: isLoop
+      ? undefined
+      : { iteration_duration_map: Object.fromEntries(inputs.map((_, i) => [roundKey(i), 0.1])) },
+  })
+  const rounds = inputs.map((arg1, index) => {
+    const parent = isLoop ? { loop_id: container.node_id } : { iteration_id: container.node_id }
+    const node = createNodeTracing({
+      id: `execution-${index}`,
+      node_id: 'n2',
+      index: index + 1,
+      ...parent,
+    })
+    const finished = createNodeTracing({
+      ...node,
+      inputs: { arg1 },
+      status: NodeRunningStatus.Succeeded,
+      execution_metadata: {
+        ...parent,
+        ...(isLoop ? { loop_index: index } : { iteration_index: index }),
+        ...(isParallel ? { parallel_mode_run_id: roundKey(index) } : {}),
+      },
+    })
+    return [
+      { type: 'started', data: node },
+      { type: 'finished', data: finished },
+    ] as const
+  })
+  const events = isParallel
+    ? [...rounds.map(([start]) => start), ...rounds.map(([, finish]) => finish).reverse()]
+    : rounds.flat()
+  return { container, events }
 }
-
-export { BlockEnum, NodeRunningStatus }

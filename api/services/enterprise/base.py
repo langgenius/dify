@@ -1,10 +1,14 @@
+import atexit
 import logging
 import os
+import threading
 from collections.abc import Mapping
-from typing import Any
+from http.cookiejar import CookieJar, DefaultCookiePolicy
+from typing import Any, ClassVar
 
 import httpx
 
+from configs import dify_config
 from core.helper.trace_id_helper import generate_traceparent_header
 from services.errors.enterprise import (
     EnterpriseAPIBadRequestError,
@@ -12,9 +16,34 @@ from services.errors.enterprise import (
     EnterpriseAPIForbiddenError,
     EnterpriseAPINotFoundError,
     EnterpriseAPIUnauthorizedError,
+    EnterpriseServiceError,
 )
 
+
+class MCPTokenError(EnterpriseServiceError):
+    """Generic failure of the IssueMCPToken RPC."""
+
+
+class MCPNoRefreshTokenError(MCPTokenError):
+    """User has no stored SSO refresh_token; ask them to re-authenticate."""
+
+    def __init__(self, description: str = ""):
+        super().__init__(description, status_code=428)
+
+
+class MCPIdentityRefreshError(MCPTokenError):
+    """IdP rejected the refresh attempt (revoked/expired session)."""
+
+    def __init__(self, description: str = ""):
+        super().__init__(description, status_code=401)
+
+
 logger = logging.getLogger(__name__)
+
+# Headers recognised by dify-enterprise's /inner/api/rbac/* endpoints.
+# Keep in sync with pkg/enterprise/service/rbac_inner_handlers.go.
+INNER_TENANT_ID_HEADER = "X-Inner-Tenant-Id"
+INNER_ACCOUNT_ID_HEADER = "X-Inner-Account-Id"
 
 
 class BaseRequest:
@@ -25,6 +54,41 @@ class BaseRequest:
     base_url = ""
     secret_key = ""
     secret_key_header = ""
+
+    _clients: ClassVar[dict[type["BaseRequest"], httpx.Client]] = {}
+    _clients_lock: ClassVar[threading.Lock] = threading.Lock()
+
+    @classmethod
+    def _get_client(cls) -> httpx.Client:
+        """Return the process-local client for this request class.
+
+        Building an ``httpx.Client`` costs several milliseconds of CPU, mostly for its TLS
+        context, and a new client cannot reuse a connection. Enterprise calls sit on request
+        admission paths, so each class keeps one client for the life of the process.
+
+        Initialize only in workers after process startup, never before forking.
+        Postcondition: every call for the same class returns the same open client, built from
+        that class's proxy settings. Connections are shared; credentials, tenant headers and
+        timeouts remain request-local. Response cookies are rejected so one call cannot
+        affect another. The pool owns shutdown; callers must not close the returned client.
+        """
+        with BaseRequest._clients_lock:
+            client = BaseRequest._clients.get(cls)
+            if client is None:
+                client = httpx.Client(
+                    mounts=cls._build_mounts(),
+                    cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
+                )
+                BaseRequest._clients[cls] = client
+            return client
+
+    @classmethod
+    def _close_clients(cls) -> None:
+        """Close this process's pooled clients during shutdown."""
+        with BaseRequest._clients_lock:
+            for client in BaseRequest._clients.values():
+                client.close()
+            BaseRequest._clients.clear()
 
     @classmethod
     def _build_mounts(cls) -> dict[str, httpx.BaseTransport] | None:
@@ -49,10 +113,17 @@ class BaseRequest:
         *,
         timeout: float | httpx.Timeout | None = None,
         raise_for_status: bool = False,
+        extra_headers: Mapping[str, str] | None = None,
     ) -> Any:
         headers = {"Content-Type": "application/json", cls.secret_key_header: cls.secret_key}
+        if extra_headers:
+            # Explicitly ignore empty values so callers can pass optional
+            # headers (e.g. `X-Inner-Account-Id`) without having to branch.
+            for key, value in extra_headers.items():
+                if value is None or value == "":
+                    continue
+                headers[key] = value
         url = f"{cls.base_url}{endpoint}"
-        mounts = cls._build_mounts()
 
         try:
             # ensure traceparent even when OTEL is disabled
@@ -62,19 +133,20 @@ class BaseRequest:
         except Exception:
             logger.debug("Failed to generate traceparent header", exc_info=True)
 
-        with httpx.Client(mounts=mounts) as client:
-            # IMPORTANT:
-            # - In httpx, passing timeout=None disables timeouts (infinite) and overrides the library default.
-            # - To preserve httpx's default timeout behavior for existing call sites, only pass the kwarg when set.
-            request_kwargs: dict[str, Any] = {"json": json, "params": params, "headers": headers}
-            if timeout is not None:
-                request_kwargs["timeout"] = timeout
+        # Callers that pass an explicit timeout keep it; everyone else gets the
+        # configured budget rather than httpx's implicit 5s default.
+        request_kwargs: dict[str, Any] = {
+            "json": json,
+            "params": params,
+            "headers": headers,
+            "timeout": timeout if timeout is not None else dify_config.ENTERPRISE_REQUEST_TIMEOUT,
+        }
 
-            response = client.request(method, url, **request_kwargs)
+        response = cls._get_client().request(method, url, **request_kwargs)
 
-            # Validate HTTP status and raise domain-specific errors
-            if not response.is_success:
-                cls._handle_error_response(response)
+        # Validate HTTP status and raise domain-specific errors
+        if not response.is_success:
+            cls._handle_error_response(response)
         return response.json()
 
     @classmethod
@@ -117,10 +189,101 @@ class BaseRequest:
             raise EnterpriseAPIError(error_message, status_code=response.status_code)
 
 
+atexit.register(BaseRequest._close_clients)
+
+
 class EnterpriseRequest(BaseRequest):
     base_url = os.environ.get("ENTERPRISE_API_URL", "ENTERPRISE_API_URL")
+    rbac_base_url = os.environ.get("ENTERPRISE_RBAC_API_URL", base_url)
     secret_key = os.environ.get("ENTERPRISE_API_SECRET_KEY", "ENTERPRISE_API_SECRET_KEY")
     secret_key_header = "Enterprise-Api-Secret-Key"
+
+    _rbac_client: ClassVar[httpx.Client | None] = None
+    _rbac_client_lock: ClassVar[threading.Lock] = threading.Lock()
+
+    @classmethod
+    def _close_rbac_clients(cls) -> None:
+        """Close this process's RBAC connections during shutdown."""
+        with cls._rbac_client_lock:
+            if cls._rbac_client is not None:
+                cls._rbac_client.close()
+                cls._rbac_client = None
+
+    @classmethod
+    def _get_rbac_client(cls) -> httpx.Client:
+        """Return a process-local client for fixed endpoint/proxy settings.
+
+        Initialize only in workers after process startup, never before forking.
+        Connections are shared; credentials and tenant headers remain request-local.
+        Response cookies are rejected so one account cannot affect another call.
+        The pool owns shutdown; callers must not close the returned client.
+        """
+        with cls._rbac_client_lock:
+            if cls._rbac_client is None:
+                cls._rbac_client = httpx.Client(
+                    mounts=cls._build_mounts(),
+                    cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
+                )
+            return cls._rbac_client
+
+    @classmethod
+    def send_inner_rbac_request(
+        cls,
+        method: str,
+        endpoint: str,
+        *,
+        tenant_id: str,
+        account_id: str | None = None,
+        json: Any | None = None,
+        params: Mapping[str, Any] | None = None,
+        timeout: float | httpx.Timeout | None = None,
+    ) -> Any:
+        """Call an /inner/api/rbac/* endpoint on dify-enterprise.
+
+        Inner RBAC endpoints require three headers on top of the standard
+        Enterprise-Api-Secret-Key: the tenant the call targets and (optionally)
+        the account acting on behalf of the workspace. This helper centralises
+        both the assertions and the header wiring so callers only have to
+        supply business payload.
+        """
+        if not tenant_id:
+            raise ValueError("tenant_id must be provided for inner RBAC requests")
+
+        inner_headers: dict[str, str] = {INNER_TENANT_ID_HEADER: tenant_id}
+        if account_id:
+            inner_headers[INNER_ACCOUNT_ID_HEADER] = account_id
+
+        if (
+            not cls.rbac_base_url.startswith("http")
+            and not cls.rbac_base_url.startswith("https")
+            and not cls.rbac_base_url
+        ):
+            raise ValueError("ENTERPRISE_RBAC_API_URL is required when RBAC_ENABLED=true")
+
+        url = f"{cls.rbac_base_url}{endpoint}"
+
+        try:
+            traceparent = generate_traceparent_header()
+            if traceparent:
+                inner_headers = dict(inner_headers)
+                inner_headers["traceparent"] = traceparent
+        except Exception:
+            logger.debug("Failed to generate traceparent header", exc_info=True)
+
+        client = cls._get_rbac_client()
+        request_kwargs: dict[str, Any] = {
+            "json": json,
+            "params": params,
+            "headers": {"Content-Type": "application/json", cls.secret_key_header: cls.secret_key, **inner_headers},
+            "timeout": timeout if timeout is not None else dify_config.ENTERPRISE_RBAC_REQUEST_TIMEOUT,
+        }
+        response = client.request(method, url, **request_kwargs)
+        if not response.is_success:
+            cls._handle_error_response(response)
+        return response.json()
+
+
+atexit.register(EnterpriseRequest._close_rbac_clients)
 
 
 class EnterprisePluginManagerRequest(BaseRequest):

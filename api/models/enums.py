@@ -1,22 +1,20 @@
 from enum import StrEnum
 
-from core.trigger.constants import (
+from constants.trigger import (
     TRIGGER_PLUGIN_NODE_TYPE,
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
+from enums import knowledge
+from enums.creator import CreatorUserRole as _CreatorUserRole
+from enums.credentials import PermissionEnum as _PermissionEnum
+from enums.provider import ProviderQuotaType as _ProviderQuotaType
 
-
-class CreatorUserRole(StrEnum):
-    ACCOUNT = "account"
-    END_USER = "end_user"
-
-    @classmethod
-    def _missing_(cls, value):
-        if value == "end-user":
-            return cls.END_USER
-        else:
-            return super()._missing_(value)
+ProcessRuleMode = knowledge.ProcessRuleMode
+DocumentCreatedFrom = knowledge.DocumentCreatedFrom
+CreatorUserRole = _CreatorUserRole
+PermissionEnum = _PermissionEnum
+ProviderQuotaType = _ProviderQuotaType
 
 
 class WorkflowRunTriggeredFrom(StrEnum):
@@ -91,14 +89,6 @@ class AppStatus(StrEnum):
     NORMAL = "normal"
 
 
-class AppMCPServerStatus(StrEnum):
-    """AppMCPServer Status Enum"""
-
-    NORMAL = "normal"
-    ACTIVE = "active"
-    INACTIVE = "inactive"
-
-
 class ConversationStatus(StrEnum):
     """Conversation Status Enum"""
 
@@ -113,14 +103,7 @@ class DataSourceType(StrEnum):
     WEBSITE_CRAWL = "website_crawl"
     LOCAL_FILE = "local_file"
     ONLINE_DOCUMENT = "online_document"
-
-
-class ProcessRuleMode(StrEnum):
-    """Dataset Process Rule Mode"""
-
-    AUTOMATIC = "automatic"
-    CUSTOM = "custom"
-    HIERARCHICAL = "hierarchical"
+    ONLINE_DRIVE = "online_drive"
 
 
 class IndexingStatus(StrEnum):
@@ -136,14 +119,6 @@ class IndexingStatus(StrEnum):
     ERROR = "error"
 
 
-class DocumentCreatedFrom(StrEnum):
-    """Document Created From"""
-
-    WEB = "web"
-    API = "api"
-    RAG_PIPELINE = "rag-pipeline"
-
-
 class ConversationFromSource(StrEnum):
     """Conversation / Message from_source"""
 
@@ -156,6 +131,15 @@ class FeedbackFromSource(StrEnum):
 
     USER = "user"
     ADMIN = "admin"
+
+
+class CustomizeTokenStrategy(StrEnum):
+    """Site token customization strategy"""
+
+    MUST = "must"
+    ALLOW = "allow"
+    NOT_ALLOW = "not_allow"
+    UUID = "uuid"
 
 
 class FeedbackRating(StrEnum):
@@ -175,6 +159,7 @@ class InvokeFrom(StrEnum):
     DEBUGGER = "debugger"
     PUBLISHED_PIPELINE = "published"
     VALIDATION = "validation"
+    OPENAPI = "openapi"
 
     @classmethod
     def value_of(cls, value: str) -> "InvokeFrom":
@@ -187,8 +172,23 @@ class InvokeFrom(StrEnum):
             InvokeFrom.EXPLORE: "explore_app",
             InvokeFrom.TRIGGER: "trigger",
             InvokeFrom.SERVICE_API: "api",
+            InvokeFrom.OPENAPI: "openapi",
         }
         return source_mapping.get(self, "dev")
+
+
+class EndUserType(StrEnum):
+    """Persisted type values for the ``end_users.type`` column."""
+
+    APP_DEPLOY = "app-deploy"
+    BROWSER = "browser"
+    MCP = "mcp"
+    OPENAPI = "openapi"
+    SERVICE_API = "service-api"
+    TRIGGER = "trigger"
+
+
+DEFAULT_END_USER_SESSION_ID = "DEFAULT-USER"
 
 
 class DocumentDocType(StrEnum):
@@ -212,6 +212,9 @@ class TagType(StrEnum):
 
     KNOWLEDGE = "knowledge"
     APP = "app"
+    AGENT = "agent"
+    SNIPPET = "snippet"
+    SKILL = "skill"
 
 
 class DatasetMetadataType(StrEnum):
@@ -220,6 +223,13 @@ class DatasetMetadataType(StrEnum):
     STRING = "string"
     NUMBER = "number"
     TIME = "time"
+
+
+class SegmentType(StrEnum):
+    """Document segment type"""
+
+    AUTOMATIC = "automatic"
+    CUSTOMIZED = "customized"
 
 
 class SegmentStatus(StrEnum):
@@ -259,6 +269,7 @@ class TidbAuthBindingStatus(StrEnum):
 
     CREATING = "CREATING"
     ACTIVE = "ACTIVE"
+    FAILED = "FAILED"
 
 
 class MessageFileBelongsTo(StrEnum):
@@ -307,19 +318,22 @@ class MessageChainType(StrEnum):
     SYSTEM = "system"
 
 
-class ProviderQuotaType(StrEnum):
-    PAID = "paid"
-    """hosted paid quota"""
+class PromptType(StrEnum):
+    """Prompt configuration type"""
 
-    FREE = "free"
-    """third-party free quota"""
+    SIMPLE = "simple"
+    ADVANCED = "advanced"
 
-    TRIAL = "trial"
-    """hosted trial quota"""
 
-    @staticmethod
-    def value_of(value: str) -> "ProviderQuotaType":
-        for member in ProviderQuotaType:
-            if member.value == value:
-                return member
-        raise ValueError(f"No matching enum found for value '{value}'")
+class ApiTokenType(StrEnum):
+    """API Token type"""
+
+    APP = "app"
+    DATASET = "dataset"
+
+
+class ApiTokenBindingResourceType(StrEnum):
+    """Kind of knowledge base a dataset API key binding row points at."""
+
+    DATASET = "dataset"
+    KNOWLEDGE_FS_SPACE = "knowledge_fs_space"

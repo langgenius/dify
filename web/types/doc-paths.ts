@@ -2,27 +2,46 @@
 // DON NOT EDIT IT MANUALLY
 //
 // Generated from: https://raw.githubusercontent.com/langgenius/dify-docs/refs/heads/main/docs.json
-// Generated at: 2026-01-30T09:14:29.304Z
 
 // Language prefixes
 export type DocLanguage = 'en' | 'zh' | 'ja'
+export type DocsProduct = 'cloud' | 'self-host'
 
 // UseDify paths
-export type UseDifyPath =
+type UseDifyPath =
   | '/use-dify/build/additional-features'
+  | '/use-dify/build/agent'
+  | '/use-dify/build/app-builder'
+  | '/use-dify/build/chatbot'
   | '/use-dify/build/goto-anything'
-  | '/use-dify/build/mcp'
+  | '/use-dify/build/new-agent/a2a-endpoint-example'
+  | '/use-dify/build/new-agent/build'
+  | '/use-dify/build/new-agent/external-agents'
+  | '/use-dify/build/new-agent/overview'
+  | '/use-dify/build/new-agent/prepare-external-agents'
   | '/use-dify/build/orchestrate-node'
   | '/use-dify/build/predefined-error-handling-logic'
   | '/use-dify/build/shortcut-key'
+  | '/use-dify/build/skills'
+  | '/use-dify/build/snippet'
+  | '/use-dify/build/text-generator'
   | '/use-dify/build/version-control'
+  | '/use-dify/build/workflow-chatflow'
+  | '/use-dify/build/workflow-collaboration'
   | '/use-dify/debug/error-type'
   | '/use-dify/debug/history-and-logs'
   | '/use-dify/debug/step-run'
   | '/use-dify/debug/variable-inspect'
   | '/use-dify/getting-started/introduction'
-  | '/use-dify/getting-started/key-concepts'
-  | '/use-dify/getting-started/quick-start'
+  | '/use-dify/knowledge-base/create-knowledge-base'
+  | '/use-dify/knowledge-base/maintain-knowledge-base'
+  | '/use-dify/knowledge-base/multimodal-retrieval'
+  | '/use-dify/knowledge-base/overview'
+  | '/use-dify/knowledge-base/retrieval-settings'
+  | '/use-dify/knowledge-base/review-indexed-documents'
+  | '/use-dify/knowledge-base/test-and-tune'
+  | '/use-dify/knowledge-base/upgrade-from-classic'
+  | '/use-dify/knowledge-base/use-knowledge-in-apps'
   | '/use-dify/knowledge/connect-external-knowledge-base'
   | '/use-dify/knowledge/create-knowledge/chunking-and-cleaning-text'
   | '/use-dify/knowledge/create-knowledge/import-text-data/readme'
@@ -31,6 +50,8 @@ export type UseDifyPath =
   | '/use-dify/knowledge/create-knowledge/introduction'
   | '/use-dify/knowledge/create-knowledge/setting-indexing-methods'
   | '/use-dify/knowledge/external-knowledge-api'
+  | '/use-dify/knowledge/file-security-scan'
+  | '/use-dify/knowledge/file-security-scan-custom-endpoint'
   | '/use-dify/knowledge/integrate-knowledge-within-application'
   | '/use-dify/knowledge/knowledge-pipeline/authorize-data-source'
   | '/use-dify/knowledge/knowledge-pipeline/create-knowledge-pipeline'
@@ -40,10 +61,11 @@ export type UseDifyPath =
   | '/use-dify/knowledge/knowledge-pipeline/readme'
   | '/use-dify/knowledge/knowledge-pipeline/upload-files'
   | '/use-dify/knowledge/knowledge-request-rate-limit'
+  | '/use-dify/knowledge/knowledge-storage-limit'
   | '/use-dify/knowledge/manage-knowledge/introduction'
-  | '/use-dify/knowledge/manage-knowledge/maintain-dataset-via-api'
   | '/use-dify/knowledge/manage-knowledge/maintain-knowledge-documents'
   | '/use-dify/knowledge/metadata'
+  | '/use-dify/knowledge/overview'
   | '/use-dify/knowledge/readme'
   | '/use-dify/knowledge/test-retrieval'
   | '/use-dify/monitor/analysis'
@@ -52,6 +74,7 @@ export type UseDifyPath =
   | '/use-dify/monitor/integrations/integrate-arize'
   | '/use-dify/monitor/integrations/integrate-langfuse'
   | '/use-dify/monitor/integrations/integrate-langsmith'
+  | '/use-dify/monitor/integrations/integrate-opentelemetry'
   | '/use-dify/monitor/integrations/integrate-opik'
   | '/use-dify/monitor/integrations/integrate-phoenix'
   | '/use-dify/monitor/integrations/integrate-weave'
@@ -61,16 +84,20 @@ export type UseDifyPath =
   | '/use-dify/nodes/code'
   | '/use-dify/nodes/doc-extractor'
   | '/use-dify/nodes/http-request'
+  | '/use-dify/nodes/human-input'
   | '/use-dify/nodes/ifelse'
   | '/use-dify/nodes/iteration'
   | '/use-dify/nodes/knowledge-retrieval'
+  | '/use-dify/nodes/knowledge-retrieval-v2'
   | '/use-dify/nodes/list-operator'
   | '/use-dify/nodes/llm'
   | '/use-dify/nodes/loop'
   | '/use-dify/nodes/output'
   | '/use-dify/nodes/parameter-extractor'
   | '/use-dify/nodes/question-classifier'
+  | '/use-dify/nodes/start'
   | '/use-dify/nodes/template'
+  | '/use-dify/nodes/tool-node-authorization'
   | '/use-dify/nodes/tools'
   | '/use-dify/nodes/trigger/overview'
   | '/use-dify/nodes/trigger/plugin-trigger'
@@ -80,51 +107,104 @@ export type UseDifyPath =
   | '/use-dify/nodes/variable-aggregator'
   | '/use-dify/nodes/variable-assigner'
   | '/use-dify/publish/README'
-  | '/use-dify/publish/developing-with-apis'
+  | '/use-dify/publish/ip-access-control'
   | '/use-dify/publish/publish-mcp'
+  | '/use-dify/publish/publish-to-marketplace'
   | '/use-dify/publish/webapp/chatflow-webapp'
   | '/use-dify/publish/webapp/embedding-in-websites'
-  | '/use-dify/publish/webapp/web-app-access'
+  | '/use-dify/publish/webapp/web-app-authorization'
   | '/use-dify/publish/webapp/web-app-settings'
   | '/use-dify/publish/webapp/workflow-webapp'
-  | '/use-dify/tutorials/article-reader'
-  | '/use-dify/tutorials/build-ai-image-generation-app'
-  | '/use-dify/tutorials/customer-service-bot'
-  | '/use-dify/tutorials/simple-chatbot'
-  | '/use-dify/tutorials/twitter-chatflow'
+  | '/use-dify/workspace/access-tokens'
   | '/use-dify/workspace/api-extension/api-extension'
   | '/use-dify/workspace/api-extension/cloudflare-worker'
   | '/use-dify/workspace/api-extension/external-data-tool-api-extension'
   | '/use-dify/workspace/api-extension/moderation-api-extension'
-  | '/use-dify/workspace/app-management'
+  | '/use-dify/workspace/app-run-limits'
+  | '/use-dify/workspace/channels/dingtalk'
+  | '/use-dify/workspace/channels/feishu-lark'
+  | '/use-dify/workspace/channels/ms-teams'
+  | '/use-dify/workspace/channels/overview'
+  | '/use-dify/workspace/channels/slack'
+  | '/use-dify/workspace/channels/wecom'
+  | '/use-dify/workspace/contacts'
+  | '/use-dify/workspace/export-import-apps'
   | '/use-dify/workspace/model-providers'
+  | '/use-dify/workspace/permission-reference'
   | '/use-dify/workspace/personal-account-management'
   | '/use-dify/workspace/plugins'
   | '/use-dify/workspace/readme'
   | '/use-dify/workspace/subscription-management'
   | '/use-dify/workspace/team-members-management'
+  | '/use-dify/workspace/tools'
 
 // UseDify node paths (without prefix)
 type ExtractNodesPath<T> = T extends `/use-dify/nodes/${infer Path}` ? Path : never
 export type UseDifyNodesPath = ExtractNodesPath<UseDifyPath>
 
-// SelfHost paths
-export type SelfHostPath =
-  | '/self-host/advanced-deployments/local-source-code'
-  | '/self-host/advanced-deployments/start-the-frontend-docker-container'
-  | '/self-host/configuration/environments'
-  | '/self-host/platform-guides/bt-panel'
-  | '/self-host/platform-guides/dify-premium'
-  | '/self-host/quick-start/docker-compose'
-  | '/self-host/quick-start/faqs'
-  | '/self-host/troubleshooting/common-issues'
-  | '/self-host/troubleshooting/docker-issues'
-  | '/self-host/troubleshooting/integrations'
-  | '/self-host/troubleshooting/storage-and-migration'
-  | '/self-host/troubleshooting/weaviate-v4-migration'
+// Home paths
+type HomePath = '/home'
+
+// Learn paths
+type LearnPath =
+  | '/learn/key-concepts'
+  | '/learn/tutorials/article-reader'
+  | '/learn/tutorials/build-ai-image-generation-app'
+  | '/learn/tutorials/customer-service-bot'
+  | '/learn/tutorials/simple-chatbot'
+  | '/learn/tutorials/twitter-chatflow'
+  | '/learn/tutorials/workflow-101/lesson-01'
+  | '/learn/tutorials/workflow-101/lesson-02'
+  | '/learn/tutorials/workflow-101/lesson-03'
+  | '/learn/tutorials/workflow-101/lesson-04'
+  | '/learn/tutorials/workflow-101/lesson-05'
+  | '/learn/tutorials/workflow-101/lesson-06'
+  | '/learn/tutorials/workflow-101/lesson-07'
+  | '/learn/tutorials/workflow-101/lesson-08'
+  | '/learn/tutorials/workflow-101/lesson-09'
+  | '/learn/tutorials/workflow-101/lesson-10'
+
+// QuickStart paths
+type QuickStartPath = '/quick-start'
+
+// ApiReference paths
+type ApiReferencePath =
+  | '/api-reference/guides/agent'
+  | '/api-reference/guides/chat'
+  | '/api-reference/guides/chatflow'
+  | '/api-reference/guides/completion'
+  | '/api-reference/guides/end-user-identity'
+  | '/api-reference/guides/errors'
+  | '/api-reference/guides/get-started'
+  | '/api-reference/guides/human-input-flow'
+  | '/api-reference/guides/knowledge'
+  | '/api-reference/guides/knowledge-base'
+  | '/api-reference/guides/knowledge-base-api'
+  | '/api-reference/guides/streaming'
+  | '/api-reference/guides/workflow'
+  | '/api-reference/guides/workspace-access-token'
+
+// Cli paths
+type CliPath =
+  | '/cli/access-tokens'
+  | '/cli/build-apps'
+  | '/cli/claude-code-and-codex-plugin'
+  | '/cli/connect-over-mcp'
+  | '/cli/create-and-update-apps-from-dsl-files'
+  | '/cli/find-and-run-commands'
+  | '/cli/get-started'
+  | '/cli/manage-sign-in'
+  | '/cli/overview'
+  | '/cli/reference/command-index'
+  | '/cli/reference/configuration'
+  | '/cli/reference/results-errors-and-exit-codes'
+  | '/cli/run-apps'
+  | '/cli/scripts-and-ci'
+  | '/cli/update-or-uninstall'
+  | '/cli/upgrade-across-1-18'
 
 // DevelopPlugin paths
-export type DevelopPluginPath =
+type DevelopPluginPath =
   | '/develop-plugin/dev-guides-and-walkthroughs/agent-strategy-plugin'
   | '/develop-plugin/dev-guides-and-walkthroughs/cheatsheet'
   | '/develop-plugin/dev-guides-and-walkthroughs/creating-new-model-provider'
@@ -153,168 +233,350 @@ export type DevelopPluginPath =
   | '/develop-plugin/features-and-specs/plugin-types/plugin-logging'
   | '/develop-plugin/features-and-specs/plugin-types/remote-debug-a-plugin'
   | '/develop-plugin/features-and-specs/plugin-types/tool'
+  | '/develop-plugin/getting-started/choose-plugin-type'
   | '/develop-plugin/getting-started/cli'
   | '/develop-plugin/getting-started/getting-started-dify-plugin'
   | '/develop-plugin/publishing/faq/faq'
-  | '/develop-plugin/publishing/marketplace-listing/plugin-auto-publish-pr'
   | '/develop-plugin/publishing/marketplace-listing/release-by-file'
   | '/develop-plugin/publishing/marketplace-listing/release-overview'
-  | '/develop-plugin/publishing/marketplace-listing/release-to-dify-marketplace'
   | '/develop-plugin/publishing/marketplace-listing/release-to-individual-github-repo'
+  | '/develop-plugin/publishing/marketplace-listing/submit-plugin-to-marketplace'
   | '/develop-plugin/publishing/standards/contributor-covenant-code-of-conduct'
   | '/develop-plugin/publishing/standards/privacy-protection-guidelines'
   | '/develop-plugin/publishing/standards/third-party-signature-verification'
 
-// API Reference paths (English, use apiReferencePathTranslations for other languages)
-export type ApiReferencePath =
+// Deploy paths
+type DeployPath =
+  | '/deploy/advanced-deployments/local-source-code'
+  | '/deploy/advanced-deployments/start-the-frontend-docker-container'
+  | '/deploy/configuration/environments'
+  | '/deploy/overview'
+  | '/deploy/platform-guides/bt-panel'
+  | '/deploy/platform-guides/dify-premium'
+  | '/deploy/quick-start/docker-compose'
+  | '/deploy/quick-start/faqs'
+  | '/deploy/troubleshooting/common-issues'
+  | '/deploy/troubleshooting/docker-issues'
+  | '/deploy/troubleshooting/integrations'
+  | '/deploy/troubleshooting/storage-and-migration'
+  | '/deploy/troubleshooting/weaviate-server-migration-path'
+  | '/deploy/troubleshooting/weaviate-v4-migration'
+
+// API Reference endpoint paths
+type ApiEndpointReferencePath =
+  | '/api-reference/annotations/configure-annotation-reply'
   | '/api-reference/annotations/create-annotation'
   | '/api-reference/annotations/delete-annotation'
-  | '/api-reference/annotations/get-annotation-list'
-  | '/api-reference/annotations/initial-annotation-reply-settings'
-  | '/api-reference/annotations/query-initial-annotation-reply-settings-task-status'
+  | '/api-reference/annotations/get-annotation-reply-job-status'
+  | '/api-reference/annotations/list-annotations'
   | '/api-reference/annotations/update-annotation'
-  | '/api-reference/application/get-application-basic-information'
-  | '/api-reference/application/get-application-meta-information'
-  | '/api-reference/application/get-application-parameters-information'
-  | '/api-reference/application/get-application-webapp-settings'
-  | '/api-reference/chat/next-suggested-questions'
-  | '/api-reference/chat/send-chat-message'
-  | '/api-reference/chat/stop-chat-message-generation'
-  | '/api-reference/chatflow/next-suggested-questions'
-  | '/api-reference/chatflow/send-chat-message'
-  | '/api-reference/chatflow/stop-advanced-chat-message-generation'
-  | '/api-reference/chunks/add-chunks-to-a-document'
+  | '/api-reference/applications/get-app-info'
+  | '/api-reference/applications/get-app-meta'
+  | '/api-reference/applications/get-app-parameters'
+  | '/api-reference/applications/get-app-webapp-settings'
+  | '/api-reference/audio/convert-audio-to-text'
+  | '/api-reference/audio/convert-text-to-audio'
+  | '/api-reference/chat-messages/get-next-suggested-questions'
+  | '/api-reference/chat-messages/send-chat-message'
+  | '/api-reference/chat-messages/stop-chat-message-generation'
   | '/api-reference/chunks/create-child-chunk'
-  | '/api-reference/chunks/delete-a-chunk-in-a-document'
+  | '/api-reference/chunks/create-chunks'
   | '/api-reference/chunks/delete-child-chunk'
-  | '/api-reference/chunks/get-a-chunk-details-in-a-document'
-  | '/api-reference/chunks/get-child-chunks'
-  | '/api-reference/chunks/get-chunks-from-a-document'
-  | '/api-reference/chunks/update-a-chunk-in-a-document'
+  | '/api-reference/chunks/delete-chunk'
+  | '/api-reference/chunks/get-chunk'
+  | '/api-reference/chunks/list-child-chunks'
+  | '/api-reference/chunks/list-chunks'
   | '/api-reference/chunks/update-child-chunk'
-  | '/api-reference/completion/create-completion-message'
-  | '/api-reference/completion/stop-generate'
-  | '/api-reference/conversations/conversation-rename'
+  | '/api-reference/chunks/update-chunk'
+  | '/api-reference/completion-messages/send-completion-message'
+  | '/api-reference/completion-messages/stop-completion-message-generation'
   | '/api-reference/conversations/delete-conversation'
-  | '/api-reference/conversations/get-conversation-history-messages'
-  | '/api-reference/conversations/get-conversation-variables'
-  | '/api-reference/conversations/get-conversations'
-  | '/api-reference/datasets/create-an-empty-knowledge-base'
-  | '/api-reference/datasets/delete-a-knowledge-base'
-  | '/api-reference/datasets/get-knowledge-base-details'
-  | '/api-reference/datasets/get-knowledge-base-list'
-  | '/api-reference/datasets/retrieve-chunks-from-a-knowledge-base-/-test-retrieval'
-  | '/api-reference/datasets/update-knowledge-base'
-  | '/api-reference/documents/create-a-document-from-a-file'
-  | '/api-reference/documents/create-a-document-from-text'
-  | '/api-reference/documents/delete-a-document'
-  | '/api-reference/documents/get-document-detail'
-  | '/api-reference/documents/get-document-embedding-status-(progress)'
-  | '/api-reference/documents/get-the-document-list-of-a-knowledge-base'
-  | '/api-reference/documents/update-a-document-with-a-file'
-  | '/api-reference/documents/update-a-document-with-text'
-  | '/api-reference/documents/update-document-status'
-  | '/api-reference/feedback/get-feedbacks-of-application'
-  | '/api-reference/feedback/message-feedback'
-  | '/api-reference/files/file-preview'
-  | '/api-reference/files/file-upload'
-  | '/api-reference/files/file-upload-for-workflow'
-  | '/api-reference/metadata-&-tags/bind-dataset-to-knowledge-base-type-tag'
-  | '/api-reference/metadata-&-tags/create-new-knowledge-base-type-tag'
-  | '/api-reference/metadata-&-tags/delete-knowledge-base-type-tag'
-  | '/api-reference/metadata-&-tags/get-knowledge-base-type-tags'
-  | '/api-reference/metadata-&-tags/modify-knowledge-base-type-tag-name'
-  | '/api-reference/metadata-&-tags/query-tags-bound-to-a-dataset'
-  | '/api-reference/metadata-&-tags/unbind-dataset-and-knowledge-base-type-tag'
-  | '/api-reference/models/get-available-embedding-models'
-  | '/api-reference/tts/speech-to-text'
-  | '/api-reference/tts/text-to-audio'
-  | '/api-reference/workflow-execution/execute-workflow'
-  | '/api-reference/workflow-execution/get-workflow-logs'
-  | '/api-reference/workflow-execution/get-workflow-run-detail'
-  | '/api-reference/workflow-execution/stop-workflow-task-generation'
+  | '/api-reference/conversations/list-conversation-messages'
+  | '/api-reference/conversations/list-conversation-variables'
+  | '/api-reference/conversations/list-conversations'
+  | '/api-reference/conversations/rename-conversation'
+  | '/api-reference/conversations/update-conversation-variable'
+  | '/api-reference/deletion-jobs/get-deletion-batch'
+  | '/api-reference/deletion-jobs/get-deletion-job'
+  | '/api-reference/documents-and-chunks/delete-document'
+  | '/api-reference/documents-and-chunks/delete-document-file'
+  | '/api-reference/documents-and-chunks/delete-document-files-in-batch'
+  | '/api-reference/documents-and-chunks/get-chunk'
+  | '/api-reference/documents-and-chunks/get-document'
+  | '/api-reference/documents-and-chunks/get-document-by-file'
+  | '/api-reference/documents-and-chunks/get-document-file'
+  | '/api-reference/documents-and-chunks/get-document-outline'
+  | '/api-reference/documents-and-chunks/list-chunks'
+  | '/api-reference/documents-and-chunks/list-document-files'
+  | '/api-reference/documents-and-chunks/list-document-revisions'
+  | '/api-reference/documents-and-chunks/list-documents'
+  | '/api-reference/documents-and-chunks/re-index-documents'
+  | '/api-reference/documents-and-chunks/update-document-metadata'
+  | '/api-reference/documents/create-document-by-file'
+  | '/api-reference/documents/create-document-by-text'
+  | '/api-reference/documents/delete-document'
+  | '/api-reference/documents/download-document'
+  | '/api-reference/documents/download-documents-as-zip'
+  | '/api-reference/documents/get-document'
+  | '/api-reference/documents/get-document-indexing-status'
+  | '/api-reference/documents/list-documents'
+  | '/api-reference/documents/update-document'
+  | '/api-reference/documents/update-document-by-file'
+  | '/api-reference/documents/update-document-by-text'
+  | '/api-reference/documents/update-document-status-in-batch'
+  | '/api-reference/end-users/get-end-user-info'
+  | '/api-reference/feedback/list-app-feedbacks'
+  | '/api-reference/feedback/submit-message-feedback'
+  | '/api-reference/files/download-file'
+  | '/api-reference/files/upload-file'
+  | '/api-reference/human-input/get-human-input-form'
+  | '/api-reference/human-input/submit-human-input-form'
+  | '/api-reference/indexing-tasks/cancel-indexing-task'
+  | '/api-reference/indexing-tasks/get-bulk-task'
+  | '/api-reference/indexing-tasks/get-document-indexing-task'
+  | '/api-reference/indexing-tasks/get-indexing-task'
+  | '/api-reference/indexing-tasks/list-background-tasks'
+  | '/api-reference/indexing-tasks/list-document-indexing-tasks'
+  | '/api-reference/indexing-tasks/retry-indexing-task'
+  | '/api-reference/knowledge-bases/create-an-empty-knowledge-base'
+  | '/api-reference/knowledge-bases/delete-knowledge-base'
+  | '/api-reference/knowledge-bases/get-knowledge-base'
+  | '/api-reference/knowledge-bases/list-knowledge-bases'
+  | '/api-reference/knowledge-bases/retrieve-chunks-from-a-knowledge-base-/-test-retrieval'
+  | '/api-reference/knowledge-bases/update-knowledge-base'
+  | '/api-reference/knowledge-pipeline/list-datasource-plugins'
+  | '/api-reference/knowledge-pipeline/run-datasource-node'
+  | '/api-reference/knowledge-pipeline/run-pipeline'
+  | '/api-reference/knowledge-pipeline/upload-pipeline-file'
+  | '/api-reference/metadata/create-metadata-field'
+  | '/api-reference/metadata/delete-metadata-field'
+  | '/api-reference/metadata/get-built-in-metadata-fields'
+  | '/api-reference/metadata/list-metadata-fields'
+  | '/api-reference/metadata/update-built-in-metadata-field'
+  | '/api-reference/metadata/update-document-metadata-in-batch'
+  | '/api-reference/metadata/update-metadata-field'
+  | '/api-reference/models/get-available-models'
+  | '/api-reference/queries/create-query-token'
+  | '/api-reference/queries/run-query'
+  | '/api-reference/query-records/get-query-record'
+  | '/api-reference/query-records/list-missing-chunks'
+  | '/api-reference/query-records/list-query-chunks'
+  | '/api-reference/query-records/list-query-conflicts'
+  | '/api-reference/query-records/list-query-records'
+  | '/api-reference/research-tasks/cancel-research-task'
+  | '/api-reference/research-tasks/create-research-task'
+  | '/api-reference/research-tasks/get-research-task'
+  | '/api-reference/research-tasks/list-research-task-results'
+  | '/api-reference/research-tasks/list-research-tasks'
+  | '/api-reference/research-tasks/plan-research-task'
+  | '/api-reference/settings/get-knowledge-base-settings'
+  | '/api-reference/settings/get-settings-migration'
+  | '/api-reference/settings/update-knowledge-base-settings'
+  | '/api-reference/source-syncs-and-imports/cancel-source-run'
+  | '/api-reference/source-syncs-and-imports/get-source-run'
+  | '/api-reference/source-syncs-and-imports/import-selected-pages'
+  | '/api-reference/source-syncs-and-imports/import-source-items'
+  | '/api-reference/source-syncs-and-imports/import-website-pages'
+  | '/api-reference/source-syncs-and-imports/list-crawl-preview-pages'
+  | '/api-reference/source-syncs-and-imports/list-source-runs'
+  | '/api-reference/source-syncs-and-imports/preview-website-crawl'
+  | '/api-reference/source-syncs-and-imports/retry-source-run'
+  | '/api-reference/source-syncs-and-imports/sync-source'
+  | '/api-reference/sources/create-source'
+  | '/api-reference/sources/delete-source'
+  | '/api-reference/sources/get-source'
+  | '/api-reference/sources/get-sync-policy'
+  | '/api-reference/sources/list-source-connections'
+  | '/api-reference/sources/list-source-files'
+  | '/api-reference/sources/list-source-pages'
+  | '/api-reference/sources/list-sources'
+  | '/api-reference/sources/test-source-credentials'
+  | '/api-reference/sources/update-source'
+  | '/api-reference/sources/update-sync-policy'
+  | '/api-reference/tags/create-knowledge-tag'
+  | '/api-reference/tags/create-tag-binding'
+  | '/api-reference/tags/delete-knowledge-tag'
+  | '/api-reference/tags/delete-tag-binding'
+  | '/api-reference/tags/get-knowledge-base-tags'
+  | '/api-reference/tags/list-knowledge-tags'
+  | '/api-reference/tags/update-knowledge-tag'
+  | '/api-reference/workflow-runs/get-workflow-run-detail'
+  | '/api-reference/workflow-runs/list-workflow-logs'
+  | '/api-reference/workflow-runs/run-workflow'
+  | '/api-reference/workflow-runs/run-workflow-by-id'
+  | '/api-reference/workflow-runs/stop-workflow-task'
+  | '/api-reference/workflow-runs/stream-workflow-events'
 
 // Base path without language prefix
-export type DocPathWithoutLangBase =
+type DocPathWithoutLangBase =
   | UseDifyPath
-  | SelfHostPath
-  | DevelopPluginPath
+  | HomePath
+  | LearnPath
+  | QuickStartPath
   | ApiReferencePath
+  | CliPath
+  | DevelopPluginPath
+  | DeployPath
+  | ApiEndpointReferencePath
 
 // Combined path without language prefix (supports optional #anchor)
-export type DocPathWithoutLang =
-  | DocPathWithoutLangBase
-  | `${DocPathWithoutLangBase}#${string}`
+export type DocPathWithoutLang = DocPathWithoutLangBase | `${DocPathWithoutLangBase}#${string}`
 
-// Full documentation path with language prefix
-export type DifyDocPath = `${DocLanguage}/${DocPathWithoutLang}`
+// Product availability for productless docs paths
+export const docPathProductAvailability = {
+  '/deploy/advanced-deployments/local-source-code': ['self-host'],
+  '/deploy/advanced-deployments/start-the-frontend-docker-container': ['self-host'],
+  '/deploy/configuration/environments': ['self-host'],
+  '/deploy/overview': ['self-host'],
+  '/deploy/platform-guides/bt-panel': ['self-host'],
+  '/deploy/platform-guides/dify-premium': ['self-host'],
+  '/deploy/quick-start/docker-compose': ['self-host'],
+  '/deploy/quick-start/faqs': ['self-host'],
+  '/deploy/troubleshooting/common-issues': ['self-host'],
+  '/deploy/troubleshooting/docker-issues': ['self-host'],
+  '/deploy/troubleshooting/integrations': ['self-host'],
+  '/deploy/troubleshooting/storage-and-migration': ['self-host'],
+  '/deploy/troubleshooting/weaviate-server-migration-path': ['self-host'],
+  '/deploy/troubleshooting/weaviate-v4-migration': ['self-host'],
+  '/use-dify/build/additional-features': ['cloud', 'self-host'],
+  '/use-dify/build/agent': ['cloud', 'self-host'],
+  '/use-dify/build/app-builder': ['self-host'],
+  '/use-dify/build/chatbot': ['cloud', 'self-host'],
+  '/use-dify/build/goto-anything': ['cloud', 'self-host'],
+  '/use-dify/build/new-agent/a2a-endpoint-example': ['cloud', 'self-host'],
+  '/use-dify/build/new-agent/build': ['cloud', 'self-host'],
+  '/use-dify/build/new-agent/external-agents': ['cloud', 'self-host'],
+  '/use-dify/build/new-agent/overview': ['cloud', 'self-host'],
+  '/use-dify/build/new-agent/prepare-external-agents': ['cloud', 'self-host'],
+  '/use-dify/build/orchestrate-node': ['cloud', 'self-host'],
+  '/use-dify/build/predefined-error-handling-logic': ['cloud', 'self-host'],
+  '/use-dify/build/shortcut-key': ['cloud', 'self-host'],
+  '/use-dify/build/skills': ['self-host'],
+  '/use-dify/build/snippet': ['cloud', 'self-host'],
+  '/use-dify/build/text-generator': ['cloud', 'self-host'],
+  '/use-dify/build/version-control': ['cloud', 'self-host'],
+  '/use-dify/build/workflow-chatflow': ['cloud', 'self-host'],
+  '/use-dify/build/workflow-collaboration': ['cloud', 'self-host'],
+  '/use-dify/debug/error-type': ['cloud', 'self-host'],
+  '/use-dify/debug/history-and-logs': ['cloud', 'self-host'],
+  '/use-dify/debug/step-run': ['cloud', 'self-host'],
+  '/use-dify/debug/variable-inspect': ['cloud', 'self-host'],
+  '/use-dify/getting-started/introduction': ['cloud', 'self-host'],
+  '/use-dify/knowledge-base/create-knowledge-base': ['cloud'],
+  '/use-dify/knowledge-base/maintain-knowledge-base': ['cloud'],
+  '/use-dify/knowledge-base/multimodal-retrieval': ['cloud'],
+  '/use-dify/knowledge-base/overview': ['cloud'],
+  '/use-dify/knowledge-base/retrieval-settings': ['cloud'],
+  '/use-dify/knowledge-base/review-indexed-documents': ['cloud'],
+  '/use-dify/knowledge-base/test-and-tune': ['cloud'],
+  '/use-dify/knowledge-base/upgrade-from-classic': ['cloud'],
+  '/use-dify/knowledge-base/use-knowledge-in-apps': ['cloud'],
+  '/use-dify/knowledge/connect-external-knowledge-base': ['cloud', 'self-host'],
+  '/use-dify/knowledge/create-knowledge/chunking-and-cleaning-text': ['cloud', 'self-host'],
+  '/use-dify/knowledge/create-knowledge/import-text-data/readme': ['cloud', 'self-host'],
+  '/use-dify/knowledge/create-knowledge/import-text-data/sync-from-notion': ['cloud', 'self-host'],
+  '/use-dify/knowledge/create-knowledge/import-text-data/sync-from-website': ['cloud', 'self-host'],
+  '/use-dify/knowledge/create-knowledge/introduction': ['cloud', 'self-host'],
+  '/use-dify/knowledge/create-knowledge/setting-indexing-methods': ['cloud', 'self-host'],
+  '/use-dify/knowledge/external-knowledge-api': ['cloud', 'self-host'],
+  '/use-dify/knowledge/file-security-scan': ['self-host'],
+  '/use-dify/knowledge/file-security-scan-custom-endpoint': ['self-host'],
+  '/use-dify/knowledge/integrate-knowledge-within-application': ['cloud', 'self-host'],
+  '/use-dify/knowledge/knowledge-pipeline/authorize-data-source': ['cloud', 'self-host'],
+  '/use-dify/knowledge/knowledge-pipeline/create-knowledge-pipeline': ['cloud', 'self-host'],
+  '/use-dify/knowledge/knowledge-pipeline/knowledge-pipeline-orchestration': ['cloud', 'self-host'],
+  '/use-dify/knowledge/knowledge-pipeline/manage-knowledge-base': ['cloud', 'self-host'],
+  '/use-dify/knowledge/knowledge-pipeline/publish-knowledge-pipeline': ['cloud', 'self-host'],
+  '/use-dify/knowledge/knowledge-pipeline/readme': ['cloud', 'self-host'],
+  '/use-dify/knowledge/knowledge-pipeline/upload-files': ['cloud', 'self-host'],
+  '/use-dify/knowledge/knowledge-request-rate-limit': ['cloud'],
+  '/use-dify/knowledge/knowledge-storage-limit': ['cloud'],
+  '/use-dify/knowledge/manage-knowledge/introduction': ['cloud', 'self-host'],
+  '/use-dify/knowledge/manage-knowledge/maintain-knowledge-documents': ['cloud', 'self-host'],
+  '/use-dify/knowledge/metadata': ['cloud', 'self-host'],
+  '/use-dify/knowledge/overview': ['cloud'],
+  '/use-dify/knowledge/readme': ['cloud', 'self-host'],
+  '/use-dify/knowledge/test-retrieval': ['cloud', 'self-host'],
+  '/use-dify/monitor/analysis': ['cloud', 'self-host'],
+  '/use-dify/monitor/annotation-reply': ['cloud', 'self-host'],
+  '/use-dify/monitor/integrations/integrate-aliyun': ['cloud', 'self-host'],
+  '/use-dify/monitor/integrations/integrate-arize': ['cloud', 'self-host'],
+  '/use-dify/monitor/integrations/integrate-langfuse': ['cloud', 'self-host'],
+  '/use-dify/monitor/integrations/integrate-langsmith': ['cloud', 'self-host'],
+  '/use-dify/monitor/integrations/integrate-opentelemetry': ['cloud', 'self-host'],
+  '/use-dify/monitor/integrations/integrate-opik': ['cloud', 'self-host'],
+  '/use-dify/monitor/integrations/integrate-phoenix': ['cloud', 'self-host'],
+  '/use-dify/monitor/integrations/integrate-weave': ['cloud', 'self-host'],
+  '/use-dify/monitor/logs': ['cloud', 'self-host'],
+  '/use-dify/nodes/agent': ['cloud', 'self-host'],
+  '/use-dify/nodes/answer': ['cloud', 'self-host'],
+  '/use-dify/nodes/code': ['cloud', 'self-host'],
+  '/use-dify/nodes/doc-extractor': ['cloud', 'self-host'],
+  '/use-dify/nodes/http-request': ['cloud', 'self-host'],
+  '/use-dify/nodes/human-input': ['cloud', 'self-host'],
+  '/use-dify/nodes/ifelse': ['cloud', 'self-host'],
+  '/use-dify/nodes/iteration': ['cloud', 'self-host'],
+  '/use-dify/nodes/knowledge-retrieval': ['cloud', 'self-host'],
+  '/use-dify/nodes/knowledge-retrieval-v2': ['cloud'],
+  '/use-dify/nodes/list-operator': ['cloud', 'self-host'],
+  '/use-dify/nodes/llm': ['cloud', 'self-host'],
+  '/use-dify/nodes/loop': ['cloud', 'self-host'],
+  '/use-dify/nodes/output': ['cloud', 'self-host'],
+  '/use-dify/nodes/parameter-extractor': ['cloud', 'self-host'],
+  '/use-dify/nodes/question-classifier': ['cloud', 'self-host'],
+  '/use-dify/nodes/start': ['cloud', 'self-host'],
+  '/use-dify/nodes/template': ['cloud', 'self-host'],
+  '/use-dify/nodes/tool-node-authorization': ['self-host'],
+  '/use-dify/nodes/tools': ['cloud', 'self-host'],
+  '/use-dify/nodes/trigger/overview': ['cloud', 'self-host'],
+  '/use-dify/nodes/trigger/plugin-trigger': ['cloud', 'self-host'],
+  '/use-dify/nodes/trigger/schedule-trigger': ['cloud', 'self-host'],
+  '/use-dify/nodes/trigger/webhook-trigger': ['cloud', 'self-host'],
+  '/use-dify/nodes/user-input': ['cloud', 'self-host'],
+  '/use-dify/nodes/variable-aggregator': ['cloud', 'self-host'],
+  '/use-dify/nodes/variable-assigner': ['cloud', 'self-host'],
+  '/use-dify/publish/README': ['cloud', 'self-host'],
+  '/use-dify/publish/ip-access-control': ['cloud'],
+  '/use-dify/publish/publish-mcp': ['cloud', 'self-host'],
+  '/use-dify/publish/publish-to-marketplace': ['cloud', 'self-host'],
+  '/use-dify/publish/webapp/chatflow-webapp': ['cloud', 'self-host'],
+  '/use-dify/publish/webapp/embedding-in-websites': ['cloud', 'self-host'],
+  '/use-dify/publish/webapp/web-app-authorization': ['self-host'],
+  '/use-dify/publish/webapp/web-app-settings': ['cloud', 'self-host'],
+  '/use-dify/publish/webapp/workflow-webapp': ['cloud', 'self-host'],
+  '/use-dify/workspace/access-tokens': ['self-host'],
+  '/use-dify/workspace/api-extension/api-extension': ['cloud', 'self-host'],
+  '/use-dify/workspace/api-extension/cloudflare-worker': ['cloud', 'self-host'],
+  '/use-dify/workspace/api-extension/external-data-tool-api-extension': ['cloud', 'self-host'],
+  '/use-dify/workspace/api-extension/moderation-api-extension': ['cloud', 'self-host'],
+  '/use-dify/workspace/app-run-limits': ['cloud'],
+  '/use-dify/workspace/channels/dingtalk': ['self-host'],
+  '/use-dify/workspace/channels/feishu-lark': ['self-host'],
+  '/use-dify/workspace/channels/ms-teams': ['self-host'],
+  '/use-dify/workspace/channels/overview': ['self-host'],
+  '/use-dify/workspace/channels/slack': ['self-host'],
+  '/use-dify/workspace/channels/wecom': ['self-host'],
+  '/use-dify/workspace/contacts': ['self-host'],
+  '/use-dify/workspace/export-import-apps': ['cloud', 'self-host'],
+  '/use-dify/workspace/model-providers': ['cloud', 'self-host'],
+  '/use-dify/workspace/permission-reference': ['cloud'],
+  '/use-dify/workspace/personal-account-management': ['cloud', 'self-host'],
+  '/use-dify/workspace/plugins': ['cloud', 'self-host'],
+  '/use-dify/workspace/readme': ['cloud', 'self-host'],
+  '/use-dify/workspace/subscription-management': ['cloud'],
+  '/use-dify/workspace/team-members-management': ['cloud', 'self-host'],
+  '/use-dify/workspace/tools': ['cloud', 'self-host'],
+} as const satisfies Record<string, readonly DocsProduct[]>
 
-// API Reference path translations (English -> other languages)
-export const apiReferencePathTranslations: Record<string, { zh?: string; ja?: string }> = {
-  '/api-reference/annotations/create-annotation': { zh: '/api-reference/标注管理/创建标注' },
-  '/api-reference/annotations/delete-annotation': { zh: '/api-reference/标注管理/删除标注' },
-  '/api-reference/annotations/get-annotation-list': { zh: '/api-reference/标注管理/获取标注列表' },
-  '/api-reference/annotations/initial-annotation-reply-settings': { zh: '/api-reference/标注管理/标注回复初始设置' },
-  '/api-reference/annotations/query-initial-annotation-reply-settings-task-status': { zh: '/api-reference/标注管理/查询标注回复初始设置任务状态' },
-  '/api-reference/annotations/update-annotation': { zh: '/api-reference/标注管理/更新标注' },
-  '/api-reference/application/get-application-basic-information': { zh: '/api-reference/应用设置/获取应用基本信息', ja: '/api-reference/アプリケーション情報/アプリケーションの基本情報を取得' },
-  '/api-reference/application/get-application-meta-information': { zh: '/api-reference/应用配置/获取应用meta信息', ja: '/api-reference/アプリケーション設定/アプリケーションのメタ情報を取得' },
-  '/api-reference/application/get-application-parameters-information': { zh: '/api-reference/应用设置/获取应用参数', ja: '/api-reference/アプリケーション情報/アプリケーションのパラメータ情報を取得' },
-  '/api-reference/application/get-application-webapp-settings': { zh: '/api-reference/应用设置/获取应用-webapp-设置', ja: '/api-reference/アプリケーション情報/アプリのwebapp設定を取得' },
-  '/api-reference/chat/next-suggested-questions': { zh: '/api-reference/对话消息/获取下一轮建议问题列表', ja: '/api-reference/チャットメッセージ/次の推奨質問' },
-  '/api-reference/chat/send-chat-message': { zh: '/api-reference/对话消息/发送对话消息', ja: '/api-reference/チャットメッセージ/チャットメッセージを送信' },
-  '/api-reference/chat/stop-chat-message-generation': { zh: '/api-reference/对话消息/停止响应', ja: '/api-reference/チャットメッセージ/生成停止' },
-  '/api-reference/chatflow/next-suggested-questions': { zh: '/api-reference/对话消息/获取下一轮建议问题列表', ja: '/api-reference/チャットメッセージ/次の推奨質問' },
-  '/api-reference/chatflow/send-chat-message': { zh: '/api-reference/对话消息/发送对话消息', ja: '/api-reference/チャットメッセージ/チャットメッセージを送信' },
-  '/api-reference/chatflow/stop-advanced-chat-message-generation': { zh: '/api-reference/对话消息/停止响应', ja: '/api-reference/チャットメッセージ/生成を停止' },
-  '/api-reference/chunks/add-chunks-to-a-document': { zh: '/api-reference/文档块/向文档添加块', ja: '/api-reference/チャンク/ドキュメントにチャンクを追加' },
-  '/api-reference/chunks/create-child-chunk': { zh: '/api-reference/文档块/创建子块', ja: '/api-reference/チャンク/子チャンクを作成' },
-  '/api-reference/chunks/delete-a-chunk-in-a-document': { zh: '/api-reference/文档块/删除文档中的块', ja: '/api-reference/チャンク/ドキュメント内のチャンクを削除' },
-  '/api-reference/chunks/delete-child-chunk': { zh: '/api-reference/文档块/删除子块', ja: '/api-reference/チャンク/子チャンクを削除' },
-  '/api-reference/chunks/get-a-chunk-details-in-a-document': { zh: '/api-reference/文档块/获取文档中的块详情', ja: '/api-reference/チャンク/ドキュメント内のチャンク詳細を取得' },
-  '/api-reference/chunks/get-child-chunks': { zh: '/api-reference/文档块/获取子块', ja: '/api-reference/チャンク/子チャンクを取得' },
-  '/api-reference/chunks/get-chunks-from-a-document': { zh: '/api-reference/文档块/从文档获取块', ja: '/api-reference/チャンク/ドキュメントからチャンクを取得' },
-  '/api-reference/chunks/update-a-chunk-in-a-document': { zh: '/api-reference/文档块/更新文档中的块', ja: '/api-reference/チャンク/ドキュメント内のチャンクを更新' },
-  '/api-reference/chunks/update-child-chunk': { zh: '/api-reference/文档块/更新子块', ja: '/api-reference/チャンク/子チャンクを更新' },
-  '/api-reference/completion/create-completion-message': { zh: '/api-reference/文本生成/发送消息', ja: '/api-reference/完了メッセージ/完了メッセージの作成' },
-  '/api-reference/completion/stop-generate': { zh: '/api-reference/文本生成/停止响应', ja: '/api-reference/完了メッセージ/生成の停止' },
-  '/api-reference/conversations/conversation-rename': { zh: '/api-reference/会话管理/会话重命名', ja: '/api-reference/会話管理/会話の名前を変更' },
-  '/api-reference/conversations/delete-conversation': { zh: '/api-reference/会话管理/删除会话', ja: '/api-reference/会話管理/会話を削除' },
-  '/api-reference/conversations/get-conversation-history-messages': { zh: '/api-reference/会话管理/获取会话历史消息', ja: '/api-reference/会話管理/会話履歴メッセージを取得' },
-  '/api-reference/conversations/get-conversation-variables': { zh: '/api-reference/会话管理/获取对话变量', ja: '/api-reference/会話管理/会話変数の取得' },
-  '/api-reference/conversations/get-conversations': { zh: '/api-reference/会话管理/获取会话列表', ja: '/api-reference/会話管理/会話を取得' },
-  '/api-reference/datasets/create-an-empty-knowledge-base': { zh: '/api-reference/数据集/创建空知识库', ja: '/api-reference/データセット/空のナレッジベースを作成' },
-  '/api-reference/datasets/delete-a-knowledge-base': { zh: '/api-reference/数据集/删除知识库', ja: '/api-reference/データセット/ナレッジベースを削除' },
-  '/api-reference/datasets/get-knowledge-base-details': { zh: '/api-reference/数据集/获取知识库详情', ja: '/api-reference/データセット/ナレッジベース詳細を取得' },
-  '/api-reference/datasets/get-knowledge-base-list': { zh: '/api-reference/数据集/获取知识库列表', ja: '/api-reference/データセット/ナレッジベースリストを取得' },
-  '/api-reference/datasets/retrieve-chunks-from-a-knowledge-base-/-test-retrieval': { zh: '/api-reference/数据集/从知识库检索块-/-测试检索', ja: '/api-reference/データセット/ナレッジベースからチャンクを取得-/-テスト検索' },
-  '/api-reference/datasets/update-knowledge-base': { zh: '/api-reference/数据集/更新知识库', ja: '/api-reference/データセット/ナレッジベースを更新' },
-  '/api-reference/documents/create-a-document-from-a-file': { zh: '/api-reference/文档/从文件创建文档', ja: '/api-reference/ドキュメント/ファイルからドキュメントを作成' },
-  '/api-reference/documents/create-a-document-from-text': { zh: '/api-reference/文档/从文本创建文档', ja: '/api-reference/ドキュメント/テキストからドキュメントを作成' },
-  '/api-reference/documents/delete-a-document': { zh: '/api-reference/文档/删除文档', ja: '/api-reference/ドキュメント/ドキュメントを削除' },
-  '/api-reference/documents/get-document-detail': { zh: '/api-reference/文档/获取文档详情', ja: '/api-reference/ドキュメント/ドキュメント詳細を取得' },
-  '/api-reference/documents/get-document-embedding-status-(progress)': { zh: '/api-reference/文档/获取文档嵌入状态（进度）', ja: '/api-reference/ドキュメント/ドキュメント埋め込みステータス（進捗）を取得' },
-  '/api-reference/documents/get-the-document-list-of-a-knowledge-base': { zh: '/api-reference/文档/获取知识库的文档列表', ja: '/api-reference/ドキュメント/ナレッジベースのドキュメントリストを取得' },
-  '/api-reference/documents/update-a-document-with-a-file': { zh: '/api-reference/文档/用文件更新文档', ja: '/api-reference/ドキュメント/ファイルでドキュメントを更新' },
-  '/api-reference/documents/update-a-document-with-text': { zh: '/api-reference/文档/用文本更新文档', ja: '/api-reference/ドキュメント/テキストでドキュメントを更新' },
-  '/api-reference/documents/update-document-status': { zh: '/api-reference/文档/更新文档状态', ja: '/api-reference/ドキュメント/ドキュメントステータスを更新' },
-  '/api-reference/feedback/get-feedbacks-of-application': { zh: '/api-reference/反馈/获取应用反馈列表', ja: '/api-reference/メッセージフィードバック/アプリのメッセージの「いいね」とフィードバックを取得' },
-  '/api-reference/feedback/message-feedback': { zh: '/api-reference/反馈/消息反馈（点赞）', ja: '/api-reference/メッセージフィードバック/メッセージフィードバック' },
-  '/api-reference/files/file-preview': { zh: '/api-reference/文件操作/文件预览', ja: '/api-reference/ファイル操作/ファイルプレビュー' },
-  '/api-reference/files/file-upload': { zh: '/api-reference/文件管理/上传文件', ja: '/api-reference/ファイル操作/ファイルアップロード' },
-  '/api-reference/files/file-upload-for-workflow': { zh: '/api-reference/文件操作-(workflow)/上传文件-(workflow)', ja: '/api-reference/ファイル操作-(ワークフロー)/ファイルアップロード-(ワークフロー用)' },
-  '/api-reference/metadata-&-tags/bind-dataset-to-knowledge-base-type-tag': { zh: '/api-reference/元数据和标签/将数据集绑定到知识库类型标签', ja: '/api-reference/メタデータ・タグ/データセットをナレッジベースタイプタグにバインド' },
-  '/api-reference/metadata-&-tags/create-new-knowledge-base-type-tag': { zh: '/api-reference/元数据和标签/创建新的知识库类型标签', ja: '/api-reference/メタデータ・タグ/新しいナレッジベースタイプタグを作成' },
-  '/api-reference/metadata-&-tags/delete-knowledge-base-type-tag': { zh: '/api-reference/元数据和标签/删除知识库类型标签', ja: '/api-reference/メタデータ・タグ/ナレッジベースタイプタグを削除' },
-  '/api-reference/metadata-&-tags/get-knowledge-base-type-tags': { zh: '/api-reference/元数据和标签/获取知识库类型标签', ja: '/api-reference/メタデータ・タグ/ナレッジベースタイプタグを取得' },
-  '/api-reference/metadata-&-tags/modify-knowledge-base-type-tag-name': { zh: '/api-reference/元数据和标签/修改知识库类型标签名称', ja: '/api-reference/メタデータ・タグ/ナレッジベースタイプタグ名を変更' },
-  '/api-reference/metadata-&-tags/query-tags-bound-to-a-dataset': { zh: '/api-reference/元数据和标签/查询绑定到数据集的标签', ja: '/api-reference/メタデータ・タグ/データセットにバインドされたタグをクエリ' },
-  '/api-reference/metadata-&-tags/unbind-dataset-and-knowledge-base-type-tag': { zh: '/api-reference/元数据和标签/解绑数据集和知识库类型标签', ja: '/api-reference/メタデータ・タグ/データセットとナレッジベースタイプタグのバインドを解除' },
-  '/api-reference/models/get-available-embedding-models': { zh: '/api-reference/模型/获取可用的嵌入模型', ja: '/api-reference/モデル/利用可能な埋め込みモデルを取得' },
-  '/api-reference/tts/speech-to-text': { zh: '/api-reference/语音与文字转换/语音转文字', ja: '/api-reference/音声・テキスト変換/音声からテキストへ' },
-  '/api-reference/tts/text-to-audio': { zh: '/api-reference/语音服务/文字转语音', ja: '/api-reference/音声変換/テキストから音声' },
-  '/api-reference/workflow-execution/execute-workflow': { zh: '/api-reference/工作流执行/执行-workflow', ja: '/api-reference/ワークフロー実行/ワークフローを実行' },
-  '/api-reference/workflow-execution/get-workflow-logs': { zh: '/api-reference/工作流执行/获取-workflow-日志', ja: '/api-reference/ワークフロー実行/ワークフローログを取得' },
-  '/api-reference/workflow-execution/get-workflow-run-detail': { zh: '/api-reference/工作流执行/获取workflow执行情况', ja: '/api-reference/ワークフロー実行/ワークフロー実行詳細を取得' },
-  '/api-reference/workflow-execution/stop-workflow-task-generation': { zh: '/api-reference/工作流执行/停止响应-(workflow-task)', ja: '/api-reference/ワークフロー実行/生成を停止-(ワークフロータスク)' },
+export type ProductlessDocPath = keyof typeof docPathProductAvailability
+export type ProductlessDocPathWithAnchor = ProductlessDocPath | `${ProductlessDocPath}#${string}`
+
+export const isProductlessDocPath = (path: string): path is ProductlessDocPath =>
+  Object.hasOwn(docPathProductAvailability, path)
+
+export const isProductlessDocPathWithAnchor = (
+  path: string,
+): path is ProductlessDocPathWithAnchor => {
+  const pathname = path.split('#', 1)[0]
+  return Boolean(pathname && isProductlessDocPath(pathname))
 }
