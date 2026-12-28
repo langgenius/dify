@@ -4,7 +4,9 @@ from collections.abc import Generator
 from typing import cast, override
 
 import pytest
+from sqlalchemy.orm import Session, sessionmaker
 
+from enums.creator import CreatorUserRole
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from extensions.logstore.repositories.logstore_api_workflow_run_repository import (
     LogstoreAPIWorkflowRunRepository,
@@ -12,7 +14,9 @@ from extensions.logstore.repositories.logstore_api_workflow_run_repository impor
 )
 from graphon.enums import WorkflowExecutionStatus
 from models.enums import WorkflowRunTriggeredFrom
+from models.workflow import WorkflowRun, WorkflowType
 from repositories.api_workflow_run_repository import AppWorkflowRunStats
+from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 
 _START = datetime.datetime(2026, 8, 18, 2, 0, 0, tzinfo=datetime.UTC)
 _FINISH = _START + datetime.timedelta(seconds=30)
@@ -73,10 +77,14 @@ class _FakeLogStore:
         return self.rows
 
 
-def _repository(rows: list[dict[str, object]]) -> tuple[LogstoreAPIWorkflowRunRepository, _FakeLogStore]:
+def _repository(
+    rows: list[dict[str, object]], session_maker: sessionmaker[Session] | None = None
+) -> tuple[LogstoreAPIWorkflowRunRepository, _FakeLogStore]:
     repository = LogstoreAPIWorkflowRunRepository.__new__(LogstoreAPIWorkflowRunRepository)
     client = _FakeLogStore(rows)
     repository.logstore_client = cast(AliyunLogStore, client)
+    if session_maker is not None:
+        repository._control_repository = DifyAPISQLAlchemyWorkflowRunRepository(session_maker)
     return repository, client
 
 
@@ -153,3 +161,59 @@ def test_dict_to_workflow_run_defaults_legacy_unfinished_duration_to_zero(elapse
     model = _dict_to_workflow_run({**_BASE, "elapsed_time": elapsed_time})
 
     assert model.elapsed_time == 0.0
+
+
+def _add_workflow_run(session: Session) -> None:
+    created_at = datetime.datetime(2026, 1, 2, 3, 4, 5)
+    run = WorkflowRun(
+        id="run-1",
+        tenant_id="tenant-1",
+        app_id="app-1",
+        workflow_id="workflow-1",
+        type=WorkflowType.WORKFLOW,
+        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+        version="v1",
+        graph='{"nodes": []}',
+        inputs="{}",
+        status=WorkflowExecutionStatus.SUCCEEDED,
+        outputs="{}",
+        error=None,
+        elapsed_time=1.0,
+        total_tokens=0,
+        total_steps=0,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account-1",
+        finished_at=created_at,
+        exceptions_count=0,
+    )
+    run.created_at = created_at
+    session.add(run)
+    session.commit()
+
+
+def test_fallback_get_workflow_run_by_id_with_tenant_reads_shared_session(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    _add_workflow_run(sqlite_session)
+    repository, _ = _repository([], sqlite_session_factory)
+
+    found = repository._fallback_get_workflow_run_by_id_with_tenant("run-1", "tenant-1", "app-1")
+    missing = repository._fallback_get_workflow_run_by_id_with_tenant("run-1", "other-tenant", "app-1")
+
+    assert found is not None
+    assert found.id == "run-1"
+    assert missing is None
+
+
+def test_fallback_get_workflow_run_by_id_reads_shared_session(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    _add_workflow_run(sqlite_session)
+    repository, _ = _repository([], sqlite_session_factory)
+
+    found = repository._fallback_get_workflow_run_by_id("run-1")
+    missing = repository._fallback_get_workflow_run_by_id("missing-run")
+
+    assert found is not None
+    assert found.id == "run-1"
+    assert missing is None
