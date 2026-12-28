@@ -108,7 +108,7 @@ def _get_token_app() -> Flask:
 
     class TokenResource(Resource):
         def get(self) -> dict[str, bool]:
-            token_wraps.validate_and_get_api_token("app", session_factory=Session)
+            token_wraps.validate_and_get_api_token("app", session_factory=token_wraps.open_api_token_session)
             return {"ok": True}
 
     api.add_resource(TokenResource, "/info")
