@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { resolveEmoji } from '../emoji'
 
 describe('persisted emoji compatibility', () => {

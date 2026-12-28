@@ -38,7 +38,7 @@ def service(
     redis, commands = redis_transport
     commands.return_value = 0
     with sqlite_session_factory.begin() as session:
-        session.add(make_account(email="account@example.com"))
+        session.add(make_account(email="account@example.com", interface_language="ja-JP"))
         for workspace_id in ("workspace-1", "workspace-2"):
             session.add(make_tenant(tenant_id=workspace_id))
             session.add(TenantAccountJoin(tenant_id=workspace_id, account_id="account-1"))
@@ -70,7 +70,7 @@ def test_issue_verification_reads_account_then_sends_challenge(
         token_type="account_deletion",
         additional_data={"code": "123456"},
     )
-    send.assert_called_once_with(to="account@example.com", code="123456")
+    send.assert_called_once_with(to="account@example.com", code="123456", language="ja-JP")
 
 
 @pytest.mark.parametrize("token_account_id", ["account-1", "other-account"])

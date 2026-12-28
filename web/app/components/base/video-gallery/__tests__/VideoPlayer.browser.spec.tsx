@@ -38,6 +38,7 @@ it('plays, pauses and returns to play after real media ends', async () => {
   await screen.getByRole('button', { name: 'common.operation.pause' }).click()
   await expect.poll(() => video.paused).toBe(true)
 
+  video.playbackRate = 4
   video.currentTime = Math.max(0, video.duration - 0.03)
   await screen.getByRole('button', { name: 'common.operation.play' }).click()
   await expect.element(screen.getByRole('button', { name: 'common.operation.play' })).toBeVisible()
@@ -57,7 +58,8 @@ it('seeks and changes volume at native pointer positions', async () => {
   await userEvent.click(progress, {
     position: { x: progressBounds.width * 0.75, y: progressBounds.height / 2 },
   })
-  await expect.poll(() => video.currentTime / video.duration).toBeCloseTo(0.75, 1)
+  await expect.poll(() => video.seeking).toBe(false)
+  expect(video.currentTime / video.duration).toBeCloseTo(0.75, 1)
 
   const volume = screen.getByTestId('video-volume-slider')
   const volumeBounds = volume.element().getBoundingClientRect()
@@ -117,10 +119,20 @@ it('visually hides idle controls and reveals them on native hover', async () => 
   const controls = screen.getByTestId('video-controls')
   await player.hover()
   await vi.advanceTimersByTimeAsync(3_001)
+  await expect.element(controls).toHaveAttribute('data-is-visible', 'false')
+  controls
+    .element()
+    .getAnimations()
+    .forEach((animation) => animation.finish())
   await expect.poll(() => Number.parseFloat(getComputedStyle(controls.element()).opacity)).toBe(0)
 
   await userEvent.unhover(player)
   await player.hover()
+  await expect.element(controls).toHaveAttribute('data-is-visible', 'true')
+  controls
+    .element()
+    .getAnimations()
+    .forEach((animation) => animation.finish())
   await expect.poll(() => Number.parseFloat(getComputedStyle(controls.element()).opacity)).toBe(1)
 })
 

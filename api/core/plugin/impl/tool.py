@@ -6,29 +6,84 @@ from pydantic import BaseModel
 from configs import dify_config
 
 # from core.plugin.entities.plugin import GenericProviderID, ToolProviderID
-from core.plugin.entities.plugin_daemon import CredentialType, PluginBasicBooleanResponse, PluginToolProviderEntity
+from core.plugin.entities.plugin_daemon import (
+    CredentialType,
+    PluginBasicBooleanResponse,
+    PluginDaemonRawResponse,
+    PluginToolProviderEntity,
+    as_plugin_daemon_json_array,
+    as_plugin_daemon_json_object,
+    validate_plugin_daemon_json_value,
+)
 from core.plugin.impl.base import BasePluginClient
 from core.plugin.utils.chunk_merger import merge_blob_chunks
 from core.schemas.resolver import resolve_dify_schema_refs
 from core.tools.entities.tool_entities import ToolInvokeMessage, ToolParameter
 from models.provider_ids import GenericProviderID, ToolProviderID
 
+# ListTools accepts page >= 1 and page_size <= 256 and returns no total.
+_TOOL_PROVIDER_PAGE_SIZE = 256
+# Bound the scan if the daemon never returns a final page.
+_MAX_TOOL_PROVIDER_PAGES = 40
+
 
 class PluginToolManager(BasePluginClient):
     def fetch_tool_providers(self, tenant_id: str) -> list[PluginToolProviderEntity]:
-        """
-        Fetch tool providers for the given tenant.
-        """
+        """Fetch the first provider page used by the Console tool listing."""
+        return self._fetch_tool_provider_page(tenant_id, 1)
 
-        def transformer(json_response: dict[str, Any]):
-            for provider in json_response.get("data", []):
-                declaration = provider.get("declaration", {}) or {}
-                provider_name = declaration.get("identity", {}).get("name")
-                for tool in declaration.get("tools", []):
-                    tool["identity"]["provider"] = provider_name
-                    # resolve refs
-                    if tool.get("output_schema"):
-                        tool["output_schema"] = resolve_dify_schema_refs(tool["output_schema"])
+    def fetch_complete_tool_providers(self, tenant_id: str) -> list[PluginToolProviderEntity]:
+        """Fetch the tenant's tool providers using plugin-daemon 0.6.16+.
+
+        For an unchanged inventory, the daemon's stable ordering makes a short
+        page sufficient to end the scan. This is not an atomic snapshot.
+        Page failures, inconsistent rows, or a scan that reaches the page limit
+        without a short page raise rather than returning a partial inventory.
+        """
+        providers: dict[str, PluginToolProviderEntity] = {}
+        for page in range(1, _MAX_TOOL_PROVIDER_PAGES + 1):
+            page_providers = self._fetch_tool_provider_page(tenant_id, page)
+            for provider in page_providers:
+                self._check_provider_identity(provider)
+                if provider.plugin_id in providers:
+                    raise ValueError(
+                        f"tool provider plugin {provider.plugin_id} listed more than once; inventory is incomplete"
+                    )
+                providers[provider.plugin_id] = provider
+            if len(page_providers) < _TOOL_PROVIDER_PAGE_SIZE:
+                return list(providers.values())
+        raise ValueError(
+            f"plugin daemon reached {_MAX_TOOL_PROVIDER_PAGES} full tool provider pages; inventory is incomplete"
+        )
+
+    @staticmethod
+    def _check_provider_identity(provider: PluginToolProviderEntity) -> None:
+        """Reject provider metadata that disagrees with itself: the normalized
+        full id must be ``plugin_id/provider`` and the unique identifier must
+        belong to the same plugin (``<plugin_id>:<version>@<checksum>``)."""
+        plugin_id = provider.plugin_id
+        if provider.declaration.identity.name != f"{plugin_id}/{provider.provider}":
+            raise ValueError(f"tool provider {provider.declaration.identity.name} disagrees with its plugin id")
+        if provider.plugin_unique_identifier.split(":", 1)[0] != plugin_id:
+            raise ValueError(f"tool provider {provider.declaration.identity.name} has another plugin's identifier")
+
+    def _fetch_tool_provider_page(self, tenant_id: str, page: int) -> list[PluginToolProviderEntity]:
+        """Fetch one ``management/tools`` page with stable ``plugin_id/provider`` names."""
+
+        def transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
+            """Precondition: validated envelope. Postcondition: enrich identities/schemas; resolver errors propagate."""
+            for provider_value in as_plugin_daemon_json_array(json_response.data):
+                provider = as_plugin_daemon_json_object(provider_value)
+                declaration = as_plugin_daemon_json_object(provider.get("declaration"))
+                provider_name = as_plugin_daemon_json_object(declaration.get("identity")).get("name")
+                for tool_value in as_plugin_daemon_json_array(declaration.get("tools")):
+                    tool = as_plugin_daemon_json_object(tool_value)
+                    as_plugin_daemon_json_object(tool.get("identity"))["provider"] = provider_name
+                    output_schema = as_plugin_daemon_json_object(tool.get("output_schema"))
+                    if output_schema:
+                        tool["output_schema"] = validate_plugin_daemon_json_value(
+                            resolve_dify_schema_refs(output_schema)
+                        )
 
             return json_response
 
@@ -36,7 +91,7 @@ class PluginToolManager(BasePluginClient):
             "GET",
             f"plugin/{tenant_id}/management/tools",
             list[PluginToolProviderEntity],
-            params={"page": 1, "page_size": 256},
+            params={"page": page, "page_size": _TOOL_PROVIDER_PAGE_SIZE},
             transformer=transformer,
         )
 
@@ -55,14 +110,17 @@ class PluginToolManager(BasePluginClient):
         """
         tool_provider_id = ToolProviderID(provider)
 
-        def transformer(json_response: dict[str, Any]):
-            data = json_response.get("data")
-            if data:
-                for tool in data.get("declaration", {}).get("tools", []):
-                    tool["identity"]["provider"] = tool_provider_id.provider_name
-                    # resolve refs
-                    if tool.get("output_schema"):
-                        tool["output_schema"] = resolve_dify_schema_refs(tool["output_schema"])
+        def transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
+            """Precondition: validated envelope. Postcondition: enrich identities/schemas; resolver errors propagate."""
+            declaration = as_plugin_daemon_json_object(
+                as_plugin_daemon_json_object(json_response.data).get("declaration")
+            )
+            for tool_value in as_plugin_daemon_json_array(declaration.get("tools")):
+                tool = as_plugin_daemon_json_object(tool_value)
+                as_plugin_daemon_json_object(tool.get("identity"))["provider"] = tool_provider_id.provider_name
+                output_schema = as_plugin_daemon_json_object(tool.get("output_schema"))
+                if output_schema:
+                    tool["output_schema"] = validate_plugin_daemon_json_value(resolve_dify_schema_refs(output_schema))
 
             return json_response
 

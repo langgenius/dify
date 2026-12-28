@@ -1,5 +1,4 @@
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
-import type { ShortcutPopupDisplayMode } from '../index'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
@@ -12,12 +11,10 @@ import ShortcutsPopupPlugin from '../index'
 export function PopupEditor({
   withContainer = true,
   hotkey,
-  displayMode,
   withActions = true,
 }: {
   withContainer?: boolean
   hotkey?: HotkeyChord
-  displayMode?: ShortcutPopupDisplayMode
   withActions?: boolean
 }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null)
@@ -43,11 +40,7 @@ export function PopupEditor({
           placeholder={null}
           ErrorBoundary={LexicalErrorBoundary}
         />
-        <ShortcutsPopupPlugin
-          container={withContainer ? container : undefined}
-          hotkey={hotkey}
-          displayMode={displayMode}
-        >
+        <ShortcutsPopupPlugin container={withContainer ? container : undefined} hotkey={hotkey}>
           {withActions
             ? (close, onInsert) => (
                 <section aria-label="Prompt actions" style={{ width: 240, padding: 16 }}>

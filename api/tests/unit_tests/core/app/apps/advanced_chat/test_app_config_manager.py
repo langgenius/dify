@@ -32,6 +32,7 @@ class TestAdvancedChatAppConfigManager:
         ):
             app_config = AdvancedChatAppConfigManager.get_app_config(app_model, workflow)
 
+        assert (app_config.tenant_id, app_config.app_id) == (app_model.tenant_id, app_model.id)
         assert app_config.workflow_id == "wf-1"
         assert app_config.app_mode == AppMode.ADVANCED_CHAT
 
@@ -72,12 +73,14 @@ class TestAdvancedChatAppConfigManager:
                 side_effect=_add_key("sensitive_word_avoidance", 7),
             ),
         ):
-            filtered = AdvancedChatAppConfigManager.config_validate(tenant_id="t1", config={})
+            filtered = AdvancedChatAppConfigManager.config_validate(tenant_id="t1", config={"unknown": "dropped"})
 
-        assert filtered["file_upload"] == 1
-        assert filtered["opening_statement"] == 2
-        assert filtered["suggested_questions_after_answer"] == 3
-        assert filtered["speech_to_text"] == 4
-        assert filtered["text_to_speech"] == 5
-        assert filtered["retriever_resource"] == 6
-        assert filtered["sensitive_word_avoidance"] == 7
+        assert filtered == {
+            "file_upload": 1,
+            "opening_statement": 2,
+            "suggested_questions_after_answer": 3,
+            "speech_to_text": 4,
+            "text_to_speech": 5,
+            "retriever_resource": 6,
+            "sensitive_word_avoidance": 7,
+        }
