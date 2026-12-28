@@ -12,11 +12,12 @@ from pydantic import ValidationError
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from constants.dsl_version import CURRENT_APP_DSL_VERSION, UNVERSIONED_DSL_VERSION
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from core.rbac import RBACPermission, RBACResourceScope
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import DeploymentEdition
+from graphon.variables import StringSegment
 from models import Account, App, AppMode
 from models.agent import (
     Agent,
@@ -33,7 +34,7 @@ from models.agent_config_entities import AgentSoulConfig
 from models.enums import CustomizeTokenStrategy
 from models.model import AppModelConfig, AppModelConfigDict, IconType, Site
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
-from models.workflow import Workflow
+from models.workflow import Workflow, WorkflowDraftVariable
 from services.agent.dsl_entities import AgentAppDsl
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.roster_package_entities import PackageIcon
@@ -253,6 +254,10 @@ def test_confirm_import_rechecks_cloud_app_quota_and_preserves_pending_on_reject
         return app
 
     monkeypatch.setattr(service, "_create_or_update_app", create_or_update)
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowDraftVariableService.delete_app_workflow_variables",
+        lambda *_args, **_kwargs: None,
+    )
     pending = service.import_app(account=_account(), import_mode="yaml-content", yaml_content=_PENDING_WORKFLOW_DSL)
     assert pending.status == ImportStatus.PENDING
 
@@ -573,6 +578,10 @@ def test_pending_import_is_scoped_to_its_owner(monkeypatch: pytest.MonkeyPatch, 
     monkeypatch.setattr("services.app_dsl_service.redis_client.delete", pending_imports.pop)
     create_or_update = Mock(return_value=_app(app_id="app-1", mode=AppMode.WORKFLOW))
     monkeypatch.setattr(service, "_create_or_update_app", create_or_update)
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowDraftVariableService.delete_app_workflow_variables",
+        lambda *_args, **_kwargs: None,
+    )
     load = Mock(wraps=yaml.safe_load)
     monkeypatch.setattr("services.app_dsl_service.yaml.safe_load", load)
 
@@ -829,6 +838,10 @@ def test_confirm_import_rechecks_site_entitlement(monkeypatch: pytest.MonkeyPatc
     service = AppDslService(unbound_session)
     create_or_update = Mock(return_value=_app())
     monkeypatch.setattr(service, "_create_or_update_app", create_or_update)
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowDraftVariableService.delete_app_workflow_variables",
+        lambda *_args, **_kwargs: None,
+    )
 
     result = service.confirm_import(import_id="pending-import", account=_account())
 
@@ -1778,6 +1791,10 @@ def test_confirmed_import_reports_creation_only_for_new_apps(
     monkeypatch.setattr(service, "_load_app_for_overwrite", lambda _account, _app_id: existing)
     monkeypatch.setattr(service, "_validate_workflow_overwrite", lambda _app, _data: None)
     monkeypatch.setattr(service, "_create_or_update_app", lambda *, app, **_kwargs: app or _app(app_id=str(uuid4())))
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowDraftVariableService.delete_app_workflow_variables",
+        lambda *_args, **_kwargs: None,
+    )
     pending = service.import_app(
         account=_account(),
         import_mode="yaml-content",
@@ -1950,3 +1967,267 @@ def test_import_app_keeps_the_version_warning_beside_package_agent_warnings(
 
     assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS, result.error
     assert [warning.code for warning in result.warnings] == [OLDER_DSL_VERSION_WARNING_CODE, "agent_tool_missing"]
+
+
+def test_confirm_import_caches_declared_dependencies_for_dependency_check(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    redis_store: dict[str, str] = {}
+    monkeypatch.setattr(
+        "services.app_dsl_service.redis_client.setex",
+        lambda key, _expiry, value: redis_store.__setitem__(key, value),
+    )
+    monkeypatch.setattr("services.app_dsl_service.redis_client.get", redis_store.get)
+    monkeypatch.setattr("services.app_dsl_service.redis_client.delete", redis_store.pop)
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowService",
+        lambda: _DraftWorkflowService(draft=None),
+    )
+    checked_calls: list[tuple[str, list[PluginDependency]]] = []
+
+    def fake_leaked_dependencies(tenant_id: str, dependencies: list[PluginDependency]) -> list[PluginDependency]:
+        checked_calls.append((tenant_id, dependencies))
+        return dependencies
+
+    monkeypatch.setattr(
+        "services.app_dsl_service.DependenciesAnalysisService.get_leaked_dependencies",
+        fake_leaked_dependencies,
+    )
+
+    dependency = PluginDependency(
+        type=PluginDependencyType.Package,
+        value=PluginDependency.Package(plugin_unique_identifier="langgenius/openai:1.0.0@abc"),
+    )
+    dsl = yaml.safe_dump(
+        {
+            "version": "99.0.0",
+            "kind": "app",
+            "app": {"name": "Future Workflow", "mode": "workflow"},
+            "dependencies": [dependency.model_dump(mode="json")],
+            "workflow": {"graph": {"nodes": [], "edges": []}, "features": {}},
+        }
+    )
+    account = _account(account_id=_CALLER_ID, tenant_id=_TENANT_ID)
+    service = AppDslService(sqlite_session)
+
+    pending = service.import_app(account=account, import_mode="yaml-content", yaml_content=dsl)
+    assert pending.status == ImportStatus.PENDING
+    assert [key for key in redis_store if key.startswith("app_check_dependencies:")] == []
+
+    confirmed = service.confirm_import(import_id=pending.id, account=account)
+    assert confirmed.status == ImportStatus.COMPLETED, confirmed.error
+    assert confirmed.app_id is not None
+    assert f"app_import_info:{pending.id}" not in redis_store
+
+    checked = AppDslService.check_app_dependencies(tenant_id=_TENANT_ID, app_id=confirmed.app_id)
+    assert checked.leaked_dependencies == [dependency]
+    assert checked_calls == [(_TENANT_ID, [dependency])]
+
+
+def test_confirm_import_extracts_legacy_dependencies_when_unspecified(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    redis_store: dict[str, str] = {}
+    monkeypatch.setattr(
+        "services.app_dsl_service.redis_client.setex",
+        lambda key, _expiry, value: redis_store.__setitem__(key, value),
+    )
+    monkeypatch.setattr("services.app_dsl_service.redis_client.get", redis_store.get)
+    monkeypatch.setattr("services.app_dsl_service.redis_client.delete", redis_store.pop)
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowService",
+        lambda: _DraftWorkflowService(draft=None),
+    )
+    resolved_dependency = PluginDependency(
+        type=PluginDependencyType.Marketplace,
+        value=PluginDependency.Marketplace(marketplace_plugin_unique_identifier="langgenius/time:0.1.0@def"),
+    )
+    extracted_inputs: list[list[str]] = []
+
+    def fake_latest_dependencies(dependencies: list[str]) -> list[PluginDependency]:
+        extracted_inputs.append(list(dependencies))
+        return [resolved_dependency]
+
+    monkeypatch.setattr(
+        "services.app_dsl_service.DependenciesAnalysisService.generate_latest_dependencies",
+        fake_latest_dependencies,
+    )
+    monkeypatch.setattr(
+        "services.app_dsl_service.DependenciesAnalysisService.get_leaked_dependencies",
+        lambda *, tenant_id, dependencies: dependencies if tenant_id == _TENANT_ID else [],
+    )
+
+    legacy_dsl = yaml.safe_dump(
+        {
+            "version": "0.1.5",
+            "kind": "app",
+            "app": {"name": "Legacy Workflow", "mode": "workflow"},
+            "workflow": {
+                "graph": {
+                    "nodes": [{"id": "tool-1", "data": _tool_node_data(provider_type="builtin", provider_id="time")}],
+                    "edges": [],
+                },
+                "features": {},
+            },
+        }
+    )
+    pending = PendingData(
+        tenant_id=_TENANT_ID,
+        account_id=_CALLER_ID,
+        import_mode="yaml-content",
+        yaml_content=legacy_dsl,
+    )
+    redis_store["app_import_info:legacy-import"] = pending.model_dump_json()
+
+    confirmed = AppDslService(sqlite_session).confirm_import(
+        import_id="legacy-import",
+        account=_account(account_id=_CALLER_ID, tenant_id=_TENANT_ID),
+    )
+
+    assert confirmed.status == ImportStatus.COMPLETED, confirmed.error
+    assert confirmed.app_id is not None
+    assert extracted_inputs == [["langgenius/time"]]
+    checked = AppDslService.check_app_dependencies(tenant_id=_TENANT_ID, app_id=confirmed.app_id)
+    assert checked.leaked_dependencies == [resolved_dependency]
+
+
+def test_confirm_import_clears_stale_workflow_draft_variables_on_overwrite(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    redis_store: dict[str, str] = {}
+    monkeypatch.setattr(
+        "services.app_dsl_service.redis_client.setex",
+        lambda key, _expiry, value: redis_store.__setitem__(key, value),
+    )
+    monkeypatch.setattr("services.app_dsl_service.redis_client.get", redis_store.get)
+    monkeypatch.setattr("services.app_dsl_service.redis_client.delete", redis_store.pop)
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowService",
+        lambda: _DraftWorkflowService(draft=None),
+    )
+    _persist_overwrite_target(sqlite_session, maintainer=_CALLER_ID)
+    other_app_id = str(uuid4())
+    stale_var = WorkflowDraftVariable.new_node_variable(
+        app_id=_OVERWRITE_APP_ID,
+        user_id=_CALLER_ID,
+        node_id="old-node",
+        name="output",
+        value=StringSegment(value="stale"),
+        node_execution_id=str(uuid4()),
+    )
+    unrelated_var = WorkflowDraftVariable.new_node_variable(
+        app_id=other_app_id,
+        user_id=_CALLER_ID,
+        node_id="other-node",
+        name="output",
+        value=StringSegment(value="keep"),
+        node_execution_id=str(uuid4()),
+    )
+    sqlite_session.add_all([stale_var, unrelated_var])
+    sqlite_session.commit()
+
+    account = _account(account_id=_CALLER_ID, tenant_id=_TENANT_ID)
+    service = AppDslService(sqlite_session)
+    overwrite_dsl = yaml.safe_dump(
+        {
+            "version": "99.0.0",
+            "kind": "app",
+            "app": {"name": "Overwritten Workflow", "mode": "workflow"},
+            "workflow": {"graph": {"nodes": [], "edges": []}, "features": {}},
+        }
+    )
+
+    pending = service.import_app(
+        account=account,
+        import_mode="yaml-content",
+        yaml_content=overwrite_dsl,
+        app_id=_OVERWRITE_APP_ID,
+    )
+    assert pending.status == ImportStatus.PENDING
+    assert (
+        sqlite_session.scalars(
+            select(WorkflowDraftVariable).where(WorkflowDraftVariable.app_id == _OVERWRITE_APP_ID)
+        ).all()
+        != []
+    )
+
+    confirmed = service.confirm_import(import_id=pending.id, account=account)
+    assert confirmed.status == ImportStatus.COMPLETED, confirmed.error
+    assert confirmed.app_id == _OVERWRITE_APP_ID
+    assert (
+        sqlite_session.scalars(
+            select(WorkflowDraftVariable).where(WorkflowDraftVariable.app_id == _OVERWRITE_APP_ID)
+        ).all()
+        == []
+    )
+    remaining_other = sqlite_session.scalars(
+        select(WorkflowDraftVariable).where(WorkflowDraftVariable.app_id == other_app_id)
+    ).all()
+    assert [var.name for var in remaining_other] == ["output"]
+
+
+def test_confirm_import_normalizes_null_version_to_unversioned(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    redis_store: dict[str, str] = {}
+    monkeypatch.setattr("services.app_dsl_service.redis_client.get", redis_store.get)
+    monkeypatch.setattr("services.app_dsl_service.redis_client.delete", redis_store.pop)
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowService",
+        lambda: _DraftWorkflowService(draft=None),
+    )
+    pending = PendingData(
+        tenant_id=_TENANT_ID,
+        account_id=_CALLER_ID,
+        import_mode="yaml-content",
+        yaml_content=yaml.safe_dump(
+            {
+                "version": None,
+                "kind": "app",
+                "app": {"name": "Unversioned Workflow", "mode": "workflow"},
+                "workflow": {"graph": {"nodes": [], "edges": []}, "features": {}},
+            }
+        ),
+    )
+    redis_store["app_import_info:null-version"] = pending.model_dump_json()
+
+    confirmed = AppDslService(sqlite_session).confirm_import(
+        import_id="null-version",
+        account=_account(account_id=_CALLER_ID, tenant_id=_TENANT_ID),
+    )
+
+    assert confirmed.status == ImportStatus.COMPLETED, confirmed.error
+    assert confirmed.imported_dsl_version == UNVERSIONED_DSL_VERSION
+
+
+def test_confirm_import_rejects_malformed_dependencies_without_creating_app_or_clearing_pending(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    redis_store: dict[str, str] = {}
+    monkeypatch.setattr("services.app_dsl_service.redis_client.get", redis_store.get)
+    monkeypatch.setattr("services.app_dsl_service.redis_client.delete", redis_store.pop)
+    pending = PendingData(
+        tenant_id=_TENANT_ID,
+        account_id=_CALLER_ID,
+        import_mode="yaml-content",
+        yaml_content=yaml.safe_dump(
+            {
+                "version": "99.0.0",
+                "kind": "app",
+                "app": {"name": "Broken Deps", "mode": "workflow"},
+                "dependencies": ["not-a-dependency-mapping"],
+                "workflow": {"graph": {"nodes": [], "edges": []}, "features": {}},
+            }
+        ),
+    )
+    redis_key = "app_import_info:bad-deps"
+    redis_store[redis_key] = pending.model_dump_json()
+
+    result = AppDslService(sqlite_session).confirm_import(
+        import_id="bad-deps",
+        account=_account(account_id=_CALLER_ID, tenant_id=_TENANT_ID),
+    )
+
+    assert result.status == ImportStatus.FAILED
+    assert redis_key in redis_store
+    assert sqlite_session.scalars(select(App)).all() == []
