@@ -7,6 +7,7 @@ export const attributes = {
   Toaster: {
     internal: [
       '--toast-current-height',
+      '--toast-direction',
       '--toast-expanded-offset-y',
       '--toast-gap',
       '--toast-peek',
