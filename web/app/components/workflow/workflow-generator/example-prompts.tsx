@@ -12,6 +12,16 @@ type Props = {
 
 const SKELETON_WIDTHS = ['w-24', 'w-50', 'w-78', 'w-51']
 
+/**
+ * "Ideas for you" chips under the instruction textarea.
+ *
+ * Primary content is AI-generated, workspace-grounded suggestions fetched when
+ * the modal opens (cached per mode and language for the current page session);
+ * a ↻ refresh pulls a fresh set. When the backend can't generate (no default
+ * model, quota, parse failure) it returns an empty list and we silently fall
+ * back to a curated static list, so the row is never empty. Create-only — the
+ * parent hides it in refine mode.
+ */
 const ExamplePrompts = ({ mode, onSelect }: Props) => {
   const { t, i18n } = useTranslation(['common', 'workflowGenerator'])
 

@@ -31,7 +31,7 @@ const historyStorage = createStorageItemFamily((storageKey: string) =>
 const useGenData = ({ storageKey }: Params) => {
   const historyItem = historyStorage(storageKey)
   const { versions, index } = useStorageValue(historyItem)
-  const currentVersionIndex = Math.min(Math.max(index, 0), Math.max(versions.length - 1, 0))
+  const currentVersionIndex = Math.min(index, Math.max(versions.length - 1, 0))
 
   const addVersion = (version: GenRes) => {
     historyItem.set((current) => {

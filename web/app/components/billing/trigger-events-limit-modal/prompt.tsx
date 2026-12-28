@@ -9,11 +9,8 @@ import { consoleQuery } from '@/service/console'
 import { createLocalStorageItem, useStorageValue } from '@/utils/storage'
 import { TriggerEventsLimitDialogContent } from './index'
 
-const isDismissedByWorkspace = (stored: unknown): stored is Record<string, unknown> =>
-  isPlainObject(stored)
-
 const dismissedByWorkspaceStorage = createLocalStorageItem('trigger-events-limit-dismissed', {
-  is: isDismissedByWorkspace,
+  is: (stored): stored is Record<string, unknown> => isPlainObject(stored),
   defaultValue: {},
 })
 
@@ -46,10 +43,7 @@ export function TriggerEventsLimitPrompt() {
         ? dayjs().endOf('month').format('YYYY-MM-DD')
         : 'none'
   const cycleKey = `${triggerEvents.plan}-${triggerEvents.quota.limit}-${cycleTag}`
-  const dismissedCycle = Object.hasOwn(dismissedByWorkspace, currentWorkspaceId)
-    ? dismissedByWorkspace[currentWorkspaceId]
-    : undefined
-  const dismissed = typeof dismissedCycle === 'string' && dismissedCycle === cycleKey
+  const dismissed = dismissedByWorkspace[currentWorkspaceId] === cycleKey
 
   return (
     <Dialog
