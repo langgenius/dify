@@ -535,9 +535,7 @@ class TestModelConfigConverter:
             "chat_prompt_config": {},
             "completion_prompt_config": {"prompt": {"text": ""}},
             "dataset_configs": {"retrieval_model": "multiple"},
-            "file_upload": {
-                "image": {"enabled": False, "number_limits": 0, "detail": "high", "transfer_methods": []}
-            },
+            "file_upload": {"image": {"enabled": False, "number_limits": 0, "detail": "high", "transfer_methods": []}},
         }
 
         model_entity = ModelConfigManager.convert(saved_config)
