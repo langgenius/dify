@@ -1,14 +1,11 @@
-import type { FC } from 'react'
 import type { DebugWithMultipleModelContextType } from './context'
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import { memo, useCallback, useMemo } from 'react'
-import { useStore as useAppStore } from '@/app/components/app/store'
+import { useMemo } from 'react'
 import ChatInputArea from '@/app/components/base/chat/chat/chat-input-area'
 import { useFeatures } from '@/app/components/base/features/hooks'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
-import { AppModeEnum } from '@/types/app'
 import { APP_CHAT_WITH_MULTIPLE_MODEL } from '../types'
 import { useDebugWithMultipleModelContext } from './context'
 import { DebugWithMultipleModelContextProvider } from './context-provider'
@@ -22,29 +19,27 @@ const DebugWithMultipleModel = () => {
     appId,
     readonly,
     canTestAndRun = false,
+    onOpenFeatures,
   } = useDebugConfigurationContext()
   const speech2text = useFeatures((s) => s.features.speech2text)
   const file = useFeatures((s) => s.features.file)
   const { multipleModelConfigs, checkCanSend } = useDebugWithMultipleModelContext()
 
   const { eventEmitter } = useEventEmitterContextContext()
-  const isChatMode = mode === AppModeEnum.CHAT || mode === AppModeEnum.AGENT_CHAT
+  const isChatMode = mode === 'chat' || mode === 'agent-chat'
 
-  const handleSend = useCallback(
-    (message: string, files?: FileEntity[]) => {
-      if (!canTestAndRun) return
-      if (checkCanSend && !checkCanSend()) return
+  const handleSend = (message: string, files?: FileEntity[]) => {
+    if (!canTestAndRun) return
+    if (checkCanSend && !checkCanSend()) return
 
-      eventEmitter?.emit({
-        type: APP_CHAT_WITH_MULTIPLE_MODEL,
-        payload: {
-          message,
-          files,
-        },
-      } as any)
-    },
-    [canTestAndRun, eventEmitter, checkCanSend],
-  )
+    eventEmitter?.emit({
+      type: APP_CHAT_WITH_MULTIPLE_MODEL,
+      payload: {
+        message,
+        files,
+      },
+    })
+  }
 
   const twoLine = multipleModelConfigs.length === 2
   const threeLine = multipleModelConfigs.length === 3
@@ -71,30 +66,26 @@ const DebugWithMultipleModel = () => {
       height,
     }
   }, [twoLine, threeLine, fourLine])
-  const position = useCallback(
-    (idx: number) => {
-      let translateX = '0'
-      let translateY = '0'
+  const position = (idx: number) => {
+    let translateX = '0'
+    let translateY = '0'
 
-      if (twoLine && idx === 1) translateX = 'calc(100% + 8px)'
-      if (threeLine && idx === 1) translateX = 'calc(100% + 8px)'
-      if (threeLine && idx === 2) translateX = 'calc(200% + 16px)'
-      if (fourLine && idx === 1) translateX = 'calc(100% + 8px)'
-      if (fourLine && idx === 2) translateY = 'calc(100% + 8px)'
-      if (fourLine && idx === 3) {
-        translateX = 'calc(100% + 8px)'
-        translateY = 'calc(100% + 8px)'
-      }
+    if (twoLine && idx === 1) translateX = 'calc(100% + 8px)'
+    if (threeLine && idx === 1) translateX = 'calc(100% + 8px)'
+    if (threeLine && idx === 2) translateX = 'calc(200% + 16px)'
+    if (fourLine && idx === 1) translateX = 'calc(100% + 8px)'
+    if (fourLine && idx === 2) translateY = 'calc(100% + 8px)'
+    if (fourLine && idx === 3) {
+      translateX = 'calc(100% + 8px)'
+      translateY = 'calc(100% + 8px)'
+    }
 
-      return {
-        translateX,
-        translateY,
-      }
-    },
-    [twoLine, threeLine, fourLine],
-  )
+    return {
+      translateX,
+      translateY,
+    }
+  }
 
-  const setShowAppConfigureFeaturesModal = useAppStore((s) => s.setShowAppConfigureFeaturesModal)
   const inputsForm = modelConfig.configs.prompt_variables
     .filter((item) => item.type !== 'api')
     .map((item) => ({
@@ -115,7 +106,7 @@ const DebugWithMultipleModel = () => {
           <DebugItem
             key={modelConfig.id}
             modelAndParameter={modelConfig}
-            className={`absolute top-0 left-6 min-h-50 ${twoLine && index === 0 && 'mr-2'} ${threeLine && (index === 0 || index === 1) && 'mr-2'} ${fourLine && (index === 0 || index === 2) && 'mr-2'} ${fourLine && (index === 0 || index === 1) && 'mb-2'} `}
+            className={`absolute inset-s-6 top-0 min-h-50 ${twoLine && index === 0 && 'me-2'} ${threeLine && (index === 0 || index === 1) && 'me-2'} ${fourLine && (index === 0 || index === 2) && 'me-2'} ${fourLine && (index === 0 || index === 1) && 'mb-2'} `}
             style={{
               width: size.width,
               height: size.height,
@@ -133,7 +124,7 @@ const DebugWithMultipleModel = () => {
             showFeatureBar
             featureBarReadonly={readonly}
             showFileUpload={false}
-            onFeatureBarClick={setShowAppConfigureFeaturesModal}
+            onFeatureBarClick={onOpenFeatures}
             onSend={handleSend}
             speechToTextConfig={speech2text as any}
             speechToTextTarget={{ type: 'consoleApp', appId }}
@@ -147,24 +138,24 @@ const DebugWithMultipleModel = () => {
   )
 }
 
-const DebugWithMultipleModelMemoed = memo(DebugWithMultipleModel)
-
-const DebugWithMultipleModelWrapper: FC<DebugWithMultipleModelContextType> = ({
+const DebugWithMultipleModelWrapper = ({
   onMultipleModelConfigsChange,
   multipleModelConfigs,
   onDebugWithMultipleModelChange,
   checkCanSend,
-}) => {
+  onOpenLog,
+}: DebugWithMultipleModelContextType) => {
   return (
     <DebugWithMultipleModelContextProvider
       onMultipleModelConfigsChange={onMultipleModelConfigsChange}
       multipleModelConfigs={multipleModelConfigs}
       onDebugWithMultipleModelChange={onDebugWithMultipleModelChange}
       checkCanSend={checkCanSend}
+      onOpenLog={onOpenLog}
     >
-      <DebugWithMultipleModelMemoed />
+      <DebugWithMultipleModel />
     </DebugWithMultipleModelContextProvider>
   )
 }
 
-export default memo(DebugWithMultipleModelWrapper)
+export default DebugWithMultipleModelWrapper

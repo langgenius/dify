@@ -1,11 +1,11 @@
 import type * as ZustandExportedTypes from 'zustand'
-import { act } from '@testing-library/react'
 
-export * from 'zustand'
+// oxlint-disable-next-line node/no-top-level-await -- Vitest module mock requires top-level await to load real zustand exports before synchronous wrapper exports.
+const actualZustand = await vi.importActual<typeof ZustandExportedTypes>('zustand')
+const actualCreate = actualZustand.create
+const actualCreateStore = actualZustand.createStore
 
-const { create: actualCreate, createStore: actualCreateStore } =
-  // oxlint-disable-next-line antfu/no-top-level-await
-  await vi.importActual<typeof ZustandExportedTypes>('zustand')
+export const useStore = actualZustand.useStore
 
 export const storeResetFns = new Set<() => void>()
 
@@ -37,10 +37,26 @@ export const createStore = (<T>(stateCreator: ZustandExportedTypes.StateCreator<
     : createStoreUncurried
 }) as typeof ZustandExportedTypes.createStore
 
-afterEach(() => {
-  act(() => {
+const isReactActEnvironment = () =>
+  Boolean(
+    (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })
+      .IS_REACT_ACT_ENVIRONMENT,
+  )
+
+afterEach(async () => {
+  if (!storeResetFns.size) return
+
+  const resetAll = () => {
     storeResetFns.forEach((resetFn) => {
       resetFn()
     })
-  })
+  }
+
+  if (typeof document !== 'undefined' && isReactActEnvironment()) {
+    const { act } = await import('@testing-library/react/pure')
+    act(resetAll)
+    return
+  }
+
+  resetAll()
 })

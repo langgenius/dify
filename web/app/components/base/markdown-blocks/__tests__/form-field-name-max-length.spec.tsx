@@ -2,10 +2,6 @@ import type { ComponentProps } from 'react'
 import { render, screen } from '@testing-library/react'
 import MarkdownForm from '../form'
 
-vi.mock('@/app/components/base/chat/chat/context', () => ({
-  useChatContext: () => ({}),
-}))
-
 vi.mock('@/config', async () => {
   const actual = await vi.importActual<typeof import('@/config')>('@/config')
   return {
