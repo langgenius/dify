@@ -206,6 +206,44 @@ class _StaticToolsMCPService(MCPToolManageService):
         return list(self._static_tools)
 
 
+class _TransactionObservingMCPService(MCPToolManageService):
+    def __init__(self, session: Session, tools: list[Tool], observed_transactions: list[bool]) -> None:
+        super().__init__(session=session)
+        self._tools = tools
+        self._observed_transactions = observed_transactions
+
+    @override
+    def _retrieve_remote_mcp_tools(
+        self,
+        server_url: str,
+        headers: dict[str, str],
+        provider_entity: MCPProviderEntity,
+    ) -> list[Tool]:
+        self._observed_transactions.append(self._session.in_transaction())
+        return list(self._tools)
+
+
+def test_tool_mcp_update_refreshes_tools_outside_caller_transaction(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    _persist_account(sqlite_session_factory)
+    _persist_provider(sqlite_session_factory, authed=True)
+
+    discovered = [Tool(name="search_docs", description="Search documentation", inputSchema={"type": "object"})]
+    observed_transactions: list[bool] = []
+    service = _TransactionObservingMCPService(sqlite_session, discovered, observed_transactions)
+
+    response = service.list_provider_tools(tenant_id=TENANT_ID, provider_id=PROVIDER_ID)
+
+    assert observed_transactions == [False]
+    assert [tool.name for tool in response.tools] == ["search_docs"]
+    with sqlite_session_factory() as verify_session:
+        persisted = verify_session.get(MCPToolProvider, PROVIDER_ID)
+    assert persisted is not None
+    assert json.loads(persisted.tools)[0]["name"] == "search_docs"
+
+
 def test_tool_provider_mcp_put_updates_provider_in_two_short_sessions(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:

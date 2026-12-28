@@ -14,9 +14,10 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.entities.mcp_provider import IdentityMode, MCPProviderEntity
@@ -120,6 +121,7 @@ class _FakeMCPClient:
         self.factory = factory
 
     def __enter__(self) -> Self:
+        self.factory.record_checked_out("client_enter")
         return self
 
     def __exit__(
@@ -131,23 +133,26 @@ class _FakeMCPClient:
         return None
 
     def invoke_tool(self, tool_name: str, tool_args: MCPToolArguments) -> CallToolResult:
+        self.factory.record_checked_out("invoke_tool")
         self.factory.invoked_tool_names.append(tool_name)
         self.factory.invoked_tool_args.append(tool_args)
-        if self.factory.observed_session is not None:
-            self.factory.transaction_active_at_io.append(self.factory.observed_session.in_transaction())
         return CallToolResult(content=[TextContent(type="text", text="ok")])
 
 
 class _FakeMCPClientFactory:
-    def __init__(self, observed_session: Session | None = None) -> None:
-        self.observed_session = observed_session
+    def __init__(self, checked_out: Callable[[], int] | None = None) -> None:
+        self._checked_out = checked_out
         self.server_urls: list[str] = []
         self.invoked_tool_names: list[str] = []
         self.invoked_tool_args: list[MCPToolArguments] = []
-        self.transaction_active_at_io: list[bool] = []
+        self.checked_out_at_io: list[tuple[str, int]] = []
         self.configurations: list[
             tuple[dict[str, str], float | None, float | None, MCPProviderEntity, bool, sessionmaker[Session]]
         ] = []
+
+    def record_checked_out(self, phase: str) -> None:
+        if self._checked_out is not None:
+            self.checked_out_at_io.append((phase, self._checked_out()))
 
     def __call__(
         self,
@@ -160,6 +165,7 @@ class _FakeMCPClientFactory:
         forward_identity_active: bool,
         session_factory: sessionmaker[Session],
     ) -> _FakeMCPClient:
+        self.record_checked_out("client_factory")
         self.server_urls.append(server_url)
         self.configurations.append(
             (headers, timeout, sse_read_timeout, provider_entity, forward_identity_active, session_factory)
@@ -252,7 +258,10 @@ class TestMcpToolCases:
             _meta={"usage": {"prompt_tokens": 2, "completion_tokens": 3}},
         )
 
-        with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result):
+        with (
+            patch.object(MCPTool, "_prepare_remote_mcp_tool", return_value=None),
+            patch.object(MCPTool, "_execute_remote_mcp_tool", return_value=result),
+        ):
             messages = list(tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={"a": 1}))
 
         types = [m.type for m in messages]
@@ -271,7 +280,10 @@ class TestMcpToolCases:
         bad_resource = EmbeddedResource.model_construct(type="resource", resource=unsupported_resource)
         result = CallToolResult(content=[bad_resource], _meta=None)
 
-        with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result):
+        with (
+            patch.object(MCPTool, "_prepare_remote_mcp_tool", return_value=None),
+            patch.object(MCPTool, "_execute_remote_mcp_tool", return_value=result),
+        ):
             with pytest.raises(ToolInvokeError, match="Unsupported embedded resource type"):
                 list(tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={}))
 
@@ -308,12 +320,15 @@ class TestMcpToolCases:
 
         domains: tuple[list[str] | str, ...] = (["light", "cover"], "light")
         for domain in domains:
-            with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result) as invoke_remote:
+            with (
+                patch.object(MCPTool, "_prepare_remote_mcp_tool", return_value=None) as prepare_remote,
+                patch.object(MCPTool, "_execute_remote_mcp_tool", return_value=result),
+            ):
                 list(
                     tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={"domain": domain, "name": 1})
                 )
 
-            sent = invoke_remote.call_args.args[0]
+            sent = prepare_remote.call_args.args[0]
             assert sent["domain"] == domain
             # Parameters with a single declared type keep the existing cast.
             assert sent["name"] == "1"
@@ -410,12 +425,12 @@ class TestMcpToolCases:
             tool.invoke_remote_mcp_tool({}, user_id=None, app_id=None, session=sqlite_session)
 
     @staticmethod
-    def test_invoke_remote_mcp_tool_reads_provider_through_caller_session(
+    def test_invoke_remote_mcp_tool_finishes_caller_scope_before_remote_io(
         sqlite_engine: Engine,
         sqlite_session_factory: sessionmaker[Session],
         tmp_path: Path,
     ) -> None:
-        """Invocation reads the provider from the caller's bind, not the global factory."""
+        """Invocation prepares on the caller's bind, then runs remote I/O with no checked-out connection."""
         tenant_id = str(uuid4())
         caller_server_url = "https://caller.example.com/mcp"
         global_server_url = "https://global.example.com/mcp"
@@ -423,7 +438,15 @@ class TestMcpToolCases:
         assert isinstance(database_path, str)
         caller_database_path = tmp_path / "caller.db"
         shutil.copyfile(database_path, caller_database_path)
-        caller_engine = create_engine(f"sqlite:///{caller_database_path.as_posix()}")
+        caller_engine = create_engine(
+            f"sqlite:///{caller_database_path.as_posix()}",
+            poolclass=QueuePool,
+            pool_size=1,
+            max_overflow=0,
+            pool_timeout=0.5,
+        )
+        assert isinstance(caller_engine.pool, QueuePool)
+        caller_pool = caller_engine.pool
         caller_session_factory = sessionmaker(bind=caller_engine, expire_on_commit=False)
         previous_storage = storage.__dict__.copy()
         previous_key_provider = key_provider_manager._provider
@@ -473,31 +496,52 @@ class TestMcpToolCases:
                             icon=None,
                         )
                     )
-                with caller_session_factory() as caller_session:
-                    fake_client_factory = _FakeMCPClientFactory(observed_session=caller_session)
-                    tool = MCPTool(
-                        entity=ToolEntity(
-                            identity=ToolIdentity(
-                                author="author",
-                                name="remote-tool",
-                                label=I18nObject(en_US="remote-tool"),
-                                provider="provider-id",
-                            ),
-                            parameters=[],
-                            output_schema={},
-                        ),
-                        runtime=ToolRuntime(tenant_id=tenant_id, invoke_from=InvokeFrom.DEBUGGER),
-                        tenant_id=tenant_id,
-                        icon="icon.svg",
-                        server_url=caller_server_url,
-                        server_identifier="mcp_server",
-                        mcp_client_factory=fake_client_factory,
-                    )
-                    result = tool.invoke_remote_mcp_tool({}, session=caller_session)
 
-                assert result.content == [TextContent(type="text", text="ok")]
+                fake_client_factory = _FakeMCPClientFactory(
+                    checked_out=caller_pool.checkedout,
+                )
+                tool = MCPTool(
+                    entity=ToolEntity(
+                        identity=ToolIdentity(
+                            author="author",
+                            name="remote-tool",
+                            label=I18nObject(en_US="remote-tool"),
+                            provider="provider-id",
+                        ),
+                        parameters=[],
+                        output_schema={},
+                    ),
+                    runtime=ToolRuntime(tenant_id=tenant_id, invoke_from=InvokeFrom.DEBUGGER),
+                    tenant_id=tenant_id,
+                    icon="icon.svg",
+                    server_url=caller_server_url,
+                    server_identifier="mcp_server",
+                    mcp_client_factory=fake_client_factory,
+                )
+
+                with caller_session_factory.begin() as caller_session:
+                    caller_session.execute(text("SELECT 1"))
+                    assert caller_session.in_transaction()
+                    assert caller_pool.checkedout() == 1
+                    messages_generator = tool.invoke(
+                        session=caller_session,
+                        user_id="user-1",
+                        tool_parameters={"query": "hello"},
+                    )
+
+                assert caller_pool.checkedout() == 0
+                messages = list(messages_generator)
+
+                assert [_text_message(message).text for message in messages] == ["ok"]
                 assert fake_client_factory.server_urls == [caller_server_url]
-                assert fake_client_factory.transaction_active_at_io == [False]
+                assert fake_client_factory.invoked_tool_names == ["remote-tool"]
+                assert fake_client_factory.invoked_tool_args == [{"query": "hello"}]
+                assert [phase for phase, _ in fake_client_factory.checked_out_at_io] == [
+                    "client_factory",
+                    "client_enter",
+                    "invoke_tool",
+                ]
+                assert all(count == 0 for _, count in fake_client_factory.checked_out_at_io)
         finally:
             caller_engine.dispose()
             storage.__dict__.clear()
@@ -556,7 +600,10 @@ class TestMcpToolCasesTools:
             content = content_factory(b64, mime_type)
             result = CallToolResult(content=[content])
 
-            with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
+            with (
+                patch.object(tool, "_prepare_remote_mcp_tool", return_value=None),
+                patch.object(tool, "_execute_remote_mcp_tool", return_value=result),
+            ):
                 messages = list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
 
             assert len(messages) == 1
@@ -572,7 +619,10 @@ class TestMcpToolCasesTools:
             content = EmbeddedResource(type="resource", resource=text_resource)
             result = CallToolResult(content=[content])
 
-            with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
+            with (
+                patch.object(tool, "_prepare_remote_mcp_tool", return_value=None),
+                patch.object(tool, "_execute_remote_mcp_tool", return_value=result),
+            ):
                 messages = list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
 
             assert len(messages) == 1
@@ -595,7 +645,10 @@ class TestMcpToolCasesTools:
             content = EmbeddedResource(type="resource", resource=blob_resource)
             result = CallToolResult(content=[content])
 
-            with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
+            with (
+                patch.object(tool, "_prepare_remote_mcp_tool", return_value=None),
+                patch.object(tool, "_execute_remote_mcp_tool", return_value=result),
+            ):
                 messages = list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
 
             assert len(messages) == 1
@@ -609,7 +662,10 @@ class TestMcpToolCasesTools:
             tool = _make_mcp_tool(output_schema={"type": "object"})
             result = CallToolResult(content=[], structuredContent={"a": 1, "b": "x"})
 
-            with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
+            with (
+                patch.object(tool, "_prepare_remote_mcp_tool", return_value=None),
+                patch.object(tool, "_execute_remote_mcp_tool", return_value=result),
+            ):
                 messages = list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
 
             # Expect two variable messages corresponding to keys a and b
@@ -626,7 +682,10 @@ class TestMcpToolCasesTools:
             tool = _make_mcp_tool()
             result = CallToolResult(content=[], structuredContent={"a": 1, "b": "x"})
 
-            with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
+            with (
+                patch.object(tool, "_prepare_remote_mcp_tool", return_value=None),
+                patch.object(tool, "_execute_remote_mcp_tool", return_value=result),
+            ):
                 messages = list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
 
             assert len(messages) == 1
@@ -789,7 +848,10 @@ class TestMcpToolCasesTools:
             }
             result = CallToolResult(content=[TextContent(type="text", text="test")], _meta=meta)
 
-            with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
+            with (
+                patch.object(tool, "_prepare_remote_mcp_tool", return_value=None),
+                patch.object(tool, "_execute_remote_mcp_tool", return_value=result),
+            ):
                 list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
 
             # Verify latest_usage was set correctly
@@ -803,7 +865,10 @@ class TestMcpToolCasesTools:
             tool = _make_mcp_tool()
             result = CallToolResult(content=[TextContent(type="text", text="test")], _meta=None)
 
-            with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
+            with (
+                patch.object(tool, "_prepare_remote_mcp_tool", return_value=None),
+                patch.object(tool, "_execute_remote_mcp_tool", return_value=result),
+            ):
                 list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
 
             # Verify latest_usage is empty
