@@ -1,8 +1,7 @@
-import type { FC } from 'react'
+import type { FocusEvent } from 'react'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export type AdvancedOptionsType = {
@@ -14,21 +13,18 @@ type AdvancedOptionsProps = {
   onChange: (options: AdvancedOptionsType) => void
 }
 
-const AdvancedOptions: FC<AdvancedOptionsProps> = ({ onChange, options }) => {
+const AdvancedOptions = ({ onChange, options }: AdvancedOptionsProps) => {
   const { t } = useTranslation(['workflowModels'])
   // const [showAdvancedOptions, setShowAdvancedOptions] = useState(false)
   const [enumValue, setEnumValue] = useState(options.enum)
 
-  const handleEnumChange = useCallback((value: string) => {
+  const handleEnumChange = (value: string) => {
     setEnumValue(value)
-  }, [])
+  }
 
-  const handleEnumBlur = useCallback(
-    (e: React.FocusEvent<HTMLTextAreaElement>) => {
-      onChange({ enum: e.target.value })
-    },
-    [onChange],
-  )
+  const handleEnumBlur = (e: FocusEvent<HTMLTextAreaElement>) => {
+    onChange({ enum: e.target.value })
+  }
 
   // const handleToggleAdvancedOptions = useCallback(() => {
   //   setShowAdvancedOptions(prev => !prev)
@@ -52,7 +48,7 @@ const AdvancedOptions: FC<AdvancedOptionsProps> = ({ onChange, options }) => {
           </div>
           <Textarea
             aria-label={t(($) => $['nodes.llm.jsonSchema.enum'], { ns: 'workflowModels' })}
-            size="small"
+            size="sm"
             className="min-h-6"
             value={enumValue}
             onValueChange={handleEnumChange}
@@ -77,4 +73,4 @@ const AdvancedOptions: FC<AdvancedOptionsProps> = ({ onChange, options }) => {
   )
 }
 
-export default React.memo(AdvancedOptions)
+export default AdvancedOptions

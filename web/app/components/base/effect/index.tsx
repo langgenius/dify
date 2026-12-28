@@ -1,5 +1,4 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 
 type EffectProps = {
   className?: string
@@ -16,4 +15,4 @@ const Effect = ({ className }: EffectProps) => {
   )
 }
 
-export default React.memo(Effect)
+export default Effect

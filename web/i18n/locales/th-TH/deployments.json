@@ -45,7 +45,7 @@
   "studio.accessControl.description": "ควบคุมการเข้าถึงแอปนี้โดยใช้นโยบาย IP",
   "studio.accessControl.downgradeDescription": "การควบคุมการเข้าถึงพร้อมใช้งานในแผน Professional และ Team",
   "studio.accessControl.downgradeTitle": "แอปนี้ไม่ได้รับการปกป้องอีกต่อไป",
-  "studio.accessControl.emptyPoliciesReadOnly": "ขอให้เจ้าของหรือผู้ดูแลระบบของเวิร์กสเปซสร้างนโยบาย IP",
+  "studio.accessControl.emptyPoliciesReadOnly": "ขอให้สมาชิกเวิร์กสเปซที่มีสิทธิ์จัดการนโยบาย IP สร้างนโยบาย",
   "studio.accessControl.emptyPoliciesTitle": "ยังไม่มีนโยบาย IP ในพื้นที่ทำงานนี้",
   "studio.accessControl.entryLabel": "การควบคุมการเข้าถึง",
   "studio.accessControl.ipPolicy": "นโยบาย IP",

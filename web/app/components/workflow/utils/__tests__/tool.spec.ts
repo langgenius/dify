@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ToolNodeType } from '../../nodes/tool/types'
 import type { ToolWithProvider } from '../../types'
 import { CollectionType } from '@/app/components/tools/types'

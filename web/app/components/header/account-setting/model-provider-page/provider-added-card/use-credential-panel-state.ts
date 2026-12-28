@@ -1,7 +1,7 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ModelProvider } from '../declarations'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useCredentialStatus } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks'
+import { useCredentialStatus } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-credential-status'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { PreferredProviderTypeEnum } from '../declarations'
@@ -65,7 +65,7 @@ function deriveVariant(
   return 'api-required-add'
 }
 
-export function useCredentialPanelState(
+export function useCredentialPanel(
   provider: ModelProvider | ModelProviderSummaryResponse | undefined,
 ): CredentialPanelState {
   const { data: deploymentEdition } = useSuspenseQuery({
