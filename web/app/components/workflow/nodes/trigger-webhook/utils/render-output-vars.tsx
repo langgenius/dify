@@ -1,6 +1,4 @@
-import type { FC } from 'react'
 import type { Variable } from '@/app/components/workflow/types'
-import * as React from 'react'
 
 type OutputVariablesContentProps = {
   variables?: Variable[]
@@ -25,19 +23,19 @@ type VarItemProps = {
   type: string
 }
 
-const VarItem: FC<VarItemProps> = ({ prefix, name, type }) => {
+const VarItem = ({ prefix, name, type }: VarItemProps) => {
   return (
     <div className="py-1">
       <div className="flex items-center leading-4.5">
         <span className="code-sm-regular text-text-tertiary">{prefix}.</span>
         <span className="code-sm-semibold text-text-secondary">{name}</span>
-        <span className="ml-2 system-xs-regular text-text-tertiary">{type}</span>
+        <span className="ms-2 system-xs-regular text-text-tertiary">{type}</span>
       </div>
     </div>
   )
 }
 
-export const OutputVariablesContent: FC<OutputVariablesContentProps> = ({ variables = [] }) => {
+export const OutputVariablesContent = ({ variables = [] }: OutputVariablesContentProps) => {
   if (!variables || variables.length === 0) {
     return <div className="py-2 system-sm-regular text-text-tertiary">No output variables</div>
   }
