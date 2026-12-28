@@ -1,4 +1,20 @@
 from libs.exception import BaseHTTPException
+from services.errors.app import (
+    TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_CODE,
+    TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_MESSAGE,
+)
+
+
+class EndUserBusyHTTPError(BaseHTTPException):
+    code = 409
+    error_code = "end_user_busy"
+    description = "This Web App identity is being updated. Please retry."
+
+
+class WebExecutionResourcesChangedHTTPError(BaseHTTPException):
+    code = 409
+    error_code = "webapp_resources_changed"
+    description = "Web App resources changed before execution. Refresh and retry."
 
 
 class AppUnavailableError(BaseHTTPException):
@@ -29,6 +45,12 @@ class NotWorkflowAppError(BaseHTTPException):
     error_code = "not_workflow_app"
     description = "Please check if your Workflow app mode matches the right API route."
     code = 400
+
+
+class TriggerWorkflowServiceModeUnavailableError(BaseHTTPException):
+    error_code = TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_CODE
+    description = TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_MESSAGE
+    code = 403
 
 
 class ConversationCompletedError(BaseHTTPException):
@@ -95,12 +117,6 @@ class UnsupportedAudioTypeError(BaseHTTPException):
     error_code = "unsupported_audio_type"
     description = "Audio type not allowed."
     code = 415
-
-
-class ProviderNotSupportSpeechToTextError(BaseHTTPException):
-    error_code = "provider_not_support_speech_to_text"
-    description = "Provider not support speech to text."
-    code = 400
 
 
 class SpeechToTextDisabledError(BaseHTTPException):
