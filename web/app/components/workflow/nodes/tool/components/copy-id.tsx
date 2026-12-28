@@ -1,19 +1,17 @@
-'use client'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import copy from 'copy-to-clipboard'
-import { debounce } from 'es-toolkit/compat'
-import * as React from 'react'
+import debounce from 'es-toolkit/compat/debounce'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   content: string
-}>
+}
 
 const prefixEmbedded = 'overview.appInfo.embedded'
 
 const CopyFeedbackNew = ({ content }: Props) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['appOverview'])
   const [isCopied, setIsCopied] = useState<boolean>(false)
 
   const onClickCopy = debounce(() => {
@@ -30,21 +28,20 @@ const CopyFeedbackNew = ({ content }: Props) => {
       : t(($) => $[`${prefixEmbedded}.copy`], { ns: 'appOverview' })) || ''
 
   return (
-    <div
-      className="inline-flex w-full pb-0.5"
-      onClick={(e) => e.stopPropagation()}
-      onMouseLeave={onMouseLeave}
-    >
+    <div className="inline-flex w-full pb-0.5" onMouseLeave={onMouseLeave}>
       <Tooltip>
         <TooltipTrigger
           render={
             <button
               type="button"
               aria-label={tooltip}
-              className="group/copy flex w-full items-center gap-0.5 text-left"
-              onClick={onClickCopy}
+              className="group/copy flex w-full items-center gap-0.5 text-start"
+              onClick={(event) => {
+                event.stopPropagation()
+                onClickCopy()
+              }}
             >
-              <span className="w-0 grow cursor-pointer truncate system-2xs-regular text-text-quaternary group-hover:text-text-tertiary">
+              <span className="w-0 grow truncate system-2xs-regular text-text-quaternary group-hover:text-text-tertiary">
                 {content}
               </span>
               <span

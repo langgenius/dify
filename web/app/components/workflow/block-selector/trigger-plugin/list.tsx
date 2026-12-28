@@ -1,11 +1,11 @@
-'use client'
 import type { BlockEnum } from '../../types'
 import type { TriggerDefaultValue, TriggerWithProvider } from '../types'
 import type { TriggerPluginActionPreviewPayload } from './action-item'
 import { createPreviewCardHandle, PreviewCard } from '@langgenius/dify-ui/preview-card'
-import { memo, useEffect, useMemo } from 'react'
-import { useGetLanguage } from '@/context/i18n'
-import { useAllTriggerPlugins } from '@/service/use-triggers'
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { useGetLanguage } from '@/context/language'
+import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { TriggerPluginActionPreviewCard } from './action-item'
 import TriggerPluginItem from './item'
 
@@ -23,11 +23,10 @@ const TriggerPluginList = ({
   onContentStateChange,
   disabled = false,
 }: TriggerPluginListProps) => {
-  const { data: triggerPluginsData } = useAllTriggerPlugins()
+  const { data: triggerPluginsData } = useQuery(allTriggerPluginsQueryOptions())
   const language = useGetLanguage()
-  const previewCardHandle = useMemo(
-    () => createPreviewCardHandle<TriggerPluginActionPreviewPayload>(),
-    [],
+  const [previewCardHandle] = useState(() =>
+    createPreviewCardHandle<TriggerPluginActionPreviewPayload>(),
   )
 
   const normalizedSearch = searchText.trim().toLowerCase()
@@ -102,14 +101,10 @@ const TriggerPluginList = ({
         />
       ))}
       <PreviewCard handle={previewCardHandle}>
-        {({ payload }) => (
-          <TriggerPluginActionPreviewCard
-            payload={payload as TriggerPluginActionPreviewPayload | undefined}
-          />
-        )}
+        {({ payload }) => <TriggerPluginActionPreviewCard payload={payload} />}
       </PreviewCard>
     </div>
   )
 }
 
-export default memo(TriggerPluginList)
+export default TriggerPluginList

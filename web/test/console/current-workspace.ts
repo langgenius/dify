@@ -1,30 +1,24 @@
-import type { PostWorkspacesCurrentResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
+import { TEST_WORKSPACE_ID } from './ids'
+import { consoleQueryKey } from './operation-hooks'
 
-export const currentWorkspaceQueryKey = [
-  ['console', 'workspaces', 'current', 'post'],
-  { type: 'query' },
-] as const
+export const currentWorkspaceQueryKey = consoleQueryKey('workspaces.current.summary.get')
 
 const createCurrentWorkspaceFixture = (
-  overrides: Partial<PostWorkspacesCurrentResponse> = {},
-): PostWorkspacesCurrentResponse => ({
-  id: 'workspace-1',
+  overrides: Partial<GetWorkspacesCurrentSummaryResponse> = {},
+): GetWorkspacesCurrentSummaryResponse => ({
+  id: TEST_WORKSPACE_ID,
   name: 'Workspace',
-  plan: '',
+  plan: null,
   role: 'owner',
-  status: '',
-  created_at: 0,
-  trial_credits: 0,
-  trial_credits_used: 0,
-  trial_credits_exhausted_at: 0,
-  next_credit_reset_date: 0,
+  credits: null,
   ...overrides,
 })
 
 export const seedCurrentWorkspaceQuery = (
   queryClient: QueryClient,
-  workspace: Partial<PostWorkspacesCurrentResponse> = {},
+  workspace: Partial<GetWorkspacesCurrentSummaryResponse> = {},
   queryKey: QueryKey = currentWorkspaceQueryKey,
 ) => {
   const data = createCurrentWorkspaceFixture(workspace)
@@ -34,10 +28,11 @@ export const seedCurrentWorkspaceQuery = (
 
 export const ensureCurrentWorkspaceQuery = (
   queryClient: QueryClient,
-  workspace: Partial<PostWorkspacesCurrentResponse> = {},
+  workspace: Partial<GetWorkspacesCurrentSummaryResponse> = {},
   queryKey: QueryKey = currentWorkspaceQueryKey,
 ) => {
-  const existingWorkspace = queryClient.getQueryData<PostWorkspacesCurrentResponse>(queryKey)
+  // oxlint-disable-next-line dify/no-query-data-type-parameters -- consoleQueryKey/QueryKey param is untagged so partial console mocks cannot supply a DataTag
+  const existingWorkspace = queryClient.getQueryData<GetWorkspacesCurrentSummaryResponse>(queryKey)
   if (existingWorkspace === undefined)
     return seedCurrentWorkspaceQuery(queryClient, workspace, queryKey)
 

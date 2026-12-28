@@ -33,15 +33,11 @@ const HITLInputReplacementBlock = ({
     () => variables?.find((o) => o.nodeId === 'conversation')?.vars || [],
     [variables],
   )
-  const ragVariables = useMemo(
-    () =>
-      variables?.reduce<Var[]>((acc, curr) => {
-        if (curr.nodeId === 'rag') acc.push(...curr.vars)
-        else acc.push(...curr.vars.filter((v) => v.isRagVariable))
-        return acc
-      }, []),
-    [variables],
-  )
+  const ragVariables = variables?.reduce<Var[]>((acc, curr) => {
+    if (curr.nodeId === 'rag') acc.push(...curr.vars)
+    else acc.push(...curr.vars.filter((v) => v.isRagVariable))
+    return acc
+  }, [])
   const latestConfigRef = useRef({
     nodeId,
     formInputs,
@@ -55,7 +51,22 @@ const HITLInputReplacementBlock = ({
     ragVariables,
     readonly,
   })
-  latestConfigRef.current = {
+
+  useEffect(() => {
+    latestConfigRef.current = {
+      nodeId,
+      formInputs,
+      onFormInputsChange,
+      onFormInputItemRename,
+      onFormInputItemRemove,
+      workflowNodesMap,
+      getVarType,
+      environmentVariables,
+      conversationVariables,
+      ragVariables,
+      readonly,
+    }
+  }, [
     nodeId,
     formInputs,
     onFormInputsChange,
@@ -67,7 +78,7 @@ const HITLInputReplacementBlock = ({
     conversationVariables,
     ragVariables,
     readonly,
-  }
+  ])
 
   useEffect(() => {
     if (!editor.hasNodes([HITLInputNode]))
@@ -100,7 +111,7 @@ const HITLInputReplacementBlock = ({
         formInputs || [],
         onFormInputsChange!,
         onFormInputItemRename,
-        onFormInputItemRemove!,
+        onFormInputItemRemove,
         workflowNodesMap,
         getVarType,
         environmentVariables,
@@ -112,6 +123,7 @@ const HITLInputReplacementBlock = ({
   }, [])
 
   const getMatch = useCallback((text: string) => {
+    REGEX.lastIndex = 0
     const matchArr = REGEX.exec(text)
 
     if (matchArr === null) return null

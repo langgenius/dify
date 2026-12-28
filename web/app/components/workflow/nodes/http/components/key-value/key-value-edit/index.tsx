@@ -1,16 +1,13 @@
-'use client'
-import type { FC } from 'react'
 import type { KeyValue } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { produce } from 'immer'
-import * as React from 'react'
 import { useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import KeyValueItem from './item'
 
 const i18nPrefix = 'nodes.http'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   nodeId: string
   list: KeyValue[]
@@ -20,9 +17,9 @@ type Props = Readonly<{
   // onSwitchToBulkEdit: () => void
   keyNotSupportVar?: boolean
   insertVarTipToLeft?: boolean
-}>
+}
 
-const KeyValueList: FC<Props> = ({
+const KeyValueList = ({
   readonly,
   nodeId,
   list,
@@ -32,32 +29,26 @@ const KeyValueList: FC<Props> = ({
   // onSwitchToBulkEdit,
   keyNotSupportVar,
   insertVarTipToLeft,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['workflowIntegrations'])
 
-  const handleChange = useCallback(
-    (index: number) => {
-      return (newItem: KeyValue) => {
-        const newList = produce(list, (draft: any) => {
-          draft[index] = newItem
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleChange = (index: number) => {
+    return (newItem: KeyValue) => {
+      const newList = produce(list, (draft) => {
+        draft[index] = newItem
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleRemove = useCallback(
-    (index: number) => {
-      return () => {
-        const newList = produce(list, (draft: any) => {
-          draft.splice(index, 1)
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleRemove = (index: number) => {
+    return () => {
+      const newList = produce(list, (draft) => {
+        draft.splice(index, 1)
+      })
+      onChange(newList)
+    }
+  }
 
   const containerRef = useRef<HTMLDivElement>(null)
   // Set when a keyboard advance has requested focus on a row that does not exist
@@ -106,24 +97,24 @@ const KeyValueList: FC<Props> = ({
       >
         <div
           className={cn(
-            'flex h-full items-center border-r border-divider-regular pl-3',
-            isSupportFile ? 'w-[140px]' : 'w-1/2',
+            'flex h-full items-center border-e border-divider-regular ps-3',
+            isSupportFile ? 'w-35' : 'w-1/2',
           )}
         >
-          {t(($) => $[`${i18nPrefix}.key`], { ns: 'workflow' })}
+          {t(($) => $[`${i18nPrefix}.key`], { ns: 'workflowIntegrations' })}
         </div>
         {isSupportFile && (
-          <div className="flex h-full w-[70px] shrink-0 items-center border-r border-divider-regular pl-3">
-            {t(($) => $[`${i18nPrefix}.type`], { ns: 'workflow' })}
+          <div className="flex h-full w-17.5 shrink-0 items-center border-e border-divider-regular ps-3">
+            {t(($) => $[`${i18nPrefix}.type`], { ns: 'workflowIntegrations' })}
           </div>
         )}
         <div
           className={cn(
-            'flex h-full items-center justify-between pr-1 pl-3',
+            'flex h-full items-center justify-between ps-3 pe-1',
             isSupportFile ? 'grow' : 'w-1/2',
           )}
         >
-          {t(($) => $[`${i18nPrefix}.value`], { ns: 'workflow' })}
+          {t(($) => $[`${i18nPrefix}.value`], { ns: 'workflowIntegrations' })}
         </div>
       </div>
       {list.map((item, index) => (
@@ -148,4 +139,4 @@ const KeyValueList: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(KeyValueList)
+export default KeyValueList

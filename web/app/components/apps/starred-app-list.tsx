@@ -1,23 +1,28 @@
-'use client'
-
-import type { App } from '@/types/app'
+import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
+import type { AppListDialogHandles } from './app-list-dialogs'
 import { useTranslation } from 'react-i18next'
-import { APP_LIST_GRID_CLASS_NAME } from './constants'
+import { ResourceCardGrid } from '@/app/components/base/resource-card'
 import { StarredAppCard } from './starred-app-card'
 
 type StarredAppListProps = {
-  apps: App[]
-  onRefresh?: () => void
+  apps: AppPartial[]
+  dialogs: AppListDialogHandles
+  onDelete: (app: Pick<AppPartial, 'id' | 'name'>, item: HTMLLIElement | null) => void
   stepByStepTourCardTarget?: string
   stepByStepTourCardHighlightPart?: string
   stepByStepTourHighlightedCardCount?: number
 }
 
-function SectionDivider({ label }: { label: string }) {
+const STARRED_APPS_HEADING_ID = 'starred-apps-heading'
+export const ALL_APPS_HEADING_ID = 'all-apps-heading'
+
+export function AppListSectionHeading({ id, label }: { id: string; label: string }) {
   return (
     <div className="flex h-7 flex-col items-start px-8 pt-3">
       <div className="flex h-4 w-full items-center">
-        <div className="system-xs-medium-uppercase text-text-tertiary uppercase">{label}</div>
+        <h2 id={id} className="system-xs-medium-uppercase text-text-tertiary uppercase">
+          {label}
+        </h2>
       </div>
     </div>
   )
@@ -25,24 +30,29 @@ function SectionDivider({ label }: { label: string }) {
 
 export function StarredAppList({
   apps,
-  onRefresh,
+  dialogs,
+  onDelete,
   stepByStepTourCardTarget,
   stepByStepTourCardHighlightPart,
   stepByStepTourHighlightedCardCount = 0,
 }: StarredAppListProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['app'])
 
   if (apps.length === 0) return null
 
   return (
     <>
-      <SectionDivider label={t(($) => $['studio.starred'], { ns: 'app' })} />
-      <div className={APP_LIST_GRID_CLASS_NAME}>
+      <AppListSectionHeading
+        id={STARRED_APPS_HEADING_ID}
+        label={t(($) => $['studio.starred'], { ns: 'app' })}
+      />
+      <ResourceCardGrid aria-labelledby={STARRED_APPS_HEADING_ID} className="px-8 pt-2">
         {apps.map((app, index) => (
           <StarredAppCard
             key={app.id}
             app={app}
-            onRefresh={onRefresh}
+            dialogs={dialogs}
+            onDelete={(item) => onDelete(app, item)}
             stepByStepTourCardTarget={index === 0 ? stepByStepTourCardTarget : undefined}
             stepByStepTourCardHighlightPart={
               index < stepByStepTourHighlightedCardCount
@@ -51,8 +61,7 @@ export function StarredAppList({
             }
           />
         ))}
-      </div>
-      <SectionDivider label={t(($) => $['studio.allApps'], { ns: 'app' })} />
+      </ResourceCardGrid>
     </>
   )
 }

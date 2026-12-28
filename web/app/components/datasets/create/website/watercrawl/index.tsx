@@ -1,14 +1,17 @@
-'use client'
-import type { FC } from 'react'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
-import { toast } from '@langgenius/dify-ui/toast'
-import * as React from 'react'
+import { useQueryState } from 'nuqs'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/constants'
-import { useIntegrationsSetting } from '@/app/components/header/account-setting/use-integrations-setting'
-import { checkWatercrawlTaskStatus, createWatercrawlTask } from '@/service/datasets'
+import {
+  settingsQueryParamName,
+  settingsQueryParser,
+} from '@/app/components/header/account-setting/query-params'
+import { toast } from '@/app/notifications'
+import { DataSourceProvider } from '@/models/common'
+import { consoleClient } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { sleep } from '@/utils'
+import { getErrorMessage } from '@/utils/error-message'
 import CrawledResult from '../base/crawled-result'
 import Crawling from '../base/crawling'
 import ErrorMessage from '../base/error-message'
@@ -19,14 +22,17 @@ import Options from './options'
 
 const ERROR_I18N_PREFIX = 'errorMsg'
 const I18N_PREFIX = 'stepOne.website'
-type Props = Readonly<{
+
+type CrawlFailure = { error: unknown } | { message?: string }
+
+type Props = {
   onPreview: (payload: CrawlResultItem) => void
   checkedCrawlResult: CrawlResultItem[]
   onCheckedCrawlResultChange: (payload: CrawlResultItem[]) => void
   onJobIdChange: (jobId: string) => void
   crawlOptions: CrawlOptions
   onCrawlOptionsChange: (payload: CrawlOptions) => void
-}>
+}
 const Step = {
   init: 'init',
   running: 'running',
@@ -38,23 +44,22 @@ const STEP_CONTROL_FOLD_OPTIONS: Record<Step, number> = {
   [Step.running]: 1,
   [Step.finished]: 2,
 }
-const WaterCrawl: FC<Props> = ({
+const WaterCrawl = ({
   onPreview,
   checkedCrawlResult,
   onCheckedCrawlResultChange,
   onJobIdChange,
   crawlOptions,
   onCrawlOptionsChange,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['common', 'datasetCreation'])
+  const describeRequestError = useRequestErrorDescriber()
   const [step, setStep] = useState<Step>(Step.init)
   const controlFoldOptions = STEP_CONTROL_FOLD_OPTIONS[step]
-  const openIntegrationsSetting = useIntegrationsSetting()
+  const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const handleSetting = useCallback(() => {
-    openIntegrationsSetting({
-      payload: ACCOUNT_SETTING_TAB.DATA_SOURCE,
-    })
-  }, [openIntegrationsSetting])
+    setSettingsDestination('data-source')
+  }, [setSettingsDestination])
   const checkValid = useCallback(
     (url: string) => {
       let errorMsg = ''
@@ -96,12 +101,21 @@ const WaterCrawl: FC<Props> = ({
       }
     | undefined
   >(undefined)
-  const [crawlErrorMessage, setCrawlErrorMessage] = useState('')
+  const [crawlFailure, setCrawlFailure] = useState<CrawlFailure>()
+  const unknownErrorMessage = t(($) => $[`${I18N_PREFIX}.unknownError`], { ns: 'datasetCreation' })
+  const crawlErrorMessage = !crawlFailure
+    ? ''
+    : 'error' in crawlFailure
+      ? describeRequestError(crawlFailure.error, unknownErrorMessage)
+      : crawlFailure.message || unknownErrorMessage
   const showError = isCrawlFinished && crawlErrorMessage
   const waitForCrawlFinished = useCallback(
-    async (jobId: string): Promise<any> => {
+    async function pollCrawlStatus(jobId: string): Promise<any> {
       try {
-        const res = (await checkWatercrawlTaskStatus(jobId)) as any
+        const res = (await consoleClient.website.crawl.status.byJobId.get({
+          params: { job_id: jobId },
+          query: { provider: DataSourceProvider.waterCrawl },
+        })) as any
         if (res.status === 'completed') {
           return {
             isError: false,
@@ -128,23 +142,9 @@ const WaterCrawl: FC<Props> = ({
         })
         onCheckedCrawlResultChange(res.data || []) // default select the crawl result
         await sleep(2500)
-        return await waitForCrawlFinished(jobId)
+        return await pollCrawlStatus(jobId)
       } catch (error: unknown) {
-        let errorMessage = ''
-        const maybeErrorWithJson = error as {
-          json?: () => Promise<unknown>
-          message?: unknown
-        } | null
-        if (maybeErrorWithJson?.json) {
-          try {
-            const errorBody = (await maybeErrorWithJson.json()) as {
-              message?: unknown
-            } | null
-            if (typeof errorBody?.message === 'string') errorMessage = errorBody.message
-          } catch {}
-        }
-        if (!errorMessage && typeof maybeErrorWithJson?.message === 'string')
-          errorMessage = maybeErrorWithJson.message
+        const errorMessage = getErrorMessage(error) ?? ''
         return {
           isError: true,
           errorMessage,
@@ -160,7 +160,7 @@ const WaterCrawl: FC<Props> = ({
     async (url: string) => {
       const { isValid, errorMsg } = checkValid(url)
       if (!isValid) {
-        toast.error(errorMsg!)
+        toast.error(errorMsg)
         return
       }
       setStep(Step.running)
@@ -169,30 +169,26 @@ const WaterCrawl: FC<Props> = ({
           ...crawlOptions,
         }
         if (crawlOptions.max_depth === '') delete passToServerCrawlOptions.max_depth
-        const res = (await createWatercrawlTask({
-          url,
-          options: passToServerCrawlOptions,
+        const res = (await consoleClient.website.crawl.post({
+          body: { url, options: passToServerCrawlOptions, provider: DataSourceProvider.waterCrawl },
         })) as any
         const jobId = res.job_id
         onJobIdChange(jobId)
         const { isError, data, errorMessage } = await waitForCrawlFinished(jobId)
         if (isError) {
-          setCrawlErrorMessage(
-            errorMessage || t(($) => $[`${I18N_PREFIX}.unknownError`], { ns: 'datasetCreation' }),
-          )
+          setCrawlFailure({ message: errorMessage })
         } else {
           setCrawlResult(data)
           onCheckedCrawlResultChange(data.data || []) // default select the crawl result
-          setCrawlErrorMessage('')
+          setCrawlFailure(undefined)
         }
       } catch (e) {
-        setCrawlErrorMessage(t(($) => $[`${I18N_PREFIX}.unknownError`], { ns: 'datasetCreation' })!)
-        console.log(e)
+        setCrawlFailure({ error: e })
       } finally {
         setStep(Step.finished)
       }
     },
-    [checkValid, crawlOptions, onCheckedCrawlResultChange, onJobIdChange, t, waitForCrawlFinished],
+    [checkValid, crawlOptions, onCheckedCrawlResultChange, onJobIdChange, waitForCrawlFinished],
   )
   return (
     <div>
@@ -210,10 +206,10 @@ const WaterCrawl: FC<Props> = ({
         </OptionsWrap>
 
         {!isInit && (
-          <div className="relative left-[-16px] mt-3 w-[calc(100%+32px)] rounded-b-xl">
+          <div className="relative -inset-s-4 mt-3 w-[calc(100%+32px)] rounded-b-xl">
             {isRunning && (
               <Crawling
-                className="mt-2"
+                className="mb-2"
                 crawledNum={crawlResult?.current || 0}
                 totalNum={
                   crawlResult?.total || Number.parseFloat(crawlOptions.limit as string) || 0
@@ -222,7 +218,7 @@ const WaterCrawl: FC<Props> = ({
             )}
             {showError && (
               <ErrorMessage
-                className="rounded-b-xl"
+                className="mx-4 mt-2 mb-4"
                 title={t(($) => $[`${I18N_PREFIX}.exceptionErrorTitle`], { ns: 'datasetCreation' })}
                 errorMsg={crawlErrorMessage}
               />
@@ -243,4 +239,4 @@ const WaterCrawl: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(WaterCrawl)
+export default WaterCrawl

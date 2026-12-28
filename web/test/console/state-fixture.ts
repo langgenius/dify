@@ -1,8 +1,13 @@
+import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
+import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { createStore } from 'jotai'
-import type { LangGeniusVersionInfo } from '@/context/app-context-types'
-import type { ICurrentWorkspace } from '@/models/common'
+import type { UserProfileWithMeta } from '@/features/account-profile/client'
+import type { PermissionContext } from '@/utils/permission'
 import { atom } from 'jotai'
-import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { atomWithQuery } from 'jotai-tanstack-query'
+import { TEST_WORKSPACE_ID } from './ids'
+import { consoleQueryKey } from './operation-hooks'
+import { createSystemFeaturesFixture } from './system-features'
 
 export type ConsoleStateFixture = {
   userProfile?: {
@@ -13,83 +18,38 @@ export type ConsoleStateFixture = {
     avatar_url?: string | null
     is_password_set?: boolean
   } | null
-  currentWorkspace?:
-    | ({
-        id?: string
-        name?: string
-      } & Partial<ICurrentWorkspace>)
-    | null
+  currentWorkspace?: Partial<GetWorkspacesCurrentSummaryResponse> | null
   isCurrentWorkspaceManager?: boolean
   isCurrentWorkspaceOwner?: boolean
-  isCurrentWorkspaceEditor?: boolean
   isCurrentWorkspaceDatasetOperator?: boolean
   isLoadingCurrentWorkspace?: boolean
   isLoadingWorkspacePermissionKeys?: boolean
   workspacePermissionKeys?: string[]
   datasetRbacEnabled?: boolean
-  knowledgeFsEnabled?: boolean
   deploymentEdition?: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD'
   brandingEnabled?: boolean
-  langGeniusVersionInfo?: Partial<LangGeniusVersionInfo>
-  refreshUserProfile?: () => void
   refreshCurrentWorkspace?: () => void
 }
 
 type ConsoleStateFixtureResolver = () => ConsoleStateFixture
 type JotaiStore = ReturnType<typeof createStore>
-type ConsoleStateOwner = 'account' | 'workspace' | 'permission' | 'systemFeatures' | 'version'
-
-const defaultUserProfile = {
-  id: 'user-1',
-  name: 'User',
-  email: 'user@example.com',
-  avatar: '',
-  avatar_url: '',
-  is_password_set: true,
-}
+type ConsoleStateOwner = 'workspace' | 'permission' | 'systemFeatures'
 
 const defaultCurrentWorkspace = {
-  id: 'workspace-1',
+  id: TEST_WORKSPACE_ID,
   name: 'Workspace',
-  plan: '',
-  status: '',
-  created_at: 0,
+  plan: null,
+  credits: null,
   role: 'owner',
-  providers: [],
-  trial_credits: 0,
-  trial_credits_used: 0,
-  trial_credits_exhausted_at: 0,
-  next_credit_reset_date: 0,
-} satisfies ICurrentWorkspace
+} satisfies GetWorkspacesCurrentSummaryResponse
 
-const defaultLangGeniusVersionInfo = {
-  current_env: 'CLOUD',
-  current_version: '',
-  latest_version: '',
-  version: '',
-  release_date: '',
-  release_notes: '',
-  features: {
-    can_replace_logo: false,
-    model_load_balancing_enabled: false,
-  },
-  can_auto_update: false,
-} satisfies LangGeniusVersionInfo
-
-const userProfileAtom = atom(defaultUserProfile)
-const userProfileIdAtom = atom((get) => get(userProfileAtom).id)
-const userProfileEmailAtom = atom((get) => get(userProfileAtom).email)
-const accountProfileMetaAtom = atom({ currentVersion: null, currentEnv: null })
-const refreshUserProfileCallbackAtom = atom({ callback: () => {} })
-const refreshUserProfileAtom = atom(null, (get) => get(refreshUserProfileCallbackAtom).callback())
-
-const currentWorkspaceAtom = atom<ICurrentWorkspace>(defaultCurrentWorkspace)
+const currentWorkspaceAtom = atom<GetWorkspacesCurrentSummaryResponse>(defaultCurrentWorkspace)
 const currentWorkspaceIdAtom = atom((get) => get(currentWorkspaceAtom).id)
 const isCurrentWorkspaceManagerAtom = atom(false)
 const isCurrentWorkspaceOwnerAtom = atom(false)
-const isCurrentWorkspaceEditorAtom = atom(false)
 const isCurrentWorkspaceDatasetOperatorAtom = atom(false)
 const currentWorkspaceLoadingAtom = atom(false)
+const currentWorkspaceLoadErrorAtom = atom<unknown>(null)
 const refreshCurrentWorkspaceCallbackAtom = atom({ callback: () => {} })
 const refreshCurrentWorkspaceAtom = atom(null, (get) =>
   get(refreshCurrentWorkspaceCallbackAtom).callback(),
@@ -97,13 +57,42 @@ const refreshCurrentWorkspaceAtom = atom(null, (get) =>
 
 const workspacePermissionKeysAtom = atom<string[]>([])
 const workspacePermissionKeysLoadingAtom = atom(false)
+const workspacePermissionKeysLoadErrorAtom = atom<unknown>(null)
+const mockedUserProfileIdAtom = atom<string | null | undefined>(undefined)
 
 const systemFeaturesAtom = atom(createSystemFeaturesFixture())
 const deploymentEditionAtom = atom((get) => get(systemFeaturesAtom).deployment_edition)
 const brandingEnabledAtom = atom((get) => get(systemFeaturesAtom).branding.enabled)
 
-const langGeniusVersionInfoAtom = atom<LangGeniusVersionInfo>(defaultLangGeniusVersionInfo)
-const langGeniusCurrentVersionAtom = atom((get) => get(langGeniusVersionInfoAtom).current_version)
+// Keep runtime console imports out of state-fixture because query-provider loads it before
+// suites that mock `@/service/console` with top-level helper imports.
+const accountProfileQueryKey = consoleQueryKey('account.profile.get')
+const systemFeaturesQueryKey = consoleQueryKey('systemFeatures.get')
+
+const userProfileQueryAtom = atomWithQuery<UserProfileWithMeta>(() => ({
+  queryKey: accountProfileQueryKey,
+  queryFn: () => new Promise<UserProfileWithMeta>(() => {}),
+  enabled: false,
+}))
+const systemFeaturesQueryAtom = atomWithQuery<GetSystemFeaturesResponse>(() => ({
+  queryKey: systemFeaturesQueryKey,
+  queryFn: () => new Promise<GetSystemFeaturesResponse>(() => {}),
+  enabled: false,
+}))
+const resolvedFeaturesAtom = atom(
+  (get) => get(systemFeaturesQueryAtom).data ?? get(systemFeaturesAtom),
+)
+const appDeployEnabledAtom = atom((get) => get(resolvedFeaturesAtom).enable_app_deploy === true)
+const resourceAccessConfigAvailableAtom = atom((get) => {
+  const features = get(resolvedFeaturesAtom)
+  return Boolean(features.rbac_enabled) && features.deployment_edition !== 'CLOUD'
+})
+const permissionContextAtom = atom<PermissionContext>((get) => ({
+  currentUserId: get(mockedUserProfileIdAtom) ?? get(userProfileQueryAtom).data?.profile.id ?? null,
+  workspacePermissionKeys: get(workspacePermissionKeysAtom),
+  appDeployEnabled: get(appDeployEnabledAtom),
+  resourceAccessConfigAvailable: get(resourceAccessConfigAvailableAtom),
+}))
 
 const consoleStateFixtureResolvers: Partial<
   Record<ConsoleStateOwner, ConsoleStateFixtureResolver>
@@ -121,59 +110,32 @@ export const seedRegisteredConsoleStateFixture = (store: JotaiStore) => {
   if (!resolvers.length) return false
 
   const state = Object.assign({}, ...resolvers.map((resolve) => resolve()))
-  store.set(userProfileAtom, {
-    ...defaultUserProfile,
-    ...state.userProfile,
-  })
   store.set(currentWorkspaceAtom, {
     ...defaultCurrentWorkspace,
     ...state.currentWorkspace,
   })
   store.set(isCurrentWorkspaceManagerAtom, state.isCurrentWorkspaceManager ?? false)
   store.set(isCurrentWorkspaceOwnerAtom, state.isCurrentWorkspaceOwner ?? false)
-  store.set(isCurrentWorkspaceEditorAtom, state.isCurrentWorkspaceEditor ?? false)
   store.set(isCurrentWorkspaceDatasetOperatorAtom, state.isCurrentWorkspaceDatasetOperator ?? false)
   store.set(currentWorkspaceLoadingAtom, state.isLoadingCurrentWorkspace ?? false)
   store.set(workspacePermissionKeysAtom, state.workspacePermissionKeys ?? [])
   store.set(workspacePermissionKeysLoadingAtom, state.isLoadingWorkspacePermissionKeys ?? false)
+  store.set(mockedUserProfileIdAtom, state.userProfile?.id)
   store.set(
     systemFeaturesAtom,
     createSystemFeaturesFixture({
       rbac_enabled: state.datasetRbacEnabled ?? false,
-      knowledge_fs_enabled: state.knowledgeFsEnabled ?? false,
       deployment_edition: state.deploymentEdition ?? 'COMMUNITY',
       branding: {
         enabled: state.brandingEnabled ?? false,
       },
     }),
   )
-  store.set(langGeniusVersionInfoAtom, {
-    ...defaultLangGeniusVersionInfo,
-    ...state.langGeniusVersionInfo,
-  })
-  store.set(refreshUserProfileCallbackAtom, { callback: state.refreshUserProfile ?? (() => {}) })
   store.set(refreshCurrentWorkspaceCallbackAtom, {
     callback: state.refreshCurrentWorkspace ?? (() => {}),
   })
 
   return true
-}
-
-export const createAccountStateModuleMock = (getState: ConsoleStateFixtureResolver) => {
-  registerConsoleStateFixture('account', () => {
-    const state = getState()
-    return {
-      userProfile: state.userProfile,
-      refreshUserProfile: state.refreshUserProfile,
-    }
-  })
-  return {
-    userProfileAtom,
-    userProfileIdAtom,
-    userProfileEmailAtom,
-    accountProfileMetaAtom,
-    refreshUserProfileAtom,
-  }
 }
 
 export const createWorkspaceStateModuleMock = (getState: ConsoleStateFixtureResolver) => {
@@ -183,7 +145,6 @@ export const createWorkspaceStateModuleMock = (getState: ConsoleStateFixtureReso
       currentWorkspace: state.currentWorkspace,
       isCurrentWorkspaceManager: state.isCurrentWorkspaceManager,
       isCurrentWorkspaceOwner: state.isCurrentWorkspaceOwner,
-      isCurrentWorkspaceEditor: state.isCurrentWorkspaceEditor,
       isCurrentWorkspaceDatasetOperator: state.isCurrentWorkspaceDatasetOperator,
       isLoadingCurrentWorkspace: state.isLoadingCurrentWorkspace,
       refreshCurrentWorkspace: state.refreshCurrentWorkspace,
@@ -194,9 +155,9 @@ export const createWorkspaceStateModuleMock = (getState: ConsoleStateFixtureReso
     currentWorkspaceIdAtom,
     isCurrentWorkspaceManagerAtom,
     isCurrentWorkspaceOwnerAtom,
-    isCurrentWorkspaceEditorAtom,
     isCurrentWorkspaceDatasetOperatorAtom,
     currentWorkspaceLoadingAtom,
+    currentWorkspaceLoadErrorAtom,
     refreshCurrentWorkspaceAtom,
   }
 }
@@ -205,6 +166,7 @@ export const createPermissionStateModuleMock = (getState: ConsoleStateFixtureRes
   registerConsoleStateFixture('permission', () => {
     const state = getState()
     return {
+      userProfile: state.userProfile,
       workspacePermissionKeys: state.workspacePermissionKeys,
       isLoadingWorkspacePermissionKeys: state.isLoadingWorkspacePermissionKeys,
     }
@@ -212,6 +174,9 @@ export const createPermissionStateModuleMock = (getState: ConsoleStateFixtureRes
   return {
     workspacePermissionKeysAtom,
     workspacePermissionKeysLoadingAtom,
+    workspacePermissionKeysLoadErrorAtom,
+    permissionContextAtom,
+    permissionContextLoadingAtom: workspacePermissionKeysLoadingAtom,
   }
 }
 
@@ -223,15 +188,7 @@ export const createSystemFeaturesStateModuleMock = (getState: ConsoleStateFixtur
   return {
     deploymentEditionAtom,
     brandingEnabledAtom,
-  }
-}
-
-export const createVersionStateModuleMock = (getState: ConsoleStateFixtureResolver) => {
-  registerConsoleStateFixture('version', () => ({
-    langGeniusVersionInfo: getState().langGeniusVersionInfo,
-  }))
-  return {
-    langGeniusVersionInfoAtom,
-    langGeniusCurrentVersionAtom,
+    appDeployEnabledAtom,
+    resourceAccessConfigAvailableAtom,
   }
 }

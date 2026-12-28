@@ -1,41 +1,40 @@
-import type { FC } from 'react'
-import type { Theme } from '../theme/theme-context'
+import type { ReactNode } from 'react'
+import type { Theme } from '../theme/theme'
 import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Separator } from '@langgenius/dify-ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ActionButton from '@/app/components/base/action-button'
 import ViewFormDropdown from '@/app/components/base/chat/embedded-chatbot/inputs-form/view-form-dropdown'
-import Divider from '@/app/components/base/divider'
-import DifyLogo from '@/app/components/base/logo/dify-logo'
+import { DifyLogo } from '@/app/components/base/logo/dify-logo'
+import WebAppConnectionControls from '@/app/components/share/connections/webapp-connection-controls'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { isClient } from '@/utils/client'
 import { useEmbeddedChatbotContext } from '../context'
-import { CssTransform } from '../theme/utils'
+import { cssTransform } from '../theme/utils'
 
 type IHeaderProps = {
-  isMobile?: boolean
+  isBelowSm?: boolean
   allowResetChat?: boolean
-  customerIcon?: React.ReactNode
+  customerIcon?: ReactNode
   title: string
   theme?: Theme
   onCreateNewChat?: () => void
 }
-const Header: FC<IHeaderProps> = ({
-  isMobile,
+const Header = ({
+  isBelowSm,
   allowResetChat,
   customerIcon,
   title,
   theme,
   onCreateNewChat,
-}) => {
-  const { t } = useTranslation()
-  const { appData, currentConversationId, inputsForms, allInputsHidden } =
+}: IHeaderProps) => {
+  const { t } = useTranslation(['share'])
+  const { appData, currentConversationId, inputsForms, allInputsHidden, isResponding } =
     useEmbeddedChatbotContext()
 
-  const isIframe = isClient ? window.self !== window.top : false
+  const isIframe = window.self !== window.top
   const [parentOrigin, setParentOrigin] = useState('')
   const [showToggleExpandButton, setShowToggleExpandButton] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -43,6 +42,13 @@ const Header: FC<IHeaderProps> = ({
 
   const handleMessageReceived = useCallback(
     (event: MessageEvent) => {
+      if (event.source !== window.parent || event.data?.type !== 'dify-chatbot-config') return
+      const payload = event.data.payload
+      if (
+        typeof payload?.isToggledByButton !== 'boolean' ||
+        typeof payload?.isDraggable !== 'boolean'
+      )
+        return
       let currentParentOrigin = parentOrigin
       if (!currentParentOrigin && event.data.type === 'dify-chatbot-config') {
         currentParentOrigin = event.origin
@@ -70,7 +76,7 @@ const Header: FC<IHeaderProps> = ({
     return () => window.removeEventListener('message', listener)
   }, [isIframe, handleMessageReceived])
 
-  const handleToggleExpand = useCallback(() => {
+  const handleToggleExpand = () => {
     if (!isIframe || !showToggleExpandButton) return
     setExpanded(!expanded)
     window.parent.postMessage(
@@ -79,12 +85,13 @@ const Header: FC<IHeaderProps> = ({
       },
       parentOrigin,
     )
-  }, [isIframe, parentOrigin, showToggleExpandButton, expanded])
+  }
 
-  if (!isMobile) {
+  if (!isBelowSm) {
     return (
       <div className="flex h-14 shrink-0 items-center justify-end p-3">
         <div className="flex items-center gap-1">
+          <WebAppConnectionControls isResponding={isResponding} />
           {/* powered by */}
           <div className="shrink-0">
             {!appData?.custom_config?.remove_webapp_brand && (
@@ -105,18 +112,20 @@ const Header: FC<IHeaderProps> = ({
                     className="block h-5 w-auto"
                   />
                 ) : (
-                  <DifyLogo size="small" />
+                  <DifyLogo alt="Dify" size="small" />
                 )}
               </div>
             )}
           </div>
-          {currentConversationId && <Divider type="vertical" className="h-3.5" />}
+          {currentConversationId && (
+            <Separator decorative orientation="vertical" className="mx-2 h-3.5" />
+          )}
           {showToggleExpandButton && (
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <ActionButton
-                    size="l"
+                  <IconButton
+                    size="lg"
                     aria-label={
                       expanded
                         ? t(($) => $['chat.collapse'], { ns: 'share' })
@@ -126,16 +135,13 @@ const Header: FC<IHeaderProps> = ({
                   >
                     {expanded ? (
                       <div
-                        className="i-ri-collapse-diagonal-2-line h-[18px] w-[18px]"
+                        className="i-ri-collapse-diagonal-2-line h-4.5 w-4.5"
                         aria-hidden="true"
                       />
                     ) : (
-                      <div
-                        className="i-ri-expand-diagonal-2-line h-[18px] w-[18px]"
-                        aria-hidden="true"
-                      />
+                      <div className="i-ri-expand-diagonal-2-line h-4.5 w-4.5" aria-hidden="true" />
                     )}
-                  </ActionButton>
+                  </IconButton>
                 }
               />
               <TooltipContent>
@@ -149,13 +155,13 @@ const Header: FC<IHeaderProps> = ({
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <ActionButton
-                    size="l"
+                  <IconButton
+                    size="lg"
                     aria-label={t(($) => $['chat.resetChat'], { ns: 'share' })}
                     onClick={onCreateNewChat}
                   >
-                    <div className="i-ri-reset-left-line h-[18px] w-[18px]" aria-hidden="true" />
-                  </ActionButton>
+                    <div className="i-ri-reset-left-line h-4.5 w-4.5" aria-hidden="true" />
+                  </IconButton>
                 }
               />
               <TooltipContent>{t(($) => $['chat.resetChat'], { ns: 'share' })}</TooltipContent>
@@ -171,25 +177,29 @@ const Header: FC<IHeaderProps> = ({
 
   return (
     <div
-      className={cn('flex h-14 shrink-0 items-center justify-between rounded-t-2xl px-3')}
-      style={CssTransform(theme?.headerBorderBottomStyle ?? '')}
+      className="flex h-14 shrink-0 items-center justify-between px-3"
+      style={{
+        ...cssTransform(theme?.backgroundHeaderColorStyle ?? ''),
+        ...cssTransform(theme?.headerBorderBottomStyle ?? ''),
+      }}
     >
       <div className="flex grow items-center space-x-3">
         {customerIcon}
         <div
           className="truncate system-md-semibold"
-          style={CssTransform(theme?.colorFontOnHeaderStyle ?? '')}
+          style={cssTransform(theme?.colorFontOnHeaderStyle ?? '')}
         >
           {title}
         </div>
       </div>
       <div className="flex items-center gap-1">
+        <WebAppConnectionControls isResponding={isResponding} />
         {showToggleExpandButton && (
           <Tooltip>
             <TooltipTrigger
               render={
-                <ActionButton
-                  size="l"
+                <IconButton
+                  size="lg"
                   aria-label={
                     expanded
                       ? t(($) => $['chat.collapse'], { ns: 'share' })
@@ -200,7 +210,7 @@ const Header: FC<IHeaderProps> = ({
                   {expanded ? (
                     <div
                       className={cn(
-                        'i-ri-collapse-diagonal-2-line h-[18px] w-[18px]',
+                        'i-ri-collapse-diagonal-2-line h-4.5 w-4.5',
                         theme?.colorPathOnHeader,
                       )}
                       aria-hidden="true"
@@ -208,13 +218,13 @@ const Header: FC<IHeaderProps> = ({
                   ) : (
                     <div
                       className={cn(
-                        'i-ri-expand-diagonal-2-line h-[18px] w-[18px]',
+                        'i-ri-expand-diagonal-2-line h-4.5 w-4.5',
                         theme?.colorPathOnHeader,
                       )}
                       aria-hidden="true"
                     />
                   )}
-                </ActionButton>
+                </IconButton>
               }
             />
             <TooltipContent>
@@ -228,19 +238,16 @@ const Header: FC<IHeaderProps> = ({
           <Tooltip>
             <TooltipTrigger
               render={
-                <ActionButton
-                  size="l"
+                <IconButton
+                  size="lg"
                   aria-label={t(($) => $['chat.resetChat'], { ns: 'share' })}
                   onClick={onCreateNewChat}
                 >
                   <div
-                    className={cn(
-                      'i-ri-reset-left-line h-[18px] w-[18px]',
-                      theme?.colorPathOnHeader,
-                    )}
+                    className={cn('i-ri-reset-left-line h-4.5 w-4.5', theme?.colorPathOnHeader)}
                     aria-hidden="true"
                   />
-                </ActionButton>
+                </IconButton>
               }
             />
             <TooltipContent>{t(($) => $['chat.resetChat'], { ns: 'share' })}</TooltipContent>
@@ -254,4 +261,4 @@ const Header: FC<IHeaderProps> = ({
   )
 }
 
-export default React.memo(Header)
+export default Header

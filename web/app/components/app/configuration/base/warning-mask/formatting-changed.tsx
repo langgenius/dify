@@ -1,7 +1,4 @@
-'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import WarningMask from '.'
 
@@ -22,8 +19,8 @@ const icon = (
   </svg>
 )
 
-const FormattingChanged: FC<IFormattingChangedProps> = ({ onConfirm, onCancel }) => {
-  const { t } = useTranslation()
+const FormattingChanged = ({ onConfirm, onCancel }: IFormattingChangedProps) => {
+  const { t } = useTranslation(['appDebug', 'common'])
 
   return (
     <WarningMask
@@ -31,7 +28,7 @@ const FormattingChanged: FC<IFormattingChangedProps> = ({ onConfirm, onCancel })
       description={t(($) => $.formattingChangedText, { ns: 'appDebug' })}
       footer={
         <div className="flex space-x-2">
-          <Button variant="primary" className="flex space-x-2" onClick={onConfirm}>
+          <Button variant="primary" className="flex" onClick={onConfirm}>
             {icon}
             <span>{t(($) => $['operation.refresh'], { ns: 'common' })}</span>
           </Button>
@@ -43,4 +40,4 @@ const FormattingChanged: FC<IFormattingChangedProps> = ({ onConfirm, onCancel })
     />
   )
 }
-export default React.memo(FormattingChanged)
+export default FormattingChanged

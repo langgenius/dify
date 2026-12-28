@@ -5,8 +5,8 @@ import type { Plugin } from '@/app/components/plugins/types'
 import type { OnSelectBlock } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createPreviewCardHandle, PreviewCard } from '@langgenius/dify-ui/preview-card'
-import { useCallback, useMemo, useRef } from 'react'
-import { useGetLanguage } from '@/context/i18n'
+import { useMemo, useRef, useState } from 'react'
+import { useGetLanguage } from '@/context/language'
 import { createToolListData } from '../tool-list-data'
 import { ToolActionPreviewCard } from '../tool/action-item'
 import ToolListFlatView from '../tool/tool-list-flat-view/list'
@@ -24,7 +24,7 @@ type ListProps = {
 
 const List = ({ onSelect, tools, viewType, unInstalledPlugins, className }: ListProps) => {
   const language = useGetLanguage()
-  const previewCardHandle = useMemo(() => createPreviewCardHandle<ToolActionPreviewPayload>(), [])
+  const [previewCardHandle] = useState(() => createPreviewCardHandle<ToolActionPreviewPayload>())
   const isFlatView = viewType === ViewType.flat
 
   const { letters, flatTools, treeGroups } = useMemo(
@@ -34,12 +34,9 @@ const List = ({ onSelect, tools, viewType, unInstalledPlugins, className }: List
 
   const toolRefsRef = useRef<Record<string, HTMLDivElement | null>>({})
 
-  const handleSelect = useCallback(
-    (type: BlockEnum, tool: ToolDefaultValue) => {
-      onSelect(type, tool)
-    },
-    [onSelect],
-  )
+  const handleSelect = (type: BlockEnum, tool: ToolDefaultValue) => {
+    onSelect(type, tool)
+  }
 
   return (
     <div className={cn('max-w-full p-1', className)}>
@@ -66,9 +63,7 @@ const List = ({ onSelect, tools, viewType, unInstalledPlugins, className }: List
           />
         ))}
       <PreviewCard handle={previewCardHandle}>
-        {({ payload }) => (
-          <ToolActionPreviewCard payload={payload as ToolActionPreviewPayload | undefined} />
-        )}
+        {({ payload }) => <ToolActionPreviewCard payload={payload} />}
       </PreviewCard>
       {unInstalledPlugins.map((item) => {
         return <UninstalledItem key={item.plugin_id} payload={item} />

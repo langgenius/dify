@@ -1,20 +1,23 @@
-import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store'
+import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store/store'
+import { safe } from '@orpc/client'
 import { produce } from 'immer'
+import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
-import { useSerialAsyncCallback } from '@/app/components/workflow/hooks/use-serial-async-callback'
+import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import {
   useNodesReadOnly,
   useNodesReadOnlyByCanEdit,
 } from '@/app/components/workflow/hooks/use-workflow'
-import { useWorkflowStore } from '@/app/components/workflow/store'
-import { API_PREFIX } from '@/config'
-import { postWithKeepalive } from '@/service/fetch'
-import { syncWorkflowDraft } from '@/service/workflow'
-import { usePipelineRefreshDraft } from '.'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { reportRequestError } from '@/app/query-error-toast'
+import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
+import { consoleClient } from '@/service/console'
+import { usePipelineRefreshDraft } from './use-pipeline-refresh-draft'
 
 const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
   const store = useStoreApi()
+  const { pipelineId } = useAtomValue(knowledgePipelineIdentityAtom)
   const workflowStore = useWorkflowStore()
   const { handleRefreshWorkflowDraft } = usePipelineRefreshDraft()
 
@@ -23,7 +26,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
     const nodesOriginal = getNodes()
     const nodes = nodesOriginal.filter((node) => !node.data._isTempNode)
     const [x, y, zoom] = transform
-    const { pipelineId, environmentVariables, syncWorkflowDraftHash, ragPipelineVariables } =
+    const { environmentVariables, syncWorkflowDraftHash, ragPipelineVariables } =
       workflowStore.getState()
 
     if (pipelineId && !!nodes.length) {
@@ -42,7 +45,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
         })
       })
       return {
-        url: `/rag/pipelines/${pipelineId}/workflows/draft`,
+        pipelineId,
         params: {
           graph: {
             nodes: producedNodes,
@@ -59,44 +62,72 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
         },
       }
     }
-  }, [store, workflowStore])
+  }, [store, workflowStore, pipelineId])
 
   const syncWorkflowDraftWhenPageClose = useCallback(() => {
     if (getNodesReadOnly()) return
     const postParams = getPostParams()
 
-    if (postParams) postWithKeepalive(`${API_PREFIX}${postParams.url}`, postParams.params)
+    if (postParams)
+      void safe(
+        consoleClient.rag.pipelines.byPipelineId.workflows.draft.post(
+          {
+            params: { pipeline_id: postParams.pipelineId },
+            body: postParams.params,
+          },
+          { context: { keepalive: true } },
+        ),
+      )
   }, [getPostParams, getNodesReadOnly])
 
   const performSync = useCallback(
-    async (notRefreshWhenSyncError?: boolean, callback?: SyncDraftCallback) => {
+    async (
+      baseParams: NonNullable<ReturnType<typeof getPostParams>>,
+      notRefreshWhenSyncError?: boolean,
+      callback?: SyncDraftCallback,
+    ) => {
       if (getNodesReadOnly()) return
 
-      const postParams = getPostParams()
-      if (postParams) {
-        const { setSyncWorkflowDraftHash, setDraftUpdatedAt } = workflowStore.getState()
-        try {
-          const res = await syncWorkflowDraft(postParams)
-          setSyncWorkflowDraftHash(res.hash)
-          setDraftUpdatedAt(res.updated_at)
-          callback?.onSuccess?.()
-        } catch (error: any) {
-          if (error && error.json && !error.bodyUsed) {
-            error.json().then((err: any) => {
-              if (err.code === 'draft_workflow_not_sync' && !notRefreshWhenSyncError)
-                handleRefreshWorkflowDraft()
-            })
-          }
-          callback?.onError?.()
-        } finally {
-          callback?.onSettled?.()
+      const { setSyncWorkflowDraftHash, setDraftUpdatedAt, syncWorkflowDraftHash } =
+        workflowStore.getState()
+      const [error, res, isDefined] = await safe(
+        consoleClient.rag.pipelines.byPipelineId.workflows.draft.post({
+          params: { pipeline_id: baseParams.pipelineId },
+          body: { ...baseParams.params, hash: syncWorkflowDraftHash },
+        }),
+      )
+      try {
+        if (error) {
+          const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
+          if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft()
+          // A conflict reloads the draft; a caller that passes `onError` presents other failures.
+          if (!isDraftNotSync && !callback?.onError) reportRequestError(error)
+          callback?.onError?.(error)
+          return
         }
+        setSyncWorkflowDraftHash(res.hash)
+        setDraftUpdatedAt(res.updated_at)
+        callback?.onSuccess?.()
+      } finally {
+        callback?.onSettled?.()
       }
     },
-    [getPostParams, getNodesReadOnly, workflowStore, handleRefreshWorkflowDraft],
+    [getNodesReadOnly, workflowStore, handleRefreshWorkflowDraft],
   )
 
-  const doSyncWorkflowDraft = useSerialAsyncCallback(performSync, getNodesReadOnly)
+  const queueSyncWorkflowDraft = useSerialAsyncCallback(performSync, getNodesReadOnly)
+  const doSyncWorkflowDraft = useCallback(
+    (notRefreshWhenSyncError?: boolean, callback?: SyncDraftCallback) => {
+      if (getNodesReadOnly()) return Promise.resolve()
+
+      // Capture before ReactFlow resets its store during route unmount.
+      const postParams = getPostParams()
+      if (!postParams) return Promise.resolve()
+
+      return queueSyncWorkflowDraft(postParams, notRefreshWhenSyncError, callback)
+    },
+    [getNodesReadOnly, getPostParams, queueSyncWorkflowDraft],
+  )
 
   return {
     doSyncWorkflowDraft,
