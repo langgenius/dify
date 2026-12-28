@@ -36,7 +36,7 @@ from services.file_scan import (
 from services.file_scan.entities import SCOPE_KNOWLEDGE_FS_SPACE
 from services.file_scan.provider_service import FileScanProviderView
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_service import KnowledgeFSProductNotFoundError
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 

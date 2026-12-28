@@ -1,5 +1,3 @@
-'use client'
-
 import type { EvaluationResourceProps } from '../types'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'

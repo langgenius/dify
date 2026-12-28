@@ -11,7 +11,7 @@ import pytest
 from fakeredis.aioredis import FakeRedis as AsyncFakeRedis
 
 from dify_agent.protocol.snapshot import SessionSnapshot
-from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot, tool_call_digest
 from dify_agent.layers.prompt import Config as PromptConfig
 from dify_agent.layers.dify_plugin import DifyPluginLLMLayerConfig
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
@@ -30,7 +30,7 @@ from dify_agent.protocol.schemas import (
     RunStatus,
     utc_now,
 )
-from dify_agent.runtime.cancellation import RunCancellationIntent
+from dify_agent.runtime.cancellation import RunCancellationIntent, RunScopeClosed
 from dify_agent.runtime.observability import AgentObservability
 from dify_agent.runtime.event_sink import (
     NonTerminalRunEvent,
@@ -329,6 +329,14 @@ class ControlledRunner(SnapshotlessRunner):
         finally:
             if self.finished is not None:
                 self.finished.set()
+
+
+class ScopeClosingRunner(ControlledRunner):
+    """Raise the layer's trusted closure signal after leaving the runner's resources."""
+
+    async def run(self) -> None:
+        await super().run()
+        raise RunScopeClosed()
 
 
 class PreEnterBlockingRunner(SnapshotlessRunner):
@@ -645,7 +653,7 @@ def test_create_run_idempotency_rejects_different_request() -> None:
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("normalization", ["defaults", "dict_order", "snapshot_version"])
+@pytest.mark.parametrize("normalization", ["defaults", "dict_order", "snapshot_version", "empty_initial_limits"])
 def test_create_run_idempotency_replays_normalized_requests(normalization: str) -> None:
     async def scenario() -> None:
         payload = _request().model_dump(mode="json")
@@ -655,6 +663,8 @@ def test_create_run_idempotency_replays_normalized_requests(normalization: str) 
         elif normalization == "dict_order":
             payload["metadata"] = {"second": {"b": 2, "a": 1}, "first": True}
             payload["composition"]["layers"][0]["config"] = {"user": "hello", "options": {"b": 2, "a": 1}}
+        elif normalization == "empty_initial_limits":
+            payload["initial_tool_call_limits"] = {}
         else:
             payload["session_snapshot"] = {
                 "schema_version": 1,
@@ -767,7 +777,7 @@ def test_create_run_fingerprint_excludes_the_idempotency_key() -> None:
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("changed_field", ["metadata", "session_snapshot", "layer_order"])
+@pytest.mark.parametrize("changed_field", ["metadata", "session_snapshot", "layer_order", "initial_tool_call_limits"])
 def test_create_run_idempotency_conflicts_when_normalized_payload_changes(changed_field: str) -> None:
     async def scenario() -> None:
         first_request = _request().model_copy(
@@ -782,6 +792,12 @@ def test_create_run_idempotency_conflicts_when_normalized_payload_changes(change
             conflicting.metadata["source"] = "second"
         elif changed_field == "session_snapshot":
             conflicting.session_snapshot = SessionSnapshot(layers={"prompt": {"turn": 2}})
+        elif changed_field == "initial_tool_call_limits":
+            conflicting.initial_tool_call_limits = {
+                tool_call_digest("search"): ToolCallLimitSnapshot(
+                    tool_identity="search", limit=3, used=1, call_ids={tool_call_digest("call-1"): 1}
+                )
+            }
         else:
             conflicting.composition.layers.reverse()
         store = FakeStore()
@@ -981,6 +997,60 @@ def test_non_owner_cancel_run_stops_owner_task_and_persists_cancelled_terminal()
             repeated = await remote_scheduler.cancel_run(record.run_id, CancelRunRequest(reason="duplicate"))
             assert repeated.status == "cancelled"
             assert [event.type for event in store.events[record.run_id]] == ["run_cancelled"]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "external_reason",
+    [None, "workflow_aborted"],
+    ids=["scope-close-initiates-stop", "earlier-stop-intent-wins"],
+)
+def test_closed_delegation_scope_gets_one_actual_cancellation_after_runner_exit(external_reason: str | None) -> None:
+    async def scenario() -> None:
+        # Keep the observer pending so both cases exercise the runner-first path.
+        # The earlier-intent case places a request through the scheduler's
+        # normal cancel entrypoint before the local closure can be processed.
+        store = TrackingStore(pause_observer=True)
+        started, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        usage = AgentRunUsage(prompt_tokens=3, completion_tokens=2)
+        async with httpx.AsyncClient() as client:
+            services = Services(plugin_daemon_http_client=client, dify_api_http_client=client)
+            owner = RunScheduler(
+                store=store,
+                runner_factory=lambda _record, _request: ScopeClosingRunner(
+                    started=started, release=release, finished=finished, usage=usage
+                ),
+                services=services,
+            )
+            record = await owner.create_run(_request())
+            supervisor = owner.active_tasks[record.run_id]
+            await asyncio.wait_for(started.wait(), timeout=1)
+            await asyncio.wait_for(store.observer_started.wait(), timeout=1)
+
+            if external_reason is not None:
+                non_owner = RunScheduler(store=store, services=services)
+                receipt = await non_owner.cancel_run(record.run_id, CancelRunRequest(reason=external_reason))
+                assert receipt.status == "cancelled"
+                # The receipt is independent of a terminal; resources remain live.
+                assert store.statuses[record.run_id] == "running"
+                assert store.events[record.run_id] == []
+                assert not finished.is_set()
+            release.set()
+            await asyncio.wait_for(supervisor, timeout=1)
+
+            assert finished.is_set()
+            assert store.observer_finished.is_set()
+            assert store.statuses[record.run_id] == "cancelled"
+            assert store.errors[record.run_id] == (external_reason or "delegation_scope_closed")
+            (terminal,) = store.events[record.run_id]
+            assert isinstance(terminal, RunCancelledEvent)
+            assert terminal.data.reason == (external_reason or "delegation_scope_closed")
+            assert terminal.data.session_snapshot == SessionSnapshot(layers={})
+            assert terminal.data.usage is not None
+            assert terminal.data.usage.total_tokens == 5
+            await asyncio.sleep(0)
+            assert owner.active_tasks == {}
 
     asyncio.run(scenario())
 

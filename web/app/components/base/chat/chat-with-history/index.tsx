@@ -1,10 +1,9 @@
-'use client'
 import type { InstalledAppResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
-import type { FC } from 'react'
 import type { ChatProps } from '../chat'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { InstalledAppConnectionsProvider } from '@/app/components/explore/installed-app/connections/provider'
 import { WebAppConnectionsProvider } from '@/app/components/share/connections/connection-provider'
@@ -18,16 +17,11 @@ import HeaderInMobile from './header-in-mobile'
 import { useChatWithHistory } from './hooks'
 import Sidebar from './sidebar'
 
-type CollapsedSidePanelProps = Record<never, never>
-const CollapsedSidePanel: FC<CollapsedSidePanelProps> = () => {
+const CollapsedSidePanel = () => {
   const [showSidePanel, setShowSidePanel] = useState(false)
   const sidePanelHasFocusRef = useRef(false)
   const sidePanelHoveredRef = useRef(false)
-  const sidePanelBlurTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-
-  useEffect(() => {
-    return () => clearTimeout(sidePanelBlurTimeoutRef.current)
-  }, [])
+  const sidePanelBlurTimeout = useTimeout()
 
   return (
     <div
@@ -41,17 +35,16 @@ const CollapsedSidePanel: FC<CollapsedSidePanelProps> = () => {
       }}
       onFocusCapture={() => {
         // React focus events include the sidebar's portalled menus and dialogs.
-        clearTimeout(sidePanelBlurTimeoutRef.current)
+        sidePanelBlurTimeout.clear()
         sidePanelHasFocusRef.current = true
       }}
       onBlurCapture={() => {
         sidePanelHasFocusRef.current = false
         // Native Tab can flush microtasks between blur and focus. Wait until
         // the focus transition finishes, including moves through portals.
-        clearTimeout(sidePanelBlurTimeoutRef.current)
-        sidePanelBlurTimeoutRef.current = setTimeout(() => {
+        sidePanelBlurTimeout.start(0, () => {
           if (!sidePanelHasFocusRef.current && !sidePanelHoveredRef.current) setShowSidePanel(false)
-        }, 0)
+        })
       }}
       onMouseLeave={() => {
         sidePanelHoveredRef.current = false
@@ -68,7 +61,7 @@ const CollapsedSidePanel: FC<CollapsedSidePanelProps> = () => {
 type ChatWithHistoryProps = {
   className?: string
 }
-const ChatWithHistory: FC<ChatWithHistoryProps> = ({ className }) => {
+const ChatWithHistory = ({ className }: ChatWithHistoryProps) => {
   const {
     appData,
     appChatListDataLoading,
@@ -135,12 +128,12 @@ type ChatWithHistoryWrapProps = {
   isNewAgent?: boolean
   renderAgentContent?: ChatProps['renderAgentContent']
 }
-const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
+const ChatWithHistoryWrap = ({
   installedAppInfo,
   className,
   isNewAgent = false,
   renderAgentContent,
-}) => {
+}: ChatWithHistoryWrapProps) => {
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
 
   const {
@@ -197,56 +190,54 @@ const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
     appData?.mode === 'advanced-chat' &&
     address?.kind === 'default'
 
+  const contextValue = {
+    appData,
+    appParams,
+    appMeta,
+    appChatListDataLoading,
+    currentConversationId,
+    currentConversationItem,
+    appPrevChatTree,
+    pinnedConversationList,
+    conversationList,
+    newConversationInputs,
+    newConversationInputsRef,
+    handleNewConversationInputsChange,
+    inputsForms,
+    handleNewConversation,
+    handleStartChat,
+    handleChangeConversation,
+    handlePinConversation,
+    handleUnpinConversation,
+    handleDeleteConversation,
+    conversationRenaming,
+    handleRenameConversation,
+    handleNewConversationCompleted,
+    chatShouldReloadKey,
+    conversationSession:
+      supportsInstalledConnections || supportsWebAppConnections ? conversationSession : undefined,
+    isBelowSm,
+    isInstalledApp,
+    appId,
+    handleFeedback,
+    currentChatInstanceRef,
+    theme,
+    sidebarCollapseState,
+    handleSidebarCollapse,
+    clearChatList,
+    setClearChatList,
+    isResponding,
+    setIsResponding,
+    currentConversationInputs,
+    setCurrentConversationInputs,
+    allInputsHidden,
+    initUserVariables,
+    isNewAgent,
+    renderAgentContent,
+  }
+
   return (
-    <ChatWithHistoryContext.Provider
-      value={{
-        appData,
-        appParams,
-        appMeta,
-        appChatListDataLoading,
-        currentConversationId,
-        currentConversationItem,
-        appPrevChatTree,
-        pinnedConversationList,
-        conversationList,
-        newConversationInputs,
-        newConversationInputsRef,
-        handleNewConversationInputsChange,
-        inputsForms,
-        handleNewConversation,
-        handleStartChat,
-        handleChangeConversation,
-        handlePinConversation,
-        handleUnpinConversation,
-        handleDeleteConversation,
-        conversationRenaming,
-        handleRenameConversation,
-        handleNewConversationCompleted,
-        chatShouldReloadKey,
-        conversationSession:
-          supportsInstalledConnections || supportsWebAppConnections
-            ? conversationSession
-            : undefined,
-        isBelowSm,
-        isInstalledApp,
-        appId,
-        handleFeedback,
-        currentChatInstanceRef,
-        theme,
-        sidebarCollapseState,
-        handleSidebarCollapse,
-        clearChatList,
-        setClearChatList,
-        isResponding,
-        setIsResponding,
-        currentConversationInputs,
-        setCurrentConversationInputs,
-        allInputsHidden,
-        initUserVariables,
-        isNewAgent,
-        renderAgentContent,
-      }}
-    >
+    <ChatWithHistoryContext value={contextValue}>
       {supportsInstalledConnections ? (
         <InstalledAppConnectionsProvider
           key={installedAppInfo.id}
@@ -267,16 +258,16 @@ const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
       ) : (
         chat
       )}
-    </ChatWithHistoryContext.Provider>
+    </ChatWithHistoryContext>
   )
 }
 
-const ChatWithHistoryWrapWithCheckToken: FC<ChatWithHistoryWrapProps> = ({
+const ChatWithHistoryWrapWithCheckToken = ({
   installedAppInfo,
   className,
   isNewAgent,
   renderAgentContent,
-}) => {
+}: ChatWithHistoryWrapProps) => {
   return (
     <ChatWithHistoryWrap
       installedAppInfo={installedAppInfo}

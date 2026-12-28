@@ -1,29 +1,29 @@
 import type { PluginInstallTaskStartResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { screen, waitFor } from '@testing-library/react'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { API_PREFIX } from '@/config'
 import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createPluginDeclarationFixture, createPluginEntity } from '@/test/fixtures/plugin'
 import { PermissionType, TaskStatus } from '../../../types'
-import InstallFromLocalPackage from '../index'
+import { LocalPackageInstallDialog } from '../index'
 
-const { upload, install, installedPlugins, uninstall, pollTask, refresh } = vi.hoisted(() => ({
-  upload: vi.fn(),
-  install: vi.fn(),
-  installedPlugins: vi.fn(),
-  uninstall: vi.fn(),
-  pollTask: vi.fn(),
-  refresh: vi.fn(),
-}))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  uploadFile: upload,
-  uninstallPlugin: uninstall,
-}))
+const { uploadPkg, uploadBundle, install, installedPlugins, uninstall, pollTask, refresh } =
+  vi.hoisted(() => ({
+    uploadPkg: vi.fn(),
+    uploadBundle: vi.fn(),
+    install: vi.fn(),
+    installedPlugins: vi.fn(),
+    uninstall: vi.fn(),
+    pollTask: vi.fn(),
+    refresh: vi.fn(),
+  }))
+// Package uploads opt out of the client timeout through the upload-progress transport.
+const uploadOptions = { context: { onUploadProgress: expect.any(Function) } }
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
@@ -32,11 +32,14 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.tasks.byTaskId.get': pollTask,
+      'workspaces.current.plugin.upload.pkg.post': uploadPkg,
+      'workspaces.current.plugin.upload.bundle.post': uploadBundle,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.list.installations.ids.post': installedPlugins,
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.plugin.install.pkg.post': install,
+      'workspaces.current.plugin.uninstall.post': uninstall,
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: PermissionType.everyone,
         debug_permission: PermissionType.everyone,
@@ -57,25 +60,23 @@ const manifest = createPluginDeclarationFixture({
 const uploadedPackage = { unique_identifier: 'test/local:1.0.0', manifest }
 const file = new File(['package'], 'local.difypkg', { type: 'application/octet-stream' })
 const renderInstaller = (selectedFile = file, options: ConsoleQueryTestOptions = {}) => {
-  const onClose = vi.fn()
-  const { queryClient } = renderWithConsoleQuery(
-    <InstallFromLocalPackage file={selectedFile} onClose={onClose} onSuccess={vi.fn()} />,
-    {
-      accountProfileMeta: { currentVersion: '1.0.0' },
-      currentWorkspace: { id: 'local-install-workspace' },
-      workspacePermissionKeys: ['plugin.install'],
-      systemFeatures: {
-        enable_marketplace: true,
-        rbac_enabled: true,
-        plugin_installation_permission: {
-          plugin_installation_scope: 'all',
-          restrict_to_marketplace_only: false,
-        },
+  const handle = createDialogHandle<File>()
+  const { queryClient } = renderWithConsoleQuery(<LocalPackageInstallDialog handle={handle} />, {
+    accountProfileMeta: { currentVersion: '1.0.0' },
+    currentWorkspace: { id: 'local-install-workspace' },
+    workspacePermissionKeys: ['plugin.install'],
+    systemFeatures: {
+      enable_marketplace: true,
+      rbac_enabled: true,
+      plugin_installation_permission: {
+        plugin_installation_scope: 'all',
+        restrict_to_marketplace_only: false,
       },
-      ...options,
     },
-  )
-  return { onClose, queryClient }
+    ...options,
+  })
+  act(() => handle.openWithPayload(selectedFile))
+  return { queryClient }
 }
 const installButton = () => screen.getByRole('button', { name: 'plugin.installModal.install' })
 const startInstall = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -86,7 +87,7 @@ const startInstall = async (user: ReturnType<typeof userEvent.setup>) => {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  upload.mockResolvedValue(uploadedPackage)
+  uploadPkg.mockResolvedValue(uploadedPackage)
   installedPlugins.mockResolvedValue({ plugins: [] })
   install.mockResolvedValue({ all_installed: true, task_id: '' })
   uninstall.mockResolvedValue({})
@@ -96,14 +97,15 @@ it('uploads the file, prevents duplicate installs while pending, and shows the c
   const user = userEvent.setup()
   const uploaded = createDeferred<typeof uploadedPackage>()
   const started = createDeferred<PluginInstallTaskStartResponse>()
-  upload.mockReturnValue(uploaded.promise)
+  uploadPkg.mockReturnValue(uploaded.promise)
   install.mockReturnValue(started.promise)
-  const { onClose } = renderInstaller()
+  renderInstaller()
   expect(screen.getByText(/plugin.installModal.uploadingPackage/)).toHaveTextContent(
     'local.difypkg',
   )
   expect(installButton()).toBeDisabled()
-  expect(upload).toHaveBeenCalledExactlyOnceWith(file, false)
+  expect(uploadPkg).toHaveBeenCalledExactlyOnceWith({ body: { pkg: file } }, uploadOptions)
+  expect(uploadBundle).not.toHaveBeenCalled()
   uploaded.resolve(uploadedPackage)
   await startInstall(user)
   expect(screen.queryByText(/plugin.installModal.uploadingPackage/)).not.toBeInTheDocument()
@@ -126,17 +128,17 @@ it('uploads the file, prevents duplicate installs while pending, and shows the c
   )
   expect(pollTask).not.toHaveBeenCalled()
   await user.click(screen.getAllByRole('button', { name: 'common.operation.close' }).at(-1)!)
-  expect(onClose).toHaveBeenCalledOnce()
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 })
 
 it.each(['common.operation.cancel', 'common.operation.close'])(
   'allows %s while upload is pending without installing',
   async (name) => {
     const user = userEvent.setup()
-    upload.mockReturnValue(new Promise(() => {}))
-    const { onClose } = renderInstaller()
+    uploadPkg.mockReturnValue(new Promise(() => {}))
+    renderInstaller()
     await user.click(screen.getByRole('button', { name }))
-    expect(onClose).toHaveBeenCalledOnce()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(install).not.toHaveBeenCalled()
   },
 )
@@ -154,8 +156,8 @@ it.each([
   },
 ])('shows $reason from upload and allows closing the failure', async ({ error, message }) => {
   const user = userEvent.setup()
-  upload.mockRejectedValue(error)
-  const { onClose } = renderInstaller()
+  uploadPkg.mockRejectedValue(error)
+  renderInstaller()
   await screen.findByRole('dialog', { name: 'plugin.installModal.uploadFailed' })
   expect(screen.getAllByText(message).length).toBeGreaterThan(0)
   expect(
@@ -163,13 +165,14 @@ it.each([
   ).not.toBeInTheDocument()
   expect(install).not.toHaveBeenCalled()
   await user.click(screen.getAllByRole('button', { name: 'common.operation.close' }).at(-1)!)
-  expect(onClose).toHaveBeenCalledOnce()
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 })
 
 it.each(['local.difypkg', 'local.difybndl'])(
   'rejects an invalid upload response for %s before installing',
   async (name) => {
-    upload.mockResolvedValue({})
+    uploadPkg.mockResolvedValue({})
+    uploadBundle.mockResolvedValue({})
     renderInstaller(new File(['invalid'], name))
     await screen.findByRole('dialog', { name: 'plugin.installModal.uploadFailed' })
     expect(
@@ -191,14 +194,14 @@ it('waits for installed-version lookup, then preserves credentials before replac
   const removal = createDeferred<void>()
   installedPlugins.mockReturnValue(lookup.promise)
   uninstall.mockReturnValue(removal.promise)
-  renderInstaller()
+  renderInstaller(file, { workspacePermissionKeys: ['plugin.install', 'plugin.delete'] })
   await screen.findByText('plugin.installModal.readyToInstall')
   expect(installButton()).toBeDisabled()
   lookup.resolve({ plugins: [previous] })
   await screen.findByText('0.9.0 -> 1.0.0')
   await startInstall(user)
-  expect(uninstall).toHaveBeenCalledExactlyOnceWith('old-installation', {
-    preserveCredentials: true,
+  expect(uninstall).toHaveBeenCalledExactlyOnceWith({
+    body: { plugin_installation_id: 'old-installation', preserve_credentials: true },
   })
   expect(install).not.toHaveBeenCalled()
   removal.resolve()
@@ -206,6 +209,38 @@ it('waits for installed-version lookup, then preserves credentials before replac
   expect(install).toHaveBeenCalledExactlyOnceWith({
     body: { plugin_unique_identifiers: ['test/local:1.0.0'] },
   })
+})
+
+it.each([
+  { rbac: true, keys: ['plugin.install'], allowed: false },
+  { rbac: true, keys: ['plugin.install', 'plugin.delete'], allowed: true },
+  { rbac: false, keys: ['plugin.install'], allowed: true },
+])(
+  'lets a member replace an installed plugin with RBAC $rbac and $keys: $allowed',
+  async ({ rbac, keys, allowed }) => {
+    const previous = createPluginEntity({
+      plugin_id: 'test/local',
+      plugin_unique_identifier: 'test/local:0.9.0',
+    })
+    previous.declaration.version = '0.9.0'
+    installedPlugins.mockResolvedValue({ plugins: [previous] })
+    renderInstaller(file, {
+      currentWorkspace: { role: 'editor' },
+      systemFeatures: { rbac_enabled: rbac },
+      workspacePermissionKeys: keys,
+    })
+    await screen.findByText('0.9.0 -> 1.0.0')
+    expect(installButton().hasAttribute('disabled')).toBe(!allowed)
+  },
+)
+
+it('installs a new plugin without the permission to delete plugins', async () => {
+  const user = userEvent.setup()
+  renderInstaller(file, { workspacePermissionKeys: ['plugin.install'] })
+  await startInstall(user)
+  await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
+  expect(install).toHaveBeenCalledOnce()
+  expect(uninstall).not.toHaveBeenCalled()
 })
 
 it('skips reinstalling an identical package', async () => {
@@ -218,6 +253,19 @@ it('skips reinstalling an identical package', async () => {
   await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
   expect(install).not.toHaveBeenCalled()
   expect(uninstall).not.toHaveBeenCalled()
+})
+
+it('recognizes an installed package that names no author', async () => {
+  uploadPkg.mockResolvedValue({
+    unique_identifier: 'local:1.0.0',
+    manifest: { ...manifest, author: null },
+  })
+  installedPlugins.mockResolvedValue({
+    plugins: [createPluginEntity({ plugin_id: 'local', plugin_unique_identifier: 'local:1.0.0' })],
+  })
+  renderInstaller()
+  await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
+  expect(install).not.toHaveBeenCalled()
 })
 
 const runAsyncTask = async (status: TaskStatus, dialogName: string) => {
@@ -276,7 +324,7 @@ it('shows a generic installation failure when the install request rejects', asyn
 it('uploads a bundle and installs its returned package dependency', async () => {
   const user = userEvent.setup()
   const bundle = new File(['bundle'], 'local.difybndl')
-  upload.mockResolvedValue(
+  uploadBundle.mockResolvedValue(
     ['bundled'].map((name) => ({
       type: 'package',
       value: {
@@ -289,7 +337,8 @@ it('uploads a bundle and installs its returned package dependency', async () => 
   await waitFor(() => expect(installButton()).toBeEnabled())
   await user.click(installButton())
   await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
-  expect(upload).toHaveBeenCalledExactlyOnceWith(bundle, true)
+  expect(uploadBundle).toHaveBeenCalledExactlyOnceWith({ body: { bundle } }, uploadOptions)
+  expect(uploadPkg).not.toHaveBeenCalled()
   expect(install).toHaveBeenCalledExactlyOnceWith({
     body: { plugin_unique_identifiers: ['test/bundled:1.0.0'] },
   })
@@ -302,7 +351,7 @@ const renderWithMinimumVersion = async (
   currentVersion: string | null,
   minimum: string | undefined,
 ) => {
-  upload.mockResolvedValue({
+  uploadPkg.mockResolvedValue({
     ...uploadedPackage,
     manifest: { ...manifest, meta: { version: '1.0.0', minimum_dify_version: minimum } },
   })

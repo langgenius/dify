@@ -151,7 +151,7 @@ function CalendarPanel({
       {monthLabel}
       <span
         aria-hidden="true"
-        className={`${choosingMonth ? 'i-ri-arrow-up-s-line' : 'i-ri-arrow-down-s-line'} size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none`}
+        className={`${choosingMonth ? 'i-dify-ui-ri-arrow-up-s-line' : 'i-dify-ui-ri-arrow-down-s-line'} size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none`}
       />
     </Button>
   )
@@ -176,7 +176,7 @@ function CalendarPanel({
         choosingMonth ? (
           <React.Fragment>
             <Button
-              size="small"
+              size="sm"
               variant="secondary"
               className="flex-1"
               onKeyDown={handleEscape}
@@ -185,7 +185,7 @@ function CalendarPanel({
               {labels.cancel}
             </Button>
             <Button
-              size="small"
+              size="sm"
               variant="primary"
               className="flex-1"
               disabled={unavailable}

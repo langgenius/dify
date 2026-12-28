@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { KnowledgeUpgrade } from '../knowledge-upgrade-context-value'
 import { describe, expect, it } from 'vite-plus/test'
 import { matchesKnowledgeUpgradeFilters } from '../knowledge-upgrade-filters'
@@ -15,6 +17,7 @@ const upgrade = {
 } as KnowledgeUpgrade
 
 describe('matchesKnowledgeUpgradeFilters', () => {
+  // spec: knowledge-upgrade/filter-excludes-the-upgrading-knowledge-base
   it('matches case-insensitive name and description searches', () => {
     expect(
       matchesKnowledgeUpgradeFilters(upgrade, {

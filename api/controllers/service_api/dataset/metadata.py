@@ -17,7 +17,7 @@ from fields.dataset_fields import (
 )
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from services.errors.metadata import MetadataResourceNotFoundError
+from services.errors.metadata import MetadataInvalidActionError, MetadataResourceNotFoundError
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.entities.knowledge_entities import (
     DocumentMetadataOperation,
@@ -25,7 +25,6 @@ from services.knowledge.entities.knowledge_entities import (
     MetadataDetail,
     MetadataOperationData,
 )
-from services.knowledge.metadata.application import MetadataInvalidActionError
 
 
 def metadata_errors[**P, T](method: Callable[P, T]) -> Callable[P, T]:

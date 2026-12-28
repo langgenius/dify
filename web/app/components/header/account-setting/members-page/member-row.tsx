@@ -1,6 +1,6 @@
-'use client'
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { MouseEvent, Ref } from 'react'
+import type { RoleAssignmentMode } from './role-assignment'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
@@ -18,7 +18,7 @@ type MemberRowProps = {
   isCurrentUser: boolean
   canManage: boolean
   canTransferOwnership: boolean
-  allowMultipleRoles: boolean
+  roleAssignment: RoleAssignmentMode
 }
 
 export const MemberRow = ({
@@ -28,7 +28,7 @@ export const MemberRow = ({
   isCurrentUser,
   canManage,
   canTransferOwnership,
-  allowMultipleRoles,
+  roleAssignment,
 }: MemberRowProps) => {
   const { t } = useTranslation(['workspaceMembers'])
   const rowRef = useRef<HTMLTableRowElement>(null)
@@ -70,6 +70,7 @@ export const MemberRow = ({
               <DialogTrigger
                 ref={detailsTriggerRef}
                 payload={member}
+                // oxlint-disable-next-line shadcn/no-restyle -- The enclosing table row paints the row-wide focus outline via :has(:focus-visible).
                 className="max-w-full text-start wrap-break-word focus-visible:outline-none"
               >
                 {member.name}
@@ -99,7 +100,7 @@ export const MemberRow = ({
             onRemove={() => onRemove(rowRef.current)}
             isCurrentUser={isCurrentUser}
             canTransferOwnership={canTransferOwnership}
-            allowMultipleRoles={allowMultipleRoles}
+            roleAssignment={roleAssignment}
           />
         </td>
       )}

@@ -5,6 +5,8 @@ import type {
   PickerClearProps,
   PickerContentProps,
   PickerFieldProps,
+  PickerGroupProps,
+  PickerIconProps,
   PickerLabelProps,
   PickerTriggerProps,
   PickerValueProps,
@@ -21,6 +23,8 @@ import { formatDateValue, getInitialMonth, requireDateValue } from '../internal/
 import {
   PickerClear,
   PickerContent,
+  PickerGroup,
+  PickerIcon,
   PickerLabel,
   PickerRoot,
   PickerTrigger,
@@ -66,8 +70,8 @@ type ContextValue = Omit<
   commit: (value: string | null, details: DatePickerChangeEventDetails) => boolean
 }
 const Context = React.createContext<ContextValue | null>(null)
-function useContext() {
-  const context = React.useContext(Context)
+function useDatePickerContext() {
+  const context = React.use(Context)
   if (!context) throw new Error('DatePicker parts require DatePicker.')
   return context
 }
@@ -120,7 +124,7 @@ function DatePicker({
   const labels = { ...defaultLabels, ...props.labels }
 
   return (
-    <Context.Provider value={{ ...props, value, commit, labels }}>
+    <Context value={{ ...props, value, commit, labels }}>
       <PickerRoot
         {...props}
         invalid={props.invalid || unavailable}
@@ -144,7 +148,7 @@ function DatePicker({
       >
         {children}
       </PickerRoot>
-    </Context.Provider>
+    </Context>
   )
 }
 type DatePickerTriggerProps = PickerTriggerProps
@@ -154,10 +158,20 @@ type DatePickerLabelProps = PickerLabelProps
 type DatePickerValueProps = PickerValueProps
 const DatePickerTrigger = PickerTrigger
 const DatePickerClear = PickerClear
+type DatePickerGroupProps = PickerGroupProps
+type DatePickerIconProps = PickerIconProps
+const DatePickerGroup = PickerGroup
+/**
+ * The decorative trailing icon of a custom Trigger, hidden while Clear takes its place.
+ * Renders a `<span>` element.
+ */
+function DatePickerIcon(props: DatePickerIconProps) {
+  return <PickerIcon {...props} glyph="i-dify-ui-ri-calendar-line" />
+}
 const DatePickerLabel = PickerLabel
 const DatePickerValue = PickerValue
 function DatePickerContent(props: DatePickerContentProps) {
-  const { value, labels } = useContext()
+  const { value, labels } = useDatePickerContext()
   return (
     <PickerContent {...props} closeLabel={labels.close}>
       <Session key={value ?? ''} />
@@ -165,7 +179,15 @@ function DatePickerContent(props: DatePickerContentProps) {
   )
 }
 function Session() {
-  const { value, commit, locale = enUS, minDate, maxDate, isDateUnavailable, labels } = useContext()
+  const {
+    value,
+    commit,
+    locale = enUS,
+    minDate,
+    maxDate,
+    isDateUnavailable,
+    labels,
+  } = useDatePickerContext()
   const { close, canEdit, readOnly } = usePickerContext()
   const [displayMonth, setDisplayMonth] = React.useState(() =>
     getInitialMonth(value ?? formatDateValue(new Date()), minDate, maxDate),
@@ -199,6 +221,8 @@ export {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
+  DatePickerIcon,
   DatePickerLabel,
   DatePickerTrigger,
   DatePickerValue,
@@ -208,6 +232,8 @@ export type {
   DatePickerChangeEventReason,
   DatePickerClearProps,
   DatePickerContentProps,
+  DatePickerGroupProps,
+  DatePickerIconProps,
   DatePickerLabelProps,
   DatePickerProps,
   DatePickerTriggerProps,

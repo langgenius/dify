@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { DocPathWithoutLang } from '@/types/doc-paths'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -20,6 +18,8 @@ type InlineSectionHeaderProps = {
   title: string
   /** Lets a control be labelled by the section title. */
   titleId?: string
+  /** Marks the section's control as required with a decorative asterisk after the title. */
+  required?: boolean
   tooltip?: ReactNode
   /** Appends a "Learn more" link to the tooltip. */
   docPath?: DocPathWithoutLang
@@ -54,6 +54,7 @@ const SectionHeader = ({
 export const InlineSectionHeader = ({
   title,
   titleId,
+  required,
   tooltip,
   docPath,
   action,
@@ -68,6 +69,11 @@ export const InlineSectionHeader = ({
         <div id={resolvedTitleId} className="system-md-semibold text-text-primary">
           {title}
         </div>
+        {required && (
+          <span aria-hidden="true" className="system-xs-regular text-text-destructive-secondary">
+            *
+          </span>
+        )}
         {Boolean(tooltip) && (
           <Infotip>
             <InfotipTrigger aria-labelledby={resolvedTitleId} />

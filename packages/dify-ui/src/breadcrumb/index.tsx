@@ -32,6 +32,10 @@ function Breadcrumb({ className, ...props }: BreadcrumbProps) {
   return <nav className={cn('min-w-0', className)} {...props} />
 }
 
+/**
+ * The ordered list of breadcrumb items.
+ * Renders an `<ol>` element.
+ */
 function BreadcrumbList({ className, ...props }: BreadcrumbListProps) {
   return (
     <ol
@@ -44,6 +48,10 @@ function BreadcrumbList({ className, ...props }: BreadcrumbListProps) {
   )
 }
 
+/**
+ * A single entry in the breadcrumb trail that holds a link or the current page.
+ * Renders an `<li>` element.
+ */
 function BreadcrumbItem({ className, ...props }: BreadcrumbItemProps) {
   return <li className={cn('flex min-w-0 items-center gap-1.5', className)} {...props} />
 }
@@ -83,6 +91,10 @@ function BreadcrumbPage({ className, ...props }: BreadcrumbPageProps) {
   )
 }
 
+/**
+ * A decorative divider between breadcrumb items, hidden from assistive technology.
+ * Renders an `<li>` element.
+ */
 function BreadcrumbSeparator({ children = '/', className, ...props }: BreadcrumbSeparatorProps) {
   return (
     <li

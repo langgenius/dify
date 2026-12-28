@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
@@ -7,7 +5,15 @@ import { getKeyboardResizeValue } from './keyboard'
 
 type ResizeHandleProps = Pick<
   ComponentProps<'div'>,
-  'ref' | 'className' | 'children' | 'onMouseDown' | 'onPointerDown'
+  | 'ref'
+  | 'className'
+  | 'children'
+  | 'onMouseDown'
+  | 'onPointerDown'
+  | 'onPointerMove'
+  | 'onPointerUp'
+  | 'onPointerCancel'
+  | 'onLostPointerCapture'
 > & {
   side: 'left' | 'right' | 'top' | 'bottom'
   value: number

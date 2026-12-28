@@ -8,7 +8,8 @@ import { useState } from 'react'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import FileUploader from '../index'
@@ -116,6 +117,7 @@ it('preserves existing documents through upload progress, server acceptance, pre
   const pending = createDeferred<FileResponse>()
   upload.mockReturnValue(pending.promise)
   const { user, onPreview } = setup({ fileList: [savedFile('Existing.pdf')] })
+  expect(browse()).toHaveAccessibleDescription(tip().textContent ?? '')
   const selected = file()
   await user.upload(input(), selected)
   expect(preview()).toBeDisabled()

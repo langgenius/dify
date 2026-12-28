@@ -28,6 +28,7 @@ from tasks.external_agent_task import (
     execute_external_trace_delivery,
     maintain_external_agents,
 )
+from tests.helpers.unit.config_override import config_overrides_context
 from tests.unit_tests.controllers.console.agent.test_external_endpoint_contracts import endpoint_domain
 from tests.unit_tests.controllers.console.agent.test_external_test_transport import TestTransport, test_transport
 
@@ -62,7 +63,12 @@ def intent(test_transport: TestTransport, *, when: datetime, expired: bool = Fal
     return services.external_agents.repository.create(scope(test_transport), draft, now=when).id
 
 
-def queued_tasks(test_transport: TestTransport, queue: str) -> list[tuple[str, list[object]]]:
+def queued_tasks(
+    test_transport: TestTransport,
+    queue: str,
+    *,
+    expiry_window: tuple[datetime, datetime] | None = None,
+) -> list[tuple[str, list[object]]]:
     """Read actual serialized task envelopes with a bounded queue drain."""
     result: list[tuple[str, list[object]]] = []
     with test_transport[2].connection_for_write() as connection, SimpleQueue(connection, queue) as inbox:
@@ -72,6 +78,9 @@ def queued_tasks(test_transport: TestTransport, queue: str) -> list[tuple[str, l
                 args = TypeAdapter(list[object]).validate_python(message.payload[0])
                 result.append((str(message.headers["task"]), args))
                 message.ack()
+                if expiry_window is not None:
+                    expires = TypeAdapter(datetime).validate_python(message.headers["expires"])
+                    assert expiry_window[0] <= expires <= expiry_window[1]
     return result
 
 
@@ -122,9 +131,16 @@ def test_drain_recovers_entered_send_as_unknown_and_publishes_durable_commands_o
     # manufacture a success receipt. The task must reconcile, never replay it.
     assert repo.begin_send(scope(test_transport), admitted, now=old + timedelta(seconds=2)) is not None
     ready = intent(test_transport, when=datetime.now(UTC))
-    with app.app_context():
+    data_queue = dify_config.EXTERNAL_AGENTS_QUEUE
+    control_queue = data_queue + "-control"
+    with app.app_context(), config_overrides_context(EXTERNAL_AGENTS_CONTROL_QUEUE=control_queue):
+        started = datetime.now(UTC)
         drain_external_commands.run()
-    messages = queued_tasks(test_transport, dify_config.EXTERNAL_AGENTS_QUEUE)
+        finished = datetime.now(UTC)
+    assert services.external_agents.runtime.command_lease_seconds == 120
+    lease = timedelta(seconds=services.external_agents.runtime.command_lease_seconds)
+    messages = queued_tasks(test_transport, data_queue, expiry_window=(started + lease, finished + lease))
+    assert queued_tasks(test_transport, control_queue) == []
     assert messages
     assert all(name == "tasks.external_agent_task.execute_external_command" for name, _ in messages)
     found_ready = False
@@ -136,6 +152,7 @@ def test_drain_recovers_entered_send_as_unknown_and_publishes_durable_commands_o
             row = session.get(ExternalAgentCommand, command_id)
             assert row is not None
             assert row.publish_after is not None
+            assert started + lease <= row.publish_after.replace(tzinfo=UTC) <= finished + lease
             found_ready = found_ready or row.invocation_id == ready
         row = session.get(ExternalAgentInvocation, orphan)
         assert row is not None

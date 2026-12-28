@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { expectA11yThemes } from '../../internal/a11y-test'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '../index'
 
 function renderTabs(dir?: 'rtl', disabled = false) {

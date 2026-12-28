@@ -2,7 +2,6 @@ import type { EmbeddingModelConfig } from '@/app/components/app/annotation/type'
 import type { AnnotationReplyConfig } from '@/models/debug'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
-import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnnotationEnableStatus, JobStatus } from '@/app/components/app/annotation/type'
@@ -27,7 +26,7 @@ const useAnnotationConfig = ({ appId, annotationConfig, setAnnotationConfig }: P
   const isAnnotationQuotaUnavailable = annotationQuota === undefined
   const isAnnotationFull = annotationQuota !== undefined && isQuotaReached(annotationQuota)
   const [isShowAnnotationFullModal, setIsShowAnnotationFullModal] = useState(false)
-  const [isShowAnnotationConfigInit, doSetIsShowAnnotationConfigInit] = React.useState(false)
+  const [isShowAnnotationConfigInit, doSetIsShowAnnotationConfigInit] = useState(false)
   const setIsShowAnnotationConfigInit = (isShow: boolean) => {
     if (isShow && !annotationConfig.enabled) {
       if (isAnnotationQuotaUnavailable) return

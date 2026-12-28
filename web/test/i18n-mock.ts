@@ -1,4 +1,5 @@
-import * as React from 'react'
+import type { ReactNode } from 'react'
+import { createElement } from 'react'
 import { vi } from 'vite-plus/test'
 
 type TranslationMap = Record<string, string | string[]>
@@ -190,6 +191,7 @@ function createUseTranslationMock(translations: TranslationMap = {}) {
   const i18n = {
     language: 'en-US',
     changeLanguage: vi.fn(),
+    hasResourceBundle: () => true,
   }
   return {
     useTranslation: <Ns extends TranslationNamespace = 'app'>(defaultNs?: Ns) => {
@@ -200,6 +202,7 @@ function createUseTranslationMock(translations: TranslationMap = {}) {
       return {
         t: tCache.get(cacheKey)! as ReturnType<typeof createTFunction<Ns>>,
         i18n,
+        ready: true,
       }
     },
   }
@@ -215,7 +218,7 @@ function createTransMock(translations: TranslationMap = {}) {
       children,
     }: {
       ns?: TranslationNamespace
-      children: (t: ReturnType<typeof createTFunction>) => React.ReactNode
+      children: (t: ReturnType<typeof createTFunction>) => ReactNode
     }) => children(createTFunction(translations, ns)),
     Trans: <Ns extends TranslationNamespace>({
       i18nKey,
@@ -224,14 +227,14 @@ function createTransMock(translations: TranslationMap = {}) {
     }: {
       i18nKey: TranslationKey
       ns?: Ns
-      children?: React.ReactNode
+      children?: ReactNode
     }) => {
       const isSelector = typeof i18nKey === 'function'
       const { key, namespace: keyNamespace } = resolveTranslationKey(i18nKey, ns)
       const namespace = keyNamespace ?? (isSelector ? getPrimaryNamespace(ns) : undefined)
       const fullKey = namespace ? `${namespace}.${key}` : key
       const text = translations[key] ?? translations[fullKey] ?? fullKey
-      return React.createElement('span', { 'data-i18n-key': fullKey }, children ?? text)
+      return createElement('span', { 'data-i18n-key': fullKey }, children ?? text)
     },
   }
 }
