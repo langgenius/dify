@@ -1,5 +1,3 @@
-import * as React from 'react'
-
 type LineProps = {
   type?: 'vertical' | 'horizontal'
   className?: string
@@ -63,4 +61,4 @@ const Line = ({ type = 'vertical', className }: LineProps) => {
   )
 }
 
-export default React.memo(Line)
+export default Line

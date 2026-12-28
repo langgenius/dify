@@ -6,12 +6,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
-from pydantic import ValidationError
+from werkzeug.test import TestResponse
 
 import controllers.files.plugin_file_upload as module
 from controllers.files import bp as files_blueprint
 from core.workflow.file_reference import build_file_reference
 from enums import DeploymentEdition
+from libs.exception import BaseHTTPException
 from services.errors.file import FileTooLargeError as ServiceFileTooLargeError
 from services.errors.file import UnsupportedFileTypeError as ServiceUnsupportedFileTypeError
 from services.plugin_file_upload_service import PluginFileUploadAccessDeniedError, PluginFileUploadResult
@@ -30,7 +31,7 @@ class DummyFile:
         self.stream = io.BytesIO(content)
 
 
-def _fake_request(args: dict[str, object], *, file: DummyFile | None = None) -> types.SimpleNamespace:
+def _fake_request(args: dict[str, str], *, file: DummyFile | None = None) -> types.SimpleNamespace:
     return types.SimpleNamespace(
         args=types.SimpleNamespace(to_dict=lambda **_kwargs: args),
         files={"file": file} if file is not None else {},
@@ -55,7 +56,7 @@ def _result() -> PluginFileUploadResult:
     )
 
 
-def _valid_args() -> dict[str, object]:
+def _valid_args() -> dict[str, str]:
     return {
         "timestamp": "123",
         "nonce": "nonce",
@@ -68,25 +69,32 @@ def _valid_args() -> dict[str, object]:
     }
 
 
-@pytest.fixture
-def files_app(config_overrides: Callable[..., None]) -> Flask:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+def _post_multipart(app: Flask, *, query: dict[str, str], with_file: bool = True) -> TestResponse:
+    return app.test_client().post(
+        "/files/upload/for-plugin",
+        query_string=query,
+        data={"file": (io.BytesIO(b"content"), "report.pdf")} if with_file else {},
+        content_type="multipart/form-data",
+    )
+
+
+@pytest.fixture(scope="module")
+def _files_app() -> Flask:
     app = Flask(__name__)
     app.config["TESTING"] = True
     app.register_blueprint(files_blueprint)
     return app
 
 
+@pytest.fixture
+def files_app(_files_app: Flask, config_overrides: Callable[..., None]) -> Flask:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    return _files_app
+
+
 class TestPluginUploadFileApi:
-    def test_upload_query_requires_the_signed_user_id(self) -> None:
-        args = _valid_args()
-        del args["user_id"]
-
-        with pytest.raises(ValidationError):
-            module.PluginUploadQuery.model_validate(args)
-
     @patch.object(module, "application_services")
-    def test_upload_returns_the_existing_plugin_file_contract(
+    def test_upload_passes_the_file_and_every_signed_value_to_the_service(
         self,
         application_services: MagicMock,
         monkeypatch: pytest.MonkeyPatch,
@@ -96,26 +104,9 @@ class TestPluginUploadFileApi:
         service = application_services.return_value.plugin_file_uploads
         service.upload.return_value = _result()
 
-        response, status = unwrap(module.PluginUploadFileApi().post)(module.PluginUploadFileApi())
+        _, status = unwrap(module.PluginUploadFileApi.post)(module.PluginUploadFileApi())
 
         assert status == 201
-        assert response == {
-            "id": "file-id",
-            "reference": build_file_reference(record_id="file-id"),
-            "name": "report.pdf",
-            "size": 7,
-            "extension": ".pdf",
-            "mime_type": "application/pdf",
-            "created_by": None,
-            "created_at": None,
-            "preview_url": "https://files.example.com/files/tools/file-id.pdf?signed",
-            "source_url": None,
-            "original_url": None,
-            "user_id": "user-id",
-            "tenant_id": "tenant-id",
-            "conversation_id": "conversation-id",
-            "file_key": "tools/tenant-id/file.pdf",
-        }
         service.upload.assert_called_once_with(
             stream=file.stream,
             filename="report.pdf",
@@ -129,12 +120,6 @@ class TestPluginUploadFileApi:
             sign="signature",
             max_size=1024,
         )
-
-    def test_missing_file_has_a_specific_client_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(module, "request", _fake_request(_valid_args()))
-
-        with pytest.raises(module.NoFileUploadedError):
-            unwrap(module.PluginUploadFileApi().post)(module.PluginUploadFileApi())
 
     @pytest.mark.parametrize(
         ("file", "expected_error"),
@@ -152,54 +137,37 @@ class TestPluginUploadFileApi:
         monkeypatch.setattr(module, "request", _fake_request(_valid_args(), file=file))
 
         with pytest.raises(expected_error):
-            unwrap(module.PluginUploadFileApi().post)(module.PluginUploadFileApi())
+            unwrap(module.PluginUploadFileApi.post)(module.PluginUploadFileApi())
 
+    @pytest.mark.parametrize(
+        ("service_error", "expected_error", "expected_status"),
+        [
+            pytest.param(
+                PluginFileUploadAccessDeniedError(), module.InvalidPluginFileUploadError, 403, id="access-denied"
+            ),
+            pytest.param(
+                ServiceFileTooLargeError("signed limit exceeded"), module.FileTooLargeError, 413, id="signed-size-limit"
+            ),
+            pytest.param(ServiceUnsupportedFileTypeError(), module.UnsupportedFileTypeError, 415, id="file-type"),
+        ],
+    )
     @patch.object(module, "application_services")
-    def test_access_denied_is_reported_without_leaking_identity_details(
+    def test_service_rejection_is_reported_as_a_client_error(
         self,
         application_services: MagicMock,
         monkeypatch: pytest.MonkeyPatch,
+        service_error: Exception,
+        expected_error: type[BaseHTTPException],
+        expected_status: int,
     ) -> None:
         monkeypatch.setattr(module, "request", _fake_request(_valid_args(), file=DummyFile()))
-        application_services.return_value.plugin_file_uploads.upload.side_effect = PluginFileUploadAccessDeniedError()
+        application_services.return_value.plugin_file_uploads.upload.side_effect = service_error
 
-        with pytest.raises(module.InvalidPluginFileUploadError) as error_info:
-            unwrap(module.PluginUploadFileApi().post)(module.PluginUploadFileApi())
+        with pytest.raises(expected_error) as error_info:
+            unwrap(module.PluginUploadFileApi.post)(module.PluginUploadFileApi())
 
-        assert error_info.value.code == 403
-        assert error_info.value.error_code == "invalid_plugin_file_upload"
-
-    @patch.object(module, "application_services")
-    def test_signed_size_limit_is_reported_as_413(
-        self,
-        application_services: MagicMock,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setattr(module, "request", _fake_request(_valid_args(), file=DummyFile()))
-        application_services.return_value.plugin_file_uploads.upload.side_effect = ServiceFileTooLargeError(
-            "signed limit exceeded"
-        )
-
-        with pytest.raises(module.FileTooLargeError) as error_info:
-            unwrap(module.PluginUploadFileApi().post)(module.PluginUploadFileApi())
-
-        assert error_info.value.code == 413
-        assert error_info.value.__cause__ is not None
-
-    @patch.object(module, "application_services")
-    def test_unsupported_file_type_is_reported_as_415(
-        self,
-        application_services: MagicMock,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setattr(module, "request", _fake_request(_valid_args(), file=DummyFile()))
-        application_services.return_value.plugin_file_uploads.upload.side_effect = ServiceUnsupportedFileTypeError()
-
-        with pytest.raises(module.UnsupportedFileTypeError) as error_info:
-            unwrap(module.PluginUploadFileApi().post)(module.PluginUploadFileApi())
-
-        assert error_info.value.code == 415
-        assert error_info.value.__cause__ is not None
+        assert error_info.value.code == expected_status
+        assert error_info.value.__cause__ is service_error
 
     @patch.object(module, "application_services")
     def test_unexpected_failure_is_not_relabelled_as_a_client_error(
@@ -211,8 +179,8 @@ class TestPluginUploadFileApi:
         monkeypatch.setattr(module, "request", _fake_request(_valid_args(), file=DummyFile()))
         application_services.return_value.plugin_file_uploads.upload.side_effect = storage_error
 
-        with pytest.raises(OSError) as error_info:
-            unwrap(module.PluginUploadFileApi().post)(module.PluginUploadFileApi())
+        with pytest.raises(OSError, match="storage unavailable") as error_info:
+            unwrap(module.PluginUploadFileApi.post)(module.PluginUploadFileApi())
 
         assert error_info.value is storage_error
 
@@ -226,12 +194,7 @@ class TestPluginUploadFileHttpContract:
     ) -> None:
         application_services.return_value.plugin_file_uploads.upload.return_value = _result()
 
-        response = files_app.test_client().post(
-            "/files/upload/for-plugin",
-            query_string=_valid_args(),
-            data={"file": (io.BytesIO(b"content"), "report.pdf")},
-            content_type="multipart/form-data",
-        )
+        response = _post_multipart(files_app, query=_valid_args())
 
         assert response.status_code == 201
         assert response.get_json() == {
@@ -260,12 +223,7 @@ class TestPluginUploadFileHttpContract:
     ) -> None:
         application_services.return_value.plugin_file_uploads.upload.side_effect = PluginFileUploadAccessDeniedError()
 
-        response = files_app.test_client().post(
-            "/files/upload/for-plugin",
-            query_string=_valid_args(),
-            data={"file": (io.BytesIO(b"content"), "report.pdf")},
-            content_type="multipart/form-data",
-        )
+        response = _post_multipart(files_app, query=_valid_args())
 
         assert response.status_code == 403
         assert response.get_json() == {
@@ -284,12 +242,7 @@ class TestPluginUploadFileHttpContract:
             "signed limit exceeded"
         )
 
-        response = files_app.test_client().post(
-            "/files/upload/for-plugin",
-            query_string=_valid_args(),
-            data={"file": (io.BytesIO(b"content"), "report.pdf")},
-            content_type="multipart/form-data",
-        )
+        response = _post_multipart(files_app, query=_valid_args())
 
         assert response.status_code == 413
         assert response.get_json() == {
@@ -303,12 +256,7 @@ class TestPluginUploadFileHttpContract:
         del query["user_id"]
 
         with patch.object(module, "application_services") as application_services:
-            response = files_app.test_client().post(
-                "/files/upload/for-plugin",
-                query_string=query,
-                data={"file": (io.BytesIO(b"content"), "report.pdf")},
-                content_type="multipart/form-data",
-            )
+            response = _post_multipart(files_app, query=query)
 
         assert response.status_code == 400
         assert response.get_json()["code"] == "invalid_param"
@@ -316,12 +264,7 @@ class TestPluginUploadFileHttpContract:
 
     def test_missing_file_returns_a_structured_400(self, files_app: Flask) -> None:
         with patch.object(module, "application_services") as application_services:
-            response = files_app.test_client().post(
-                "/files/upload/for-plugin",
-                query_string=_valid_args(),
-                data={},
-                content_type="multipart/form-data",
-            )
+            response = _post_multipart(files_app, query=_valid_args(), with_file=False)
 
         assert response.status_code == 400
         assert response.get_json() == {

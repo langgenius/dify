@@ -1,28 +1,16 @@
-import { render } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
+import { createRef } from 'react'
+import { createRouterTestRenderer } from '@/test/navigation'
 import Header from '../header'
 
-vi.mock('@/next/link', () => ({
-  default: ({
-    children,
-    href,
-    replace,
-    className,
-  }: {
-    children: React.ReactNode
-    href: string
-    replace?: boolean
-    className?: string
-  }) => (
-    <a href={href} data-replace={replace} className={className}>
-      {children}
-    </a>
-  ),
-}))
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 describe('Header', () => {
   it('links back to the dataset list', () => {
-    const { container } = render(<Header />)
+    render(<Header backLinkRef={createRef<HTMLAnchorElement>()} />)
 
-    expect(container.querySelector('a')).toHaveAttribute('href', '/datasets')
+    expect(
+      screen.getByRole('link', { name: 'datasetPipeline.creation.backToKnowledge' }),
+    ).toHaveAttribute('href', '/datasets')
   })
 })

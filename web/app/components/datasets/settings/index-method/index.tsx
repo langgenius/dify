@@ -1,13 +1,13 @@
-'use client'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { useTranslation } from 'react-i18next'
-import { IndexingType } from '../../create/step-two'
+import { IndexingType } from '@/models/datasets'
 import { EffectColor } from '../chunk-structure/types'
 import OptionCard from '../option-card'
 import KeywordNumber from './keyword-number'
 
 type IndexMethodProps = {
-  value: IndexingType
+  // Unset until the knowledge base indexes its first document.
+  value?: IndexingType
   onChange: (id: IndexingType) => void
   disabled?: boolean
   currentValue?: IndexingType

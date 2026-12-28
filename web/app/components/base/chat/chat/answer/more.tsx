@@ -1,13 +1,11 @@
-import type { FC } from 'react'
 import type { ChatItem } from '../../types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatNumber } from '@/utils/format'
 
 type MoreProps = {
   more: ChatItem['more']
 }
-const More: FC<MoreProps> = ({ more }) => {
+const More = ({ more }: MoreProps) => {
   const { t } = useTranslation(['appLog'])
   const latencyLabel = more?.latencyIsWorkflowTime
     ? t(($) => $['detail.workflowTimeConsuming'], { ns: 'appLog' })
@@ -24,14 +22,14 @@ const More: FC<MoreProps> = ({ more }) => {
       {more && (
         <>
           <div
-            className="mr-2 max-w-[25%] shrink-0 truncate"
+            className="me-2 max-w-[25%] shrink-0 truncate"
             title={latencyTooltip}
             data-testid="more-latency"
           >
             {`${latencyLabel} ${more.latency}${t(($) => $['detail.second'], { ns: 'appLog' })}`}
           </div>
           <div
-            className="mr-2 max-w-[25%] shrink-0 truncate"
+            className="me-2 max-w-[25%] shrink-0 truncate"
             title={`${t(($) => $['detail.tokenCost'], { ns: 'appLog' })} ${formatNumber(more.tokens)}`}
             data-testid="more-tokens"
           >
@@ -39,7 +37,7 @@ const More: FC<MoreProps> = ({ more }) => {
           </div>
           {!!more.tokens_per_second && (
             <div
-              className="mr-2 max-w-[25%] shrink-0 truncate"
+              className="me-2 max-w-[25%] shrink-0 truncate"
               title={`${more.tokens_per_second} tokens/s`}
               data-testid="more-tps"
             >
@@ -64,4 +62,4 @@ const More: FC<MoreProps> = ({ more }) => {
   )
 }
 
-export default memo(More)
+export default More
