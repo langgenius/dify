@@ -3,6 +3,7 @@ import type { LexicalEditor, LexicalNode, NodeKey, SerializedLexicalNode } from 
 import type { CommitAgentOutputNodePayload } from './component'
 import type { AgentOutputTypeOptionValue } from './utils'
 import { $getNodeByKey, $getRoot, DecoratorNode } from 'lexical'
+import { $placeCaretAfterNode } from '../inline-trigger-menu/match'
 import AgentOutputBlockComponent from './component'
 import { getAgentOutputToken, replaceAgentOutputName } from './utils'
 
@@ -39,7 +40,7 @@ function commitAgentOutputNode(
       false,
       openTypeSelectOnEdit,
     )
-    if (selectAfterCommit) node.selectNext()
+    if (selectAfterCommit) $placeCaretAfterNode(node)
     nextPrompt = replaceAgentOutputName(currentPrompt, previousName, trimmedName)
     didCommit = true
   })
@@ -111,9 +112,9 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
   }
 
   override createDOM(): HTMLElement {
-    const div = document.createElement('div')
-    div.classList.add('inline-flex', 'items-center', 'align-middle')
-    return div
+    const span = document.createElement('span')
+    span.classList.add('inline-flex', 'items-center', 'align-middle')
+    return span
   }
 
   override updateDOM(): false {

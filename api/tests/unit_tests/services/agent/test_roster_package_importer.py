@@ -61,6 +61,7 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageSkill,
 )
 from services.agent.roster_package_reader import RosterAgentPackageReader
+from services.app.initial_access import InitialAccessNotSavedError
 from services.app_dsl_service import AppDslService
 from services.app_service import AppService
 from services.entities.app_entities import AppEvent
@@ -1063,6 +1064,22 @@ def test_uploads_do_not_hold_database_transactions(
     finally:
         event.remove(sqlite_engine, "checkout", checkout)
         event.remove(sqlite_engine, "checkin", checkin)
+
+
+def test_import_warns_when_the_new_apps_access_was_not_saved(sqlite_session_factory: sessionmaker[Session]) -> None:
+    def fail_access(_app: AppEvent, _account_id: str, _agent_id: str) -> None:
+        raise InitialAccessNotSavedError("down")
+
+    result = _make_importer(
+        sqlite_session_factory, storage_backend=_MemoryStorage(), notify_created=fail_access
+    ).import_package(
+        source=io.BytesIO(_package()),
+        tenant_id="tenant-1",
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
+    )
+
+    assert [warning.code for warning in result.warnings] == ["web_app_access_not_saved"]
 
 
 def test_import_succeeds_when_post_commit_initialization_fails(

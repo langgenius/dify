@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { useTranslation } from 'react-i18next'

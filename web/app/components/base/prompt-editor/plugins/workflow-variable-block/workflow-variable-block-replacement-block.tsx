@@ -2,7 +2,7 @@ import type { TextNode } from 'lexical'
 import type { WorkflowVariableBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { $addUpdateTag, $applyNodeReplacement, SKIP_DOM_SELECTION_TAG } from 'lexical'
-import { memo, useCallback, useEffect, useEffectEvent } from 'react'
+import { memo, useEffect, useEffectEvent } from 'react'
 import { VAR_REGEX as REGEX, resetReg } from '@/config'
 import { decoratorTransform } from '../../utils'
 import { CustomTextNode } from '../custom-text/node'
@@ -23,24 +23,21 @@ const WorkflowVariableBlockReplacementBlock = ({
       )
   }, [editor])
 
-  const createWorkflowVariableBlockNode = useCallback(
-    (textNode: TextNode): WorkflowVariableBlockNode => {
-      if (onInsert) onInsert()
+  const createWorkflowVariableBlockNode = (textNode: TextNode): WorkflowVariableBlockNode => {
+    if (onInsert) onInsert()
 
-      const nodePathString = textNode.getTextContent().slice(3, -3)
-      return $applyNodeReplacement(
-        $createWorkflowVariableBlockNode(
-          nodePathString.split('.'),
-          workflowNodesMap,
-          getVarType,
-          variables || [],
-        ),
-      )
-    },
-    [onInsert, workflowNodesMap, getVarType, variables],
-  )
+    const nodePathString = textNode.getTextContent().slice(3, -3)
+    return $applyNodeReplacement(
+      $createWorkflowVariableBlockNode(
+        nodePathString.split('.'),
+        workflowNodesMap,
+        getVarType,
+        variables || [],
+      ),
+    )
+  }
 
-  const getMatch = useCallback((text: string) => {
+  const getMatch = (text: string) => {
     const matchArr = REGEX.exec(text)
 
     if (matchArr === null) return null
@@ -51,7 +48,7 @@ const WorkflowVariableBlockReplacementBlock = ({
       end: endOffset,
       start: startOffset,
     }
-  }, [])
+  }
 
   const transformListener = useEffectEvent((textNode: CustomTextNode) => {
     resetReg()

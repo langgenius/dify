@@ -1,8 +1,9 @@
 import type { LastRunBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import { $insertNodes, COMMAND_PRIORITY_EDITOR } from 'lexical'
+import { COMMAND_PRIORITY_EDITOR } from 'lexical'
 import { memo, useEffect } from 'react'
+import { $insertInlineBlockNode } from '../inline-trigger-menu/match'
 import { DELETE_LAST_RUN_COMMAND, INSERT_LAST_RUN_BLOCK_COMMAND } from './commands'
 import { $createLastRunBlockNode, LastRunBlockNode } from './node'
 
@@ -19,7 +20,7 @@ const LastRunBlock = memo(({ onInsert, onDelete }: LastRunBlockType) => {
         () => {
           const Node = $createLastRunBlockNode()
 
-          $insertNodes([Node])
+          $insertInlineBlockNode(Node)
 
           if (onInsert) onInsert()
 

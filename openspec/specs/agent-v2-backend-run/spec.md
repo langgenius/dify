@@ -8,6 +8,16 @@ See [Backend Composition](../agent-v2-backend-composition/spec.md) for behavior 
 
 ## Requirements
 
+### Requirement: Classify known model failures
+
+The backend SHALL distinguish a known model request timeout from a run limit or an unrelated failure using structured evidence.
+
+#### Scenario: Identify a model request timeout
+
+- **WHEN** a model request times out and the delegated run fails
+- **THEN** the failure carries a stable timeout reason independent of the provider's error text
+- **AND** a run budget or unrelated timeout does not receive that reason
+
 ### Requirement: Admit Each Keyed Run at Most Once Within Retention
 
 The backend SHALL accept a new run asynchronously. Within retention, an identical normalized request with the same idempotency key SHALL return the original run and its current status without another execution, including when submitted to a different backend process sharing the same run store. Reusing a retained key for a different normalized request SHALL fail. Requests without a key SHALL create independent runs.

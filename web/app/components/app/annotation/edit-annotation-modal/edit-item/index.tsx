@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
@@ -70,7 +69,7 @@ export default function EditItem({
         {isQuestion ? (
           <span aria-hidden className="i-custom-public-avatar-user size-6 shrink-0" />
         ) : (
-          <img aria-hidden src={robotAvatar.src} alt="" width={24} height={24} />
+          <img aria-hidden src={robotAvatar} alt="" width={24} height={24} />
         )}
         {name}
       </div>

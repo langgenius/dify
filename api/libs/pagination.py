@@ -62,7 +62,8 @@ def paginate_query(
     Parameters
     ----------
     stmt:
-        A SQLAlchemy ``select()`` statement.
+        A SQLAlchemy ``select()`` statement. Pages and total are relative to
+        the window defined by its LIMIT and OFFSET.
     page:
         1-based page number.
     per_page:
@@ -84,9 +85,11 @@ def paginate_query(
     count_stmt = select(func.count()).select_from(count_base.subquery())
     total: int = session.scalar(count_stmt) or 0  # type: ignore[assignment]
 
-    # fetch the page
-    offset = (page - 1) * per_page
-    page_stmt = stmt.limit(per_page).offset(offset)
+    # slice() adds to the original OFFSET but replaces the LIMIT, so cap
+    # the stop at the size of the window we just counted.
+    start = (page - 1) * per_page
+    size = min(per_page, max(0, total - start))
+    page_stmt = stmt.slice(start, start + size)
     items = list(session.scalars(page_stmt).all())
 
     return PaginatedResult(

@@ -84,7 +84,7 @@ it('localizes a KnowledgeFS permissions rejection in the collapsed and expanded 
     />,
   )
   const localized =
-    'Permissions for this Agent Knowledge Base are not ready. Ask a workspace owner to finish the permission setup.'
+    'Permissions for this Agent Knowledge Base aren’t ready. Ask someone who manages its permissions to complete setup.'
   await expect.element(screen.getByText(localized)).toBeVisible()
   await expect.element(screen.getByText(/KnowledgeFS Space space-a/)).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button'))
@@ -102,7 +102,8 @@ it.each([
   [WorkflowRunningStatus.Running, 'Workflow Process running'],
   [WorkflowRunningStatus.Succeeded, 'Workflow Process succeeded'],
   [WorkflowRunningStatus.Failed, 'Workflow Process failed'],
-  [WorkflowRunningStatus.Stopped, 'Workflow Process failed'],
+  [WorkflowRunningStatus.Stopped, 'Stopped'],
+  [WorkflowRunningStatus.StopUnconfirmed, 'Stop unconfirmed'],
   [WorkflowRunningStatus.Paused, 'Workflow Process paused'],
 ] as const)('announces workflow status %s', async (status, label) => {
   const screen = await render(<WorkflowProcessItem data={{ ...data, status }} />)
@@ -240,7 +241,8 @@ it.each([
 it.each([
   [WorkflowRunningStatus.Succeeded, 'Workflow Process succeeded'],
   [WorkflowRunningStatus.Failed, 'Workflow Process failed'],
-  [WorkflowRunningStatus.Stopped, 'Workflow Process failed'],
+  [WorkflowRunningStatus.Stopped, 'Stopped'],
+  [WorkflowRunningStatus.StopUnconfirmed, 'Stop unconfirmed'],
 ] as const)(
   'does not show a leftover paused external execution as running after workflow status %s',
   async (status, workflowLabel) => {
