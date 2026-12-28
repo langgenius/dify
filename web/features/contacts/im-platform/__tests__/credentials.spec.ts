@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ContactImProvider } from '../types'
 import {
   createCredentialsFor,

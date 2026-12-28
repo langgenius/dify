@@ -24,7 +24,7 @@ import {
 import { sysVarValuesQueryOptions } from '@/service/workflow-queries'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { createTestQueryClient } from '@/test/query-client'
-import useLastRun from '../use-last-run'
+import { lastRunHooks } from '../use-last-run'
 
 const externalRun = vi.hoisted(() =>
   vi.fn<
@@ -65,6 +65,9 @@ vi.mock('../../../../../../hooks/use-checklist', () => ({
   }),
 }))
 
+const useLastRun = lastRunHooks[BlockEnum.Agent]
+const useIterationLastRun = lastRunHooks[BlockEnum.Iteration]
+
 describe('useLastRun', () => {
   const agentResource = {
     kind: 'app',
@@ -81,6 +84,31 @@ describe('useLastRun', () => {
     version: '2',
     agent_binding: { binding_type: 'roster_agent', agent_id: 'agent-1' },
   }
+
+  // spec: agent-v2-workflow-execution/correct-an-unsupported-task-reference
+  it('blocks both paths to a single run even before the checklist updates', async () => {
+    const data = { ...agentData, agent_task: 'Review {{#sys.user_id#}} {{#env.secret#}}' }
+    const sync = vi.fn()
+    const { result } = renderWorkflowCanvasHook(
+      () =>
+        useLastRun({
+          id: 'agent',
+          resource: agentResource,
+          data,
+          defaultRunInputData: {},
+          isPaused: false,
+        }),
+      {
+        resource: agentResource,
+        nodes: [createNode({ id: 'agent', data })],
+        hooksStoreProps: { doSyncWorkflowDraft: sync },
+      },
+    )
+    await act(async () => result.current.handleSingleRun())
+    await act(async () => result.current.handleRunWithParams({}))
+    expect(sync).not.toHaveBeenCalled()
+    expect(externalRun).not.toHaveBeenCalled()
+  })
 
   it.each([BlockEnum.Agent, BlockEnum.AgentV2])(
     'submits a paragraph and an empty optional file list for a built-in %s node',
@@ -225,6 +253,7 @@ describe('useLastRun', () => {
     shouldRun: boolean
   }>([
     { draft: 'complete object containing the field', value: { score: 0 }, shouldRun: true },
+    { draft: 'complete object containing an empty field', value: { score: '' }, shouldRun: true },
     { draft: 'complete object missing the field', value: { other: 0 }, shouldRun: false },
     { draft: 'unloaded summary', shouldRun: true },
     { draft: 'truncated preview', value: { other: 0 }, isTruncated: true, shouldRun: true },
@@ -496,7 +525,7 @@ describe('useLastRun', () => {
     }
     const { result } = renderWorkflowCanvasHook(
       () => ({
-        ...useLastRun({
+        ...useIterationLastRun({
           id: 'iteration',
           resource: {
             kind: 'app',

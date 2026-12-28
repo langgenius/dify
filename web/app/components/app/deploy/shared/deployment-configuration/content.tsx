@@ -1,5 +1,3 @@
-'use client'
-
 import type { DeploymentDialogRequest } from '../../types'
 import type { DeploymentVersion } from '../../utils/version'
 import type { DeploymentConfigurationQueryState } from './use-deployment-configuration-queries'

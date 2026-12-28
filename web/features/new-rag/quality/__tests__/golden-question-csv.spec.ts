@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { parseGoldenQuestionCsv } from '../golden-question-csv'
 import { maxGoldenQuestionCsvRows } from '../golden-question-csv-limits'
 

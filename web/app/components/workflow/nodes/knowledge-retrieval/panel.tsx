@@ -1,7 +1,6 @@
 import type { KnowledgeRetrievalNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import { intersectionBy } from 'es-toolkit/compat'
-import { memo, useMemo } from 'react'
+import intersectionBy from 'es-toolkit/compat/intersectionBy'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/components/output-vars'
@@ -48,24 +47,22 @@ const Panel = ({ id, data }: NodePanelProps<KnowledgeRetrievalNodeType>) => {
     showImageQueryVarSelector,
   } = useConfig(id, data)
 
-  const metadataList = useMemo(() => {
-    const lists = selectedDatasets.flatMap((dataset) =>
-      dataset.doc_metadata ? [dataset.doc_metadata] : [],
+  const lists = selectedDatasets.flatMap((dataset) =>
+    dataset.doc_metadata ? [dataset.doc_metadata] : [],
+  )
+  const fields = lists.flat()
+  const metadataList = intersectionBy(...lists, 'name').map((field) => {
+    // Shared fields have a different ID in each dataset, and the API can return them in any order.
+    const savedId = inputs.metadata_filtering_conditions?.conditions.find(
+      (condition) => condition.name === field.name,
+    )?.metadata_id
+    if (!savedId || savedId === field.id) return field
+    return (
+      fields.find(
+        (item) => item.id === savedId && item.name === field.name && item.type === field.type,
+      ) ?? field
     )
-    const fields = lists.flat()
-    return intersectionBy(...lists, 'name').map((field) => {
-      // Shared fields have a different ID in each dataset, and the API can return them in any order.
-      const savedId = inputs.metadata_filtering_conditions?.conditions.find(
-        (condition) => condition.name === field.name,
-      )?.metadata_id
-      if (!savedId || savedId === field.id) return field
-      return (
-        fields.find(
-          (item) => item.id === savedId && item.name === field.name && item.type === field.type,
-        ) ?? field
-      )
-    })
-  }, [selectedDatasets, inputs.metadata_filtering_conditions])
+  })
 
   return (
     <div className="pt-2">
@@ -210,4 +207,4 @@ const Panel = ({ id, data }: NodePanelProps<KnowledgeRetrievalNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

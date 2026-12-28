@@ -71,7 +71,7 @@ const FileFromLinkOrLocal = ({
                 />
                 <Button
                   className="shrink-0"
-                  size="small"
+                  size="sm"
                   variant="primary"
                   disabled={!url || disabled}
                   onClick={handleSaveUrl}

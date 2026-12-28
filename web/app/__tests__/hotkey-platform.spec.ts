@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { getHotkeyPlatform } from '../hotkey-platform'
 
 describe('getHotkeyPlatform', () => {

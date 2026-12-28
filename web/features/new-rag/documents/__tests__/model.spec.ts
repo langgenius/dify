@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { DocumentProcessingTask, LogicalDocument } from '../models'
 import {
   documentDisplayStatus,

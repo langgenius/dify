@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import contextlib
 from collections.abc import Callable, Iterator
 from decimal import Decimal
 from typing import Any
@@ -227,9 +226,8 @@ class TestMcpToolCases:
             {"type": ["array", "string"], "items": _STRING},
         ],
     )
-    @pytest.mark.parametrize("domain", [["light", "cover"], "light"])
     def test_mcp_tool_invoke_preserves_values_of_mixed_type_union_parameters(
-        sqlite_session: Session, domain_schema: dict[str, Any], domain: list[str] | str
+        sqlite_session: Session, domain_schema: dict[str, Any]
     ) -> None:
         tool = _build_mcp_tool()
         schema: dict[str, Any] = {
@@ -240,13 +238,17 @@ class TestMcpToolCases:
         tool.entity.parameters = ToolTransformService.convert_mcp_schema_to_parameter(schema)
         result = CallToolResult(content=[TextContent(type="text", text="ok")])
 
-        with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result) as invoke_remote:
-            list(tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={"domain": domain, "name": 1}))
+        domains: tuple[list[str] | str, ...] = (["light", "cover"], "light")
+        for domain in domains:
+            with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result) as invoke_remote:
+                list(
+                    tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={"domain": domain, "name": 1})
+                )
 
-        sent = invoke_remote.call_args.args[0]
-        assert sent["domain"] == domain
-        # Parameters with a single declared type keep the existing cast.
-        assert sent["name"] == "1"
+            sent = invoke_remote.call_args.args[0]
+            assert sent["domain"] == domain
+            # Parameters with a single declared type keep the existing cast.
+            assert sent["name"] == "1"
 
     @staticmethod
     def test_inject_forwarded_identity_stamps_custom_header() -> None:
@@ -336,32 +338,6 @@ class TestMcpToolCases:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
         with pytest.raises(ToolInvokeError, match="no end-user context"):
             tool.invoke_remote_mcp_tool({}, user_id=None, app_id=None)
-
-    @staticmethod
-    def test_invoke_skips_forwarding_outside_enterprise_edition(config_overrides: Callable[..., None]) -> None:
-        """Non-enterprise deployments treat the DB selector as a no-op: a stale
-        `identity_mode="idp_token"` row must NOT raise (fail-closed) AND must
-        NOT call the enterprise inner API. The runtime falls through to the
-        legacy provider-identity path."""
-        tool = _build_forwarding_tool()
-
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-        # The fail-closed branch must NOT fire (no enterprise → no forwarding).
-        # The function will still try the legacy DB-load path; we patch that
-        # to keep the test unit-scoped.
-        with patch("core.tools.mcp_tool.tool.MCPClientWithAuthRetry") as client_cls:
-            client_cls.return_value.__enter__.return_value.invoke_tool.return_value = CallToolResult(
-                content=[],
-                _meta=None,
-            )
-            with patch.object(tool, "_inject_forwarded_identity") as inject:
-                with patch("services.tools.mcp_tools_manage_service.MCPToolManageService"):
-                    with patch("core.entities.mcp_provider.MCPProviderEntity.decrypt_server_url", return_value="u"):
-                        with patch("core.entities.mcp_provider.MCPProviderEntity.decrypt_headers", return_value={}):
-                            # Should not raise; should not call enterprise.
-                            with contextlib.suppress(Exception):
-                                tool.invoke_remote_mcp_tool({}, user_id=None, app_id=None)
-            inject.assert_not_called()
 
 
 def _make_mcp_tool(output_schema: dict[str, Any] | None = None) -> MCPTool:

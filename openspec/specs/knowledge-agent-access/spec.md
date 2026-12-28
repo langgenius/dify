@@ -32,7 +32,7 @@ The knowledge base list SHALL offer an "MCP Connector" panel that shows the serv
 
 ### Requirement: Connect an agent by browser authorization
 
-An agent that starts the OAuth authorization flow SHALL bring the member to a consent page in the web app, after sign-in when needed, where the member chooses the knowledge bases. Allowing SHALL send the browser back to the agent with a one-time code for exactly the chosen knowledge bases; denying SHALL send it back with `error=access_denied` and grant nothing. Once a decision is sent, neither button SHALL be usable again.
+An agent that starts the OAuth authorization flow SHALL bring the member to a consent page in the web app, after sign-in when needed, where the member chooses the knowledge bases. Allowing SHALL send the browser back to the agent with a one-time code for exactly the chosen knowledge bases; cancelling SHALL send it back with `error=access_denied` and grant nothing. Once a decision is sent, neither button SHALL be usable again.
 
 #### Scenario: Approve chosen knowledge bases
 
@@ -42,7 +42,7 @@ An agent that starts the OAuth authorization flow SHALL bring the member to a co
 
 #### Scenario: Deny
 
-- **WHEN** the member presses "Deny"
+- **WHEN** the member presses "Cancel"
 - **THEN** the browser is redirected to the agent with `error=access_denied` and no code, and no connection is created
 
 #### Scenario: Not signed in
@@ -63,8 +63,8 @@ An agent that starts the OAuth authorization flow SHALL bring the member to a co
 #### Scenario: What the consent page says
 
 - **WHEN** a signed-in member opens a valid authorization request
-- **THEN** the page names the agent, states that it wants to read knowledge bases in this workspace as the member, and shows the workspace and a choice of knowledge bases
-- **AND** it lists what the agent may do ("Search and read the knowledge bases you choose, as you") and may not do ("It can't change, upload, or delete anything")
+- **THEN** the page names the agent, states that it wants to use Dify Knowledge as the member, and shows the workspace and a choice of knowledge bases
+- **AND** it says what the agent may do: "Search and read the knowledge bases you choose, as you"
 
 #### Scenario: Nothing chosen yet
 
@@ -98,9 +98,15 @@ When the agent's redirect address is on the member's own device (a loopback addr
 - **WHEN** the member picks another workspace on the consent page
 - **THEN** the member's current workspace is switched and the request is reloaded for it
 
+#### Scenario: Workspace changed after the consent page opened
+
+- **GIVEN** a consent page that shows one workspace, and a member who has since switched to another
+- **WHEN** the member allows the agent
+- **THEN** it is refused with `workspace_changed`, no connection is created, and the page asks the member to reload
+
 ### Requirement: Limit what a connection can be given
 
-A connection SHALL be given between 1 and 100 knowledge bases, each of which the member can read at that moment and none of which has personal agents turned off. A choice that breaks this SHALL be refused with an error that names the offending knowledge bases. In the picker, knowledge bases with personal agents turned off SHALL be listed but not selectable. New connections SHALL be refused while the workspace switch is off.
+A connection SHALL be given between 1 and 100 knowledge bases, each of which the member can read at that moment and none of which has personal agents turned off. A choice that breaks this SHALL be refused with an error that names the offending knowledge bases. In the picker, knowledge bases with personal agents turned off SHALL be listed but not selectable. New connections SHALL be refused while the workspace switch is off. A member SHALL have at most 50 agents signed in to the MCP server at a time; personal tokens SHALL NOT count.
 
 #### Scenario: Blocked knowledge base in the picker
 
@@ -123,7 +129,7 @@ A connection SHALL be given between 1 and 100 knowledge bases, each of which the
 
 - **GIVEN** the workspace switch is off
 - **WHEN** the consent page is shown
-- **THEN** the notice that an admin turned agent connections off replaces the picker and "Allow" is disabled, while "Deny" still returns to the agent
+- **THEN** the notice that an admin turned agent connections off replaces the picker and "Allow" is disabled, while "Cancel" still returns to the agent
 
 #### Scenario: A chosen knowledge base has personal agents turned off
 
@@ -140,6 +146,19 @@ A connection SHALL be given between 1 and 100 knowledge bases, each of which the
 
 - **WHEN** a member tries to create a connection while the workspace switch is off
 - **THEN** it is refused with `agent_access_disabled`
+
+#### Scenario: Too many signed-in agents
+
+- **GIVEN** a member who already has 50 agents signed in to the MCP server
+- **WHEN** the member allows another agent
+- **THEN** it is refused with `sign_in_limit_reached`, and the page names the limit and links to where signed-in agents are disconnected
+- **AND** allowing one of the 50 agents again still works, because it replaces that agent's connection
+
+#### Scenario: Agents approved together at the limit
+
+- **GIVEN** a member with 49 agents signed in, who allowed two more agents before either finished signing in
+- **WHEN** both agents redeem their authorization codes
+- **THEN** the first is signed in, and the second is refused with `invalid_grant` and stores nothing, so the member never holds more than 50
 
 ### Requirement: Replace the earlier connection when the same agent authorizes again
 
@@ -164,7 +183,7 @@ A member SHALL be able to create a personal token for agents and scripts that ca
 #### Scenario: Create with the default lifetime
 
 - **WHEN** a member names a token, ticks one knowledge base and presses "Create token"
-- **THEN** a token starting with `dfok_` is shown once, and "My connections" lists a personal token expiring in 30 days
+- **THEN** a token starting with `dfoa_` is shown once, and "My connections" lists a personal token expiring in 30 days
 
 #### Scenario: Never-expiring token
 
@@ -319,7 +338,7 @@ Disconnecting or deleting a connection, replacing it, its expiry, an agent revok
 
 ### Requirement: Issue short-lived tokens that rotate and end the connection on reuse
 
-Browser authorization SHALL issue a short-lived access token and a longer-lived refresh token. Using the refresh token SHALL issue a new access token and a new refresh token and SHALL invalidate the previous access token. Presenting a refresh token or an authorization code a second time SHALL end the whole connection. A refresh SHALL be refused when the member is no longer an active member of the workspace.
+Browser authorization SHALL issue a short-lived access token and a longer-lived refresh token. Using the refresh token SHALL issue a new access token and a new refresh token and SHALL invalidate the previous access token. Presenting a refresh token or an authorization code a second time SHALL end the whole connection. A connection made by browser authorization SHALL end when its newest refresh token lapses. A refresh SHALL be refused when the member is no longer an active member of the workspace.
 
 #### Scenario: Refresh rotates both tokens
 
@@ -345,7 +364,7 @@ Browser authorization SHALL issue a short-lived access token and a longer-lived 
 #### Scenario: Token lifetimes
 
 - **WHEN** browser authorization issues tokens
-- **THEN** the access token is valid for 1 hour and the refresh token for 30 days
+- **THEN** the access token is valid for 1 hour and the refresh token for 30 days, or for the 1 to 365 days the operator configured
 
 #### Scenario: Authorization code limits
 
@@ -362,11 +381,11 @@ Browser authorization SHALL issue a short-lived access token and a longer-lived 
 
 - **GIVEN** an authorized agent whose refresh token lapsed unused
 - **WHEN** the agent needs access again
-- **THEN** it has to authorize again, while its connection, which has no expiry date of its own, stays listed until it is disconnected or replaced
+- **THEN** it has to authorize again, and the lapsed connection is no longer listed
 
 ### Requirement: Accept only safe clients
 
-The authorization server SHALL accept public clients only, identified either by dynamic registration or by an HTTPS client metadata document, and SHALL require PKCE with S256. Redirect addresses SHALL be HTTPS, or HTTP on a loopback host; a registered loopback redirect SHALL match on any port and every other redirect SHALL match exactly. A client SHALL register 1 to 10 redirect addresses.
+The authorization server SHALL accept public clients only, identified either by dynamic registration or by an HTTPS client metadata document, and SHALL require PKCE with S256. Redirect addresses SHALL be HTTPS, or HTTP on a loopback host; a registered loopback redirect SHALL match on any port and every other redirect SHALL match exactly. A client SHALL name at least one redirect address, and its registration or metadata document SHALL be at most 5 KiB. The operator MAY turn dynamic registration off and MAY limit which hosts client metadata documents come from; connections that already exist SHALL keep working.
 
 #### Scenario: Plain HTTP redirect to a remote host
 
@@ -381,8 +400,27 @@ The authorization server SHALL accept public clients only, identified either by 
 
 #### Scenario: Number of redirect addresses
 
-- **WHEN** a client registers
-- **THEN** it registers at least 1 and at most 10 redirect addresses
+- **WHEN** a client names redirect addresses in its registration or its metadata document
+- **THEN** it names at least 1, with no upper count, and is refused when the registration or document is larger than 5 KiB
+
+#### Scenario: Registration turned off
+
+- **GIVEN** the operator turned dynamic registration off
+- **WHEN** a client registers, or a client that registered earlier starts a new authorization
+- **THEN** it is refused
+
+#### Scenario: Client from a host that is not allowed
+
+- **GIVEN** the operator limited the hosts client metadata documents may come from
+- **WHEN** a client on any other host starts an authorization
+- **THEN** it is refused with `invalid_client` and its metadata document is not fetched
+
+#### Scenario: Metadata document changes after a client signed in
+
+- **GIVEN** a client whose metadata document was fetched more than a day ago
+- **WHEN** it starts an authorization and its metadata host cannot be reached
+- **THEN** the copy fetched earlier is used
+- **AND** when the host answers with a document that is not valid, the request is refused with `invalid_client` and the earlier copy is not used
 
 ### Requirement: Accept only safe requests at the MCP endpoint
 
@@ -405,7 +443,7 @@ The MCP endpoint SHALL refuse requests whose `Origin` header is not an allowed o
 
 #### Scenario: Token of another kind
 
-- **WHEN** a knowledge-agent token is presented to another API of the product, or another kind of token to the MCP endpoint
+- **WHEN** a knowledge-agent token is presented to another API or MCP server of the product, or any other token, including one issued for another MCP server, to this MCP endpoint
 - **THEN** it is rejected
 
 ### Requirement: Rate limit client registration
@@ -477,7 +515,8 @@ The MCP server SHALL be reachable by `POST` at the server URL shown in the panel
 #### Scenario: Feature disabled
 
 - **WHEN** the deployment switch for agent connections is off
-- **THEN** the MCP endpoint, the discovery documents and client registration answer 404
+- **THEN** the MCP endpoint and its discovery document answer 404
+- **AND** client registration, which every MCP server of the deployment shares, answers 404 once none of them is on
 
 #### Scenario: Messages, notifications and other methods
 

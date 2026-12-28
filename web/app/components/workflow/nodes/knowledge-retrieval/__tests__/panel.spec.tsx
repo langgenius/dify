@@ -1,9 +1,11 @@
 import type { DatasetDocMetadataResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { Ref } from 'react'
 import type { KnowledgeRetrievalNodeType } from '../types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import type { consoleClient } from '@/service/console'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef, useImperativeHandle } from 'react'
 import { useNodes, useStoreApi } from 'reactflow'
 import {
   createEdge,
@@ -103,18 +105,14 @@ const panelProps: NodePanelProps<KnowledgeRetrievalNodeType>['panelProps'] = {
   getInputVars: () => [],
   toVarInputs: () => [],
   runInputData: {},
-  runInputDataRef: { current: {} },
   setRunInputData: vi.fn(),
   runResult: undefined,
 }
-let flowStore: ReturnType<typeof useStoreApi>
-const getData = () =>
-  flowStore
-    .getState()
-    .getNodes()
-    .find((node) => node.id === 'knowledge')!.data as KnowledgeRetrievalNodeType
-function NodePanel() {
-  flowStore = useStoreApi()
+type FlowStore = ReturnType<typeof useStoreApi>
+
+function NodePanel({ flowRef }: { flowRef: Ref<FlowStore> }) {
+  const flowStore = useStoreApi()
+  useImperativeHandle(flowRef, () => flowStore, [flowStore])
   const node = useNodes<KnowledgeRetrievalNodeType>().find((node) => node.id === 'knowledge')
   return node ? <Panel id={node.id} data={node.data} panelProps={panelProps} /> : null
 }
@@ -198,10 +196,11 @@ function setup({
   const datasetStore = createDatasetsDetailStore()
   const sync = vi.fn(async () => null)
   const { wrapper: UrlState } = createNuqsTestWrapper()
+  const flowRef = createRef<FlowStore>()
   const rendered = renderWorkflowEditor(
     <UrlState>
       <DatasetsDetailContext value={datasetStore}>
-        <NodePanel />
+        <NodePanel flowRef={flowRef} />
       </DatasetsDetailContext>
     </UrlState>,
     {
@@ -231,7 +230,12 @@ function setup({
       hooksStoreProps: { doSyncWorkflowDraft: sync },
     },
   )
-  return { ...rendered, sync, datasetStore, user: userEvent.setup() }
+  const getData = () =>
+    flowRef
+      .current!.getState()
+      .getNodes()
+      .find((node) => node.id === 'knowledge')!.data as KnowledgeRetrievalNodeType
+  return { ...rendered, sync, datasetStore, user: userEvent.setup(), getData }
 }
 async function openMetadataChoices(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
@@ -248,7 +252,7 @@ async function openMetadataChoices(user: ReturnType<typeof userEvent.setup>) {
 }
 
 it('offers only shared metadata and writes the chosen condition into the node', async () => {
-  const { user } = setup()
+  const { user, getData } = setup()
   await screen.findByText('Second knowledge')
   const choices = within(await openMetadataChoices(user))
   expect(choices.getAllByRole('menuitem')).toHaveLength(1)
@@ -282,7 +286,7 @@ it.each(['shared-1', 'shared-2'])(
     const condition = { ...sharedCondition, metadata_id: metadataId }
     const datasets = createDatasets()
     if (metadataId === 'shared-1') datasets.reverse()
-    setup({ datasets, data: createDataWithSharedFilter(condition) })
+    const { getData } = setup({ datasets, data: createDataWithSharedFilter(condition) })
     await screen.findByText('Second knowledge')
     expect(getData().metadata_filtering_conditions?.conditions).toEqual([condition])
   },
@@ -291,7 +295,7 @@ it.each(['shared-1', 'shared-2'])(
 it('clears a saved filter if a field was deleted and recreated with the same name', async () => {
   const datasets = createDatasets()
   datasets[0]!.doc_metadata = [metadata('replacement', 'shared')]
-  setup({ datasets, data: createDataWithSharedFilter() })
+  const { getData } = setup({ datasets, data: createDataWithSharedFilter() })
   await screen.findByText('Second knowledge')
   await waitFor(() => expect(getData().metadata_filtering_conditions?.conditions).toEqual([]))
 })
@@ -307,7 +311,7 @@ it.each([
   async ({ type, expected }) => {
     const datasets = createDatasets()
     datasets[1]!.doc_metadata = [{ id: 'shared-2', name: 'shared', type }]
-    const { user } = setup({ datasets, data: createDataWithSharedFilter() })
+    const { user, getData } = setup({ datasets, data: createDataWithSharedFilter() })
     await screen.findByText('Second knowledge')
     expect(getData().metadata_filtering_conditions?.conditions).toEqual([sharedCondition])
     await user.click(screen.getAllByRole('button', { name: 'common.operation.remove' })[0]!)
@@ -324,7 +328,7 @@ it('rebinds the filter to a retained dataset even when a new one comes first', a
     name: 'Third knowledge',
     doc_metadata: [metadata('shared-3', 'shared')],
   })
-  const { user } = setup({ datasets, data: createDataWithSharedFilter() })
+  const { user, getData } = setup({ datasets, data: createDataWithSharedFilter() })
   await screen.findByText('Second knowledge')
   await user.click(
     screen.getByRole('button', {
@@ -355,7 +359,7 @@ it('offers no condition when selected datasets have disjoint metadata', async ()
 
 it('removes the multimodal dataset and clears its attachment reference in the saved draft', async () => {
   const datasets = [createDatasetFixture({ ...createDatasets()[0]!, is_multimodal: true })]
-  const { user, store, sync } = setup({
+  const { user, store, sync, getData } = setup({
     datasets,
     data: createData({
       dataset_ids: ['dataset-1'],
@@ -393,7 +397,7 @@ it('hides dataset mutations and disables retrieval settings on a readonly canvas
 })
 
 it('adds a dataset through the real selector and persists its identity', async () => {
-  const { user, datasetStore } = setup({ data: createData({ dataset_ids: [] }) })
+  const { user, datasetStore, getData } = setup({ data: createData({ dataset_ids: [] }) })
   await user.click(
     screen.getByRole('button', {
       name: 'common.operation.add workflow.nodes.knowledgeRetrieval.knowledge',
@@ -409,7 +413,7 @@ it('adds a dataset through the real selector and persists its identity', async (
 })
 
 it('chooses only a string output for the query and writes its reference into the node', async () => {
-  const { user } = setup({ data: createData({ query_variable_selector: [] }) })
+  const { user, getData } = setup({ data: createData({ query_variable_selector: [] }) })
   await screen.findByText('Second knowledge')
   await user.click(screen.getByRole('button', { name: /workflow.common.setVarValuePlaceholder/ }))
   const picker = within(await screen.findByRole('dialog'))
@@ -424,7 +428,7 @@ it('chooses only a string output for the query and writes its reference into the
 it.each([true, false])(
   'initializes the chatflow query and retrieval defaults with a default reranker: %s',
   async (rerankDefault) => {
-    const { user } = setup({
+    const { user, getData } = setup({
       chatflow: true,
       rerankDefault,
       data: createData({ query_variable_selector: [], multiple_retrieval_config: undefined }),
@@ -443,7 +447,7 @@ it.each([true, false])(
 
 it('preserves the query selected while dataset details are loading', async () => {
   const details = createDeferred<Awaited<ReturnType<typeof consoleClient.datasets.get>>>()
-  const { user } = setup({
+  const { user, getData } = setup({
     pendingDetails: details.promise,
     data: createData({ query_variable_selector: [], multiple_retrieval_config: undefined }),
   })
@@ -462,7 +466,7 @@ it('preserves the query selected while dataset details are loading', async () =>
 
 it('selects a file output for a multimodal query without offering text or number outputs', async () => {
   const datasets = [createDatasetFixture({ ...createDatasets()[0]!, is_multimodal: true })]
-  const { user } = setup({ datasets, data: createData({ dataset_ids: ['dataset-1'] }) })
+  const { user, getData } = setup({ datasets, data: createData({ dataset_ids: ['dataset-1'] }) })
   await screen.findByText('First knowledge')
   await user.click(screen.getByRole('button', { name: /workflow.common.setVarValuePlaceholder/ }))
   const picker = within(await screen.findByRole('dialog'))
@@ -476,7 +480,7 @@ it('selects a file output for a multimodal query without offering text or number
 it('opens reranking settings for mixed indexing techniques and saves the edited retrieval limit', async () => {
   const datasets = createDatasets()
   datasets[1]!.indexing_technique = 'economy'
-  const { user } = setup({ datasets, data: createData({ dataset_ids: ['dataset-1'] }) })
+  const { user, getData } = setup({ datasets, data: createData({ dataset_ids: ['dataset-1'] }) })
   await screen.findByText('First knowledge')
   await user.click(
     screen.getByRole('button', {
@@ -503,7 +507,7 @@ it('opens reranking settings for mixed indexing techniques and saves the edited 
 })
 
 it('edits metadata conditions and preserves the chosen logical operator after removing one', async () => {
-  const { user } = setup({ data: createData({ dataset_ids: ['dataset-1'] }) })
+  const { user, getData } = setup({ data: createData({ dataset_ids: ['dataset-1'] }) })
   await screen.findByText('First knowledge')
   await user.click(within(await openMetadataChoices(user)).getByRole('menuitem', { name: /topic/ }))
   const topic = within(screen.getByRole('group', { name: 'topic' }))
@@ -534,7 +538,7 @@ it('edits metadata conditions and preserves the chosen logical operator after re
 })
 
 it('switches to automatic metadata filtering and saves the selected model and parameters', async () => {
-  const { user } = setup()
+  const { user, getData } = setup()
   await screen.findByText('Second knowledge')
   await user.click(
     screen.getByRole('button', {
@@ -593,7 +597,7 @@ it('edits a numeric metadata condition and limits its variable picker to numeric
     ...createDatasets()[0]!,
     doc_metadata: [{ id: 'score', name: 'score', type: MetadataFilteringVariableType.number }],
   })
-  const { user } = setup({
+  const { user, getData } = setup({
     datasets: [dataset],
     data: createData({ dataset_ids: [dataset.id], metadata_filtering_conditions: undefined }),
   })
@@ -644,7 +648,7 @@ it('keeps saved retrieval limits and the disabled reranker when defaults are ava
     reranking_enable: false,
     reranking_model: { provider: 'openai', model: 'rerank-v3' },
   }
-  const { user } = setup({
+  const { user, getData } = setup({
     datasets,
     data: createData({ dataset_ids: ['dataset-1'], multiple_retrieval_config: config }),
   })
@@ -663,7 +667,7 @@ it('preserves multimodal attachments and limits when adding knowledge to a legac
     createDatasetFixture({ ...dataset, is_multimodal: true }),
   )
   const config = { top_k: 6, score_threshold: 0.1 }
-  const { user } = setup({
+  const { user, getData } = setup({
     datasets,
     data: createData({
       dataset_ids: ['dataset-1'],

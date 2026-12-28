@@ -16,7 +16,7 @@ import common from '@/i18n/locales/en-US/common.json'
 import time from '@/i18n/locales/en-US/time.json'
 import { createExternalAgentAsset } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { ExternalAgentMonitoringPage } from '../page'
 
 export const agentId = createExternalAgentAsset().id

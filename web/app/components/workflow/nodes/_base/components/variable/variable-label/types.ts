@@ -7,11 +7,11 @@ export type VariablePayload = {
   nodeTitle?: string
   variables: string[]
   variableType?: VarType
-  onClick?: (e: React.MouseEvent<HTMLDivElement>) => void
+  onClick?: (e: React.MouseEvent<HTMLElement>) => void
   errorMsg?: string
   warningMsg?: string
   isExceptionVariable?: boolean
-  ref?: React.Ref<HTMLDivElement>
+  ref?: React.Ref<HTMLSpanElement>
   notShowFullPath?: boolean
   rightSlot?: ReactNode
 }

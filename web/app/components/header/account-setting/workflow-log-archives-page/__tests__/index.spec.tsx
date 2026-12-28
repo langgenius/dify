@@ -12,10 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutPricing,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutPricing } from '@/test/console/render'
 import WorkflowLogArchivesPage from '../index'
 
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())

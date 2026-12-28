@@ -709,7 +709,6 @@ class TestHitlServiceApi:
     def test_service_api_pause_event_serializes_hitl_reason(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        sqlite_engine: Engine,
         sqlite_session: Session,
     ) -> None:
         converter = _build_service_api_pause_converter()
@@ -723,7 +722,6 @@ class TestHitlServiceApi:
         expiration_time = datetime(2024, 1, 1, tzinfo=UTC)
         _persist_human_input_form(sqlite_session, expiration_time=expiration_time)
 
-        monkeypatch.setattr(workflow_response_converter, "db", SimpleNamespace(engine=sqlite_engine))
         monkeypatch.setattr(
             workflow_response_converter,
             "load_form_dispositions_by_form_id",

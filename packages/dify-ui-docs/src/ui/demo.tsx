@@ -126,7 +126,7 @@ function DemoCode({ file, expanded }: DemoCodeProps) {
             render={
               <Button
                 variant="secondary"
-                size="small"
+                size="sm"
                 className="pointer-events-auto gap-0.5 rounded-full pe-2"
               />
             }

@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillDetailResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { SkillDraftMutationCoordinator } from './mutations'
 import { useMutation } from '@tanstack/react-query'
