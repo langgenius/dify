@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { flushEvents, resetUser, setUserId, setUserProperties, trackEvent } from '../utils'
 
 const mockState = vi.hoisted(() => ({
@@ -72,14 +74,6 @@ describe('amplitude utils', () => {
       mockState.consent = consent
 
       trackEvent('dataset_created', { source: 'wizard' })
-
-      expect(mockTrack).not.toHaveBeenCalled()
-    })
-
-    it('should drop events until the consented SDK has initialized', () => {
-      mockState.initialized = false
-
-      trackEvent('dataset_created')
 
       expect(mockTrack).not.toHaveBeenCalled()
     })

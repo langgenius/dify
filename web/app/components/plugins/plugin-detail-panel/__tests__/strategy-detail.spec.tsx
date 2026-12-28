@@ -2,9 +2,10 @@ import type {
   AgentStrategyEntity,
   AgentStrategyProviderIdentity,
 } from '@dify/contracts/api/console/workspaces/types.gen'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vite-plus/test'
-import StrategyDetail from '../strategy-detail'
+import { describe, expect, it } from 'vite-plus/test'
+import StrategyDetailContent from '../strategy-detail'
 
 const provider: AgentStrategyProviderIdentity = {
   author: 'test-author',
@@ -45,7 +46,11 @@ const createStrategy = (): AgentStrategyEntity => ({
 
 const renderDetails = (detail: AgentStrategyEntity) =>
   render(
-    <StrategyDetail provider={provider} tenantId="tenant-1" detail={detail} onHide={vi.fn()} />,
+    <Sheet open>
+      <SheetContent className="w-100">
+        <StrategyDetailContent provider={provider} tenantId="tenant-1" detail={detail} />
+      </SheetContent>
+    </Sheet>,
   )
 
 describe('Strategy details contract', () => {
@@ -61,6 +66,7 @@ describe('Strategy details contract', () => {
     expect(drawer.getByText('boolean')).toBeInTheDocument()
     expect(drawer.getByText('tools.setBuiltInTools.file')).toBeInTheDocument()
     expect(drawer.getByText('multiple-tool-select')).toBeInTheDocument()
+    expect(drawer.getByText('workflow.common.output')).toBeInTheDocument()
     expect(drawer.getByText('String')).toBeInTheDocument()
     expect(drawer.getByText('Array[String]')).toBeInTheDocument()
     expect(drawer.getByText('Result output')).toBeInTheDocument()
@@ -72,7 +78,7 @@ describe('Strategy details contract', () => {
 
     expect(screen.getByRole('dialog', { name: 'Strategy Label' })).toBeInTheDocument()
     expect(screen.queryByText('Search query')).not.toBeInTheDocument()
-    expect(screen.queryByText('OUTPUT')).not.toBeInTheDocument()
+    expect(screen.queryByText('workflow.common.output')).not.toBeInTheDocument()
   })
 
   it('safely displays JSON schema properties that do not declare a simple type', () => {

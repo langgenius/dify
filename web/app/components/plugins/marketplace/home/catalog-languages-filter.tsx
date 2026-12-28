@@ -1,43 +1,45 @@
-'use client'
-
-import { Button } from '@langgenius/dify-ui/button'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useEffect, useRef, useState } from 'react'
+import {
+  Select,
+  SelectClear,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectIcon,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
+import { useRef } from 'react'
 import { useTranslation } from '#i18n'
 import { markMarketplaceSiteFilter } from '@/utils/marketplace-site-track'
 import { useFilterTemplateLanguages } from '../atoms'
 import { LANGUAGE_OPTIONS } from '../templates/template-language'
 
+const LANGUAGE_ITEMS = LANGUAGE_OPTIONS.map((option) => ({
+  value: option.value,
+  label: option.nativeLabel,
+}))
+
 export default function CatalogLanguagesFilter() {
-  const { t } = useTranslation(['plugin'])
+  const { t } = useTranslation(['plugin', 'common'])
   const [languages, setLanguages] = useFilterTemplateLanguages()
-  const [searchText, setSearchText] = useState('')
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const shouldRestoreFocusRef = useRef(false)
   const selectedOptions = LANGUAGE_OPTIONS.filter((option) => languages.includes(option.value))
   const selectedNativeLabels = selectedOptions.map((option) => option.nativeLabel)
   const selectedCount = selectedOptions.length
-  const triggerLabel = selectedNativeLabels.length
-    ? selectedNativeLabels.join(', ')
-    : t(($) => $['marketplace.languages'], { ns: 'plugin' })
-  const searchQuery = searchText.toLowerCase()
-  const filteredOptions = LANGUAGE_OPTIONS.filter(
-    (option) =>
-      option.label.toLowerCase().includes(searchQuery) ||
-      option.nativeLabel.toLowerCase().includes(searchQuery),
-  )
-
-  useEffect(() => {
-    if (selectedCount || !shouldRestoreFocusRef.current) return
-
-    shouldRestoreFocusRef.current = false
-    triggerRef.current?.focus()
-  }, [selectedCount])
+  const languagesLabel = t(($) => $['marketplace.languages'], { ns: 'plugin' })
+  const searchLabel = t(($) => $['marketplace.searchFilterLanguage'], { ns: 'plugin' })
+  const summary = selectedNativeLabels.slice(0, 2).join(', ')
+  const overflow = selectedCount > 2 ? `+${selectedCount - 2}` : ''
 
   const handleLanguagesChange = (next: string[]) => {
     const addedLanguage = next.find((language) => !languages.includes(language))
@@ -54,123 +56,111 @@ export default function CatalogLanguagesFilter() {
   }
 
   return (
-    <Popover>
-      <div className="relative inline-flex h-8 shrink-0 items-center">
-        <PopoverTrigger
-          render={
-            <Button
-              ref={triggerRef}
-              variant="ghost"
-              size="medium"
-              aria-label={triggerLabel}
-              className={cn(
-                'h-8 justify-start px-2 py-1 text-text-tertiary focus-visible:ring-inset',
-                !!selectedCount &&
-                  'border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg pr-8 shadow-xs shadow-shadow-shadow-3',
-                !selectedCount && 'data-popup-open:bg-state-base-hover',
-              )}
-            >
-              <span className="py-0.5">
-                <span
-                  aria-hidden
-                  className={cn(
-                    'i-ri-global-line block size-4',
-                    !!selectedCount && 'text-text-secondary',
-                  )}
-                />
-              </span>
-              <span className="flex items-center gap-x-1 py-1 system-sm-medium">
-                {!selectedCount && (
-                  <span>{t(($) => $['marketplace.languages'], { ns: 'plugin' })}</span>
-                )}
-                {!!selectedCount && (
-                  <span className="text-text-secondary">
-                    {selectedNativeLabels.slice(0, 2).join(',')}
-                  </span>
-                )}
-                {selectedCount > 2 && (
-                  <span className="system-xs-medium text-text-tertiary">+{selectedCount - 2}</span>
-                )}
-              </span>
-              {!selectedCount && (
-                <span className="py-0.5">
-                  <span
-                    aria-hidden
-                    className="i-ri-arrow-down-s-line block size-4 text-text-tertiary"
-                  />
-                </span>
-              )}
-            </Button>
-          }
-        />
-        {!!selectedCount && (
-          <IconButton
-            variant="ghost"
-            size="md"
-            aria-label={t(($) => $.clearSearch, {
-              ns: 'plugin',
-              label: triggerLabel,
-            })}
-            className="absolute right-1 focus-visible:ring-inset"
-            onClick={() => {
-              shouldRestoreFocusRef.current = true
-              handleLanguagesChange([])
-            }}
-          >
-            <span aria-hidden className="i-ri-close-circle-fill size-4 text-text-quaternary" />
-          </IconButton>
-        )}
-      </div>
-      <PopoverContent
-        placement="bottom-end"
-        sideOffset={4}
-        alignOffset={-6}
-        className="border-none bg-transparent shadow-none"
+    <SelectFilterProvider>
+      <Select<string, true>
+        multiple
+        items={LANGUAGE_ITEMS}
+        value={languages}
+        onValueChange={handleLanguagesChange}
       >
-        <div className="w-60 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs">
-          <div className="p-2 pb-1">
-            <InputGroup>
-              <InputGroupInput
-                type="search"
-                name="language-query"
-                autoComplete="off"
-                enterKeyHint="search"
-                aria-label={t(($) => $['marketplace.searchFilterLanguage'], { ns: 'plugin' }) || ''}
-                className="[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
-                value={searchText}
-                onValueChange={setSearchText}
-                placeholder={
-                  t(($) => $['marketplace.searchFilterLanguage'], { ns: 'plugin' }) || ''
-                }
-              />
-              <InputGroupAddon className="ps-1.75 pe-0.75">
-                <span
-                  aria-hidden
-                  className="i-ri-search-line size-4 text-components-input-text-placeholder"
-                />
-              </InputGroupAddon>
-            </InputGroup>
-          </div>
-          <CheckboxGroup
-            aria-label={t(($) => $['marketplace.languages'], { ns: 'plugin' })}
-            value={languages}
-            onValueChange={handleLanguagesChange}
-            className="max-h-112 overflow-y-auto p-1"
+        <div className="relative inline-flex h-8 shrink-0 items-center">
+          <SelectTrigger
+            ref={triggerRef}
+            aria-label={
+              selectedCount
+                ? [summary, overflow, languagesLabel].filter(Boolean).join(' ')
+                : languagesLabel
+            }
+            className={cn(
+              'w-auto justify-start gap-1 bg-transparent px-2 py-1 text-text-tertiary select-none hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:-outline-offset-2 data-placeholder:text-text-tertiary',
+              !!selectedCount &&
+                'border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg pe-8 text-text-secondary shadow-xs shadow-shadow-shadow-3 hover:bg-components-button-secondary-bg-hover focus-visible:bg-components-button-secondary-bg-hover data-popup-open:bg-components-button-secondary-bg-hover',
+              !selectedCount && 'data-popup-open:bg-state-base-hover',
+            )}
           >
-            {filteredOptions.map((option) => (
-              <label
-                key={option.value}
-                className="flex h-7 cursor-pointer items-center rounded-lg px-2 py-1.5 select-none hover:bg-state-base-hover"
-              >
-                <Checkbox className="mr-1" value={option.value} />
-                <div className="px-1 system-sm-medium text-text-secondary">
-                  {option.nativeLabel}
-                </div>
-              </label>
-            ))}
-          </CheckboxGroup>
+            <span className="py-0.5">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'i-ri-global-line block size-4',
+                  !!selectedCount && 'text-text-secondary',
+                )}
+              />
+            </span>
+            <SelectValue<string, true> className="flex items-center gap-x-1 py-1 system-sm-medium">
+              {() =>
+                selectedCount ? (
+                  <>
+                    <span className="text-text-secondary">{summary}</span>
+                    {overflow && (
+                      <span className="system-xs-medium text-text-tertiary">{overflow}</span>
+                    )}
+                  </>
+                ) : (
+                  <span>{languagesLabel}</span>
+                )
+              }
+            </SelectValue>
+            {!selectedCount && <SelectIcon />}
+          </SelectTrigger>
+          {!!selectedCount && (
+            <IconButton
+              variant="ghost"
+              size="md"
+              aria-label={t(($) => $.clearSearch, {
+                ns: 'plugin',
+                label: selectedNativeLabels.join(', '),
+              })}
+              className="absolute inset-e-1 focus-visible:-outline-offset-2"
+              onClick={() => {
+                handleLanguagesChange([])
+                triggerRef.current?.focus()
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className="i-ri-close-circle-fill size-4 text-text-quaternary"
+              />
+            </IconButton>
+          )}
         </div>
-      </PopoverContent>
-    </Popover>
+        <SelectPortal>
+          <SelectPositioner align="end" sideOffset={4} alignOffset={-6}>
+            <SelectPopup className="min-w-[min(max(var(--anchor-width),15rem),var(--available-width))]">
+              <SelectInputGroup>
+                <span
+                  aria-hidden="true"
+                  className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+                />
+                <SelectInput
+                  aria-label={searchLabel}
+                  placeholder={searchLabel}
+                  spellCheck={false}
+                  enterKeyHint="search"
+                />
+                <SelectClear />
+              </SelectInputGroup>
+              <SelectEmpty>{t(($) => $.noData, { ns: 'common' })}</SelectEmpty>
+              <SelectList>
+                {LANGUAGE_OPTIONS.map((option) => (
+                  <SelectItem<string>
+                    key={option.value}
+                    value={option.value}
+                    label={
+                      option.label === option.nativeLabel
+                        ? option.nativeLabel
+                        : `${option.nativeLabel} ${option.label}`
+                    }
+                  >
+                    <SelectItemText>{option.nativeLabel}</SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                ))}
+              </SelectList>
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
+    </SelectFilterProvider>
   )
 }

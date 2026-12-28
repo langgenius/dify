@@ -1,14 +1,14 @@
-import type { FC } from 'react'
 import type { Plugin, PluginStatus } from '@/app/components/plugins/types'
 import type { PluginLanguage } from '@/i18n/metadata'
 import { Button } from '@langgenius/dify-ui/button'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
+import { toPluginText } from '@/app/components/plugins/install-plugin/utils'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginSource } from '@/app/components/plugins/types'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
+import { reportRequestError } from '@/app/query-error-toast'
+import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import PluginItem from './plugin-item'
 
 type ErrorPluginItemProps = {
@@ -18,7 +18,7 @@ type ErrorPluginItemProps = {
   onClear: () => void
 }
 
-const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, language, onClear }) => {
+const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginItemProps) => {
   const { t } = useTranslation(['plugin'])
   const source = plugin.source
   const [showInstallModal, setShowInstallModal] = useState(false)
@@ -27,7 +27,7 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
     manifest: Plugin
   } | null>(null)
   const [isFetching, setIsFetching] = useState(false)
-  const { canInstallPlugin, currentDifyVersion } = useWorkspacePluginInstallPermission()
+  const { canInstall } = usePluginAccess()
 
   const handleInstallFromMarketplace = useCallback(async () => {
     const parts = plugin.plugin_id.split('/')
@@ -35,18 +35,18 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
     const [org, name] = parts
     setIsFetching(true)
     try {
-      const response = await fetchPluginInfoFromMarketPlace({ org: org!, name: name! })
+      const response = await fetchMarketplacePluginDetail({ org: org!, name: name! })
       const info = response.data.plugin
       const manifest: Plugin = {
         plugin_id: plugin.plugin_id,
         type: info.category as Plugin['type'],
-        category: info.category as Plugin['category'],
+        category: info.category,
         name: name!,
         org: org!,
         version: info.latest_version,
         latest_version: info.latest_version,
         latest_package_identifier: info.latest_package_identifier,
-        label: plugin.labels,
+        label: toPluginText(plugin.labels),
         brief: {},
         description: {},
         icon: plugin.icon,
@@ -62,8 +62,8 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
       }
       setInstallPayload({ uniqueIdentifier: info.latest_package_identifier, manifest })
       setShowInstallModal(true)
-    } catch {
-      // silently fail
+    } catch (error) {
+      reportRequestError(error)
     } finally {
       setIsFetching(false)
     }
@@ -82,12 +82,12 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
   const errorMsg = t(($) => $[errorMsgKey], { ns: 'plugin' })
 
   const renderAction = () => {
-    if (source === PluginSource.marketplace && canInstallPlugin) {
+    if (source === PluginSource.marketplace && canInstall) {
       return (
         <div className="pt-1">
           <Button
             variant="secondary"
-            size="small"
+            size="sm"
             loading={isFetching}
             onClick={handleInstallFromMarketplace}
           >
@@ -96,10 +96,10 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
         </div>
       )
     }
-    if (source === PluginSource.github && canInstallPlugin) {
+    if (source === PluginSource.github && canInstall) {
       return (
         <div className="pt-1">
-          <Button variant="secondary" size="small">
+          <Button variant="secondary" size="sm">
             {t(($) => $['task.installFromGithub'], { ns: 'plugin' })}
           </Button>
         </div>
@@ -128,21 +128,17 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
         action={renderAction()}
         onClear={onClear}
       />
-      {showInstallModal && installPayload && canInstallPlugin && (
-        <PluginInstallPermissionProvider
-          canInstallPlugin={canInstallPlugin}
-          currentDifyVersion={currentDifyVersion}
-        >
-          <InstallFromMarketplace
-            uniqueIdentifier={installPayload.uniqueIdentifier}
-            manifest={installPayload.manifest}
-            onClose={() => setShowInstallModal(false)}
-            onSuccess={() => {
-              setShowInstallModal(false)
-              onClear()
-            }}
-          />
-        </PluginInstallPermissionProvider>
+      {installPayload && canInstall && (
+        <InstallFromMarketplace
+          open={showInstallModal}
+          uniqueIdentifier={installPayload.uniqueIdentifier}
+          manifest={installPayload.manifest}
+          onClose={() => setShowInstallModal(false)}
+          onSuccess={() => {
+            setShowInstallModal(false)
+            onClear()
+          }}
+        />
       )}
     </>
   )
