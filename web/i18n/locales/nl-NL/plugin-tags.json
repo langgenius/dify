@@ -1,0 +1,23 @@
+{
+  "allTags": "Alle tags",
+  "clearSelectedTags": "Geselecteerde tags wissen: {{tags}}",
+  "searchTags": "Tags zoeken",
+  "tags.agent": "Agent",
+  "tags.business": "Zakelijk",
+  "tags.design": "Ontwerp",
+  "tags.education": "Onderwijs",
+  "tags.entertainment": "Entertainment",
+  "tags.finance": "Financiën",
+  "tags.image": "Afbeelding",
+  "tags.medical": "Medisch",
+  "tags.news": "Nieuws",
+  "tags.other": "Overig",
+  "tags.productivity": "Productiviteit",
+  "tags.rag": "RAG",
+  "tags.search": "Zoeken",
+  "tags.social": "Sociaal",
+  "tags.travel": "Reizen",
+  "tags.utilities": "Hulpprogramma's",
+  "tags.videos": "Video's",
+  "tags.weather": "Weer"
+}
