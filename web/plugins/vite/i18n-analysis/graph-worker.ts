@@ -8,13 +8,14 @@ export type GraphWorkerInput = {
   modules: ReadonlyMap<string, string>
   resolutions: ModuleResolutions
   adapters: readonly TranslationAdapter[]
+  localesDirs?: readonly string[]
 }
 
 export type GraphWorkerResult = ReturnType<typeof checkTranslationGraph> & { setupMs: number }
 
-const { root, modules, resolutions, adapters } = workerData as GraphWorkerInput
+const { root, modules, resolutions, adapters, localesDirs } = workerData as GraphWorkerInput
 const started = performance.now()
-const context = createAnalysisContext(root, adapters)
+const context = createAnalysisContext(root, adapters, localesDirs)
 const setupMs = performance.now() - started
 const result: GraphWorkerResult = {
   ...checkTranslationGraph(root, modules, resolutions, context),
