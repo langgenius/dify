@@ -4,39 +4,46 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { consoleQuery } from '@/service/console'
 
 export const useToolCollections = (needs: ToolCollectionNeeds) => {
-  const { data: buildInTools, isError: buildInToolsError } = useQuery(
+  const buildInQuery = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
       enabled: needs.buildIn,
       select: selectToolsWithProvider,
     }),
   )
-  const { data: customTools, isError: customToolsError } = useQuery(
+  const customQuery = useQuery(
     consoleQuery.workspaces.current.tools.api.get.queryOptions({
       enabled: needs.custom,
       select: selectToolsWithProvider,
     }),
   )
-  const { data: workflowTools, isError: workflowToolsError } = useQuery(
+  const workflowQuery = useQuery(
     consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
       enabled: needs.workflow,
       select: selectToolsWithProvider,
     }),
   )
-  const { data: mcpTools, isError: mcpToolsError } = useQuery(
+  const mcpQuery = useQuery(
     consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
       enabled: needs.mcp,
       select: selectToolsWithProvider,
     }),
   )
 
+  const isToolsPending =
+    (needs.buildIn && buildInQuery.data === undefined && buildInQuery.isPending) ||
+    (needs.custom && customQuery.data === undefined && customQuery.isPending) ||
+    (needs.workflow && workflowQuery.data === undefined && workflowQuery.isPending) ||
+    (needs.mcp && mcpQuery.data === undefined && mcpQuery.isPending)
+
   return {
-    buildInTools,
-    customTools,
-    workflowTools,
-    mcpTools,
-    buildInToolsError,
-    customToolsError,
-    workflowToolsError,
-    mcpToolsError,
+    buildInTools: buildInQuery.data,
+    customTools: customQuery.data,
+    workflowTools: workflowQuery.data,
+    mcpTools: mcpQuery.data,
+    buildInToolsError: buildInQuery.isError,
+    customToolsError: customQuery.isError,
+    workflowToolsError: workflowQuery.isError,
+    mcpToolsError: mcpQuery.isError,
+    isToolsPending,
   }
 }

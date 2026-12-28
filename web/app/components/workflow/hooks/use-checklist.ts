@@ -325,6 +325,7 @@ export const useChecklist = (
     customToolsError,
     workflowToolsError,
     mcpToolsError,
+    isToolsPending,
   } = useToolCollections(nodeQueryNeeds.tools)
   const inlineAgentToolProviderCatalog = createAgentToolProviderCatalog({
     buildInTools,
@@ -339,14 +340,24 @@ export const useChecklist = (
   const dataSourceList = useStore((s) => s.dataSourceList)
   const environmentVariables =
     useStore((s) => s.environmentVariables) ?? EMPTY_ENVIRONMENT_VARIABLES
-  const { data: strategyProviders } = useQuery(
+  const strategyProvidersQuery = useQuery(
     consoleQuery.workspaces.current.agentProviders.get.queryOptions({
       enabled: nodeQueryNeeds.hasLegacyAgent,
     }),
   )
-  const { data: triggerPlugins } = useQuery(
+  const strategyProviders = strategyProvidersQuery.data
+  const isStrategyProvidersPending =
+    nodeQueryNeeds.hasLegacyAgent &&
+    strategyProvidersQuery.data === undefined &&
+    strategyProvidersQuery.isPending
+  const triggerPluginsQuery = useQuery(
     allTriggerPluginsQueryOptions(nodeQueryNeeds.hasTriggerPlugin),
   )
+  const triggerPlugins = triggerPluginsQuery.data
+  const isTriggerPluginsPending =
+    nodeQueryNeeds.hasTriggerPlugin &&
+    triggerPluginsQuery.data === undefined &&
+    triggerPluginsQuery.isPending
   const datasetsDetail = useDatasetsDetailStore((s) => s.datasetsDetail)
   const getToolIconSources = useGetToolIconSources({
     buildIn: nodeQueryNeeds.tools.buildIn,
@@ -917,7 +928,12 @@ export const useChecklist = (
   }, [needWarningNodes, workflowStore])
 
   const isValidationPending =
-    isModelProvidersPending || isKnowledgeBaseEmbeddingPending || isKnowledgeBaseRerankPending
+    isModelProvidersPending ||
+    isKnowledgeBaseEmbeddingPending ||
+    isKnowledgeBaseRerankPending ||
+    isToolsPending ||
+    isStrategyProvidersPending ||
+    isTriggerPluginsPending
 
   return { needWarningNodes, displayItems, testConnections, maxDepth, isValidationPending }
 }
@@ -1147,9 +1163,7 @@ export const useChecklistBeforePublish = ({
       if (!filteredNeeds.hasLLM) return modelProviders
       try {
         const response = await queryClient.query(
-          consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions({
-            staleTime: 'static',
-          }),
+          consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions(),
         )
         return response.data
       } catch (error) {
@@ -1164,7 +1178,6 @@ export const useChecklistBeforePublish = ({
         const response = await queryClient.query(
           consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
             input: { params: { model_type: ModelTypeEnum.textEmbedding } },
-            staleTime: 'static',
           }),
         )
         return response.data
@@ -1180,7 +1193,6 @@ export const useChecklistBeforePublish = ({
         const response = await queryClient.query(
           consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
             input: { params: { model_type: ModelTypeEnum.rerank } },
-            staleTime: 'static',
           }),
         )
         return response.data
@@ -1194,9 +1206,7 @@ export const useChecklistBeforePublish = ({
       if (!filteredNeeds.tools.buildIn) return buildInTools ?? []
       try {
         const response = await queryClient.query(
-          consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
-            staleTime: 'static',
-          }),
+          consoleQuery.workspaces.current.tools.builtin.get.queryOptions(),
         )
         return selectToolsWithProvider(response)
       } catch (error) {
@@ -1209,9 +1219,7 @@ export const useChecklistBeforePublish = ({
       if (!filteredNeeds.tools.custom) return customTools ?? []
       try {
         const response = await queryClient.query(
-          consoleQuery.workspaces.current.tools.api.get.queryOptions({
-            staleTime: 'static',
-          }),
+          consoleQuery.workspaces.current.tools.api.get.queryOptions(),
         )
         return selectToolsWithProvider(response)
       } catch (error) {
@@ -1224,9 +1232,7 @@ export const useChecklistBeforePublish = ({
       if (!filteredNeeds.tools.workflow) return workflowTools ?? []
       try {
         const response = await queryClient.query(
-          consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
-            staleTime: 'static',
-          }),
+          consoleQuery.workspaces.current.tools.workflow.get.queryOptions(),
         )
         return selectToolsWithProvider(response)
       } catch (error) {
@@ -1239,9 +1245,7 @@ export const useChecklistBeforePublish = ({
       if (!filteredNeeds.tools.mcp) return mcpTools ?? []
       try {
         const response = await queryClient.query(
-          consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
-            staleTime: 'static',
-          }),
+          consoleQuery.workspaces.current.tools.mcp.get.queryOptions(),
         )
         return selectToolsWithProvider(response)
       } catch (error) {
@@ -1254,9 +1258,7 @@ export const useChecklistBeforePublish = ({
       if (!filteredNeeds.hasLegacyAgent) return strategyProviders
       try {
         return await queryClient.query(
-          consoleQuery.workspaces.current.agentProviders.get.queryOptions({
-            staleTime: 'static',
-          }),
+          consoleQuery.workspaces.current.agentProviders.get.queryOptions(),
         )
       } catch (error) {
         reportRequestError(error)
@@ -1267,10 +1269,7 @@ export const useChecklistBeforePublish = ({
     const fetchLatestTriggerPlugins = async () => {
       if (!filteredNeeds.hasTriggerPlugin) return triggerPlugins
       try {
-        return await queryClient.query({
-          ...allTriggerPluginsQueryOptions(true),
-          staleTime: 'static',
-        })
+        return await queryClient.query(allTriggerPluginsQueryOptions(true))
       } catch (error) {
         reportRequestError(error)
         return null

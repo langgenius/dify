@@ -481,9 +481,14 @@ export const Workflow = memo(
       enabled: canUsePointAndTalk,
     })
     const pointAndTalkActive = canUsePointAndTalk && pointAndTalkApp === resource.appId
-    const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(
-      getWorkflowToolCollectionNeeds(currentNodes),
-    )
+    const inspectToolNeeds = getWorkflowToolCollectionNeeds(currentNodes)
+    const inspectToolCollections = useToolCollections(inspectToolNeeds)
+    const buildInTools = inspectToolNeeds.buildIn ? inspectToolCollections.buildInTools : undefined
+    const customTools = inspectToolNeeds.custom ? inspectToolCollections.customTools : undefined
+    const workflowTools = inspectToolNeeds.workflow
+      ? inspectToolCollections.workflowTools
+      : undefined
+    const mcpTools = inspectToolNeeds.mcp ? inspectToolCollections.mcpTools : undefined
     const pointAndTalkCollections = useToolCollections({
       buildIn: pointAndTalkActive,
       custom: pointAndTalkActive,
