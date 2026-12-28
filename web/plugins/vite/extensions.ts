@@ -10,6 +10,8 @@ const ROUTES_VIRTUAL_ID = 'virtual:dify-extension-routes'
 const ROUTES_RESOLVED_ID = `\0${ROUTES_VIRTUAL_ID}`
 const POLICIES_VIRTUAL_ID = 'virtual:dify-extension-policies'
 const POLICIES_RESOLVED_ID = `\0${POLICIES_VIRTUAL_ID}`
+const QUERY_GROUPS_VIRTUAL_ID = 'virtual:dify-extension-query-groups'
+const QUERY_GROUPS_RESOLVED_ID = `\0${QUERY_GROUPS_VIRTUAL_ID}`
 
 /**
  * Generates build-time virtual modules for the extensions enabled by `DIFY_EXTENSIONS`:
@@ -38,6 +40,7 @@ export function extensionsPlugin(
       if (id === EXTENSIONS_VIRTUAL_ID) return EXTENSIONS_RESOLVED_ID
       if (id === ROUTES_VIRTUAL_ID) return ROUTES_RESOLVED_ID
       if (id === POLICIES_VIRTUAL_ID) return POLICIES_RESOLVED_ID
+      if (id === QUERY_GROUPS_VIRTUAL_ID) return QUERY_GROUPS_RESOLVED_ID
     },
     load(id) {
       if (id === ROUTES_RESOLVED_ID) {
@@ -188,6 +191,22 @@ export function extensionsPlugin(
         })
         const names = policyIds.map((_, index) => `policy_${index}`)
         return `${imports.join('\n')}\nexport const activeExtensionPolicies = [${names.join(', ')}]\n`
+      }
+      if (id === QUERY_GROUPS_RESOLVED_ID) {
+        const groupIds = enabledExtensionIds.filter(
+          (extId) => EXTENSION_PACKAGES[extId].queryGroupsFile,
+        )
+        if (groupIds.length === 0) {
+          return 'export const activeExtensionQueryGroups = []\n'
+        }
+        const imports = groupIds.map((extId, index) => {
+          const entry = normalizePath(
+            path.join(repoRoot, EXTENSION_PACKAGES[extId].queryGroupsFile!),
+          )
+          return `import { extensionQueryGroups as groups_${index} } from '${entry}'`
+        })
+        const spreads = groupIds.map((_, index) => `...groups_${index}`)
+        return `${imports.join('\n')}\nexport const activeExtensionQueryGroups = [${spreads.join(', ')}]\n`
       }
     },
   }

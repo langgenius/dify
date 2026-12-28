@@ -15,7 +15,6 @@ import { externalAgentPolicies } from './policies/external-agents'
 import { freshnessPolicies } from './policies/freshness'
 import { installedAppPolicies } from './policies/installed-apps'
 import { invalidationPolicies } from './policies/invalidation'
-import { knowledgeFsPolicies } from './policies/knowledge-fs'
 import { mergePolicies } from './policies/merge'
 import { onboardingPolicies } from './policies/onboarding'
 import { ragPipelinePolicies } from './policies/rag-pipelines'
@@ -37,7 +36,6 @@ export function createConsolePolicies(query: RouterUtils<ConsoleClient>) {
       account: accountPolicies(query),
       apps: appPolicies(query),
       byEvaluateTargetType: evaluationPolicies(query),
-      knowledgeFs: knowledgeFsPolicies(query),
       datasets: datasetPolicies(query),
       snippets: snippetPolicies(query),
       installedApps: installedAppPolicies(query),

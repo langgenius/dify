@@ -1,4 +1,3 @@
-import { useSuspenseQuery } from '@tanstack/react-query'
 // Libraries
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue, useSetAtom } from 'jotai'
@@ -18,22 +17,16 @@ import {
   getStepByStepTourGuides,
   STEP_BY_STEP_TOUR_TARGETS,
 } from '@/app/components/step-by-step-tour/target-registry'
-import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
-import { McpConnectorButton } from '@/features/new-rag/agent-access/mcp-connector-panel'
-import { KnowledgeViewSwitcher } from '@/features/new-rag/list/knowledge-view-switcher'
-import { NewKnowledgeList } from '@/features/new-rag/list/new-knowledge-list'
-import { KnowledgeUpgradeProvider } from '@/features/new-rag/upgrade/knowledge-upgrade-context'
+import { ExtensionSlot } from '@/extensions/slot'
 import { TagManagementDialog } from '@/features/tag-management/tag-management-dialog'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 import { creatorIdsParser } from '../creator-filter-query'
 import Datasets from './datasets'
 import DatasetFirstEmptyState from './first-empty-state'
 import DatasetListHeader from './header'
-import { knowledgeViewParser } from './queries'
 import { KnowledgeListTitleBar } from './title-bar'
 import { useDatasetList } from './use-dataset-list'
 
@@ -188,46 +181,20 @@ function LegacyList() {
   )
 }
 
-function KnowledgeFsList() {
-  const docLink = useDocLink()
-  const [view, setView] = useQueryState('view', knowledgeViewParser)
-
-  return (
-    <KnowledgeUpgradeProvider onUpgradeStarted={() => void setView('agent')}>
-      <div className="flex min-h-0 grow flex-col bg-background-body">
-        <KnowledgeListTitleBar
-          apiReferenceUrl={
-            view === 'agent' ? docLink('/api-reference/guides/knowledge-base') : undefined
-          }
-          className={view === 'agent' ? 'px-4 sm:px-8' : 'px-8'}
-          extraActions={view === 'agent' ? <McpConnectorButton /> : undefined}
-          viewSwitcher={
-            <KnowledgeViewSwitcher value={view} onChange={(nextView) => void setView(nextView)} />
-          }
-        />
-        {view === 'agent' ? <NewKnowledgeList /> : <LegacyList />}
-      </div>
-    </KnowledgeUpgradeProvider>
-  )
-}
-
 function List() {
-  const { data: knowledgeFsEnabled } = useSuspenseQuery(
-    consoleQuery.features.get.queryOptions({
-      select: (features) => features.enable_knowledge_fs,
-    }),
+  const legacyList = <LegacyList />
+  return (
+    <ExtensionSlot
+      name="datasets.list.root"
+      legacyList={legacyList}
+      fallback={
+        <div className="flex min-h-0 grow flex-col bg-background-body">
+          <KnowledgeListTitleBar className="px-8" />
+          {legacyList}
+        </div>
+      }
+    />
   )
-
-  if (!knowledgeFsEnabled) {
-    return (
-      <div className="flex min-h-0 grow flex-col bg-background-body">
-        <KnowledgeListTitleBar className="px-8" />
-        <LegacyList />
-      </div>
-    )
-  }
-
-  return <KnowledgeFsList />
 }
 
 export default List

@@ -1,5 +1,8 @@
+export { isUnansweredRequest } from '../service/client-error'
 export { logoutMutationOptions } from '../service/common-queries'
+export type { ConsoleClient } from '../service/console'
 export { consoleClient, consoleQuery } from '../service/console'
 export type { ConsolePolicies, ConsoleQuery } from '../service/console/policies/types'
+export { getHttpErrorStatus, getRequestErrorMessage } from '../service/http-error'
 export { useRequestErrorDescriber } from '../service/use-request-error-message'
 export { getErrorMessage } from '../utils/error-message'

@@ -46,3 +46,9 @@ declare module 'virtual:dify-extension-policies' {
   export type ExtensionPolicyFactory = (query: ConsoleQuery) => Partial<ConsolePolicies>
   export const activeExtensionPolicies: readonly ExtensionPolicyFactory[]
 }
+
+declare module 'virtual:dify-extension-query-groups' {
+  import type { QueryStateProvider } from 'nuqs-jotai'
+  import type { ComponentProps } from 'react'
+  export const activeExtensionQueryGroups: ComponentProps<typeof QueryStateProvider>['groups']
+}

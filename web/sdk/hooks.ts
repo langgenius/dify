@@ -1,4 +1,6 @@
 export { useAsyncWindowOpen } from '@/hooks/use-async-window-open'
 export { default as useDocumentTitle } from '@/hooks/use-document-title'
 export { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
+export { useObjectUrl } from '@/hooks/use-object-url'
+export { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 export { default as useTimestamp } from '@/hooks/use-timestamp'

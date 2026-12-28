@@ -3,8 +3,8 @@ import type {
   KnowledgeFsSpaceDetailResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { ReactNode } from 'react'
+import { KnowledgeSpaceContext } from '@dify-ext/new-rag/space/context'
 import { createElement } from 'react'
-import { KnowledgeSpaceContext } from '@/features/new-rag/space/context'
 
 const allKnowledgeSpacePermissions: KnowledgeFsProductPermission[] = [
   'knowledge_space_access_config',

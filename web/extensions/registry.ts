@@ -35,6 +35,10 @@ export function getIntegrationSectionExtension(
   return undefined
 }
 
+export function extensionExplainsMcpAuthorizeError(error: unknown): boolean {
+  return activeExtensions.some((extension) => extension.explainsMcpAuthorizeError?.(error) === true)
+}
+
 export function useDatasetSettingsSectionControllers(params: DatasetSettingsSectionParams) {
   return useActiveDatasetSettingsSectionControllers(params)
 }

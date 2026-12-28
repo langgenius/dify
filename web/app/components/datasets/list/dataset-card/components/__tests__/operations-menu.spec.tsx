@@ -2,10 +2,10 @@ import type {
   DatasetListItemResponse,
   KnowledgeFsUpgradeJobResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
+import { KnowledgeUpgradeProvider } from '@dify-ext/new-rag/upgrade/knowledge-upgrade-context'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { KnowledgeUpgradeProvider } from '@/features/new-rag/upgrade/knowledge-upgrade-context'
 import { consoleQuery } from '@/service/console'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import { seedModelProviderQueries } from '@/test/console/model-provider'

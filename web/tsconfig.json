@@ -13,7 +13,10 @@
       "@dify-ext/education/*": ["../packages/extensions/education/src/*"],
       "@dify-ext/file-scan": ["../packages/extensions/file-scan/src/index.ts"],
       "@dify-ext/file-scan/locales/*": ["../packages/extensions/file-scan/locales/*"],
-      "@dify-ext/file-scan/*": ["../packages/extensions/file-scan/src/*"]
+      "@dify-ext/file-scan/*": ["../packages/extensions/file-scan/src/*"],
+      "@dify-ext/new-rag": ["../packages/extensions/new-rag/src/index.ts"],
+      "@dify-ext/new-rag/locales/*": ["../packages/extensions/new-rag/locales/*"],
+      "@dify-ext/new-rag/*": ["../packages/extensions/new-rag/src/*"]
     },
     "resolveJsonModule": true,
     "types": ["vite/client", "vite-plus/test/globals", "vite-plus/test/matchers", "node"]

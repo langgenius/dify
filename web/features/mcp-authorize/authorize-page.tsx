@@ -28,12 +28,13 @@ import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
+import { extensionExplainsMcpAuthorizeError } from '@/extensions/registry'
+import { ExtensionSlot } from '@/extensions/slot'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { ConsentActions } from '@/features/auth-consent/consent-actions'
 import { ConsentHeading } from '@/features/auth-consent/consent-heading'
 import { SignInPrompt } from '@/features/auth-consent/sign-in-prompt'
 import { SignedInAccount } from '@/features/auth-consent/signed-in-account'
-import { KnowledgeBaseConsent } from '@/features/new-rag/knowledge-base-consent'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
@@ -186,7 +187,7 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
   const limit = signInLimit(decide.error)
   const workspaceChanged = isWorkspaceChanged(decide.error)
   const explained =
-    limit !== undefined || workspaceChanged || KnowledgeBaseConsent.explains(decide.error)
+    limit !== undefined || workspaceChanged || extensionExplainsMcpAuthorizeError(decide.error)
   const workspaceList = workspaces.data?.workspaces ?? []
   const labelValues = { workspace: workspace.name }
 
@@ -321,7 +322,8 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
       )}
 
       {described.knowledge_bases && (
-        <KnowledgeBaseConsent
+        <ExtensionSlot
+          name="mcp.authorize.knowledge-consent"
           data={described.knowledge_bases}
           value={knowledgeBases}
           onChange={setKnowledgeBases}

@@ -1,5 +1,6 @@
 import type { RouteObject } from 'react-router'
 import type { RouteHandle } from './handle'
+import { getExtensionRoutes } from '@/extensions/routes'
 import { lazyDetailSidebarHandle } from './handle'
 import { pageDataLoader } from './startup-loaders'
 import { routeTitle } from './title'
@@ -54,119 +55,7 @@ export const consoleDatasetsRoute: RouteObject = {
           import('./console/datasets/create-from-pipeline.route').then((m) => m.Component),
       },
     },
-    {
-      path: 'new',
-      lazy: {
-        Component: () =>
-          import('./console/datasets/knowledge-space/knowledge-space-gate-layout').then(
-            (m) => m.Component,
-          ),
-      },
-      children: [
-        {
-          path: 'create',
-          handle: {
-            title: routeTitle('knowledgeCreate', ($) => $.createTitle),
-            startup: { shell: 'none' },
-          } satisfies RouteHandle,
-          lazy: {
-            Component: () =>
-              import('./console/datasets/knowledge-space/create.route').then((m) => m.Component),
-          },
-        },
-        {
-          path: ':knowledgeSpaceId',
-          handle: {
-            startup: { shell: 'none' },
-          } satisfies RouteHandle,
-          lazy: {
-            Component: () =>
-              import('./console/datasets/knowledge-space/space-layout').then((m) => m.Component),
-          },
-          children: [
-            {
-              index: true,
-              lazy: {
-                Component: () =>
-                  import('./console/datasets/knowledge-space/overview.route').then(
-                    (m) => m.Component,
-                  ),
-              },
-            },
-            {
-              path: 'documents',
-              lazy: {
-                Component: () =>
-                  import('./console/datasets/knowledge-space/documents.route').then(
-                    (m) => m.Component,
-                  ),
-              },
-            },
-            {
-              path: 'documents/:documentId',
-              lazy: {
-                Component: () =>
-                  import('./console/datasets/knowledge-space/document-detail.route').then(
-                    (m) => m.Component,
-                  ),
-              },
-            },
-            {
-              path: 'quality',
-              lazy: {
-                Component: () =>
-                  import('./console/datasets/knowledge-space/quality.route').then(
-                    (m) => m.Component,
-                  ),
-              },
-            },
-            {
-              path: 'retrieval',
-              lazy: {
-                Component: () =>
-                  import('./console/datasets/knowledge-space/retrieval.route').then(
-                    (m) => m.Component,
-                  ),
-              },
-            },
-            {
-              path: 'settings',
-              lazy: {
-                Component: () =>
-                  import('./console/datasets/knowledge-space/settings.route').then(
-                    (m) => m.Component,
-                  ),
-              },
-            },
-            {
-              path: 'sources',
-              lazy: {
-                Component: () =>
-                  import('./console/datasets/knowledge-space/sources.route').then(
-                    (m) => m.Component,
-                  ),
-              },
-            },
-            {
-              path: 'sources/new',
-              lazy: {
-                Component: () =>
-                  import('./console/datasets/knowledge-space/sources-new.route').then(
-                    (m) => m.Component,
-                  ),
-              },
-            },
-            {
-              path: 'tidy',
-              lazy: {
-                Component: () =>
-                  import('./console/datasets/knowledge-space/tidy.route').then((m) => m.Component),
-              },
-            },
-          ],
-        },
-      ],
-    },
+    ...getExtensionRoutes('console.datasets'),
     {
       path: ':datasetId',
       ...pageDataLoader('/datasets/:datasetId'),

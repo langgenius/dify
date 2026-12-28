@@ -103,7 +103,7 @@ jobs:
           set -euo pipefail
           DIFY_EXTENSIONS=none pnpm exec vp build
           node "$RUNNER_TEMP/bundle-analysis.ts" collect . "$COMMIT_SHA" "$RUNNER_TEMP/bundle-size/summary-ce.json"
-          DIFY_EXTENSIONS=file-scan pnpm exec vp build
+          DIFY_EXTENSIONS=file-scan,new-rag pnpm exec vp build
           node "$RUNNER_TEMP/bundle-analysis.ts" collect . "$COMMIT_SHA" "$RUNNER_TEMP/bundle-size/summary-ee.json"
 
       - name: Upload snapshots
@@ -154,8 +154,8 @@ jobs:
               bundle-results/web-bundle-summary-base/summary.json \
               bundle-report.md \
               "CE (Core):none:bundle-results/web-bundle-summary-merge/summary-ce.json" \
-              "EE:file-scan:bundle-results/web-bundle-summary-merge/summary-ee.json" \
-              "SaaS:education,file-scan:bundle-results/web-bundle-summary-merge/summary.json"
+              "EE:file-scan,new-rag:bundle-results/web-bundle-summary-merge/summary-ee.json" \
+              "SaaS:education,file-scan,new-rag:bundle-results/web-bundle-summary-merge/summary.json"
           fi
           node web/scripts/react-compiler-report.ts compare \
             bundle-results/web-bundle-summary-base/react-compiler.json \

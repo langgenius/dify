@@ -1,13 +1,13 @@
+import { documentDetailLocationAtoms } from '@dify-ext/new-rag/documents/detail/state/location'
+import { documentSearchParser } from '@dify-ext/new-rag/documents/query-state'
+import { documentSearchAtom } from '@dify-ext/new-rag/documents/state/inputs'
+import { overviewQueryGroup } from '@dify-ext/new-rag/overview/query-state'
+import { retrievalQueryGroup } from '@dify-ext/new-rag/retrieval/state/inputs'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Provider, useAtomValueRawSync, useSetAtom } from 'jotai'
 import { throttle, useQueryState } from 'nuqs'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { documentDetailLocationAtoms } from '@/features/new-rag/documents/detail/state/location'
-import { documentSearchParser } from '@/features/new-rag/documents/query-state'
-import { documentSearchAtom } from '@/features/new-rag/documents/state/inputs'
-import { overviewQueryGroup } from '@/features/new-rag/overview/query-state'
-import { retrievalQueryGroup } from '@/features/new-rag/retrieval/state/inputs'
 import { QueryStateProvider } from '../query-state-provider'
 
 function ReadGroups() {

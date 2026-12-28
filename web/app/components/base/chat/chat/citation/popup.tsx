@@ -1,18 +1,14 @@
 import type { MouseEvent } from 'react'
 import type { Resources } from './index'
-import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useMutation } from '@tanstack/react-query'
-import { Fragment, useState } from 'react'
+import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import FileIcon from '@/app/components/base/file-icon'
-import { toast } from '@/app/notifications'
-import { newKnowledgeDocumentDetailPath } from '@/features/new-rag/routes'
+import { ExtensionSlot } from '@/extensions/slot'
 import { consoleQuery } from '@/service/console'
-import { resolveLogicalDocumentCitation } from '@/service/knowledge-fs/document-citation'
 import { downloadUrl } from '@/utils/download'
-import { getErrorMessage } from '@/utils/error-message'
 import ProgressTooltip from './progress-tooltip'
 import Tooltip from './tooltip'
 
@@ -23,56 +19,6 @@ type PopupProps = {
 
 const sourceActionClassName =
   'hidden h-4.5 items-center rounded-none bg-transparent p-0 text-xs text-text-accent group-hover:flex hover:bg-transparent'
-
-function LegacyKnowledgeFSOpenAction({ source }: { source: Resources['sources'][number] }) {
-  const { t } = useTranslation(['knowledgeCitation', 'common'])
-  const navigate = useNavigate()
-  const [isResolving, setIsResolving] = useState(false)
-
-  const handleOpen = async () => {
-    if (isResolving) return
-    setIsResolving(true)
-    try {
-      const citation = await resolveLogicalDocumentCitation({
-        documentAssetId: source.document_asset_id ?? source.document_id,
-        documentVersion: source.document_version ?? undefined,
-        knowledgeSpaceId: source.dataset_id,
-      })
-      if (!citation) {
-        toast.error(t(($) => $.documentNotFoundDescription, { ns: 'knowledgeCitation' }))
-        return
-      }
-      void navigate(
-        newKnowledgeDocumentDetailPath(source.dataset_id, citation.documentId, {
-          chunkId: source.segment_id,
-          revision: citation.revision,
-        }),
-      )
-    } catch (error) {
-      toast.error(
-        getErrorMessage(error) ??
-          t(($) => $.documentLoadErrorDescription, { ns: 'knowledgeCitation' }),
-      )
-    } finally {
-      setIsResolving(false)
-    }
-  }
-
-  return (
-    <Button
-      variant="ghost-accent"
-      size="sm"
-      className={sourceActionClassName}
-      loading={isResolving}
-      onClick={handleOpen}
-    >
-      {t(($) => $['chat.citation.linkToDataset'], { ns: 'common' })}
-      {!isResolving && (
-        <i className="i-custom-vender-line-arrows-arrow-up-right size-3" aria-hidden />
-      )}
-    </Button>
-  )
-}
 
 function SourceOpenAction({ source }: { source: Resources['sources'][number] }) {
   const { t } = useTranslation(['common'])
@@ -90,20 +36,12 @@ function SourceOpenAction({ source }: { source: Resources['sources'][number] }) 
     )
   }
 
-  if (typeof source.document_revision !== 'number')
-    return <LegacyKnowledgeFSOpenAction source={source} />
-
   return (
-    <Link
-      to={newKnowledgeDocumentDetailPath(source.dataset_id, source.document_id, {
-        chunkId: source.segment_id,
-        revision: source.document_revision,
-      })}
+    <ExtensionSlot
+      name="chat.citation.knowledge-fs-action"
+      source={source}
       className={sourceActionClassName}
-    >
-      {label}
-      <i className="ms-1 i-custom-vender-line-arrows-arrow-up-right size-3" aria-hidden />
-    </Link>
+    />
   )
 }
 

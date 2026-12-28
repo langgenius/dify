@@ -1,4 +1,4 @@
-export const DIFY_EXTENSION_IDS = ['education', 'file-scan'] as const
+export const DIFY_EXTENSION_IDS = ['education', 'file-scan', 'new-rag'] as const
 export type DifyExtensionId = (typeof DIFY_EXTENSION_IDS)[number]
 
 export type ExtensionPackageMeta = {
@@ -12,6 +12,8 @@ export type ExtensionPackageMeta = {
   readonly routesFile?: string
   /** Query-policy file relative to repository root, kept UI-free to avoid consoleQuery cycles. */
   readonly policiesFile?: string
+  /** URL query-state group file relative to repository root, kept UI-free for root QueryStateProvider. */
+  readonly queryGroupsFile?: string
 }
 
 export const EXTENSION_PACKAGES: Record<DifyExtensionId, ExtensionPackageMeta> = {
@@ -29,6 +31,15 @@ export const EXTENSION_PACKAGES: Record<DifyExtensionId, ExtensionPackageMeta> =
     localesDir: 'packages/extensions/file-scan/locales',
     policiesFile: 'packages/extensions/file-scan/src/policies.ts',
   },
+  'new-rag': {
+    id: 'new-rag',
+    packageName: '@dify-ext/new-rag',
+    packageDir: 'packages/extensions/new-rag',
+    localesDir: 'packages/extensions/new-rag/locales',
+    routesFile: 'packages/extensions/new-rag/src/routes-manifest.ts',
+    policiesFile: 'packages/extensions/new-rag/src/policies.ts',
+    queryGroupsFile: 'packages/extensions/new-rag/src/query-groups.ts',
+  },
 }
 
 const VALID_EXTENSION_IDS = new Set<string>(DIFY_EXTENSION_IDS)
@@ -37,7 +48,7 @@ const VALID_EXTENSION_IDS = new Set<string>(DIFY_EXTENSION_IDS)
  * Resolves the enabled extension IDs from `DIFY_EXTENSIONS`:
  * - unset / `'all'`: enable all registered extensions (default during the in-repo transition)
  * - `'none'` / empty string: enable no extensions (pure core build)
- * - comma-separated list (e.g. `'file-scan'`, `'education,file-scan'`): enable that exact subset
+ * - comma-separated list (e.g. `'file-scan'`, `'education,file-scan,new-rag'`): enable that exact subset
  */
 export function resolveEnabledExtensionIds(raw?: string): readonly DifyExtensionId[] {
   if (raw === undefined) return DIFY_EXTENSION_IDS

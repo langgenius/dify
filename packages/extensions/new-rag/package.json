@@ -1,0 +1,47 @@
+{
+  "name": "@dify-ext/new-rag",
+  "version": "0.0.0-private",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./locales/*": "./locales/*",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@dify-ext/file-scan": "workspace:*",
+    "@dify/contracts": "workspace:*",
+    "@langgenius/dify-ui": "workspace:*",
+    "@orpc/client": "catalog:",
+    "@orpc/tanstack-query": "catalog:",
+    "@tanstack/react-hotkeys": "catalog:",
+    "@tanstack/react-query": "catalog:",
+    "@tanstack/react-virtual": "catalog:",
+    "copy-to-clipboard": "catalog:",
+    "dayjs": "catalog:",
+    "echarts": "catalog:",
+    "echarts-for-react": "catalog:",
+    "es-toolkit": "catalog:",
+    "fast-deep-equal": "catalog:",
+    "foxact": "catalog:",
+    "i18next": "catalog:",
+    "jotai": "catalog:",
+    "jotai-scope": "catalog:",
+    "jotai-tanstack-query": "catalog:",
+    "nuqs": "catalog:",
+    "nuqs-jotai": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-i18next": "catalog:",
+    "react-papaparse": "catalog:",
+    "react-router": "catalog:",
+    "uuid": "catalog:"
+  },
+  "devDependencies": {
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "vitest-browser-react": "catalog:"
+  }
+}

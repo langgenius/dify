@@ -215,7 +215,6 @@ export const lintConfig = {
       files: [
         'web/extensions/**/*.{ts,cts,mts,tsx}',
         'web/plugins/vite/**/*.{ts,cts,mts,tsx}',
-        'web/features/new-rag/**/*.{ts,cts,mts,tsx}',
         'web/**/__tests__/**/*.{ts,cts,mts,tsx}',
         'web/**/*.spec.{ts,tsx}',
         'web/**/*.test.{ts,tsx}',

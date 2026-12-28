@@ -1,6 +1,12 @@
-import type { ComponentType, ReactNode } from 'react'
+import type {
+  KnowledgeBasesConsentAnswer,
+  McpAuthorizationResponse,
+} from '@dify/contracts/api/console/mcp/types.gen'
+import type { ComponentType, ReactNode, RefObject } from 'react'
 import type { RouteObject } from 'react-router'
 import type { DifyExtensionId } from './catalog'
+import type { Resources } from '@/app/components/base/chat/chat/citation'
+import type { DatasetCardItem } from '@/app/components/datasets/list/dataset-card/types'
 import type { IntegrationSidebarNavItemData } from '@/app/components/integrations/sidebar-nav-item'
 import type { ConsolePolicies, ConsoleQuery } from '@/service/console/policies/types'
 
@@ -11,6 +17,29 @@ export type ExtensionSlotMap = {
   'apps.list.overlay': Record<never, never>
   /** Extra action buttons rendered in the billing plan summary card header. */
   'billing.plan.actions': Record<never, never>
+  /** Replaces the datasets list root shell when KnowledgeFS / New RAG is installed. */
+  'datasets.list.root': {
+    legacyList: ReactNode
+  }
+  /** Optional top menu item(s) in a legacy dataset card's operations menu. */
+  'datasets.card.menu-top': {
+    dataset: DatasetCardItem
+    triggerRef: RefObject<HTMLButtonElement | null>
+    canEdit: boolean
+  }
+  /** Open-document action for a KnowledgeFS citation source in chat popups. */
+  'chat.citation.knowledge-fs-action': {
+    source: Resources['sources'][number]
+    className: string
+  }
+  /** Knowledge-base consent selector on the MCP authorization page. */
+  'mcp.authorize.knowledge-consent': {
+    data: NonNullable<McpAuthorizationResponse['knowledge_bases']>
+    value: KnowledgeBasesConsentAnswer | undefined
+    onChange: (value: KnowledgeBasesConsentAnswer | undefined) => void
+    disabled: boolean
+    error: unknown
+  }
 }
 
 export type IntegrationSectionLayoutRenderer = (slots: {
@@ -127,5 +156,6 @@ export type DifyWebExtension = {
   datasetSettingsSections?: readonly DatasetSettingsSectionExtension[]
   billingPricingOffer?: BillingPricingOfferExtension
   uploadScanFeedback?: UploadScanFeedbackExtension
+  explainsMcpAuthorizeError?: (error: unknown) => boolean
   queryPolicies?: (query: ConsoleQuery) => Partial<ConsolePolicies>
 }

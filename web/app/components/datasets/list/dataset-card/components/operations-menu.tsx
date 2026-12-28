@@ -10,7 +10,7 @@ import {
   useStepByStepTourControlledMenu,
 } from '@/app/components/step-by-step-tour/menu'
 import { permissionContextAtom } from '@/context/permission-state'
-import { useKnowledgeUpgrade } from '@/features/new-rag/upgrade/knowledge-upgrade-context-value'
+import { ExtensionSlot } from '@/extensions/slot'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 
 type OperationsMenuProps = {
@@ -39,14 +39,9 @@ const OperationsMenu = ({
   const open = operationsMenu.open
   const setOpen = operationsMenu.onOpenChange
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const { t } = useTranslation(['common', 'datasetPipeline', 'navigation', 'knowledgeUpgrade'])
+  const { t } = useTranslation(['common', 'datasetPipeline', 'navigation'])
   const permissionContext = useAtomValue(permissionContextAtom)
-  const knowledgeUpgrade = useKnowledgeUpgrade()
   const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
-  const canUpgrade =
-    knowledgeUpgrade.enabled &&
-    datasetACLCapabilities.canEdit &&
-    dataset.knowledge_fs_upgrade?.can_upgrade === true
   const canShowOperations =
     datasetACLCapabilities.canEdit ||
     datasetACLCapabilities.canImportExportDSL ||
@@ -78,18 +73,12 @@ const OperationsMenu = ({
           {...getStepByStepTourMenuContentProps({ highlightPart: stepByStepTourHighlightPart })}
           className="min-w-44"
         >
-          {canUpgrade && (
-            <>
-              <MenuItem
-                className="gap-2 text-text-accent"
-                onClick={() => knowledgeUpgrade.requestUpgrade(dataset, triggerRef)}
-              >
-                <span aria-hidden className="i-ri-arrow-up-circle-line size-4" />
-                {t(($) => $['upgrade.menuLabel'], { ns: 'knowledgeUpgrade' })}
-              </MenuItem>
-              <MenuSeparator />
-            </>
-          )}
+          <ExtensionSlot
+            name="datasets.card.menu-top"
+            dataset={dataset}
+            triggerRef={triggerRef}
+            canEdit={datasetACLCapabilities.canEdit}
+          />
           {datasetACLCapabilities.canEdit && (
             <MenuItem className="gap-2" onClick={openRenameModal}>
               <span aria-hidden className="i-ri-edit-line size-4 text-text-tertiary" />

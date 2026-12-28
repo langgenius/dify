@@ -1,9 +1,9 @@
+import { GoldenQuestionDialogContent } from '@dify-ext/new-rag/quality/golden-question-dialog'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { GoldenQuestionDialogContent } from '@/features/new-rag/quality/golden-question-dialog'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 
 const longSaveError =
