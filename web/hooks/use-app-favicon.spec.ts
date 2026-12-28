@@ -1,10 +1,6 @@
 import { renderHook, waitFor } from '@testing-library/react'
 import { useAppFavicon } from './use-app-favicon'
 
-vi.mock('@/utils/emoji', () => ({
-  searchEmoji: vi.fn(async () => '🤖'),
-}))
-
 const firstAppIcon = 'https://example.com/app-one.png'
 const secondAppIcon = 'https://example.com/app-two.png'
 
@@ -76,7 +72,7 @@ describe('useAppFavicon', () => {
 
   it('renders emoji icons as SVG favicons', async () => {
     renderHook(() =>
-      useAppFavicon({ icon_type: 'emoji', icon: 'robot', icon_background: '#ffffff' }),
+      useAppFavicon({ icon_type: 'emoji', icon: 'robot_face', icon_background: '#ffffff' }),
     )
 
     await waitFor(() => {
@@ -86,6 +82,44 @@ describe('useAppFavicon', () => {
       expect(favicon?.getAttribute('href')).toContain('data:image/svg+xml')
       expect(favicon?.getAttribute('href')).toContain('%23ffffff')
       expect(favicon?.getAttribute('href')).toContain('🤖')
+    })
+  })
+
+  it('draws an Agent Face with its selected color and gray surface instead of printing its stored token', async () => {
+    renderHook(() =>
+      useAppFavicon({
+        icon_type: 'emoji',
+        icon: 'face:f000:teal',
+        icon_background: '#E9F4F1',
+      }),
+    )
+
+    await waitFor(() =>
+      expect(document.head.querySelector('link[data-dify-app-favicon]')).toBeInTheDocument(),
+    )
+    const href = document.head.querySelector('link[data-dify-app-favicon]')!.getAttribute('href')!
+    const svg = new DOMParser().parseFromString(
+      decodeURIComponent(href.slice(href.indexOf(',') + 1)),
+      'image/svg+xml',
+    )
+    expect(svg.querySelector('text')).toBeNull()
+    expect(svg.querySelector('rect[fill="#E9F4F1"]')).not.toBeNull()
+    expect(svg.querySelector('path[fill="#41C4AF"]')).not.toBeNull()
+  })
+
+  it('falls back to the default emoji and background for a face this version does not know', async () => {
+    renderHook(() =>
+      useAppFavicon({
+        icon_type: 'emoji',
+        icon: 'face:unknown',
+        icon_background: '#E9F4F1',
+      }),
+    )
+
+    await waitFor(() => {
+      const href = document.head.querySelector('link[data-dify-app-favicon]')?.getAttribute('href')
+      expect(href).toContain('🤖')
+      expect(href).toContain('%23E9F4F1')
     })
   })
 

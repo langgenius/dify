@@ -1,11 +1,9 @@
-import type { FC } from 'react'
 import type { IterationNodeType } from '@/app/components/workflow/nodes/iteration/types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 import { Background, useViewport } from 'reactflow'
 
-const Node: FC<NodeProps<IterationNodeType>> = ({ id }) => {
+const Node = ({ id }: NodeProps<IterationNodeType>) => {
   const { zoom } = useViewport()
 
   return (
@@ -25,4 +23,4 @@ const Node: FC<NodeProps<IterationNodeType>> = ({ id }) => {
   )
 }
 
-export default memo(Node)
+export default Node

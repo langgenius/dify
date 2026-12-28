@@ -5,14 +5,16 @@ import type {
   Node,
   ValueSelector,
 } from '@/app/components/workflow/types'
-import type { SnippetCanvasData, SnippetInputField } from '@/models/snippet'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useCallback, useState } from 'react'
+import type { InputVar } from '@/models/pipeline'
+import type { SnippetCanvasData } from '@/models/snippet'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getNodesBounds } from 'reactflow'
 import { CreateSnippetDialog } from '@/app/components/snippets/create-snippet-dialog'
 import { resolveLLMNodeModel } from '@/app/components/workflow/nodes/llm/utils'
+import { getTransferredToolData } from '@/app/components/workflow/nodes/tool/authorization-config'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
 import { PipelineInputVarType } from '@/models/pipeline'
 import { useCreateSnippet } from './use-create-snippet'
 
@@ -152,7 +154,7 @@ const getExternalVariableInputFields = (nodes: Node[], selectedNodeIds: Set<stri
   nodes.forEach((node) => collectVariableSelectors(node.data, selectors))
 
   const usedVariables = new Set<string>()
-  const fieldBySelector = new Map<string, SnippetInputField>()
+  const fieldBySelector = new Map<string, InputVar>()
 
   selectors.forEach((selector) => {
     if (!isExternalVariableSelector(selector, selectedNodeIds)) return
@@ -220,8 +222,10 @@ const rewriteVariableReferences = (
   )
 }
 
-const inlineLLMEnvironmentModels = (nodes: Node[], environmentVariables: EnvironmentVariable[]) => {
+const prepareSnippetNodes = (nodes: Node[], environmentVariables: EnvironmentVariable[]) => {
   return nodes.map((node) => {
+    if (node.data.type === BlockEnum.Tool)
+      return { ...node, data: getTransferredToolData(node.data, 'snippet') }
     if (node.data.type !== BlockEnum.LLM) return node
 
     const data = node.data as LLMNodeType
@@ -242,13 +246,13 @@ const getSelectedSnippetGraph = (
   edges: Edge[],
   environmentVariables: EnvironmentVariable[],
 ) => {
-  const nodesWithInlineModels = inlineLLMEnvironmentModels(selectedNodes, environmentVariables)
-  const selectedNodeIds = new Set(nodesWithInlineModels.map((node) => node.id))
+  const preparedNodes = prepareSnippetNodes(selectedNodes, environmentVariables)
+  const selectedNodeIds = new Set(preparedNodes.map((node) => node.id))
   const { inputFields, selectorMap } = getExternalVariableInputFields(
-    nodesWithInlineModels,
+    preparedNodes,
     selectedNodeIds,
   )
-  const nodes = nodesWithInlineModels.map((node) => ({
+  const nodes = preparedNodes.map((node) => ({
     ...node,
     data: rewriteVariableReferences(node.data, selectorMap) as Node['data'],
     selected: false,
@@ -282,11 +286,9 @@ export const useCreateSnippetFromSelection = ({
   selectedNodes,
   onClose,
 }: UseCreateSnippetFromSelectionParams) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   const [selectedSnippetGraph, setSelectedSnippetGraph] = useState<SnippetCanvasData>()
-  const [selectedSnippetInputFields, setSelectedSnippetInputFields] = useState<SnippetInputField[]>(
-    [],
-  )
+  const [selectedSnippetInputFields, setSelectedSnippetInputFields] = useState<InputVar[]>([])
   const {
     createSnippetMutation,
     handleCloseCreateSnippetDialog,
@@ -296,9 +298,9 @@ export const useCreateSnippetFromSelection = ({
     isCreatingSnippet,
   } = useCreateSnippet()
 
-  const handleOpenCreateSnippet = useCallback(() => {
+  const handleOpenCreateSnippet = () => {
     let graph: SnippetCanvasData
-    let inputFields: SnippetInputField[]
+    let inputFields: InputVar[]
     try {
       const result = getSelectedSnippetGraph(selectedNodes, edges, environmentVariables)
       graph = result.graph
@@ -316,13 +318,13 @@ export const useCreateSnippetFromSelection = ({
     setSelectedSnippetInputFields(inputFields)
     handleOpenCreateSnippetDialog()
     onClose()
-  }, [edges, environmentVariables, handleOpenCreateSnippetDialog, onClose, selectedNodes, t])
+  }
 
-  const handleCloseCreateSnippet = useCallback(() => {
+  const handleCloseCreateSnippet = () => {
     setSelectedSnippetGraph(undefined)
     setSelectedSnippetInputFields([])
     handleCloseCreateSnippetDialog()
-  }, [handleCloseCreateSnippetDialog])
+  }
 
   const createSnippetDialog = (
     <CreateSnippetDialog

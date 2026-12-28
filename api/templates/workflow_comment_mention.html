@@ -1,0 +1,12 @@
+{% extends "_base_email.html" %}
+{% block content %}
+      <h1 class="title">{{ copy.subject }}</h1>
+      <p class="text">{{ copy.greeting }}</p>
+      <p class="text">{{ copy.mention }}</p>
+      <div class="comment-box">
+        <p class="comment-text">{{ comment_content }}</p>
+      </div>
+      {% set before_link, _, link_and_after = copy.reply.partition("[link]") %}
+      {% set link_text, _, after_link = link_and_after.rpartition("[/link]") %}
+      <p class="tips">{{ before_link }}<a href="{{ app_url }}" class="link">{{ link_text }}</a>{{ after_link }}</p>
+{% endblock %}

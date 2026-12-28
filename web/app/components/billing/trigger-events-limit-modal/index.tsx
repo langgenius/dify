@@ -1,44 +1,26 @@
-'use client'
+import type { BillingQuota } from '../quota'
 import { useTranslation } from 'react-i18next'
-import { TriggerAll } from '@/app/components/base/icons/src/vender/workflow'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
-import UsageInfo from '@/app/components/billing/usage-info'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
+import { UsageInfo } from '@/app/components/billing/usage-info'
 
-type Props = Readonly<{
-  show: boolean
-  onClose: () => void
-  usage: number
-  total: number
-  resetInDays?: number
-}>
+type Props = {
+  quota: BillingQuota
+}
 
-export default function TriggerEventsLimitModal({
-  show,
-  onClose,
-  usage,
-  total,
-  resetInDays,
-}: Props) {
-  const { t } = useTranslation()
+export function TriggerEventsLimitDialogContent({ quota }: Props) {
+  const { t } = useTranslation(['billing'])
 
   return (
-    <PlanUpgradeModal
-      show={show}
-      onClose={onClose}
-      Icon={TriggerAll}
+    <PlanUpgradeDialogContent
+      iconClassName="i-custom-vender-workflow-trigger-all"
       title={t(($) => $['triggerLimitModal.title'], { ns: 'billing' })}
       description={t(($) => $['triggerLimitModal.description'], { ns: 'billing' })}
-      extraInfo={
-        <UsageInfo
-          className="mt-4 w-full rounded-xl bg-components-panel-on-panel-item-bg"
-          Icon={TriggerAll}
-          name={t(($) => $['triggerLimitModal.usageTitle'], { ns: 'billing' })}
-          usage={usage}
-          total={total}
-          resetInDays={resetInDays}
-          hideIcon
-        />
-      }
-    />
+    >
+      <UsageInfo
+        className="mt-4 w-full rounded-xl bg-components-panel-on-panel-item-bg"
+        name={t(($) => $['triggerLimitModal.usageTitle'], { ns: 'billing' })}
+        quota={quota}
+      />
+    </PlanUpgradeDialogContent>
   )
 }

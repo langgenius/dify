@@ -1,34 +1,36 @@
-'use client'
-import type { AppIconSelection } from '@/app/components/base/app-icon-picker'
-import type { Member } from '@/models/common'
-import type { DataSet, DatasetPermission, IconInfo } from '@/models/datasets'
-import type { AppIconType } from '@/types/app'
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { IconPickerValue } from '@/app/components/base/icon-picker'
+import type { IconInfo } from '@/models/datasets'
+import type { PermissionLevel } from '@/models/permission'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
+import { useSuspenseQuery } from '@tanstack/react-query'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import AppIcon from '@/app/components/base/app-icon'
-import AppIconPicker from '@/app/components/base/app-icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
+import {
+  datasetPermissionFieldVisible,
+  systemFeaturesQueryOptions,
+} from '@/features/system-features/client'
 import PermissionSelector from '../../permission-selector'
 
-const rowClass = 'flex gap-x-1'
-const labelClass = 'flex items-center shrink-0 w-[180px] h-7 pt-1'
+const rowClass = 'flex min-w-0 flex-col gap-2 @3xl/settings:flex-row @3xl/settings:gap-x-1'
+const labelClass = 'flex shrink-0 flex-col pt-1 @3xl/settings:w-45'
 
 type BasicInfoSectionProps = {
-  currentDataset: DataSet | undefined
+  currentDataset: DatasetDetailWithPartialMembersResponse | undefined
   name: string
   setName: (value: string) => void
   description: string
   setDescription: (value: string) => void
   iconInfo: IconInfo
-  showAppIconPicker: boolean
-  handleOpenAppIconPicker: () => void
-  handleSelectAppIcon: (icon: AppIconSelection) => void
-  setShowAppIconPicker: (show: boolean) => void
-  permission: DatasetPermission | undefined
-  setPermission: (value: DatasetPermission | undefined) => void
+  handleSelectAppIcon: (icon: IconPickerValue) => void
+  permission: PermissionLevel | undefined
+  setPermission: (value: PermissionLevel | undefined) => void
   selectedMemberIDs: string[]
   setSelectedMemberIDs: (value: string[]) => void
-  memberList: Member[]
+  memberList: AccountWithRoleResponse[]
   readonly?: boolean
 }
 
@@ -39,10 +41,7 @@ const BasicInfoSection = ({
   description,
   setDescription,
   iconInfo,
-  showAppIconPicker,
-  handleOpenAppIconPicker,
   handleSelectAppIcon,
-  setShowAppIconPicker,
   permission,
   setPermission,
   selectedMemberIDs,
@@ -50,7 +49,12 @@ const BasicInfoSection = ({
   memberList,
   readonly = false,
 }: BasicInfoSectionProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetSettings'])
+  const permissionLabelId = useId()
+  const { data: showDatasetPermissionField } = useSuspenseQuery({
+    ...systemFeaturesQueryOptions(),
+    select: datasetPermissionFieldVisible,
+  })
 
   return (
     <>
@@ -61,17 +65,26 @@ const BasicInfoSection = ({
             {t(($) => $['form.nameAndIcon'], { ns: 'datasetSettings' })}
           </div>
         </div>
-        <div className="flex grow items-center gap-x-2">
-          <AppIcon
-            size="small"
-            onClick={readonly ? undefined : handleOpenAppIconPicker}
-            className={readonly ? undefined : 'cursor-pointer'}
-            iconType={iconInfo.icon_type as AppIconType}
-            icon={iconInfo.icon}
-            background={iconInfo.icon_background}
-            imageUrl={iconInfo.icon_url}
-            showEditIcon={!readonly}
-          />
+        <div className="flex min-w-0 grow items-center gap-x-2">
+          <IconPicker
+            value={
+              iconInfo.icon_type === 'emoji'
+                ? {
+                    type: 'emoji',
+                    icon: iconInfo.icon,
+                    background: iconInfo.icon_background,
+                  }
+                : { type: 'image', fileId: iconInfo.icon, url: iconInfo.icon_url || '' }
+            }
+            onValueChange={handleSelectAppIcon}
+          >
+            <IconPickerTrigger
+              size="md"
+              disabled={readonly}
+              aria-label={t(($) => $['form.changeIcon'], { ns: 'datasetSettings' })}
+            />
+            <IconPickerContent />
+          </IconPicker>
           <Input
             aria-label={t(($) => $['form.name'], { ns: 'datasetSettings' })}
             disabled={!currentDataset?.embedding_available || readonly}
@@ -88,12 +101,12 @@ const BasicInfoSection = ({
             {t(($) => $['form.desc'], { ns: 'datasetSettings' })}
           </div>
         </div>
-        <div className="grow">
+        <div className="min-w-0 grow">
           <Textarea
             aria-label={t(($) => $['form.desc'], { ns: 'datasetSettings' })}
             disabled={!currentDataset?.embedding_available || readonly}
             className="resize-none"
-            placeholder={t(($) => $['form.descPlaceholder'], { ns: 'datasetSettings' }) || ''}
+            placeholder={t(($) => $['form.descPlaceholder'], { ns: 'datasetSettings' })}
             value={description}
             onValueChange={(value) => setDescription(value)}
           />
@@ -101,35 +114,25 @@ const BasicInfoSection = ({
       </div>
 
       {/* Permissions */}
-      <div className={rowClass}>
-        <div className={labelClass}>
-          <div className="system-sm-semibold text-text-secondary">
-            {t(($) => $['form.permissions'], { ns: 'datasetSettings' })}
+      {showDatasetPermissionField && (
+        <div className={rowClass}>
+          <div className={labelClass}>
+            <div id={permissionLabelId} className="system-sm-semibold text-text-secondary">
+              {t(($) => $['form.permissions'], { ns: 'datasetSettings' })}
+            </div>
+          </div>
+          <div className="min-w-0 grow">
+            <PermissionSelector
+              aria-labelledby={permissionLabelId}
+              disabled={!currentDataset?.embedding_available || readonly}
+              permission={permission}
+              value={selectedMemberIDs}
+              onChange={(v) => setPermission(v)}
+              onMemberSelect={setSelectedMemberIDs}
+              memberList={memberList}
+            />
           </div>
         </div>
-        <div className="grow">
-          <PermissionSelector
-            disabled={!currentDataset?.embedding_available || readonly}
-            permission={permission}
-            value={selectedMemberIDs}
-            onChange={(v) => setPermission(v)}
-            onMemberSelect={setSelectedMemberIDs}
-            memberList={memberList}
-          />
-        </div>
-      </div>
-
-      {showAppIconPicker && (
-        <AppIconPicker
-          open={showAppIconPicker}
-          initialEmoji={
-            iconInfo.icon_type === 'emoji'
-              ? { icon: iconInfo.icon, background: iconInfo.icon_background }
-              : undefined
-          }
-          onOpenChange={setShowAppIconPicker}
-          onSelect={handleSelectAppIcon}
-        />
       )}
     </>
   )

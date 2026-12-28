@@ -1,0 +1,908 @@
+import type { ImBinding, ImIdentity } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { Ref } from 'react'
+import type { ContactView } from './types'
+import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
+import { Badge } from '@langgenius/dify-ui/badge'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import {
+  createDialogHandle,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from '@langgenius/dify-ui/dialog'
+import { Field, FieldDescription, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
+import {
+  Select,
+  SelectClear,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectIcon,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { ORPCError } from '@orpc/client'
+import {
+  skipToken,
+  useInfiniteQuery,
+  useIsMutating,
+  useMutation,
+  useQuery,
+} from '@tanstack/react-query'
+import { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { ContactChannelIcon } from './channel-icon'
+import { getContactChannelLabel } from './channel-utils'
+import { useContactsFeatureContext } from './composition-context'
+import { ContactAvatar } from './contact-avatar'
+import { formatContactRelativeTime } from './relative-time'
+
+function imErrorKey(error: unknown) {
+  const code =
+    error instanceof ORPCError &&
+    error.data &&
+    typeof error.data === 'object' &&
+    'code' in error.data
+      ? error.data.code
+      : undefined
+  if (code === 'im_integration_not_configured') return 'imBinding.notConfigured'
+  if (code === 'im_binding_conflict') return 'imBinding.conflict'
+  if (
+    code === 'contact_not_found' ||
+    code === 'im_identity_not_found' ||
+    code === 'im_binding_not_found'
+  )
+    return 'imBinding.notFound'
+  return undefined
+}
+
+const imIdentityAvatarColors = [
+  'bg-components-icon-bg-blue-solid',
+  'bg-components-icon-bg-blue-light-solid',
+  'bg-components-icon-bg-indigo-solid',
+  'bg-components-icon-bg-violet-solid',
+  'bg-components-icon-bg-green-solid',
+  'bg-components-icon-bg-teal-solid',
+  'bg-components-icon-bg-pink-solid',
+  'bg-components-icon-bg-orange-dark-solid',
+  'bg-components-icon-bg-red-solid',
+  'bg-components-icon-bg-orange-solid',
+  'bg-components-icon-bg-midnight-solid',
+] as const
+
+type IMIdentityOption = Pick<ImIdentity, 'id' | 'display_name' | 'email' | 'provider_user_id'>
+
+function getIMIdentityLabel(identity: IMIdentityOption) {
+  return identity.display_name || identity.email || identity.provider_user_id
+}
+
+function getBoundIMIdentity(contact: ContactView, binding?: ImBinding) {
+  if (!binding) return undefined
+  return contact.im_binding_details?.find(
+    (detail) =>
+      detail.id === binding.id &&
+      detail.provider === binding.provider &&
+      detail.scope === binding.scope,
+  )?.identity
+}
+
+function IMIdentityAvatar({
+  identity,
+  size = 'sm',
+}: {
+  identity: IMIdentityOption
+  size?: 'xs' | 'sm'
+}) {
+  const name = identity.display_name || identity.email || identity.provider_user_id
+  const colorIndex = Array.from(identity.id).reduce(
+    (hash, character) => (hash * 31 + character.charCodeAt(0)) >>> 0,
+    0,
+  )
+  return (
+    <Avatar size={size} className="border border-divider-regular">
+      <AvatarFallback
+        aria-hidden
+        className={cn(
+          imIdentityAvatarColors[colorIndex % imIdentityAvatarColors.length],
+          'bg-linear-to-br from-components-avatar-bg-mask-stop-0 to-components-avatar-bg-mask-stop-100',
+        )}
+      >
+        <span
+          className={cn(
+            'bg-linear-to-b from-components-avatar-shape-fill-stop-0 to-components-avatar-shape-fill-stop-100 bg-clip-text leading-[1.2] font-semibold text-transparent opacity-90 text-shadow-[0_0.25px_0.5px_rgb(0_0_0/0.2)]',
+            size === 'sm' ? 'text-[13px]' : 'text-xs',
+          )}
+        >
+          {name[0]?.toLocaleUpperCase()}
+        </span>
+      </AvatarFallback>
+    </Avatar>
+  )
+}
+
+function IMIdentityDetails({ identity }: { identity: IMIdentityOption }) {
+  const name = identity.display_name || identity.email || identity.provider_user_id
+  const identifiers = [...new Set([identity.email, identity.provider_user_id])].filter(
+    (value) => value && value !== name,
+  )
+  return (
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-start whitespace-normal">
+      <span className="system-sm-medium wrap-anywhere">{name}</span>
+      {identifiers.length > 0 && (
+        <span className="system-xs-regular wrap-anywhere text-text-tertiary">
+          {identifiers.join(' · ')}
+        </span>
+      )}
+    </span>
+  )
+}
+
+function ImBindingEditor({
+  contact,
+  provider,
+  binding,
+  removing,
+  onClose,
+}: {
+  contact: ContactView
+  provider: string
+  binding?: ImBinding
+  removing: boolean
+  onClose: () => void
+}) {
+  const { t } = useTranslation(['contacts'])
+  const describeRequestError = useRequestErrorDescriber()
+  const imErrorMessage = (error: unknown, fallback: string) => {
+    const key = imErrorKey(error)
+    return key ? t(($) => $[key]) : describeRequestError(error, fallback)
+  }
+  const { imCentrallyManaged: centrallyManaged } = useContactsFeatureContext()
+  const contactApi = consoleQuery.workspaces.current.humanInput.v2.contacts.byContactId
+  const defaultSave = useMutation(
+    contactApi.imBindings.put.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const overrideSave = useMutation(
+    contactApi.imOverride.put.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const save = centrallyManaged ? overrideSave : defaultSave
+  const remove = useMutation(
+    contactApi.imOverride.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const unbind = useMutation(
+    contactApi.imBindings.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const saving = save.isPending || remove.isPending || unbind.isPending || removing
+  const unbinding = unbind.isPending
+  const error = save.error || remove.error || unbind.error
+  const providerLabel = getContactChannelLabel(provider)
+  const boundIdentity = getBoundIMIdentity(contact, binding)
+  const organizationIdentity = binding?.scope === 'organization' ? boundIdentity : undefined
+  const [mode, setMode] = useState(
+    !centrallyManaged || binding?.scope === 'workspace' ? 'workspace' : 'organization',
+  )
+  const [search, setSearch] = useState('')
+  const [identity, setIdentity] = useState<IMIdentityOption | null>(() =>
+    !centrallyManaged || binding?.scope === 'workspace' ? (boundIdentity ?? null) : null,
+  )
+  const identityDescriptionId = useId()
+  const identities = useInfiniteQuery(
+    consoleQuery.workspaces.current.humanInput.v2.imIdentities.get.infiniteOptions({
+      input: (page: number) => ({
+        query: { keyword: search.trim() || undefined, page, limit: 20 },
+      }),
+      initialPageParam: 1,
+      getNextPageParam: (page) => (page.page * page.limit < page.total ? page.page + 1 : undefined),
+      meta: { errorToast: false },
+    }),
+  )
+  const options = [
+    ...new Map<string, IMIdentityOption>(
+      [
+        ...(identity && !search.trim() ? [identity] : []),
+        ...(identities.data?.pages.flatMap((page) => page.data) ?? []).filter(
+          (item) => item.provider === provider,
+        ),
+      ].map((item) => [item.id, item]),
+    ).values(),
+  ]
+  const selectItems = [
+    ...(identity && !options.some((option) => option.id === identity.id) ? [identity] : []),
+    ...options,
+  ].map((option) => ({
+    value: option,
+    label: getIMIdentityLabel(option),
+  }))
+  const canSave = !centrallyManaged
+    ? identity !== null && (binding?.scope !== 'organization' || identity.id !== boundIdentity?.id)
+    : mode === 'workspace'
+      ? identity !== null && (binding?.scope !== 'workspace' || identity.id !== boundIdentity?.id)
+      : binding?.scope === 'workspace'
+  const canUnbind = centrallyManaged === false && Boolean(binding)
+
+  function handleSave(identityId: string) {
+    if (centrallyManaged === undefined) return
+    unbind.reset()
+    save.mutate(
+      {
+        params: { contact_id: contact.id },
+        body: { identity_id: identityId },
+      },
+      {
+        onSuccess: () => {
+          if (!centrallyManaged && binding?.scope === 'workspace') {
+            remove.mutate({ params: { contact_id: contact.id } }, { onSuccess: onClose })
+          } else onClose()
+        },
+      },
+    )
+  }
+
+  function handleRestore() {
+    if (centrallyManaged && binding?.scope === 'workspace') {
+      remove.mutate({ params: { contact_id: contact.id } }, { onSuccess: onClose })
+    }
+  }
+
+  function handleUnbind() {
+    if (saving) return
+    save.reset()
+    remove.reset()
+    unbind.mutate({ params: { contact_id: contact.id } }, { onSuccess: onClose })
+  }
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!canSave || saving) return
+        if ((!centrallyManaged || mode === 'workspace') && identity) handleSave(identity.id)
+        else if (mode === 'organization') handleRestore()
+      }}
+      className="relative flex flex-col"
+    >
+      <div className="ps-6 pe-14 pt-6 pb-2">
+        <DialogTitle>
+          {t(($) => $['imBinding.changeTitle'], { provider: providerLabel })}
+        </DialogTitle>
+        <DialogDescription>
+          {centrallyManaged
+            ? t(($) => $['imBinding.modeDescription'], {
+                name: contact.name,
+                provider: providerLabel,
+              })
+            : t(($) => $['imBinding.description'])}
+        </DialogDescription>
+      </div>
+      <DialogClose
+        render={
+          <IconButton
+            aria-label={t(($) => $['action.close'])}
+            size="lg"
+            className="absolute inset-e-5 top-5"
+            disabled={saving}
+          >
+            <span aria-hidden className="i-ri-close-line size-4.5" />
+          </IconButton>
+        }
+      />
+      <div className="px-6 pt-2">
+        {centrallyManaged && (
+          <Field>
+            <Fieldset
+              render={
+                <RadioGroup
+                  className="flex-col items-stretch gap-5"
+                  value={mode}
+                  onValueChange={(value) => {
+                    setMode(value)
+                    setSearch('')
+                  }}
+                  disabled={saving}
+                />
+              }
+            >
+              <FieldsetLegend className="sr-only">
+                {t(($) => $['imBinding.modeLabel'])}
+              </FieldsetLegend>
+              <FieldItem className="space-y-1.5">
+                <FieldLabel className="flex min-h-5 cursor-pointer items-center gap-2 system-sm-medium text-text-secondary">
+                  <Radio value="organization" aria-describedby={identityDescriptionId} />
+                  {t(($) => $['imBinding.organizationMode'])}
+                </FieldLabel>
+                <FieldDescription
+                  id={identityDescriptionId}
+                  className="ms-6 flex h-9 items-center gap-1.5 rounded-lg bg-components-input-bg-normal px-2.5 system-xs-regular text-text-tertiary"
+                >
+                  {organizationIdentity ? (
+                    <>
+                      <IMIdentityAvatar identity={organizationIdentity} size="xs" />
+                      <span className="truncate text-text-secondary">
+                        {organizationIdentity.display_name ||
+                          organizationIdentity.email ||
+                          organizationIdentity.provider_user_id}
+                      </span>
+                      {organizationIdentity.display_name && (
+                        <span className="truncate">{organizationIdentity.email}</span>
+                      )}
+                    </>
+                  ) : binding ? (
+                    t(($) => $['imBinding.organizationUnavailable'])
+                  ) : (
+                    t(($) => $['imBinding.noOrganizationBinding'])
+                  )}
+                </FieldDescription>
+              </FieldItem>
+              <FieldItem className="space-y-1.5">
+                <FieldLabel className="flex min-h-5 cursor-pointer items-center gap-2 system-sm-medium text-text-secondary">
+                  <Radio value="workspace" />
+                  {t(($) => $['imBinding.workspaceMode'])}
+                </FieldLabel>
+              </FieldItem>
+            </Fieldset>
+          </Field>
+        )}
+        {!centrallyManaged || mode === 'workspace' ? (
+          <div className={cn(centrallyManaged && 'ms-6 mt-1.5')}>
+            <SelectFilterProvider filter={null} value={search} onValueChange={setSearch}>
+              <Select<IMIdentityOption>
+                items={selectItems}
+                value={identity}
+                onValueChange={setIdentity}
+                itemToStringLabel={getIMIdentityLabel}
+                isItemEqualToValue={(item, value) => item.id === value.id}
+                disabled={saving}
+              >
+                <SelectTrigger
+                  aria-label={t(($) => $['imBinding.contactLabel'])}
+                  className="h-auto min-h-9 gap-2 pe-2.5 not-data-placeholder:py-1.5 not-data-placeholder:ps-1.5"
+                >
+                  <SelectValue<IMIdentityOption> className="not-data-placeholder:flex not-data-placeholder:items-center not-data-placeholder:gap-1.5">
+                    {(selected) =>
+                      selected ? (
+                        <>
+                          <IMIdentityAvatar identity={selected} />
+                          <IMIdentityDetails identity={selected} />
+                        </>
+                      ) : binding?.scope === 'workspace' ? (
+                        t(($) => $['imBinding.currentWorkspaceIdentity'])
+                      ) : (
+                        t(($) => $['imBinding.select'])
+                      )
+                    }
+                  </SelectValue>
+                  <SelectIcon />
+                </SelectTrigger>
+                <SelectPortal>
+                  <SelectPositioner>
+                    <SelectPopup
+                      aria-label={t(($) => $['imBinding.contactLabel'])}
+                      className="w-(--anchor-width)"
+                    >
+                      <SelectInputGroup>
+                        <span
+                          aria-hidden="true"
+                          className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+                        />
+                        <SelectInput
+                          aria-label={t(($) => $['imBinding.searchProvider'], {
+                            provider: providerLabel,
+                          })}
+                          placeholder={t(($) => $['imBinding.searchProvider'], {
+                            provider: providerLabel,
+                          })}
+                          spellCheck={false}
+                          enterKeyHint="search"
+                        />
+                        <SelectClear />
+                      </SelectInputGroup>
+                      {identities.isPending && options.length > 0 ? (
+                        <p role="status" className="px-3 pb-2 system-sm-regular text-text-tertiary">
+                          {t(($) => $['imBinding.loading'])}
+                        </p>
+                      ) : null}
+                      {identities.isError ? (
+                        <div className="px-3 py-2">
+                          <p role="alert" className="system-xs-regular text-text-destructive">
+                            {imErrorMessage(
+                              identities.error,
+                              t(($) => $['imBinding.loadFailed']),
+                            )}
+                          </p>
+                          <Button
+                            className="mt-2"
+                            onClick={() => {
+                              void identities.refetch()
+                            }}
+                          >
+                            {t(($) => $['action.retry'])}
+                          </Button>
+                        </div>
+                      ) : (
+                        <SelectEmpty>
+                          {identities.isPending
+                            ? t(($) => $['imBinding.loading'])
+                            : t(($) => $['imBinding.empty'])}
+                        </SelectEmpty>
+                      )}
+                      <SelectList aria-label={t(($) => $['imBinding.contactLabel'])}>
+                        {options.map((option) => (
+                          <SelectItem<IMIdentityOption>
+                            key={option.id}
+                            value={option}
+                            label={getIMIdentityLabel(option)}
+                            className="h-auto min-h-12 gap-2 py-2"
+                          >
+                            <IMIdentityAvatar identity={option} />
+                            <SelectItemText className="wrap-anywhere text-clip whitespace-normal">
+                              <IMIdentityDetails identity={option} />
+                            </SelectItemText>
+                            <SelectItemIndicator />
+                          </SelectItem>
+                        ))}
+                      </SelectList>
+                      {identities.hasNextPage ? (
+                        <div className="p-2 pt-1">
+                          <Button
+                            className="w-full"
+                            loading={identities.isFetchingNextPage}
+                            onClick={() => {
+                              void identities.fetchNextPage()
+                            }}
+                          >
+                            {t(($) => $['action.loadMore'])}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </SelectPopup>
+                  </SelectPositioner>
+                </SelectPortal>
+              </Select>
+            </SelectFilterProvider>
+          </div>
+        ) : null}
+        {Boolean(error) && (
+          <p role="alert" className="mt-2 system-xs-regular text-text-destructive">
+            {imErrorMessage(
+              error,
+              t(($) => $['imBinding.failed']),
+            )}
+          </p>
+        )}
+      </div>
+      <div className="flex h-19 items-center justify-end gap-2 px-6 pt-4 pb-6">
+        {canUnbind && (
+          <Button
+            className="me-auto"
+            variant="ghost"
+            tone="destructive"
+            loading={unbinding}
+            disabled={saving && !unbinding}
+            onClick={handleUnbind}
+          >
+            {t(($) => $['imBinding.remove'])}
+          </Button>
+        )}
+        <DialogClose render={<Button className="min-w-18" disabled={saving} />}>
+          {t(($) => $['action.cancel'])}
+        </DialogClose>
+        <Button
+          type="submit"
+          className="min-w-18"
+          variant="primary"
+          loading={saving && !unbinding}
+          disabled={!canSave || saving}
+        >
+          {t(($) => $['imBinding.saveBinding'])}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+function ContactIMChannels({
+  contact,
+  canManage,
+  removing,
+}: {
+  contact: ContactView
+  canManage: boolean
+  removing: boolean
+}) {
+  const { t } = useTranslation(['contacts'])
+  const describeRequestError = useRequestErrorDescriber()
+  const context = useContactsFeatureContext()
+  const [editorDialog] = useState(() => createDialogHandle<string>())
+  const api = consoleQuery.workspaces.current.humanInput.v2
+  const contactApi = api.contacts.byContactId
+  const mutatingBinding =
+    useIsMutating({ mutationKey: contactApi.imBindings.put.key({ type: 'mutation' }) }) +
+      useIsMutating({ mutationKey: contactApi.imOverride.put.key({ type: 'mutation' }) }) +
+      useIsMutating({ mutationKey: contactApi.imOverride.delete.key({ type: 'mutation' }) }) +
+      useIsMutating({ mutationKey: contactApi.imBindings.delete.key({ type: 'mutation' }) }) >
+    0
+  const canBind =
+    canManage && context.imCentrallyManaged !== undefined && contact.type !== 'external'
+  const configured = useQuery(
+    api.channels.get.queryOptions({
+      input: canBind && context.imCentrallyManaged === false ? undefined : skipToken,
+      select: (response) => response.channels.filter((channel) => channel.kind === 'im'),
+      retry: false,
+      meta: { errorToast: false },
+    }),
+  )
+  const busy = mutatingBinding || removing
+  const bindings = contact.type === 'external' ? [] : (contact.im_bindings ?? [])
+  const providers = [
+    ...new Set([
+      'email',
+      ...bindings.map((binding) => binding.provider),
+      ...(canBind ? (configured.data ?? []).map((channel) => channel.provider) : []),
+    ]),
+  ]
+  return (
+    <div className="p-4">
+      <div className="mb-1 flex min-h-6 items-center gap-0.5">
+        <h3 className="system-sm-semibold-uppercase text-text-secondary">
+          {t(($) => $['details.channels'])}
+        </h3>
+        <Infotip>
+          <InfotipTrigger aria-label={t(($) => $['details.channels'])} />
+          <InfotipContent aria-label={t(($) => $['details.channels'])}>
+            {t(($) => $['details.channelsHelp'])}
+          </InfotipContent>
+        </Infotip>
+      </div>
+      <div className="space-y-1">
+        {providers.map((provider) => {
+          const label = getContactChannelLabel(provider)
+          const binding = bindings.find((item) => item.provider === provider)
+          const identity = getBoundIMIdentity(contact, binding)
+          const unbound = provider !== 'email' && !binding
+          const changeLabel = t(($) => $['imBinding.changeTitle'], { provider: label })
+          return (
+            <div
+              key={provider}
+              className="flex min-h-8 items-center gap-1 rounded-lg bg-components-panel-on-panel-item-bg p-1 shadow-xs inset-ring-[0.5px] inset-ring-components-panel-border focus-within:bg-components-panel-on-panel-item-bg-hover hover:bg-components-panel-on-panel-item-bg-hover"
+            >
+              <div
+                className={cn('flex shrink-0 items-center gap-1.5 p-0.5', unbound && 'opacity-40')}
+              >
+                <span className="flex size-5 shrink-0 items-center justify-center">
+                  <ContactChannelIcon provider={provider} />
+                </span>
+                <span
+                  id={`contact-channel-${contact.id}-${provider}`}
+                  className="system-sm-medium text-text-secondary"
+                >
+                  {label}
+                </span>
+              </div>
+              <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
+                {provider === 'email' ? (
+                  <span className="truncate pe-1 system-xs-regular text-text-tertiary">
+                    {contact.email}
+                  </span>
+                ) : unbound ? (
+                  <span className="system-xs-regular text-text-warning">
+                    {t(($) => $['imBinding.notBound'])}
+                  </span>
+                ) : (
+                  <>
+                    <span className="truncate system-xs-regular text-text-tertiary">
+                      {identity
+                        ? identity.display_name || identity.email || identity.provider_user_id
+                        : t(($) => $['imBinding.identityUnavailable'])}
+                    </span>
+                    {context.imCentrallyManaged && binding?.scope === 'workspace' && (
+                      <Badge size="xs">{t(($) => $['imBinding.customized'])}</Badge>
+                    )}
+                  </>
+                )}
+                {provider !== 'email' &&
+                  canBind &&
+                  (unbound ? (
+                    <DialogTrigger
+                      handle={editorDialog}
+                      payload={provider}
+                      render={
+                        <Button
+                          variant="ghost-accent"
+                          size="sm"
+                          aria-describedby={`contact-channel-${contact.id}-${provider}`}
+                          disabled={busy}
+                        />
+                      }
+                    >
+                      {t(($) => $['imBinding.bind'])}
+                    </DialogTrigger>
+                  ) : (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <DialogTrigger
+                            handle={editorDialog}
+                            payload={provider}
+                            render={
+                              <IconButton aria-label={changeLabel} size="md" disabled={busy}>
+                                <span aria-hidden className="i-ri-equalizer-2-line size-4" />
+                              </IconButton>
+                            }
+                          />
+                        }
+                      />
+                      <TooltipContent>{changeLabel}</TooltipContent>
+                    </Tooltip>
+                  ))}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      {configured.isError && canBind && (
+        <div className="mt-2">
+          <p role="alert" className="system-xs-regular text-text-destructive">
+            {describeRequestError(
+              configured.error,
+              t(($) => $['imBinding.channelsLoadFailed']),
+            )}
+          </p>
+          <Button
+            size="sm"
+            className="mt-1"
+            onClick={() => {
+              void configured.refetch()
+            }}
+          >
+            {t(($) => $['action.retry'])}
+          </Button>
+        </div>
+      )}
+      {context.imCentrallyManaged && contact.type !== 'external' && (
+        <p className="mt-2 system-xs-regular text-text-tertiary">
+          {t(($) => $['imBinding.enterpriseReadOnly'])}
+        </p>
+      )}
+      {canBind && (
+        <Dialog
+          handle={editorDialog}
+          onOpenChange={(nextOpen, details) => {
+            if (!nextOpen && details.reason !== 'imperative-action' && busy) {
+              details.cancel()
+            }
+          }}
+        >
+          {({ payload: provider }) =>
+            provider && (
+              <DialogContent className="w-140">
+                <ImBindingEditor
+                  key={String(context.imCentrallyManaged)}
+                  contact={contact}
+                  provider={provider}
+                  binding={bindings.find((binding) => binding.provider === provider)}
+                  removing={removing}
+                  onClose={() => editorDialog.close()}
+                />
+              </DialogContent>
+            )
+          }
+        </Dialog>
+      )}
+    </div>
+  )
+}
+
+function ContactProfile({
+  contact,
+  headingId,
+  headingRef,
+}: {
+  contact: ContactView | undefined
+  headingId: string
+  headingRef?: Ref<HTMLHeadingElement>
+}) {
+  const { t } = useTranslation(['contacts'])
+
+  return (
+    <div className="relative flex flex-col items-center gap-2 px-4 pt-10 pb-4 text-center">
+      <div
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute inset-x-1 top-1 h-25 overflow-hidden rounded-lg',
+          !contact && 'bg-background-section-burn',
+        )}
+      >
+        {contact && (
+          <div className="absolute -top-19 left-1/2 size-80 -translate-x-1/2 opacity-20 blur-[80px]">
+            <ContactAvatar
+              avatar={contact.avatar_url}
+              className="size-full"
+              name={contact.name}
+              size="3xl"
+            />
+          </div>
+        )}
+        <span className="absolute top-5.5 left-1/2 size-31 -translate-x-1/2 rounded-full border border-divider-subtle opacity-60" />
+        <span className="absolute top-1.5 left-1/2 size-39 -translate-x-1/2 rounded-full border border-divider-subtle opacity-40" />
+      </div>
+      <div className="relative size-24 shrink-0 rounded-full border-2 border-components-panel-bg bg-components-panel-bg">
+        {contact ? (
+          <ContactAvatar
+            avatar={contact.avatar_url}
+            className="size-full inset-ring-[0.5px] inset-ring-divider-regular"
+            name={contact.name}
+            size="3xl"
+          />
+        ) : (
+          <Skeleton className="size-full rounded-full" />
+        )}
+      </div>
+      {contact ? (
+        <>
+          <div className="relative flex w-full flex-col items-center gap-0.5">
+            <h2
+              id={headingId}
+              ref={headingRef}
+              tabIndex={-1}
+              className="max-w-full system-xl-medium wrap-anywhere text-text-primary outline-hidden"
+            >
+              {contact.name}
+            </h2>
+            {contact.email && (
+              <p className="max-w-full system-xs-regular break-all text-text-tertiary">
+                {contact.email}
+              </p>
+            )}
+          </div>
+          <Badge size="xs" className="relative">
+            {t(($) => $[`type.${contact.type}`])}
+          </Badge>
+        </>
+      ) : (
+        <>
+          <div className="relative flex w-full flex-col items-center gap-0.5">
+            <SkeletonText className="w-24 system-xl-medium" />
+            <SkeletonText className="w-36 system-xs-regular" />
+          </div>
+          <Skeleton className="relative h-4 w-16 rounded-[5px]" />
+        </>
+      )}
+    </div>
+  )
+}
+
+type ContactDetailsPanelState =
+  | { status: 'ready'; contact: ContactView }
+  | { status: 'loading' }
+  | { status: 'not-found' }
+  | { status: 'error'; message: string; onRetry: () => void }
+
+export function ContactDetailsPanel({
+  state,
+  removing = false,
+  onEdit,
+  onClose,
+  onRemove,
+  id,
+  headingRef,
+}: {
+  id?: string
+  headingRef?: Ref<HTMLHeadingElement>
+  state: ContactDetailsPanelState
+  removing?: boolean
+  onEdit: (contact: ContactView) => void
+  onClose: () => void
+  onRemove: (contact: ContactView) => void
+}) {
+  const { i18n, t } = useTranslation(['contacts', 'common'])
+  const canManage = useContactsFeatureContext().permissions.canManageContacts
+  const headingId = useId()
+  const contact = state.status === 'ready' ? state.contact : undefined
+
+  return (
+    <section
+      id={id}
+      aria-label={contact ? undefined : t(($) => $['details.title'])}
+      aria-labelledby={contact ? headingId : undefined}
+      className="relative z-20 flex h-full w-80 max-w-full shrink-0 flex-col overflow-hidden rounded-lg bg-components-panel-bg"
+    >
+      <div className="absolute inset-e-2 top-2 z-10 flex items-center gap-1">
+        {contact && canManage && contact.type !== 'workspace' && (
+          <Menu>
+            <MenuTrigger
+              render={
+                <IconButton
+                  aria-label={t(($) => $['details.more'])}
+                  className="data-popup-open:bg-state-base-hover"
+                  size="lg"
+                  disabled={removing}
+                >
+                  <span aria-hidden className="i-ri-more-fill size-4" />
+                </IconButton>
+              }
+            />
+            <MenuContent className="min-w-32">
+              {contact.type === 'external' && (
+                <MenuItem className="gap-2" onClick={() => onEdit(contact)}>
+                  <span aria-hidden className="i-ri-edit-line size-4 text-text-tertiary" />
+                  {t(($) => $['details.edit'])}
+                </MenuItem>
+              )}
+              <MenuItem variant="destructive" className="gap-2" onClick={() => onRemove(contact)}>
+                <span aria-hidden className="i-ri-delete-bin-line size-4" />
+                {t(($) => $['details.remove'])}
+              </MenuItem>
+            </MenuContent>
+          </Menu>
+        )}
+        <IconButton aria-label={t(($) => $['action.close'])} size="lg" onClick={onClose}>
+          <span aria-hidden className="i-ri-close-line size-4" />
+        </IconButton>
+      </div>
+      {state.status === 'loading' && (
+        <p role="status" className="sr-only">
+          {t(($) => $.loading, { ns: 'common' })}
+        </p>
+      )}
+      {state.status === 'error' || state.status === 'not-found' ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
+          <p role="alert" className="my-auto text-center system-sm-regular text-text-tertiary">
+            {state.status === 'error' ? state.message : t(($) => $['details.notFound'])}
+          </p>
+          {state.status === 'error' && (
+            <Button onClick={state.onRetry}>{t(($) => $['action.retry'])}</Button>
+          )}
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <ContactProfile contact={contact} headingId={headingId} headingRef={headingRef} />
+          <div aria-hidden="true" className="flex h-4 items-center">
+            <div className="h-px w-full bg-divider-subtle" />
+          </div>
+          {contact && (
+            <ContactIMChannels
+              key={contact.id}
+              contact={contact}
+              canManage={canManage}
+              removing={removing}
+            />
+          )}
+        </div>
+      )}
+      {contact && (
+        <p className="shrink-0 px-4 py-4 system-xs-regular text-text-tertiary">
+          {t(($) => $['details.joined'])}{' '}
+          {formatContactRelativeTime(contact.created_at, i18n.resolvedLanguage ?? 'en')}
+        </p>
+      )}
+    </section>
+  )
+}

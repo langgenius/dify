@@ -1,7 +1,7 @@
 import type { PluginBanner } from '@dify/contracts/marketplace'
 import type { SearchParams } from 'nuqs'
 import type { MarketplaceViewProps } from './view'
-import { getLocaleOnServer } from '@/i18n-config/server'
+import { getLocaleOnServer } from '@/i18n/server'
 import { fetchPluginBanners } from './home/banners'
 import { HydrateQueryClient } from './hydration-server'
 import { prefetchMarketplaceDehydratedState } from './prefetch-marketplace-dehydrated-state'
@@ -22,6 +22,8 @@ const Marketplace = async ({
   variant = 'default',
   ...viewProps
 }: MarketplaceProps) => {
+  // An async server component: it renders once on the server, where React Compiler's hook cannot run.
+  'use no memo'
   let trendingBanners: PluginBanner[] = []
 
   if (variant === 'home') {
