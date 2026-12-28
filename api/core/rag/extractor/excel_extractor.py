@@ -14,6 +14,7 @@ from typing import TypedDict, override
 
 import pandas as pd
 from openpyxl import load_workbook
+from openpyxl.utils import range_boundaries
 from openpyxl.worksheet.formula import ArrayFormula
 
 from core.rag.extractor.extractor_base import BaseExtractor
@@ -49,10 +50,20 @@ class _FormulaView:
     that has a missing cached value in a mapped column, and closes on every
     exit, so sheets without missing values pay no extra read.
 
+    An array formula is stored once, on its anchor cell, with a ``ref``
+    covering the whole result range; follower cells carry no formula of
+    their own. The view therefore remembers every array range it passes
+    (including rows consumed while catching up after a lazy open, and
+    anchors above ``start_row``) so a follower whose cached value is
+    missing can still be labelled with the anchor's formula instead of
+    reading as a genuinely empty cell.
+
     Preconditions: ``start_row`` is 1-based and ``max_col_idx`` matches the
     cached sheet's iteration bounds. Postconditions: ``row_for`` returns the
     formula-view row for ``row_idx`` once the view is open, or ``None``
-    while no row has needed it; ``close`` releases the workbook.
+    while no row has needed it; ``array_formula_text`` returns the anchor
+    formula for a cell inside a remembered array range; ``close`` releases
+    the workbook.
     """
 
     def __init__(self, file_path: str, sheet_name: str, start_row: int, max_col_idx: int):
@@ -63,6 +74,9 @@ class _FormulaView:
         self._workbook = None
         self._rows = None
         self._next_row_idx = start_row
+        # (min_row, min_col, max_row, max_col, formula text); rows 1-based,
+        # columns 0-based to match the caller's column_map keys.
+        self._array_ranges: list[tuple[int, int, int, int, str]] = []
 
     def row_for(self, row_idx: int, row, column_map: dict[int, str]):
         """Return the formula-view row aligned with ``row_idx``.
@@ -79,14 +93,42 @@ class _FormulaView:
                 return None
             self._workbook = load_workbook(self._file_path, data_only=False, read_only=True)
             formula_sheet = self._workbook[self._sheet_name]
-            rows = formula_sheet.iter_rows(min_row=self._start_row, max_col=self._max_col_idx, values_only=False)
+            # Start at row 1 so an array anchor above the data rows is still
+            # seen; rows before ``row_idx`` are consumed (and scanned for
+            # array ranges) by the catch-up loop below.
+            rows = formula_sheet.iter_rows(min_row=1, max_col=self._max_col_idx, values_only=False)
             self._rows = rows
+            self._next_row_idx = 1
         while self._next_row_idx < row_idx:
-            next(rows, None)
+            skipped_row = next(rows, None)
+            if skipped_row is not None:
+                self._remember_array_ranges(skipped_row)
             self._next_row_idx += 1
         formula_row = next(rows, None)
+        if formula_row is not None:
+            self._remember_array_ranges(formula_row)
         self._next_row_idx += 1
         return formula_row
+
+    def _remember_array_ranges(self, formula_row) -> None:
+        """Record the result range of each array formula in ``formula_row``."""
+        for cell in formula_row:
+            formula = cell.value
+            if isinstance(formula, ArrayFormula) and isinstance(formula.text, str) and formula.text.strip():
+                min_col, min_row, max_col, max_row = range_boundaries(formula.ref)
+                if min_col is not None and min_row is not None and max_col is not None and max_row is not None:
+                    self._array_ranges.append((min_row, min_col - 1, max_row, max_col - 1, formula.text))
+
+    def array_formula_text(self, row_idx: int, col_idx: int) -> str | None:
+        """Return the anchor formula text if the cell is in an array range.
+
+        ``row_idx`` is 1-based and ``col_idx`` is 0-based. Returns ``None``
+        when no remembered array range covers the cell.
+        """
+        for min_row, min_col, max_row, max_col, text in self._array_ranges:
+            if min_row <= row_idx <= max_row and min_col <= col_idx <= max_col:
+                return text
+        return None
 
     def close(self) -> None:
         """Close the formula workbook if it was opened."""
@@ -166,7 +208,12 @@ class ExcelExtractor(BaseExtractor):
                                 if col_idx in column_map:
                                     col_name = column_map[col_idx]
                                     if value is None:
-                                        value = self._uncalculated_formula_label(cell, formula_row, col_idx)
+                                        value = self._uncalculated_formula_label(
+                                            cell,
+                                            formula_row,
+                                            col_idx,
+                                            formula_view.array_formula_text(row_idx, col_idx),
+                                        )
                                     if hasattr(cell, "hyperlink") and cell.hyperlink:
                                         target = getattr(cell.hyperlink, "target", None)
                                         if target:
@@ -230,30 +277,37 @@ class ExcelExtractor(BaseExtractor):
         return documents
 
     @staticmethod
-    def _uncalculated_formula_label(cell, formula_row, col_idx: int) -> str | None:
+    def _uncalculated_formula_label(
+        cell, formula_row, col_idx: int, array_formula_text: str | None = None
+    ) -> str | None:
         """Return the labelled formula for a cell whose cached value is missing.
 
         Returns ``None`` when the cell is not a formula with a confirmed
-        missing cache: the formula view must mark the cell as a formula, and
-        the cached cell must not carry a string-typed cache (a ``None`` value
-        with a ``str`` type is a legitimate empty-string result, not a
-        missing cache). The formula is never evaluated.
+        missing cache: the formula view must mark the cell as a formula (or
+        the cell must sit inside an array formula's result range, whose
+        follower cells carry no formula of their own), and the cached cell
+        must not carry a string-typed cache (a ``None`` value with a ``str``
+        type is a legitimate empty-string result, not a missing cache). The
+        formula is never evaluated.
 
         Preconditions: ``cell`` is the cached-view cell with ``value is
-        None``; ``formula_row`` is the aligned formula-view row or ``None``.
-        Postconditions: returns ``[Uncalculated formula: <expr>]`` or
-        ``None``; the file and workbooks are untouched.
+        None``; ``formula_row`` is the aligned formula-view row or ``None``;
+        ``array_formula_text`` is the anchor formula when the cell is inside
+        an array range. Postconditions: returns
+        ``[Uncalculated formula: <expr>]`` or ``None``; the file and
+        workbooks are untouched.
         """
-        if formula_row is None or col_idx >= len(formula_row):
-            return None
         if cell.data_type == "str":
             return None
-        formula_cell = formula_row[col_idx]
-        formula = formula_cell.value
-        if formula_cell.data_type != "f":
-            return None
-        if isinstance(formula, ArrayFormula):
-            formula = formula.text
+        formula = None
+        if formula_row is not None and col_idx < len(formula_row):
+            formula_cell = formula_row[col_idx]
+            if formula_cell.data_type == "f":
+                formula = formula_cell.value
+                if isinstance(formula, ArrayFormula):
+                    formula = formula.text
+        if not isinstance(formula, str) or not formula.strip():
+            formula = array_formula_text
         if not isinstance(formula, str) or not formula.strip():
             return None
         return f"[Uncalculated formula: {formula}]"

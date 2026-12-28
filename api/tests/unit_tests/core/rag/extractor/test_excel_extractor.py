@@ -394,9 +394,9 @@ class TestExcelExtractor:
             '<row r="4" spans="1:2"><c r="A4" t="inlineStr">'
             + _inline("array")
             + '</c><c r="B4"><f t="array" ref="B4:B5">SUM(A4:A5)</f></c></row>'
-            '<row r="5" spans="1:2"><c r="A5" t="inlineStr">'
-            + _inline("array2")
-            + '</c><c r="B5"><f t="array" ref="B4:B5">SUM(A4:A5)</f></c></row>'
+            # A real array formula is stored once, on the anchor (B4); the
+            # follower B5 carries no formula of its own.
+            '<row r="5" spans="1:2"><c r="A5" t="inlineStr">' + _inline("array2") + '</c><c r="B5"/></row>'
         )
         with zipfile.ZipFile(path, "r") as archive:
             others = {name: archive.read(name) for name in archive.namelist() if name != "xl/worksheets/sheet1.xml"}
@@ -419,6 +419,22 @@ class TestExcelExtractor:
         assert docs[1].page_content == '"Item":"shared2";"Value":"[Uncalculated formula: =A3*2]"'
         assert docs[2].page_content == '"Item":"array";"Value":"[Uncalculated formula: =SUM(A4:A5)]"'
         assert docs[3].page_content == '"Item":"array2";"Value":"[Uncalculated formula: =SUM(A4:A5)]"'
+
+    def test_extract_xlsx_array_follower_after_cached_anchor(self, tmp_path: Path) -> None:
+        # The anchor has a cached value, so the formula view only opens at
+        # the follower row; it must still find the array range above it.
+        workbook, sheet = _workbook_with_rows([("Item", "Value"), ("anchor", 0), ("follower", 0)])
+        path = tmp_path / "array-cached-anchor.xlsx"
+        workbook.save(path)
+        workbook.close()
+        _set_cell_xml(path, "B2", '<c r="B2"><f t="array" ref="B2:B3">SUM(A2:A3)</f><v>9</v></c>')
+        _set_cell_xml(path, "B3", '<c r="B3"/>')
+
+        docs = ExcelExtractor(str(path)).extract()
+
+        assert len(docs) == 2
+        assert docs[0].page_content == '"Item":"anchor";"Value":"9"'
+        assert docs[1].page_content == '"Item":"follower";"Value":"[Uncalculated formula: =SUM(A2:A3)]"'
 
     def test_extract_xls_path(self, monkeypatch: pytest.MonkeyPatch) -> None:
         class FakeExcelFile:
