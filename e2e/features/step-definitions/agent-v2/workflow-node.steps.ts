@@ -1,15 +1,15 @@
-import type { DifyWorld } from '../../support/world'
+import type { DifyWorld } from '../../support/world.ts'
 import { Given, Then, When } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
-import { createTestApp } from '../../../support/api/apps'
-import { createE2EResourceName } from '../../../support/naming'
-import { createConfiguredTestAgent } from '../../agent-v2/support/agent'
+import { createTestApp } from '../../../support/api/apps.ts'
+import { createE2EResourceName } from '../../../support/naming.ts'
 import {
   createAgentSoulConfigWithModel,
   normalAgentPrompt,
   normalAgentSoulConfig,
-} from '../../agent-v2/support/agent-soul'
-import { syncAgentV2WorkflowDraft } from '../../agent-v2/support/workflow'
+} from '../../agent-v2/support/agent-soul.ts'
+import { createConfiguredTestAgent } from '../../agent-v2/support/agent.ts'
+import { syncAgentV2WorkflowDraft } from '../../agent-v2/support/workflow.ts'
 
 Given(
   'a workflow app with an Agent v2 node has been created via API',
@@ -46,10 +46,10 @@ Given(
 
 When('I open the Agent v2 workflow node panel', async function (this: DifyWorld) {
   const page = this.getPage()
-  const agentNode = page.getByRole('button', { name: 'Agent', exact: true })
+  const agentNodeTitle = page.getByTitle('Agent', { exact: true })
 
-  await expect(agentNode).toBeVisible({ timeout: 30_000 })
-  await agentNode.click()
+  await expect(agentNodeTitle).toBeVisible({ timeout: 30_000 })
+  await agentNodeTitle.click()
   await expect(page.getByRole('button', { name: 'Output Variables' })).toBeVisible()
 })
 
@@ -93,7 +93,7 @@ Then(
     const detailsDialog = page.getByRole('dialog', { exact: true, name: agentName })
 
     await expect(detailsDialog).toBeVisible()
-    await expect(detailsDialog.getByText(agentName, { exact: true })).toBeVisible()
+    await expect(detailsDialog.getByRole('heading', { exact: true, name: agentName })).toBeVisible()
     if (agentRole) await expect(detailsDialog.getByText(agentRole, { exact: true })).toBeVisible()
     await expect(detailsDialog.getByText(stableModel.name, { exact: true })).toBeVisible()
     await expect(detailsDialog.getByText(normalAgentPrompt)).toBeVisible()

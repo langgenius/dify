@@ -1,39 +1,18 @@
-import { memo } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { IS_PROD, ZENDESK_WIDGET_KEY } from '@/config'
-import { prefetchSystemFeatures } from '@/features/system-features/server'
-import { headers } from '@/next/headers'
-import Script from '@/next/script'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { getRuntimeCspNonce } from '@/utils/csp-nonce'
+import { ZendeskScript } from './script'
 
-const Zendesk = async () => {
+export function Zendesk() {
+  const { data: systemFeatures } = useQuery({
+    ...systemFeaturesQueryOptions(),
+    enabled: Boolean(ZENDESK_WIDGET_KEY),
+  })
+
   if (!ZENDESK_WIDGET_KEY) return null
-
-  const systemFeatures = await prefetchSystemFeatures()
   if (!systemFeatures || systemFeatures.deployment_edition !== 'CLOUD') return null
 
-  const nonce = IS_PROD ? ((await headers()).get('x-nonce') ?? '') : ''
-  /* v8 ignore next -- `nonce` is always a string (`''` or header value), so nullish fallback is unreachable in runtime. @preserve */
-  const scriptNonce = nonce ?? undefined
-
-  return (
-    <>
-      <Script
-        nonce={scriptNonce}
-        id="ze-snippet"
-        src={`https://static.zdassets.com/ekr/snippet.js?key=${ZENDESK_WIDGET_KEY}`}
-        data-testid="ze-snippet"
-      />
-      <Script nonce={scriptNonce} id="ze-init" data-testid="ze-init">
-        {`
-        (function () {
-          window.addEventListener('load', function () {
-            if (window.zE)
-              window.zE('messenger', 'hide')
-          })
-        })()
-      `}
-      </Script>
-    </>
-  )
+  const nonce = IS_PROD ? (getRuntimeCspNonce() ?? '') : ''
+  return <ZendeskScript nonce={nonce} widgetKey={ZENDESK_WIDGET_KEY} />
 }
-
-export default memo(Zendesk)

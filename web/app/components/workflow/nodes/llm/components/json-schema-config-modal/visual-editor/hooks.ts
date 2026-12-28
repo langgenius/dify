@@ -1,13 +1,14 @@
 import type { VisualEditorProps } from '.'
 import type { Field } from '../../../types'
 import type { EditData } from './edit-card'
-import { toast } from '@langgenius/dify-ui/toast'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
 import { useTranslation } from 'react-i18next'
+import { toast } from '@/app/notifications'
+import { useMittSubscription } from '@/hooks/use-mitt'
 import { ArrayType, Type } from '../../../types'
 import { findPropertyWithPath } from '../../../utils'
-import { useMittContext } from './context'
+import { useMittContext } from './mitt-context'
 import { useVisualEditorStore } from './store'
 
 type ChangeEventParams = {
@@ -23,7 +24,7 @@ type AddEventParams = {
 
 export const useSchemaNodeOperations = (props: VisualEditorProps) => {
   const { schema: jsonSchema, onChange: doOnChange } = props
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflowModels'])
   const onChange = doOnChange || noop
   const backupSchema = useVisualEditorStore((state) => state.backupSchema)
   const setBackupSchema = useVisualEditorStore((state) => state.setBackupSchema)
@@ -32,16 +33,17 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
   const advancedEditing = useVisualEditorStore((state) => state.advancedEditing)
   const setAdvancedEditing = useVisualEditorStore((state) => state.setAdvancedEditing)
   const setHoveringProperty = useVisualEditorStore((state) => state.setHoveringProperty)
-  const { emit, useSubscribe } = useMittContext()
+  const mitt = useMittContext()
+  const { emit } = mitt
 
-  useSubscribe('restoreSchema', () => {
+  useMittSubscription(mitt, 'restoreSchema', () => {
     if (backupSchema) {
       onChange(backupSchema)
       setBackupSchema(null)
     }
   })
 
-  useSubscribe('quitEditing', (params) => {
+  useMittSubscription(mitt, 'quitEditing', (params) => {
     const { callback } = params as any
     callback?.(backupSchema)
     if (backupSchema) {
@@ -53,7 +55,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
     setHoveringProperty(null)
   })
 
-  useSubscribe('propertyNameChange', (params) => {
+  useMittSubscription(mitt, 'propertyNameChange', (params) => {
     const { parentPath, oldFields, fields } = params as ChangeEventParams
     const { name: oldName } = oldFields
     const { name: newName } = fields
@@ -65,7 +67,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
         const properties = schema.properties || {}
         if (properties[newName]) {
           toast.error(
-            t(($) => $['nodes.llm.jsonSchema.fieldNameAlreadyExists'], { ns: 'workflow' }),
+            t(($) => $['nodes.llm.jsonSchema.fieldNameAlreadyExists'], { ns: 'workflowModels' }),
           )
           emit('restorePropertyName')
           return
@@ -93,7 +95,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
         const properties = schema.items.properties || {}
         if (properties[newName]) {
           toast.error(
-            t(($) => $['nodes.llm.jsonSchema.fieldNameAlreadyExists'], { ns: 'workflow' }),
+            t(($) => $['nodes.llm.jsonSchema.fieldNameAlreadyExists'], { ns: 'workflowModels' }),
           )
           emit('restorePropertyName')
           return
@@ -119,7 +121,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
     onChange(newSchema)
   })
 
-  useSubscribe('propertyTypeChange', (params) => {
+  useMittSubscription(mitt, 'propertyTypeChange', (params) => {
     const { path, oldFields, fields } = params as ChangeEventParams
     const { type: oldType } = oldFields
     const { type: newType } = fields
@@ -173,7 +175,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
     onChange(newSchema)
   })
 
-  useSubscribe('propertyRequiredToggle', (params) => {
+  useMittSubscription(mitt, 'propertyRequiredToggle', (params) => {
     const { parentPath, fields } = params as ChangeEventParams
     const { name } = fields
     const newSchema = produce(jsonSchema, (draft) => {
@@ -197,7 +199,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
     onChange(newSchema)
   })
 
-  useSubscribe('propertyOptionsChange', (params) => {
+  useMittSubscription(mitt, 'propertyOptionsChange', (params) => {
     const { path, fields } = params as ChangeEventParams
     const newSchema = produce(jsonSchema, (draft) => {
       const schema = findPropertyWithPath(draft, path) as Field
@@ -207,7 +209,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
     onChange(newSchema)
   })
 
-  useSubscribe('propertyDelete', (params) => {
+  useMittSubscription(mitt, 'propertyDelete', (params) => {
     const { parentPath, fields } = params as ChangeEventParams
     const { name } = fields
     const newSchema = produce(jsonSchema, (draft) => {
@@ -228,7 +230,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
     onChange(newSchema)
   })
 
-  useSubscribe('addField', (params) => {
+  useMittSubscription(mitt, 'addField', (params) => {
     if (advancedEditing) setAdvancedEditing(false)
     setBackupSchema(jsonSchema)
     const { path } = params as AddEventParams
@@ -257,7 +259,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
     onChange(newSchema)
   })
 
-  useSubscribe('fieldChange', (params) => {
+  useMittSubscription(mitt, 'fieldChange', (params) => {
     let samePropertyNameError = false
     const { parentPath, oldFields, fields } = params as ChangeEventParams
     const newSchema = produce(jsonSchema, (draft) => {
@@ -270,7 +272,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
           const properties = parentSchema.properties
           if (properties[newName]) {
             toast.error(
-              t(($) => $['nodes.llm.jsonSchema.fieldNameAlreadyExists'], { ns: 'workflow' }),
+              t(($) => $['nodes.llm.jsonSchema.fieldNameAlreadyExists'], { ns: 'workflowModels' }),
             )
             samePropertyNameError = true
           }
@@ -367,7 +369,7 @@ export const useSchemaNodeOperations = (props: VisualEditorProps) => {
           const properties = parentSchema.items.properties || {}
           if (properties[newName]) {
             toast.error(
-              t(($) => $['nodes.llm.jsonSchema.fieldNameAlreadyExists'], { ns: 'workflow' }),
+              t(($) => $['nodes.llm.jsonSchema.fieldNameAlreadyExists'], { ns: 'workflowModels' }),
             )
             samePropertyNameError = true
           }

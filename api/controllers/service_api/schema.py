@@ -6,18 +6,15 @@ definitions without changing the Pydantic models used for runtime validation.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from copy import deepcopy
 from typing import Annotated, Any, cast
 
 from flask_restx import Namespace
 from pydantic import BaseModel, WithJsonSchema
 
-from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
-
 USER_DESCRIPTION = (
-    "User identifier, unique within the application. This identifier scopes data access; resources created with "
-    "one `user` value are only visible when queried with the same `user` value."
+    "End-user identifier, defined by your app and unique within it. Identifies the end user for this request. "
+    "See [End User Identity](/api-reference/guides/end-user-identity) for endpoint-specific access rules."
 )
 SCOPED_TASK_STOP_USER_DESCRIPTION = (
     "End-user identifier, defined by your app and unique within it. Send the same `user` value used for the original "
@@ -162,14 +159,6 @@ def json_or_event_stream_response(namespace: Namespace):
 
 def event_stream_response(namespace: Namespace):
     return namespace.doc(produces=["text/event-stream"])
-
-
-def binary_response(namespace: Namespace, media_type: str | Sequence[str]):
-    media_types = [media_type] if isinstance(media_type, str) else list(media_type)
-    return namespace.doc(
-        produces=media_types,
-        vendor={BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY: media_types},
-    )
 
 
 def _json_user_required(view_func) -> bool:
