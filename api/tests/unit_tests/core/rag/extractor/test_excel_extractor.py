@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell.cell import Cell, MergedCell
 from openpyxl.drawing.image import Image as WorksheetImage
 from openpyxl.worksheet.worksheet import Worksheet
 from PIL import Image
@@ -295,6 +296,40 @@ class TestExcelExtractor:
             ExtractedImage(content=image_bytes, extension="png", mime_type="image/png"),
             ExtractedImage(content=image_bytes, extension="png", mime_type="image/png"),
         ]
+
+    def test_extract_xlsx_skips_blank_rows_between_image_anchors(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        workbook, sheet = _workbook_with_rows([("Title",), ("Question", "Answer", "Image"), ("Q1", "A1")])
+        image_bytes = _png_bytes()
+        # Insert out of order, with two images on one row and two outside the table.
+        for anchor in ("C100000", "C12", "B12", "C1", "D50000"):
+            _add_png(sheet, image_bytes, anchor)
+        path = tmp_path / "sparse.xlsx"
+        workbook.save(path)
+        workbook.close()
+
+        loaded = load_workbook(path, data_only=True)
+        worksheet = loaded["Data"]
+        real_cell = worksheet.cell
+
+        def guarded_cell(row: int, column: int) -> Cell | MergedCell:
+            assert not 12 < row < 100_000, f"unexpected blank row {row}"
+            return real_cell(row=row, column=column)
+
+        monkeypatch.setattr(worksheet, "cell", guarded_cell)
+        monkeypatch.setattr(excel_module, "load_workbook", lambda *_args, **_kwargs: loaded)
+        writer = _RecordingImageWriter()
+
+        docs = ExcelExtractor(str(path), image_writer=writer).extract()
+
+        assert [doc.page_content for doc in docs] == [
+            '"Question":"Q1";"Answer":"A1";"Image":""',
+            '"Question":"";"Answer":"![image](http://files.local/files/image-3/file-preview)";'
+            '"Image":"![image](http://files.local/files/image-2/file-preview)"',
+            '"Question":"";"Answer":"";"Image":"![image](http://files.local/files/image-1/file-preview)"',
+        ]
+        assert len(writer.calls) == 3
 
     def test_extract_xls_path(self, monkeypatch: pytest.MonkeyPatch) -> None:
         class FakeExcelFile:

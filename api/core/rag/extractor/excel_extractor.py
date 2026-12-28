@@ -10,10 +10,13 @@ import hashlib
 import logging
 import mimetypes
 import os
+from collections.abc import Collection, Iterator
 from typing import TypedDict, override
 
 import pandas as pd
 from openpyxl import load_workbook
+from openpyxl.cell.cell import Cell, MergedCell
+from openpyxl.worksheet.worksheet import Worksheet
 
 from core.rag.extractor.extractor_base import BaseExtractor
 from core.rag.models.document import Document
@@ -88,12 +91,7 @@ class ExcelExtractor(BaseExtractor):
                         if self._image_writer is not None
                         else {}
                     )
-                    # Image-only rows below the last populated cell have no cells of their own.
-                    image_rows = [anchor_row for anchor_row, _ in sheet_image_map]
-                    max_row = max([sheet.max_row or 0, *image_rows]) if image_rows else None
-                    for row in sheet.iter_rows(
-                        min_row=start_row, max_row=max_row, max_col=max_col_idx, values_only=False
-                    ):
+                    for row in self._iter_xlsx_rows(sheet, start_row, max_col_idx, sheet_image_map):
                         page_content = []
                         row_has_content = False
                         for col_idx, cell in enumerate(row):
@@ -151,6 +149,19 @@ class ExcelExtractor(BaseExtractor):
             raise ValueError(f"Unsupported file extension: {file_extension}")
 
         return documents
+
+    @staticmethod
+    def _iter_xlsx_rows(
+        sheet: Worksheet, start_row: int, max_col: int, image_anchors: Collection[tuple[int, int]]
+    ) -> Iterator[tuple[Cell | MergedCell, ...]]:
+        last_row = sheet.max_row
+        yield from sheet.iter_rows(min_row=start_row, max_row=last_row, max_col=max_col)
+        if not image_anchors:
+            return
+
+        # Drawings don't extend max_row. Scanning to the last anchor would create every cell in the gap.
+        for row in sorted({row for row, _ in image_anchors if row > last_row}):
+            yield from sheet.iter_rows(min_row=row, max_row=row, max_col=max_col)
 
     def _extract_images_from_sheet(
         self, sheet_name: str, sheet, valid_columns: set[int], min_row: int
