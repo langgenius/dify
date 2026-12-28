@@ -1,18 +1,18 @@
-'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { ModelConfig } from '../../../types'
 import type { MultipleRetrievalConfig, SingleRetrievalConfig } from '../types'
 import type { ModelParameterModalProps } from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import type { DatasetConfigs } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo, useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigRetrievalContent from '@/app/components/app/configuration/dataset-config/params-config/config-content'
 import { DATASET_DEFAULT } from '@/config'
 import { RETRIEVE_TYPE } from '@/types/app'
 
-type Props = {
+type Props = Pick<PopoverProps, 'modal'> & {
   payload: {
     retrieval_mode: RETRIEVE_TYPE
     multiple_retrieval_config?: MultipleRetrievalConfig
@@ -25,9 +25,8 @@ type Props = {
   onSingleRetrievalModelParamsChange?: ModelParameterModalProps['onCompletionParamsChange']
   readonly?: boolean
   preserveRetrievalMode?: boolean
-  modal?: boolean
-  rerankModalOpen: boolean
-  onRerankModelOpenChange: (open: boolean) => void
+  rerankModalOpen: NonNullable<PopoverProps['open']>
+  onRerankModelOpenChange: NonNullable<PopoverProps['onOpenChange']>
   selectedDatasets: DatasetDetailWithPartialMembersResponse[]
 }
 
@@ -47,13 +46,6 @@ const RetrievalConfig = ({
 }: Props) => {
   const { t } = useTranslation(['dataset'])
   const { retrieval_mode, multiple_retrieval_config } = payload
-
-  const handleOpen = useCallback(
-    (newOpen: boolean) => {
-      onRerankModelOpenChange(newOpen)
-    },
-    [onRerankModelOpenChange],
-  )
 
   const datasetConfigs = useMemo(() => {
     const { reranking_model, top_k, score_threshold, reranking_mode, weights, reranking_enable } =
@@ -83,42 +75,39 @@ const RetrievalConfig = ({
     }
   }, [retrieval_mode, multiple_retrieval_config])
 
-  const handleChange = useCallback(
-    (configs: DatasetConfigs, isRetrievalModeChange?: boolean) => {
-      // Legacy code, for compatibility, have to keep it
-      if (isRetrievalModeChange) {
-        onRetrievalModeChange(configs.retrieval_model)
-        return
-      }
-      onMultipleRetrievalConfigChange({
-        top_k: configs.top_k,
-        score_threshold: configs.score_threshold_enabled
-          ? (configs.score_threshold ?? DATASET_DEFAULT.score_threshold)
-          : null,
-        reranking_model:
-          retrieval_mode === RETRIEVE_TYPE.oneWay
+  const handleChange = (configs: DatasetConfigs, isRetrievalModeChange?: boolean) => {
+    // Legacy code, for compatibility, have to keep it
+    if (isRetrievalModeChange) {
+      onRetrievalModeChange(configs.retrieval_model)
+      return
+    }
+    onMultipleRetrievalConfigChange({
+      top_k: configs.top_k,
+      score_threshold: configs.score_threshold_enabled
+        ? (configs.score_threshold ?? DATASET_DEFAULT.score_threshold)
+        : null,
+      reranking_model:
+        retrieval_mode === RETRIEVE_TYPE.oneWay
+          ? undefined
+          : !configs.reranking_model?.reranking_provider_name
             ? undefined
-            : !configs.reranking_model?.reranking_provider_name
-              ? undefined
-              : {
-                  provider: configs.reranking_model?.reranking_provider_name,
-                  model: configs.reranking_model?.reranking_model_name,
-                },
-        reranking_mode: configs.reranking_mode,
-        weights: configs.weights,
-        reranking_enable: configs.reranking_enable,
-      })
-    },
-    [onMultipleRetrievalConfigChange, retrieval_mode, onRetrievalModeChange],
-  )
+            : {
+                provider: configs.reranking_model?.reranking_provider_name,
+                model: configs.reranking_model?.reranking_model_name,
+              },
+      reranking_mode: configs.reranking_mode,
+      weights: configs.weights,
+      reranking_enable: configs.reranking_enable,
+    })
+  }
 
   return (
     <Popover
       modal={modal}
       open={rerankModalOpen}
-      onOpenChange={(nextOpen) => {
+      onOpenChange={(nextOpen, eventDetails) => {
         if (readonly) return
-        handleOpen(nextOpen)
+        onRerankModelOpenChange(nextOpen, eventDetails)
       }}
     >
       <PopoverTrigger
@@ -156,4 +145,4 @@ const RetrievalConfig = ({
     </Popover>
   )
 }
-export default memo(RetrievalConfig)
+export default RetrievalConfig

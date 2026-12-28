@@ -52,7 +52,7 @@
   "nodes.humanInput.deliveryMethod.types.teams.description": "Invia richiesta di input via Teams",
   "nodes.humanInput.deliveryMethod.types.teams.title": "Teams",
   "nodes.humanInput.deliveryMethod.types.webapp.description": "Mostra all'utente finale nella webapp",
-  "nodes.humanInput.deliveryMethod.types.webapp.title": "Webapp",
+  "nodes.humanInput.deliveryMethod.types.webapp.title": "App web",
   "nodes.humanInput.deliveryMethod.upgradeTip": "Sblocca la consegna via Email per l'Input Umano",
   "nodes.humanInput.deliveryMethod.upgradeTipContent": "Invia richieste di conferma via email prima che gli agenti agiscano — utile per flussi di lavoro di pubblicazione e approvazione.",
   "nodes.humanInput.deliveryMethod.upgradeTipHide": "Ignora",

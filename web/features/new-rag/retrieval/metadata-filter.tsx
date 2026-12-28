@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   KnowledgeFsRetrievalCustomMetadataCondition as Condition,
   KnowledgeFsRetrievalCustomMetadataFilter as Filter,

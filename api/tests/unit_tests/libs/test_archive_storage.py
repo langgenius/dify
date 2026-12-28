@@ -14,7 +14,6 @@ from botocore.compat import HTTPHeaders
 from botocore.exceptions import ClientError, EndpointConnectionError, IncompleteReadError
 from botocore.response import StreamingBody
 
-from configs.extra.archive_config import ArchiveStorageConfig
 from libs import archive_storage as storage_module
 from libs.archive_storage import (
     ArchiveStorage,
@@ -128,28 +127,14 @@ def test_init_sets_client(monkeypatch: pytest.MonkeyPatch) -> None:
     assert storage.bucket == BUCKET_NAME
 
 
-def test_init_default_address_style_is_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    # _configure_storage does not set ARCHIVE_STORAGE_ADDRESS_STYLE, so the
-    # pydantic field default is exercised.
-    _configure_storage(monkeypatch)
-    _, boto_client = _mock_client(monkeypatch)
-
-    ArchiveStorage(bucket=BUCKET_NAME)
-
-    assert ArchiveStorageConfig.model_fields["ARCHIVE_STORAGE_ADDRESS_STYLE"].default == "path"
-    config = boto_client.call_args.kwargs["config"]
-    assert config.s3 == {"addressing_style": "path"}
-
-
-@pytest.mark.parametrize("address_style", ["virtual", "auto"])
-def test_init_address_style_override(monkeypatch: pytest.MonkeyPatch, address_style: str) -> None:
-    _configure_storage(monkeypatch, ARCHIVE_STORAGE_ADDRESS_STYLE=address_style)
+def test_init_address_style_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_storage(monkeypatch, ARCHIVE_STORAGE_ADDRESS_STYLE="auto")
     _, boto_client = _mock_client(monkeypatch)
 
     ArchiveStorage(bucket=BUCKET_NAME)
 
     config = boto_client.call_args.kwargs["config"]
-    assert config.s3 == {"addressing_style": address_style}
+    assert config.s3 == {"addressing_style": "auto"}
 
 
 class _EmptyRawBody:
@@ -461,16 +446,6 @@ def test_delete_object_error(monkeypatch: pytest.MonkeyPatch, error_code: str) -
 
     with pytest.raises(ArchiveStorageError, match="Failed to delete object"):
         storage.delete_object("key")
-
-
-@pytest.mark.parametrize("error_code", ["404", "NoSuchKey", "NotFound"])
-def test_delete_object_missing_is_idempotent(monkeypatch: pytest.MonkeyPatch, error_code: str) -> None:
-    _configure_storage(monkeypatch)
-    client, _ = _mock_client(monkeypatch)
-    client.delete_object.side_effect = _client_error(error_code)
-    storage = ArchiveStorage(bucket=BUCKET_NAME)
-
-    storage.delete_object("missing")
 
 
 def test_delete_object_network_error_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:

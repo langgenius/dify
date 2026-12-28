@@ -1,5 +1,3 @@
-'use client'
-
 import type { NetworkAccessGroupCurrentIpCheckResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AccessControlPolicy } from './draft'
 import { Button } from '@langgenius/dify-ui/button'
@@ -214,7 +212,7 @@ export function AccessControlPolicyField({
             </SelectValue>
             <SelectIcon />
           </SelectTrigger>
-          <SelectContent className="max-w-[var(--anchor-width)] min-w-[var(--anchor-width)]">
+          <SelectContent className="max-w-(--anchor-width) min-w-(--anchor-width)">
             {policyOptions}
           </SelectContent>
         </Select>

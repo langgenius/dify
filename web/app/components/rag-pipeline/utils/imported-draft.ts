@@ -23,7 +23,7 @@ export async function prepareNewPipeline(
 ) {
   const [draft] = await Promise.all([
     prepareImportedPipelineDraft(pipelineId).catch(reportRequestError),
-    checkDependencies(pipelineId, true),
+    checkDependencies(pipelineId, true).catch(reportRequestError),
   ])
   if (draft) importedPipelineDraft.prepare(pipelineId, draft)
 }

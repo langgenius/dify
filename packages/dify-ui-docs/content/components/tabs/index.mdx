@@ -16,7 +16,7 @@ import { TabsHeroDemo } from './demos/hero'
 
 - Use `Tabs` when the choice swaps the panel it controls, whatever the control looks like. Use `SegmentedControl` for a mode or filter applied to content that stays in place, and links for navigation between pages.
 - Give `TabsList` an accessible name with `aria-label` or `aria-labelledby` when the page has more than one tab list or no heading introduces it. Each `TabsPanel` takes its name from its tab.
-- Place `TabsIndicator` inside `TabsList`. It draws the active underline and slides between tabs; tabs do not draw their own. The list has no baseline of its own; add `border-b border-divider-subtle` when it sits directly above its panels.
+- Place `TabsIndicator` inside `TabsList` to underline the active tab. Add `border-b border-divider-subtle` to the list when it sits directly above its panels.
 - Keep tab labels short and on one line. Disable a tab that is temporarily unavailable rather than removing it, so the set of sections stays stable.
 - `TabsPanel` has no padding. Add spacing on the panel so its inset focus ring keeps clear of the content.
 

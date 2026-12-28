@@ -74,7 +74,9 @@ it('deletes an IM channel through the settings API only after confirmation and r
     const imCard = page.getByRole('group', { name: 'Feishu', exact: true })
     await expect.element(imCard).toMatchTextContent(/saved-tenant/)
     await imCard.getByRole('button', { name: 'Delete Feishu' }).click()
-    const confirmation = page.getByRole('alertdialog', { name: 'Delete Feishu channel?' })
+    const confirmation = page.getByRole('alertdialog', {
+      name: 'Delete Feishu notification channel?',
+    })
     await expect.element(confirmation).toBeVisible()
     expect(removeChannel).not.toHaveBeenCalled()
     await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click()

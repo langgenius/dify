@@ -7,10 +7,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import VectorSpaceAdmissionAlert from '@/app/components/datasets/common/vector-space-admission-alert'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import IndexingProgressItem from './indexing-progress-item'
@@ -69,7 +69,7 @@ const ActionButtons = ({
   return (
     <div className="mt-6 flex flex-wrap items-center gap-2 py-2">
       <Link
-        href={apiReferenceUrl}
+        to={apiReferenceUrl}
         target="_blank"
         rel="noopener noreferrer"
         className={cn(buttonVariants(), 'w-fit')}
@@ -78,7 +78,7 @@ const ActionButtons = ({
         <span>Access the API</span>
       </Link>
       <Link
-        href={documentsHref}
+        to={documentsHref}
         className={cn(buttonVariants({ variant: 'primary' }), 'w-fit')}
         onClick={onNavigateToDocuments}
       >

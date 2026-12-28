@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import { Markdown } from '@/app/components/base/markdown'
 
 type SubmittedContentProps = {
@@ -13,4 +12,4 @@ const SubmittedContent = ({ content }: SubmittedContentProps) => {
   )
 }
 
-export default memo(SubmittedContent)
+export default SubmittedContent

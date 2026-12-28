@@ -13,6 +13,7 @@ import { createElement } from 'react'
 import { InputVarType } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createDeferred } from '@/test/deferred'
 import { createTestQueryClient } from '@/test/query-client'
 import { isParametersOutdated, useConfigureButton } from '../use-configure-button'
 
@@ -304,20 +305,20 @@ describe('useConfigureButton', () => {
         wrapper,
       })
 
-      expect(result.current.payload).toMatchObject({
+      expect(result.current.createPayload).toMatchObject({
         icon: createMockEmoji(),
         label: 'Test Workflow',
         name: '',
         description: 'Test workflow description',
         workflow_app_id: 'app-123',
       })
-      expect(result.current.payload.parameters).toHaveLength(1)
-      expect(result.current.payload.parameters[0]).toMatchObject({
+      expect(result.current.createPayload.parameters).toHaveLength(1)
+      expect(result.current.createPayload.parameters[0]).toMatchObject({
         name: 'test_var',
         form: 'llm',
         description: '',
       })
-      expect(result.current.payload.outputParameters[0]).toMatchObject({
+      expect(result.current.createPayload.outputParameters[0]).toMatchObject({
         name: 'output_var',
         source: { nodeId: 'end-1', nodeTitle: 'Success End', outputIndex: 0 },
       })
@@ -329,7 +330,7 @@ describe('useConfigureButton', () => {
         { wrapper },
       )
 
-      expect(result.current.payload).toMatchObject({
+      expect(result.current.getUpdatePayload(createMockDetail())).toMatchObject({
         icon: createMockEmoji(),
         label: 'Test Tool',
         name: 'test_tool',
@@ -338,38 +339,26 @@ describe('useConfigureButton', () => {
         privacy_policy: 'https://example.com/privacy',
         labels: ['label1'],
       })
-      expect(result.current.payload.parameters[0]).toMatchObject({
+      expect(result.current.getUpdatePayload(createMockDetail()).parameters[0]).toMatchObject({
         name: 'test_var',
         description: 'Test variable description',
         form: 'llm',
       })
-      expect(result.current.payload.outputParameters).toEqual([
+      expect(result.current.getUpdatePayload(createMockDetail()).outputParameters).toEqual([
         expect.objectContaining({ name: 'output_var', description: 'Output description' }),
       ])
     })
 
-    it('should return empty parameters when published without detail', () => {
-      queryClient.removeQueries({ queryKey: detailKey })
-      const { result } = renderHook(
-        () => useConfigureButton(createDefaultOptions({ published: true })),
-        { wrapper },
-      )
-
-      expect(result.current.payload.parameters).toHaveLength(0)
-      expect(result.current.payload.outputParameters).toHaveLength(0)
-    })
-
-    it('should handle undefined output_schema in detail', () => {
-      const detail = createMockDetailResponse()
-      detail.tool.output_schema = undefined
-      queryClient.setQueryData(detailKey, detail)
+    it('should handle outputs the detail schema does not describe', () => {
+      const detail = createMockDetail()
+      detail.tool.output_schema = { type: 'object', properties: {} }
 
       const { result } = renderHook(
         () => useConfigureButton(createDefaultOptions({ published: true })),
         { wrapper },
       )
 
-      expect(result.current.payload.outputParameters[0]).toMatchObject({
+      expect(result.current.getUpdatePayload(detail).outputParameters[0]).toMatchObject({
         name: 'output_var',
         description: '',
       })
@@ -387,7 +376,7 @@ describe('useConfigureButton', () => {
         { wrapper },
       )
 
-      expect(result.current.payload.parameters[0]!.type).toBe('string')
+      expect(result.current.getUpdatePayload(createMockDetail()).parameters[0]!.type).toBe('string')
     })
   })
 
@@ -401,13 +390,14 @@ describe('useConfigureButton', () => {
         { wrapper },
       )
 
-      await act(async () => {
-        await result.current.handleCreate(
+      act(() => {
+        result.current.handleCreate(
           createMockRequest({ workflow_app_id: 'app-123' }) as WorkflowToolProviderRequest & {
             workflow_app_id: string
           },
         )
       })
+      await waitFor(() => expect(mockToastNotify).toHaveBeenCalled())
 
       expect(handlePublish).toHaveBeenCalledOnce()
       expect(mockCreateWorkflowToolProvider).toHaveBeenCalledOnce()
@@ -423,13 +413,14 @@ describe('useConfigureButton', () => {
         { wrapper },
       )
 
-      await act(async () => {
-        await result.current.handleCreate(
+      act(() => {
+        result.current.handleCreate(
           createMockRequest({ workflow_app_id: 'app-123' }) as WorkflowToolProviderRequest & {
             workflow_app_id: string
           },
         )
       })
+      await waitFor(() => expect(mockToastNotify).toHaveBeenCalled())
 
       expect(mockCreateWorkflowToolProvider).not.toHaveBeenCalled()
       expect(mockToastNotify).toHaveBeenCalledWith({ type: 'error', message: 'Publish failed' })
@@ -444,13 +435,14 @@ describe('useConfigureButton', () => {
         { wrapper },
       )
 
-      await act(async () => {
-        await result.current.handleCreate(
+      act(() => {
+        result.current.handleCreate(
           createMockRequest({ workflow_app_id: 'app-123' }) as WorkflowToolProviderRequest & {
             workflow_app_id: string
           },
         )
       })
+      await waitFor(() => expect(mockToastNotify).toHaveBeenCalled())
 
       expect(mockCreateWorkflowToolProvider).toHaveBeenCalledWith({
         body: createMockRequest({ workflow_app_id: 'app-123' }),
@@ -468,13 +460,14 @@ describe('useConfigureButton', () => {
         wrapper,
       })
 
-      await act(async () => {
-        await result.current.handleCreate(
+      act(() => {
+        result.current.handleCreate(
           createMockRequest({ workflow_app_id: 'app-123' }) as WorkflowToolProviderRequest & {
             workflow_app_id: string
           },
         )
       })
+      await waitFor(() => expect(mockToastNotify).toHaveBeenCalled())
 
       expect(mockToastNotify).toHaveBeenCalledWith({ type: 'error', message: 'Create failed' })
       expect(isInvalidated(workflowToolsKey)).toBe(false)
@@ -501,9 +494,10 @@ describe('useConfigureButton', () => {
         { wrapper },
       )
 
-      await act(async () => {
-        await result.current.handleUpdate(createMockRequest({ workflow_tool_id: 'tool-456' }))
+      act(() => {
+        result.current.handleUpdate(createMockRequest({ workflow_tool_id: 'tool-456' }))
       })
+      await waitFor(() => expect(mockToastNotify).toHaveBeenCalled())
 
       expect(handlePublish).toHaveBeenCalled()
       expect(mockSaveWorkflowToolProvider).toHaveBeenCalledWith({
@@ -514,6 +508,33 @@ describe('useConfigureButton', () => {
       expect(isInvalidated(detailKey)).toBe(true)
       expect(mockToastNotify).toHaveBeenCalledWith({ type: 'success', message: expect.any(String) })
       expect(onConfigured).toHaveBeenCalled()
+    })
+
+    it('should stay saving from the publish until the save settles', async () => {
+      const publishing = createDeferred<void>()
+      const saving = createDeferred<object>()
+      mockSaveWorkflowToolProvider.mockReturnValue(saving.promise)
+      const { result } = renderHook(
+        () =>
+          useConfigureButton(
+            createDefaultOptions({ published: true, handlePublish: () => publishing.promise }),
+          ),
+        { wrapper },
+      )
+      expect(result.current.isSaving).toBe(false)
+
+      act(() => {
+        result.current.handleUpdate(createMockRequest({ workflow_tool_id: 'tool-456' }))
+      })
+      await waitFor(() => expect(result.current.isSaving).toBe(true))
+      expect(mockSaveWorkflowToolProvider).not.toHaveBeenCalled()
+
+      await act(async () => publishing.resolve())
+      await waitFor(() => expect(mockSaveWorkflowToolProvider).toHaveBeenCalledOnce())
+      expect(result.current.isSaving).toBe(true)
+
+      await act(async () => saving.resolve({}))
+      await waitFor(() => expect(result.current.isSaving).toBe(false))
     })
 
     it('should show error toast when publish fails', async () => {
@@ -529,9 +550,10 @@ describe('useConfigureButton', () => {
         { wrapper },
       )
 
-      await act(async () => {
-        await result.current.handleUpdate(createMockRequest())
+      act(() => {
+        result.current.handleUpdate(createMockRequest())
       })
+      await waitFor(() => expect(mockToastNotify).toHaveBeenCalled())
 
       expect(mockToastNotify).toHaveBeenCalledWith({ type: 'error', message: 'Publish failed' })
     })
@@ -543,9 +565,10 @@ describe('useConfigureButton', () => {
         { wrapper },
       )
 
-      await act(async () => {
-        await result.current.handleUpdate(createMockRequest({ workflow_tool_id: 'tool-456' }))
+      act(() => {
+        result.current.handleUpdate(createMockRequest({ workflow_tool_id: 'tool-456' }))
       })
+      await waitFor(() => expect(mockToastNotify).toHaveBeenCalled())
 
       expect(mockToastNotify).toHaveBeenCalledWith({ type: 'error', message: 'Save failed' })
       expect(isInvalidated(workflowToolsKey)).toBe(false)
@@ -599,8 +622,8 @@ describe('useConfigureButton', () => {
         { wrapper },
       )
 
-      expect(result.current.payload.parameters).toHaveLength(0)
-      expect(result.current.payload.outputParameters).toHaveLength(0)
+      expect(result.current.createPayload.parameters).toHaveLength(0)
+      expect(result.current.createPayload.outputParameters).toHaveLength(0)
     })
   })
 })

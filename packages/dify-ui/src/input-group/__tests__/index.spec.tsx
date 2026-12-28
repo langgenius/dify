@@ -5,8 +5,9 @@ import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '../../field'
+import { Input } from '../../input'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../../popover'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '../index'
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../index'
 
 export function InputGroupInputTypeExamples() {
   // @ts-expect-error InputGroupInput requires a native input host
@@ -291,7 +292,7 @@ describe('InputGroup interactive flows', () => {
         <FieldLabel>Repository URL</FieldLabel>
         <InputGroup>
           <InputGroupInput defaultValue="invalid repository" />
-          <InputGroupAddon className="pe-0">https://</InputGroupAddon>
+          <InputGroupAddon>https://</InputGroupAddon>
         </InputGroup>
         <FieldError match>Please enter a valid repository URL.</FieldError>
       </Field>,
@@ -305,6 +306,87 @@ describe('InputGroup interactive flows', () => {
   })
 })
 
+describe('prop: size', () => {
+  it.each([
+    { size: 'sm' as const, buttonSize: 20 },
+    { size: 'md' as const, buttonSize: 20 },
+    { size: 'lg' as const, buttonSize: 24 },
+  ])('should size InputGroupButton from a $size group', async ({ size, buttonSize }) => {
+    const screen = await render(
+      <InputGroup size={size}>
+        <InputGroupInput aria-label="Query" />
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton aria-label="Clear">
+            <span aria-hidden="true" className="i-ri-close-line size-4" />
+          </InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>,
+    )
+
+    expect(
+      screen.getByRole('button', { name: 'Clear' }).element().getBoundingClientRect().height,
+    ).toBe(buttonSize)
+  })
+
+  it.each([{ size: 'sm' as const }, { size: 'md' as const }, { size: 'lg' as const }])(
+    'should match a standalone Input of size $size in height and text position',
+    async ({ size }) => {
+      const screen = await render(
+        <div className="grid w-80 gap-2">
+          <Input size={size} aria-label="Standalone" />
+          <InputGroup size={size} data-testid="group">
+            <InputGroupInput aria-label="Grouped" />
+          </InputGroup>
+        </div>,
+      )
+      const standalone = screen.getByRole('textbox', { name: 'Standalone' }).element()
+      const group = screen.getByTestId('group').element()
+      const grouped = screen.getByRole('textbox', { name: 'Grouped' }).element()
+      const textStart = (input: Element, surface: Element) =>
+        input.getBoundingClientRect().left +
+        Number.parseFloat(getComputedStyle(input).borderInlineStartWidth) +
+        Number.parseFloat(getComputedStyle(input).paddingInlineStart) -
+        surface.getBoundingClientRect().left
+
+      expect(group.getBoundingClientRect().height).toBe(standalone.getBoundingClientRect().height)
+      expect(textStart(grouped, group)).toBe(textStart(standalone, standalone))
+      expect(getComputedStyle(grouped).fontSize).toBe(getComputedStyle(standalone).fontSize)
+    },
+  )
+
+  it('should shrink addon icons in the small group', async () => {
+    const screen = await render(
+      <div>
+        <InputGroup size="sm">
+          <InputGroupInput aria-label="Small" />
+          <InputGroupAddon>
+            <span
+              data-testid="small-icon"
+              className="i-dify-ui-ri-search-line size-4"
+              aria-hidden="true"
+            />
+          </InputGroupAddon>
+        </InputGroup>
+        <InputGroup>
+          <InputGroupInput aria-label="Medium" />
+          <InputGroupAddon>
+            <span
+              data-testid="medium-icon"
+              className="i-dify-ui-ri-search-line size-4"
+              aria-hidden="true"
+            />
+          </InputGroupAddon>
+        </InputGroup>
+      </div>,
+    )
+    const width = (testId: string) =>
+      screen.getByTestId(testId).element().getBoundingClientRect().width
+
+    expect(width('small-icon')).toBe(14)
+    expect(width('medium-icon')).toBe(16)
+  })
+})
+
 describe('accessibility', () => {
   it('has no axe violations across prefix, action, and invalid states in light and dark themes', async () => {
     await expectA11yThemes(() => (
@@ -313,7 +395,7 @@ describe('accessibility', () => {
           <FieldLabel>Repository URL</FieldLabel>
           <InputGroup>
             <InputGroupInput placeholder="github.com/langgenius/dify" />
-            <InputGroupAddon className="pe-0">https://</InputGroupAddon>
+            <InputGroupAddon>https://</InputGroupAddon>
           </InputGroup>
           <FieldDescription>Fixed prefix is not part of the input value.</FieldDescription>
         </Field>
@@ -332,7 +414,7 @@ describe('accessibility', () => {
           <FieldLabel>Invalid URL</FieldLabel>
           <InputGroup>
             <InputGroupInput defaultValue="invalid repository" />
-            <InputGroupAddon className="pe-0">https://</InputGroupAddon>
+            <InputGroupAddon>https://</InputGroupAddon>
           </InputGroup>
           <FieldError match>Please enter a valid repository URL.</FieldError>
         </Field>
