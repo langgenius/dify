@@ -389,14 +389,13 @@ describe('KnowledgeFS view', () => {
     expect(api.knowledgeSpaces).not.toHaveBeenCalled()
   })
 
-  it('renders the view switcher before KnowledgeFS capabilities resolve', () => {
+  it('renders the view switcher before KnowledgeFS capabilities resolve', async () => {
     api.knowledgeFsFeatures.mockReturnValue(new Promise(() => {}))
     setup({ features: { enable_knowledge_fs: true }, knowledgeFsFeatures: null })
 
-    expect(screen.getByRole('radio', { name: 'knowledgeSpace.view.classic' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
+    expect(
+      await screen.findByRole('radio', { name: 'knowledgeSpace.view.classic' }),
+    ).toHaveAttribute('aria-checked', 'true')
   })
 
   it('switches to the Agent view and back while keeping other URL filters', async () => {
@@ -405,10 +404,9 @@ describe('KnowledgeFS view', () => {
       undefined,
       '?creator_ids=creator-1',
     )
-    expect(screen.getByRole('radio', { name: 'knowledgeSpace.view.classic' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
+    expect(
+      await screen.findByRole('radio', { name: 'knowledgeSpace.view.classic' }),
+    ).toHaveAttribute('aria-checked', 'true')
 
     await user.click(screen.getByRole('radio', agentView))
     expect(await screen.findByRole('region', { name: 'knowledgeSpace.new' })).toBeInTheDocument()
@@ -427,7 +425,7 @@ describe('KnowledgeFS view', () => {
 
   it('keeps focus on the view switcher when switching with the keyboard', async () => {
     const { user } = setup({ features: { enable_knowledge_fs: true } })
-    const classic = screen.getByRole('radio', { name: 'knowledgeSpace.view.classic' })
+    const classic = await screen.findByRole('radio', { name: 'knowledgeSpace.view.classic' })
 
     act(() => classic.focus())
     await user.keyboard('{ArrowRight}')

@@ -248,7 +248,9 @@ describe('McpAuthorizePage', () => {
       expect(await screen.findByRole('combobox', { name: /workspace/i })).toBeInTheDocument()
       expect(screen.queryByRole('radiogroup', { name: /reach/i }) !== null).toBe(reachChoice)
       expect(screen.queryByRole('radiogroup', { name: /access/i }) !== null).toBe(accessChoice)
-      expect(screen.queryByText(/choose the knowledge bases/i) !== null).toBe(picker)
+      await waitFor(() =>
+        expect(screen.queryByText(/choose the knowledge bases/i) !== null).toBe(picker),
+      )
     },
   )
 
