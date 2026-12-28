@@ -1,5 +1,5 @@
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 from core.tools.entities.tool_entities import WorkflowToolParameterConfiguration
 from core.tools.workflow_as_tool.configuration_models import WorkflowToolGraph
@@ -17,7 +17,8 @@ class WorkflowToolConfigurationUtils:
         start_node = next((node for node in parsed.nodes if node.data.type == "start"), None)
         if start_node is None:
             return []
-        return [VariableEntity.model_validate(variable) for variable in start_node.data.variables]
+        variables = cast(list[dict[str, Any]], start_node.data.variables)
+        return [VariableEntity.model_validate(variable) for variable in variables]
 
     @classmethod
     def get_workflow_graph_output(cls, graph: Mapping[str, Any]) -> Sequence[OutputVariableEntity]:
@@ -32,7 +33,8 @@ class WorkflowToolConfigurationUtils:
             if node.data.type != "end":
                 continue
 
-            for output in node.data.outputs:
+            outputs = cast(list[dict[str, Any]], node.data.outputs)
+            for output in outputs:
                 entity = OutputVariableEntity.model_validate(output)
                 variable = entity.variable
 
