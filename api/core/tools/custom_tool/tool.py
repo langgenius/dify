@@ -15,6 +15,7 @@ from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import ToolEntity, ToolInvokeMessage, ToolProviderType
 from core.tools.errors import ToolInvokeError, ToolParameterValidationError, ToolProviderCredentialValidationError
 from graphon.file.file_manager import download
+from libs.http_headers import content_type_media_type
 
 API_TOOL_DEFAULT_TIMEOUT = (
     int(getenv("API_TOOL_DEFAULT_CONNECT_TIMEOUT", "10")),
@@ -272,10 +273,11 @@ class ApiTool(Tool):
 
         # parse http body data if needed
         if "Content-Type" in headers:
-            content_type_clean = headers["Content-Type"].split(";")[0].strip().lower()
-            if content_type_clean == "application/json" or content_type_clean.endswith("+json"):
+            # Compare the media type alone so declared parameters (e.g., charset) still match
+            media_type = content_type_media_type(headers["Content-Type"])
+            if media_type == "application/json" or media_type.endswith("+json"):
                 body = json.dumps(body)
-            elif content_type_clean == "application/x-www-form-urlencoded":
+            elif media_type == "application/x-www-form-urlencoded":
                 body = urlencode(
                     [
                         (name, item)

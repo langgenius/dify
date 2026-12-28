@@ -1,43 +1,36 @@
-'use client'
-
-import type { RecommendedAppInfoResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { ReactNode } from 'react'
+import type { StoredAppIcon } from './resolve'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { cva } from 'class-variance-authority'
-import { resolveEmoji } from '@/utils/emoji'
-
-type AppIconData = Pick<RecommendedAppInfoResponse, 'icon' | 'icon_type' | 'icon_background'> &
-  Partial<Pick<RecommendedAppInfoResponse, 'icon_url'>>
+import { AgentFaceArt } from '@/app/components/base/agent-faces/art'
+import { resolveAppIcon } from './resolve'
 
 export type AppIconProps = {
-  icon?: AppIconData | null
+  icon?: StoredAppIcon | null
   fallback?: { content: ReactNode; background?: string | null }
   size?: 'xs' | 'tiny' | 'small' | 'medium' | 'large' | 'xl' | 'xxl'
   shape?: 'square' | 'circle'
   className?: string
 } & ({ decorative?: true; label?: never } | { decorative: false; label: string })
 
-const appIconVariants = cva(
-  'flex shrink-0 grow-0 border-[0.5px] border-divider-regular leading-none',
-  {
-    variants: {
-      size: {
-        xs: 'size-4 rounded-sm text-xs',
-        tiny: 'size-6 rounded-md text-base',
-        small: 'size-8 rounded-lg text-xl',
-        medium: 'size-9 rounded-[10px] text-[22px]',
-        large: 'size-10 rounded-[10px] text-2xl',
-        xl: 'size-12 rounded-xl text-[28px]',
-        xxl: 'size-14 rounded-2xl text-[32px]',
-      },
-      shape: {
-        square: '',
-        circle: 'rounded-full',
-      },
+const appIconVariants = cva('border-[0.5px] border-divider-regular leading-none', {
+  variants: {
+    size: {
+      xs: 'size-4 rounded-sm text-xs',
+      tiny: 'size-6 rounded-md text-base',
+      small: 'size-8 rounded-lg text-xl',
+      medium: 'size-9 rounded-[10px] text-[22px]',
+      large: 'size-10 rounded-[10px] text-2xl',
+      xl: 'size-12 rounded-xl text-[28px]',
+      xxl: 'size-14 rounded-2xl text-[32px]',
+    },
+    shape: {
+      square: '',
+      circle: 'rounded-full',
     },
   },
-)
+})
 
 export default function AppIcon({
   icon,
@@ -48,10 +41,9 @@ export default function AppIcon({
   label,
   className,
 }: AppIconProps) {
-  const isImage = icon?.icon_type === 'image' || icon?.icon_type === 'link'
-  const src = icon?.icon_type === 'link' ? icon.icon : icon?.icon_url
-  const emoji = !icon?.icon_type || icon.icon_type === 'emoji' ? icon?.icon : undefined
-  const background = (!isImage && icon?.icon_background) || fallback?.background || '#FFEAD5'
+  const resolved = resolveAppIcon(icon)
+  const background =
+    (resolved?.type !== 'image' && icon?.icon_background) || fallback?.background || '#FFEAD5'
 
   return (
     <Avatar
@@ -60,10 +52,22 @@ export default function AppIcon({
       role={decorative ? undefined : 'img'}
       aria-label={decorative ? undefined : label}
     >
-      <AvatarFallback className="bg-transparent font-normal text-inherit" style={{ background }}>
-        {emoji ? resolveEmoji(emoji) : (fallback?.content ?? '🤖')}
-      </AvatarFallback>
-      {isImage && <AvatarImage src={src || undefined} alt="" className="object-fill" />}
+      {resolved?.type === 'face' ? (
+        <AgentFaceArt
+          face={resolved.face}
+          palette={resolved.palette}
+          background={icon?.icon_background}
+          shape={shape}
+          detail={size === 'xs' ? 'tiny' : size === 'tiny' || size === 'small' ? 'compact' : 'full'}
+        />
+      ) : (
+        <AvatarFallback className="bg-transparent font-normal text-inherit" style={{ background }}>
+          {resolved?.type === 'emoji' ? resolved.emoji : (fallback?.content ?? '🤖')}
+        </AvatarFallback>
+      )}
+      {resolved?.type === 'image' && (
+        <AvatarImage src={resolved.src} alt="" className="object-fill" />
+      )}
     </Avatar>
   )
 }

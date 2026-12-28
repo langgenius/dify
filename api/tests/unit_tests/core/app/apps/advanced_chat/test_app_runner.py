@@ -1,5 +1,6 @@
 import json
-from contextlib import contextmanager
+from collections.abc import Generator, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -13,10 +14,10 @@ from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat import app_runner as app_runner_module
 from core.app.apps.advanced_chat.app_runner import AdvancedChatAppRunner
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
-from core.app.entities.queue_entities import QueueAnnotationReplyEvent, QueueStopEvent
+from core.app.entities.queue_entities import QueueAnnotationReplyEvent, QueueStopEvent, QueueTextChunkEvent
 from core.moderation.base import ModerationError
 from factories import variable_factory
-from graphon.variables import SegmentType
+from graphon.variables import SegmentType, VariableBase
 from models import App as _app_runner_conversation_variables_App
 from models import Conversation as _app_runner_conversation_variables_Conversation
 from models import ConversationVariable
@@ -26,6 +27,7 @@ from models.model import AppMode, IconType, MessageAnnotation
 from models.model import Conversation as _app_runner_input_moderation_Conversation
 from models.model import Message as _app_runner_input_moderation_Message
 from models.workflow import Workflow, WorkflowType
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 """SQLite-backed conversation-variable synchronization tests for AdvancedChatAppRunner."""
 
@@ -37,7 +39,7 @@ VAR_1_ID = "33333333-3333-3333-3333-333333333333"
 VAR_2_ID = "33333333-3333-3333-3333-333333333334"
 
 
-def _variable(variable_id: str, name: str, value: str):
+def _variable(variable_id: str, name: str, value: str) -> VariableBase:
     return variable_factory.build_conversation_variable_from_mapping(
         {
             "id": variable_id,
@@ -48,7 +50,7 @@ def _variable(variable_id: str, name: str, value: str):
     )
 
 
-def _runner(workflow_variables: list[object]) -> AdvancedChatAppRunner:
+def _runner(workflow_variables: Sequence[VariableBase]) -> AdvancedChatAppRunner:
     workflow = Workflow(
         id="55555555-5555-5555-5555-555555555555",
         tenant_id="66666666-6666-6666-6666-666666666666",
@@ -64,6 +66,7 @@ def _runner(workflow_variables: list[object]) -> AdvancedChatAppRunner:
     return AdvancedChatAppRunner(
         application_generate_entity=MagicMock(),
         queue_manager=MagicMock(),
+        knowledge_retrieval=make_knowledge_retriever(),
         conversation=conversation,
         message=_app_runner_conversation_variables_Message(id="77777777-7777-7777-7777-777777777777"),
         dialogue_count=1,
@@ -83,7 +86,7 @@ def _bind_runner_sessions(monkeypatch: pytest.MonkeyPatch, sqlite_session: Sessi
     )
 
 
-def _persist_variable(session: Session, *, variable: object, conversation_id: str = CONVERSATION_ID) -> None:
+def _persist_variable(session: Session, *, variable: VariableBase, conversation_id: str = CONVERSATION_ID) -> None:
     session.add(
         ConversationVariable.from_variable(
             app_id=APP_ID,
@@ -168,7 +171,7 @@ class TestAppRunnerConversationVariablesCases:
         assert persisted[0].to_variable().id == author_id
 
 
-MINIMAL_GRAPH = {
+MINIMAL_GRAPH: dict[str, object] = {
     "nodes": [
         {
             "id": "start",
@@ -182,7 +185,7 @@ MINIMAL_GRAPH = {
 }
 
 
-def _patch_common_run_deps(runner: AdvancedChatAppRunner):
+def _patch_common_run_deps(runner: AdvancedChatAppRunner) -> AbstractContextManager[None]:
     """Context manager that patches common heavy deps used by run()."""
     return patch.multiple(
         "core.app.apps.advanced_chat.app_runner",
@@ -196,7 +199,7 @@ def _patch_common_run_deps(runner: AdvancedChatAppRunner):
 class TestAppRunnerInputModerationCases:
     @staticmethod
     @pytest.fixture
-    def build_runner(sqlite_session: Session):
+    def build_runner(sqlite_session: Session) -> AdvancedChatAppRunner:
         """Construct a minimal AdvancedChatAppRunner with heavy dependencies mocked."""
         app_id = str(uuid4())
         workflow_id = str(uuid4())
@@ -251,6 +254,7 @@ class TestAppRunnerInputModerationCases:
         runner = AdvancedChatAppRunner(
             application_generate_entity=gen,
             queue_manager=mock_queue_manager,
+            knowledge_retrieval=make_knowledge_retriever(),
             conversation=conversation,
             message=message,
             dialogue_count=1,
@@ -263,15 +267,40 @@ class TestAppRunnerInputModerationCases:
         return runner
 
     @staticmethod
-    def test_handle_input_moderation_stops_on_moderation_error(build_runner):
+    def test_run_replies_and_stops_when_input_is_moderated(build_runner: AdvancedChatAppRunner) -> None:
+        runner = build_runner
+        published: list[object] = []
+
+        with (
+            _patch_common_run_deps(runner),
+            patch.object(runner, "moderation_for_inputs", side_effect=ModerationError("blocked")),
+            patch.object(runner, "_publish_event", side_effect=published.append),
+            patch.object(runner, "_init_graph") as mock_init_graph,
+            patch.object(runner, "handle_annotation_reply") as mock_anno,
+        ):
+            assert runner.prepare() is None
+
+            mock_anno.assert_not_called()
+            mock_init_graph.assert_not_called()
+
+        assert published == [
+            QueueTextChunkEvent(text="blocked"),
+            QueueStopEvent(stopped_by=QueueStopEvent.StopBy.INPUT_MODERATION),
+        ]
+        assert runner.application_generate_entity.inputs == {"q": "raw"}
+        assert runner.application_generate_entity.query == "raw-query"
+
+    @staticmethod
+    def test_blocked_input_moderation_returns_the_original_inputs_and_query(
+        build_runner: AdvancedChatAppRunner,
+    ) -> None:
         runner = build_runner
 
-        # moderation_for_inputs raises ModerationError -> should stop and emit stop event
         with (
             patch.object(runner, "moderation_for_inputs", side_effect=ModerationError("blocked")),
-            patch.object(runner, "_complete_with_stream_output") as mock_complete,
+            patch.object(runner, "_publish_event"),
         ):
-            stop, new_inputs, new_query = runner.handle_input_moderation(
+            result = runner.handle_input_moderation(
                 app_record=runner._app,
                 app_generate_entity=runner.application_generate_entity,
                 inputs={"k": "v"},
@@ -279,17 +308,10 @@ class TestAppRunnerInputModerationCases:
                 message_id="mid",
             )
 
-            assert stop is True
-            # inputs/query should be unchanged on error path
-            assert new_inputs == {"k": "v"}
-            assert new_query == "hello"
-            # ensure stopped_by reason is INPUT_MODERATION
-            assert mock_complete.called
-            args, kwargs = mock_complete.call_args
-            assert kwargs.get("stopped_by") == QueueStopEvent.StopBy.INPUT_MODERATION
+        assert result == (True, {"k": "v"}, "hello")
 
     @staticmethod
-    def test_run_applies_overridden_inputs_and_query_from_moderation(build_runner):
+    def test_run_applies_overridden_inputs_and_query_from_moderation(build_runner: AdvancedChatAppRunner) -> None:
         runner = build_runner
         runner.application_generate_entity.call_depth = 5
 
@@ -324,35 +346,9 @@ class TestAppRunnerInputModerationCases:
             assert mock_init_graph.call_args.kwargs["call_depth"] == 5
 
     @staticmethod
-    def test_run_returns_early_when_direct_output_via_handle_input_moderation(build_runner):
+    def test_run_publishes_annotation_after_commit(build_runner: AdvancedChatAppRunner, sqlite_engine: Engine) -> None:
         runner = build_runner
-
-        with (
-            _patch_common_run_deps(runner),
-            # Simulate handle_input_moderation signalling to stop
-            patch.object(
-                runner,
-                "handle_input_moderation",
-                return_value=(
-                    True,
-                    runner.application_generate_entity.inputs,
-                    runner.application_generate_entity.query,
-                ),
-            ) as mock_handle,
-            patch.object(runner, "_init_graph") as mock_init_graph,
-            patch.object(runner, "handle_annotation_reply") as mock_anno,
-        ):
-            runner.prepare()
-
-            mock_handle.assert_called_once()
-            # Ensure no further steps executed
-            mock_anno.assert_not_called()
-            mock_init_graph.assert_not_called()
-
-    @staticmethod
-    def test_run_publishes_annotation_after_commit(build_runner, sqlite_engine: Engine):
-        runner = build_runner
-        events: list[str] = []
+        events: list[object] = []
 
         def record_commit(session: Session) -> None:
             if session.get_bind() is sqlite_engine:
@@ -366,10 +362,6 @@ class TestAppRunnerInputModerationCases:
             account_id=str(uuid4()),
         )
 
-        def publish(event):
-            if isinstance(event, QueueAnnotationReplyEvent):
-                events.append("publish")
-
         with (
             _patch_common_run_deps(runner),
             patch.object(
@@ -382,28 +374,34 @@ class TestAppRunnerInputModerationCases:
                 ),
             ),
             patch.object(runner, "handle_annotation_reply", return_value=annotation_reply),
-            patch.object(runner, "_publish_event", side_effect=publish),
-            patch.object(runner, "_complete_with_stream_output"),
+            patch.object(runner, "_publish_event", side_effect=events.append),
         ):
-            runner.prepare()
+            assert runner.prepare() is None
         event.remove(Session, "after_commit", record_commit)
 
-        assert events == ["commit", "publish"]
+        assert events == [
+            "commit",
+            QueueAnnotationReplyEvent(message_annotation_id=annotation_reply.id),
+            QueueTextChunkEvent(text="annotated answer"),
+            QueueStopEvent(stopped_by=QueueStopEvent.StopBy.ANNOTATION_REPLY),
+        ]
 
     @staticmethod
-    def test_run_closes_scoped_session_before_workflow_run(build_runner, sqlite_session_factory: sessionmaker[Session]):
+    def test_run_closes_scoped_session_before_workflow_run(
+        build_runner: AdvancedChatAppRunner, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
         runner = build_runner
-        events = []
+        events: list[str] = []
 
         @contextmanager
-        def observed_session():
+        def observed_session() -> Generator[Session]:
             with sqlite_session_factory() as session:
                 yield session
             events.append("close")
 
         workflow_entry = MagicMock()
 
-        def run_workflow(**kwargs):
+        def run_workflow(**kwargs: object) -> Iterator[object]:
             events.append("run")
             return iter([])
 
