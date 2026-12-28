@@ -30,11 +30,9 @@ type EdgeRuntimeState = {
   _waitingRun?: boolean
 }
 
-export const getNodeRuntimeState = (node?: { data?: unknown }): NodeRuntimeState =>
-  (node?.data ?? {}) as NodeRuntimeState
+export const getNodeRuntimeState = (node?: { data?: unknown }): NodeRuntimeState => node?.data ?? {}
 
-export const getEdgeRuntimeState = (edge?: { data?: unknown }): EdgeRuntimeState =>
-  (edge?.data ?? {}) as EdgeRuntimeState
+export const getEdgeRuntimeState = (edge?: { data?: unknown }): EdgeRuntimeState => edge?.data ?? {}
 
 function createRunNodes() {
   return [

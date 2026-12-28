@@ -1,15 +1,16 @@
+import type { Ref } from 'react'
 import type { FileEntity } from '../types'
 import type { FileUpload } from '@/app/components/base/features/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiLink, RiUploadCloud2Line } from '@remixicon/react'
-import { useCallback } from 'react'
+import { useCallback, useImperativeHandle } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TransferMethod } from '@/types/app'
 import FileFromLinkOrLocal from '../file-from-link-or-local'
 import FileInput from '../file-input'
 import { useFile } from '../hooks'
-import { FileContextProvider, useStore } from '../store'
+import { FileContextProvider } from '../provider'
+import { useStore } from '../store'
 import FileItem from './file-item'
 
 type Option = {
@@ -17,24 +18,33 @@ type Option = {
   label: string
   icon: React.JSX.Element
 }
+export type FileUploaderInAttachmentRef = {
+  clear: () => void
+}
 type FileUploaderInAttachmentProps = {
+  ref?: Ref<FileUploaderInAttachmentRef>
   isDisabled?: boolean
   fileConfig: FileUpload
 }
-const FileUploaderInAttachment = ({ isDisabled, fileConfig }: FileUploaderInAttachmentProps) => {
-  const { t } = useTranslation()
+const FileUploaderInAttachment = ({
+  ref,
+  isDisabled,
+  fileConfig,
+}: FileUploaderInAttachmentProps) => {
+  const { t } = useTranslation(['common'])
   const files = useStore((s) => s.files)
-  const { handleRemoveFile, handleReUploadFile } = useFile(fileConfig)
+  const { handleRemoveFile, handleReUploadFile, handleClearFiles } = useFile(fileConfig)
+  useImperativeHandle(ref, () => ({ clear: handleClearFiles }), [handleClearFiles])
   const options = [
     {
       value: TransferMethod.local_file,
       label: t(($) => $['fileUploader.uploadFromComputer'], { ns: 'common' }),
-      icon: <RiUploadCloud2Line className="size-4" />,
+      icon: <span aria-hidden="true" className="i-ri-upload-cloud-2-line size-4" />,
     },
     {
       value: TransferMethod.remote_url,
       label: t(($) => $['fileUploader.pasteFileLink'], { ns: 'common' }),
-      icon: <RiLink className="size-4" />,
+      icon: <span aria-hidden="true" className="i-ri-link size-4" />,
     },
   ]
 
@@ -110,12 +120,14 @@ const FileUploaderInAttachment = ({ isDisabled, fileConfig }: FileUploaderInAtta
 }
 
 export type FileUploaderInAttachmentWrapperProps = {
+  ref?: Ref<FileUploaderInAttachmentRef>
   value?: FileEntity[]
   onChange: (files: FileEntity[]) => void
   fileConfig: FileUpload
   isDisabled?: boolean
 }
 const FileUploaderInAttachmentWrapper = ({
+  ref,
   value,
   onChange,
   fileConfig,
@@ -123,7 +135,7 @@ const FileUploaderInAttachmentWrapper = ({
 }: FileUploaderInAttachmentWrapperProps) => {
   return (
     <FileContextProvider value={value} onChange={onChange}>
-      <FileUploaderInAttachment isDisabled={isDisabled} fileConfig={fileConfig} />
+      <FileUploaderInAttachment ref={ref} isDisabled={isDisabled} fileConfig={fileConfig} />
     </FileContextProvider>
   )
 }

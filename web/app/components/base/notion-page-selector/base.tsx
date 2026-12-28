@@ -1,27 +1,50 @@
-import type { DataSourceCredential } from '../../header/account-setting/data-source-page-new/types'
+import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/auth/types.gen'
+import type { NotionIntegrateInfoListResponse } from '@dify/contracts/api/console/notion/types.gen'
 import type { NotionCredential } from './credential-selector'
 import type {
   DataSourceNotionPageMap,
   DataSourceNotionWorkspace,
   NotionPage,
 } from '@/models/common'
+import { Button } from '@langgenius/dify-ui/button'
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import NotionConnector from '@/app/components/base/notion-connector'
+import Header from '@/app/components/datasets/create/website/base/header'
 import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
-import {
-  useInvalidPreImportNotionPages,
-  usePreImportNotionPages,
-} from '@/service/knowledge/use-import'
-import Header from '../../datasets/create/website/base/header'
-import Loading from '../loading'
-import NotionConnector from '../notion-connector'
+import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import WorkspaceSelector from './credential-selector'
 import PageSelector from './page-selector'
 import SearchInput from './search-input'
+
+// Top-level pages have no parent in the API response; the page tree calls them `root`.
+const toNotionWorkspaces = ({ notion_info }: NotionIntegrateInfoListResponse) =>
+  notion_info.map((workspace): DataSourceNotionWorkspace => ({
+    ...workspace,
+    workspace_id: workspace.workspace_id ?? '',
+    workspace_name: workspace.workspace_name ?? '',
+    pages: workspace.pages.map((page) => ({
+      ...page,
+      parent_id: page.parent_id ?? 'root',
+      page_icon: page.page_icon && {
+        type: page.page_icon.type ?? null,
+        url: page.page_icon.url ?? null,
+        emoji: page.page_icon.emoji ?? null,
+      },
+    })),
+  }))
+
+const getStringField = (record: Record<string, unknown>, key: string) => {
+  const value = record[key]
+  return typeof value === 'string' ? value : undefined
+}
 
 type NotionPageSelectorProps = {
   value?: string[]
@@ -30,7 +53,7 @@ type NotionPageSelectorProps = {
   previewPageId?: string
   onPreview?: (selectedPage: NotionPage) => void
   datasetId?: string
-  credentialList: DataSourceCredential[]
+  credentialList: DatasourceCredentialResponse[]
   onSelectCredential?: (credentialId: string) => void
 }
 
@@ -40,36 +63,42 @@ const NotionPageSelector = ({
   canPreview,
   previewPageId,
   onPreview,
-  datasetId = '',
+  datasetId,
   credentialList,
   onSelectCredential,
 }: NotionPageSelectorProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
   const [searchValue, setSearchValue] = useState('')
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
 
-  const invalidPreImportNotionPages = useInvalidPreImportNotionPages()
+  const queryClient = useQueryClient()
+  const invalidPreImportNotionPages = useCallback(
+    ({ datasetId, credentialId }: { datasetId?: string; credentialId: string }) =>
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.notion.preImport.pages.get.queryKey({
+          input: {
+            query: { credential_id: credentialId, ...(datasetId && { dataset_id: datasetId }) },
+          },
+        }),
+      ]),
+    [queryClient],
+  )
 
-  const notionCredentials = useMemo((): NotionCredential[] => {
-    return credentialList.map((item) => {
-      return {
-        credentialId: item.id,
-        credentialName: item.name,
-        workspaceIcon: item.credential.workspace_icon,
-        workspaceName: item.credential.workspace_name,
-      }
-    })
-  }, [credentialList])
+  const notionCredentials: NotionCredential[] = credentialList.map((item) => {
+    return {
+      credentialId: item.id,
+      credentialName: item.name,
+      workspaceIcon: getStringField(item.credential, 'workspace_icon'),
+      workspaceName: getStringField(item.credential, 'workspace_name'),
+    }
+  })
   const [selectedCredentialId, setSelectedCredentialId] = useState(
     () => notionCredentials[0]?.credentialId ?? '',
   )
-  const currentCredential = useMemo(() => {
-    return (
-      notionCredentials.find((item) => item.credentialId === selectedCredentialId) ??
-      notionCredentials[0] ??
-      null
-    )
-  }, [notionCredentials, selectedCredentialId])
+  const currentCredential =
+    notionCredentials.find((item) => item.credentialId === selectedCredentialId) ??
+    notionCredentials[0] ??
+    null
   const currentCredentialId = currentCredential?.credentialId ?? ''
 
   useEffect(() => {
@@ -98,14 +127,30 @@ const NotionPageSelector = ({
   const {
     data: notionsPages,
     isFetching: isFetchingNotionPages,
-    isError: isFetchingNotionPagesError,
-  } = usePreImportNotionPages({ datasetId, credentialId: currentCredentialId })
+    isLoadingError: isLoadingNotionPagesError,
+    isPending: isLoadingNotionPages,
+    refetch: refetchNotionPages,
+  } = useQuery(
+    consoleQuery.notion.preImport.pages.get.queryOptions({
+      input: currentCredentialId
+        ? {
+            query: {
+              credential_id: currentCredentialId,
+              ...(datasetId && { dataset_id: datasetId }),
+            },
+          }
+        : skipToken,
+      retry: 0,
+      select: toNotionWorkspaces,
+    }),
+  )
+  const notionPages = notionsPages?.flatMap((workspace) => workspace.pages) || []
 
   const pagesMapAndSelectedPagesId: [DataSourceNotionPageMap, Set<string>, Set<string>] =
     useMemo(() => {
       const selectedPagesId = new Set<string>()
       const boundPagesId = new Set<string>()
-      const notionWorkspaces = notionsPages?.notion_info || []
+      const notionWorkspaces = notionsPages || []
       const pagesMap = notionWorkspaces.reduce(
         (prev: DataSourceNotionPageMap, cur: DataSourceNotionWorkspace) => {
           cur.pages.forEach((page) => {
@@ -124,51 +169,43 @@ const NotionPageSelector = ({
         {},
       )
       return [pagesMap, selectedPagesId, boundPagesId]
-    }, [notionsPages?.notion_info])
+    }, [notionsPages])
 
   const defaultSelectedPagesId = useMemo(() => {
     return [...Array.from(pagesMapAndSelectedPagesId[1]), ...(value || [])]
   }, [pagesMapAndSelectedPagesId, value])
-  const selectedPagesId = useMemo(() => new Set(defaultSelectedPagesId), [defaultSelectedPagesId])
+  const selectedPagesId = new Set(defaultSelectedPagesId)
 
-  const handleSearchValueChange = useCallback((value: string) => {
+  const handleSearchValueChange = (value: string) => {
     setSearchValue(value)
-  }, [])
+  }
 
-  const handleSelectCredential = useCallback(
-    (credentialId: string) => {
-      if (credentialId === currentCredentialId) return
+  const handleSelectCredential = (credentialId: string) => {
+    if (credentialId === currentCredentialId) return
 
-      invalidPreImportNotionPages({ datasetId, credentialId })
-      setSelectedCredentialId(credentialId)
-      onSelect([]) // Clear selected pages when changing credential
-    },
-    [currentCredentialId, datasetId, invalidPreImportNotionPages, onSelect],
-  )
+    invalidPreImportNotionPages({ datasetId, credentialId })
+    setSelectedCredentialId(credentialId)
+    onSelect([]) // Clear selected pages when changing credential
+  }
 
-  const handleSelectPages = useCallback(
-    (newSelectedPagesId: Set<string>) => {
-      const selectedPages = Array.from(newSelectedPagesId).map(
-        (pageId) => pagesMapAndSelectedPagesId[0][pageId]!,
-      )
+  const handleSelectPages = (newSelectedPagesId: Set<string>) => {
+    // A refresh may have removed a page that is still selected.
+    const selectedPages = Array.from(newSelectedPagesId).flatMap(
+      (pageId) => pagesMapAndSelectedPagesId[0][pageId] ?? [],
+    )
 
-      onSelect(selectedPages)
-    },
-    [pagesMapAndSelectedPagesId, onSelect],
-  )
+    onSelect(selectedPages)
+  }
 
-  const handlePreviewPage = useCallback(
-    (previewPageId: string) => {
-      if (onPreview) onPreview(pagesMapAndSelectedPagesId[0][previewPageId]!)
-    },
-    [pagesMapAndSelectedPagesId, onPreview],
-  )
+  const handlePreviewPage = (previewPageId: string) => {
+    if (onPreview) onPreview(pagesMapAndSelectedPagesId[0][previewPageId]!)
+  }
 
-  const handleConfigureNotion = useCallback(() => {
+  const handleConfigureNotion = () => {
     setSettingsDestination('data-source')
-  }, [setSettingsDestination])
+  }
 
-  if (isFetchingNotionPagesError) {
+  if (!currentCredentialId) {
     return <NotionConnector onSetting={handleConfigureNotion} />
   }
 
@@ -193,12 +230,25 @@ const NotionPageSelector = ({
           <SearchInput value={searchValue} onChange={handleSearchValueChange} />
         </div>
         <div className="overflow-hidden rounded-b-xl">
-          {isFetchingNotionPages ? (
+          {isLoadingNotionPagesError ? (
+            <div className="flex h-74 flex-col items-center justify-center gap-3">
+              <p role="alert" className="text-text-secondary">
+                {t(($) => $['api.actionFailed'], { ns: 'common' })}
+              </p>
+              <Button
+                size="sm"
+                loading={isFetchingNotionPages}
+                onClick={() => void refetchNotionPages()}
+              >
+                {t(($) => $['operation.retry'], { ns: 'common' })}
+              </Button>
+            </div>
+          ) : isLoadingNotionPages ? (
             <div
               className="flex h-74 items-center justify-center"
               data-testid="notion-page-selector-loading"
             >
-              <Loading />
+              <LoadingPlaceholder />
             </div>
           ) : (
             <PageSelector
@@ -206,7 +256,7 @@ const NotionPageSelector = ({
               value={selectedPagesId}
               disabledValue={pagesMapAndSelectedPagesId[2]}
               searchValue={searchValue}
-              list={notionsPages!.notion_info?.[0]!.pages || []}
+              list={notionPages}
               pagesMap={pagesMapAndSelectedPagesId[0]}
               onSelect={handleSelectPages}
               canPreview={canPreview}

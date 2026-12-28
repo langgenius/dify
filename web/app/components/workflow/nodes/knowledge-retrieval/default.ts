@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next'
 import type { NodeDefault } from '../../types'
 import type { KnowledgeRetrievalNodeType } from './types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 import { DATASET_DEFAULT } from '@/config'
 import { RETRIEVE_TYPE } from '@/types/app'
 import { checkoutRerankModelConfiguredInRetrievalSettings } from './utils'
@@ -26,7 +26,10 @@ const nodeDefault: NodeDefault<KnowledgeRetrievalNodeType> = {
       reranking_enable: false,
     },
   },
-  checkValid(payload: KnowledgeRetrievalNodeType, t: TFunction<['workflow', 'common']>) {
+  checkValid(
+    payload: KnowledgeRetrievalNodeType,
+    t: TFunction<['workflow', 'common', 'modelProvider']>,
+  ) {
     let errorMessages = ''
 
     if (!errorMessages && (!payload.dataset_ids || payload.dataset_ids.length === 0))
@@ -42,7 +45,7 @@ const nodeDefault: NodeDefault<KnowledgeRetrievalNodeType> = {
     )
       errorMessages = t(($) => $[`${i18nPrefix}errorMsg.fieldRequired`], {
         ns: 'workflow',
-        field: t(($) => $['modelProvider.systemReasoningModel.key'], { ns: 'common' }),
+        field: t(($) => $['modelProvider.systemReasoningModel.key'], { ns: 'modelProvider' }),
       })
 
     const { _datasets, multiple_retrieval_config, retrieval_mode } = payload

@@ -5,6 +5,8 @@ import base64
 import json
 import os
 import shlex
+import subprocess
+import sys
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,6 +40,8 @@ class _Commands:
     calls: list[tuple[str, str | None, dict[str, str] | None, float]] = field(default_factory=list)
     deletes: list[str] = field(default_factory=list)
 
+    tunnel_ids: list[str | None] = field(default_factory=list)
+
     async def run(
         self,
         script: str,
@@ -46,9 +50,11 @@ class _Commands:
         env=None,
         timeout: float,
         mode: ShellExecutionMode = "pty",
+        tunnel_id: str | None = None,
     ) -> ShellCommandResult:
         assert mode == "stdio"
         self.calls.append((script, cwd, env, timeout))
+        self.tunnel_ids.append(tunnel_id)
         output = self.outputs.pop(0)
         exit_code = self.exit_codes.pop(0) if self.exit_codes else 0
         return ShellCommandResult(
@@ -94,9 +100,11 @@ class _ProviderErrorCommands(_Commands):
         env=None,
         timeout: float,
         mode: ShellExecutionMode = "pty",
+        tunnel_id: str | None = None,
     ) -> ShellCommandResult:
         assert mode == "stdio"
         self.calls.append((script, cwd, env, timeout))
+        self.tunnel_ids.append(tunnel_id)
         if self.phase == "run":
             raise ShellProviderError("shell provider failed", code=self.error_code)
         return ShellCommandResult(
@@ -117,6 +125,8 @@ class _ProviderErrorCommands(_Commands):
 
 @dataclass(slots=True)
 class _LocalCommands(_Commands):
+    capture_stderr: bool = True
+
     async def run(
         self,
         script: str,
@@ -125,15 +135,17 @@ class _LocalCommands(_Commands):
         env=None,
         timeout: float,
         mode: ShellExecutionMode = "pty",
+        tunnel_id: str | None = None,
     ) -> ShellCommandResult:
         assert mode == "stdio"
         self.calls.append((script, cwd, env, timeout))
+        self.tunnel_ids.append(tunnel_id)
         process = await asyncio.create_subprocess_shell(
             script,
             cwd=cwd,
             env={**os.environ, **(env or {})},
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
+            stderr=asyncio.subprocess.STDOUT if self.capture_stderr else asyncio.subprocess.DEVNULL,
         )
         output, _ = await asyncio.wait_for(process.communicate(), timeout=timeout)
         text = output.decode(errors="replace")
@@ -195,12 +207,16 @@ def _service(
     return service, backend
 
 
-def _local_service(tmp_path: Path) -> tuple[BindingFileService, _Backend, _LocalCommands, Path, Path]:
+def _local_service(
+    tmp_path: Path,
+    *,
+    capture_stderr: bool = True,
+) -> tuple[BindingFileService, _Backend, _LocalCommands, Path, Path]:
     workspace = tmp_path / "workspace"
     home = tmp_path / "home"
     workspace.mkdir()
     home.mkdir()
-    commands = _LocalCommands(outputs=[])
+    commands = _LocalCommands(outputs=[], capture_stderr=capture_stderr)
     backend = _Backend(
         lease=cast(
             RuntimeLease,
@@ -228,6 +244,24 @@ def test_resolve_binding_path_supports_workspace_home_absolute_and_parent_paths(
     assert resolve_binding_path("~/outputs/out.csv", layout) == "/home/agent/outputs/out.csv"
     assert resolve_binding_path("/var/data/out.csv", layout) == "/var/data/out.csv"
     assert resolve_binding_path("../shared/out.csv", layout) == "/shared/out.csv"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFO previews require a POSIX filesystem")
+def test_read_script_rejects_fifo_without_waiting_for_a_writer(tmp_path: Path) -> None:
+    fifo = tmp_path / "pipe"
+    os.mkfifo(fifo)
+
+    result = subprocess.run(
+        [sys.executable, "-c", binding_files_module._READ_BINDING_FILE_SCRIPT, str(fifo), "pipe", "1024"],
+        capture_output=True,
+        text=True,
+        timeout=2,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "FileNotFoundError" in result.stdout
+    assert "<<<DIFY_BINDING_FILE_BEGIN>>>" not in result.stdout
 
 
 @pytest.mark.anyio
@@ -318,6 +352,66 @@ async def test_real_read_script_handles_boundary_truncation_and_binary(tmp_path:
 
 
 @pytest.mark.anyio
+async def test_real_read_script_handles_utf8_truncation_at_multibyte_boundary(tmp_path: Path) -> None:
+    service, backend, commands, workspace, _ = _local_service(tmp_path)
+
+    latin = "ñ".encode("utf-8")  # 2-byte: c3 b1
+    euro = "€".encode("utf-8")  # 3-byte: e2 82 ac
+    smile = "😀".encode("utf-8")  # 4-byte: f0 9f 98 80
+    cjk = "中".encode("utf-8")  # 3-byte: e4 b8 ad
+
+    (workspace / "latin.txt").write_bytes(b"a" + latin)
+    (workspace / "euro.txt").write_bytes(b"a" + euro)
+    (workspace / "smile.txt").write_bytes(b"a" + smile)
+    (workspace / "cjk.txt").write_bytes(b"a" + cjk)
+    (workspace / "invalid.txt").write_bytes(b"a\xff" + euro)
+
+    latin_result = await service.read_file(
+        BindingFileReadRequest(backend_binding_ref="binding-ref", path="latin.txt", max_bytes=2)
+    )
+    euro_result = await service.read_file(
+        BindingFileReadRequest(backend_binding_ref="binding-ref", path="euro.txt", max_bytes=2)
+    )
+    smile_result = await service.read_file(
+        BindingFileReadRequest(backend_binding_ref="binding-ref", path="smile.txt", max_bytes=3)
+    )
+    cjk_result = await service.read_file(
+        BindingFileReadRequest(backend_binding_ref="binding-ref", path="cjk.txt", max_bytes=3)
+    )
+    invalid_result = await service.read_file(
+        BindingFileReadRequest(backend_binding_ref="binding-ref", path="invalid.txt", max_bytes=4)
+    )
+
+    assert latin_result.size == 3
+    assert latin_result.truncated is True
+    assert latin_result.binary is False
+    assert latin_result.text == "a"
+
+    assert euro_result.size == 4
+    assert euro_result.truncated is True
+    assert euro_result.binary is False
+    assert euro_result.text == "a"
+
+    assert smile_result.size == 5
+    assert smile_result.truncated is True
+    assert smile_result.binary is False
+    assert smile_result.text == "a"
+
+    assert cjk_result.size == 4
+    assert cjk_result.truncated is True
+    assert cjk_result.binary is False
+    assert cjk_result.text == "a"
+
+    assert invalid_result.size == 5
+    assert invalid_result.truncated is True
+    assert invalid_result.binary is True
+    assert invalid_result.text is None
+
+    assert commands.deletes == ["local-job-1", "local-job-2", "local-job-3", "local-job-4", "local-job-5"]
+    assert backend.releases == 5
+
+
+@pytest.mark.anyio
 async def test_real_browse_script_output_over_command_cap_normalizes_to_unavailable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -350,6 +444,21 @@ async def test_browse_preserves_binding_file_error_and_releases_lease(operation:
     assert exc_info.value.code == "invalid_binding_path"
     assert exc_info.value.status_code == 400
     assert backend.releases == 1
+
+
+@pytest.mark.parametrize("operation", ["list", "read"])
+@pytest.mark.anyio
+async def test_missing_path_is_classified_when_transport_only_captures_stdout(tmp_path: Path, operation: str) -> None:
+    service, backend, commands, _, _ = _local_service(tmp_path, capture_stderr=False)
+    with pytest.raises(BindingFileError) as error:
+        if operation == "list":
+            await service.list_files(BindingFileListRequest(backend_binding_ref="binding-ref", path="missing"))
+        else:
+            await service.read_file(BindingFileReadRequest(backend_binding_ref="binding-ref", path="missing"))
+    assert error.value.code == "invalid_binding_path"
+    assert error.value.status_code == 400
+    assert backend.releases == 1
+    assert commands.deletes == ["local-job-1"]
 
 
 @pytest.mark.parametrize("operation", ["list", "read"])
