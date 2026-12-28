@@ -13,22 +13,27 @@ import type {
   LogicalDocumentRevision,
 } from '../../models'
 import { zGetFeaturesVectorSpaceResponse } from '@dify/contracts/api/console/features/zod.gen'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import copy from 'copy-to-clipboard'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import { consoleQueryKey } from '@/test/console/operation-hooks'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery,
-  seedFeatures,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedFeatures } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { DocumentDetailPage } from '../page'
+
+const testNavigation = createTestNavigation({ url: '/datasets/new/space-1/documents/document-1' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const knowledgeSpacePermissionState = vi.hoisted(() => ({
   keys: ['knowledge_space_document_write'] as KnowledgeFsProductPermission[],
@@ -40,22 +45,15 @@ const multimodalAssetGet = vi.hoisted(() => vi.fn())
 
 // Confirming a reindex has its own spec; here every request to reindex is confirmed at once.
 vi.mock('../../reindex-confirm-dialog', async () => {
-  const { useEffect } = await import('react')
+  const { useEffect, useRef } = await import('react')
   return {
-    ReindexConfirmDialog: ({
-      onConfirm,
-      onOpenChange,
-      open,
-    }: {
-      onConfirm: () => void
-      onOpenChange: (open: boolean) => void
-      open: boolean
-    }) => {
+    ReindexConfirmDialogContent: ({ onConfirm }: { onConfirm: () => void }) => {
+      const confirmedRef = useRef(false)
       useEffect(() => {
-        if (!open) return
-        onOpenChange(false)
+        if (confirmedRef.current) return
+        confirmedRef.current = true
         onConfirm()
-      }, [onConfirm, onOpenChange, open])
+      }, [onConfirm])
       return null
     },
   }
@@ -80,7 +78,7 @@ type BulkDocumentReindexResult = {
 // cursor read is the next page, so the refetch/fetchNextPage spies keep their meaning.
 const documentQuery = vi.hoisted(() => ({
   data: undefined as LogicalDocument | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
   refetch: vi.fn(),
 }))
@@ -90,7 +88,7 @@ const knowledgeSpaceQuery = vi.hoisted(() => ({
     control_space_id: 'space-1',
     technical_summary: { name: 'Support knowledge' },
   } as { control_space_id: string; technical_summary: { name: string } } | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
 }))
 
@@ -103,7 +101,7 @@ const submittedJobQuery = vi.hoisted(() => ({
         updated_at?: number
       }
     | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
 }))
 
@@ -111,7 +109,7 @@ const revisionsQuery = vi.hoisted(() => ({
   data: undefined as
     | { pages: Array<{ items: LogicalDocumentRevision[]; nextCursor?: string }> }
     | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -124,7 +122,7 @@ const chunksQuery = vi.hoisted(() => ({
   data: undefined as
     | { pages: Array<{ items: DocumentRevisionChunk[]; nextCursor?: string }> }
     | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -135,27 +133,27 @@ const chunksQuery = vi.hoisted(() => ({
 
 const outlineQuery = vi.hoisted(() => ({
   data: undefined as KnowledgeFsDocumentOutlineResponse | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
   refetch: vi.fn(),
 }))
 
 const multimodalQuery = vi.hoisted(() => ({
   data: undefined as KnowledgeFsDocumentMultimodalManifestResponse | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
   refetch: vi.fn(),
 }))
 
 const taskSnapshotQuery = vi.hoisted(() => ({
   data: undefined as DocumentProcessingTask | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   refetch: vi.fn(),
 }))
 
 const tasksQuery = vi.hoisted(() => ({
   data: undefined as { pages: Array<{ items: BackgroundTask[]; nextCursor?: string }> } | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -176,11 +174,10 @@ const listLogicalDocuments = vi.hoisted(() => vi.fn())
 const createMetadataField = vi.hoisted(() => vi.fn())
 const metadataFieldsQuery = vi.hoisted(() => ({
   data: [] as DocumentMetadataField[] | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
   refetch: vi.fn(),
 }))
-const routerMock = vi.hoisted(() => ({ push: vi.fn() }))
 const settingsState = vi.hoisted(() => ({
   configurationState: 'active' as 'active' | 'setup-required',
   refetch: vi.fn(),
@@ -189,6 +186,7 @@ const systemFeaturesState = vi.hoisted(() => ({
   deploymentEdition: 'ENTERPRISE' as 'CLOUD' | 'ENTERPRISE',
 }))
 const server = vi.hoisted(() => ({
+  activity: 0,
   inflight: 0,
   inputs: new Map<string, unknown[]>(),
   reads: new Map<string, number>(),
@@ -318,11 +316,13 @@ vi.mock('@/service/console', async (importOriginal) => {
     await import('@/test/console/service-responses')
   const forever = () => new Promise<never>(() => {})
   const track = async <T,>(read: () => Promise<T> | T) => {
+    server.activity += 1
     server.inflight += 1
     try {
       return await read()
     } finally {
       server.inflight -= 1
+      server.activity += 1
     }
   }
   const repeatRead = (resource: string) => {
@@ -330,7 +330,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     server.reads.set(resource, reads + 1)
     return reads > 0
   }
-  type Resource = { error: unknown; isPending?: boolean; refetch?: () => unknown }
+  type Resource = { error: Error | null | undefined; isPending?: boolean; refetch?: () => unknown }
   const record = (resource: string, input: unknown) =>
     server.inputs.set(resource, [...(server.inputs.get(resource) ?? []), input])
   const single =
@@ -516,10 +516,6 @@ vi.mock('@/service/console', async (importOriginal) => {
 vi.mock('@/app/notifications', () => ({ toast: toastState }))
 // Clipboard access is a browser permission boundary.
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn(() => true) }))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/datasets/new/space-1/documents/document-1',
-  useRouter: () => routerMock,
-}))
 
 // happy-dom has no layout, so the virtualizer would render no rows; render the first window.
 vi.mock('@tanstack/react-virtual', () => ({
@@ -554,14 +550,28 @@ type DetailRenderOptions = {
   settle?: boolean
 }
 
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, vi.isFakeTimers() ? options : { interval: 1, ...options })
+
 let currentQueryClient: ReturnType<typeof createConsoleQueryClient> | undefined
 
 /** Waits until no request is in flight, including requests that depend on earlier responses. */
 async function settle() {
-  for (let quietChecks = 0; quietChecks < 2;) {
-    await waitFor(() => expect(server.inflight).toBe(0))
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
-    quietChecks = server.inflight === 0 ? quietChecks + 1 : 0
+  for (
+    let turns = 0, quiet = 0, lastActivity = server.activity;
+    turns < 400 && quiet < 2;
+    turns += 1
+  ) {
+    if (vi.isFakeTimers()) await act(() => vi.advanceTimersByTimeAsync(0))
+    else await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    if (server.inflight === 0 && server.activity === lastActivity) {
+      quiet += 1
+    } else if (server.activity === lastActivity && server.inflight > 0) {
+      quiet += 1
+    } else {
+      lastActivity = server.activity
+      quiet = 0
+    }
   }
 }
 
@@ -597,9 +607,14 @@ function seedDocumentsList(queryClient: ReturnType<typeof createConsoleQueryClie
 
 async function render(ui: ReactElement, options: DetailRenderOptions = {}) {
   const onUrlUpdate = options.onUrlUpdate ?? vi.fn()
-  const queryClient = createConsoleQueryClient(
-    options.errorToasts ? { caches: createErrorToastCaches() } : undefined,
-  )
+  // Like the app, refresh a mutation's domain after it succeeds.
+  const invalidation = createMutationInvalidation()
+  const queryClient = createConsoleQueryClient({
+    invalidation,
+    ...(options.errorToasts && {
+      caches: createErrorToastCaches({ onMutationSuccess: invalidation.onMutationSuccess }),
+    }),
+  })
   // The page retries transient failures itself; keep those retries immediate.
   queryClient.setDefaultOptions({
     ...queryClient.getDefaultOptions(),
@@ -750,7 +765,7 @@ const missingReindexResult = (): BulkDocumentReindexResult => ({
 
 describe('DocumentDetailPage', () => {
   beforeAll(async () => {
-    // Load the real renderer before assertions start; next/dynamic otherwise loads it
+    // Load the real renderer before assertions start; React.lazy otherwise loads it
     // during the first Markdown query, which can outlast the DOM query timeout.
     await import('@/app/components/base/markdown/streamdown-wrapper')
   })
@@ -865,6 +880,7 @@ describe('DocumentDetailPage', () => {
     vi.unstubAllGlobals()
   })
 
+  // spec: knowledge-document-detail/document-opens-from-the-list
   it('uses the document and knowledge names in the document title', async () => {
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
 
@@ -873,6 +889,7 @@ describe('DocumentDetailPage', () => {
     )
   })
 
+  // spec: knowledge-document-detail/document-opens-from-the-list
   it('loads the document, revisions, chunks, and tasks for the routed document', async () => {
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
 
@@ -889,6 +906,8 @@ describe('DocumentDetailPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-document-detail/re-index-a-disabled-document
+  // spec: knowledge-document-detail/when-re-index-is-unavailable
   it('disables re-indexing for an unavailable document', async () => {
     documentQuery.data = logicalDocument({ enabled: false })
 
@@ -910,6 +929,7 @@ describe('DocumentDetailPage', () => {
     expect(screen.getByRole('progressbar')).toBeInTheDocument()
   })
 
+  // spec: knowledge-document-detail/document-facts
   it('uses source provenance instead of exposing an internal source id', async () => {
     documentQuery.data = logicalDocument({
       userMetadata: {},
@@ -921,6 +941,7 @@ describe('DocumentDetailPage', () => {
     expect(screen.getAllByText('knowledgeSpace.sourceType.connector')).not.toHaveLength(0)
   })
 
+  // spec: knowledge-document-detail/reading-pane-presentation
   it('renders markdown links in document chunks instead of exposing source syntax', async () => {
     chunksQuery.data = {
       pages: [
@@ -1035,8 +1056,9 @@ describe('DocumentDetailPage', () => {
     expect(screen.getByText('Generative orchestration filters sources.')).toBeInTheDocument()
   })
 
+  // spec: knowledge-document-detail/reading-pane-presentation
   it('renders collapsible outline summaries and semantic heading levels', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     chunksQuery.data = {
       pages: [
         {
@@ -1135,6 +1157,7 @@ describe('DocumentDetailPage', () => {
     expect(within(article).getByRole('heading', { level: 3, name: 'Setup' })).toBeInTheDocument()
   })
 
+  // spec: knowledge-document-detail/reading-pane-presentation
   it('renders structural headings once before the chunks in their sections', async () => {
     chunksQuery.data = {
       pages: [
@@ -1359,6 +1382,7 @@ describe('DocumentDetailPage', () => {
     await waitFor(() => expect(within(chunkCountRow!).getByText('2')).toBeInTheDocument())
   })
 
+  // spec: knowledge-document-detail/image-without-position-information
   it('shows images without location metadata after the document chunks', async () => {
     chunksQuery.data = {
       pages: [
@@ -1463,8 +1487,10 @@ describe('DocumentDetailPage', () => {
     expect(within(article).queryByText('C-3')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-document-detail/document-with-parent-and-child-chunks
+  // spec: knowledge-document-detail/index-figures
   it('expands the parent-child tree without mixing selected chunk metadata into document facts', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     chunksQuery.data = {
       pages: [
         {
@@ -1531,7 +1557,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('updates document metadata through the KnowledgeFS metadata endpoint', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentQuery.data = logicalDocument({
       knowledgeSpaceId: 'remote-space-1',
       userMetadata: { category: 'support', sourceName: 'Notion support SOP' },
@@ -1563,7 +1589,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('preserves a document metadata draft when the active revision changes', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentQuery.data = logicalDocument({
       userMetadata: { category: 'support', sourceName: 'Notion support SOP' },
     })
@@ -1602,8 +1628,9 @@ describe('DocumentDetailPage', () => {
     })
   })
 
+  // spec: knowledge-document-detail/field-name-rules
   it('lets users choose the type of a new document metadata field', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     metadataFieldsQuery.data = [metadataField({ name: 'priority', type: 'number' })]
 
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
@@ -1630,7 +1657,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('keeps selected number and time metadata empty until the user enters a value', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     metadataFieldsQuery.data = [
       metadataField({ name: 'priority', type: 'number' }),
       metadataField({ id: 'metadata-field-2', name: 'reviewed_at', type: 'time' }),
@@ -1653,7 +1680,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('preserves a time field editor when this document has an empty value', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentQuery.data = logicalDocument({ userMetadata: { reviewed_at: '' } })
     metadataFieldsQuery.data = [metadataField({ name: 'reviewed_at', type: 'time' })]
 
@@ -1665,7 +1692,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('enters metadata editing immediately while field types are still resolving', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentQuery.data = logicalDocument({ userMetadata: { category: '' } })
     metadataFieldsQuery.data = undefined
     metadataFieldsQuery.isPending = true
@@ -1678,8 +1705,9 @@ describe('DocumentDetailPage', () => {
     expect(metadataFieldsQuery.refetch).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-document-detail/field-list-cannot-be-loaded
   it('keeps metadata editing usable and exposes retry when the field catalog fails', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentQuery.data = logicalDocument({ userMetadata: { category: 'support' } })
     metadataFieldsQuery.data = undefined
     metadataFieldsQuery.error = new Error('metadata catalog unavailable')
@@ -1708,7 +1736,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('converts UTC metadata timestamps to local datetime input values', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const getTimezoneOffset = vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-480)
     documentQuery.data = logicalDocument({
       userMetadata: { reviewed_at: '2026-08-04T10:00:00.000Z' },
@@ -1724,7 +1752,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('creates a reusable field and initializes only the current document', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
 
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
 
@@ -1757,7 +1785,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('keeps a newly created field in the current document draft', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const currentDocument = logicalDocument()
     documentQuery.data = currentDocument
     metadataFieldsQuery.data = []
@@ -1801,7 +1829,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('keeps metadata creation unavailable while the field catalog is loading', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     metadataFieldsQuery.isPending = true
 
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
@@ -1818,8 +1846,9 @@ describe('DocumentDetailPage', () => {
     ).toBeDisabled()
   })
 
+  // spec: knowledge-document-detail/creating-a-field-fails
   it('keeps the metadata create form open when creation fails', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     patchDocumentMetadata.mockRejectedValueOnce(new Error('metadata update failed'))
 
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
@@ -1845,8 +1874,10 @@ describe('DocumentDetailPage', () => {
     await waitFor(() => expect(toastState.error).toHaveBeenCalledWith('metadata update failed'))
   })
 
+  // spec: knowledge-document-detail/field-name-rules
+  // spec: knowledge-document-detail/invalid-field-name
   it('validates a new metadata name before submitting it', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     metadataFieldsQuery.data = [metadataField({ name: 'existing_field' })]
 
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
@@ -1881,7 +1912,8 @@ describe('DocumentDetailPage', () => {
     ] as const
     for (const [name, error] of cases) {
       await user.clear(nameInput)
-      await user.type(nameInput, name)
+      await user.click(nameInput)
+      await user.paste(name)
       expect(nameInput).toHaveAccessibleDescription(
         new RegExp(`dataset.metadata.checkName.${error}`),
       )
@@ -1896,7 +1928,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('opens the New RAG metadata manager from the document picker', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
 
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
 
@@ -1910,11 +1942,14 @@ describe('DocumentDetailPage', () => {
       screen.getByRole('button', { name: 'dataset.metadata.selectMetadata.manageAction' }),
     )
 
-    expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/documents?metadata=1')
+    expect(testNavigation.router.push).toHaveBeenCalledWith(
+      '/datasets/new/space-1/documents?metadata=1',
+    )
   })
 
+  // spec: knowledge-document-detail/outline-structure
   it('supports tree keyboard navigation, collapse, and selection', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     chunksQuery.data = {
       pages: [
         {
@@ -1959,9 +1994,10 @@ describe('DocumentDetailPage', () => {
     expect(tree).toHaveFocus()
   })
 
+  // spec: knowledge-document-detail/re-index-is-running
   it('supports mouse expansion and reports the active re-index state', async () => {
     documentQuery.data = logicalDocument({ latestTask: task({ state: 'running' }) })
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     chunksQuery.data = {
       pages: [
         {
@@ -2017,7 +2053,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('shows a failed task interrupt once, with the translated reason in the task row', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentQuery.data = logicalDocument({ latestTask: task({ state: 'running' }) })
     tasksQuery.data = { pages: [{ items: [task({ state: 'running' })] }] }
     cancelMutation.mutateAsync.mockRejectedValueOnce(
@@ -2043,7 +2079,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('keeps a rate-limited task interrupt failure in the row once write access is confirmed', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     // The knowledge rate limit fails with a plain 403, like a permission denial.
     const message = 'Sorry, you have reached the knowledge base request rate limit.'
     documentQuery.data = logicalDocument({ latestTask: task({ state: 'running' }) })
@@ -2071,7 +2107,7 @@ describe('DocumentDetailPage', () => {
 
   it('loads task document titles only while the task drawer is open', async () => {
     documentQuery.data = logicalDocument({ latestTask: task({ state: 'running' }) })
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     tasksQuery.data = { pages: [{ items: [task({ state: 'running' })] }] }
 
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
@@ -2081,8 +2117,9 @@ describe('DocumentDetailPage', () => {
     await waitFor(() => expect(listLogicalDocuments).toHaveBeenCalled())
   })
 
+  // spec: knowledge-document-detail/cancel-a-running-re-index
   it('cancels the active re-index task from the document header', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     taskSnapshotQuery.data = task({ state: 'running' })
     documentQuery.data = logicalDocument({ latestTask: taskSnapshotQuery.data })
 
@@ -2101,8 +2138,9 @@ describe('DocumentDetailPage', () => {
     await waitFor(() => expect(documentQuery.refetch).toHaveBeenCalled())
   })
 
+  // spec: knowledge-document-detail/cancel-is-rejected
   it('reports a failed re-index cancel once, with the server reason', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const message = 'The re-index has already finished'
     taskSnapshotQuery.data = task({ state: 'running' })
     documentQuery.data = logicalDocument({ latestTask: taskSnapshotQuery.data })
@@ -2121,8 +2159,9 @@ describe('DocumentDetailPage', () => {
     expect(toastState.error).toHaveBeenCalledExactlyOnceWith(message)
   })
 
+  // spec: knowledge-document-detail/cancel-a-running-re-index
   it('cancels a newly accepted re-index before task discovery catches up', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
 
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
     await user.click(screen.getByRole('button', { name: 'knowledgeDocuments.reindexDocument' }))
@@ -2143,8 +2182,9 @@ describe('DocumentDetailPage', () => {
     )
   })
 
+  // spec: knowledge-document-detail/member-leaves-and-returns
   it('restores an accepted re-index after the document page remounts', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const rendered = await render(
       <DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />,
     )
@@ -2231,6 +2271,8 @@ describe('DocumentDetailPage', () => {
     expect(globalThis.sessionStorage.getItem('dify-new-rag-reindex:space-1:document-1')).toBeNull()
   })
 
+  // spec: knowledge-document-detail/document-still-processing-for-the-first-time
+  // spec: knowledge-document-detail/revision-has-no-chunks
   it('renders missing revision and empty chunk states without issuing a usable chunk request', async () => {
     documentQuery.data = logicalDocument({
       active: null,
@@ -2247,8 +2289,9 @@ describe('DocumentDetailPage', () => {
     expect(server.inputs.get('chunks')).toBeUndefined()
   })
 
+  // spec: knowledge-document-detail/loading-further-chunks-fails
   it('keeps cached chunks visible when a background refresh fails', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     chunksQuery.data = { pages: [{ items: [chunk({ id: 'cached', text: 'Cached content' })] }] }
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
     chunksQuery.error = new Error('refresh failed')
@@ -2271,6 +2314,7 @@ describe('DocumentDetailPage', () => {
     await waitFor(() => expect(chunksQuery.refetch).toHaveBeenCalledOnce())
   })
 
+  // spec: knowledge-document-detail/link-names-a-revision-that-does-not-exist
   it('uses a revision from the URL without exposing revision controls', async () => {
     revisionsQuery.data = {
       pages: [{ items: [activeRevision({ revision: 2, state: 'superseded' })] }],
@@ -2293,8 +2337,9 @@ describe('DocumentDetailPage', () => {
     })
   })
 
+  // spec: knowledge-document-detail/revision-history-cannot-be-loaded
   it('offers retry when loading a later URL revision page fails', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     revisionsQuery.data = {
       pages: [{ items: [activeRevision({ revision: 3 })], nextCursor: 'older' }],
     }
@@ -2313,6 +2358,7 @@ describe('DocumentDetailPage', () => {
     await waitFor(() => expect(revisionsQuery.fetchNextPage).toHaveBeenCalledTimes(2))
   })
 
+  // spec: knowledge-document-detail/link-names-a-revision-that-does-not-exist
   it('keeps document actions available when a URL revision is missing', async () => {
     revisionsQuery.data = { pages: [{ items: [] }] }
 
@@ -2388,7 +2434,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('polls active work through the unified background-task contract', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
     taskSnapshotQuery.data = task({ state: 'running' })
     documentQuery.data = logicalDocument({ latestTask: taskSnapshotQuery.data })
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
@@ -2404,7 +2450,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('keeps polling a retried task while its exact snapshot still contains the old failure', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
     const failed = task({ state: 'failed', updatedAt: '2026-09-11T12:00:00Z' })
     const running = task({ state: 'running', updatedAt: '2026-09-11T12:01:00Z' })
     documentQuery.data = { ...documentQuery.data!, latestTask: running }
@@ -2486,6 +2532,7 @@ describe('DocumentDetailPage', () => {
     },
   )
 
+  // spec: knowledge-document-detail/outline-structure
   it('virtualizes long trees and bounds their accessible labels', async () => {
     chunksQuery.data = {
       pages: [
@@ -2508,8 +2555,9 @@ describe('DocumentDetailPage', () => {
     expect(screen.getAllByRole('treeitem')[0]).toHaveAccessibleName(`${'x'.repeat(119)}…`)
   })
 
+  // spec: knowledge-document-detail/loading-further-chunks-fails
   it('shows a retryable error when the next chunk page fails', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const intersectionCallbacks: IntersectionObserverCallback[] = []
     vi.stubGlobal(
       'IntersectionObserver',
@@ -2543,6 +2591,7 @@ describe('DocumentDetailPage', () => {
     await waitFor(() => expect(chunksQuery.fetchNextPage).toHaveBeenCalledTimes(2))
   })
 
+  // spec: knowledge-document-detail/deep-link-to-a-chunk-far-into-a-long-document
   it('automatically loads every remaining chunk page without showing a loading notice', async () => {
     const intersectionCallbacks: IntersectionObserverCallback[] = []
     vi.stubGlobal(
@@ -2597,6 +2646,7 @@ describe('DocumentDetailPage', () => {
     expect(screen.queryByText('knowledgeSpace.documentContentIncomplete')).toBeNull()
   })
 
+  // spec: knowledge-document-detail/deep-link-to-a-chunk-far-into-a-long-document
   it('loads and selects a chunk targeted by the document deep link', async () => {
     let targetMeasureCount = 0
     const getBoundingClientRect = vi
@@ -2691,8 +2741,10 @@ describe('DocumentDetailPage', () => {
     expect(targetChunkRows[1]).toHaveAttribute('aria-selected', 'true')
   })
 
+  // spec: knowledge-document-detail/member-without-read-access
+  // spec: knowledge-document-detail/temporary-load-failure
   it('distinguishes missing, restricted, and retryable document failures', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     documentQuery.data = undefined
     documentQuery.error = createHttpError(new Response(null, { status: 404 }))
     const rendered = await render(
@@ -2713,6 +2765,8 @@ describe('DocumentDetailPage', () => {
     await waitFor(() => expect(documentQuery.refetch).toHaveBeenCalled())
   })
 
+  // spec: knowledge-document-detail/re-index-fails
+  // spec: knowledge-document-detail/re-index-is-running
   it('shows re-index progress and preserves the last ready revision after failure', async () => {
     taskSnapshotQuery.data = task({
       state: 'failed',
@@ -2732,6 +2786,7 @@ describe('DocumentDetailPage', () => {
     expect(screen.getByRole('heading', { name: 'Parent content' })).toBeInTheDocument()
   })
 
+  // spec: knowledge-document-detail/document-facts
   it('renders a valid empty file size as zero bytes', async () => {
     documentQuery.data = logicalDocument({
       active: activeRevision({ sizeBytes: 0 }),
@@ -2743,8 +2798,11 @@ describe('DocumentDetailPage', () => {
     expect(screen.getByText('0 B')).toBeInTheDocument()
   })
 
+  // spec: knowledge-document-detail/member-without-write-permission
+  // spec: knowledge-document-detail/rapid-repeated-confirmation
+  // spec: knowledge-document-detail/when-re-index-is-unavailable
   it('starts re-indexing once and disables writes for readonly users', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const rendered = await render(
       <DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />,
     )
@@ -2774,7 +2832,7 @@ describe('DocumentDetailPage', () => {
   it.each(['response', 'item'] as const)(
     'shows the quota failure returned by a detail re-index %s',
     async (failureSource) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       if (failureSource === 'response') {
         reindexMutation.mutateAsync.mockRejectedValueOnce(
           Response.json(
@@ -2816,7 +2874,7 @@ describe('DocumentDetailPage', () => {
   )
 
   it('shows a quota verification failure in the detail task drawer', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const failedTask = task({ state: 'failed' })
     taskSnapshotQuery.data = failedTask
     documentQuery.data = logicalDocument({ latestTask: failedTask })
@@ -2852,7 +2910,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('shows the server message when a detail re-index fails', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     reindexMutation.mutateAsync.mockRejectedValueOnce(
       createHttpError(new Response(null, { status: 409 }), { message: 'Server says why' }),
     )
@@ -2864,7 +2922,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('shows the translated error code when a detail task retry fails', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const failedTask = task({ state: 'failed' })
     taskSnapshotQuery.data = failedTask
     documentQuery.data = logicalDocument({ latestTask: failedTask })
@@ -2887,7 +2945,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('refreshes the document and the drawer documents after a drawer task action', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const failedTask = task({ state: 'failed' })
     taskSnapshotQuery.data = failedTask
     documentQuery.data = logicalDocument({ latestTask: failedTask })
@@ -2909,8 +2967,9 @@ describe('DocumentDetailPage', () => {
     )
   })
 
+  // spec: knowledge-document-detail/models-are-not-configured
   it('prompts for model setup before re-indexing a document', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     settingsState.configurationState = 'setup-required'
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
 
@@ -2925,13 +2984,15 @@ describe('DocumentDetailPage', () => {
         name: 'modelProvider.modelProvider.selector.configure',
       }),
     )
-    expect(routerMock.push).toHaveBeenCalledWith(
+    expect(testNavigation.router.push).toHaveBeenCalledWith(
       '/datasets/new/space-1/settings?returnTo=%2Fdatasets%2Fnew%2Fspace-1%2Fdocuments%2Fdocument-1&capability=index',
     )
   })
 
+  // spec: knowledge-document-detail/document-removed-during-re-index-request
+  // spec: knowledge-document-detail/rapid-repeated-confirmation
   it('guards re-index against rapid repeats and handles a concurrently removed document', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let resolveReindex: ((value: BulkDocumentReindexResult) => void) | undefined
     reindexMutation.mutateAsync.mockImplementationOnce(
       () =>
@@ -2956,6 +3017,7 @@ describe('DocumentDetailPage', () => {
     ).toBeInTheDocument()
   })
 
+  // spec: knowledge-document-detail/document-removed-by-someone-else
   it('does not render cached document data after a refetch returns 403 or 404', async () => {
     documentQuery.error = createHttpError(new Response(null, { status: 404 }))
     const rendered = await render(
@@ -2977,8 +3039,9 @@ describe('DocumentDetailPage', () => {
     expect(documentQuery.refetch).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-document-detail/re-index-finishes
   it('invalidates document content when an accepted re-index first appears as terminal', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const rendered = await render(
       <DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />,
     )
@@ -3010,7 +3073,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('keeps re-index cancellation available through invalidation and stale task-list reconciliation', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let finishInvalidation: (() => void) | undefined
     const invalidation = new Promise<void>((resolve) => {
       finishInvalidation = resolve
@@ -3035,7 +3098,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('does not mistake an earlier failed revision for the newly submitted re-index', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     taskSnapshotQuery.data = task({ documentRevision: 4, id: 'old-failed', state: 'failed' })
     documentQuery.data = logicalDocument({ latestTask: taskSnapshotQuery.data })
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
@@ -3057,7 +3120,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('keeps the accepted re-index state while task discovery is delayed', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
     taskSnapshotQuery.data = task({ documentRevision: 4, id: 'old-failed', state: 'failed' })
     documentQuery.data = logicalDocument({ latestTask: taskSnapshotQuery.data })
     try {
@@ -3090,8 +3153,8 @@ describe('DocumentDetailPage', () => {
   })
 
   it('uses active-task polling after the exact snapshot observes the new task', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    const user = userEvent.setup()
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+    const user = userEvent.setup({ delay: null })
     const rendered = await render(
       <DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />,
     )
@@ -3113,7 +3176,7 @@ describe('DocumentDetailPage', () => {
   })
 
   it('recognizes the accepted re-index task when it recompiles the active revision', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
     try {
       const rendered = await render(
         <DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />,
@@ -3145,6 +3208,8 @@ describe('DocumentDetailPage', () => {
     }
   })
 
+  // spec: knowledge-document-detail/task-state-cannot-be-read
+  // spec: knowledge-document-detail/when-re-index-is-unavailable
   it('surfaces exact task authorization failures and blocks re-indexing', async () => {
     documentQuery.data = logicalDocument({ latestTask: task({ state: 'succeeded' }) })
     taskSnapshotQuery.data = undefined
@@ -3158,7 +3223,7 @@ describe('DocumentDetailPage', () => {
       screen.getByRole('button', { name: 'knowledgeDocuments.reindexDocument' }),
     ).toHaveAttribute('data-disabled')
     // A denied snapshot is terminal for polling.
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
     const reads = snapshotReads()
     await advance(15_000)
     expect(snapshotReads()).toBe(reads)
@@ -3195,8 +3260,9 @@ describe('DocumentDetailPage', () => {
     await waitFor(() => expect(documentQuery.refetch).toHaveBeenCalled())
   })
 
+  // spec: knowledge-document-detail/write-permission-revoked-during-an-action
   it('locks local writes during a 403 refresh and restores editor access afterward', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let finishPermissionRefresh: ((value: { permission_keys: string[] }) => void) | undefined
     knowledgeSpacePermissionState.refetch.mockReturnValueOnce(
       new Promise<{ permission_keys: string[] }>((resolve) => {
@@ -3219,8 +3285,9 @@ describe('DocumentDetailPage', () => {
     await waitFor(() => expect(button).not.toHaveAttribute('data-disabled'))
   })
 
+  // spec: knowledge-document-detail/write-permission-revoked-during-an-action
   it('keeps the local write lock when permission refresh resolves with an error', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     knowledgeSpacePermissionState.refetch.mockRejectedValueOnce(
       new Error('permission refresh failed'),
     )
@@ -3256,6 +3323,8 @@ describe('DocumentDetailPage', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
   })
 
+  // spec: knowledge-document-detail/re-index-a-disabled-document
+  // spec: knowledge-document-detail/when-re-index-is-unavailable
   it('disables re-index while the document is deleting', async () => {
     documentQuery.data = logicalDocument({ status: 'deleting' })
     await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
@@ -3286,7 +3355,7 @@ describe('DocumentDetailPage', () => {
     expect(tree).toHaveAttribute('aria-activedescendant', last.id)
     expect(last).toHaveAttribute('aria-posinset', '100')
     expect(last).toHaveAttribute('aria-setsize', '100')
-    expect(last).toHaveClass('ring-state-accent-solid')
+    expect(last).toHaveClass('outline-state-accent-solid')
     fireEvent.keyDown(tree, { key: 'Home' })
     expect(tree).toHaveAttribute('aria-activedescendant', first.id)
   })
@@ -3308,7 +3377,7 @@ describe('DocumentDetailPage', () => {
     }
 
     it('saves untouched timestamps unchanged after opening the editor', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       metadataFieldsQuery.data = [metadataField({ name: 'reviewed_at', type: 'time' })]
       await renderWithMetadata({ category: 'support', reviewed_at: '2026-08-04T10:00:45.123Z' })
 
@@ -3329,8 +3398,9 @@ describe('DocumentDetailPage', () => {
       )
     })
 
+    // spec: knowledge-document-detail/nothing-changed
     it('closes without a request when only an untouched timestamp is present', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       await renderWithMetadata({ reviewed_at: '2026-08-04T10:00:45.123Z' })
 
       await user.click(screen.getByRole('button', { name: 'common.operation.edit' }))
@@ -3341,7 +3411,7 @@ describe('DocumentDetailPage', () => {
     })
 
     it('locks draft controls while a save is pending', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const pendingSave = createDeferred<ReturnType<typeof logicalDocumentApiResponse>>()
       patchDocumentMetadata.mockReturnValueOnce(pendingSave.promise)
       await renderWithMetadata({ category: 'support', owner: 'alice' })
@@ -3369,7 +3439,7 @@ describe('DocumentDetailPage', () => {
     })
 
     it('creates the field again when the previous creation request failed', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       createMetadataField.mockRejectedValueOnce(new Error('create failed'))
       await renderWithMetadata({})
 
@@ -3387,7 +3457,7 @@ describe('DocumentDetailPage', () => {
     })
 
     it('skips creation on retry only after the field was created', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       patchDocumentMetadata.mockRejectedValueOnce(new Error('update failed'))
       await renderWithMetadata({})
 

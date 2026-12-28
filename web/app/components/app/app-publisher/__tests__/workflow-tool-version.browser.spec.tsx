@@ -1,16 +1,16 @@
 import type { ComponentProps } from 'react'
 import { zWorkflowToolDetailResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { render } from 'vitest-browser-react'
-import { WorkflowContext } from '@/app/components/workflow/context'
-import { createWorkflowStore } from '@/app/components/workflow/store'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { InputVarType } from '@/app/components/workflow/types'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { TEST_APP_ID } from '@/test/console/ids'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { hold, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { AppPublisher } from '../index'
 
 const detail = zWorkflowToolDetailResponse.parse({
@@ -48,6 +48,7 @@ const fake = setupFakeApi({
 async function renderPublisher(props: Partial<ComponentProps<typeof AppPublisher>> = {}) {
   const { wrapper: Wrapper } = createConsoleQueryWrapper({
     workspacePermissionKeys: ['tool.manage'],
+    queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
   })
   const { NavigationProvider } = createTestNavigation({
     url: `/app/${TEST_APP_ID}/workflow`,

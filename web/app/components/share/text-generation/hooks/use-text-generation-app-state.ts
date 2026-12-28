@@ -52,8 +52,9 @@ const coerceWorkflowUrlDefault = (
 
   if (promptVariable.type === 'checkbox') {
     if (typeof rawValue === 'boolean') return rawValue
+    if (typeof rawValue !== 'string') return undefined
 
-    const normalized = String(rawValue).toLowerCase()
+    const normalized = rawValue.toLowerCase()
     if (normalized === 'true') return true
     if (normalized === 'false') return false
 
@@ -113,34 +114,28 @@ export const useTextGenerationAppState = ({
     },
     [appId, appSourceType],
   )
-  const handleSaveMessage = useCallback(
-    async (messageId: string) => {
-      if (!appId) return
-      try {
-        await saveMessage(messageId, appSourceType, appId)
-      } catch (error) {
-        reportRequestError(error)
-        return
-      }
-      toast.success(t(($) => $['api.saved'], { ns: 'common' }))
-      await fetchSavedMessages(appId)
-    },
-    [appId, appSourceType, fetchSavedMessages, t],
-  )
-  const handleRemoveSavedMessage = useCallback(
-    async (messageId: string) => {
-      if (!appId) return
-      try {
-        await removeMessage(messageId, appSourceType, appId)
-      } catch (error) {
-        reportRequestError(error)
-        return
-      }
-      toast.success(t(($) => $['api.remove'], { ns: 'common' }))
-      await fetchSavedMessages(appId)
-    },
-    [appId, appSourceType, fetchSavedMessages, t],
-  )
+  const handleSaveMessage = async (messageId: string) => {
+    if (!appId) return
+    try {
+      await saveMessage(messageId, appSourceType, appId)
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
+    toast.success(t(($) => $['api.saved'], { ns: 'common' }))
+    await fetchSavedMessages(appId)
+  }
+  const handleRemoveSavedMessage = async (messageId: string) => {
+    if (!appId) return
+    try {
+      await removeMessage(messageId, appSourceType, appId)
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
+    toast.success(t(($) => $['api.remove'], { ns: 'common' }))
+    await fetchSavedMessages(appId)
+  }
   useEffect(() => {
     let cancelled = false
     const initialize = async () => {
@@ -174,7 +169,7 @@ export const useTextGenerationAppState = ({
       setPromptConfig({
         prompt_template: '',
         prompt_variables: promptVariables,
-      } as PromptConfig)
+      })
       setMoreLikeThisConfig(more_like_this)
       setTextToSpeechConfig(text_to_speech)
       if (!isWorkflow) await fetchSavedMessages(nextAppId)

@@ -235,7 +235,7 @@ describe('human-input/hooks/use-single-run-form-params', () => {
         useEffect(() => {
           if (hasRunRef.current) return
           hasRunRef.current = true
-          void handleShowGeneratedForm({})
+          handleShowGeneratedForm({})
         }, [handleShowGeneratedForm])
         return createElement(
           'div',
@@ -302,12 +302,12 @@ describe('human-input/hooks/use-single-run-form-params', () => {
         createElement('button', { onClick: () => setIsSingleRun(true) }, 'Open'),
         createElement(
           'button',
-          { onClick: () => void form.handleShowGeneratedForm({ topic: 'old' }) },
+          { onClick: () => form.handleShowGeneratedForm({ topic: 'old' }) },
           'Preview old',
         ),
         createElement(
           'button',
-          { onClick: () => void form.handleShowGeneratedForm({ topic: 'new' }) },
+          { onClick: () => form.handleShowGeneratedForm({ topic: 'new' }) },
           'Preview new',
         ),
         createElement(

@@ -2,16 +2,11 @@ import type { ElementNode, TextNode } from 'lexical'
 import type { AgentOutputBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import {
-  $applyNodeReplacement,
-  $getRoot,
-  $insertNodes,
-  $isElementNode,
-  COMMAND_PRIORITY_EDITOR,
-} from 'lexical'
+import { $applyNodeReplacement, $getRoot, $isElementNode, COMMAND_PRIORITY_EDITOR } from 'lexical'
 import { memo, useCallback, useEffect } from 'react'
 import { decoratorTransform } from '../../utils'
 import { CustomTextNode } from '../custom-text/node'
+import { $insertInlineBlockNode } from '../inline-trigger-menu/match'
 import { INSERT_AGENT_OUTPUT_BLOCK_COMMAND } from './commands'
 import { $createAgentOutputBlockNode, AgentOutputBlockNode } from './node'
 import {
@@ -30,7 +25,7 @@ function getAgentOutputBlockNodeType(
   return output ? getAgentOutputTypeOptionValue(output) : 'string'
 }
 
-const AgentOutputBlock = memo(({ outputs = [], onChange, onEdit }: AgentOutputBlockType) => {
+const AgentOutputBlock = memo(({ outputs = [], onChange }: AgentOutputBlockType) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
@@ -50,10 +45,9 @@ const AgentOutputBlock = memo(({ outputs = [], onChange, onEdit }: AgentOutputBl
             true,
             nextOutputs,
             onChange,
-            onEdit,
           )
 
-          $insertNodes([agentOutputBlockNode])
+          $insertInlineBlockNode(agentOutputBlockNode)
           const nextPrompt = $getRoot()
             .getChildren()
             .map((node) => node.getTextContent())
@@ -65,14 +59,14 @@ const AgentOutputBlock = memo(({ outputs = [], onChange, onEdit }: AgentOutputBl
         COMMAND_PRIORITY_EDITOR,
       ),
     )
-  }, [editor, onChange, onEdit, outputs])
+  }, [editor, onChange, outputs])
 
   return null
 })
 AgentOutputBlock.displayName = 'AgentOutputBlock'
 
 const AgentOutputBlockReplacementBlock = memo(
-  ({ outputs = [], onChange, onEdit }: AgentOutputBlockType) => {
+  ({ outputs = [], onChange }: AgentOutputBlockType) => {
     const [editor] = useLexicalComposerContext()
 
     useEffect(() => {
@@ -87,10 +81,10 @@ const AgentOutputBlockReplacementBlock = memo(
         const outputType = getAgentOutputBlockNodeType(name, outputs)
 
         return $applyNodeReplacement(
-          $createAgentOutputBlockNode(name, outputType, false, outputs, onChange, onEdit),
+          $createAgentOutputBlockNode(name, outputType, false, outputs, onChange),
         )
       },
-      [onChange, onEdit, outputs],
+      [onChange, outputs],
     )
 
     const getMatch = useCallback((text: string) => {
@@ -127,20 +121,16 @@ const AgentOutputBlockReplacementBlock = memo(
               if (
                 child.getOutputType() !== outputType ||
                 child.getOutputs() !== outputs ||
-                child.getOnChange() !== onChange ||
-                child.getOnEdit() !== onEdit
+                child.getOnChange() !== onChange
               ) {
-                child.replace(
-                  $createAgentOutputBlockNode(
-                    name,
-                    outputType,
-                    child.isEditing(),
-                    outputs,
-                    onChange,
-                    onEdit,
-                    child.shouldSelectNameOnEdit(),
-                    child.shouldOpenTypeSelectOnEdit(),
-                  ),
+                child.setOutput(
+                  name,
+                  outputType,
+                  child.isEditing(),
+                  outputs,
+                  onChange,
+                  child.shouldSelectNameOnEdit(),
+                  child.shouldOpenTypeSelectOnEdit(),
                 )
               }
               return
@@ -152,7 +142,7 @@ const AgentOutputBlockReplacementBlock = memo(
 
         visitNode($getRoot())
       })
-    }, [editor, onChange, onEdit, outputs])
+    }, [editor, onChange, outputs])
 
     return null
   },

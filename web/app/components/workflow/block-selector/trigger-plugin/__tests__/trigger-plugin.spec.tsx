@@ -5,10 +5,8 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CollectionType } from '@/app/components/tools/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as render,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import {
   createTriggerEventResponseFixture,
   createTriggerProviderResponseFixture,
@@ -70,7 +68,7 @@ const createTriggerProvider = (
   plugin_id: 'trigger-plugin-1',
   plugin_unique_identifier: 'trigger-plugin-1@1.0.0',
   events: [createEvent('on_message', 'On Message')],
-  meta: { version: '1.0.0' } as TriggerWithProvider['meta'],
+  meta: { version: '1.0.0' },
   supported_creation_methods: [],
   ...overrides,
 })

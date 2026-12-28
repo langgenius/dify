@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ModerationContentConfig } from '@/models/debug'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Textarea } from '@langgenius/dify-ui/textarea'
@@ -12,13 +11,13 @@ type ModerationContentProps = {
   config: ModerationContentConfig
   onConfigChange: (config: ModerationContentConfig) => void
 }
-const ModerationContent: FC<ModerationContentProps> = ({
+const ModerationContent = ({
   title,
   info,
   showPreset = true,
   config,
   onConfigChange,
-}) => {
+}: ModerationContentProps) => {
   const { t } = useTranslation(['appDebug'])
   const [presetResponse, setPresetResponse] = useState(config.preset_response || '')
 
@@ -76,6 +75,7 @@ const ModerationContent: FC<ModerationContentProps> = ({
                 t(($) => $['feature.moderation.modal.content.preset'], { ns: 'appDebug' }) as string
               }
               value={presetResponse}
+              // oxlint-disable-next-line shadcn/no-restyle -- The bottom padding keeps text clear of the character counter laid over the textarea.
               className="size-full resize-none pb-8"
               placeholder={t(($) => $['feature.moderation.modal.content.placeholder'], {
                 ns: 'appDebug',

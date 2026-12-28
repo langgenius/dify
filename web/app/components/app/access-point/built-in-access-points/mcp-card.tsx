@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { MutationFilters } from '@tanstack/react-query'
 import type { PublishedWorkflow } from '../shared/utils'
@@ -59,15 +57,12 @@ export function MCPAccessPointCard({
     select: selectMCPServerDetail,
   })
   const { data: detail, isPending: serverDetailLoading } = useQuery(serverDetailQueryOptions)
-  const invalidateServerDetail = () =>
-    queryClient.invalidateQueries({ queryKey: serverDetailQueryOptions.queryKey })
   const updateServerMutation = useMutation(
     consoleQuery.apps.byAppId.server.put.mutationOptions({
       meta: { errorToast: false },
       scope: {
         id: `app-mcp-toggle:${appInfo.id}`,
       },
-      onSuccess: () => invalidateServerDetail(),
       onError: (error) => {
         toast.error(
           getErrorMessage(error) ??
@@ -226,10 +221,7 @@ export function MCPAccessPointCard({
           appID={appInfo.id}
           data={serverPublished ? detail : undefined}
           latestParams={latestParams}
-          onHide={() => {
-            setShowServerModal(false)
-            invalidateServerDetail()
-          }}
+          onHide={() => setShowServerModal(false)}
           appInfo={appInfo}
         />
       )}

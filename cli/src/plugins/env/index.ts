@@ -3,6 +3,7 @@ import { ErrorCode } from '@/errors/codes'
 import { definePlugin } from '@/kernel/plugin'
 import { resolveConfigDir } from '@/store/dir'
 import { getEnv } from '@/sys'
+import { parseUnixServer } from '@/util/host'
 
 export const ENV = {
   Server: 'DIFY_SERVER',
@@ -28,20 +29,21 @@ const HTTP_SCHEMES: readonly string[] = ['http:', 'https:']
 
 function validateServer(server: string | undefined): void {
   if (server === undefined) return
+  if (parseUnixServer(server) !== undefined) return
   let url: URL
   try {
     url = new URL(server)
   } catch (cause) {
     throw new BaseError({
       code: ErrorCode.UsageInvalidFlag,
-      message: `${ENV.Server} must be a valid http(s) URL, got "${server}"`,
+      message: `${ENV.Server} must be a valid http(s) or http+unix URL, got "${server}"`,
       cause,
     })
   }
   if (!HTTP_SCHEMES.includes(url.protocol)) {
     throw new BaseError({
       code: ErrorCode.UsageInvalidFlag,
-      message: `${ENV.Server} must use http or https, got "${server}"`,
+      message: `${ENV.Server} must use http, https, or http+unix, got "${server}"`,
     })
   }
 }

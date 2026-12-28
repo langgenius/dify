@@ -1,15 +1,12 @@
-'use client'
-
 import type { Plugin, PluginDeclaration, UpdateFromGitHubPayload } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { useMutation } from '@tanstack/react-query'
-import * as React from 'react'
-import { useEffect } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useEffect, useEffectEvent, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
-import { consoleQuery } from '@/service/console'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
-import { updateFromGitHub } from '@/service/plugins'
+import { installedPluginOfPackageQueryOptions } from '@/service/plugin-list-queries'
 import { usePluginTaskList } from '@/service/use-plugins'
 import Card from '../../../card'
 import { TaskStatus } from '../../../types'
@@ -32,7 +29,7 @@ type LoadedProps = {
 
 const i18nPrefix = 'installModal'
 
-const Loaded: React.FC<LoadedProps> = ({
+const Loaded = ({
   updatePayload,
   uniqueIdentifier,
   payload,
@@ -43,29 +40,34 @@ const Loaded: React.FC<LoadedProps> = ({
   onStartToInstall,
   onInstalled,
   onFailed,
-}) => {
+}: LoadedProps) => {
   const { t } = useTranslation(['plugin'])
-  const installButtonLabelId = React.useId()
+  const installButtonLabelId = useId()
   const toInstallVersion = payload.version
-  const pluginId = (payload as Plugin).plugin_id
-  const { installedInfo, isLoading } = useCheckInstalled({
-    pluginIds: [pluginId],
-    enabled: !!pluginId,
-  })
-  const installedInfoPayload = installedInfo?.[pluginId]
-  const installedVersion = installedInfoPayload?.installedVersion
-  const hasInstalled = !!installedVersion
+  const { data: installedPlugin, isLoading } = useQuery(
+    installedPluginOfPackageQueryOptions(uniqueIdentifier),
+  )
+  const installedVersion = installedPlugin?.declaration.version
+  const installedUniqueIdentifier = installedPlugin?.plugin_unique_identifier
+  const hasInstalled = !!installedPlugin
 
-  const [isInstalling, setIsInstalling] = React.useState(false)
+  const [isInstalling, setIsInstalling] = useState(false)
   const { mutateAsync: installPackageFromGitHub } = useMutation(
     consoleQuery.workspaces.current.plugin.install.github.post.mutationOptions(),
   )
   const { handleInstallTaskStart } = usePluginTaskList(payload.category)
   const { check } = checkTaskStatus()
+  const { canUpdateFromGitHub } = usePluginAccess()
+
+  const notifyInstalled = useEffectEvent(() => {
+    void onInstalled()
+  })
 
   useEffect(() => {
-    if (hasInstalled && uniqueIdentifier === installedInfoPayload.uniqueIdentifier) onInstalled()
-  }, [hasInstalled])
+    // An installation that is running reports its own end.
+    if (!isInstalling && hasInstalled && uniqueIdentifier === installedUniqueIdentifier)
+      notifyInstalled()
+  }, [hasInstalled, isInstalling, uniqueIdentifier, installedUniqueIdentifier])
 
   const handleInstall = async () => {
     if (isInstalling) return
@@ -74,36 +76,22 @@ const Loaded: React.FC<LoadedProps> = ({
 
     try {
       const { owner, repo } = parseGitHubUrl(repoUrl)
-      let taskId
-      let isInstalled
-      if (updatePayload) {
-        const response = await updateFromGitHub(
-          `${owner}/${repo}`,
-          selectedVersion,
-          selectedPackage,
-          updatePayload.originalPackageInfo.id,
-          uniqueIdentifier,
-        )
-        const { all_installed, task_id } = response
-        handleInstallTaskStart(response)
-
-        taskId = task_id
-        isInstalled = all_installed
-      } else {
-        if (hasInstalled) {
-          const response = await updateFromGitHub(
-            `${owner}/${repo}`,
-            selectedVersion,
-            selectedPackage,
-            installedInfoPayload.uniqueIdentifier,
-            uniqueIdentifier,
-          )
-          const { all_installed, task_id } = response
-          handleInstallTaskStart(response)
-          taskId = task_id
-          isInstalled = all_installed
-        } else {
-          const response = await installPackageFromGitHub({
+      const originalIdentifier = updatePayload
+        ? updatePayload.originalPackageInfo.id
+        : hasInstalled
+          ? installedPlugin.plugin_unique_identifier
+          : undefined
+      const response = originalIdentifier
+        ? await consoleClient.workspaces.current.plugin.upgrade.github.post({
+            body: {
+              repo: `${owner}/${repo}`,
+              version: selectedVersion,
+              package: selectedPackage,
+              original_plugin_unique_identifier: originalIdentifier,
+              new_plugin_unique_identifier: uniqueIdentifier,
+            },
+          })
+        : await installPackageFromGitHub({
             body: {
               repo: `${owner}/${repo}`,
               version: selectedVersion,
@@ -111,13 +99,8 @@ const Loaded: React.FC<LoadedProps> = ({
               plugin_unique_identifier: uniqueIdentifier,
             },
           })
-          const { all_installed, task_id } = response
-          handleInstallTaskStart(response)
-
-          taskId = task_id
-          isInstalled = all_installed
-        }
-      }
+      handleInstallTaskStart(response, { identifier: uniqueIdentifier, declaration: payload })
+      const { all_installed: isInstalled, task_id: taskId } = response
       if (isInstalled) {
         await onInstalled()
         return
@@ -173,7 +156,7 @@ const Loaded: React.FC<LoadedProps> = ({
           variant="primary"
           className="min-w-18"
           onClick={handleInstall}
-          disabled={isLoading}
+          disabled={isLoading || ((!!updatePayload || hasInstalled) && !canUpdateFromGitHub)}
           loading={isInstalling}
           aria-labelledby={installButtonLabelId}
         >

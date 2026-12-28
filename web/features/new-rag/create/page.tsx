@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsSpaceCreateResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { KnowledgeFsTaskFailureMessageKey } from '../knowledge-fs-task-error'
 import type { NewKnowledgeStartMode } from '../routes'
@@ -14,6 +12,7 @@ import type { KnowledgeVisibility } from './workflow'
 import type { FileScanFailure } from '@/features/file-scan/scan-failure'
 import { Button } from '@langgenius/dify-ui/button'
 import {
+  createDialogHandle,
   Dialog,
   DialogBackdrop,
   DialogPopup,
@@ -39,15 +38,16 @@ import { useAtomValue, useSetAtom } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'
 import { useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { datasetDefaultPermissionKeysAtom } from '@/context/permission-state'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { deploymentEditionAtom, rbacEnabledAtom } from '@/features/system-features/state'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { DatasetACLPermission, hasPermission } from '@/utils/permission'
-import { KnowledgeModelSetupDialog } from '../components/knowledge-model-setup-dialog'
+import { KnowledgeModelSetupDialogContent } from '../components/knowledge-model-setup-dialog'
 import { ModelCostNotice } from '../components/model-cost-notice'
 import { knowledgeFsRequestFailureMessageKey } from '../knowledge-fs-task-error'
 import { createRequestId } from '../request-id'
@@ -121,8 +121,8 @@ function CreateKnowledgeSession() {
   const describeRequestError = useRequestErrorDescriber()
   const supportBatchUpload = useKnowledgeBatchUpload()
   useDocumentTitle(t(($) => $.createTitle, { ns: 'knowledgeCreate' }))
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const queryClient = useQueryClient()
   const dialogTitleId = useId()
   const modelCostNoticeId = useId()
@@ -150,7 +150,7 @@ function CreateKnowledgeSession() {
   const preservePreviewOnUnmountRef = useRef(false)
   const [uploads, setUploads] = useState<QueuedUpload[]>([])
   const [createdKnowledge, setCreatedKnowledge] = useState<KnowledgeFsSpaceCreateResponse>()
-  const [modelSetupDialogOpen, setModelSetupDialogOpen] = useState(false)
+  const [modelSetupDialog] = useState(() => createDialogHandle())
   const models = useCreationModels()
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false)
   const [modelValidationAttempt, setModelValidationAttempt] = useState(0)
@@ -313,10 +313,11 @@ function CreateKnowledgeSession() {
       if (upload.stagedUploadId)
         void discardKnowledgeFsStagedUpload(upload.stagedUploadId).catch(() => undefined)
     }
-    router.replace(
+    void navigate(
       createdKnowledge
         ? newKnowledgeDetailPath(createdKnowledge.control_space_id)
         : newKnowledgeListPath,
+      { replace: true },
     )
   }
 
@@ -366,9 +367,7 @@ function CreateKnowledgeSession() {
         members: selectedMemberIds.map((accountId) => ({ account_id: accountId, role: 'viewer' })),
         onCreated: (knowledgeSpace) => {
           setCreatedKnowledge(knowledgeSpace)
-          void queryClient.invalidateQueries({
-            queryKey: consoleQuery.knowledgeFs.spaces.get.key(),
-          })
+          void invalidateQueryKeys(queryClient, [consoleQuery.knowledgeFs.spaces.get.key()])
         },
         visibility,
       })
@@ -377,7 +376,7 @@ function CreateKnowledgeSession() {
         preservePreviewOnUnmountRef.current = true
       if (startMode === 'upload') {
         if (result.modelSetupRequired) {
-          setModelSetupDialogOpen(true)
+          modelSetupDialog.open(null)
           return
         }
         setUploading(true)
@@ -449,20 +448,15 @@ function CreateKnowledgeSession() {
             deploymentEdition === 'CLOUD' &&
             validUploads.some(({ id }) => uploadProgressRef.current.get(id)?.phase === 'completed')
           )
-            void Promise.allSettled([
-              queryClient.invalidateQueries(
-                { queryKey: consoleQuery.features.get.key() },
-                { cancelRefetch: false },
-              ),
-              queryClient.invalidateQueries(
-                { queryKey: consoleQuery.features.vectorSpace.get.key() },
-                { cancelRefetch: false },
-              ),
-            ])
+            void invalidateQueryKeys(
+              queryClient,
+              [consoleQuery.features.get.key(), consoleQuery.features.vectorSpace.get.key()],
+              { cancelRefetch: false },
+            ).catch(() => undefined)
         }
       }
 
-      router.replace(
+      void navigate(
         startMode === 'upload'
           ? newKnowledgeDocumentsPath(created.control_space_id)
           : `${newKnowledgeDetailPath(created.control_space_id)}${
@@ -470,6 +464,7 @@ function CreateKnowledgeSession() {
                 ? `?awaitInitialSource=${encodeURIComponent(created.operation_id)}`
                 : ''
             }`,
+        { replace: true },
       )
     } catch (error) {
       if (
@@ -486,6 +481,7 @@ function CreateKnowledgeSession() {
 
   return (
     <Dialog
+      // oxlint-disable-next-line dify/no-always-open-overlay -- Route-owned dialog stays open while mounted on the creation route and dismisses by navigating away.
       open
       disablePointerDismissal
       onOpenChange={(open) => {
@@ -610,7 +606,7 @@ function CreateKnowledgeSession() {
 
                     <div className="flex flex-col gap-3">
                       <Fieldset>
-                        <FieldsetLegend className="py-0 system-md-semibold">
+                        <FieldsetLegend className="mb-1 system-md-semibold">
                           {t(($) => $.startWith, { ns: 'knowledgeCreate' })}
                         </FieldsetLegend>
                         <p className="pb-1.5 body-xs-regular text-text-tertiary">
@@ -762,15 +758,17 @@ function CreateKnowledgeSession() {
           </aside>
         </DialogPopup>
       </DialogPortal>
-      <KnowledgeModelSetupDialog
-        open={modelSetupDialogOpen}
-        onOpenChange={setModelSetupDialogOpen}
-        onConfigure={() => {
-          setModelSetupDialogOpen(false)
-          if (createdKnowledge)
-            router.replace(newKnowledgeSettingsPath(createdKnowledge.control_space_id))
-        }}
-      />
+      <Dialog handle={modelSetupDialog}>
+        <KnowledgeModelSetupDialogContent
+          onConfigure={() => {
+            modelSetupDialog.close()
+            if (createdKnowledge)
+              void navigate(newKnowledgeSettingsPath(createdKnowledge.control_space_id), {
+                replace: true,
+              })
+          }}
+        />
+      </Dialog>
     </Dialog>
   )
 }

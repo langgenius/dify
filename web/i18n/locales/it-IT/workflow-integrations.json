@@ -7,7 +7,7 @@
   "nodes.http.authorization.authorizationType": "Tipo di Autorizzazione",
   "nodes.http.authorization.basic": "Basic",
   "nodes.http.authorization.bearer": "Bearer",
-  "nodes.http.authorization.custom": "Custom",
+  "nodes.http.authorization.custom": "Personalizzato",
   "nodes.http.authorization.header": "Intestazione",
   "nodes.http.authorization.no-auth": "Nessuno",
   "nodes.http.body": "Corpo",

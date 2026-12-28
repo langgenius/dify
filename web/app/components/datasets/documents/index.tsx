@@ -1,6 +1,3 @@
-'use client'
-
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -12,24 +9,20 @@ import {
   AlertDialogTitle,
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  useSuspenseQuery,
-} from '@tanstack/react-query'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toCreationDataSourceType } from '@/app/components/datasets/dataset-fields'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
+import { permissionContextAtom } from '@/context/permission-state'
 import { DataSourceType } from '@/models/datasets'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -48,7 +41,7 @@ const POLLING_INTERVAL = 2500
 const TERMINAL_INDEXING_STATUSES = new Set(['completed', 'paused', 'error'])
 const FORCED_POLLING_STATUSES = new Set(['queuing', 'indexing', 'paused'])
 
-const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
+const Documents = ({ datasetId }: IDocumentsProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const describeRequestError = useRequestErrorDescriber()
   const listRef = useRef<HTMLDivElement>(null)
@@ -64,20 +57,12 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
       meta: { errorToast: false },
     }),
   )
-  const router = useRouter()
+  const navigate = useNavigate()
 
-  const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const { dataset } = useDatasetDetailContext()
+  const permissionContext = useAtomValue(permissionContextAtom)
   const embeddingAvailable = !!dataset?.embedding_available
-  const datasetACLCapabilities = getDatasetACLCapabilities(dataset?.permission_keys, {
-    currentUserId,
-    resourceMaintainer: dataset?.maintainer,
-    workspacePermissionKeys,
-  })
+  const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
 
   // Use custom hook for page state management
   const {
@@ -99,7 +84,11 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
   } = useDocumentsPageState()
 
   // Fetch document list
-  const { data: documentsRes, isLoading: isListLoading } = useQuery(
+  const {
+    data: documentsRes,
+    isLoading: isListLoading,
+    isPlaceholderData,
+  } = useQuery(
     consoleQuery.datasets.byDatasetId.documents.get.queryOptions({
       input: {
         params: { dataset_id: datasetId },
@@ -111,7 +100,12 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
           sort: sortValue,
         }),
       },
-      placeholderData: keepPreviousData,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.datasets.byDatasetId.documents.get.key({
+          input: { params: { dataset_id: datasetId } },
+          type: 'query',
+        }),
+      ),
       refetchInterval: (query) => {
         const shouldForcePolling =
           normalizedStatusFilterValue !== 'all' &&
@@ -128,36 +122,36 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
 
   // Invalidation hooks
   const queryClient = useQueryClient()
-  const invalidDocumentList = useCallback(
-    () =>
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.datasets.byDatasetId.documents.get.key({
+  const refreshSegmentsTimeout = useTimeout()
+  const invalidDocumentList = () =>
+    invalidateQueryKeys(queryClient, [
+      consoleQuery.datasets.byDatasetId.documents.get.key({
+        input: { params: { dataset_id: datasetId } },
+      }),
+    ])
+
+  const handleUpdate = (operationName?: string) => {
+    // Syncs run through read endpoints, which the invalidation fallback skips.
+    if (operationName === 'sync') {
+      void invalidateQueryKeys(queryClient, [
+        consoleQuery.datasets.byDatasetId.documents.get.key({
           input: { params: { dataset_id: datasetId } },
         }),
-      }),
-    [queryClient, datasetId],
-  )
-
-  const handleUpdate = useCallback(() => {
-    invalidDocumentList()
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
-    })
-    setTimeout(() => {
+        consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
+      ])
+    }
+    refreshSegmentsTimeout.start(5000, () => {
       const params = { dataset_id: datasetId }
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
+      void invalidateQueryKeys(queryClient, [
+        consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
           input: { params },
         }),
-      })
-      queryClient.invalidateQueries({
-        queryKey:
-          consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
-            { input: { params } },
-          ),
-      })
-    }, 5000)
-  }, [queryClient, datasetId, invalidDocumentList])
+        consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
+          { input: { params } },
+        ),
+      ])
+    })
+  }
 
   // Metadata editing hook
   const {
@@ -178,21 +172,23 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
   })
 
   // Route to document creation page
-  const routeToDocCreate = useCallback(() => {
+  const routeToDocCreate = () => {
     if (!datasetACLCapabilities.canUse) return
     if (dataset?.runtime_mode === 'rag_pipeline') {
-      router.push(`/datasets/${datasetId}/documents/create-from-pipeline`)
+      void navigate(`/datasets/${datasetId}/documents/create-from-pipeline`)
       return
     }
-    router.push(`/datasets/${datasetId}/documents/create`)
-  }, [dataset?.runtime_mode, datasetACLCapabilities.canUse, datasetId, router])
+    void navigate(`/datasets/${datasetId}/documents/create`)
+  }
 
   const total = documentsRes?.total || 0
   const documentsList = documentsRes?.data
 
   // Render content based on loading and data state
   const renderContent = () => {
-    if (isListLoading && !documentsRes) return <LoadingPlaceholder className="h-full" />
+    // An empty result kept from the previous filter says nothing about the next one.
+    if ((isListLoading && !documentsRes) || (isPlaceholderData && total === 0))
+      return <LoadingPlaceholder className="h-full" />
 
     if (total > 0) {
       return (
@@ -200,6 +196,7 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
           embeddingAvailable={embeddingAvailable}
           documents={documentsList || []}
           datasetId={datasetId}
+          isPlaceholderData={isPlaceholderData}
           onUpdate={handleUpdate}
           onDelete={(id, row) => {
             const adjacentFocusTargets = getAdjacentFocusTargets(row, (sibling) =>

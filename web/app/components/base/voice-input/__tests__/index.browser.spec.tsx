@@ -1,10 +1,12 @@
 import type { MicrophoneFixture } from '@/test/browser-media'
+import axe from 'axe-core'
 import { useEffect, useRef, useState } from 'react'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createMicrophoneFixture, paintedPixelCount } from '@/test/browser-media'
 import { createDeferred } from '@/test/deferred'
 import { apiError, setupFakeApi } from '@/test/fake-api'
+import { act } from '@/test/react-act'
 import VoiceInput from '../index'
 
 // The contract requires a UUID app id.
@@ -293,11 +295,44 @@ it('stops at the ten-minute limit and publishes the visible result', async () =>
   const screen = await renderCaller()
   await waitForRecording(screen)
   await expect.element(screen.getByRole('timer')).toHaveTextContent('00:00')
-  await vi.advanceTimersByTimeAsync(595_000)
+  await act(() => {
+    vi.advanceTimersByTime(595_000)
+  })
   await expect.element(screen.getByRole('button', { name: 'common.voiceInput.stop' })).toBeVisible()
-  await vi.advanceTimersByTimeAsync(5_000)
+  await act(() => {
+    vi.advanceTimersByTime(5_000)
+  })
   await expect.element(screen.getByText('common.voiceInput.converting')).toBeVisible()
   await expect.poll(() => fake.console.apps.byAppId.audioToText.post.mock.calls.length).toBe(1)
   response.resolve({ text: 'transcribed text' })
   await expect.element(screen.getByLabelText('Draft text')).toHaveTextContent('transcribed text')
+})
+
+it('uses dark-mode semantic surfaces and readable timer contrast while recording', async () => {
+  onTestFinished(() => {
+    document.documentElement.dataset.theme = 'light'
+  })
+  document.documentElement.dataset.theme = 'dark'
+
+  const caller = await render(
+    <div className="bg-background-body p-4">
+      <VoiceInputCaller />
+    </div>,
+  )
+  await caller.getByRole('button', { name: 'Start voice input' }).click()
+  await waitForRecording(caller)
+
+  const timer = caller.getByRole('timer')
+  await expect.element(timer).toHaveTextContent('00:00')
+
+  const timerStyle = getComputedStyle(timer.element())
+  const innerPanel = timer.element().parentElement!
+  const panelStyle = getComputedStyle(innerPanel)
+  expect(panelStyle.backgroundColor).not.toBe('rgb(245, 248, 255)')
+  expect(timerStyle.color).not.toBe('rgb(107, 114, 128)')
+
+  const contrastResults = await axe.run(caller.container, {
+    runOnly: { type: 'rule', values: ['color-contrast'] },
+  })
+  expect(contrastResults.violations).toEqual([])
 })
