@@ -79,6 +79,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const { removeUsedVarInNodes } = useWorkflow()
   const { nodesReadOnly, getNodesReadOnly } = useNodesReadOnly()
   const [rosterDetailDialogHandle] = useState(() => createDialogHandle())
+  const inlineCloseGuardRef = useRef<(close: () => void) => boolean>(null)
   const [inlineConfigureDialogHandle] = useState(() => createDialogHandle())
   const [outputEditHandle] = useState(() => createPopoverHandle<AgentOutputEditTarget>())
   const openInlineAgentPanelNodeId = useStore((state) => state.openInlineAgentPanelNodeId)
@@ -630,13 +631,24 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
         handle={inlineConfigureDialogHandle}
         open={isInlineDialogOpen}
         disablePointerDismissal
-        onOpenChange={handleInlineAgentPanelOpenChange}
+        onOpenChange={(open, details) => {
+          if (
+            !open &&
+            details.reason !== 'imperative-action' &&
+            inlineCloseGuardRef.current?.(() => inlineConfigureDialogHandle.close()) === false
+          ) {
+            details.cancel()
+            return
+          }
+          handleInlineAgentPanelOpenChange(open)
+        }}
       >
         <InlineAgentConfigureDialogContent
           agentName={inlineAgentName}
           className={nodesReadOnly ? 'w-140' : undefined}
         >
           <WorkflowInlineAgentEditor
+            closeGuardRef={inlineCloseGuardRef}
             metadataFilter={WorkflowAgentMetadataFilter}
             agentId={inlineAgentId ?? undefined}
             resource={inlineAgentResource ?? undefined}

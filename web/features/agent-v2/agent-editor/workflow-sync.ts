@@ -11,8 +11,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import debounce from 'es-toolkit/compat/debounce'
 import { omit, pick } from 'es-toolkit/object'
 import isEqual from 'fast-deep-equal'
-import { useStore as useJotaiStore, useSetAtom } from 'jotai'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { atom, useAtomValue, useStore as useJotaiStore, useSetAtom } from 'jotai'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { reportRequestError } from '@/app/query-error-toast'
 import {
   agentSoulConfigToFormState,
@@ -37,7 +37,7 @@ type ComposerWrite =
   | CallChange
   | { type: 'draft'; config: AgentSoulConfig; replaceFiles?: boolean; isCurrent?: () => boolean }
 
-type SaveCommand = ComposerWrite | { type: 'prepare-roster' }
+type SaveCommand = ComposerWrite | { type: 'prepare-roster' } | { type: 'close' }
 
 function appComposerOptions(appId: string, nodeId: string) {
   return consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions({
@@ -96,6 +96,8 @@ export function useWorkflowInlineAgentConfigureSync({
   const store = useJotaiStore()
   const queryClient = useQueryClient()
   const draftBaselineRef = useRef(composer)
+  const [draftConflictAtom] = useState(() => atom<Error | null>(null))
+  const hasDraftConflict = useAtomValue(draftConflictAtom) !== null
   const saveCallChange = useCallAgentChange()
   const setSavedDraft = useSetAtom(agentComposerSavedDraftAtom)
   const baseConfigRef = useRef(baseConfig)
@@ -104,9 +106,6 @@ export function useWorkflowInlineAgentConfigureSync({
   const readOnlyRef = useRef(readOnly)
   const onDraftSavedRef = useRef(onDraftSaved)
   const lastAutosavedDraftKeyRef = useRef<string | undefined>(undefined)
-  const { mutateAsync: saveAppComposer } = useMutation(
-    consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.put.mutationOptions(),
-  )
   const { mutateAsync: saveSnippetComposer } = useMutation(
     consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.put.mutationOptions(),
   )
@@ -173,7 +172,7 @@ export function useWorkflowInlineAgentConfigureSync({
       )
   }
 
-  const writeComposer = async (command: ComposerWrite) => {
+  const persist = async (command: ComposerWrite) => {
     if (!resource || (resource.kind !== 'app' && resource.kind !== 'snippet')) return
     if (readOnlyRef.current) return
     const isCurrent = command.type === 'draft' ? command.isCurrent : undefined
@@ -240,13 +239,12 @@ export function useWorkflowInlineAgentConfigureSync({
             canEditInlineAgent(latest) &&
             canAdvanceComposerBaseline(previous.agent_soul, latest.agent_soul, command.config)
           ) {
-            saved = await saveAppComposer({
+            saved = await saveAppComposerSilently({
               params,
               body: nodeSaveBody(latest, omit(command.config, SERVER_OWNED_DRAFT_FIELDS)),
             })
           } else {
             if (latest) adoptServerDraft(latest)
-            if (draft) reportRequestError(error)
             throw error
           }
         }
@@ -272,9 +270,29 @@ export function useWorkflowInlineAgentConfigureSync({
     return saved
   }
 
+  const writeComposer = async (command: ComposerWrite) => {
+    try {
+      return await persist(command)
+    } catch (error) {
+      if (command.type === 'draft' && !command.replaceFiles) {
+        if (error instanceof Error && getHttpErrorStatus(error) === 409)
+          store.set(draftConflictAtom, error)
+        else if (resource?.kind === 'app') reportRequestError(error)
+      }
+      throw error
+    }
+  }
+
   // Keep the prompt flush and candidate change in one queue slot. In particular,
   // Save to roster must never observe the intermediate prompt-only revision.
   const saveComposer = useSerialAsyncCallback(async (command: SaveCommand) => {
+    const conflict = store.get(draftConflictAtom)
+    if (conflict) throw conflict
+    if (command.type === 'close') {
+      // An autosave ahead of the close request may already have persisted these edits.
+      if (!store.get(isAgentComposerDirtyAtom)) return draftBaselineRef.current
+      return writeComposer({ type: 'draft', config: getAgentSoulDraft() })
+    }
     if (command.type === 'prepare-roster') {
       if (!enabledRef.current || readOnlyRef.current) return
       if (syncWorkflowDraft && !(await syncWorkflowDraft())) return
@@ -351,6 +369,7 @@ export function useWorkflowInlineAgentConfigureSync({
       if (
         !enabledRef.current ||
         !autoSaveEnabled ||
+        store.get(draftConflictAtom) ||
         !store.get(isAgentComposerDirtyAtom) ||
         lastAutosavedDraftKeyRef.current === agentSoulDraftKey
       ) {
@@ -359,7 +378,15 @@ export function useWorkflowInlineAgentConfigureSync({
 
       debouncedSaveDraft()
     })
-  }, [autoSaveEnabled, debouncedSaveDraft, getAgentSoulDraft, store])
+  }, [autoSaveEnabled, debouncedSaveDraft, draftConflictAtom, getAgentSoulDraft, store])
+
+  useEffect(() => {
+    if (!hasDraftConflict) return
+    debouncedSaveDraft.cancel()
+    const warnOnUnload = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warnOnUnload)
+    return () => window.removeEventListener('beforeunload', warnOnUnload)
+  }, [debouncedSaveDraft, hasDraftConflict])
 
   useEffect(() => {
     return () => {
@@ -368,6 +395,27 @@ export function useWorkflowInlineAgentConfigureSync({
   }, [autoSaveEnabled, debouncedSaveDraft])
 
   return {
+    hasDraftConflict,
+    reloadDraft: async () => {
+      const latest = await readLatestComposer().catch(() => undefined)
+      if (!latest || !enabledRef.current || !canEditInlineAgent(latest)) return false
+      draftBaselineRef.current = latest
+      baseConfigRef.current = latest.agent_soul
+      lastAutosavedDraftKeyRef.current = undefined
+      store.set(rebaseAgentComposerDraftAtom, {
+        draft: agentSoulConfigToFormState(latest.agent_soul),
+      })
+      store.set(draftConflictAtom, null)
+      return true
+    },
+    saveBeforeClose: async () => {
+      debouncedSaveDraft.cancel()
+      const draft = store.get(agentComposerDraftAtom)
+      const saved = await saveComposer({ type: 'close' }).catch(() => undefined)
+      if (store.get(draftConflictAtom) || store.get(agentComposerDraftAtom) !== draft) return 'stay'
+      // A failed save (for example, when offline) must still allow explicit discard.
+      return saved ? 'close' : 'confirm-discard'
+    },
     saveAgentSoulConfig,
     saveDraft,
     prepareRosterSave: async () => {

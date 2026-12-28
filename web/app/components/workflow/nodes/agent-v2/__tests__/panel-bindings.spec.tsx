@@ -880,6 +880,88 @@ describe('Agent panel bindings', () => {
     expect(api.saveToRoster).toHaveBeenCalledOnce()
   })
 
+  async function editInlineDraft() {
+    const user = userEvent.setup()
+    const original = createComposer({ config_revision: 'r1' })
+    const env = environment({
+      data: createData({ agent_binding: inlineBinding, _openInlineAgentPanel: true }),
+    })
+    seedInline(env, original)
+    api.loadComposer.mockResolvedValue(original)
+    env.render()
+    const textbox = await screen.findByRole('textbox', {
+      name: 'agentV2.agentDetail.configure.prompt.label',
+    })
+    await replacePromptEditorText(textbox, 'Local instructions')
+    return { user, textbox }
+  }
+
+  it('allows explicit discard when an inline save fails offline', async () => {
+    const { user, textbox } = await editInlineDraft()
+    api.saveComposer.mockRejectedValueOnce(new TypeError('Offline'))
+    await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
+    expect(textbox).toHaveTextContent('Local instructions')
+    expect(screen.queryByText('workflow.draftConflict.unsaved')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'permission.discard.confirm' }))
+    await waitFor(() => expect(textbox).not.toBeInTheDocument())
+    expect(api.saveComposer).toHaveBeenCalledOnce()
+  })
+
+  async function openConflictingDraft() {
+    const { user, textbox } = await editInlineDraft()
+    api.saveComposer.mockRejectedValueOnce(createHttpError(new Response(null, { status: 409 })))
+    api.loadComposer.mockResolvedValue(
+      createComposer({
+        config_revision: 'r2',
+        agent_soul: { prompt: { system_prompt: 'Someone else edited' } },
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+    await screen.findByText('workflow.draftConflict.unsaved')
+    expect(textbox).toHaveTextContent('Local instructions')
+    return { user, textbox }
+  }
+
+  it('keeps a conflicting inline draft until the editor confirms discarding it', async () => {
+    const { user, textbox } = await openConflictingDraft()
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
+    await user.keyboard('{Escape}')
+    await user.click(await screen.findByRole('button', { name: 'permission.discard.keepEditing' }))
+    expect(textbox).toHaveTextContent('Local instructions')
+    await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+    await user.click(await screen.findByRole('button', { name: 'permission.discard.confirm' }))
+    await waitFor(() => expect(textbox).not.toBeInTheDocument())
+    expect(api.saveComposer).toHaveBeenCalledOnce()
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+  })
+
+  it('reloads the latest inline draft only after confirmation and resumes saving at its revision', async () => {
+    const { user } = await openConflictingDraft()
+    api.loadComposer.mockResolvedValue(
+      createComposer({
+        config_revision: 'r3',
+        agent_soul: { prompt: { system_prompt: 'Most recent instructions' } },
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.draftConflict.resolve' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'workflow.draftConflict.confirmReload' }),
+    )
+    await screen.findByText('Most recent instructions')
+    expect(screen.queryByText('workflow.draftConflict.unsaved')).not.toBeInTheDocument()
+    const textbox = screen.getByRole('textbox', {
+      name: 'agentV2.agentDetail.configure.prompt.label',
+    })
+    await replacePromptEditorText(textbox, 'Change after reload')
+    await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+    await waitFor(() => expect(api.saveComposer).toHaveBeenCalledTimes(2))
+    expect(api.saveComposer.mock.lastCall?.[0].body).toMatchObject({
+      expected_config_revision: 'r3',
+      agent_soul: { prompt: { system_prompt: 'Change after reload' } },
+    })
+  })
+
   it('updates the graph snapshot when the real inline workspace saves a changed prompt', async () => {
     const user = userEvent.setup()
     const env = environment({ data: createData({ agent_binding: inlineBinding }) })
