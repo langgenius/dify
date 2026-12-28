@@ -1,10 +1,8 @@
-import type { FC } from 'react'
 import type { KnowledgeRetrievalV2NodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-const Node: FC<NodeProps<KnowledgeRetrievalV2NodeType>> = ({ data }) => {
+const Node = ({ data }: NodeProps<KnowledgeRetrievalV2NodeType>) => {
   const { t } = useTranslation(['workflow'])
   const summaries = new Map(
     (data._control_spaces ?? []).map((space) => [space.control_space_id, space]),
@@ -36,4 +34,4 @@ const Node: FC<NodeProps<KnowledgeRetrievalV2NodeType>> = ({ data }) => {
   )
 }
 
-export default memo(Node)
+export default Node

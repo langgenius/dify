@@ -43,23 +43,26 @@ class RerankModelRunner(BaseRerankRunner):
         }
 
     def _resolve_multimodal_file_keys(
-        self, *, query_file_id: str, candidate_attachment_ids: set[str]
+        self, *, query_file_id: str | None, candidate_attachment_ids: set[str]
     ) -> tuple[str | None, dict[str, str]]:
         with self._sessions() as session:
-            query_file_stmt = select(UploadFile).where(
-                UploadFile.tenant_id == self._tenant_id,
-                UploadFile.id == query_file_id,
-            )
-            query_file = session.scalar(_file_access_controller.apply_upload_file_filters(query_file_stmt))
-            if query_file is None:
-                return None, {}
+            query_file_key = None
+            if query_file_id is not None:
+                query_file_stmt = select(UploadFile).where(
+                    UploadFile.tenant_id == self._tenant_id,
+                    UploadFile.id == query_file_id,
+                )
+                query_file = session.scalar(_file_access_controller.apply_upload_file_filters(query_file_stmt))
+                if query_file is None:
+                    return None, {}
+                query_file_key = query_file.key
             candidate_file_keys = get_authorized_retrieval_attachment_file_keys(
                 tenant_id=self._tenant_id,
                 attachment_ids=tuple(candidate_attachment_ids),
                 dataset_document_filters=self._dataset_document_filters,
                 session=session,
             )
-            return query_file.key, candidate_file_keys
+            return query_file_key, candidate_file_keys
 
     @override
     @trace_span()
@@ -191,7 +194,10 @@ class RerankModelRunner(BaseRerankRunner):
         query_type: QueryType = QueryType.TEXT_QUERY,
     ) -> tuple[RerankResult, list[Document]]:
         """
-        Fetch multimodal rerank
+        Score a mixed candidate list with a vision-capable reranker.
+
+        A text query needs no query upload. Only images in the caller's retrieval
+        scope may be loaded. Without an eligible image, keep the text-only path.
         :param query: search query
         :param documents: documents for reranking
         :param score_threshold: score threshold
@@ -199,9 +205,7 @@ class RerankModelRunner(BaseRerankRunner):
         :param query_type: query type
         :return: rerank result
         """
-        if query_type == QueryType.TEXT_QUERY:
-            return self.fetch_text_rerank(query, documents, score_threshold, top_n)
-        if query_type != QueryType.IMAGE_QUERY:
+        if query_type not in (QueryType.TEXT_QUERY, QueryType.IMAGE_QUERY):
             raise ValueError(f"Query type {query_type} is not supported")
 
         candidate_attachment_ids = {
@@ -210,11 +214,16 @@ class RerankModelRunner(BaseRerankRunner):
             if document.provider == "dify"
             and document.metadata is not None
             and document.metadata.get("doc_type") == DocType.IMAGE
+            and document.metadata.get("doc_id")
         }
+        if query_type == QueryType.TEXT_QUERY and not candidate_attachment_ids:
+            return self.fetch_text_rerank(query, documents, score_threshold, top_n)
         query_file_key, candidate_file_keys = self._resolve_multimodal_file_keys(
-            query_file_id=query,
+            query_file_id=query if query_type == QueryType.IMAGE_QUERY else None,
             candidate_attachment_ids=candidate_attachment_ids,
         )
+        if query_type == QueryType.TEXT_QUERY and not candidate_file_keys:
+            return self.fetch_text_rerank(query, documents, score_threshold, top_n)
 
         docs: list[MultimodalRerankInput] = []
         document_identities: set[tuple[str | None, str]] = set()
@@ -258,15 +267,18 @@ class RerankModelRunner(BaseRerankRunner):
                     )
                     unique_documents.append(document)
 
-        if query_file_key is None:
-            raise ValueError(f"Upload file not found for query: {query}")
-        blob = storage.load_once(query_file_key)
-        file_query = base64.b64encode(blob).decode()
-        file_query_input = MultimodalRerankInput(
-            content=file_query,
-            content_type=DocType.IMAGE,
-        )
+        if query_type == QueryType.TEXT_QUERY:
+            query_input = MultimodalRerankInput(content=query, content_type=DocType.TEXT)
+        else:
+            if query_file_key is None:
+                raise ValueError(f"Upload file not found for query: {query}")
+            blob = storage.load_once(query_file_key)
+            file_query = base64.b64encode(blob).decode()
+            query_input = MultimodalRerankInput(
+                content=file_query,
+                content_type=DocType.IMAGE,
+            )
         rerank_result = self.rerank_model_instance.invoke_multimodal_rerank(
-            query=file_query_input, docs=docs, score_threshold=score_threshold, top_n=top_n
+            query=query_input, docs=docs, score_threshold=score_threshold, top_n=top_n
         )
         return rerank_result, unique_documents

@@ -1,14 +1,29 @@
-import { tz } from '@date-fns/tz'
-import { format, isValid, parseISO } from 'date-fns'
+import { TZDate } from '@date-fns/tz'
 
 function parseDateValue(value: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return null
-  const date = parseISO(value, { in: tz('UTC') })
-  return isValid(date) ? date : null
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const date = new Date(0)
+  date.setUTCFullYear(year, month - 1, day)
+  if (
+    year === 0 ||
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  )
+    return null
+  return new TZDate(date.getTime(), 'UTC')
 }
 
 function formatDateValue(date: Date): string {
-  return format(date, 'yyyy-MM-dd')
+  return [
+    String(date.getFullYear()).padStart(4, '0'),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-')
 }
 
 function requireDateValue(value: string | null): Date | null {

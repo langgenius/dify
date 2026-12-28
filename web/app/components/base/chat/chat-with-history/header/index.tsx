@@ -13,8 +13,7 @@ import {
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiEditBoxLine, RiLayoutRight2Line, RiResetLeftLine } from '@remixicon/react'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import ViewFormDropdown from '@/app/components/base/chat/chat-with-history/inputs-form/view-form-dropdown'
@@ -51,41 +50,30 @@ const Header = ({ toggleButtonRef }: { toggleButtonRef?: Ref<HTMLButtonElement> 
 
   const [showConfirm, setShowConfirm] = useState<ConversationItem | null>(null)
   const [showRename, setShowRename] = useState<ConversationItem | null>(null)
-  const handleOperate = useCallback(
-    (type: string) => {
-      if (type === 'pin') handlePinConversation(currentConversationId)
+  const handleOperate = (type: string) => {
+    if (type === 'pin') handlePinConversation(currentConversationId)
 
-      if (type === 'unpin') handleUnpinConversation(currentConversationId)
+    if (type === 'unpin') handleUnpinConversation(currentConversationId)
 
-      if (type === 'delete') setShowConfirm(currentConversationItem as any)
+    if (type === 'delete') setShowConfirm(currentConversationItem as any)
 
-      if (type === 'rename') setShowRename(currentConversationItem as any)
-    },
-    [
-      currentConversationId,
-      currentConversationItem,
-      handlePinConversation,
-      handleUnpinConversation,
-    ],
-  )
-  const handleCancelConfirm = useCallback(() => {
+    if (type === 'rename') setShowRename(currentConversationItem as any)
+  }
+  const handleCancelConfirm = () => {
     setShowConfirm(null)
-  }, [])
-  const handleDelete = useCallback(() => {
+  }
+  const handleDelete = () => {
     /* v8 ignore next -- defensive guard; onConfirm is only reachable when showConfirm is truthy. @preserve */
     if (showConfirm) handleDeleteConversation(showConfirm.id, { onSuccess: handleCancelConfirm })
-  }, [showConfirm, handleDeleteConversation, handleCancelConfirm])
-  const handleCancelRename = useCallback(() => {
+  }
+  const handleCancelRename = () => {
     setShowRename(null)
-  }, [])
-  const handleRename = useCallback(
-    (newName: string) => {
-      /* v8 ignore next -- defensive guard; onSave is only reachable when showRename is truthy. @preserve */
-      if (showRename)
-        handleRenameConversation(showRename.id, newName, { onSuccess: handleCancelRename })
-    },
-    [showRename, handleRenameConversation, handleCancelRename],
-  )
+  }
+  const handleRename = (newName: string) => {
+    /* v8 ignore next -- defensive guard; onSave is only reachable when showRename is truthy. @preserve */
+    if (showRename)
+      handleRenameConversation(showRename.id, newName, { onSuccess: handleCancelRename })
+  }
 
   return (
     <>
@@ -110,7 +98,7 @@ const Header = ({ toggleButtonRef }: { toggleButtonRef?: Ref<HTMLButtonElement> 
             size="lg"
             onClick={() => handleSidebarCollapse(false)}
           >
-            <RiLayoutRight2Line aria-hidden="true" className="h-4.5 w-4.5" />
+            <span aria-hidden="true" className="i-ri-layout-right-2-line h-4.5 w-4.5" />
           </IconButton>
           <MyAppsLink className="shrink-0" />
           <div className="me-1 shrink-0">
@@ -150,7 +138,7 @@ const Header = ({ toggleButtonRef }: { toggleButtonRef?: Ref<HTMLButtonElement> 
                       disabled={!currentConversationId || isResponding || signInRequired}
                       onClick={handleNewConversation}
                     >
-                      <RiEditBoxLine aria-hidden="true" className="h-4.5 w-4.5" />
+                      <span aria-hidden="true" className="i-ri-edit-box-line h-4.5 w-4.5" />
                     </IconButton>
                   </div>
                 }
@@ -172,7 +160,7 @@ const Header = ({ toggleButtonRef }: { toggleButtonRef?: Ref<HTMLButtonElement> 
                     disabled={signInRequired}
                     onClick={handleNewConversation}
                   >
-                    <RiResetLeftLine aria-hidden="true" className="h-4.5 w-4.5" />
+                    <span aria-hidden="true" className="i-ri-reset-left-line h-4.5 w-4.5" />
                   </IconButton>
                 }
               />

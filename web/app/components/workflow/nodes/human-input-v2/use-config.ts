@@ -5,7 +5,7 @@ import type {
   HumanInputV2NodeType,
   HumanInputV2Recipient,
 } from './types'
-import { useCallback, useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import useHumanInputSharedConfig from '../human-input/shared/use-config'
 
 const useHumanInputV2Config = (id: string, payload: HumanInputV2NodeType) => {
@@ -35,34 +35,31 @@ const useHumanInputV2Config = (id: string, payload: HumanInputV2NodeType) => {
   const handleDebugModeChange = (debug_mode: HumanInputV2DebugMode) => {
     setInputs({ ...config.inputs, debug_mode })
   }
-  const handleFormContentChange = useCallback(
-    (value: string) => {
-      const config = configRef.current
-      if (config.readOnly) return
-      const removedInputs = removedInputsRef.current.get(id) ?? new Map<string, FormInputItem>()
-      removedInputsRef.current.set(id, removedInputs)
-      const inputs = config.inputs.inputs.filter((input) => {
-        if (value.includes(`{{#$output.${input.output_variable_name}#}}`)) {
-          removedInputs.delete(input.output_variable_name)
-          return true
-        }
-        removedInputs.set(input.output_variable_name, input)
-        return false
-      })
-      for (const [name, input] of removedInputs) {
-        if (
-          value.includes(`{{#$output.${name}#}}`) &&
-          !inputs.some((current) => current.output_variable_name === name)
-        ) {
-          inputs.push(input)
-          removedInputs.delete(name)
-        }
+  const handleFormContentChange = (value: string) => {
+    const config = configRef.current
+    if (config.readOnly) return
+    const removedInputs = removedInputsRef.current.get(id) ?? new Map<string, FormInputItem>()
+    removedInputsRef.current.set(id, removedInputs)
+    const inputs = config.inputs.inputs.filter((input) => {
+      if (value.includes(`{{#$output.${input.output_variable_name}#}}`)) {
+        removedInputs.delete(input.output_variable_name)
+        return true
       }
-      setInputs({ ...config.inputs, form_content: value, inputs })
-    },
-    [id, setInputs],
-  )
-  const handleFormInputsChange = useCallback((inputs: FormInputItem[]) => {
+      removedInputs.set(input.output_variable_name, input)
+      return false
+    })
+    for (const [name, input] of removedInputs) {
+      if (
+        value.includes(`{{#$output.${name}#}}`) &&
+        !inputs.some((current) => current.output_variable_name === name)
+      ) {
+        inputs.push(input)
+        removedInputs.delete(name)
+      }
+    }
+    setInputs({ ...config.inputs, form_content: value, inputs })
+  }
+  const handleFormInputsChange = (inputs: FormInputItem[]) => {
     const config = configRef.current
     if (config.readOnly) return
     config.handleFormInputsChange(
@@ -70,7 +67,7 @@ const useHumanInputV2Config = (id: string, payload: HumanInputV2NodeType) => {
         config.inputs.form_content.includes(`{{#$output.${input.output_variable_name}#}}`),
       ),
     )
-  }, [])
+  }
 
   return {
     ...config,

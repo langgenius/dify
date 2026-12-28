@@ -11,18 +11,13 @@ import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__
 import { BlockEnum } from '@/app/components/workflow/types'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { useNodeMetaData } from '../../hooks/use-nodes-meta-data'
+import { useNodeMetaData } from '../../hooks/use-node-meta-data'
 import { NodeActionsContextMenuContent } from '../context-menu-content'
 
 // Node metadata comes from the per-app block registry, which has its own suite.
-vi.mock('../../hooks/use-nodes-meta-data', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../hooks/use-nodes-meta-data')>()
-
-  return {
-    ...actual,
-    useNodeMetaData: vi.fn(),
-  }
-})
+vi.mock('../../hooks/use-node-meta-data', () => ({
+  useNodeMetaData: vi.fn(),
+}))
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

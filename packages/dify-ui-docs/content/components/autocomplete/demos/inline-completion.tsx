@@ -38,7 +38,7 @@ export function AutocompleteInlineCompletionDemo() {
         <AutocompleteInputGroup>
           <AutocompleteInput placeholder="Try “Summarize” or “Extract”…" />
           <AutocompleteClear />
-          <AutocompleteTrigger className="data-popup-open:bg-components-input-bg-hover data-popup-open:text-text-secondary" />
+          <AutocompleteTrigger />
         </AutocompleteInputGroup>
         <AutocompletePortal>
           <AutocompletePositioner className="data-empty:hidden">

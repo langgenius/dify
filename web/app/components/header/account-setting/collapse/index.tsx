@@ -32,8 +32,11 @@ const Collapse = <T extends IItem>({
       >
         {title}
         <span
-          aria-hidden
-          className={`${open ? 'i-heroicons-chevron-down' : 'i-heroicons-chevron-right'} size-3 text-components-button-tertiary-text`}
+          aria-hidden="true"
+          className={cn(
+            'size-3 text-components-button-tertiary-text',
+            open ? 'i-ri-arrow-down-s-line' : 'i-ri-arrow-right-s-line',
+          )}
         />
       </button>
       {open && (

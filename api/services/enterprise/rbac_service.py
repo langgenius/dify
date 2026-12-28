@@ -144,7 +144,7 @@ def sync_creator_access_policy_member_bindings(
         resource_type=resource_type,
         resource_id=resource_id,
     )
-    if resource_type in (RBACResourceType.APP, RBACResourceType.DATASET):
+    if resource_type in (RBACResourceType.APP, RBACResourceType.DATASET, RBACResourceType.AGENT):
         policy_ids = sorted(
             {
                 binding.access_policy_id
@@ -171,13 +171,24 @@ def sync_creator_access_policy_member_bindings(
                     for policy_id in policy_ids
                 ],
             )
-        else:
+        elif resource_type == RBACResourceType.DATASET:
             RBACService.DatasetAccess.append_whitelist_members_batch(
                 tenant_id,
                 account_id,
                 [
                     AppendDatasetWhitelistMembersBatchItem(
                         dataset_id=resource_id, account_ids=[account_id], policy_id=policy_id
+                    )
+                    for policy_id in policy_ids
+                ],
+            )
+        else:
+            RBACService.AgentAccess.append_whitelist_members_batch(
+                tenant_id,
+                account_id,
+                [
+                    AppendAgentWhitelistMembersBatchItem(
+                        agent_id=resource_id, account_ids=[account_id], policy_id=policy_id
                     )
                     for policy_id in policy_ids
                 ],
@@ -517,13 +528,19 @@ class RBACService:
     class Catalog:
         @staticmethod
         def workspace(
-            tenant_id: str, account_id: str | None = None, *, language: str | None = None
+            tenant_id: str,
+            account_id: str | None = None,
+            *,
+            billing_enabled: bool | None = None,
+            language: str | None = None,
         ) -> PermissionCatalogResponse:
+            params = {"billing_enabled": billing_enabled} if billing_enabled is not None else None
             data = _inner_call(
                 "GET",
                 f"{_INNER_PREFIX}/role-permissions/catalog",
                 tenant_id=tenant_id,
                 account_id=account_id,
+                params=params,
                 language=language,
             )
             return PermissionCatalogResponse.model_validate(data or {})
@@ -555,13 +572,13 @@ class RBACService:
             tenant_id: str,
             account_id: str | None = None,
             include_owner: int | None = None,
-            biiling_enabled: bool | None = None,
+            billing_enabled: bool | None = None,
             *,
             options: ListOption | None = None,
             language: str | None = None,
         ) -> Paginated[RBACRole]:
             params = (options or ListOption()).to_params(
-                {"include_owner": include_owner, "biiling_enabled": biiling_enabled}
+                {"include_owner": include_owner, "billing_enabled": billing_enabled}
             )
             params["dataset_operator_enabled"] = dify_config.DATASET_OPERATOR_ENABLED
             data = _inner_call(

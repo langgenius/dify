@@ -1,23 +1,13 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
-import CheckCode from '@/app/(shareLayout)/webapp-signin/check-code/page'
-import MailAndCodeAuth from '@/app/(shareLayout)/webapp-signin/components/mail-and-code-auth'
-import MailAndPasswordAuth from '@/app/(shareLayout)/webapp-signin/components/mail-and-password-auth'
+import { Component as CheckCode } from '@/app/routes/webapp/webapp-signin/check-code.route'
+import MailAndCodeAuth from '@/app/routes/webapp/webapp-signin/components/mail-and-code-auth'
+import MailAndPasswordAuth from '@/app/routes/webapp/webapp-signin/components/mail-and-password-auth'
 import { useWebAppStore } from '@/context/web-app-context'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 
-const replaceMock = vi.fn()
-const backMock = vi.fn()
-const useSearchParamsMock = vi.fn(() => new URLSearchParams())
-
-vi.mock('@/next/navigation', () => ({
-  usePathname: vi.fn(() => '/chatbot/test-app'),
-  useRouter: vi.fn(() => ({
-    replace: replaceMock,
-    back: backMock,
-  })),
-  useSearchParams: () => useSearchParamsMock(),
-}))
+const navigation = createTestNavigation({ url: '/chatbot/test-app' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const webAppLoginMock = vi.fn()
 const webAppEmailLoginWithCodeMock = vi.fn()
@@ -65,12 +55,12 @@ describe('embedded user id propagation in authentication flows', () => {
     const user = userEvent.setup()
     const params = new URLSearchParams()
     params.set('redirect_url', encodeURIComponent('/chatbot/test-app'))
-    useSearchParamsMock.mockReturnValue(params)
+    navigation.navigate(`?${params}`)
 
     webAppLoginMock.mockResolvedValue({ result: 'success', data: { access_token: 'login-token' } })
     fetchAccessTokenMock.mockResolvedValue({ access_token: 'passport-token' })
 
-    render(<MailAndPasswordAuth isEmailSetup />)
+    render(<MailAndPasswordAuth email="" onEmailChange={vi.fn()} isEmailSetup />)
 
     await user.type(screen.getByLabelText('login.email'), 'user@example.com')
     await user.type(screen.getByLabelText(/login\.password/), 'strong-password')
@@ -88,23 +78,23 @@ describe('embedded user id propagation in authentication flows', () => {
       'passport-token',
       'authenticated',
     )
-    expect(replaceMock).toHaveBeenCalledWith('/chatbot/test-app')
+    expect(navigation.router.replace).toHaveBeenCalledWith('/chatbot/test-app')
   })
 
   it('does not call password login services when the redirect target is external', async () => {
     const user = userEvent.setup()
     const params = new URLSearchParams()
     params.set('redirect_url', 'https://evil.example/chatbot/evil-app')
-    useSearchParamsMock.mockReturnValue(params)
+    navigation.navigate(`?${params}`)
 
-    render(<MailAndPasswordAuth isEmailSetup />)
+    render(<MailAndPasswordAuth email="" onEmailChange={vi.fn()} isEmailSetup />)
 
     await user.type(screen.getByLabelText('login.email'), 'user@example.com')
     await user.type(screen.getByLabelText(/login\.password/), 'strong-password')
     await user.click(screen.getByRole('button', { name: 'login.signBtn' }))
 
     await waitFor(() => {
-      expect(replaceMock).toHaveBeenCalledWith('/')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/')
     })
     expect(webAppLoginMock).not.toHaveBeenCalled()
     expect(fetchAccessTokenMock).not.toHaveBeenCalled()
@@ -114,15 +104,14 @@ describe('embedded user id propagation in authentication flows', () => {
     const user = userEvent.setup()
     const params = new URLSearchParams()
     params.set('redirect_url', 'https://evil.example/chatbot/evil-app')
-    useSearchParamsMock.mockReturnValue(params)
+    navigation.navigate(`?${params}`)
 
-    render(<MailAndCodeAuth />)
+    render(<MailAndCodeAuth email="user@example.com" onEmailChange={vi.fn()} />)
 
-    await user.type(screen.getByLabelText('login.email'), 'user@example.com')
     await user.click(screen.getByRole('button', { name: 'login.signup.verifyMail' }))
 
     await waitFor(() => {
-      expect(replaceMock).toHaveBeenCalledWith('/')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/')
     })
     expect(sendWebAppEMailLoginCodeMock).not.toHaveBeenCalled()
   })
@@ -133,7 +122,7 @@ describe('embedded user id propagation in authentication flows', () => {
     params.set('redirect_url', encodeURIComponent('/chatbot/test-app'))
     params.set('email', encodeURIComponent('user@example.com'))
     params.set('token', encodeURIComponent('token-abc'))
-    useSearchParamsMock.mockReturnValue(params)
+    navigation.navigate(`?${params}`)
 
     webAppEmailLoginWithCodeMock.mockResolvedValue({
       result: 'success',
@@ -161,7 +150,7 @@ describe('embedded user id propagation in authentication flows', () => {
       'passport-token',
       'authenticated',
     )
-    expect(replaceMock).toHaveBeenCalledWith('/chatbot/test-app')
+    expect(navigation.router.replace).toHaveBeenCalledWith('/chatbot/test-app')
   })
 
   it('does not call code login services when the redirect target is external', async () => {
@@ -170,7 +159,7 @@ describe('embedded user id propagation in authentication flows', () => {
     params.set('redirect_url', 'https://evil.example/chatbot/evil-app')
     params.set('email', encodeURIComponent('user@example.com'))
     params.set('token', encodeURIComponent('token-abc'))
-    useSearchParamsMock.mockReturnValue(params)
+    navigation.navigate(`?${params}`)
 
     render(<CheckCode />)
 
@@ -181,7 +170,7 @@ describe('embedded user id propagation in authentication flows', () => {
     await user.click(screen.getByRole('button', { name: 'login.checkCode.verify' }))
 
     await waitFor(() => {
-      expect(replaceMock).toHaveBeenCalledWith('/')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/')
     })
     expect(webAppEmailLoginWithCodeMock).not.toHaveBeenCalled()
     expect(fetchAccessTokenMock).not.toHaveBeenCalled()

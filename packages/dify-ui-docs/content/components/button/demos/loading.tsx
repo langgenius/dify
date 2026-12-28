@@ -1,16 +1,11 @@
 import { Button } from '@langgenius/dify-ui/button'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import * as React from 'react'
 
 export function ButtonLoadingDemo() {
   const [saving, setSaving] = React.useState(false)
   const labelId = React.useId()
-  const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  React.useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current)
-    }
-  }, [])
+  const timeout = useTimeout()
 
   return (
     <Button
@@ -19,7 +14,7 @@ export function ButtonLoadingDemo() {
       aria-labelledby={labelId}
       onClick={() => {
         setSaving(true)
-        timerRef.current = setTimeout(() => setSaving(false), 2000)
+        timeout.start(2000, () => setSaving(false))
       }}
     >
       <span id={labelId}>{saving ? 'Saving…' : 'Save'}</span>

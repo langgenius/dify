@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import ProcessDocuments from '../index'
@@ -43,11 +44,9 @@ function renderProcess({ loading = false, isRunning = false } = {}) {
   const ref = createRef<{ submit: () => void }>()
   const callbacks = { onProcess: vi.fn(), onPreview: vi.fn(), onBack: vi.fn(), onSubmit: vi.fn() }
   renderWithConsoleQuery(
-    <DatasetDetailContext.Provider
-      value={{ dataset: createDatasetFixture({ pipeline_id: 'pipeline-1' }) }}
-    >
+    <DatasetDetailContext value={{ dataset: createDatasetFixture({ pipeline_id: 'pipeline-1' }) }}>
       <ProcessDocuments ref={ref} dataSourceNodeId="node-1" isRunning={isRunning} {...callbacks} />
-    </DatasetDetailContext.Provider>,
+    </DatasetDetailContext>,
     { queryClient },
   )
   return { ref, ...callbacks }

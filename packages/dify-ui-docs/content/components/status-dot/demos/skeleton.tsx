@@ -15,7 +15,7 @@ export function StatusDotSkeletonDemo() {
           Backend service API
         </span>
         <span className="flex shrink-0 items-center gap-1.5 system-xs-medium text-text-tertiary">
-          <StatusDotSkeleton className="animate-pulse motion-reduce:animate-none" />
+          <StatusDotSkeleton />
           Checking
         </span>
       </li>

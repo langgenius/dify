@@ -8,12 +8,7 @@ import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
-import {
-  isConversationVar,
-  isENV,
-  isSystemVar,
-  toNodeOutputVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { toNodeOutputVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
@@ -36,10 +31,8 @@ export const useInspectVarsCrudCommon = () => {
   const workflowStore = useWorkflowStore()
   const store = useStoreApi()
   const queryClient = useQueryClient()
-  const invalidateConversationVarValues = useCallback(
-    () => invalidateQueryKeys(queryClient, [conversationVarValuesQueryOptions(resource).queryKey]),
-    [queryClient, resource],
-  )
+  const invalidateConversationVarValues = () =>
+    invalidateQueryKeys(queryClient, [conversationVarValuesQueryOptions(resource).queryKey])
   const { mutateAsync: doResetInspectorVar } = useMutation(
     resetInspectorVarMutationOptions(resource),
   )
@@ -97,128 +90,83 @@ export const useInspectVarsCrudCommon = () => {
     [getNodeInspectVars],
   )
 
-  const getInspectVar = useCallback(
-    (nodeId: string, name: string): VarInInspect | undefined => {
-      const node = getNodeInspectVars(nodeId)
-      if (!node) return undefined
+  const hasNodeInspectVars = (nodeId: string) => {
+    return !!getNodeInspectVars(nodeId)
+  }
 
-      const variable = node.vars.find((varItem) => {
-        return varItem.name === name
-      })
-      return variable
-    },
-    [getNodeInspectVars],
-  )
-
-  const hasSetInspectVar = useCallback(
-    (nodeId: string, name: string, sysVars: VarInInspect[], conversationVars: VarInInspect[]) => {
-      const isEnv = isENV([nodeId])
-      if (isEnv)
-        // always have value
-        return true
-      const isSys = isSystemVar([nodeId])
-      if (isSys)
-        return sysVars.some((varItem) => varItem.selector?.[1]?.replace('sys.', '') === name)
-      const isChatVar = isConversationVar([nodeId])
-      if (isChatVar) return conversationVars.some((varItem) => varItem.selector?.[1] === name)
-      return getInspectVar(nodeId, name) !== undefined
-    },
-    [getInspectVar],
-  )
-
-  const hasNodeInspectVars = useCallback(
-    (nodeId: string) => {
-      return !!getNodeInspectVars(nodeId)
-    },
-    [getNodeInspectVars],
-  )
-
-  const fetchInspectVarValue = useCallback(
-    async (selector: ValueSelector, schemaTypeDefinitions: SchemaDefinitionItemResponse[]) => {
-      const { setNodeInspectVars, dataSourceList } = workflowStore.getState()
-      const nodeId = selector[0]
-      const isSystemVar = nodeId === 'sys'
-      const isConversationVar = nodeId === 'conversation'
-      if (isSystemVar) {
-        invalidateSysVarValues()
-        return
+  const fetchInspectVarValue = async (
+    selector: ValueSelector,
+    schemaTypeDefinitions: SchemaDefinitionItemResponse[],
+  ) => {
+    const { setNodeInspectVars, dataSourceList } = workflowStore.getState()
+    const nodeId = selector[0]
+    const isSystemVar = nodeId === 'sys'
+    const isConversationVar = nodeId === 'conversation'
+    if (isSystemVar) {
+      invalidateSysVarValues()
+      return
+    }
+    if (isConversationVar) {
+      invalidateConversationVarValues()
+      return
+    }
+    const { getNodes } = store.getState()
+    const nodeArr = getNodes()
+    const currentNode = nodeArr.find((node) => node.id === nodeId)
+    const allPluginInfoList = {
+      buildInTools: buildInTools || [],
+      customTools: customTools || [],
+      workflowTools: workflowTools || [],
+      mcpTools: mcpTools || [],
+      dataSourceList: dataSourceList || [],
+    }
+    const currentNodeOutputVars = toNodeOutputVars(
+      [currentNode],
+      false,
+      () => true,
+      [],
+      [],
+      [],
+      allPluginInfoList,
+      schemaTypeDefinitions,
+    )
+    const vars = await fetchNodeInspectVars(resource, nodeId!)
+    const varsWithSchemaType = vars.map((varItem) => {
+      const schemaType =
+        currentNodeOutputVars[0]?.vars.find((v) => v.variable === varItem.name)?.schemaType || ''
+      return {
+        ...varItem,
+        schemaType,
       }
-      if (isConversationVar) {
-        invalidateConversationVarValues()
-        return
-      }
-      const { getNodes } = store.getState()
-      const nodeArr = getNodes()
-      const currentNode = nodeArr.find((node) => node.id === nodeId)
-      const allPluginInfoList = {
-        buildInTools: buildInTools || [],
-        customTools: customTools || [],
-        workflowTools: workflowTools || [],
-        mcpTools: mcpTools || [],
-        dataSourceList: dataSourceList || [],
-      }
-      const currentNodeOutputVars = toNodeOutputVars(
-        [currentNode],
-        false,
-        () => true,
-        [],
-        [],
-        [],
-        allPluginInfoList,
-        schemaTypeDefinitions,
-      )
-      const vars = await fetchNodeInspectVars(resource, nodeId!)
-      const varsWithSchemaType = vars.map((varItem) => {
-        const schemaType =
-          currentNodeOutputVars[0]?.vars.find((v) => v.variable === varItem.name)?.schemaType || ''
-        return {
-          ...varItem,
-          schemaType,
-        }
-      })
-      setNodeInspectVars(nodeId!, varsWithSchemaType)
-    },
-    [
-      workflowStore,
-      store,
-      resource,
-      invalidateSysVarValues,
-      invalidateConversationVarValues,
-      buildInTools,
-      customTools,
-      workflowTools,
-      mcpTools,
-    ],
-  )
+    })
+    setNodeInspectVars(nodeId!, varsWithSchemaType)
+  }
 
   // after last run would call this
-  const appendNodeInspectVars = useCallback(
-    (nodeId: string, payload: VarInInspect[], allNodes: Node[]) => {
-      const { nodesWithInspectVars, setNodesWithInspectVars } = workflowStore.getState()
-      const nodes = produce(nodesWithInspectVars, (draft) => {
-        const nodeInfo = allNodes.find((node) => node.id === nodeId)
-        if (nodeInfo) {
-          const index = draft.findIndex((node) => node.nodeId === nodeId)
-          if (index === -1) {
-            draft.unshift({
-              nodeId,
-              nodeType: nodeInfo.data.type,
-              title: nodeInfo.data.title,
-              vars: payload,
-              nodePayload: nodeInfo.data,
-            })
-          } else {
-            draft[index]!.vars = payload
-            // put the node to the topAdd commentMore actions
-            draft.unshift(draft.splice(index, 1)[0]!)
-          }
+  const appendNodeInspectVars = (nodeId: string, payload: VarInInspect[], allNodes: Node[]) => {
+    const { nodesWithInspectVars, setNodesWithInspectVars } = workflowStore.getState()
+    const nodes = produce(nodesWithInspectVars, (draft) => {
+      const nodeInfo = allNodes.find((node) => node.id === nodeId)
+      if (nodeInfo) {
+        const index = draft.findIndex((node) => node.nodeId === nodeId)
+        if (index === -1) {
+          draft.unshift({
+            nodeId,
+            nodeType: nodeInfo.data.type,
+            title: nodeInfo.data.title,
+            vars: payload,
+            nodePayload: nodeInfo.data,
+          })
+        } else {
+          draft[index]!.vars = payload
+          // put the node to the topAdd commentMore actions
+          draft.unshift(draft.splice(index, 1)[0]!)
         }
-      })
-      setNodesWithInspectVars(nodes)
-      handleCancelNodeSuccessStatus(nodeId)
-    },
-    [workflowStore, handleCancelNodeSuccessStatus],
-  )
+      }
+    })
+    setNodesWithInspectVars(nodes)
+    handleCancelNodeSuccessStatus(nodeId)
+  }
 
   const hasNodeInspectVar = useCallback(
     (nodeId: string, varId: string) => {
@@ -246,58 +194,47 @@ export const useInspectVarsCrudCommon = () => {
     [doDeleteInspectVar, workflowStore, hasNodeInspectVar],
   )
 
-  const resetConversationVar = useCallback(
-    async (varId: string) => {
-      await doResetInspectorVar(varId)
-      invalidateConversationVarValues()
-    },
-    [doResetInspectorVar, invalidateConversationVarValues],
-  )
+  const resetConversationVar = async (varId: string) => {
+    await doResetInspectorVar(varId)
+    invalidateConversationVarValues()
+  }
 
-  const deleteNodeInspectorVars = useCallback(
-    async (nodeId: string) => {
-      const { deleteNodeInspectVars } = workflowStore.getState()
-      if (hasNodeInspectVars(nodeId)) {
-        try {
-          await doDeleteNodeInspectorVars(nodeId)
-        } catch {
-          // The Console transport reports the failure; preserve the inspected values.
-          return
-        }
-        deleteNodeInspectVars(nodeId)
+  const deleteNodeInspectorVars = async (nodeId: string) => {
+    const { deleteNodeInspectVars } = workflowStore.getState()
+    if (hasNodeInspectVars(nodeId)) {
+      try {
+        await doDeleteNodeInspectorVars(nodeId)
+      } catch {
+        // The Console transport reports the failure; preserve the inspected values.
+        return
       }
-    },
-    [doDeleteNodeInspectorVars, workflowStore, hasNodeInspectVars],
-  )
+      deleteNodeInspectVars(nodeId)
+    }
+  }
 
-  const deleteAllInspectorVars = useCallback(async () => {
+  const deleteAllInspectorVars = async () => {
     const { deleteAllInspectVars } = workflowStore.getState()
     await doDeleteAllInspectorVars()
     await invalidateConversationVarValues()
     await invalidateSysVarValues()
     deleteAllInspectVars()
     handleEdgeCancelRunningStatus()
-  }, [
-    doDeleteAllInspectorVars,
-    invalidateConversationVarValues,
-    invalidateSysVarValues,
-    workflowStore,
-    handleEdgeCancelRunningStatus,
-  ])
+  }
 
-  const editInspectVarValue = useCallback(
-    async (nodeId: string, varId: string, value: VarInInspect['value']) => {
-      const { setInspectVarValue } = workflowStore.getState()
-      await doEditInspectorVar({
-        varId,
-        value,
-      })
-      setInspectVarValue(nodeId, varId, value)
-      if (nodeId === VarInInspectType.conversation) invalidateConversationVarValues()
-      if (nodeId === VarInInspectType.system) invalidateSysVarValues()
-    },
-    [doEditInspectorVar, invalidateConversationVarValues, invalidateSysVarValues, workflowStore],
-  )
+  const editInspectVarValue = async (
+    nodeId: string,
+    varId: string,
+    value: VarInInspect['value'],
+  ) => {
+    const { setInspectVarValue } = workflowStore.getState()
+    await doEditInspectorVar({
+      varId,
+      value,
+    })
+    setInspectVarValue(nodeId, varId, value)
+    if (nodeId === VarInInspectType.conversation) invalidateConversationVarValues()
+    if (nodeId === VarInInspectType.system) invalidateSysVarValues()
+  }
 
   const renameInspectVarName = useCallback(
     async (nodeId: string, oldName: string, newName: string) => {
@@ -315,16 +252,6 @@ export const useInspectVarsCrudCommon = () => {
     [doEditInspectorVar, getVarId, workflowStore],
   )
 
-  const isInspectVarEdited = useCallback(
-    (nodeId: string, name: string) => {
-      const inspectVar = getInspectVar(nodeId, name)
-      if (!inspectVar) return false
-
-      return inspectVar.edited
-    },
-    [getInspectVar],
-  )
-
   const resetToLastRunVar = useCallback(
     async (nodeId: string, varId: string) => {
       const { resetToLastRunVar } = workflowStore.getState()
@@ -340,8 +267,6 @@ export const useInspectVarsCrudCommon = () => {
   )
 
   return {
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -349,7 +274,6 @@ export const useInspectVarsCrudCommon = () => {
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,

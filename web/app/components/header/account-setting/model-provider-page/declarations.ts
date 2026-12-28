@@ -269,11 +269,6 @@ export type DefaultModel = {
   plugin_id?: string
 }
 
-export type CustomConfigurationModelFixedFields = {
-  __model_name: string
-  __model_type: ModelTypeEnum
-}
-
 export type ModelParameterRule = {
   default?: number | string | boolean | string[]
   help?: TypeWithI18N
@@ -310,12 +305,6 @@ export type ModelLoadBalancingConfig = {
   configs: ModelLoadBalancingConfigEntry[]
 }
 
-export type ProviderCredential = {
-  credentials: Record<string, any>
-  name: string
-  credential_id: string
-}
-
 export type ModelCredential = {
   credentials: Record<string, any>
   load_balancing: ModelLoadBalancingConfig
@@ -323,20 +312,3 @@ export type ModelCredential = {
   current_credential_id?: string
   current_credential_name?: string
 }
-
-export type ModelCredentialPayload = {
-  credentials: Record<string, unknown>
-  model: string
-  model_type: ModelTypeEnum
-  name?: string
-  credential_id?: string
-}
-
-export const ModelModalModeEnum = {
-  configProviderCredential: 'config-provider-credential',
-  configCustomModel: 'config-custom-model',
-  addCustomModelToModelList: 'add-custom-model-to-model-list',
-  configModelCredential: 'config-model-credential',
-} as const
-
-export type ModelModalModeEnum = (typeof ModelModalModeEnum)[keyof typeof ModelModalModeEnum]
