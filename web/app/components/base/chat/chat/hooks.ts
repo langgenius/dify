@@ -624,6 +624,9 @@ export const useChat = (
 
   const resetWorkflowEventsSubscription = useCallback(() => {
     retire()
+    // Leaving a conversation retires the local stream even if its stop receipt never arrives.
+    abortStoppedStream(workflowEventsAbortControllerRef.current)
+    workflowEventsAbortControllerRef.current = null
     workflowRequestGenerationRef.current += 1
     workflowEventsSubscriptionGenerationRef.current += 1
     workflowEventsSubscriptionActiveRef.current = false
@@ -645,8 +648,8 @@ export const useChat = (
       if (!preserveAgentRequest) conversationMessagesAbortControllerRef.current?.abort()
       if (suggestedQuestionsAbortControllerRef.current)
         suggestedQuestionsAbortControllerRef.current.abort()
-      abortStoppedStream(workflowEventsAbortControllerRef.current)
-      if (!preserveAgentRequest) resetWorkflowEventsSubscription()
+      if (preserveAgentRequest) abortStoppedStream(workflowEventsAbortControllerRef.current)
+      else resetWorkflowEventsSubscription()
     },
     [handleResponding, resetWorkflowEventsSubscription],
   )
@@ -2064,9 +2067,6 @@ export const useChat = (
           })
         },
       }
-
-      // Abort the previous workflow events SSE request
-      if (workflowEventsAbortControllerRef.current) workflowEventsAbortControllerRef.current.abort()
 
       const postOptions: StreamCallbacks = {
         ...otherOptions,

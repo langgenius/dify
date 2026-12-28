@@ -1254,6 +1254,37 @@ describe('useChat', () => {
       expect(result.current.chatList.at(-1)?.errorMessage).toBeUndefined()
     })
 
+    it('disconnects the previous Chatflow on unmount before a rejected stop request settles', async () => {
+      const receipt = createDeferred<void>()
+      const stop = vi.fn(() => receipt.promise)
+      const { result, unmount } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, undefined, stop),
+      )
+      act(() => {
+        void result.current.handleSend(
+          streams.sender('chat-messages'),
+          { query: 'translate' },
+          { isPublicAPI: true },
+        )
+      })
+      const callbacks = ssePost.mock.calls[0]![2] as HookCallbacks
+      const controller = new AbortController()
+      act(() => {
+        callbacks.getAbortController(controller)
+        callbacks.onWorkflowStarted({
+          workflow_run_id: 'run',
+          task_id: 'task',
+          message_id: 'answer',
+        })
+        void result.current.handleStop()
+      })
+      expect(stop).toHaveBeenCalledWith('task')
+      unmount()
+      expect(controller.signal.aborted).toBe(true)
+      await act(async () => receipt.reject(new Error('Stop rejected')))
+      expect(toast.error).not.toHaveBeenCalled()
+    })
+
     it('keeps the WebApp stream and task id available when a Chatflow stop fails', async () => {
       const stop = vi
         .fn()
