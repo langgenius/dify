@@ -679,7 +679,19 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
             estimated_count=preview.log_count,
         )
     )
+    form_operations: list[str] = []
+
+    @event.listens_for(sqlite_session_factory, "do_orm_execute")
+    def observe_form_locks(state: ORMExecuteState) -> None:
+        """Inspect the lock request before SQLite strips FOR UPDATE during compilation."""
+        if state.is_select and state.bind_mapper is not None and state.bind_mapper.class_ is HumanInputForm:
+            if "ORDER BY human_input_forms.id FOR UPDATE" in str(state.statement):
+                form_operations.append("lock form")
+        if state.is_delete and state.bind_mapper is not None and state.bind_mapper.class_ is HumanInputFormUploadToken:
+            form_operations.append("delete upload token")
+
     completed = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
+    assert form_operations == ["lock form", "delete upload token"]
     assert completed is not None
     assert completed.status is LogDeletionStatus.COMPLETED
     assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (1, 1, 0)

@@ -512,13 +512,17 @@ def delete_workflow_runs_in_session(
         session.execute(delete(WorkflowPauseReason).where(WorkflowPauseReason.pause_id.in_(batch)))
         session.execute(delete(WorkflowPause).where(WorkflowPause.id.in_(batch)))
 
-    # 3. Legacy Human Input forms and child tables.
+    # 3. Uploads lock form -> recipient -> token. Lock the form first so deleting
+    # a token cannot deadlock with an uploader holding the recipient lock.
     legacy_form_ids = list(
         session.scalars(
-            select(HumanInputForm.id).where(
+            select(HumanInputForm.id)
+            .where(
                 HumanInputForm.tenant_id == tenant_id,
                 HumanInputForm.workflow_run_id.in_(run_id_list),
             )
+            .order_by(HumanInputForm.id)
+            .with_for_update()
         )
     )
     for batch in id_batches(legacy_form_ids):
