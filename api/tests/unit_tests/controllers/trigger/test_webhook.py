@@ -314,10 +314,10 @@ def test_request_errors_are_400_before_execution(
         assert session.scalar(select(EndUser)) is None
 
 
-# spec: trigger-webhooks/method-or-content-type-mismatch-is-rejected
 @pytest.mark.parametrize(
     ("debug", "mismatch"), [(False, "method"), (True, "method"), (False, "content-type"), (True, "content-type")]
 )
+# spec: trigger-webhooks/method-or-content-type-mismatch-is-rejected
 def test_multipart_metadata_mismatch_precedes_storage(
     harness: _Harness, webhook: _Webhook, monkeypatch: pytest.MonkeyPatch, debug: bool, mismatch: str
 ) -> None:
