@@ -5,8 +5,10 @@ import { FormTypeEnum } from '@/app/components/base/form/types'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
 import { toast } from '@/app/notifications'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createHttpError } from '@/service/http-error'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
+import { createSchema, createTriggerPlugin } from '../../__tests__/trigger-plugin-fixture'
 import { CommonCreateModal } from '../common-modal'
 
 const requests = vi.hoisted(() => ({
@@ -14,15 +16,14 @@ const requests = vi.hoisted(() => ({
   verify: vi.fn(),
   build: vi.fn(),
   update: vi.fn(),
-  refetch: vi.fn(),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   const prefix = 'workspaces.current.triggerProvider.byProvider.subscriptions.builder'
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       [`${prefix}.create.post`]: requests.create,
       [`${prefix}.verifyAndUpdate.bySubscriptionBuilderId.post`]: requests.verify,
       [`${prefix}.build.bySubscriptionBuilderId.post`]: requests.build,
@@ -31,34 +32,17 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('../../../store', () => ({
-  usePluginStore: () => ({
-    plugin_id: 'test/plugin',
-    provider: 'provider-a',
-    name: 'Plugin',
-    declaration: {
-      trigger: {
-        subscription_schema: [
-          { name: 'channel', label: 'Channel', type: FormTypeEnum.textInput, required: true },
-        ],
-        subscription_constructor: {
-          credentials_schema: [
-            { name: 'api_key', label: 'API key', type: FormTypeEnum.textInput, required: true },
-          ],
-          parameters: [
-            { name: 'repo', label: 'Repository', type: FormTypeEnum.textInput, required: true },
-          ],
-        },
-      },
-    },
-  }),
-}))
-// The list refresh is an external effect of completing this modal.
-vi.mock('../../use-subscription-list', () => ({
-  useSubscriptionList: () => ({ refetch: requests.refetch }),
-}))
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
+const plugin = createTriggerPlugin({
+  provider: 'provider-a',
+  subscriptionSchema: [createSchema('channel', 'Channel', FormTypeEnum.textInput)],
+  subscriptionConstructor: {
+    credentials_schema: [createSchema('api_key', 'API key', FormTypeEnum.textInput) as never],
+    oauth_schema: { client_schema: [], credentials_schema: [] },
+    parameters: [createSchema('repo', 'Repository', FormTypeEnum.textInput)],
+  },
+})
 const builder: TriggerSubscriptionBuilder = {
   id: 'builder-1',
   provider: 'provider-a',
@@ -88,7 +72,11 @@ it('initializes a builder, verifies entered credentials and submits validated co
   requests.verify.mockReturnValue(verification.promise)
   const onClose = vi.fn()
   renderWithConsoleQuery(
-    <CommonCreateModal createType={SupportedCreationMethods.APIKEY} onClose={onClose} />,
+    <CommonCreateModal
+      plugin={plugin}
+      createType={SupportedCreationMethods.APIKEY}
+      onClose={onClose}
+    />,
   )
   await waitFor(() =>
     expect(requests.create).toHaveBeenCalledExactlyOnceWith({
@@ -98,13 +86,10 @@ it('initializes a builder, verifies entered credentials and submits validated co
   )
   await user.type(screen.getByRole('textbox', { name: /API key/ }), 'secret')
   await user.click(screen.getByRole('button', { name: verifyName }))
-  expect(requests.verify).toHaveBeenCalledWith(
-    {
-      params: { provider: 'provider-a', subscription_builder_id: 'builder-1' },
-      body: { credentials: { api_key: 'secret' } },
-    },
-    { context: { silent: true } },
-  )
+  expect(requests.verify).toHaveBeenCalledWith({
+    params: { provider: 'provider-a', subscription_builder_id: 'builder-1' },
+    body: { credentials: { api_key: 'secret' } },
+  })
   expect(
     await screen.findByRole('button', { name: 'pluginTrigger.modal.common.verifying' }),
   ).toBeDisabled()
@@ -126,7 +111,32 @@ it('initializes a builder, verifies entered credentials and submits validated co
     params: { provider: 'provider-a', subscription_builder_id: 'builder-1' },
     body: { name: 'Repo updates', parameters: { repo: 'dify' } },
   })
-  expect(requests.refetch).toHaveBeenCalledOnce()
+})
+
+it.each([
+  [
+    'the translated reason',
+    createHttpError(new Response(null, { status: 400 }), {
+      code: 'paid_plan_required',
+      message: 'Server says why',
+    }),
+    'requestErrors.code.paid_plan_required',
+  ],
+  ['the network reason', new TypeError('Failed to fetch'), 'requestErrors.generic.network'],
+])('reports %s when the builder cannot be initialized', async (_case, error, message) => {
+  // boundary: the failure is logged before it is reported.
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.mocked(toast.error).mockClear()
+  requests.create.mockRejectedValueOnce(error)
+  renderWithConsoleQuery(
+    <CommonCreateModal
+      plugin={plugin}
+      createType={SupportedCreationMethods.APIKEY}
+      onClose={vi.fn()}
+    />,
+  )
+  await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(message))
+  consoleError.mockRestore()
 })
 
 it('shows a verification failure and lets the user correct credentials before continuing', async () => {
@@ -134,6 +144,7 @@ it('shows a verification failure and lets the user correct credentials before co
   requests.verify.mockRejectedValueOnce(new Error('Credentials rejected'))
   renderWithConsoleQuery(
     <CommonCreateModal
+      plugin={plugin}
       createType={SupportedCreationMethods.APIKEY}
       builder={builder}
       onClose={vi.fn()}
@@ -149,7 +160,6 @@ it('shows a verification failure and lets the user correct credentials before co
   await screen.findByRole('textbox', { name: subscriptionName })
   expect(requests.verify).toHaveBeenLastCalledWith(
     expect.objectContaining({ body: { credentials: { api_key: 'correct' } } }),
-    { context: { silent: true } },
   )
 })
 
@@ -159,6 +169,7 @@ it('keeps configuration open after creation fails and permits retry', async () =
   const onClose = vi.fn()
   renderWithConsoleQuery(
     <CommonCreateModal
+      plugin={plugin}
       createType={SupportedCreationMethods.OAUTH}
       builder={builder}
       onClose={onClose}
@@ -178,6 +189,7 @@ it('debounces manual property edits and validates them before creating the subsc
   const onClose = vi.fn()
   renderWithConsoleQuery(
     <CommonCreateModal
+      plugin={plugin}
       createType={SupportedCreationMethods.MANUAL}
       builder={{ ...builder, endpoint: 'http://127.0.0.1/callback' }}
       onClose={onClose}

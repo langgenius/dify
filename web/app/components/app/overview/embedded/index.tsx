@@ -1,5 +1,4 @@
 import type { AppDetailSiteResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { RefObject } from 'react'
 import type {
   EmbeddedWebAppRoute,
   WorkflowHiddenStartVariable,
@@ -18,6 +17,7 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   ScrollArea,
+  ScrollAreaCorner,
   ScrollAreaScrollbar,
   ScrollAreaThumb,
   ScrollAreaViewport,
@@ -26,7 +26,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
-import { Suspense, use, useId, useMemo, useRef, useState } from 'react'
+import { Suspense, use, useDeferredValue, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createTheme } from '@/app/components/base/chat/embedded-chatbot/theme/theme'
 import { InputVarType } from '@/app/components/workflow/types'
@@ -43,13 +43,13 @@ import {
 import WorkflowHiddenInputFields from '../workflow-hidden-input-fields'
 import style from './style.module.css'
 
-type EmbeddedDialogContentProps = Readonly<{
+type EmbeddedDialogContentProps = {
   siteInfo?: Partial<Pick<AppDetailSiteResponse, 'chat_color_theme' | 'chat_color_theme_inverted'>>
   accessToken: string
   appBaseUrl?: string
   webAppRoute?: EmbeddedWebAppRoute
   hiddenInputs?: WorkflowHiddenStartVariable[]
-}>
+}
 
 const OPTION_KEYS = ['iframe', 'scripts', 'chromePlugin'] as const
 const prefixEmbedded = 'overview.appInfo.embedded'
@@ -105,14 +105,11 @@ const buildEmbeddedIframeUrl = async ({
 const AsyncEmbeddedOptionContent = ({
   option,
   iframeUrlPromise,
-  latestResolvedIframeUrlRef,
 }: {
   option: Option
   iframeUrlPromise: Promise<string>
-  latestResolvedIframeUrlRef: RefObject<string>
 }) => {
   const iframeUrl = use(iframeUrlPromise)
-  latestResolvedIframeUrlRef.current = iframeUrl
 
   if (option === 'chromePlugin') return getChromePluginContent(iframeUrl)
 
@@ -128,9 +125,8 @@ const EmbeddedContent = ({
 }: Required<Pick<EmbeddedDialogContentProps, 'accessToken' | 'appBaseUrl'>> &
   Pick<EmbeddedDialogContentProps, 'siteInfo' | 'webAppRoute' | 'hiddenInputs'>) => {
   const { t } = useTranslation(['appOverview'])
-  const supportedHiddenInputs = useMemo<WorkflowHiddenStartVariable[]>(
-    () => (hiddenInputs ?? []).filter(isWorkflowLaunchInputSupported),
-    [hiddenInputs],
+  const supportedHiddenInputs: WorkflowHiddenStartVariable[] = (hiddenInputs ?? []).filter(
+    isWorkflowLaunchInputSupported,
   )
   const initialHiddenInputValues = useMemo(
     () => createWorkflowLaunchInitialValues(supportedHiddenInputs),
@@ -151,7 +147,8 @@ const EmbeddedContent = ({
       values: initialHiddenInputValues,
     }),
   )
-  const latestResolvedIframeUrlRef = useRef('')
+  // Keep showing the last resolved snippet while the next URL is being encoded.
+  const deferredIframeUrlPromise = useDeferredValue(previewIframeUrlPromise)
 
   const { data: currentEnv } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -226,7 +223,7 @@ const EmbeddedContent = ({
     <>
       {supportedHiddenInputs.length > 0 && (
         <Collapsible className="mb-6 rounded-xl border-[0.5px] border-components-panel-border bg-background-section">
-          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 rounded-xl px-4 py-3 text-left">
+          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 rounded-xl px-4 py-3 text-start">
             <div>
               <div className="system-sm-medium text-text-primary">
                 {t(($) => $[`${prefixEmbedded}.hiddenInputs.title`], { ns: 'appOverview' })}
@@ -278,12 +275,6 @@ const EmbeddedContent = ({
           ))}
         </TabsList>
         {OPTION_KEYS.map((v) => {
-          const previewFallback = latestResolvedIframeUrlRef.current
-            ? v === 'chromePlugin'
-              ? getChromePluginContent(latestResolvedIframeUrlRef.current)
-              : getEmbeddedIframeSnippet(latestResolvedIframeUrlRef.current)
-            : ''
-
           return (
             <TabsPanel key={v} value={v} tabIndex={-1}>
               {v === 'chromePlugin' && (
@@ -309,7 +300,7 @@ const EmbeddedContent = ({
                   'mt-6',
                 )}
               >
-                <div className="inline-flex items-center justify-start gap-2 self-stretch rounded-t-lg bg-background-section-burn py-1 pr-1 pl-3">
+                <div className="inline-flex items-center justify-start gap-2 self-stretch rounded-t-lg bg-background-section-burn py-1 ps-3 pe-1">
                   <div
                     id={`${previewLabelId}-${v}`}
                     className="min-w-0 flex-1 system-sm-medium wrap-break-word text-text-secondary"
@@ -343,7 +334,7 @@ const EmbeddedContent = ({
                     </TooltipContent>
                   </Tooltip>
                 </div>
-                <ScrollArea className="relative w-full rounded-b-lg">
+                <ScrollArea className="w-full rounded-b-lg">
                   <ScrollAreaViewport
                     role="region"
                     aria-labelledby={`${previewLabelId}-${v}`}
@@ -355,23 +346,23 @@ const EmbeddedContent = ({
                         {v === 'scripts' ? (
                           scriptsContent
                         ) : (
-                          <Suspense fallback={previewFallback}>
+                          <Suspense fallback="">
                             <AsyncEmbeddedOptionContent
                               option={v}
-                              iframeUrlPromise={previewIframeUrlPromise}
-                              latestResolvedIframeUrlRef={latestResolvedIframeUrlRef}
+                              iframeUrlPromise={deferredIframeUrlPromise}
                             />
                           </Suspense>
                         )}
                       </pre>
                     </div>
                   </ScrollAreaViewport>
-                  <ScrollAreaScrollbar orientation="vertical" className="right-0">
+                  <ScrollAreaScrollbar orientation="vertical">
                     <ScrollAreaThumb />
                   </ScrollAreaScrollbar>
-                  <ScrollAreaScrollbar orientation="horizontal" className="bottom-0">
+                  <ScrollAreaScrollbar orientation="horizontal">
                     <ScrollAreaThumb />
                   </ScrollAreaScrollbar>
+                  <ScrollAreaCorner />
                 </ScrollArea>
               </div>
             </TabsPanel>

@@ -8,11 +8,12 @@ from typing import Any
 
 from opentelemetry.trace import Span
 
-from extensions.otel.parser.base import DefaultNodeOTelParser, safe_json_dumps
+from extensions.otel.parser.base import DefaultNodeOTelParser, safe_json_dumps, should_include_content
 from extensions.otel.semconv.gen_ai import RetrieverAttributes
 from graphon.engine_events import NodeEvent
 from graphon.nodes.base.node import Node
 from graphon.variables import Segment
+from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 
 logger = logging.getLogger(__name__)
 
@@ -79,12 +80,17 @@ class RetrievalNodeOTelParser:
         if not result_event or not result_event.node_run_result:
             return
 
+        if not should_include_content():
+            return
+
         node_run_result = result_event.node_run_result
         inputs = node_run_result.inputs or {}
         outputs = node_run_result.outputs or {}
 
-        # Extract query from inputs
-        query = str(inputs.get("query", "")) if inputs else ""
+        # Extract query from inputs using Graphon's runtime encoder so any sensitive Segment is masked
+        raw_query = inputs.get("query") if inputs else None
+        encoded_query = WorkflowRuntimeTypeConverter().value_to_json_encodable_recursive(raw_query)
+        query = "" if encoded_query is None else str(encoded_query)
         if query:
             span.set_attribute(RetrieverAttributes.QUERY, query)
 

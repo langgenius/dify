@@ -1,4 +1,3 @@
-'use client'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { Param } from '../../types'
 import type { MoreInfo } from '@/app/components/workflow/types'
@@ -18,6 +17,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -26,7 +26,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/app/configuration/config-var/config-modal/field'
 import ConfigSelect from '@/app/components/app/configuration/config-var/config-select'
@@ -45,10 +45,9 @@ const DEFAULT_PARAM: Param = {
   required: false,
 }
 
-type Props = Readonly<{
+type Props = {
   onSave: (payload: Param, moreInfo?: MoreInfo) => void
-}> &
-  ({ type: 'add'; payload?: never } | { type: 'edit'; payload: Param })
+} & ({ type: 'add'; payload?: never } | { type: 'edit'; payload: Param })
 
 const TYPES = [
   ParamType.string,
@@ -69,7 +68,7 @@ export function ParameterDialog(props: Props) {
     : `${t(($) => $['operation.edit'], { ns: 'common' })} ${props.payload.name}`
 
   return (
-    <Dialog actionsRef={actionsRef}>
+    <Dialog actionsRef={actionsRef} disablePointerDismissal>
       <DialogTrigger
         render={
           <IconButton aria-label={triggerLabel} className={isAdd ? 'mx-1' : undefined}>
@@ -113,7 +112,7 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
       setParam((prev) => ({ ...prev, [key]: value }))
     }
 
-  const checkValid = useCallback(() => {
+  const checkValid = () => {
     let errMessage = ''
     if (!param.name)
       errMessage = t(($) => $[`${errorI18nPrefix}.fieldRequired`], {
@@ -144,7 +143,7 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
       return false
     }
     return true
-  }, [param, t])
+  }
 
   const handleSave = () => {
     if (!checkValid()) return
@@ -176,7 +175,7 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
             onValueChange={(value) => handleParamChange('name')(value)}
             placeholder={t(($) => $[`${i18nPrefix}.addExtractParameterContent.namePlaceholder`], {
               ns: 'workflow',
-            })!}
+            })}
           />
         </Field>
         <Field
@@ -192,9 +191,10 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
               aria-label={t(($) => $[`${i18nPrefix}.addExtractParameterContent.type`], {
                 ns: 'workflowModels',
               })}
-              className="w-full capitalize"
+              className="capitalize"
             >
               <SelectValue />
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {TYPES.map((type) => (
@@ -225,7 +225,7 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
             placeholder={t(
               ($) => $[`${i18nPrefix}.addExtractParameterContent.descriptionPlaceholder`],
               { ns: 'workflow' },
-            )!}
+            )}
           />
         </Field>
         <Field
