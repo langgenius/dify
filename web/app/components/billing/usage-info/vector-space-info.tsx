@@ -1,66 +1,52 @@
-'use client'
-import type { FC } from 'react'
-import type { BasicPlan } from '../type'
-import { RiHardDrive3Line } from '@remixicon/react'
-import * as React from 'react'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { useProviderContext } from '@/context/provider-context'
-import { useCurrentPlanVectorSpace } from '@/service/use-billing'
-import { Plan } from '../type'
-import UsageInfo from '../usage-info'
-import { getPlanVectorSpaceLimitMB } from '../utils'
+import { consoleQuery } from '@/service/console'
+import { getVectorSpaceQuota } from '../quota'
+import { UsageInfo } from '../usage-info'
+import { UsageCardTrack, UsageCardValue } from './usage-card'
 
-type Props = Readonly<{
+type Props = {
   className?: string
-}>
+  isSandboxPlan: boolean
+}
 
-// Storage threshold in MB - usage below this shows as "< 50 MB"
-const STORAGE_THRESHOLD_MB = getPlanVectorSpaceLimitMB(Plan.sandbox)
-
-const VectorSpaceInfo: FC<Props> = ({ className }) => {
-  const { t } = useTranslation()
-  const { plan } = useProviderContext()
-  const { data: vectorSpace } = useCurrentPlanVectorSpace()
-  const displayPlan = vectorSpace
-    ? {
-        ...plan,
-        usage: {
-          ...plan.usage,
-          vectorSpace: vectorSpace.size,
-        },
-        total: {
-          ...plan.total,
-          vectorSpace: vectorSpace.limit,
-        },
-      }
-    : plan
-  const { type, usage, total } = displayPlan
-
-  // Determine total based on plan type (in MB), derived from ALL_PLANS config
-  const getTotalInMB = () => {
-    const planLimit = getPlanVectorSpaceLimitMB(type as BasicPlan)
-    // For known plans, use the config value; otherwise fall back to API response
-    return planLimit > 0 ? planLimit : total.vectorSpace
-  }
-
-  const totalInMB = getTotalInMB()
-  const isSandbox = type === Plan.sandbox
+export function VectorSpaceInfo({ className, isSandboxPlan }: Props) {
+  const { t } = useTranslation(['billing'])
+  const {
+    data: vectorSpace,
+    isLoading,
+    isFetched,
+  } = useQuery(consoleQuery.features.vectorSpace.get.queryOptions({ meta: { errorToast: false } }))
 
   return (
     <UsageInfo
       className={className}
-      Icon={RiHardDrive3Line}
+      iconClassName="i-ri-hard-drive-3-line"
       name={t(($) => $['usagePage.vectorSpace'], { ns: 'billing' })}
-      tooltip={t(($) => $['usagePage.vectorSpaceTooltip'], { ns: 'billing' }) as string}
-      usage={usage.vectorSpace}
-      total={totalInMB}
+      tooltip={t(($) => $['usagePage.vectorSpaceTooltip'], { ns: 'billing' })}
+      quota={vectorSpace && getVectorSpaceQuota(vectorSpace)}
+      fallback={
+        // A refetch after a failure is loading again, but keeps the message on screen.
+        isLoading && !isFetched ? (
+          <>
+            <UsageCardValue>
+              <SkeletonText className="w-20" />
+            </UsageCardValue>
+            <UsageCardTrack />
+          </>
+        ) : (
+          <div className="system-xs-regular text-text-secondary">
+            {t(($) => $['errors.unavailable'], { ns: 'billing' })}
+          </div>
+        )
+      }
       unit="MB"
-      unitPosition="inline"
       storageMode
-      storageThreshold={STORAGE_THRESHOLD_MB}
-      storageTooltip={t(($) => $['usagePage.storageThresholdTooltip'], { ns: 'billing' }) as string}
-      isSandboxPlan={isSandbox}
+      storageThreshold={50}
+      storageTooltip={t(($) => $['usagePage.storageThresholdTooltip'], { ns: 'billing' })}
+      isSandboxPlan={isSandboxPlan}
+      usageUnknown={vectorSpace?.usage_unknown}
     />
   )
 }
-export default React.memo(VectorSpaceInfo)

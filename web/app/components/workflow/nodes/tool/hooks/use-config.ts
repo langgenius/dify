@@ -1,22 +1,18 @@
-import type { ToolNodeType, ToolVarInputs } from '../types'
+import type { ToolNodeType } from '../types'
+import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
 import type { InputVar } from '@/app/components/workflow/types'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useBoolean } from 'ahooks'
 import { capitalize } from 'es-toolkit/string'
 import { produce } from 'immer'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useTranslation } from 'react-i18next'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { CollectionType } from '@/app/components/tools/types'
 import {
   getConfiguredValue,
   toolParametersToFormSchemas,
 } from '@/app/components/tools/utils/to-form-schema'
-import { useNodesReadOnly } from '@/app/components/workflow/hooks'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
-import { useWorkflowStore } from '@/app/components/workflow/store'
-import { updateBuiltInToolCredential } from '@/service/tools'
-import { useInvalidToolsByType } from '@/service/use-tools'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { useNodesReadOnly } from '../../../hooks/use-workflow'
 import { isToolAuthorizationRequired } from '../auth'
 import { normalizeJsonSchemaType } from '../output-schema-utils'
 import useCurrentToolCollection from './use-current-tool-collection'
@@ -29,7 +25,6 @@ const formatDisplayType = (output: Record<string, unknown>): string => {
 const useConfig = (id: string, payload: ToolNodeType) => {
   const workflowStore = useWorkflowStore()
   const { nodesReadOnly: readOnly } = useNodesReadOnly()
-  const { t } = useTranslation()
 
   const language = useLanguage()
   const { inputs, setInputs: doSetInputs } = useNodeCrud<ToolNodeType>(id, payload)
@@ -43,32 +38,15 @@ const useConfig = (id: string, payload: ToolNodeType) => {
 
   // Auth
   const isShowAuthBtn = isToolAuthorizationRequired(provider_type, currCollection)
-  const [showSetAuth, { setTrue: showSetAuthModal, setFalse: hideSetAuthModal }] = useBoolean(false)
 
-  const invalidToolsByType = useInvalidToolsByType(provider_type)
-  const handleSaveAuth = useCallback(
-    async (value: any) => {
-      await updateBuiltInToolCredential(currCollection?.name as string, value)
-
-      toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-      invalidToolsByType()
-      hideSetAuthModal()
-    },
-    [currCollection?.name, hideSetAuthModal, t, invalidToolsByType],
-  )
-
-  const currTool = useMemo(() => {
-    return currCollection?.tools.find((tool) => tool.name === tool_name)
-  }, [currCollection, tool_name])
+  const currTool = currCollection?.tools.find((tool) => tool.name === tool_name)
   const formSchemas = useMemo(() => {
     return currTool ? toolParametersToFormSchemas(currTool.parameters) : []
   }, [currTool])
-  const toolInputVarSchema = useMemo(() => {
-    return formSchemas.filter((item: any) => item.form === 'llm')
-  }, [formSchemas])
+  const toolInputVarSchema = formSchemas.filter((item) => item.form === 'llm')
   // use setting
   const toolSettingSchema = useMemo(() => {
-    return formSchemas.filter((item: any) => item.form !== 'llm')
+    return formSchemas.filter((item) => item.form !== 'llm')
   }, [formSchemas])
   const hasShouldTransferTypeSettingInput = toolSettingSchema.some(
     (item) => item.type === 'boolean' || item.type === 'number-input',
@@ -106,16 +84,13 @@ const useConfig = (id: string, payload: ToolNodeType) => {
     if (notSetDefaultValue) return tool_configurations
     return getConfiguredValue(tool_configurations, toolSettingSchema)
   }, [notSetDefaultValue, toolSettingSchema, tool_configurations])
-  const setToolSettingValue = useCallback(
-    (value: Record<string, any>) => {
-      setNotSetDefaultValue(true)
-      setInputs({
-        ...inputs,
-        tool_configurations: value,
-      })
-    },
-    [inputs, setInputs],
-  )
+  const setToolSettingValue = (value: Record<string, any>) => {
+    setNotSetDefaultValue(true)
+    setInputs({
+      ...inputs,
+      tool_configurations: value,
+    })
+  }
 
   const formattingParameters = useCallback(() => {
     const inputsWithDefaultValue = produce(inputs, (draft) => {
@@ -123,7 +98,7 @@ const useConfig = (id: string, payload: ToolNodeType) => {
         const configuredToolSettings = getConfiguredValue(
           tool_configurations,
           toolSettingSchema,
-        ) as ToolVarInputs
+        ) as ResourceVarInputs
         if (Object.keys(configuredToolSettings).length > 0)
           draft.tool_configurations = configuredToolSettings
       }
@@ -131,7 +106,7 @@ const useConfig = (id: string, payload: ToolNodeType) => {
         const configuredToolParameters = getConfiguredValue(
           tool_parameters,
           toolInputVarSchema,
-        ) as ToolVarInputs
+        ) as ResourceVarInputs
         if (Object.keys(configuredToolParameters).length > 0)
           draft.tool_parameters = configuredToolParameters
       }
@@ -154,15 +129,12 @@ const useConfig = (id: string, payload: ToolNodeType) => {
   }, [currTool, formattingParameters, inputs, setInputs, workflowStore])
 
   // setting when call
-  const setInputVar = useCallback(
-    (value: ToolVarInputs) => {
-      setInputs({
-        ...inputs,
-        tool_parameters: value,
-      })
-    },
-    [inputs, setInputs],
-  )
+  const setInputVar = (value: ResourceVarInputs) => {
+    setInputs({
+      ...inputs,
+      tool_parameters: value,
+    })
+  }
 
   const isLoading = currTool && (isBuiltIn ? !currCollection : false)
 
@@ -232,10 +204,6 @@ const useConfig = (id: string, payload: ToolNodeType) => {
     setInputVar,
     currCollection,
     isShowAuthBtn,
-    showSetAuth,
-    showSetAuthModal,
-    hideSetAuthModal,
-    handleSaveAuth,
     isLoading,
     outputSchema,
     hasObjectOutput,

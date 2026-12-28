@@ -1,14 +1,14 @@
+// oxlint-disable-next-line no-restricted-imports -- This spec directly tests redirect helpers exported by the base transport module.
 import {
   buildSigninUrlWithRedirect,
   buildWebAppSigninUrlWithRedirect,
   isWebAppSigninPath,
-} from '../base'
+} from '@/service/base'
 
 vi.mock('@/utils/var', () => ({
   basePath: '/app',
   API_PREFIX: '/console/api',
   PUBLIC_API_PREFIX: '/api',
-  IS_CE_EDITION: false,
 }))
 
 describe('buildSigninUrlWithRedirect', () => {

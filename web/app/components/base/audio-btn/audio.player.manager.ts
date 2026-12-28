@@ -1,7 +1,7 @@
-import AudioPlayer from '@/app/components/base/audio-btn/audio'
+import { AudioPlayer } from './audio'
 
 declare global {
-  // oxlint-disable-next-line typescript/consistent-type-definitions
+  // oxlint-disable-next-line typescript/consistent-type-definitions -- TypeScript global declaration merging requires an interface rather than a type alias.
   interface AudioPlayerManager {
     instance: AudioPlayerManager
   }
@@ -35,9 +35,7 @@ export class AudioPlayerManager {
     } else {
       if (this.audioPlayers) {
         try {
-          this.audioPlayers.pauseAudio()
-          this.audioPlayers.cacheBuffers = []
-          this.audioPlayers.sourceBuffer?.abort()
+          this.audioPlayers.destroy()
         } catch {}
       }
 

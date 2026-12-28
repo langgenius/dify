@@ -1,24 +1,22 @@
-'use client'
-import type { FC } from 'react'
 import type { Field, StructuredOutput, TypeWithArray } from '../../../llm/types'
-import * as React from 'react'
+import { memo } from 'react'
 import BlockIcon from '@/app/components/workflow/block-icon'
-import { PickerPanelMain as Panel } from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/picker'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { Type } from '../../../llm/types'
+import { PickerPanelMain as Panel } from './object-child-tree-panel/picker'
 
-type Props = Readonly<{
+type Props = {
   nodeName: string
   path: string[]
   varType: TypeWithArray
   nodeType?: BlockEnum
-}>
+}
 
-const VarFullPathPanel: FC<Props> = ({ nodeName, path, varType, nodeType = BlockEnum.LLM }) => {
+const VarFullPathPanel = ({ nodeName, path, varType, nodeType = BlockEnum.LLM }: Props) => {
   const schema: StructuredOutput = (() => {
     const schema: StructuredOutput['schema'] = {
       type: Type.object,
-      properties: {} as { [key: string]: Field },
+      properties: {},
       required: [],
       additionalProperties: false,
     }
@@ -31,7 +29,7 @@ const VarFullPathPanel: FC<Props> = ({ nodeName, path, varType, nodeType = Block
         properties: {},
       } as Field
       current = current.properties[name!] as {
-        type: Type.object
+        type: typeof Type.object
         properties: { [key: string]: Field }
         required: never[]
         additionalProperties: false
@@ -42,7 +40,7 @@ const VarFullPathPanel: FC<Props> = ({ nodeName, path, varType, nodeType = Block
     }
   })()
   return (
-    <div className="w-[280px] rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur pb-0 shadow-lg backdrop-blur-[5px]">
+    <div className="w-70 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur pb-0 shadow-lg backdrop-blur-[5px]">
       <div className="flex space-x-1 border-b-[0.5px] border-divider-subtle p-3 pb-2">
         <BlockIcon size="xs" type={nodeType} />
         <div className="w-0 grow truncate system-xs-medium text-text-secondary">{nodeName}</div>
@@ -51,4 +49,4 @@ const VarFullPathPanel: FC<Props> = ({ nodeName, path, varType, nodeType = Block
     </div>
   )
 }
-export default React.memo(VarFullPathPanel)
+export default memo(VarFullPathPanel)

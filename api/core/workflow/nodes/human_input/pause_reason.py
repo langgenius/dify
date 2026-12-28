@@ -4,7 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from graphon.entities.pause_reason import PauseReasonType, SchedulingPause
+from graphon.entities.pause_reason import ExternalWait, PauseReasonType, SchedulingPause
+from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 
 from .entities import FormInputConfig, UserActionConfig
 
@@ -15,13 +16,16 @@ class DifyHITLEventType(StrEnum):
 
     """
 
-    # Ideally this should be a string constaint. However, we cannot put
-    # string constant into Literal type cosntructor. We have to warp it as a
+    # Ideally this should be a string constraint. However, we cannot put
+    # string constant into Literal type constructor. We have to wrap it as a
     # string enumeration.
     HUMAN_INPUT_REQUIRED = PauseReasonType.LEGACY_HUMAN_INPUT_REQUIRED.value
 
 
 class HumanInputRequired(BaseModel):
+    # The referenced form determines its storage owner; this is not an entity version.
+    # Clients use it to choose the matching submission API.
+    form_version: Literal["1", "2"] = "1"
     TYPE: Literal[DifyHITLEventType.HUMAN_INPUT_REQUIRED] = DifyHITLEventType.HUMAN_INPUT_REQUIRED
     form_id: str
     form_content: str
@@ -46,4 +50,12 @@ class HumanInputRequired(BaseModel):
     resolved_default_values: Mapping[str, Any] = Field(default_factory=dict)
 
 
-type PauseReason = HumanInputRequired | SchedulingPause
+type PauseReason = HumanInputRequired | SchedulingPause | ExternalWait
+
+
+def serialize_workflow_pause_reason(reason: PauseReason) -> dict[str, Any]:
+    """Serialize a Dify pause response while preserving the published BYOA execution ID."""
+    payload = reason.model_dump(mode="json")
+    if isinstance(reason, ExternalWait) and reason.wait_type == EXTERNAL_AGENT_WAIT_TYPE:
+        payload["execution_id"] = reason.node_execution_id
+    return payload

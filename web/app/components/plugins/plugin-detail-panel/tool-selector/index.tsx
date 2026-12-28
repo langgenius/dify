@@ -1,15 +1,14 @@
-'use client'
-import type { Placement } from '@langgenius/dify-ui/popover'
 import type { ReactElement, Ref } from 'react'
 import type { Node } from 'reactflow'
 import type { ToolValue } from '@/app/components/workflow/block-selector/types'
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { TextLink } from '@/app/components/base/text-link'
+import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
 import { CollectionType } from '@/app/components/tools/types'
-import Link from '@/next/link'
 import { ToolAuthorizationSection } from './components/tool-authorization-section'
 import { ToolBaseForm } from './components/tool-base-form'
 import { ToolItem } from './components/tool-item'
@@ -31,9 +30,8 @@ type TriggerProps =
       onControlledStateChange?: never
     }
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
-  placement?: Placement
   scope?: string
   value?: ToolValue
   selectedTools?: ToolValue[]
@@ -47,15 +45,13 @@ type Props = Readonly<{
   nodeOutputVars: NodeOutPutVar[]
   availableNodes: Node[]
   nodeId?: string
-}> &
-  TriggerProps
+} & TriggerProps
 
 function ToolSelector({
   value,
   selectedTools,
   isEdit,
   disabled,
-  placement = 'left',
   onSelect,
   onSelectMultiple,
   onDelete,
@@ -71,7 +67,7 @@ function ToolSelector({
   nodeId = '',
   triggerRef,
 }: Props) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['plugin'])
   const {
     isShow,
     setIsShow,
@@ -100,6 +96,10 @@ function ToolSelector({
     settingsValue,
   } = useToolSelector({ value, onSelect, onSelectMultiple })
 
+  const manifestDarkAsset =
+    manifest && 'icon_dark' in manifest && typeof manifest.icon_dark === 'string'
+      ? manifest.icon_dark
+      : undefined
   const portalOpen = trigger ? controlledState : isShow
   const onPortalOpenChange = trigger ? onControlledStateChange : setIsShow
   const handlePortalOpenChange = (nextOpen: boolean) => {
@@ -109,7 +109,7 @@ function ToolSelector({
   }
 
   const renderErrorTip = () => (
-    <div className="max-w-[240px] space-y-1 text-xs">
+    <div className="max-w-60 space-y-1 text-xs">
       <h3 className="font-semibold text-text-primary">
         {currentTool
           ? t(($) => $['detailPanel.toolSelector.uninstalledTitle'], { ns: 'plugin' })
@@ -121,9 +121,9 @@ function ToolSelector({
           : t(($) => $['detailPanel.toolSelector.unsupportedContent'], { ns: 'plugin' })}
       </p>
       <p>
-        <Link href="/plugins" className="tracking-tight text-text-accent">
+        <TextLink className="tracking-tight" render={<Link to="/plugins" />}>
           {t(($) => $['detailPanel.toolSelector.uninstalledLink'], { ns: 'plugin' })}
-        </Link>
+        </TextLink>
       </p>
     </div>
   )
@@ -152,6 +152,12 @@ function ToolSelector({
           triggerLabel={value.tool_label || value.tool_name}
           open={isShow}
           icon={currentProvider?.icon || manifestIcon}
+          darkIcon={
+            currentProvider?.icon_dark ||
+            (!currentProvider?.icon && manifestIcon
+              ? getDarkIconUrl(manifestIcon, manifestDarkAsset)
+              : undefined)
+          }
           isMCPTool={currentProvider?.type === CollectionType.mcp}
           providerName={value.provider_name}
           providerShowName={value.provider_show_name}
@@ -170,14 +176,10 @@ function ToolSelector({
         />
       ) : null}
 
-      <PopoverContent
-        placement={placement}
-        sideOffset={4}
-        popupClassName="border-none bg-transparent shadow-none"
-      >
+      <PopoverContent side="left" sideOffset={4} className="border-none bg-transparent shadow-none">
         <div
           className={cn(
-            'relative max-h-[642px] min-h-20 w-[361px] rounded-xl',
+            'relative max-h-160.5 min-h-20 w-90.25 rounded-xl',
             'border-[0.5px] border-components-panel-border bg-components-panel-bg-blur',
             'overflow-y-auto pb-4 shadow-lg backdrop-blur-xs',
           )}
@@ -232,4 +234,4 @@ function ToolSelector({
   )
 }
 
-export default memo(ToolSelector)
+export default ToolSelector

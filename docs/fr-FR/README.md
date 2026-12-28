@@ -1,217 +1,169 @@
-![cover-v5-optimized](../../images/GitHub_README_if.png)
+<h1 align="center">Créez des agents d’IA et des workflows avec Dify</h1>
+
+<p align="center">Dify est une plateforme open source qui relie modèles, outils et données dans un éditeur visuel. Publiez votre application sur le Web ou appelez-la via une API.</p>
 
 <p align="center">
-  <a href="https://cloud.dify.ai">Dify Cloud</a> ·
-  <a href="https://docs.dify.ai/getting-started/install-self-hosted">Auto-hébergement</a> ·
-  <a href="https://docs.dify.ai">Documentation</a> ·
-  <a href="https://dify.ai/pricing">Présentation des différentes offres Dify</a>
+  <strong><a href="https://cloud.dify.ai">Essayer Dify Cloud</a></strong> ·
+  <strong><a href="#auto-hébergement-avec-docker-compose">Auto-hébergement avec Docker</a></strong> ·
+  <a href="https://docs.dify.ai/en/home">Documentation</a>
 </p>
 
 <p align="center">
-    <a href="https://dify.ai" target="_blank">
-        <img alt="Badge statique" src="https://img.shields.io/badge/Produit-F04438"></a>
-    <a href="https://dify.ai/pricing" target="_blank">
-        <img alt="Badge statique" src="https://img.shields.io/badge/gratuit-Tarification?logo=free&color=%20%23155EEF&label=pricing&labelColor=%20%23528bff"></a>
-    <a href="https://discord.gg/FngNHpbcY7" target="_blank">
-        <img src="https://img.shields.io/discord/1082486657678311454?logo=discord&labelColor=%20%235462eb&logoColor=%20%23f5f5f5&color=%20%235462eb"
-            alt="chat sur Discord"></a>
-    <a href="https://reddit.com/r/difyai" target="_blank">  
-        <img src="https://img.shields.io/reddit/subreddit-subscribers/difyai?style=plastic&logo=reddit&label=r%2Fdifyai&labelColor=white"
-            alt="join Reddit"></a>
-    <a href="https://twitter.com/intent/follow?screen_name=dify_ai" target="_blank">
-        <img src="https://img.shields.io/twitter/follow/dify_ai?logo=X&color=%20%23f5f5f5"
-            alt="suivre sur X(Twitter)"></a>
-    <a href="https://www.linkedin.com/company/langgenius/" target="_blank">
-        <img src="https://custom-icon-badges.demolab.com/badge/LinkedIn-0A66C2?logo=linkedin-white&logoColor=fff"
-            alt="suivre sur LinkedIn"></a>
-    <a href="https://hub.docker.com/u/langgenius" target="_blank">
-        <img alt="Tirages Docker" src="https://img.shields.io/docker/pulls/langgenius/dify-web?labelColor=%20%23FDB062&color=%20%23f79009"></a>
-    <a href="https://github.com/langgenius/dify/graphs/commit-activity" target="_blank">
-        <img alt="Commits le mois dernier" src="https://img.shields.io/github/commit-activity/m/langgenius/dify?labelColor=%20%2332b583&color=%20%2312b76a"></a>
-    <a href="https://github.com/langgenius/dify/" target="_blank">
-        <img alt="Problèmes fermés" src="https://img.shields.io/github/issues-search?query=repo%3Alanggenius%2Fdify%20is%3Aclosed&label=issues%20closed&labelColor=%20%237d89b0&color=%20%235d6b98"></a>
-    <a href="https://github.com/langgenius/dify/discussions/" target="_blank">
-        <img alt="Messages de discussion" src="https://img.shields.io/github/discussions/langgenius/dify?labelColor=%20%239b8afb&color=%20%237a5af8"></a>
-    <a href="https://insights.linuxfoundation.org/project/langgenius-dify" target="_blank">
-        <img alt="LFX Health Score" src="https://insights.linuxfoundation.org/api/badge/health-score?project=langgenius-dify"></a>
-    <a href="https://insights.linuxfoundation.org/project/langgenius-dify" target="_blank">
-        <img alt="LFX Contributors" src="https://insights.linuxfoundation.org/api/badge/contributors?project=langgenius-dify"></a>
-    <a href="https://insights.linuxfoundation.org/project/langgenius-dify" target="_blank">
-        <img alt="LFX Active Contributors" src="https://insights.linuxfoundation.org/api/badge/active-contributors?project=langgenius-dify"></a>
+  <a href="https://cloud.dify.ai"><img src="../../images/GitHub_README_if.png" alt="Essayer Dify Cloud" width="500"></a>
 </p>
 
 <p align="center">
-  <a href="../../README.md"><img alt="README in English" src="https://img.shields.io/badge/English-d9d9d9"></a>
-  <a href="../zh-TW/README.md"><img alt="繁體中文文件" src="https://img.shields.io/badge/繁體中文-d9d9d9"></a>
-  <a href="../zh-CN/README.md"><img alt="简体中文文件" src="https://img.shields.io/badge/简体中文-d9d9d9"></a>
-  <a href="../ja-JP/README.md"><img alt="日本語のREADME" src="https://img.shields.io/badge/日本語-d9d9d9"></a>
-  <a href="../es-ES/README.md"><img alt="README en Español" src="https://img.shields.io/badge/Español-d9d9d9"></a>
-  <a href="../fr-FR/README.md"><img alt="README en Français" src="https://img.shields.io/badge/Français-d9d9d9"></a>
-  <a href="../tlh/README.md"><img alt="README tlhIngan Hol" src="https://img.shields.io/badge/Klingon-d9d9d9"></a>
-  <a href="../ko-KR/README.md"><img alt="README in Korean" src="https://img.shields.io/badge/한국어-d9d9d9"></a>
-  <a href="../ar-SA/README.md"><img alt="README بالعربية" src="https://img.shields.io/badge/العربية-d9d9d9"></a>
-  <a href="../tr-TR/README.md"><img alt="Türkçe README" src="https://img.shields.io/badge/Türkçe-d9d9d9"></a>
-  <a href="../vi-VN/README.md"><img alt="README Tiếng Việt" src="https://img.shields.io/badge/Ti%E1%BA%BFng%20Vi%E1%BB%87t-d9d9d9"></a>
-  <a href="../de-DE/README.md"><img alt="README in Deutsch" src="https://img.shields.io/badge/German-d9d9d9"></a>
-  <a href="../it-IT/README.md"><img alt="README in Italiano" src="https://img.shields.io/badge/Italiano-d9d9d9"></a>
-  <a href="../pt-BR/README.md"><img alt="README em Português do Brasil" src="https://img.shields.io/badge/Portugu%C3%AAs%20do%20Brasil-d9d9d9"></a>
-  <a href="../sl-SI/README.md"><img alt="README Slovenščina" src="https://img.shields.io/badge/Sloven%C5%A1%C4%8Dina-d9d9d9"></a>
-  <a href="../bn-BD/README.md"><img alt="README in বাংলা" src="https://img.shields.io/badge/বাংলা-d9d9d9"></a>
-  <a href="../hi-IN/README.md"><img alt="README in हिन्दी" src="https://img.shields.io/badge/Hindi-d9d9d9"></a>
+  <sub>
+    <a href="../../README.md">English</a> ·
+    <a href="../zh-TW/README.md">繁體中文</a> ·
+    <a href="../zh-CN/README.md">简体中文</a> ·
+    <a href="../ja-JP/README.md">日本語</a> ·
+    <a href="../es-ES/README.md">Español</a> ·
+    <strong>Français</strong> ·
+    <a href="../ko-KR/README.md">한국어</a> ·
+    <a href="../ar-SA/README.md">العربية</a> ·
+    <a href="../tr-TR/README.md">Türkçe</a> ·
+    <a href="../vi-VN/README.md">Tiếng&nbsp;Việt</a><br>
+    <a href="../de-DE/README.md">Deutsch</a> ·
+    <a href="../it-IT/README.md">Italiano</a> ·
+    <a href="../pt-BR/README.md">Português&nbsp;(Brasil)</a> ·
+    <a href="../sl-SI/README.md">Slovenščina</a> ·
+    <a href="../bn-BD/README.md">বাংলা</a> ·
+    <a href="../hi-IN/README.md">हिन्दी</a> ·
+    <a href="../id-ID/README.md">Bahasa&nbsp;Indonesia</a> ·
+    <a href="../tlh/README.md">tlhIngan&nbsp;Hol</a>
+  </sub>
 </p>
-
-# 
-
-<p align="center">
-  <a href="https://trendshift.io/repositories/2152" target="_blank"><img src="https://trendshift.io/api/badge/repositories/2152" alt="langgenius%2Fdify | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
-</p>
-Dify est une plateforme de développement d'applications LLM open source. Sa interface intuitive combine un flux de travail d'IA, un pipeline RAG, des capacités d'agent, une gestion de modèles, des fonctionnalités d'observabilité, et plus encore, vous permettant de passer rapidement du prototype à la production. Voici une liste des fonctionnalités principales:
-</br> </br>
-
-**1. Flux de travail** :
-Construisez et testez des flux de travail d'IA puissants sur un canevas visuel, en utilisant toutes les fonctionnalités suivantes et plus encore.
-
-**2. Prise en charge complète des modèles** :
-Intégration transparente avec des centaines de LLM propriétaires / open source offerts par dizaines de fournisseurs d'inférence et de solutions auto-hébergées, couvrant GPT, Mistral, Llama3, et tous les modèles compatibles avec l'API OpenAI. Une liste complète des fournisseurs de modèles pris en charge se trouve [ici](https://docs.dify.ai/getting-started/readme/model-providers).
-
-![providers-v5](https://github.com/langgenius/dify/assets/13230914/5a17bdbe-097a-4100-8363-40255b70f6e3)
-
-**3. IDE de prompt** :
-Interface intuitive pour créer des prompts, comparer les performances des modèles et ajouter des fonctionnalités supplémentaires telles que la synthèse vocale à une application basée sur des chats.
-
-**4. Pipeline RAG** :
-Des capacités RAG étendues qui couvrent tout, de l'ingestion de documents à la récupération, avec un support prêt à l'emploi pour l'extraction de texte à partir de PDF, PPT et autres formats de document courants.
-
-**5. Capacités d'agent** :
-Vous pouvez définir des agents basés sur l'appel de fonctions LLM ou ReAct, et ajouter des outils pré-construits ou personnalisés pour l'agent. Dify fournit plus de 50 outils intégrés pour les agents d'IA, tels que la recherche Google, DALL·E, Stable Diffusion et WolframAlpha.
-
-**6. LLMOps** :
-Surveillez et analysez les journaux d'application et les performances au fil du temps. Vous pouvez continuellement améliorer les prompts, les ensembles de données et les modèles en fonction des données de production et des annotations.
-
-**7. Backend-as-a-Service** :
-Toutes les offres de Dify sont accompagnées d'API correspondantes, vous permettant d'intégrer facilement Dify dans votre propre logique métier.
-
-## Utiliser Dify
-
-- **Cloud </br>**
-  Nous hébergeons un service [Dify Cloud](https://dify.ai) pour que tout le monde puisse l'essayer sans aucune configuration. Il fournit toutes les capacités de la version auto-hébergée et comprend 200 appels GPT-4 gratuits dans le plan bac à sable.
-
-- **Auto-hébergement Dify Community Edition</br>**
-  Lancez rapidement Dify dans votre environnement avec ce [guide de démarrage](#quick-start).
-  Utilisez notre [documentation](https://docs.dify.ai) pour plus de références et des instructions plus détaillées.
-
-- **Dify pour les entreprises / organisations</br>**
-  Nous proposons des fonctionnalités supplémentaires adaptées aux entreprises. [Envoyez-nous un e-mail](mailto:business@dify.ai?subject=%5BGitHub%5DBusiness%20License%20Inquiry) pour discuter des besoins de l'entreprise. </br>
-
-## Rester en avance
-
-Mettez une étoile à Dify sur GitHub et soyez instantanément informé des nouvelles versions.
-
-![star-us](https://github.com/langgenius/dify/assets/13230914/b823edc1-6388-4e25-ad45-2f6b187adbb4)
 
 ## Démarrage rapide
 
-> Avant d'installer Dify, assurez-vous que votre machine répond aux exigences système minimales suivantes:
->
-> - CPU >= 2 cœurs
-> - RAM >= 4 Go
+[Créez votre premier workflow](https://docs.dify.ai/en/quick-start). Transformez un document en publications pour différents réseaux sociaux. Suivez le tutoriel sur [Dify Cloud](https://cloud.dify.ai) ou sur [votre propre serveur](#auto-hébergement-avec-docker-compose).
 
-</br>
+## Ce que vous pouvez créer avec Dify
 
-La manière la plus simple de démarrer le serveur Dify est d'exécuter notre fichier [docker-compose.yml](../../docker/docker-compose.yaml). Avant d'exécuter la commande d'installation, assurez-vous que [Docker](https://docs.docker.com/get-docker/) et [Docker Compose](https://docs.docker.com/compose/install/) sont installés sur votre machine:
+[Workflows](#automatisez-des-tâches-avec-des-workflows) · [Agents](#connectez-vos-agents-à-des-outils) · [Connaissances et RAG](#répondez-aux-questions-à-partir-de-vos-documents-rag) · [Chatflows](#conservez-le-contexte-au-fil-des-messages) · [Modèles](#comparez-les-modèles-et-les-prompts) · [Publication](#publiez-et-surveillez-votre-application)
+
+### Automatisez des tâches avec des workflows
+
+Préparez une réponse à une demande d’assistance. Le workflow classe la demande, choisit la branche appropriée et attend qu’une personne relise le brouillon. Vous pouvez planifier son exécution ou le déclencher par webhook. [Guide des workflows](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Workflow@2x.png">
+    <img src="../../web/public/screenshots/light/Workflow@2x.png" alt="Éditeur de workflows avec sélecteur de nœuds et détails d’un test" width="520">
+  </picture>
+</p>
+
+### Connectez vos agents à des outils
+
+Demandez à un agent de comparer des offres de voyage et d’enregistrer un rapport. Ajoutez des compétences, des serveurs MCP ou vos propres API. L’agent peut exécuter des commandes et manipuler des fichiers dans son environnement isolé. Utilisez-le dans une application de chat ou à une étape d’un workflow. [Dify Agent](https://docs.dify.ai/en/self-host/use-dify/build/new-agent/overview) · [Dify Marketplace](https://marketplace.dify.ai/?category=tool)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Agent@2x.png">
+    <img src="../../web/public/screenshots/light/Agent@2x.png" alt="Éditeur d’agents avec liste des outils et aperçu de la conversation" width="520">
+  </picture>
+</p>
+
+### Répondez aux questions à partir de vos documents (RAG)
+
+Créez un assistant qui répond aux questions des utilisateurs à partir de vos manuels. Importez des fichiers ou des pages web, choisissez comment les découper et les indexer, puis vérifiez quels passages la recherche renvoie pour une question donnée. [Guide des bases de connaissances](https://docs.dify.ai/en/self-host/use-dify/knowledge/knowledge-pipeline/readme)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Pipeline@2x.png">
+    <img src="../../web/public/screenshots/light/Pipeline@2x.png" alt="Pipeline de traitement de fichiers et de pages web avec extraction et découpage du texte" width="520">
+  </picture>
+</p>
+
+### Conservez le contexte au fil des messages
+
+Créez un flux de conversation qui garde en mémoire les messages précédents. Un client peut se renseigner sur une commande, puis demander « Quand arrivera-t-elle ? » sans répéter son numéro. [Guide des flux de conversation](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Chatflow@2x.png">
+    <img src="../../web/public/screenshots/light/Chatflow@2x.png" alt="Éditeur de flux de conversation avec aperçu des échanges en temps réel" width="520">
+  </picture>
+</p>
+
+### Comparez les modèles et les prompts
+
+Testez le même prompt de traduction avec différents modèles. Utilisez des variables pour le texte source et la langue cible, puis comparez les résultats des modèles que vous hébergez et de ceux proposés par des prestataires. [Fournisseurs de modèles](https://docs.dify.ai/en/self-host/use-dify/workspace/model-providers)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/TextGenerator@2x.png">
+    <img src="../../web/public/screenshots/light/TextGenerator@2x.png" alt="Éditeur de prompts avec variables et aperçu d’une traduction" width="520">
+  </picture>
+</p>
+
+### Publiez et surveillez votre application
+
+- Publiez une application web, intégrez un chatbot à votre site ou appelez un workflow via l’[API](https://docs.dify.ai/en/api-reference/guides/workflow).
+- Examinez les journaux d’exécution, la latence et la consommation de tokens pour repérer les étapes les plus lentes. Suivez le parcours des requêtes avec [Opik](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-opik), [Langfuse](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-langfuse) ou [Arize Phoenix](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-phoenix).
+
+## Auto-hébergement avec Docker Compose
+
+Prévoyez au moins 2 cœurs de processeur et 4 GiB de RAM. Vous aurez également besoin du démon [Docker](https://docs.docker.com/get-docker/) en cours d’exécution, de Docker Compose v2.35.0 ou version ultérieure et d’OpenSSL.
+
+Pour une **nouvelle installation**, exécutez ces commandes à la racine du dépôt. Pour une mise à niveau, conservez votre fichier `.env` et suivez le [guide de mise à niveau](../../docker/README.md#review-configuration-after-an-upgrade).
 
 ```bash
 cd docker
 cp .env.example .env
-docker compose up -d
+openssl rand -hex 32
 ```
 
-Après l'exécution, vous pouvez accéder au tableau de bord Dify dans votre navigateur à [http://localhost/install](http://localhost/install) et commencer le processus d'initialisation.
+Attribuez la valeur générée à `DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN` dans le fichier `.env`. Conservez la valeur par défaut de `COMPOSE_PROFILES` pour les services inclus. Depuis le même répertoire `docker`, démarrez les services et vérifiez leur état.
 
-> Si vous souhaitez contribuer à Dify ou effectuer un développement supplémentaire, consultez notre [guide de déploiement à partir du code source](https://docs.dify.ai/getting-started/install-self-hosted/local-source-code)
+```bash
+docker compose up -d
+docker compose ps --all
+```
 
-## Prochaines étapes
+Une fois les services prêts, ouvrez [http://localhost/install](http://localhost/install) pour terminer la configuration. Le service `init_permissions` ne s’exécute qu’une fois et doit se terminer avec le code `0`.
 
-Si vous devez personnaliser la configuration, veuillez vous référer aux commentaires dans notre fichier [.env.example](../../docker/.env.example) et mettre à jour les valeurs correspondantes dans votre fichier `.env`. De plus, vous devrez peut-être apporter des modifications au fichier `docker-compose.yaml` lui-même, comme changer les versions d'image, les mappages de ports ou les montages de volumes, en fonction de votre environnement de déploiement et de vos exigences spécifiques. Après avoir effectué des modifications, veuillez réexécuter `docker-compose up -d`. Vous pouvez trouver la liste complète des variables d'environnement disponibles [ici](https://docs.dify.ai/getting-started/install-self-hosted/environments).
+[Configuration de Docker](../../docker/README.md#configure-dify) · [Dépannage](../../docker/README.md#troubleshoot-setup-and-configuration) · [Configuration avancée](ADVANCED_SETUP.md) · [Exécution à partir du code source](https://docs.dify.ai/en/self-host/deploy/advanced-deployments/local-source-code)
 
-### Surveillance des Métriques avec Grafana
+Déployez Dify Community Edition sur votre propre infrastructure avec Docker Compose. Pour bénéficier de l’authentification unique (SSO), du contrôle d’accès par rôle et d’une assistance dédiée, consultez [Dify Enterprise](https://dify.ai/dify-enterprise).
 
-Importez le tableau de bord dans Grafana, en utilisant la base de données PostgreSQL de Dify comme source de données, pour surveiller les métriques avec une granularité d'applications, de locataires, de messages et plus.
+## Communauté et assistance
 
-- [Tableau de bord Grafana par @bowenliang123](https://github.com/bowenliang123/dify-grafana-dashboard)
+Posez vos questions et partagez vos applications sur [GitHub Discussions](https://github.com/langgenius/dify/discussions) ou sur [Discord](https://discord.gg/FngNHpbcY7). Signalez les bogues reproductibles dans [GitHub Issues](https://github.com/langgenius/dify/issues).
 
-### Déploiement avec Kubernetes
+Essayez [Dify Cloud](https://cloud.dify.ai) sans avoir à gérer de serveur. [Comparez les offres](https://dify.ai/pricing) ou [contactez l’assistance Dify Cloud](mailto:cloud@dify.ai?subject=%5BGitHub%5DDify%20Cloud%20Support).
 
-Si vous souhaitez configurer une configuration haute disponibilité, la communauté fournit des [Helm Charts](https://helm.sh/) et des fichiers YAML, à travers lesquels vous pouvez déployer Dify sur Kubernetes.
+[Notes de version](https://github.com/langgenius/dify/releases) · [Dify.ai](https://dify.ai) · [Dify Marketplace](https://marketplace.dify.ai)
 
-- [Helm Chart par @LeoQuote](https://github.com/douban/charts/tree/master/charts/dify)
-- [Helm Chart par @BorisPolonsky](https://github.com/BorisPolonsky/dify-helm)
-- [Helm Chart par @magicsong](https://github.com/magicsong/ai-charts)
-- [Fichier YAML par @Winson-030](https://github.com/Winson-030/dify-kubernetes)
-- [Fichier YAML par @wyy-holding](https://github.com/wyy-holding/dify-k8s)
-- [🚀 NOUVEAU ! Fichiers YAML (compatible avec Dify v1.6.0) par @Zhoneym](https://github.com/Zhoneym/DifyAI-Kubernetes)
+<p align="center">
+  <a href="https://www.star-history.com/langgenius/dify">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank&amp;theme=dark">
+      <img src="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank" alt="Star History Rank" width="162" height="48">
+    </picture>
+  </a>
+</p>
 
-#### Utilisation de Terraform pour le déploiement
-
-Déployez Dify sur une plateforme cloud en un clic en utilisant [terraform](https://www.terraform.io/)
-
-##### Azure Global
-
-- [Azure Terraform par @nikawang](https://github.com/nikawang/dify-azure-terraform)
-
-##### Google Cloud
-
-- [Google Cloud Terraform par @sotazum](https://github.com/DeNA/dify-google-cloud-terraform)
-
-#### Utilisation d'AWS CDK pour le déploiement
-
-Déployez Dify sur AWS en utilisant [CDK](https://aws.amazon.com/cdk/)
-
-##### AWS
-
-- [AWS CDK par @KevinZhao (EKS based)](https://github.com/aws-samples/solution-for-deploying-dify-on-aws)
-- [AWS CDK par @tmokmss (ECS based)](https://github.com/aws-samples/dify-self-hosted-on-aws)
-
-#### Alibaba Cloud
-
-[Alibaba Cloud Computing Nest](https://computenest.console.aliyun.com/service/instance/create/default?type=user&ServiceName=Dify%E7%A4%BE%E5%8C%BA%E7%89%88)
-
-#### Alibaba Cloud Data Management
-
-Déployez Dify en un clic sur Alibaba Cloud avec [Alibaba Cloud Data Management](https://www.alibabacloud.com/help/en/dms/dify-in-invitational-preview/)
-
-#### Utilisation d'Azure Devops Pipeline pour déployer sur AKS
-
-Déployez Dify sur AKS en un clic en utilisant [Azure Devops Pipeline Helm Chart by @LeoZhang](https://github.com/Ruiruiz30/Dify-helm-chart-AKS)
+<p align="center">
+  <a href="https://discord.gg/FngNHpbcY7" title="Discord · Dify"><img src="https://img.shields.io/badge/%20-5865F2?logo=discord&amp;logoColor=white" alt="Discord" width="40" height="32"></a>&nbsp;&nbsp;
+  <a href="https://reddit.com/r/difyai" title="Reddit · r/difyai"><img src="https://img.shields.io/badge/%20-D93A00?logo=reddit&amp;logoColor=white" alt="Reddit" width="40" height="32"></a>&nbsp;&nbsp;
+  <a href="https://x.com/dify_ai" title="X · @dify_ai"><img src="https://img.shields.io/badge/%20-18181B?logo=x&amp;logoColor=white" alt="X" width="40" height="32"></a>&nbsp;&nbsp;
+  <a href="https://www.linkedin.com/company/langgenius/" title="LinkedIn · LangGenius"><img src="https://custom-icon-badges.demolab.com/badge/%20-0A66C2?logo=linkedin-white&amp;logoColor=fff" alt="LinkedIn" width="40" height="32"></a>
+</p>
 
 ## Contribuer
 
-Pour ceux qui souhaitent contribuer du code, consultez notre [Guide de contribution](./CONTRIBUTING.md).
-Dans le même temps, veuillez envisager de soutenir Dify en le partageant sur les réseaux sociaux et lors d'événements et de conférences.
-
-> Nous recherchons des contributeurs pour aider à traduire Dify dans des langues autres que le mandarin ou l'anglais. Si vous êtes intéressé à aider, veuillez consulter le [README i18n](https://github.com/langgenius/dify/blob/main/web/i18n-config/README.md) pour plus d'informations, et laissez-nous un commentaire dans le canal `global-users` de notre [Serveur communautaire Discord](https://discord.gg/8Tpq4AcN9c).
-
-**Contributeurs**
+Lisez le [guide de contribution](CONTRIBUTING.md) et parcourez les [issues pour débuter](https://github.com/langgenius/dify/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22). Pour ajouter ou mettre à jour une traduction, consultez le [guide d’internationalisation](../../web/i18n/README.md).
 
 <a href="https://github.com/langgenius/dify/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=langgenius/dify" />
+  <img alt="Contributeurs de Dify" src="https://contrib.rocks/image?repo=langgenius/dify" />
 </a>
 
-## Communauté & Contact
+## Sécurité
 
-- [Discussion GitHub](https://github.com/langgenius/dify/discussions). Meilleur pour: partager des commentaires et poser des questions.
-- [Problèmes GitHub](https://github.com/langgenius/dify/issues). Meilleur pour: les bogues que vous rencontrez en utilisant Dify.AI et les propositions de fonctionnalités. Consultez notre [Guide de contribution](./CONTRIBUTING.md).
-- [Discord](https://discord.gg/FngNHpbcY7). Meilleur pour: partager vos applications et passer du temps avec la communauté.
-- [X(Twitter)](https://twitter.com/dify_ai). Meilleur pour: partager vos applications et passer du temps avec la communauté.
-
-## Historique des étoiles
-
-[![Graphique de l'historique des étoiles](https://api.star-history.com/svg?repos=langgenius/dify&type=Date)](https://star-history.com/#langgenius/dify&Date)
-
-## Divulgation de sécurité
-
-Pour protéger votre vie privée, veuillez éviter de publier des problèmes de sécurité sur GitHub. Au lieu de cela, envoyez vos questions à security@dify.ai et nous vous fournirons une réponse plus détaillée.
+Signalez les vulnérabilités en privé via GitHub Security Advisories. Suivez notre [politique de sécurité](../../SECURITY.md) et ne divulguez aucun détail dans les issues, discussions ou pull requests publiques.
 
 ## Licence
 
-Ce référentiel est disponible sous la [Licence open source Dify](../../LICENSE), qui est essentiellement l'Apache 2.0 avec quelques restrictions supplémentaires.
+La [licence open source de Dify](../../LICENSE) repose sur la licence Apache 2.0 et comporte des conditions supplémentaires.

@@ -1,13 +1,12 @@
 import type { Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiAlertFill, RiCheckboxCircleFill, RiLoader2Line } from '@remixicon/react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 
 type RetryOnNodeProps = Pick<Node, 'id' | 'data'>
 const RetryOnNode = ({ data }: RetryOnNodeProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   const { retry_config } = data
   const showSelectedBorder = data.selected || data._isBundled || data._isEntering
   const { isRunning, isSuccessful, isException, isFailed } = useMemo(() => {
@@ -28,7 +27,7 @@ const RetryOnNode = ({ data }: RetryOnNodeProps) => {
     <div className="mb-1 px-3">
       <div
         className={cn(
-          'flex items-center justify-between rounded-md border-[0.5px] border-transparent bg-workflow-block-parma-bg px-[5px] py-1 system-xs-medium-uppercase text-text-tertiary',
+          'flex items-center justify-between rounded-md border-[0.5px] border-transparent bg-workflow-block-parma-bg px-1.25 py-1 system-xs-medium-uppercase text-text-tertiary',
           isRunning && 'border-state-accent-active bg-state-accent-hover text-text-accent',
           isSuccessful && 'border-state-success-active bg-state-success-hover text-text-success',
           (isException || isFailed) &&
@@ -43,19 +42,19 @@ const RetryOnNode = ({ data }: RetryOnNodeProps) => {
             })}
           {isRunning && (
             <>
-              <RiLoader2Line className="mr-1 size-3.5 animate-spin" />
+              <span aria-hidden="true" className="me-1 i-ri-loader-2-line size-3.5 animate-spin" />
               {t(($) => $['nodes.common.retry.retrying'], { ns: 'workflow' })}
             </>
           )}
           {isSuccessful && (
             <>
-              <RiCheckboxCircleFill className="mr-1 size-3.5" />
+              <span aria-hidden="true" className="me-1 i-ri-checkbox-circle-fill size-3.5" />
               {t(($) => $['nodes.common.retry.retrySuccessful'], { ns: 'workflow' })}
             </>
           )}
           {(isFailed || isException) && (
             <>
-              <RiAlertFill className="mr-1 size-3.5" />
+              <span aria-hidden="true" className="me-1 i-ri-alert-fill size-3.5" />
               {t(($) => $['nodes.common.retry.retryFailed'], { ns: 'workflow' })}
             </>
           )}

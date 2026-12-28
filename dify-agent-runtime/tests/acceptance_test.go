@@ -170,6 +170,84 @@ func TestRunSimpleScript(t *testing.T) {
 	}
 }
 
+func TestPTYModesMergeStdoutAndStderr(t *testing.T) {
+	for _, tgt := range targets() {
+		for _, tc := range []struct {
+			name string
+			mode string
+		}{
+			{name: "default"},
+			{name: "explicit", mode: "pty"},
+		} {
+			t.Run(tgt.name+"/"+tc.name, func(t *testing.T) {
+				payload := map[string]any{
+					"script":  "printf 'stdout-marker\\n'; printf 'stderr-marker\\n' >&2",
+					"timeout": 10,
+				}
+				if tc.mode != "" {
+					payload["mode"] = tc.mode
+				}
+				result := runJob(t, tgt, payload)
+				assertJobDone(t, result)
+				assertExitCode(t, result, 0)
+				output := result["output"].(string)
+				if !strings.Contains(output, "stdout-marker") || !strings.Contains(output, "stderr-marker") {
+					t.Fatalf("PTY output did not merge stdout and stderr: %q", output)
+				}
+			})
+		}
+	}
+}
+
+func TestRunStdioSeparatesStdoutAndStderr(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			result := runJob(t, tgt, map[string]any{
+				"script":  "printf '{\"ok\":true}'\nprintf 'warning' >&2",
+				"mode":    "stdio",
+				"timeout": 10,
+			})
+			assertJobDone(t, result)
+			assertExitCode(t, result, 0)
+			if output := result["output"].(string); output != `{"ok":true}` {
+				t.Errorf("stdio output = %q, want stdout-only JSON", output)
+			}
+		})
+	}
+}
+
+func TestStdioInputIsRejected(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			result := runJob(t, tgt, map[string]any{
+				"script":  "sleep 60",
+				"mode":    "stdio",
+				"timeout": 0.1,
+			})
+			jobID := result["job_id"].(string)
+			defer func() {
+				resp := doPost(t, tgt, fmt.Sprintf("/v1/jobs/%s/terminate", jobID), map[string]any{"grace_seconds": 0}, true)
+				resp.Body.Close()
+			}()
+
+			resp := doPost(t, tgt, fmt.Sprintf("/v1/jobs/%s/input", jobID), map[string]any{
+				"text":    "ignored\n",
+				"offset":  0,
+				"timeout": 1,
+			}, true)
+			assertStatus(t, resp, http.StatusConflict)
+			body := readBody(t, resp)
+			var failure map[string]map[string]string
+			if err := json.Unmarshal(body, &failure); err != nil {
+				t.Fatal(err)
+			}
+			if code := failure["error"]["code"]; code != "input_unsupported" {
+				t.Errorf("error code = %q, want input_unsupported", code)
+			}
+		})
+	}
+}
+
 func TestRunWithEnv(t *testing.T) {
 	for _, tgt := range targets() {
 		t.Run(tgt.name, func(t *testing.T) {
@@ -431,10 +509,12 @@ func TestSendInput(t *testing.T) {
 				"timeout": 2, // Will timeout waiting for input
 			})
 			jobID := result["job_id"].(string)
+			t.Cleanup(func() {
+				cleanupJobBestEffort(tgt, jobID)
+			})
 
 			if result["done"] == true {
-				// Already finished (possible race), skip
-				t.Skip("job completed before input could be sent")
+				t.Fatalf("interactive PTY job completed before input was sent: %#v", result)
 			}
 
 			// Send input
@@ -451,7 +531,7 @@ func TestSendInput(t *testing.T) {
 			json.Unmarshal(body, &inputResult)
 			output := inputResult["output"].(string)
 			if !strings.Contains(output, "got:hello-input") {
-				t.Logf("output after input: %q (may need more wait time)", output)
+				t.Fatalf("input result did not contain command echo: %q", output)
 			}
 		})
 	}
@@ -551,23 +631,73 @@ func TestLandlockCanReadSystemBinaries(t *testing.T) {
 	}
 }
 
-func TestLandlockCanWriteTmpdir(t *testing.T) {
+func TestLandlockUsesWorkspaceAsTempSpace(t *testing.T) {
 	for _, tgt := range targets() {
 		t.Run(tgt.name, func(t *testing.T) {
-			// TMPDIR ($CWD/.tmp) should be writable; /tmp should be denied.
+			// The workspace itself is cwd and temp space; shared /tmp remains denied.
 			result := runJob(t, tgt, map[string]any{
-				"script":  "echo TMPDIR=$TMPDIR && touch $TMPDIR/landlock-tmp-test && echo tmpdir_ok && touch /tmp/landlock-denied 2>&1; echo tmp_exit=$?",
-				"env":     map[string]string{"HOME": "/home/dify"},
+				"script": "test \"$PWD\" = /workspace && test \"$TMPDIR\" = /workspace && test \"$TMP\" = /workspace && test \"$TEMP\" = /workspace && " +
+					"touch \"$TMPDIR/landlock-tmp-test\" && echo workspace_temp_ok; " +
+					"touch /tmp/landlock-denied 2>&1; echo tmp_exit=$?",
+				"cwd": "/workspace",
+				"env": map[string]string{
+					"HOME":   "/home/dify",
+					"TMPDIR": "/tmp",
+					"TMP":    "/tmp",
+					"TEMP":   "/tmp",
+				},
 				"timeout": 10,
 			})
 			assertJobDone(t, result)
 			output := result["output"].(string)
-			if !strings.Contains(output, "tmpdir_ok") {
-				t.Errorf("expected write to $TMPDIR to succeed, got %q", output)
+			if !strings.Contains(output, "workspace_temp_ok") {
+				t.Errorf("expected workspace temp checks to pass, got %q", output)
 			}
 			if !strings.Contains(output, "tmp_exit=1") && !strings.Contains(output, "Permission denied") {
 				t.Errorf("expected write to /tmp to be denied, got %q", output)
 			}
+		})
+	}
+}
+
+func TestRunnerDoesNotCreateCwdTmpDirectory(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			freshCwd := fmt.Sprintf("/workspace/no-auto-tmp-%s-%d", tgt.name, time.Now().UnixNano())
+			setup := runJob(t, tgt, map[string]any{
+				"script": "mkdir -p -- \"$FRESH_CWD\"",
+				"cwd":    "/workspace",
+				"env": map[string]string{
+					"HOME":      "/home/dify",
+					"FRESH_CWD": freshCwd,
+				},
+				"timeout": 10,
+			})
+			assertJobDone(t, setup)
+			assertExitCode(t, setup, 0)
+
+			t.Cleanup(func() {
+				cleanup := runJob(t, tgt, map[string]any{
+					"script": "rm -rf -- \"$FRESH_CWD\"",
+					"cwd":    "/workspace",
+					"env": map[string]string{
+						"HOME":      "/home/dify",
+						"FRESH_CWD": freshCwd,
+					},
+					"timeout": 10,
+				})
+				assertJobDone(t, cleanup)
+				assertExitCode(t, cleanup, 0)
+			})
+
+			result := runJob(t, tgt, map[string]any{
+				"script":  "test ! -e \"$PWD/.tmp\"",
+				"cwd":     freshCwd,
+				"env":     map[string]string{"HOME": "/home/dify"},
+				"timeout": 10,
+			})
+			assertJobDone(t, result)
+			assertExitCode(t, result, 0)
 		})
 	}
 }
@@ -614,6 +744,131 @@ func TestLandlockCannotReadOtherAgentHome(t *testing.T) {
 			output := result["output"].(string)
 			if strings.Contains(output, "exit=0") {
 				t.Errorf("expected read of other agent's file to be denied, but it succeeded: %q", output)
+			}
+		})
+	}
+}
+
+func TestLandlockReferScopes(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			suffix := fmt.Sprintf("landlock-refer-%s-%d", tgt.name, time.Now().UnixNano())
+			homeRoot := "/home/dify/" + suffix
+			workspaceRoot := "/workspace/" + suffix
+			controlEnv := map[string]string{
+				"HOME":                       "/home/dify",
+				"SHELLCTL_LANDLOCK_RW_PATHS": "",
+				"TEST_HOME_ROOT":             homeRoot,
+				"TEST_WORKSPACE_ROOT":        workspaceRoot,
+			}
+			t.Cleanup(func() {
+				cleanup := runJob(t, tgt, map[string]any{
+					"script":  "exec 2>&1\nrm -rf -- \"$TEST_HOME_ROOT\" \"$TEST_WORKSPACE_ROOT\"",
+					"cwd":     "/workspace",
+					"env":     controlEnv,
+					"mode":    "stdio",
+					"timeout": 10,
+				})
+				assertJobDone(t, cleanup)
+				assertExitCode(t, cleanup, 0)
+			})
+			setup := runJob(t, tgt, map[string]any{
+				"script": `exec 2>&1
+set -eu
+mkdir -- "$TEST_HOME_ROOT" "$TEST_WORKSPACE_ROOT"
+mkdir -p -- "$TEST_HOME_ROOT/binding" "$TEST_HOME_ROOT/other-home" \
+    "$TEST_WORKSPACE_ROOT/cwd/nested" "$TEST_WORKSPACE_ROOT/outside-cwd" \
+    "$TEST_WORKSPACE_ROOT/shared/a" "$TEST_WORKSPACE_ROOT/shared/b"
+printf secret > "$TEST_HOME_ROOT/other-home/secret"
+printf secret > "$TEST_WORKSPACE_ROOT/outside-cwd/secret"`,
+				"cwd":     "/workspace",
+				"env":     controlEnv,
+				"mode":    "stdio",
+				"timeout": 10,
+			})
+			assertJobDone(t, setup)
+			assertExitCode(t, setup, 0)
+			if t.Failed() {
+				t.Fatalf("fixture setup failed: %#v", setup)
+			}
+			result := runJob(t, tgt, map[string]any{
+				"script": `exec 2>&1
+python3 <<'PY'
+import errno
+import os
+from pathlib import Path
+from unittest import TestCase
+
+home, cwd = Path(os.environ["HOME"]), Path.cwd()
+home_root = Path(os.environ["TEST_HOME_ROOT"])
+workspace_root = Path(os.environ["TEST_WORKSPACE_ROOT"])
+shared = workspace_root / "shared"
+check = TestCase()
+for root in (home, cwd):
+    (root / "a").mkdir()
+    (root / "b").mkdir()
+    for operation in (os.link, os.rename):
+        source = root / "a" / operation.__name__
+        destination = root / "b" / operation.__name__
+        source.write_text("refer-ok")
+        operation(source, destination)
+        assert destination.read_text() == "refer-ok"
+        if operation is os.link:
+            assert source.stat().st_ino == destination.stat().st_ino
+        else:
+            assert not source.exists()
+
+for outside in (home_root / "other-home", workspace_root / "outside-cwd"):
+    for name, flags in (("secret", os.O_RDONLY), ("secret", os.O_WRONLY),
+                        ("new-file", os.O_WRONLY | os.O_CREAT | os.O_EXCL)):
+        with check.assertRaises(OSError) as error:
+            os.close(os.open(outside / name, flags, 0o644))
+        assert error.exception.errno == errno.EACCES
+    for root in (home, cwd):
+        for operation in (os.link, os.rename):
+            source = root / "a" / ("denied-" + operation.__name__)
+            source.write_text("owned")
+            for src, dst in (
+                (source, outside / ("escaped-" + root.name + "-" + operation.__name__)),
+                (outside / "secret", root / "b" / ("imported-" + operation.__name__)),
+            ):
+                with check.assertRaises(OSError) as error:
+                    operation(src, dst)
+                assert error.exception.errno in (errno.EACCES, errno.EXDEV)
+
+for directory in (shared / "a", shared / "b"):
+    (directory / "ordinary-write").write_text("shared-write-ok")
+    assert (directory / "ordinary-write").read_text() == "shared-write-ok"
+for index, (source_dir, destination_dir) in enumerate((
+    (shared / "a", shared / "b"),
+    (home / "a", shared / "b"), (shared / "a", home / "b"),
+    (cwd / "a", shared / "b"), (shared / "a", cwd / "b"),
+)):
+    assert source_dir.stat().st_dev == destination_dir.stat().st_dev
+    for operation in (os.link, os.rename):
+        name = operation.__name__ + "-" + str(index)
+        source, destination = source_dir / name, destination_dir / name
+        source.write_text("shared-write-ok")
+        with check.assertRaises(OSError) as error:
+            operation(source, destination)
+        assert error.exception.errno == errno.EXDEV
+        assert source.read_text() == "shared-write-ok"
+        assert not destination.exists()
+PY`,
+				"cwd": workspaceRoot + "/cwd/nested",
+				"env": map[string]string{
+					"HOME":                       homeRoot + "/binding",
+					"SHELLCTL_LANDLOCK_RW_PATHS": workspaceRoot + "/shared",
+					"TEST_HOME_ROOT":             homeRoot,
+					"TEST_WORKSPACE_ROOT":        workspaceRoot,
+				},
+				"mode":    "stdio",
+				"timeout": 10,
+			})
+			assertJobDone(t, result)
+			assertExitCode(t, result, 0)
+			if t.Failed() {
+				t.Logf("REFER scope checks failed: %#v", result)
 			}
 		})
 	}
@@ -718,6 +973,25 @@ func doPost(t *testing.T, tgt target, path string, payload map[string]any, withA
 		t.Fatalf("[%s] POST %s failed: %v", tgt.name, path, err)
 	}
 	return resp
+}
+
+func cleanupJobBestEffort(tgt target, jobID string) {
+	client := &http.Client{Timeout: 5 * time.Second}
+	body, _ := json.Marshal(map[string]any{"grace_seconds": 0})
+	req, _ := http.NewRequest("POST", fmt.Sprintf("%s/v1/jobs/%s/terminate", tgt.baseURL, jobID), bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+authToken)
+	if resp, err := client.Do(req); err == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+
+	req, _ = http.NewRequest("DELETE", fmt.Sprintf("%s/v1/jobs/%s?force=true&grace_seconds=0", tgt.baseURL, jobID), nil)
+	req.Header.Set("Authorization", "Bearer "+authToken)
+	if resp, err := client.Do(req); err == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
 }
 
 func readBody(t *testing.T, resp *http.Response) []byte {

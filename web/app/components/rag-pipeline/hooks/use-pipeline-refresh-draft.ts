@@ -1,17 +1,19 @@
-import type { WorkflowDataUpdater } from '@/app/components/workflow/types'
+import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
-import { useWorkflowUpdate } from '@/app/components/workflow/hooks'
-import { useWorkflowStore } from '@/app/components/workflow/store'
-import { fetchWorkflowDraft } from '@/service/workflow'
-import { processNodesWithoutDataSource } from '../utils'
+import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
+import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-update'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { reportRequestError } from '@/app/query-error-toast'
+import { fetchPipelineWorkflowDraft } from '@/service/workflow'
+import { processNodesWithoutDataSource } from '../utils/nodes'
 
 export const usePipelineRefreshDraft = () => {
+  const { pipelineId } = useAtomValue(knowledgePipelineIdentityAtom)
   const workflowStore = useWorkflowStore()
   const { handleUpdateWorkflowCanvas } = useWorkflowUpdate()
 
   const handleRefreshWorkflowDraft = useCallback(() => {
     const {
-      pipelineId,
       setSyncWorkflowDraftHash,
       setIsSyncingWorkflowDraft,
       setEnvironmentVariables,
@@ -19,7 +21,7 @@ export const usePipelineRefreshDraft = () => {
       setRagPipelineVariables,
     } = workflowStore.getState()
     setIsSyncingWorkflowDraft(true)
-    fetchWorkflowDraft(`/rag/pipelines/${pipelineId}/workflows/draft`)
+    fetchPipelineWorkflowDraft(pipelineId)
       .then((response) => {
         const { nodes: processedNodes, viewport } = processNodesWithoutDataSource(
           response.graph.nodes,
@@ -29,14 +31,14 @@ export const usePipelineRefreshDraft = () => {
           ...response.graph,
           nodes: processedNodes,
           viewport,
-        } as WorkflowDataUpdater)
+        })
         setSyncWorkflowDraftHash(response.hash)
         setEnvSecrets(
           (response.environment_variables || [])
             .filter((env) => env.value_type === 'secret')
             .reduce(
               (acc, env) => {
-                acc[env.id] = env.value
+                if (typeof env.value === 'string') acc[env.id] = env.value
                 return acc
               },
               {} as Record<string, string>,
@@ -49,8 +51,10 @@ export const usePipelineRefreshDraft = () => {
         )
         setRagPipelineVariables?.(response.rag_pipeline_variables || [])
       })
+      // The canvas keeps its current graph, so the failed reload is reported here.
+      .catch(reportRequestError)
       .finally(() => setIsSyncingWorkflowDraft(false))
-  }, [handleUpdateWorkflowCanvas, workflowStore])
+  }, [handleUpdateWorkflowCanvas, workflowStore, pipelineId])
 
   return {
     handleRefreshWorkflowDraft,

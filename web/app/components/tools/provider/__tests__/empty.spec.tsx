@@ -1,9 +1,11 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
-import { ToolType } from '../../../workflow/block-selector/types'
+import { screen } from '@testing-library/react'
+import { describe, expect, it } from 'vite-plus/test'
+import { ToolType } from '@/app/components/workflow/block-selector/types'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import Empty from '../empty'
 
-vi.mock('@/hooks/use-theme', () => ({ default: () => ({ theme: 'light' }) }))
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 describe('Empty', () => {
   it.each([

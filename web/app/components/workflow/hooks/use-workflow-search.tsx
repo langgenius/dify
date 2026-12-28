@@ -1,20 +1,15 @@
-'use client'
-
 import type { LLMNodeType } from '../nodes/llm/types'
 import type { CommonNodeType } from '../types'
-import type { Emoji } from '@/app/components/tools/types'
+import type { ToolIconSources } from '../utils/tool-icon-sources'
+import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo } from 'react'
 import { useNodes } from 'reactflow'
 import { CollectionType } from '@/app/components/tools/types'
+import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { registerWorkflowNodeSearch } from '@/app/components/workflow/goto-anything-search'
-import {
-  useAllBuiltInTools,
-  useAllCustomTools,
-  useAllMCPTools,
-  useAllWorkflowTools,
-} from '@/service/use-tools'
-import { canFindTool } from '@/utils'
+import { consoleQuery } from '@/service/console'
+import { matchesProviderReference } from '@/utils/provider-reference'
 import { BlockEnum } from '../types'
 import { setupNodeSelectionListener } from '../utils/node-navigation'
 import { useNodesInteractions } from './use-nodes-interactions'
@@ -27,15 +22,27 @@ export const useWorkflowSearch = () => {
   const { handleNodeSelect } = useNodesInteractions()
 
   // Filter and process nodes for search
-  const { data: buildInTools } = useAllBuiltInTools()
-  const { data: customTools } = useAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
-  const { data: mcpTools } = useAllMCPTools()
+  const { data: buildInTools } = useQuery(
+    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
+  const { data: customTools } = useQuery(
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
+  )
+  const { data: workflowTools } = useQuery(
+    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
+  const { data: mcpTools } = useQuery(
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
+  )
 
   // Extract tool icon logic - clean separation of concerns
   const getToolIcon = useCallback(
-    (nodeData: CommonNodeType): string | Emoji | undefined => {
-      if (nodeData?.type !== BlockEnum.Tool) return undefined
+    (nodeData: CommonNodeType): ToolIconSources => {
+      if (nodeData?.type !== BlockEnum.Tool) return { toolIcon: undefined }
 
       const toolCollections: Record<string, any[]> = {
         [CollectionType.builtIn]: buildInTools || [],
@@ -45,7 +52,14 @@ export const useWorkflowSearch = () => {
 
       const targetTools =
         (nodeData.provider_type && toolCollections[nodeData.provider_type]) || workflowTools
-      return targetTools?.find((tool: any) => canFindTool(tool.id, nodeData.provider_id))?.icon
+      const provider = targetTools?.find((tool: any) =>
+        matchesProviderReference(tool, nodeData.provider_id),
+      )
+      return {
+        toolIcon: provider?.icon,
+        toolIconDark: provider?.icon_dark,
+        toolProviderType: provider?.type ?? nodeData.provider_type,
+      }
     },
     [buildInTools, customTools, workflowTools, mcpTools],
   )
@@ -80,12 +94,13 @@ export const useWorkflowSearch = () => {
 
       return {
         id: node.id,
+        nodeId: node.id,
         title: nodeData?.title || nodeData?.type || 'Untitled',
         type: nodeData?.type || '',
         desc: nodeData?.desc || '',
         blockType: nodeData?.type,
         nodeData,
-        toolIcon: getToolIcon(nodeData),
+        toolIcons: getToolIcon(nodeData),
         modelInfo: getModelInfo(nodeData),
       }
     })
@@ -95,6 +110,7 @@ export const useWorkflowSearch = () => {
   const calculateScore = useCallback(
     (
       node: {
+        nodeId: string
         title: string
         type: string
         desc: string
@@ -107,11 +123,17 @@ export const useWorkflowSearch = () => {
       const titleMatch = node.title.toLowerCase()
       const typeMatch = node.type.toLowerCase()
       const descMatch = node.desc?.toLowerCase() || ''
+      const nodeIdMatch = node.nodeId?.toLowerCase() || ''
       const modelProviderMatch = node.modelInfo?.provider?.toLowerCase() || ''
       const modelNameMatch = node.modelInfo?.name?.toLowerCase() || ''
       const modelModeMatch = node.modelInfo?.mode?.toLowerCase() || ''
 
       let score = 0
+
+      // Node ID matching (exact > partial — useful for locating nodes from server logs)
+      if (nodeIdMatch === searchTerm) score += 120
+      else if (nodeIdMatch.startsWith(searchTerm)) score += 90
+      else if (nodeIdMatch.includes(searchTerm)) score += 40
 
       // Title matching (exact prefix > partial match)
       if (titleMatch.startsWith(searchTerm)) score += 100
@@ -149,7 +171,7 @@ export const useWorkflowSearch = () => {
             ? {
                 id: node.id,
                 title: node.title,
-                description: node.desc || node.type,
+                description: [node.desc || node.type, node.nodeId].filter(Boolean).join(' · '),
                 type: 'workflow-node' as const,
                 path: `#${node.id}`,
                 icon: (
@@ -157,7 +179,7 @@ export const useWorkflowSearch = () => {
                     type={node.blockType}
                     className="shrink-0"
                     size="sm"
-                    toolIcon={node.toolIcon}
+                    {...node.toolIcons}
                   />
                 ),
                 metadata: {

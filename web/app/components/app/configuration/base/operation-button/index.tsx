@@ -1,4 +1,3 @@
-'use client'
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -15,13 +14,13 @@ export function OperationButton({
   className,
   ...buttonProps
 }: OperationButtonProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
   return (
     <Button
       {...buttonProps}
       variant="ghost"
-      size="small"
-      className={cn('h-7 gap-1 px-3 text-text-secondary', className)}
+      size="sm"
+      className={cn('h-7 px-3 text-text-secondary', className)}
     >
       <span
         aria-hidden

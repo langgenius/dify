@@ -1,13 +1,15 @@
-'use client'
-import type { FC } from 'react'
+import type { InstalledAppResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { ChatProps } from '../chat'
-import type { InstalledApp } from '@/models/explore'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useEffect, useState } from 'react'
-import Loading from '@/app/components/base/loading'
-import useBreakpoints, { MediaType } from '@/hooks/use-breakpoints'
+import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { InstalledAppConnectionsProvider } from '@/app/components/explore/installed-app/connections/provider'
+import { WebAppConnectionsProvider } from '@/app/components/share/connections/connection-provider'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useThemeContext } from '../embedded-chatbot/theme/theme-context'
+import { resolveWebAppAddress } from '@/service/webapp-address'
+import { createTheme } from '../embedded-chatbot/theme/theme'
 import ChatWrapper from './chat-wrapper'
 import { ChatWithHistoryContext, useChatWithHistoryContext } from './context'
 import Header from './header'
@@ -15,71 +17,105 @@ import HeaderInMobile from './header-in-mobile'
 import { useChatWithHistory } from './hooks'
 import Sidebar from './sidebar'
 
+const CollapsedSidePanel = () => {
+  const [showSidePanel, setShowSidePanel] = useState(false)
+  const sidePanelHasFocusRef = useRef(false)
+  const sidePanelHoveredRef = useRef(false)
+  const sidePanelBlurTimeout = useTimeout()
+
+  return (
+    <div
+      className={cn(
+        'absolute top-0 z-20 flex h-full w-[256px] flex-col p-2 transition-all duration-500 ease-in-out',
+        showSidePanel ? 'inset-s-0' : '-inset-s-62',
+      )}
+      onMouseEnter={() => {
+        sidePanelHoveredRef.current = true
+        setShowSidePanel(true)
+      }}
+      onFocusCapture={() => {
+        // React focus events include the sidebar's portalled menus and dialogs.
+        sidePanelBlurTimeout.clear()
+        sidePanelHasFocusRef.current = true
+      }}
+      onBlurCapture={() => {
+        sidePanelHasFocusRef.current = false
+        // Native Tab can flush microtasks between blur and focus. Wait until
+        // the focus transition finishes, including moves through portals.
+        sidePanelBlurTimeout.start(0, () => {
+          if (!sidePanelHasFocusRef.current && !sidePanelHoveredRef.current) setShowSidePanel(false)
+        })
+      }}
+      onMouseLeave={() => {
+        sidePanelHoveredRef.current = false
+        if (!sidePanelHasFocusRef.current) setShowSidePanel(false)
+      }}
+    >
+      <div inert={!showSidePanel} className="flex min-h-0 grow">
+        <Sidebar isPanel panelVisible={showSidePanel} />
+      </div>
+    </div>
+  )
+}
+
 type ChatWithHistoryProps = {
   className?: string
 }
-const ChatWithHistory: FC<ChatWithHistoryProps> = ({ className }) => {
+const ChatWithHistory = ({ className }: ChatWithHistoryProps) => {
   const {
     appData,
     appChatListDataLoading,
     chatShouldReloadKey,
-    isMobile,
-    themeBuilder,
+    conversationSession,
+    isBelowSm,
     sidebarCollapseState,
   } = useChatWithHistoryContext()
   const isSidebarCollapsed = sidebarCollapseState
-  const customConfig = appData?.custom_config
   const site = appData?.site
 
-  const [showSidePanel, setShowSidePanel] = useState(false)
+  const sidebarToggleRef = useRef<HTMLButtonElement>(null)
+  const previousSidebarCollapsedRef = useRef(isSidebarCollapsed)
 
-  useEffect(() => {
-    themeBuilder?.buildTheme(site?.chat_color_theme, site?.chat_color_theme_inverted)
-  }, [site, customConfig, themeBuilder])
-
-  useEffect(() => {
-    if (!isSidebarCollapsed) setShowSidePanel(false)
+  useLayoutEffect(() => {
+    if (previousSidebarCollapsedRef.current !== isSidebarCollapsed) {
+      sidebarToggleRef.current?.focus()
+      previousSidebarCollapsedRef.current = isSidebarCollapsed
+    }
   }, [isSidebarCollapsed])
 
   useDocumentTitle(site?.title || 'Chat')
 
   return (
     <div
-      className={cn('flex h-full bg-background-default-burn', isMobile && 'flex-col', className)}
+      className={cn('flex h-full bg-background-default-burn', isBelowSm && 'flex-col', className)}
     >
-      {!isMobile && (
+      {!isBelowSm && (
         <div
+          inert={isSidebarCollapsed}
           className={cn(
-            'flex w-[236px] flex-col p-1 pr-0 transition-all duration-200 ease-in-out',
+            'flex w-59 flex-col p-1 pe-0 transition-all duration-200 ease-in-out',
             isSidebarCollapsed && 'w-0 overflow-hidden p-0!',
           )}
         >
-          <Sidebar />
+          <Sidebar toggleButtonRef={!isSidebarCollapsed ? sidebarToggleRef : undefined} />
         </div>
       )}
-      {isMobile && <HeaderInMobile />}
-      <div className={cn('relative grow p-2', isMobile && 'h-[calc(100%-56px)] p-0')}>
-        {isSidebarCollapsed && (
-          <div
-            className={cn(
-              'absolute top-0 z-20 flex h-full w-[256px] flex-col p-2 transition-all duration-500 ease-in-out',
-              showSidePanel ? 'left-0' : 'left-[-248px]',
-            )}
-            onMouseEnter={() => setShowSidePanel(true)}
-            onMouseLeave={() => setShowSidePanel(false)}
-          >
-            <Sidebar isPanel panelVisible={showSidePanel} />
-          </div>
-        )}
+      {isBelowSm && <HeaderInMobile />}
+      <div className={cn('relative grow p-2', isBelowSm && 'h-[calc(100%-56px)] p-0')}>
+        {!isBelowSm && isSidebarCollapsed && <CollapsedSidePanel />}
         <div
           className={cn(
             'flex h-full flex-col overflow-hidden border-[0,5px] border-components-panel-border-subtle bg-chatbot-bg',
-            isMobile ? 'rounded-t-2xl' : 'rounded-2xl',
+            isBelowSm ? 'rounded-t-2xl' : 'rounded-2xl',
           )}
         >
-          {!isMobile && <Header />}
-          {appChatListDataLoading && <Loading type="app" />}
-          {!appChatListDataLoading && <ChatWrapper key={chatShouldReloadKey} />}
+          {!isBelowSm && (
+            <Header toggleButtonRef={isSidebarCollapsed ? sidebarToggleRef : undefined} />
+          )}
+          {appChatListDataLoading && <LoadingPlaceholder className="h-full" />}
+          {!appChatListDataLoading && (
+            <ChatWrapper key={JSON.stringify([chatShouldReloadKey, conversationSession])} />
+          )}
         </div>
       </div>
     </div>
@@ -87,20 +123,18 @@ const ChatWithHistory: FC<ChatWithHistoryProps> = ({ className }) => {
 }
 
 type ChatWithHistoryWrapProps = {
-  installedAppInfo?: InstalledApp
+  installedAppInfo?: InstalledAppResponse
   className?: string
   isNewAgent?: boolean
   renderAgentContent?: ChatProps['renderAgentContent']
 }
-const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
+const ChatWithHistoryWrap = ({
   installedAppInfo,
   className,
   isNewAgent = false,
   renderAgentContent,
-}) => {
-  const media = useBreakpoints()
-  const isMobile = media === MediaType.mobile
-  const themeBuilder = useThemeContext()
+}: ChatWithHistoryWrapProps) => {
+  const isBelowSm = useMediaQuery('(width < 40rem)', {})
 
   const {
     appData,
@@ -126,6 +160,7 @@ const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
     handleRenameConversation,
     handleNewConversationCompleted,
     chatShouldReloadKey,
+    conversationSession,
     isInstalledApp,
     appId,
     handleFeedback,
@@ -140,65 +175,99 @@ const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
     setCurrentConversationInputs,
     allInputsHidden,
     initUserVariables,
-  } = useChatWithHistory(installedAppInfo)
+  } = useChatWithHistory(installedAppInfo, { isNewAgent })
+  const theme = createTheme(
+    appData?.site?.chat_color_theme ?? null,
+    appData?.site?.chat_color_theme_inverted ?? false,
+  )
+
+  const address = resolveWebAppAddress()
+  const chat = <ChatWithHistory className={className} />
+  const supportsInstalledConnections = installedAppInfo?.app.mode === 'advanced-chat'
+  const supportsWebAppConnections =
+    !isInstalledApp &&
+    !isNewAgent &&
+    appData?.mode === 'advanced-chat' &&
+    address?.kind === 'default'
+
+  const contextValue = {
+    appData,
+    appParams,
+    appMeta,
+    appChatListDataLoading,
+    currentConversationId,
+    currentConversationItem,
+    appPrevChatTree,
+    pinnedConversationList,
+    conversationList,
+    newConversationInputs,
+    newConversationInputsRef,
+    handleNewConversationInputsChange,
+    inputsForms,
+    handleNewConversation,
+    handleStartChat,
+    handleChangeConversation,
+    handlePinConversation,
+    handleUnpinConversation,
+    handleDeleteConversation,
+    conversationRenaming,
+    handleRenameConversation,
+    handleNewConversationCompleted,
+    chatShouldReloadKey,
+    conversationSession:
+      supportsInstalledConnections || supportsWebAppConnections ? conversationSession : undefined,
+    isBelowSm,
+    isInstalledApp,
+    appId,
+    handleFeedback,
+    currentChatInstanceRef,
+    theme,
+    sidebarCollapseState,
+    handleSidebarCollapse,
+    clearChatList,
+    setClearChatList,
+    isResponding,
+    setIsResponding,
+    currentConversationInputs,
+    setCurrentConversationInputs,
+    allInputsHidden,
+    initUserVariables,
+    isNewAgent,
+    renderAgentContent,
+  }
 
   return (
-    <ChatWithHistoryContext.Provider
-      value={{
-        appData,
-        appParams,
-        appMeta,
-        appChatListDataLoading,
-        currentConversationId,
-        currentConversationItem,
-        appPrevChatTree,
-        pinnedConversationList,
-        conversationList,
-        newConversationInputs,
-        newConversationInputsRef,
-        handleNewConversationInputsChange,
-        inputsForms,
-        handleNewConversation,
-        handleStartChat,
-        handleChangeConversation,
-        handlePinConversation,
-        handleUnpinConversation,
-        handleDeleteConversation,
-        conversationRenaming,
-        handleRenameConversation,
-        handleNewConversationCompleted,
-        chatShouldReloadKey,
-        isMobile,
-        isInstalledApp,
-        appId,
-        handleFeedback,
-        currentChatInstanceRef,
-        themeBuilder,
-        sidebarCollapseState,
-        handleSidebarCollapse,
-        clearChatList,
-        setClearChatList,
-        isResponding,
-        setIsResponding,
-        currentConversationInputs,
-        setCurrentConversationInputs,
-        allInputsHidden,
-        initUserVariables,
-        isNewAgent,
-        renderAgentContent,
-      }}
-    >
-      <ChatWithHistory className={className} />
-    </ChatWithHistoryContext.Provider>
+    <ChatWithHistoryContext value={contextValue}>
+      {supportsInstalledConnections ? (
+        <InstalledAppConnectionsProvider
+          key={installedAppInfo.id}
+          installedAppId={installedAppInfo.id}
+          conversationId={currentConversationId || undefined}
+          selectionSession={conversationSession}
+        >
+          {chat}
+        </InstalledAppConnectionsProvider>
+      ) : supportsWebAppConnections ? (
+        <WebAppConnectionsProvider
+          address={address}
+          conversationId={currentConversationId || undefined}
+          selectionSession={conversationSession}
+        >
+          {chat}
+        </WebAppConnectionsProvider>
+      ) : (
+        chat
+      )}
+    </ChatWithHistoryContext>
   )
 }
 
-const ChatWithHistoryWrapWithCheckToken: FC<ChatWithHistoryWrapProps> = ({
+const ChatWithHistoryWrapWithCheckToken = ({
   installedAppInfo,
   className,
   isNewAgent,
   renderAgentContent,
-}) => {
+}: ChatWithHistoryWrapProps) => {
   return (
     <ChatWithHistoryWrap
       installedAppInfo={installedAppInfo}

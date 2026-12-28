@@ -1,230 +1,223 @@
-'use client'
-
-import { Avatar } from '@langgenius/dify-ui/avatar'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import { cn } from '@langgenius/dify-ui/cn'
+import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
-import { Input } from '@langgenius/dify-ui/input'
-import { useAtomValue } from 'jotai'
-import { useCallback, useMemo, useState } from 'react'
+  Avatar,
+  AvatarFallback,
+  AvatarGroup,
+  AvatarGroupCount,
+  AvatarImage,
+} from '@langgenius/dify-ui/avatar'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import {
+  Select,
+  SelectClear,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectIcon,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+  useSelectFilter,
+} from '@langgenius/dify-ui/select'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { userProfileIdAtom } from '@/context/account-state'
-import { useMembers } from '@/service/use-common'
+import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { consoleQuery } from '@/service/console'
+import { getAvatarInitial } from '@/utils/avatar'
 
 type CreatorsFilterProps = {
   value: string[]
   onChange: (value: string[]) => void
 }
 
-type CreatorOption = {
-  id: string
-  name: string
-  avatarUrl: string | null
-  isYou: boolean
-}
-
-const baseChipClassName =
-  'flex h-8 items-center whitespace-nowrap rounded-lg border-[0.5px] px-2 text-[13px] leading-4 outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-state-accent-solid'
+const formatCreatorLabel = (creator: Pick<AccountWithRoleResponse, 'name' | 'email'>) =>
+  [creator.name, creator.email].filter(Boolean).join(' ')
 
 const CreatorsFilter = ({ value, onChange }: CreatorsFilterProps) => {
-  const { t } = useTranslation()
-  const currentUserId = useAtomValue(userProfileIdAtom)
-  const { data: membersData } = useMembers()
-  const [keywords, setKeywords] = useState('')
+  const { t } = useTranslation(['app', 'common'])
+  const { data: currentUserId } = useSuspenseQuery({
+    ...userProfileQueryOptions(),
+    select: (data) => data.profile.id,
+  })
+  const { data: membersData } = useQuery(
+    consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }),
+  )
+  const { contains } = useSelectFilter({ sensitivity: 'base', ignorePunctuation: false })
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const selectedCountId = useId()
 
-  const creatorOptions = useMemo<CreatorOption[]>(() => {
-    const members = membersData?.accounts ?? []
-
-    return [...members]
-      .filter((member) => member.status !== 'pending')
-      .sort((left, right) => {
-        if (left.id === currentUserId) return -1
-        if (right.id === currentUserId) return 1
-        return left.name.localeCompare(right.name)
-      })
-      .map((member) => ({
-        id: member.id,
-        name: member.name,
-        avatarUrl: member.avatar_url,
-        isYou: member.id === currentUserId,
-      }))
-  }, [currentUserId, membersData?.accounts])
-
-  const filteredCreators = useMemo(() => {
-    const normalizedKeywords = keywords.trim().toLowerCase()
-    if (!normalizedKeywords) return creatorOptions
-
-    return creatorOptions.filter((creator) => {
-      const keyword = normalizedKeywords
-      return creator.name.toLowerCase().includes(keyword)
+  const creators = [...(membersData?.accounts ?? [])]
+    .filter((member) => member.status !== 'pending')
+    .sort((left, right) => {
+      if (left.id === currentUserId) return -1
+      if (right.id === currentUserId) return 1
+      return left.name.localeCompare(right.name)
     })
-  }, [creatorOptions, keywords])
 
-  const selectedCreators = useMemo(() => {
-    const creatorMap = new Map(creatorOptions.map((creator) => [creator.id, creator]))
-    return value
-      .map((id) => creatorMap.get(id))
-      .filter((creator): creator is CreatorOption => Boolean(creator))
-  }, [creatorOptions, value])
-
-  const toggleCreator = useCallback(
-    (creatorId: string) => {
-      if (value.includes(creatorId)) {
-        onChange(value.filter((id) => id !== creatorId))
-        return
-      }
-
-      onChange([...value, creatorId])
-    },
-    [onChange, value],
+  const creatorsById = useMemo(
+    () => new Map(creators.map((creator) => [creator.id, creator])),
+    [creators],
   )
 
-  const resetCreators = useCallback(() => {
+  const creatorItems = creators.map((creator) => ({
+    value: creator.id,
+    label: creator.name,
+  }))
+
+  const handleSelectionClear = () => {
     onChange([])
-    setKeywords('')
-  }, [onChange])
+    // The clear button unmounts with the selection, so keep focus on the filter it belongs to.
+    triggerRef.current?.focus()
+  }
 
   const selectedCount = value.length
-  const selectedAvatarCreators = selectedCreators.slice(0, 3)
-  const isSelected = selectedCount > 0
+  const creatorFilterLabel = t(($) => $['studio.filters.creators'], { ns: 'app' })
+  const resetLabel = t(($) => $['studio.filters.reset'], { ns: 'app' })
+  const searchCreatorsLabel = t(($) => $['studio.filters.searchCreators'], { ns: 'app' })
+  const youLabel = t(($) => $['studio.filters.you'], { ns: 'app' })
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <button
-            type="button"
-            className={cn(
-              baseChipClassName,
-              isSelected
-                ? 'border-components-button-secondary-border bg-components-button-secondary-bg shadow-xs hover:bg-state-base-hover'
-                : 'border-transparent bg-components-input-bg-normal text-text-tertiary hover:bg-components-input-bg-hover',
-            )}
-          />
-        }
+    <SelectFilterProvider filter={contains} autoHighlight>
+      <Select<string, true>
+        multiple
+        items={creatorItems}
+        value={value}
+        onValueChange={(nextValue) => onChange(nextValue)}
       >
-        {!isSelected && (
-          <>
-            <span className="px-1 text-text-tertiary">
-              {t(($) => $['studio.filters.creators'], { ns: 'app' })}
-            </span>
-            <span
-              aria-hidden
-              className="i-ri-arrow-down-s-line h-4 w-4 shrink-0 text-text-tertiary"
-            />
-          </>
-        )}
-        {isSelected && (
-          <>
-            <span className="px-1 text-text-tertiary">
-              {t(($) => $['studio.filters.creators'], { ns: 'app' })}
-            </span>
-            <span className="flex items-center pr-1">
-              {selectedAvatarCreators.map((creator, index) => (
-                <Avatar
-                  key={creator.id}
-                  avatar={creator.avatarUrl}
-                  name={creator.name}
-                  size="xs"
-                  className={cn('border border-components-panel-bg', index > 0 && '-ml-1')}
-                />
-              ))}
-            </span>
-            <span className="text-xs leading-4 font-medium text-text-tertiary">{`+${selectedCount}`}</span>
-            <span
-              role="button"
-              tabIndex={0}
-              aria-label={t(($) => $['studio.filters.reset'], { ns: 'app' })}
-              className="ml-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-xs text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-              onClick={(event) => {
-                event.stopPropagation()
-                resetCreators()
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter' && event.key !== ' ') return
-
-                event.preventDefault()
-                event.stopPropagation()
-                resetCreators()
-              }}
-            >
-              <span aria-hidden className="i-ri-close-circle-fill h-3.5 w-3.5" />
-            </span>
-          </>
-        )}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent placement="bottom-start" popupClassName="w-[280px] p-0">
-        <div className="flex items-center gap-1 p-2 pb-1">
-          <div className="relative min-w-0 grow">
-            <span
-              aria-hidden
-              className="pointer-events-none absolute top-1/2 left-2 i-ri-search-line size-4 -translate-y-1/2 text-components-input-text-placeholder"
-            />
-            <Input
-              className={cn('pl-6.5', keywords && 'pr-6.5')}
-              value={keywords}
-              onChange={(e) => setKeywords(e.target.value)}
-              placeholder={t(($) => $['studio.filters.searchCreators'], { ns: 'app' })}
-            />
-            {!!keywords && (
-              <button
-                type="button"
-                aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-                className="absolute top-1/2 right-2 flex size-4 -translate-y-1/2 items-center justify-center text-components-input-text-placeholder hover:text-components-input-text-filled"
-                onClick={() => setKeywords('')}
-              >
-                <span aria-hidden className="i-ri-close-circle-fill size-4" />
-              </button>
-            )}
-          </div>
-          {isSelected && (
-            <button
-              type="button"
-              className="shrink-0 rounded-sm px-2 py-1 text-xs font-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-              onClick={resetCreators}
-            >
-              {t(($) => $['studio.filters.reset'], { ns: 'app' })}
-            </button>
-          )}
-        </div>
-        <div className="max-h-60 overflow-y-auto px-1 pb-1">
-          {filteredCreators.map((creator) => {
-            const checked = value.includes(creator.id)
-
-            return (
-              <button
-                key={creator.id}
-                type="button"
-                className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-                onClick={() => toggleCreator(creator.id)}
-              >
-                <Checkbox id={creator.id} checked={checked} className="shrink-0" />
-                <div className="flex min-w-0 grow items-center gap-2 px-1">
-                  <Avatar
-                    avatar={creator.avatarUrl}
-                    name={creator.name}
-                    size="xs"
-                    className="border-[0.5px] border-divider-regular"
-                  />
-                  <div className="flex min-w-0 grow items-center justify-between gap-2">
-                    <span className="truncate text-sm text-text-secondary">{creator.name}</span>
-                    {creator.isYou && (
-                      <span className="shrink-0 text-sm text-text-quaternary">
-                        {t(($) => $['studio.filters.you'], { ns: 'app' })}
+        <div className="relative inline-flex h-8 items-stretch">
+          <SelectTrigger
+            ref={triggerRef}
+            aria-label={creatorFilterLabel}
+            aria-describedby={selectedCount > 0 ? selectedCountId : undefined}
+            className="w-auto gap-0 border-[0.5px] border-transparent px-2 py-0 whitespace-nowrap text-text-tertiary transition-colors not-data-placeholder:border-components-button-secondary-border not-data-placeholder:bg-components-button-secondary-bg not-data-placeholder:pe-7 not-data-placeholder:shadow-xs hover:bg-components-input-bg-hover not-data-placeholder:hover:bg-state-base-hover focus-visible:bg-components-input-bg-hover not-data-placeholder:focus-visible:bg-state-base-hover data-placeholder:text-text-tertiary data-popup-open:bg-components-input-bg-hover not-data-placeholder:data-popup-open:bg-state-base-hover motion-reduce:transition-none"
+          >
+            <SelectValue<string, true> className="flex grow-0 items-center">
+              {(selected) => {
+                const count = selected?.length ?? 0
+                const visibleAvatarCreators = selected
+                  ? selected
+                      .flatMap((creatorId) => {
+                        const creator = creatorsById.get(creatorId)
+                        return creator ? [creator] : []
+                      })
+                      .slice(0, 3)
+                  : []
+                const remainingCount = count - visibleAvatarCreators.length
+                return (
+                  <>
+                    <span aria-hidden="true" className="flex min-w-0 items-center">
+                      <span className="px-1 system-sm-regular text-text-tertiary">
+                        {creatorFilterLabel}
                       </span>
-                    )}
-                  </div>
-                </div>
-              </button>
-            )
-          })}
+                      {count > 0 ? (
+                        <AvatarGroup size="xs">
+                          {visibleAvatarCreators.map((creator) => (
+                            <Avatar key={creator.id} aria-hidden="true">
+                              <AvatarFallback>{getAvatarInitial(creator.name)}</AvatarFallback>
+                              <AvatarImage src={creator.avatar_url || undefined} alt="" />
+                            </Avatar>
+                          ))}
+                          {remainingCount > 0 ? (
+                            <AvatarGroupCount>+{remainingCount}</AvatarGroupCount>
+                          ) : null}
+                        </AvatarGroup>
+                      ) : null}
+                    </span>
+                    {count > 0 ? (
+                      <span id={selectedCountId} className="sr-only">
+                        {t(($) => $['dynamicSelect.selected'], {
+                          ns: 'common',
+                          count,
+                        })}
+                      </span>
+                    ) : null}
+                  </>
+                )
+              }}
+            </SelectValue>
+            {selectedCount === 0 ? <SelectIcon /> : null}
+          </SelectTrigger>
+          {selectedCount > 0 ? (
+            <IconButton
+              type="button"
+              size="sm"
+              aria-label={resetLabel}
+              className="absolute inset-e-1 top-1/2 -translate-y-1/2"
+              onClick={handleSelectionClear}
+            >
+              <span aria-hidden="true" className="i-ri-close-circle-fill size-3.5" />
+            </IconButton>
+          ) : null}
         </div>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        <SelectPortal>
+          <SelectPositioner>
+            <SelectPopup
+              aria-label={creatorFilterLabel}
+              className="w-[min(17.5rem,var(--available-width))]"
+            >
+              <SelectInputGroup>
+                <span
+                  aria-hidden="true"
+                  className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+                />
+                <SelectInput
+                  enterKeyHint="search"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  aria-label={searchCreatorsLabel}
+                  placeholder={searchCreatorsLabel}
+                />
+                <SelectClear />
+              </SelectInputGroup>
+              <SelectEmpty>
+                {t(($) => $['operation.noSearchResults'], {
+                  ns: 'common',
+                  content: creatorFilterLabel,
+                })}
+              </SelectEmpty>
+              <SelectList aria-label={creatorFilterLabel} className="max-h-60">
+                {creators.map((creator) => (
+                  <SelectItem<string>
+                    key={creator.id}
+                    value={creator.id}
+                    label={formatCreatorLabel(creator)}
+                  >
+                    <SelectItemText className="flex items-center gap-2 font-normal">
+                      <Avatar
+                        size="xs"
+                        aria-hidden="true"
+                        className="border-[0.5px] border-divider-regular"
+                      >
+                        <AvatarFallback>{getAvatarInitial(creator.name)}</AvatarFallback>
+                        <AvatarImage src={creator.avatar_url || undefined} alt="" />
+                      </Avatar>
+                      <span className="min-w-0 flex-1 truncate system-sm-regular">
+                        {creator.name}
+                      </span>
+                      {creator.id === currentUserId ? (
+                        <span className="shrink-0 system-sm-regular text-text-quaternary">
+                          {youLabel}
+                        </span>
+                      ) : null}
+                    </SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                ))}
+              </SelectList>
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
+    </SelectFilterProvider>
   )
 }
 

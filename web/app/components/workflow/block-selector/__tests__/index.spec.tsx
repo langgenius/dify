@@ -1,49 +1,52 @@
-import type { ButtonHTMLAttributes, ReactElement } from 'react'
+import type { ReactElement } from 'react'
 import type { NodeDefault } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { FlowType } from '@/types/common'
 import BlockSelector from '..'
-import { renderWorkflowComponent } from '../../__tests__/workflow-test-env'
+import { createNode } from '../../__tests__/fixtures'
+import { renderWorkflowFlowComponent } from '../../__tests__/workflow-test-env'
 import { BlockEnum } from '../../types'
 import { BlockClassification, TabType } from '../types'
-
-vi.mock('reactflow', () => ({
-  useStoreApi: () => ({
-    getState: () => ({
-      getNodes: () => [],
-    }),
-  }),
-}))
-
-vi.mock('@/service/use-plugins', () => ({
-  useFeaturedToolsRecommendations: () => ({
-    plugins: [],
-    isLoading: false,
-  }),
-  useFeaturedTriggersRecommendations: () => ({
-    plugins: [],
-    isLoading: false,
-  }),
-}))
 
 vi.mock('@/app/components/plugins/marketplace/query', () => ({
   useMarketplacePlugins: () => ({ data: undefined }),
 }))
 
-vi.mock('@/service/use-triggers', () => ({
-  useAllTriggerPlugins: () => ({ data: [] }),
-  useInvalidateAllTriggerPlugins: () => vi.fn(),
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.triggers.get': async () => [],
+      'workspaces.current.tools.builtin.get': async () => [],
+      'workspaces.current.tools.api.get': async () => [],
+      'workspaces.current.tools.workflow.get': async () => [],
+      'workspaces.current.tools.mcp.get': async () => [],
+    }),
+  }
+})
+
+const collaboration = vi.hoisted(() => ({
+  ready: true,
+  subscribers: [] as ((ready: boolean) => void)[],
 }))
 
-vi.mock('@/service/use-tools', () => ({
-  useAllBuiltInTools: () => ({ data: [] }),
-  useAllCustomTools: () => ({ data: [] }),
-  useAllWorkflowTools: () => ({ data: [] }),
-  useAllMCPTools: () => ({ data: [] }),
-  useInvalidateAllBuiltInTools: () => vi.fn(),
+vi.mock('../../collaboration/core/collaboration-manager', () => ({
+  collaborationManager: {
+    canApplyLocalGraphMutation: () => collaboration.ready,
+    onGraphReadyChange: (subscriber: (ready: boolean) => void) => {
+      collaboration.subscribers.push(subscriber)
+      subscriber(collaboration.ready)
+      return () => {
+        collaboration.subscribers = collaboration.subscribers.filter(
+          (value) => value !== subscriber,
+        )
+      }
+    },
+  },
 }))
 
 const createBlock = (type: BlockEnum, title: string): NodeDefault => ({
@@ -59,24 +62,41 @@ const createBlock = (type: BlockEnum, title: string): NodeDefault => ({
   checkValid: () => ({ isValid: true }),
 })
 
-type RenderBlockSelectorOptions = Parameters<typeof renderWorkflowComponent>[1]
+type RenderBlockSelectorOptions = Parameters<typeof renderWorkflowFlowComponent>[1]
 
 const renderBlockSelector = (ui: ReactElement, options?: RenderBlockSelectorOptions) => {
-  return renderWorkflowComponent(ui, {
+  return renderWorkflowFlowComponent(ui, {
     ...options,
-    hooksStoreProps: {
-      ...options?.hooksStoreProps,
-      configsMap: {
-        flowId: 'app-1',
-        flowType: FlowType.appFlow,
-        fileSettings: {} as never,
-        ...options?.hooksStoreProps?.configsMap,
-      },
-    },
+    resource: { kind: 'app' as const, appId: 'app-1', mode: 'workflow' as const },
+    nodes: options?.initialStoreState?.nodes,
   })
 }
 
 describe('BlockSelector', () => {
+  beforeEach(() => {
+    collaboration.ready = true
+    collaboration.subscribers = []
+  })
+
+  it('disables node selection until collaboration is ready', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    collaboration.ready = false
+    const rendered = renderBlockSelector(<BlockSelector onSelect={onSelect} />)
+    rendered.rerender(<BlockSelector onSelect={onSelect} />)
+    await expect(
+      screen.findByRole('button', { name: 'workflow.common.addBlock' }),
+    ).resolves.toBeDisabled()
+    collaboration.ready = true
+    act(() => collaboration.subscribers.forEach((subscriber) => subscriber(true)))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'workflow.common.addBlock' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.common.addBlock' }))
+    expect(
+      await screen.findByRole('dialog', { name: 'workflow.common.addBlock' }),
+    ).toBeInTheDocument()
+  })
   it('resolves available blocks from the mounted workflow content owner', async () => {
     renderBlockSelector(
       <BlockSelector open onSelect={vi.fn()} availableBlocksTypes={[BlockEnum.Code]} />,
@@ -107,8 +127,10 @@ describe('BlockSelector', () => {
         onSelect={onSelect}
         blocks={[createBlock(BlockEnum.LLM, 'LLM'), createBlock(BlockEnum.End, 'End')]}
         availableBlocksTypes={[BlockEnum.LLM, BlockEnum.End]}
-        trigger={(open) => (
-          <button type="button">{open ? 'selector-open' : 'selector-closed'}</button>
+        trigger={(props, state) => (
+          <button {...props} type="button">
+            {state.open ? 'selector-open' : 'selector-closed'}
+          </button>
         )}
       />,
     )
@@ -139,9 +161,9 @@ describe('BlockSelector', () => {
 
     await user.click(screen.getByRole('button', { name: 'selector-closed' }))
 
-    const reopenedInput = screen.getByRole('searchbox', {
+    const reopenedInput = screen.getByRole<HTMLInputElement>('searchbox', {
       name: 'workflow.tabs.searchBlock',
-    }) as HTMLInputElement
+    })
     expect(reopenedInput.value).toBe('')
     expect(screen.getByText('End')).toBeInTheDocument()
   })
@@ -155,8 +177,10 @@ describe('BlockSelector', () => {
         blocks={[createBlock(BlockEnum.LLM, 'LLM')]}
         availableBlocksTypes={[BlockEnum.LLM, BlockEnum.Start]}
         showStartTab
-        trigger={(open) => (
-          <button type="button">{open ? 'selector-open' : 'selector-closed'}</button>
+        trigger={(props, state) => (
+          <button {...props} type="button">
+            {state.open ? 'selector-open' : 'selector-closed'}
+          </button>
         )}
       />,
     )
@@ -192,7 +216,7 @@ describe('BlockSelector', () => {
         blocks={[createBlock(BlockEnum.LLM, 'LLM')]}
         availableBlocksTypes={[BlockEnum.LLM, BlockEnum.Start]}
         showStartTab
-        trigger={() => <button type="button">selector-open</button>}
+        trigger={<button type="button">selector-open</button>}
       />,
     )
 
@@ -201,7 +225,10 @@ describe('BlockSelector', () => {
     await user.type(searchInput, 'webhook')
     await user.click(screen.getByRole('button', { name: 'selector-open' }))
 
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onOpenChange).toHaveBeenCalledWith(
+      false,
+      expect.objectContaining({ reason: 'trigger-press' }),
+    )
     expect(screen.getByRole('tab', { name: 'workflow.tabs.start' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -218,8 +245,10 @@ describe('BlockSelector', () => {
         blocks={[createBlock(BlockEnum.LLM, 'LLM')]}
         availableBlocksTypes={[BlockEnum.LLM, BlockEnum.Start]}
         showStartTab
-        trigger={(open) => (
-          <button type="button">{open ? 'selector-open' : 'selector-closed'}</button>
+        trigger={(props, state) => (
+          <button {...props} type="button">
+            {state.open ? 'selector-open' : 'selector-closed'}
+          </button>
         )}
       />,
     )
@@ -255,8 +284,10 @@ describe('BlockSelector', () => {
         onSelect={vi.fn()}
         blocks={[createBlock(BlockEnum.LLM, 'LLM')]}
         availableBlocksTypes={[BlockEnum.LLM]}
-        trigger={(open) => (
-          <button type="button">{open ? 'selector-open' : 'selector-closed'}</button>
+        trigger={(props, state) => (
+          <button {...props} type="button">
+            {state.open ? 'selector-open' : 'selector-closed'}
+          </button>
         )}
       />,
     )
@@ -287,7 +318,7 @@ describe('BlockSelector', () => {
           onOpenChange={setOpen}
           onSelect={vi.fn()}
           blocks={[createBlock(BlockEnum.LLM, 'LLM')]}
-          trigger={() => <button type="button">selector-trigger</button>}
+          trigger={<button type="button">selector-trigger</button>}
         />
       )
     }
@@ -314,7 +345,7 @@ describe('BlockSelector', () => {
       <BlockSelector
         onSelect={vi.fn()}
         blocks={[createBlock(BlockEnum.LLM, 'LLM')]}
-        trigger={() => <button type="button">selector-trigger</button>}
+        trigger={<button type="button">selector-trigger</button>}
       />,
     )
 
@@ -339,44 +370,17 @@ describe('BlockSelector', () => {
         onSelect={vi.fn()}
         blocks={[createBlock(BlockEnum.LLM, 'LLM')]}
         availableBlocksTypes={[BlockEnum.LLM]}
-        trigger={() => (
+        trigger={
           <button type="button" onClick={onTriggerClick}>
             open-selector
           </button>
-        )}
+        }
       />,
     )
 
     await user.click(screen.getByRole('button', { name: 'open-selector' }))
 
     expect(onTriggerClick).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('searchbox', { name: 'workflow.tabs.searchBlock' })).toBeInTheDocument()
-  })
-
-  it('can render a prop-forwarding button component as the popover root', async () => {
-    const user = userEvent.setup()
-
-    function ForwardingButtonTrigger(props: ButtonHTMLAttributes<HTMLButtonElement>) {
-      return (
-        <button type="button" {...props}>
-          open-selector-root
-        </button>
-      )
-    }
-
-    renderBlockSelector(
-      <BlockSelector
-        onSelect={vi.fn()}
-        blocks={[createBlock(BlockEnum.LLM, 'LLM')]}
-        availableBlocksTypes={[BlockEnum.LLM]}
-        trigger={() => <ForwardingButtonTrigger />}
-      />,
-    )
-
-    const trigger = screen.getByRole('button', { name: 'open-selector-root' })
-    await user.click(trigger)
-
-    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
     expect(screen.getByRole('searchbox', { name: 'workflow.tabs.searchBlock' })).toBeInTheDocument()
   })
 
@@ -388,7 +392,7 @@ describe('BlockSelector', () => {
         onSelect={vi.fn()}
         blocks={[createBlock(BlockEnum.LLM, 'LLM')]}
         availableBlocksTypes={[BlockEnum.LLM]}
-        trigger={() => <Button variant="primary">open-shared-button-trigger</Button>}
+        trigger={<Button variant="primary">open-shared-button-trigger</Button>}
       />,
     )
 
@@ -413,9 +417,9 @@ describe('BlockSelector', () => {
       />,
     )
 
-    const searchInput = screen.getByRole('searchbox', {
+    const searchInput = screen.getByRole<HTMLInputElement>('searchbox', {
       name: 'workflow.tabs.searchBlock',
-    }) as HTMLInputElement
+    })
     document.body.addEventListener('keydown', handleParentKeyDown)
 
     try {
@@ -445,13 +449,8 @@ describe('BlockSelector', () => {
       {
         initialStoreState: {
           nodes: [
-            {
-              id: 'start-placeholder',
-              data: {
-                type: BlockEnum.StartPlaceholder,
-              },
-            },
-          ] as never,
+            createNode({ id: 'start-placeholder', data: { type: BlockEnum.StartPlaceholder } }),
+          ],
         },
       },
     )
@@ -477,14 +476,7 @@ describe('BlockSelector', () => {
       />,
       {
         initialStoreState: {
-          nodes: [
-            {
-              id: 'start',
-              data: {
-                type: BlockEnum.Start,
-              },
-            },
-          ] as never,
+          nodes: [createNode({ id: 'start', data: { type: BlockEnum.Start } })],
         },
       },
     )

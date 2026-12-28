@@ -1,9 +1,11 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
-import type * as React from 'react'
+import type { DecorativeSpanProps } from '../internal/decorative'
+import type { NonNullableVariantProps } from '../internal/variant-props'
+import type { SkeletonProps } from '../skeleton'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
+import { Skeleton } from '../skeleton'
 
 const statusDotVariants = cva('block shrink-0 border border-solid', {
   variants: {
@@ -20,84 +22,78 @@ const statusDotVariants = cva('block shrink-0 border border-solid', {
         'border-components-badge-status-light-disabled-border-inner bg-components-badge-status-light-disabled-bg shadow-status-indicator-gray-shadow',
     },
     size: {
-      small: 'size-1.5 rounded-xs',
-      medium: 'size-2 rounded-[3px]',
+      sm: 'size-1.5 rounded-xs',
+      md: 'size-2 rounded-[3px]',
     },
   },
   defaultVariants: {
     status: 'success',
-    size: 'medium',
+    size: 'md',
   },
 })
 
-const statusDotSkeletonVariants = cva(
-  'block shrink-0 border border-transparent bg-text-primary opacity-30',
-  {
-    variants: {
-      size: {
-        small: 'size-1.5 rounded-xs',
-        medium: 'size-2 rounded-[3px]',
-      },
-    },
-    defaultVariants: {
-      size: 'medium',
+const statusDotSkeletonVariants = cva('', {
+  variants: {
+    size: {
+      sm: 'size-1.5 rounded-xs',
+      md: 'size-2 rounded-[3px]',
     },
   },
-)
+  defaultVariants: {
+    size: 'md',
+  },
+})
 
-type StatusDotVariants = VariantProps<typeof statusDotVariants>
+type StatusDotVariantProps = NonNullableVariantProps<typeof statusDotVariants>
 
-export type StatusDotStatus = NonNullable<StatusDotVariants['status']>
-export type StatusDotSize = NonNullable<StatusDotVariants['size']>
+type StatusDotStatus = NonNullable<StatusDotVariantProps['status']>
+type StatusDotSize = NonNullable<StatusDotVariantProps['size']>
 
-export type StatusDotProps = Omit<React.ComponentProps<'span'>, 'children'> & {
+type StatusDotProps = DecorativeSpanProps & {
+  /**
+   * The status the dot's color represents.
+   * @default 'success'
+   */
   status?: StatusDotStatus
+  /**
+   * The size of the dot.
+   * @default 'md'
+   */
   size?: StatusDotSize
 }
 
-export type StatusDotSkeletonProps = Omit<React.ComponentProps<'span'>, 'children'> & {
+type StatusDotSkeletonProps = SkeletonProps & {
+  /**
+   * The size of the dot.
+   * @default 'md'
+   */
   size?: StatusDotSize
 }
 
-export function StatusDot({
-  className,
-  status = 'success',
-  size = 'medium',
-  'aria-hidden': ariaHidden,
-  'aria-label': ariaLabel,
-  'aria-labelledby': ariaLabelledBy,
-  ...props
-}: StatusDotProps) {
-  const hidden = ariaHidden ?? (ariaLabel || ariaLabelledBy ? undefined : true)
-
+/**
+ * A decorative status dot hidden from assistive technology.
+ * Renders a `<span>` element.
+ *
+ * Always pair with visible status text owned by the surrounding component.
+ */
+function StatusDot({ className, status = 'success', size = 'md', ...props }: StatusDotProps) {
   return (
     <span
+      {...props}
       className={cn(statusDotVariants({ status, size }), className)}
-      aria-hidden={hidden}
-      aria-label={ariaLabel}
-      aria-labelledby={ariaLabelledBy}
-      {...props}
+      aria-hidden="true"
     />
   )
 }
 
-export function StatusDotSkeleton({
-  className,
-  size = 'medium',
-  'aria-hidden': ariaHidden,
-  'aria-label': ariaLabel,
-  'aria-labelledby': ariaLabelledBy,
-  ...props
-}: StatusDotSkeletonProps) {
-  const hidden = ariaHidden ?? (ariaLabel || ariaLabelledBy ? undefined : true)
-
-  return (
-    <span
-      className={cn(statusDotSkeletonVariants({ size }), className)}
-      aria-hidden={hidden}
-      aria-label={ariaLabel}
-      aria-labelledby={ariaLabelledBy}
-      {...props}
-    />
-  )
+/**
+ * A loading placeholder in the shape of a status dot, hidden from assistive technology.
+ * Renders a `<span>` element.
+ */
+function StatusDotSkeleton({ className, size = 'md', ...props }: StatusDotSkeletonProps) {
+  return <Skeleton {...props} className={cn(statusDotSkeletonVariants({ size }), className)} />
 }
+
+export { StatusDot, StatusDotSkeleton }
+
+export type { StatusDotProps, StatusDotSkeletonProps, StatusDotStatus }

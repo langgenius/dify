@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   StepByStepTourStatePatchPayload,
   StepByStepTourStateResponse,
@@ -11,12 +9,14 @@ import type {
   StepByStepTourSessionState,
   StepByStepTourTaskId,
 } from './types'
+import { notifyManager } from '@tanstack/react-query'
 import { atom } from 'jotai'
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { selectAtom } from 'jotai/utils'
-import { IS_CLOUD_EDITION } from '@/config'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
-import { consoleQuery } from '@/service/client'
+import { deploymentEditionAtom } from '@/features/system-features/state'
+import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 const stepByStepTourStateQueryKey = () =>
   consoleQuery.onboarding.stepByStepTour.state.get.queryKey()
@@ -25,9 +25,9 @@ const stepByStepTourStateMutationScope = {
   id: 'step-by-step-tour-state',
 }
 
-const stepByStepTourStateQueryAtom = atomWithQuery(() =>
+const stepByStepTourStateQueryAtom = atomWithQuery((get) =>
   consoleQuery.onboarding.stepByStepTour.state.get.queryOptions({
-    enabled: IS_CLOUD_EDITION,
+    enabled: get(deploymentEditionAtom) === 'CLOUD',
   }),
 )
 
@@ -180,26 +180,19 @@ export const activeStepByStepTourGuideIndexesAtom = atom(
 
 export const stepByStepTourSkipRecoveryVisibleAtom = atom(false)
 
+export const stepByStepTourChecklistMinimizedAtom = atom(false)
+
 export const startStepByStepTourTaskAtom = atom(
   null,
   (
     _get,
     set,
-    {
-      taskId,
-      guideGroup,
-      guideIndexes,
-    }: {
-      taskId: StepByStepTourTaskId
-      guideGroup?: StepByStepTourGuideGroup
-      guideIndexes?: number[]
-    },
+    { taskId, guideGroup }: { taskId: StepByStepTourTaskId; guideGroup?: StepByStepTourGuideGroup },
   ) => {
     set(stepByStepTourSessionAtom, {
       activeTaskId: taskId,
       activeGuideIndex: 0,
       activeGuideGroup: guideGroup,
-      activeGuideIndexes: guideIndexes,
     })
   },
 )
@@ -273,12 +266,9 @@ const settleStepByStepTourStateCommand = async (
   const hasPendingCommands = get(pendingStepByStepTourStateCommandsAtom).length > 0
 
   if (reconciliationRevision > 0 && !hasPendingCommands) {
-    await queryClient
-      .invalidateQueries({
-        exact: true,
-        queryKey: stepByStepTourStateQueryKey(),
-      })
-      .catch(() => undefined)
+    await invalidateQueryKeys(queryClient, [stepByStepTourStateQueryKey()], {
+      exact: true,
+    }).catch(() => undefined)
 
     const reconciliationIsCurrent =
       get(stepByStepTourStateReconciliationRevisionAtom) === reconciliationRevision
@@ -311,7 +301,7 @@ const patchStepByStepTourState = async (
   body: StepByStepTourStatePatchPayload,
   options?: StepByStepTourStateCommandOptions,
 ) => {
-  if (!IS_CLOUD_EDITION) return
+  if (get(deploymentEditionAtom) !== 'CLOUD') return
 
   const command: PendingStepByStepTourStateCommand = {
     body,
@@ -333,7 +323,10 @@ const patchStepByStepTourState = async (
     return
   }
 
-  queryClient.setQueryData(stepByStepTourStateQueryKey(), state)
+  // The mutation policy writes the saved state, and the query atom receives it through a
+  // scheduled notification; dropping the optimistic command before it lands would show the
+  // previous state for a render.
+  await new Promise<void>((resolve) => notifyManager.batchCalls(() => resolve())())
   const reconciliation = settleStepByStepTourStateCommand(get, set, queryClient, command)
   options?.onSuccess?.(
     state.completed_task_ids?.filter((taskId): taskId is StepByStepTourTaskId => Boolean(taskId)) ??
