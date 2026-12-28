@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
+from typing import TypedDict, Unpack
 from uuid import uuid4
 
 import pytest
@@ -40,6 +41,48 @@ OTHER_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff"
 type OwnedRow = App | Workflow | EndUser | Account | Conversation | UploadFile | EndUserConnection
 
 
+class ContextChanges(TypedDict, total=False):
+    tenant_id: str
+    app_id: str
+    workflow_id: str
+    end_user_id: str
+    account_id: str
+    connection_revision: str
+
+
+class RunChanges(TypedDict, total=False):
+    id: str
+    tenant_id: str
+    app_id: str
+    workflow_id: str
+    status: WorkflowExecutionStatus
+    created_by_role: CreatorUserRole
+    created_by: str
+    stop_requested_at: datetime | None
+    connection_context: str
+
+
+class MessageChanges(TypedDict, total=False):
+    app_id: str
+    workflow_run_id: str
+    from_source: ConversationFromSource
+    from_end_user_id: str
+    from_account_id: str
+
+
+class ResourceChanges(TypedDict, total=False):
+    tenant_id: str
+    app_id: str
+    account_id: str
+    enable_site: bool
+    version: str
+    type: EndUserType
+    status: AccountStatus | ConnectionCredentialStatus
+    from_end_user_id: str
+    created_by: str
+    provider: str
+
+
 def _id() -> str:
     return str(uuid4())
 
@@ -61,7 +104,7 @@ class Scene:
     def repository(self) -> WebWorkflowAdmissionRepository:
         return WebWorkflowAdmissionRepository(self.sessions)
 
-    def context(self, **changes: object) -> str:
+    def context(self, **changes: Unpack[ContextChanges]) -> str:
         context = ConnectionExecutionContext(
             tenant_id=self.tenant_id,
             app_id=self.app_id,
@@ -75,31 +118,28 @@ class Scene:
         )
         return context.model_copy(update=changes).model_dump_json()
 
-    def run(self, **changes: object) -> WorkflowRun:
-        values: dict[str, object] = {
-            "id": self.run_id,
-            "tenant_id": self.tenant_id,
-            "app_id": self.app_id,
-            "workflow_id": self.workflow_id,
-            "type": WorkflowType.CHAT,
-            "triggered_from": WorkflowRunTriggeredFrom.APP_RUN,
-            "version": "published",
-            "task_id": _id(),
-            "status": WorkflowExecutionStatus.RUNNING,
-            "created_by_role": CreatorUserRole.END_USER,
-            "created_by": self.end_user_id,
-            "connection_context": self.context(),
-        }
-        run = WorkflowRun()
-        for name, value in (values | changes).items():
-            setattr(run, name, value)
-        return run
+    def run(self, **changes: Unpack[RunChanges]) -> WorkflowRun:
+        return WorkflowRun(
+            id=changes.get("id", self.run_id),
+            tenant_id=changes.get("tenant_id", self.tenant_id),
+            app_id=changes.get("app_id", self.app_id),
+            workflow_id=changes.get("workflow_id", self.workflow_id),
+            type=WorkflowType.CHAT,
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            version="published",
+            task_id=_id(),
+            status=changes.get("status", WorkflowExecutionStatus.RUNNING),
+            created_by_role=changes.get("created_by_role", CreatorUserRole.END_USER),
+            created_by=changes.get("created_by", self.end_user_id),
+            stop_requested_at=changes.get("stop_requested_at"),
+            connection_context=changes.get("connection_context", self.context()),
+        )
 
-    def message(self, **changes: object) -> str:
+    def message(self, **changes: Unpack[MessageChanges]) -> str:
         """Persist a pending Web message of the Run and return its id."""
         message = make_message(
             message_id=_id(),
-            app_id=self.app_id,
+            app_id=changes.get("app_id", self.app_id),
             conversation_id=self.conversation_id,
             inputs={},
             query="hello",
@@ -109,12 +149,11 @@ class Scene:
             message_unit_price=Decimal(0),
             answer_unit_price=Decimal(0),
             currency="USD",
-            from_source=ConversationFromSource.API,
-            from_end_user_id=self.end_user_id,
-            workflow_run_id=self.run_id,
+            from_source=changes.get("from_source", ConversationFromSource.API),
+            from_end_user_id=changes.get("from_end_user_id", self.end_user_id),
+            from_account_id=changes.get("from_account_id"),
+            workflow_run_id=changes.get("workflow_run_id", self.run_id),
         )
-        for name, value in changes.items():
-            setattr(message, name, value)
         self.add(message)
         return message.id
 
@@ -122,7 +161,7 @@ class Scene:
         with self.sessions.begin() as session:
             session.add_all(rows)
 
-    def change(self, model: type[OwnedRow], row_id: str, **values: object) -> None:
+    def change(self, model: type[OwnedRow], row_id: str, **values: Unpack[ResourceChanges]) -> None:
         with self.sessions.begin() as session:
             session.execute(sa.update(model).where(model.id == row_id).values(**values))
 
@@ -280,10 +319,20 @@ def test_caller_account_must_match_the_end_user(scene: Scene) -> None:
     assert scene.stored_run() is None
 
 
-@pytest.mark.parametrize("name", ["tenant_id", "app_id", "workflow_id", "end_user_id", "account_id"])
-def test_connection_context_must_match_the_run(scene: Scene, name: str) -> None:
+@pytest.mark.parametrize(
+    "changes",
+    [
+        ContextChanges(tenant_id=OTHER_ID),
+        ContextChanges(app_id=OTHER_ID),
+        ContextChanges(workflow_id=OTHER_ID),
+        ContextChanges(end_user_id=OTHER_ID),
+        ContextChanges(account_id=OTHER_ID),
+    ],
+    ids=lambda changes: next(iter(changes)),
+)
+def test_connection_context_must_match_the_run(scene: Scene, changes: ContextChanges) -> None:
     with pytest.raises(WebExecutionResourcesChangedError):
-        scene.admit(scene.run(connection_context=scene.context(**{name: OTHER_ID})))
+        scene.admit(scene.run(connection_context=scene.context(**changes)))
 
     assert scene.stored_run() is None
 
@@ -315,21 +364,21 @@ def test_resume_hands_the_paused_run_to_the_new_task(scene: Scene) -> None:
 @pytest.mark.parametrize(
     "stored",
     [
-        {"tenant_id": OTHER_ID},
-        {"app_id": OTHER_ID},
-        {"workflow_id": OTHER_ID},
-        {"created_by_role": CreatorUserRole.ACCOUNT},
-        {"created_by": OTHER_ID},
-        {"status": WorkflowExecutionStatus.SUCCEEDED},
-        {"stop_requested_at": datetime(2026, 1, 1)},
-        {"connection_context": "other"},
+        RunChanges(tenant_id=OTHER_ID),
+        RunChanges(app_id=OTHER_ID),
+        RunChanges(workflow_id=OTHER_ID),
+        RunChanges(created_by_role=CreatorUserRole.ACCOUNT),
+        RunChanges(created_by=OTHER_ID),
+        RunChanges(status=WorkflowExecutionStatus.SUCCEEDED),
+        RunChanges(stop_requested_at=datetime(2026, 1, 1)),
+        RunChanges(connection_context="other"),
     ],
     ids=lambda stored: next(iter(stored)),
 )
-def test_resume_rejects_a_run_that_is_not_the_callers_active_run(scene: Scene, stored: dict[str, object]) -> None:
+def test_resume_rejects_a_run_that_is_not_the_callers_active_run(scene: Scene, stored: RunChanges) -> None:
     if "connection_context" in stored:
-        stored = {"connection_context": scene.context(connection_revision="2")}
-    paused = scene.run(**({"status": WorkflowExecutionStatus.PAUSED} | stored))
+        stored = RunChanges(connection_context=scene.context(connection_revision="2"))
+    paused = scene.run(**(RunChanges(status=WorkflowExecutionStatus.PAUSED) | stored))
     status, task_id = paused.status, paused.task_id
     scene.add(paused)
 
@@ -378,15 +427,15 @@ def test_finish_settles_only_the_given_run(
 @pytest.mark.parametrize(
     "stored",
     [
-        {"tenant_id": OTHER_ID},
-        {"app_id": OTHER_ID},
-        {"created_by_role": CreatorUserRole.ACCOUNT},
-        {"created_by": OTHER_ID},
-        {"status": WorkflowExecutionStatus.PAUSED},
+        RunChanges(tenant_id=OTHER_ID),
+        RunChanges(app_id=OTHER_ID),
+        RunChanges(created_by_role=CreatorUserRole.ACCOUNT),
+        RunChanges(created_by=OTHER_ID),
+        RunChanges(status=WorkflowExecutionStatus.PAUSED),
     ],
     ids=lambda stored: next(iter(stored)),
 )
-def test_finish_leaves_runs_it_does_not_own(scene: Scene, stored: dict[str, object]) -> None:
+def test_finish_leaves_runs_it_does_not_own(scene: Scene, stored: RunChanges) -> None:
     run = scene.run(**stored)
     status = run.status
     scene.add(run)
