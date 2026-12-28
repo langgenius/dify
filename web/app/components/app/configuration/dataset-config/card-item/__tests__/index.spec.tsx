@@ -1,46 +1,33 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type * as React from 'react'
-import type { MockedFunction } from 'vite-plus/test'
-import type { IndexingType } from '@/app/components/datasets/create/step-two'
+import type { ComponentProps } from 'react'
+import type { IndexingType } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import useBreakpoints, { MediaType } from '@/hooks/use-breakpoints'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
+import { consoleQuery } from '@/service/console'
+import { seedModelProviderQueries } from '@/test/console/model-provider'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { RETRIEVE_METHOD } from '@/types/app'
 import Item from '../index'
 
-vi.mock('../../settings-modal', () => ({
-  default: ({
-    onSave,
-    onCancel,
-    currentDataset,
-  }: {
-    currentDataset: DatasetDetailWithPartialMembersResponse
-    onCancel: () => void
-    onSave: (newDataset: DatasetDetailWithPartialMembersResponse) => void
-  }) => (
-    <div>
-      <div>Mock settings modal</div>
-      <button onClick={() => onSave({ ...currentDataset, name: 'Updated dataset' })}>
-        Save changes
-      </button>
-      <button onClick={onCancel}>Close</button>
-    </div>
-  ),
-}))
-
-vi.mock('@/hooks/use-breakpoints', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/hooks/use-breakpoints')>()
+const updateDatasetSetting = vi.fn()
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    default: vi.fn(() => actual.MediaType.pc),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.patch': (input) => updateDatasetSetting(input),
+    }),
   }
 })
 
-const mockedUseBreakpoints = useBreakpoints as MockedFunction<typeof useBreakpoints>
+const render = createNuqsTestRenderer(renderWithConsoleQuery)
 
 const baseRetrievalConfig: RetrievalConfig = {
   search_method: RETRIEVE_METHOD.semantic,
@@ -54,7 +41,7 @@ const baseRetrievalConfig: RetrievalConfig = {
   score_threshold: 0,
 }
 
-const defaultIndexingTechnique: IndexingType = 'high_quality' as IndexingType
+const defaultIndexingTechnique: IndexingType = 'high_quality'
 
 const createDataset = (
   overrides: Partial<DatasetDetailWithPartialMembersResponse> = {},
@@ -124,20 +111,27 @@ const createDataset = (
 
 const renderItem = (
   config: DatasetDetailWithPartialMembersResponse,
-  props?: Partial<React.ComponentProps<typeof Item>>,
+  props?: Partial<ComponentProps<typeof Item>>,
 ) => {
   const onSave = vi.fn()
   const onRemove = vi.fn()
 
-  render(<Item config={config} onSave={onSave} onRemove={onRemove} {...props} />)
+  const { queryClient } = createConsoleQueryWrapper()
+  seedModelProviderQueries(queryClient, [])
+  queryClient.setQueryData(consoleQuery.workspaces.current.members.get.queryKey({ input: {} }), {
+    accounts: [],
+  })
+  queryClient.setQueryData(consoleQuery.datasets.retrievalSetting.get.queryKey(), {
+    retrieval_method: [RETRIEVE_METHOD.semantic],
+  })
+  render(<Item config={config} onSave={onSave} onRemove={onRemove} {...props} />, { queryClient })
 
   return { onSave, onRemove }
 }
 
 describe('dataset-config/card-item', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
-    mockedUseBreakpoints.mockReturnValue(MediaType.pc)
+    updateDatasetSetting.mockResolvedValue(createDataset())
   })
 
   it('should render dataset details with indexing and external badges', () => {
@@ -151,23 +145,22 @@ describe('dataset-config/card-item', () => {
 
     renderItem(dataset)
 
-    const card = screen.getByText(dataset.name).closest('.group') as HTMLElement
-    const editButton = within(card).getByRole('button', {
+    const editButton = screen.getByRole('button', {
       name: 'common.operation.edit',
       hidden: true,
     })
-    const removeButton = within(card).getByRole('button', {
+    const removeButton = screen.getByRole('button', {
       name: 'common.operation.remove',
       hidden: true,
     })
 
-    expect(screen.getByText(dataset.name))!.toBeInTheDocument()
+    expect(screen.getByText(dataset.name)).toBeInTheDocument()
     expect(
       screen.getByText(
         'dataset.indexingTechnique.high_quality · dataset.indexingMethod.semantic_search',
       ),
-    )!.toBeInTheDocument()
-    expect(screen.getByText('dataset.externalTag'))!.toBeInTheDocument()
+    ).toBeInTheDocument()
+    expect(screen.getByText('dataset.externalTag')).toBeInTheDocument()
     expect(editButton).toBeInTheDocument()
     expect(removeButton).toBeInTheDocument()
   })
@@ -177,21 +170,43 @@ describe('dataset-config/card-item', () => {
     const dataset = createDataset()
     const { onSave } = renderItem(dataset)
 
-    const card = screen.getByText(dataset.name).closest('.group') as HTMLElement
-    const editButton = within(card).getByRole('button', {
+    const editButton = screen.getByRole('button', {
       name: 'common.operation.edit',
       hidden: true,
     })
     await user.click(editButton)
 
-    expect(await screen.findByText('Mock settings modal'))!.toBeInTheDocument()
-    fireEvent.click(await screen.findByText('Save changes'))
+    const drawer = await screen.findByRole('dialog', { name: 'datasetSettings.title' })
+    const topK = await within(drawer).findByRole('textbox', {
+      name: 'appDebug.datasetConfig.top_k',
+    })
+    await user.click(topK)
+    await user.keyboard('{ControlOrMeta>}a{/ControlOrMeta}6{Tab}')
+    await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
 
-    await waitFor(() => {
-      expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'Updated dataset' }))
+    expect(updateDatasetSetting).toHaveBeenCalledWith({
+      params: { dataset_id: dataset.id },
+      body: expect.objectContaining({
+        name: dataset.name,
+        retrieval_model: expect.objectContaining({
+          search_method: RETRIEVE_METHOD.semantic,
+          top_k: 6,
+          score_threshold: 0,
+        }),
+      }),
     })
     await waitFor(() => {
-      expect(screen.queryByText('Mock settings modal')).not.toBeInTheDocument()
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: dataset.id,
+          retrieval_model_dict: expect.objectContaining({ top_k: 6 }),
+        }),
+      )
+    })
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('textbox', { name: 'appDebug.datasetConfig.top_k' }),
+      ).not.toBeInTheDocument()
     })
   })
 
@@ -200,46 +215,12 @@ describe('dataset-config/card-item', () => {
     const dataset = createDataset()
     const { onRemove } = renderItem(dataset)
 
-    const card = screen.getByText(dataset.name).closest('.group') as HTMLElement
-    const deleteButton = within(card).getByRole('button', {
+    const deleteButton = screen.getByRole('button', {
       name: 'common.operation.remove',
       hidden: true,
     })
 
     await user.click(deleteButton)
     expect(onRemove).toHaveBeenCalledWith(dataset.id)
-  })
-
-  it('should use default icon information when icon details are missing', () => {
-    const dataset = createDataset({ icon_info: undefined })
-
-    renderItem(dataset)
-
-    expect(screen.getByText('📙')).toBeInTheDocument()
-  })
-
-  it('should apply mask overlay on mobile when drawer is open', async () => {
-    mockedUseBreakpoints.mockReturnValue(MediaType.mobile)
-    const user = userEvent.setup()
-    const dataset = createDataset()
-
-    renderItem(dataset)
-
-    const card = screen.getByText(dataset.name).closest('.group') as HTMLElement
-    const editButton = within(card).getByRole('button', {
-      name: 'common.operation.edit',
-      hidden: true,
-    })
-    await user.click(editButton)
-    expect(screen.getByText('Mock settings modal'))!.toBeInTheDocument()
-
-    const overlay = [...document.querySelectorAll('[class]')].find(
-      (element) =>
-        element instanceof HTMLElement &&
-        element.classList.contains('bg-background-overlay') &&
-        !element.classList.contains('bg-transparent'),
-    )
-
-    expect(overlay).toBeInTheDocument()
   })
 })

@@ -1,12 +1,11 @@
-'use client'
 import type { Field } from '@/app/components/workflow/nodes/llm/types'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
-  DialogCloseButton,
   DialogContent,
   DialogHeader,
+  DialogHeaderCloseButton,
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
@@ -32,7 +31,7 @@ export function SchemaDialog({ schema, rootName, compact = false }: SchemaDialog
     <IconButton
       aria-label={`${label}: ${rootName}`}
       size="xs"
-      className="ml-0.5"
+      className="ms-0.5"
       disabled={!schema}
     >
       <span aria-hidden className="i-ri-braces-line size-3.5" />
@@ -41,7 +40,7 @@ export function SchemaDialog({ schema, rootName, compact = false }: SchemaDialog
     <Button
       aria-label={`JSON Schema: ${rootName}`}
       variant="ghost"
-      size="small"
+      size="sm"
       className="px-1 system-xs-regular text-text-tertiary"
       disabled={!schema}
     >
@@ -69,7 +68,7 @@ export function SchemaDialog({ schema, rootName, compact = false }: SchemaDialog
           <DialogTitle>
             {t(($) => $['nodes.agent.parameterSchema'], { ns: 'workflowAgent' })}
           </DialogTitle>
-          <DialogCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
         </DialogHeader>
         <DialogBody>
           <MittProvider>

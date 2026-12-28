@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { MessageDetailResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
@@ -6,13 +8,13 @@ import {
   applyAnnotationEdited,
   applyAnnotationRemoved,
   buildChatThreadState,
+  getAllChatItemIndex,
   getCompletionMessageFiles,
   getConversationRowValues,
   getDetailVarList,
   getFormattedChatList,
   getThreadChatItems,
   isNearTopLoadMore,
-  mergePaginatedChatItems,
   mergeUniqueChatItems,
 } from '../list-utils'
 
@@ -138,11 +140,11 @@ describe('log list utils', () => {
     )
   })
 
-  it('should merge unique chat items and handle pagination retries', () => {
+  it('should prepend new chat items without duplicating existing messages', () => {
     const prevItems = createChatItems()
     const merged = mergeUniqueChatItems(prevItems, [
-      { id: 'answer-2', content: 'reply', isAnswer: true } as IChatItem,
-      { id: 'answer-3', content: 'final', isAnswer: true } as IChatItem,
+      { id: 'answer-2', content: 'reply', isAnswer: true },
+      { id: 'answer-3', content: 'final', isAnswer: true },
     ])
 
     expect(merged.map((item) => item.id)).toEqual([
@@ -152,30 +154,6 @@ describe('log list utils', () => {
       'question-2',
       'answer-2',
     ])
-
-    expect(
-      mergePaginatedChatItems({
-        maxRetryCount: 3,
-        newItems: [],
-        prevItems,
-        retryCount: 1,
-      }),
-    ).toEqual({
-      items: prevItems,
-      retryCount: 2,
-    })
-
-    expect(
-      mergePaginatedChatItems({
-        maxRetryCount: 3,
-        newItems: [],
-        prevItems,
-        retryCount: 3,
-      }),
-    ).toEqual({
-      items: prevItems,
-      retryCount: 0,
-    })
   })
 
   it('should build thread state and support switching siblings', () => {
@@ -211,18 +189,39 @@ describe('log list utils', () => {
   it('should update annotation state helpers', () => {
     const items = createChatItems()
 
-    expect(applyAnnotationEdited(items, 'updated question', 'updated answer', 1)[0]!.content).toBe(
-      'updated question',
-    )
-    expect(
-      applyAnnotationAdded(items, 'annotation-1', 'Dify', 'question', 'answer', 1)[1]!.annotation,
-    ).toEqual(
+    const annotated = applyAnnotationAdded(items, 'annotation-1', 'Dify', 'question', 'answer', 1)
+    expect(annotated[0]!.content).toBe('question')
+    expect(annotated[1]!.annotation).toEqual(
       expect.objectContaining({
         id: 'annotation-1',
         authorName: 'Dify',
+        logAnnotation: expect.objectContaining({ content: 'answer' }),
       }),
     )
-    expect(applyAnnotationRemoved(items, 1)[1]!.annotation).toBeUndefined()
+    const edited = applyAnnotationEdited(annotated, 'updated question', 'updated answer', 1)
+    expect(edited[0]!.content).toBe('updated question')
+    expect(edited[1]!.annotation?.logAnnotation?.content).toBe('updated answer')
+    expect(applyAnnotationRemoved(edited, 1)[1]!.annotation).toBeUndefined()
+    expect(items[0]!.content).toBe('hello')
+    expect(items[1]!.annotation).toBeUndefined()
+  })
+
+  it('should map a thread index to allChatItems when the conversation has regenerated branches', () => {
+    const allChatItems = [
+      ...createChatItems(),
+      { id: 'question-3', content: 'next', isAnswer: false, parentMessageId: 'answer-1' },
+      { id: 'answer-3', content: 'regenerated', isAnswer: true, parentMessageId: 'question-3' },
+    ] as IChatItem[]
+    const { threadChatItems } = buildChatThreadState({ allChatItems, hasMore: false })
+
+    expect(threadChatItems.map((item) => item.id)).toEqual([
+      'question-1',
+      'answer-1',
+      'question-3',
+      'answer-3',
+    ])
+    expect(getAllChatItemIndex(allChatItems, threadChatItems, 3)).toBe(5)
+    expect(getAllChatItemIndex(allChatItems, threadChatItems, 4)).toBe(-1)
   })
 
   it('should derive urls, scroll thresholds, row values, and detail metadata', () => {
@@ -238,19 +237,13 @@ describe('log list utils', () => {
       getConversationRowValues({
         isChatMode: false,
         log: {
-          from_account_name: 'demo-user',
           message: {
             inputs: { query: 'hello' },
             answer: 'world',
           },
         },
-        noChatLabel: 'no chat',
-        noOutputLabel: 'no output',
       }),
     ).toEqual({
-      endUser: 'demo-user',
-      isLeftEmpty: false,
-      isRightEmpty: false,
       leftValue: 'hello',
       rightValue: 'world',
     })
@@ -341,24 +334,26 @@ describe('log list utils', () => {
     )
   })
 
+  it('keeps a numeric zero input ahead of fallback values', () => {
+    const { leftValue } = getConversationRowValues({
+      isChatMode: false,
+      log: { message: { inputs: { query: 0 }, query: 'fallback' } },
+    })
+    expect(leftValue).toBe(0)
+  })
+
   it('should handle default inputs', () => {
     expect(
       getConversationRowValues({
         isChatMode: false,
         log: {
-          from_end_user_session_id: 'session-1',
           message: {
             inputs: { default_input: 'fallback input' },
             answer: 0,
           },
         },
-        noChatLabel: 'no chat',
-        noOutputLabel: 'no output',
       }),
     ).toEqual({
-      endUser: 'session-1',
-      isLeftEmpty: false,
-      isRightEmpty: true,
       leftValue: 'fallback input',
       rightValue: 0,
     })

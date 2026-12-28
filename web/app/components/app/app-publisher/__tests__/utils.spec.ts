@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { TFunction } from 'i18next'
 import { withSelectorKey } from '@/test/i18n-mock'
 import { basePath } from '@/utils/var'
@@ -34,8 +36,8 @@ describe('app-publisher utils', () => {
         getDisabledFunctionTooltip({
           t,
           publishedAt: undefined,
-          missingStartNode: false,
-          noAccessPermission: false,
+          missingStartNode: true,
+          noAccessPermission: true,
         }),
       ).toBe('notPublishedYet')
     })
@@ -44,7 +46,7 @@ describe('app-publisher utils', () => {
       expect(
         getDisabledFunctionTooltip({
           t,
-          publishedAt: Date.now(),
+          publishedAt: 1_710_000_000,
           missingStartNode: false,
           noAccessPermission: true,
         }),

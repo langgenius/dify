@@ -1,5 +1,5 @@
 import type { OnlineDriveFile } from '@/models/pipeline'
-import { useDebounceFn } from 'ahooks'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useState } from 'react'
 import Header from './header'
 import List from './list'
@@ -37,15 +37,10 @@ const FileList = ({
 }: FileListProps) => {
   const [inputValue, setInputValue] = useState(keywords)
 
-  const { run: updateKeywordsWithDebounce, cancel: cancelKeywordsUpdate } = useDebounceFn(
-    (keywords: string) => {
-      updateKeywords(keywords)
-    },
-    { wait: 500 },
-  )
+  const updateKeywordsTimeout = useTimeout()
 
   const handleResetKeywords = () => {
-    cancelKeywordsUpdate()
+    updateKeywordsTimeout.clear()
     setInputValue('')
     resetKeywords()
   }
@@ -57,7 +52,9 @@ const FileList = ({
     }
 
     setInputValue(keywords)
-    updateKeywordsWithDebounce(keywords)
+    updateKeywordsTimeout.start(500, () => {
+      updateKeywords(keywords)
+    })
   }
 
   return (

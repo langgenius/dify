@@ -16,21 +16,26 @@ Key Features:
 import logging
 import os
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, cast, override
 
 from sqlalchemy.orm import sessionmaker
 
+from core.workflow.nodes.human_input.pause_reason import PauseReason as DifyPauseReason
+from enums.creator import CreatorUserRole
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from extensions.logstore.repositories import safe_float, safe_int
 from extensions.logstore.sql_escape import escape_identifier, escape_logstore_query_value, escape_sql_string
+from graphon.entities.pause_reason import PauseReason as GraphonPauseReason
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import ensure_naive_utc, naive_utc_now
 from libs.infinite_scroll_pagination import InfiniteScrollPagination
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowRun, WorkflowType
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository, AppWorkflowRunStats
+from repositories.entities.workflow_pause import WorkflowPauseEntity
+from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.types import (
     AverageInteractionStats,
     DailyRunsStats,
@@ -100,6 +105,7 @@ def _dict_to_workflow_run(data: dict[str, Any]) -> WorkflowRun:
 
     # Optional fields
     model.graph = data.get("graph")
+    model.connection_context = data.get("connection_context") or None
     model.inputs = data.get("inputs")
     model.outputs = data.get("outputs")
     model.error = data.get("error_message") or data.get("error")
@@ -152,20 +158,83 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
     - Proper time range filtering for LogStore queries
     """
 
-    def __init__(self, session_maker: sessionmaker | None = None):
+    def __init__(self, session_maker: sessionmaker):
         """
         Initialize the repository with LogStore client.
 
         Args:
-            session_maker: SQLAlchemy sessionmaker (unused, for compatibility with factory pattern)
+            session_maker: SQLAlchemy sessionmaker for transactional pause and task-control data
         """
         logger.debug("LogstoreAPIWorkflowRunRepository.__init__: initializing")
         self.logstore_client = AliyunLogStore()
+        self._control_repository = DifyAPISQLAlchemyWorkflowRunRepository(session_maker)
 
         # Control flag for dual-read (fallback to PostgreSQL when LogStore returns no results)
         # Set to True to enable fallback for safe migration from PostgreSQL to LogStore
         # Set to False for new deployments without legacy data in PostgreSQL
         self._enable_dual_read = os.environ.get("LOGSTORE_DUAL_READ_ENABLED", "true").lower() == "true"
+
+    # Pause state and task ownership are transactional control data, independent
+    # of the append-only backend used for workflow history.
+    @override
+    def create_workflow_pause(
+        self,
+        workflow_run_id: str,
+        state_owner_user_id: str,
+        state: str,
+        pause_reasons: Sequence[GraphonPauseReason | DifyPauseReason],
+    ) -> WorkflowPauseEntity:
+        return self._control_repository.create_workflow_pause(
+            workflow_run_id, state_owner_user_id, state, pause_reasons
+        )
+
+    @override
+    def bind_workflow_task(self, *, tenant_id: str, app_id: str, workflow_run_id: str, task_id: str) -> None:
+        self._control_repository.bind_workflow_task(
+            tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id, task_id=task_id
+        )
+
+    @override
+    def backfill_workflow_pause_task_id(
+        self, *, tenant_id: str, app_id: str, workflow_run_id: str, pause_id: str, task_id: str
+    ) -> bool:
+        return self._control_repository.backfill_workflow_pause_task_id(
+            tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id, pause_id=pause_id, task_id=task_id
+        )
+
+    @override
+    def stop_paused_workflow_task(
+        self, *, tenant_id: str, app_id: str, task_id: str, owner: tuple[CreatorUserRole, str] | None
+    ) -> WorkflowRun | None:
+        return self._control_repository.stop_paused_workflow_task(
+            tenant_id=tenant_id, app_id=app_id, task_id=task_id, owner=owner
+        )
+
+    @override
+    def get_workflow_pause(self, workflow_run_id: str) -> WorkflowPauseEntity | None:
+        return self._control_repository.get_workflow_pause(workflow_run_id)
+
+    @override
+    def resume_workflow_pause(
+        self,
+        workflow_run_id: str,
+        pause_entity: WorkflowPauseEntity,
+        *,
+        before_resume: Callable[[], None] | None = None,
+    ) -> WorkflowPauseEntity:
+        return self._control_repository.resume_workflow_pause(
+            workflow_run_id, pause_entity, before_resume=before_resume
+        )
+
+    @override
+    def delete_workflow_pause(self, pause_entity: WorkflowPauseEntity) -> None:
+        self._control_repository.delete_workflow_pause(pause_entity)
+
+    @override
+    def prune_pauses(
+        self, expiration: datetime, resumption_expiration: datetime, limit: int | None = None
+    ) -> Sequence[str]:
+        return self._control_repository.prune_pauses(expiration, resumption_expiration, limit)
 
     @override
     def get_paginated_workflow_runs(
@@ -219,7 +288,8 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
             ]
         )
 
-        # Build status filter with escaped value
+        # Filter only after selecting the latest version. Filtering inside the
+        # window would resurrect an older PAUSED/RUNNING version after resume.
         status_filter = f"AND status='{escape_sql_string(status)}'" if status else ""
 
         # Build last_id filter for pagination
@@ -237,10 +307,9 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
                 WHERE tenant_id='{escaped_tenant_id}'
                   AND app_id='{escaped_app_id}'
                   AND ({triggered_from_filter})
-                  {status_filter}
                   {last_id_filter}
             ) t
-            WHERE rn = 1
+            WHERE rn = 1 {status_filter}
             ORDER BY created_at DESC
             LIMIT {limit + 1}
         """
@@ -277,6 +346,10 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
         Falls back to PostgreSQL if not found in LogStore (for data consistency during migration).
         """
         logger.debug("get_workflow_run_by_id: tenant_id=%s, app_id=%s, run_id=%s", tenant_id, app_id, run_id)
+
+        control = self._control_repository.get_workflow_run_by_id(tenant_id, app_id, run_id)
+        if control is not None and control.task_id is not None:
+            return control
 
         try:
             # Escape parameters to prevent SQL injection
@@ -383,6 +456,10 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
         """
         logger.debug("get_workflow_run_by_id_without_tenant: run_id=%s", run_id)
 
+        control = self._control_repository.get_workflow_run_by_id_without_tenant(run_id)
+        if control is not None and control.task_id is not None:
+            return control
+
         try:
             # Escape parameter to prevent SQL injection
             escaped_run_id = escape_identifier(run_id)
@@ -487,37 +564,23 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
             # TODO: Parse time_range and convert to from_time/to_time
             logger.warning("time_range filter not implemented")
 
-        # If status is provided, simple count
+        latest_versions_sql = f"""
+            SELECT id, status
+            FROM (
+                SELECT id, status, ROW_NUMBER() OVER (PARTITION BY id ORDER BY log_version DESC) AS rn
+                FROM {AliyunLogStore.workflow_execution_logstore}
+                WHERE tenant_id='{escaped_tenant_id}'
+                  AND app_id='{escaped_app_id}'
+                  AND triggered_from='{escaped_triggered_from}'
+                  {time_filter}
+            ) latest
+            WHERE rn = 1
+        """
+
+        # If status is provided, count the latest version of each run.
         if status:
             escaped_status = escape_sql_string(status)
-
-            if status == "running":
-                # Running status requires window function
-                sql = f"""
-                    SELECT COUNT(*) as count
-                    FROM (
-                        SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY log_version DESC) AS rn
-                        FROM {AliyunLogStore.workflow_execution_logstore}
-                        WHERE tenant_id='{escaped_tenant_id}'
-                          AND app_id='{escaped_app_id}'
-                          AND triggered_from='{escaped_triggered_from}'
-                          AND status='running'
-                          {time_filter}
-                    ) t
-                    WHERE rn = 1
-                """
-            else:
-                # Finished status uses optimized filter
-                sql = f"""
-                    SELECT COUNT(DISTINCT id) as count
-                    FROM {AliyunLogStore.workflow_execution_logstore}
-                    WHERE tenant_id='{escaped_tenant_id}'
-                      AND app_id='{escaped_app_id}'
-                      AND triggered_from='{escaped_triggered_from}'
-                      AND status='{escaped_status}'
-                      AND finished_at IS NOT NULL
-                      {time_filter}
-                """
+            sql = f"SELECT COUNT(*) AS count FROM ({latest_versions_sql}) current WHERE status='{escaped_status}'"
 
             try:
                 results = self.logstore_client.execute_sql(
@@ -537,42 +600,13 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
                 logger.exception("Failed to get workflow runs count")
                 raise
 
-        # No status filter - get counts grouped by status
-        # Use optimized query for finished runs, separate query for running
+        # No status filter - group the latest version of every run. PAUSED has
+        # no finished_at, so terminal-only optimization would omit it entirely.
         try:
-            # Escape parameters (already escaped above, reuse variables)
-            # Count finished runs grouped by status
-            finished_sql = f"""
-                SELECT status, COUNT(DISTINCT id) as count
-                FROM {AliyunLogStore.workflow_execution_logstore}
-                WHERE tenant_id='{escaped_tenant_id}'
-                  AND app_id='{escaped_app_id}'
-                  AND triggered_from='{escaped_triggered_from}'
-                  AND finished_at IS NOT NULL
-                  {time_filter}
-                GROUP BY status
-            """
-
-            # Count running runs
-            running_sql = f"""
-                SELECT COUNT(*) as count
-                FROM (
-                    SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY log_version DESC) AS rn
-                    FROM {AliyunLogStore.workflow_execution_logstore}
-                    WHERE tenant_id='{escaped_tenant_id}'
-                      AND app_id='{escaped_app_id}'
-                      AND triggered_from='{escaped_triggered_from}'
-                      AND status='running'
-                      {time_filter}
-                ) t
-                WHERE rn = 1
-            """
-
-            finished_results = self.logstore_client.execute_sql(
-                sql=finished_sql, query="*", logstore=AliyunLogStore.workflow_execution_logstore
-            )
-            running_results = self.logstore_client.execute_sql(
-                sql=running_sql, query="*", logstore=AliyunLogStore.workflow_execution_logstore
+            results = self.logstore_client.execute_sql(
+                sql=f"SELECT status, COUNT(*) AS count FROM ({latest_versions_sql}) current GROUP BY status",
+                query="*",
+                logstore=AliyunLogStore.workflow_execution_logstore,
             )
 
             # Build response
@@ -585,17 +619,12 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
             }
 
             total = 0
-            for result in finished_results:
+            for result in results:
                 status_val = result.get("status")
                 count = result.get("count", 0)
                 if status_val in status_counts:
                     status_counts[status_val] = count
-                    total += count
-
-            # Add running count
-            running_count = running_results[0]["count"] if running_results and len(running_results) > 0 else 0
-            status_counts["running"] = running_count
-            total += running_count
+                total += count
 
             return {"total": total} | status_counts
 

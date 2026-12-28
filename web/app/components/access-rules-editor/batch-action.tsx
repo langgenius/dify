@@ -1,5 +1,3 @@
-'use client'
-
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -32,13 +30,18 @@ export default function AccessRulesBatchAction({
   const { t } = useTranslation(['common', 'permission'])
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
+  const [hasDeleteError, setHasDeleteError] = useState(false)
 
   const handleDelete = async () => {
+    if (isDeleting) return
     setIsDeleting(true)
+    setHasDeleteError(false)
 
     try {
       await onDelete()
       setIsDeleteConfirmOpen(false)
+    } catch {
+      setHasDeleteError(true)
     } finally {
       setIsDeleting(false)
     }
@@ -54,7 +57,7 @@ export default function AccessRulesBatchAction({
         })}
         className="pointer-events-auto flex items-center gap-1 rounded-[10px] border border-components-actionbar-border-accent bg-components-actionbar-bg-accent p-1 shadow-xl shadow-shadow-shadow-5"
       >
-        <div className="inline-flex items-center gap-2 py-1 pr-3 pl-2">
+        <div className="inline-flex items-center gap-2 py-1 ps-2 pe-3">
           <span className="flex size-5 items-center justify-center rounded-md bg-text-accent system-xs-medium text-text-primary-on-surface">
             {selectedCount}
           </span>
@@ -63,7 +66,14 @@ export default function AccessRulesBatchAction({
           </span>
         </div>
         <Separator decorative orientation="vertical" className="mx-0.5 h-3.5" />
-        <Button variant="ghost" tone="destructive" onClick={() => setIsDeleteConfirmOpen(true)}>
+        <Button
+          variant="ghost"
+          tone="destructive"
+          onClick={() => {
+            setHasDeleteError(false)
+            setIsDeleteConfirmOpen(true)
+          }}
+        >
           <span className="i-ri-delete-bin-line size-4" aria-hidden />
           <span>{t(($) => $['operation.delete'], { ns: 'common' })}</span>
         </Button>
@@ -74,8 +84,12 @@ export default function AccessRulesBatchAction({
       </div>
       <AlertDialog
         open={isDeleteConfirmOpen}
-        onOpenChange={(open) => {
-          if (!isDeleting) setIsDeleteConfirmOpen(open)
+        onOpenChange={(open, details) => {
+          if (!open && isDeleting) {
+            details.cancel()
+            return
+          }
+          setIsDeleteConfirmOpen(open)
         }}
       >
         <AlertDialogContent>
@@ -90,6 +104,9 @@ export default function AccessRulesBatchAction({
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {hasDeleteError && (
+            <p role="alert">{t(($) => $['api.actionFailed'], { ns: 'common' })}</p>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancelButton disabled={isDeleting}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}

@@ -1,8 +1,9 @@
+import type { ComponentType, ReactNode } from 'react'
 import type { ReactFlowInstance } from 'reactflow'
 import type { CommonNodeType } from '../../types'
 import { createElement, useLayoutEffect } from 'react'
 import { useNodes, useReactFlow } from 'reactflow'
-import { consoleQuery } from '@/service/console'
+import { consoleQueryKey } from '@/test/console/operation-hooks'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createNode } from '../../__tests__/fixtures'
@@ -10,8 +11,8 @@ import { renderWorkflowFlowComponent } from '../../__tests__/workflow-test-env'
 
 type Options = Pick<
   NonNullable<Parameters<typeof renderWorkflowFlowComponent>[1]>,
-  'resource' | 'nodes' | 'edges' | 'initialStoreState' | 'queryClient'
-> & { nodeId?: string }
+  'resource' | 'nodes' | 'edges' | 'initialStoreState' | 'queryClient' | 'hooksStoreProps'
+> & { nodeId?: string; wrapper?: ComponentType<{ children: ReactNode }> }
 
 // Subscribe to the real graph so every edit is fed back into the next configuration render.
 export const renderNodeConfig = <T extends CommonNodeType, R>(
@@ -21,6 +22,7 @@ export const renderNodeConfig = <T extends CommonNodeType, R>(
     nodeId = 'node',
     queryClient = createConsoleQueryWrapper().queryClient,
     nodes,
+    wrapper: ExtraWrapper,
     ...options
   }: Options = {},
 ) => {
@@ -30,7 +32,7 @@ export const renderNodeConfig = <T extends CommonNodeType, R>(
     workflowTools: [],
     mcpTools: [],
   })
-  queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
+  queryClient.setQueryData(consoleQueryKey('spec.schemaDefinitions.get'), [])
   let current: { config: R; flow: ReactFlowInstance }
   const Probe = ({ data }: { data: T }) => {
     const config = useConfig(nodeId, data)
@@ -45,11 +47,16 @@ export const renderNodeConfig = <T extends CommonNodeType, R>(
     // Production opens configuration only after its graph node exists.
     return node ? createElement(Probe, { data: node.data }) : null
   }
-  const rendered = renderWorkflowFlowComponent(createElement(GraphReady), {
-    ...options,
-    queryClient,
-    nodes: nodes ?? [createNode({ id: nodeId, data: payload })],
-  })
+  const rendered = renderWorkflowFlowComponent(
+    ExtraWrapper
+      ? createElement(ExtraWrapper, null, createElement(GraphReady))
+      : createElement(GraphReady),
+    {
+      ...options,
+      queryClient,
+      nodes: nodes ?? [createNode({ id: nodeId, data: payload })],
+    },
+  )
   return {
     ...rendered,
     result: {

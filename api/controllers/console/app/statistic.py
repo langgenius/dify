@@ -1,23 +1,29 @@
+from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
+from http import HTTPStatus
+from typing import Protocol
+from uuid import UUID
 
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
-from werkzeug.exceptions import BadRequest
 
+from controllers.common.errors import InvalidArgumentError
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.wraps import get_app_model
+from controllers.console.app.error import AppNotFoundError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, model_validate
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.datetime_utils import parse_time_range
+from libs.external_api import error_responses
 from libs.helper import dump_response
 from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
-from models.model import App, AppMode
+from models.model import AppMode
+from services.app.console_service import ConsoleAppNotFoundError
 
 
 class StatisticTimeRangeQuery(BaseModel):
@@ -143,9 +149,47 @@ def _resolve_statistic_time_range(
     try:
         start_date, end_date = parse_time_range(req_data.start, req_data.end, timezone)
     except ValueError as error:
-        raise BadRequest(str(error)) from error
+        raise InvalidArgumentError(str(error)) from error
 
     return start_date, end_date, timezone
+
+
+class _StatisticQueryFn(Protocol):
+    def __call__(
+        self,
+        *,
+        app_id: str,
+        start_date: datetime | None,
+        end_date: datetime | None,
+        timezone: str,
+    ) -> Sequence[object]: ...
+
+
+def _get_app_statistic_response(
+    *,
+    req_data: StatisticTimeRangeQuery,
+    request_context: RequestContext,
+    app_id: UUID,
+    fetch_statistics: _StatisticQueryFn,
+    response_model: type[ResponseModel],
+    supported_modes: tuple[AppMode, ...] | None = None,
+) -> dict[str, object]:
+    """Resolve app, validate optional mode constraints, and serialize statistics."""
+    try:
+        app = application_services().apps.console.get_reference(request_context, str(app_id))
+    except ConsoleAppNotFoundError as error:
+        raise AppNotFoundError() from error
+    if supported_modes is not None and app.mode not in supported_modes:
+        mode_values = {mode.value for mode in supported_modes}
+        raise AppNotFoundError(f"App mode is not in the supported list: {mode_values}")
+    start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
+    response_data = fetch_statistics(
+        app_id=app.id,
+        start_date=start_date,
+        end_date=end_date,
+        timezone=timezone,
+    )
+    return dump_response(response_model, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/daily-messages")
@@ -154,25 +198,25 @@ class DailyMessageStatistic(Resource):
     @console_ns.doc(description="Get daily message statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
     @console_ns.response(
-        200,
+        HTTPStatus.OK,
         "Daily message statistics retrieved successfully",
         console_ns.models[DailyMessageStatisticResponse.__name__],
     )
+    @error_responses(AppNotFoundError)
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
-    @get_app_model
     @model_validate(StatisticTimeRangeQuery)
-    def get(self, req_data: StatisticTimeRangeQuery, _request_context: RequestContext, app_model: App):
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_daily_messages(
-            app_id=app_model.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+    def get(
+        self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
+    ) -> dict[str, object]:
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_daily_messages,
+            response_model=DailyMessageStatisticResponse,
         )
-
-        return dump_response(DailyMessageStatisticResponse, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/daily-conversations")
@@ -181,25 +225,25 @@ class DailyConversationStatistic(Resource):
     @console_ns.doc(description="Get daily conversation statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
     @console_ns.response(
-        200,
+        HTTPStatus.OK,
         "Daily conversation statistics retrieved successfully",
         console_ns.models[DailyConversationStatisticResponse.__name__],
     )
+    @error_responses(AppNotFoundError)
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
-    @get_app_model
     @model_validate(StatisticTimeRangeQuery)
-    def get(self, req_data: StatisticTimeRangeQuery, _request_context: RequestContext, app_model: App):
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_daily_conversations(
-            app_id=app_model.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+    def get(
+        self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
+    ) -> dict[str, object]:
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_daily_conversations,
+            response_model=DailyConversationStatisticResponse,
         )
-
-        return dump_response(DailyConversationStatisticResponse, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/daily-end-users")
@@ -208,25 +252,25 @@ class DailyTerminalsStatistic(Resource):
     @console_ns.doc(description="Get daily terminal/end-user statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
     @console_ns.response(
-        200,
+        HTTPStatus.OK,
         "Daily terminal statistics retrieved successfully",
         console_ns.models[DailyTerminalStatisticResponse.__name__],
     )
+    @error_responses(AppNotFoundError)
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
-    @get_app_model
     @model_validate(StatisticTimeRangeQuery)
-    def get(self, req_data: StatisticTimeRangeQuery, _request_context: RequestContext, app_model: App):
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_daily_terminals(
-            app_id=app_model.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+    def get(
+        self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
+    ) -> dict[str, object]:
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_daily_terminals,
+            response_model=DailyTerminalStatisticResponse,
         )
-
-        return dump_response(DailyTerminalStatisticResponse, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/token-costs")
@@ -235,25 +279,25 @@ class DailyTokenCostStatistic(Resource):
     @console_ns.doc(description="Get daily token cost statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
     @console_ns.response(
-        200,
+        HTTPStatus.OK,
         "Daily token cost statistics retrieved successfully",
         console_ns.models[DailyTokenCostStatisticResponse.__name__],
     )
+    @error_responses(AppNotFoundError)
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
-    @get_app_model
     @model_validate(StatisticTimeRangeQuery)
-    def get(self, req_data: StatisticTimeRangeQuery, _request_context: RequestContext, app_model: App):
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_daily_token_costs(
-            app_id=app_model.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+    def get(
+        self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
+    ) -> dict[str, object]:
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_daily_token_costs,
+            response_model=DailyTokenCostStatisticResponse,
         )
-
-        return dump_response(DailyTokenCostStatisticResponse, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/average-session-interactions")
@@ -262,25 +306,26 @@ class AverageSessionInteractionStatistic(Resource):
     @console_ns.doc(description="Get average session interaction statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
     @console_ns.response(
-        200,
+        HTTPStatus.OK,
         "Average session interaction statistics retrieved successfully",
         console_ns.models[AverageSessionInteractionStatisticResponse.__name__],
     )
+    @error_responses(AppNotFoundError)
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
-    @get_app_model(mode=[AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT])
     @model_validate(StatisticTimeRangeQuery)
-    def get(self, req_data: StatisticTimeRangeQuery, _request_context: RequestContext, app_model: App):
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_average_session_interactions(
-            app_id=app_model.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+    def get(
+        self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
+    ) -> dict[str, object]:
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_average_session_interactions,
+            response_model=AverageSessionInteractionStatisticResponse,
+            supported_modes=(AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT),
         )
-
-        return dump_response(AverageSessionInteractionStatisticResponse, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/user-satisfaction-rate")
@@ -289,25 +334,25 @@ class UserSatisfactionRateStatistic(Resource):
     @console_ns.doc(description="Get user satisfaction rate statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
     @console_ns.response(
-        200,
+        HTTPStatus.OK,
         "User satisfaction rate statistics retrieved successfully",
         console_ns.models[UserSatisfactionRateStatisticResponse.__name__],
     )
+    @error_responses(AppNotFoundError)
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
-    @get_app_model
     @model_validate(StatisticTimeRangeQuery)
-    def get(self, req_data: StatisticTimeRangeQuery, _request_context: RequestContext, app_model: App):
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_user_satisfaction_rates(
-            app_id=app_model.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+    def get(
+        self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
+    ) -> dict[str, object]:
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_user_satisfaction_rates,
+            response_model=UserSatisfactionRateStatisticResponse,
         )
-
-        return dump_response(UserSatisfactionRateStatisticResponse, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/average-response-time")
@@ -316,25 +361,26 @@ class AverageResponseTimeStatistic(Resource):
     @console_ns.doc(description="Get average response time statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
     @console_ns.response(
-        200,
+        HTTPStatus.OK,
         "Average response time statistics retrieved successfully",
         console_ns.models[AverageResponseTimeStatisticResponse.__name__],
     )
+    @error_responses(AppNotFoundError)
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
-    @get_app_model(mode=AppMode.COMPLETION)
     @model_validate(StatisticTimeRangeQuery)
-    def get(self, req_data: StatisticTimeRangeQuery, _request_context: RequestContext, app_model: App):
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_average_response_times(
-            app_id=app_model.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+    def get(
+        self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
+    ) -> dict[str, object]:
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_average_response_times,
+            response_model=AverageResponseTimeStatisticResponse,
+            supported_modes=(AppMode.COMPLETION,),
         )
-
-        return dump_response(AverageResponseTimeStatisticResponse, {"data": response_data})
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/tokens-per-second")
@@ -343,22 +389,22 @@ class TokensPerSecondStatistic(Resource):
     @console_ns.doc(description="Get tokens per second statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
     @console_ns.response(
-        200,
+        HTTPStatus.OK,
         "Tokens per second statistics retrieved successfully",
         console_ns.models[TokensPerSecondStatisticResponse.__name__],
     )
+    @error_responses(AppNotFoundError)
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
-    @get_app_model
     @model_validate(StatisticTimeRangeQuery)
-    def get(self, req_data: StatisticTimeRangeQuery, _request_context: RequestContext, app_model: App):
-        start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
-        response_data = application_services().app_statistics.get_tokens_per_second(
-            app_id=app_model.id,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
+    def get(
+        self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
+    ) -> dict[str, object]:
+        return _get_app_statistic_response(
+            req_data=req_data,
+            request_context=request_context,
+            app_id=app_id,
+            fetch_statistics=application_services().app_statistics.get_tokens_per_second,
+            response_model=TokensPerSecondStatisticResponse,
         )
-
-        return dump_response(TokensPerSecondStatisticResponse, {"data": response_data})

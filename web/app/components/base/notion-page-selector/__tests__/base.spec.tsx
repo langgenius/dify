@@ -1,25 +1,31 @@
 import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/auth/types.gen'
+import type { ComponentProps, ReactElement } from 'react'
 import type { DataSourceNotionWorkspace } from '@/models/common'
-import { render as renderWithoutUrlState, screen, waitFor } from '@testing-library/react'
+import { zNotionIntegrateInfoListResponse } from '@dify/contracts/api/console/notion/zod.gen'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { CredentialTypeEnum } from '@/app/components/plugins/plugin-auth/types'
 import { consoleQuery } from '@/service/console'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
+import { createDeferred } from '@/test/deferred'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import NotionPageSelector from '../base'
 
 vi.mock('@tanstack/react-virtual')
 
-const { usePreImportNotionPages, mockInvalidateQueries } = vi.hoisted(() => ({
-  usePreImportNotionPages: vi.fn(),
-  mockInvalidateQueries: vi.fn(),
-}))
-
-vi.mock('@tanstack/react-query', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tanstack/react-query')>()),
-  useQuery: () => usePreImportNotionPages(),
-  useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }),
-}))
+const { fetchPages } = vi.hoisted(() => ({ fetchPages: vi.fn() }))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'notion.preImport.pages.get': fetchPages,
+    }),
+  }
+})
 
 const buildCredential = (
   id: string,
@@ -91,65 +97,133 @@ const mockNotionWorkspaces: DataSourceNotionWorkspace[] = [
   },
 ]
 
-const createPreImportResult = ({
-  notionInfo = mockNotionWorkspaces,
-  isFetching = false,
-  isError = false,
-}: {
-  notionInfo?: DataSourceNotionWorkspace[]
-  isFetching?: boolean
-  isError?: boolean
-} = {}) => ({
-  // The query selects the normalized workspaces.
-  data: notionInfo,
-  isFetching,
-  isError,
+let seedPages = true
+const response = () => ({
+  notion_info: mockNotionWorkspaces.map((workspace) => ({
+    ...workspace,
+    pages: workspace.pages.map((page) => ({
+      ...page,
+      parent_id: page.parent_id === 'root' ? null : page.parent_id,
+    })),
+  })),
 })
-
 const onUrlUpdate = vi.fn()
-const render = createNuqsTestRenderer(renderWithoutUrlState, () => ({ onUrlUpdate }))
+const renderWithUrlState = createNuqsTestRenderer(renderWithConsoleQuery, () => ({ onUrlUpdate }))
+function render(ui: ReactElement<ComponentProps<typeof NotionPageSelector>>) {
+  const queryClient = createConsoleQueryClient()
+  if (seedPages)
+    queryClient.setQueryData(
+      consoleQuery.notion.preImport.pages.get.queryKey({
+        input: {
+          query: {
+            credential_id: ui.props.credentialList[0]?.id ?? '',
+            ...(ui.props.datasetId && { dataset_id: ui.props.datasetId }),
+          },
+        },
+      }),
+      zNotionIntegrateInfoListResponse.parse(response()),
+    )
+  return renderWithUrlState(ui, { queryClient })
+}
 
 describe('NotionPageSelector Base', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
+    seedPages = true
+    fetchPages.mockResolvedValue(response())
   })
 
   it('should render loading state when pages are being fetched', () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult({ isFetching: true }))
+    seedPages = false
+    fetchPages.mockImplementation(() => new Promise(() => {}))
 
     render(<NotionPageSelector credentialList={mockCredentialList} onSelect={vi.fn()} />)
 
     expect(screen.getByTestId('notion-page-selector-loading')).toBeInTheDocument()
   })
 
-  it('should render connector and open settings when fetch fails', async () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult({ isError: true }))
+  it('shows the connector without requesting pages when no credential exists', () => {
+    seedPages = false
+
+    render(<NotionPageSelector credentialList={[]} onSelect={vi.fn()} />)
+
+    expect(
+      screen.getByRole('button', { name: 'datasetCreation.stepOne.connect' }),
+    ).toBeInTheDocument()
+    expect(fetchPages).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, ''])(
+    'omits an absent dataset ID when loading pages for a new dataset',
+    async (datasetId) => {
+      seedPages = false
+
+      render(
+        <NotionPageSelector
+          credentialList={mockCredentialList}
+          onSelect={vi.fn()}
+          datasetId={datasetId}
+        />,
+      )
+
+      expect(await screen.findByText('Root 1')).toBeInTheDocument()
+      expect(fetchPages).toHaveBeenCalledWith({ query: { credential_id: 'c1' } })
+    },
+  )
+
+  it('shows a retryable error instead of a connector when page loading fails', async () => {
+    seedPages = false
+    fetchPages.mockRejectedValueOnce(new Error('Notion unavailable'))
 
     const user = userEvent.setup()
     render(<NotionPageSelector credentialList={mockCredentialList} onSelect={vi.fn()} />)
 
-    const connectButton = screen.getByRole('button', { name: 'datasetCreation.stepOne.connect' })
-    await user.click(connectButton)
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    expect(
+      screen.queryByRole('button', { name: 'datasetCreation.stepOne.connect' }),
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
 
-    await waitFor(() =>
-      expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe('data-source'),
-    )
+    expect(await screen.findByText('Root 1')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('should render page selector and allow selecting a page tree', async () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult())
+  it.each(['succeeds', 'fails'])(
+    'keeps the page tree as it is when a background refresh %s',
+    async (outcome) => {
+      const user = userEvent.setup()
+      const { queryClient } = render(
+        <NotionPageSelector credentialList={mockCredentialList} onSelect={vi.fn()} />,
+      )
+      await user.click(screen.getAllByRole('button', { name: 'Root 1' })[0]!)
+      expect(await screen.findByText('Child 1')).toBeInTheDocument()
 
+      const refresh = createDeferred<ReturnType<typeof response>>()
+      fetchPages.mockReturnValueOnce(refresh.promise)
+      const pages = { queryKey: consoleQuery.notion.preImport.pages.get.key({ type: 'query' }) }
+      act(() => void queryClient.refetchQueries(pages))
+      await waitFor(() => expect(queryClient.isFetching(pages)).toBe(1))
+      expect(screen.getByText('Child 1')).toBeInTheDocument()
+
+      await act(async () => {
+        if (outcome === 'fails') refresh.reject(new Error('Notion unavailable'))
+        else refresh.resolve(response())
+      })
+      await waitFor(() => expect(queryClient.isFetching(pages)).toBe(0))
+      expect(screen.getByText('Child 1')).toBeInTheDocument()
+    },
+  )
+
+  it('should render page selector and allow selecting a page tree', async () => {
     const handleSelect = vi.fn()
     const user = userEvent.setup()
     render(<NotionPageSelector credentialList={mockCredentialList} onSelect={handleSelect} />)
 
-    expect(screen.getByTestId('notion-page-selector-base')).toBeInTheDocument()
     expect(screen.getByText('Root 1')).toBeInTheDocument()
     expect(screen.getByText('External 1')).toBeInTheDocument()
     const checkbox = screen.getByRole('checkbox', { name: 'Root 1' })
     await user.click(checkbox)
 
-    expect(handleSelect).toHaveBeenCalled()
     expect(handleSelect).toHaveBeenLastCalledWith(
       expect.arrayContaining([
         expect.objectContaining({ page_id: 'root-1', workspace_id: 'w1' }),
@@ -160,7 +234,6 @@ describe('NotionPageSelector Base', () => {
   })
 
   it('should keep bound pages disabled and selected by default', async () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult())
     const handleSelect = vi.fn()
     const user = userEvent.setup()
     render(<NotionPageSelector credentialList={mockCredentialList} onSelect={handleSelect} />)
@@ -172,20 +245,21 @@ describe('NotionPageSelector Base', () => {
   })
 
   it('should filter and clear search results from search input actions', async () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult())
     const user = userEvent.setup()
     render(<NotionPageSelector credentialList={mockCredentialList} onSelect={vi.fn()} />)
 
-    const searchInput = screen.getByPlaceholderText('common.dataSource.notion.selector.searchPages')
+    const searchName = 'common.dataSource.notion.selector.searchPages'
+    const searchInput = screen.getByRole('textbox', { name: searchName })
     await user.type(searchInput, 'no-such-page')
+    expect(screen.getByRole('textbox', { name: searchName })).toHaveValue('no-such-page')
     expect(screen.getByText('common.dataSource.notion.selector.noSearchResult')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'common.operation.clear' }))
+    expect(screen.getByRole('textbox', { name: searchName })).toHaveValue('')
     expect(screen.getByText('Root 1')).toBeInTheDocument()
   })
 
   it('should switch credential and reset selection when choosing a different workspace', async () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult())
     const handleSelect = vi.fn()
     const onSelectCredential = vi.fn()
     const user = userEvent.setup()
@@ -203,17 +277,16 @@ describe('NotionPageSelector Base', () => {
     const item2 = screen.getByRole('option', { name: /Workspace 2/ })
     await user.click(item2)
 
-    expect(mockInvalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.notion.preImport.pages.get.queryKey({
-        input: { query: { dataset_id: 'dataset-1', credential_id: 'c2' } },
+    await waitFor(() =>
+      expect(fetchPages).toHaveBeenCalledWith({
+        query: { dataset_id: 'dataset-1', credential_id: 'c2' },
       }),
-    })
+    )
     expect(handleSelect).toHaveBeenCalledWith([])
     expect(onSelectCredential).toHaveBeenLastCalledWith('c2')
   })
 
   it('should open settings when configuration action in header is clicked', async () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult())
     const user = userEvent.setup()
     render(<NotionPageSelector credentialList={mockCredentialList} onSelect={vi.fn()} />)
 
@@ -226,7 +299,6 @@ describe('NotionPageSelector Base', () => {
   })
 
   it('should preview a page and call onPreview when callback is provided', async () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult())
     const onPreview = vi.fn()
     const user = userEvent.setup()
     render(
@@ -245,30 +317,9 @@ describe('NotionPageSelector Base', () => {
     )
   })
 
-  it('should handle preview click without onPreview callback', async () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult())
-    const user = userEvent.setup()
-    render(<NotionPageSelector credentialList={mockCredentialList} onSelect={vi.fn()} />)
-    await user.click(screen.getByTestId('notion-page-preview-root-1'))
-    expect(screen.getByText('Root 1')).toBeInTheDocument()
-  })
-
-  it('should call onSelectCredential with current credential on initial render', () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult())
-    const onSelectCredential = vi.fn()
-    render(
-      <NotionPageSelector
-        credentialList={mockCredentialList}
-        onSelect={vi.fn()}
-        onSelectCredential={onSelectCredential}
-      />,
-    )
-
-    expect(onSelectCredential).toHaveBeenCalledWith('c1')
-  })
-
   it('should fallback to first credential when current credential is removed in error mode', async () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult({ isError: true }))
+    seedPages = false
+    fetchPages.mockRejectedValue(new Error('Notion unavailable'))
     const onSelect = vi.fn()
     const onSelectCredential = vi.fn()
     const { rerender } = render(
@@ -290,10 +341,8 @@ describe('NotionPageSelector Base', () => {
     )
 
     await waitFor(() => {
-      expect(mockInvalidateQueries).toHaveBeenCalledWith({
-        queryKey: consoleQuery.notion.preImport.pages.get.queryKey({
-          input: { query: { dataset_id: 'dataset-fallback', credential_id: 'c3' } },
-        }),
+      expect(fetchPages).toHaveBeenCalledWith({
+        query: { dataset_id: 'dataset-fallback', credential_id: 'c3' },
       })
       expect(onSelect).toHaveBeenCalledWith([])
       expect(onSelectCredential).toHaveBeenLastCalledWith('c3')
@@ -301,7 +350,6 @@ describe('NotionPageSelector Base', () => {
   })
 
   it('should update selected page state when controlled value changes', () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult())
     const { rerender } = render(
       <NotionPageSelector
         credentialList={mockCredentialList}
@@ -321,7 +369,6 @@ describe('NotionPageSelector Base', () => {
   })
 
   it('should hide preview actions when canPreview is false', () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult())
     render(
       <NotionPageSelector
         credentialList={mockCredentialList}
@@ -330,55 +377,5 @@ describe('NotionPageSelector Base', () => {
       />,
     )
     expect(screen.queryByTestId('notion-page-preview-root-1')).not.toBeInTheDocument()
-  })
-
-  it('should handle undefined data gracefully during loading', () => {
-    usePreImportNotionPages.mockReturnValue({
-      data: undefined,
-      isFetching: true,
-      isError: false,
-    } as unknown as ReturnType<typeof usePreImportNotionPages>)
-    render(<NotionPageSelector credentialList={mockCredentialList} onSelect={vi.fn()} />)
-    expect(screen.getByTestId('notion-page-selector-loading')).toBeInTheDocument()
-  })
-
-  it('should handle credential with empty id', () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult())
-    const onSelectCredential = vi.fn()
-    render(
-      <NotionPageSelector
-        credentialList={[buildCredential('', 'Empty', 'Empty Workspace')]}
-        onSelect={vi.fn()}
-        onSelectCredential={onSelectCredential}
-      />,
-    )
-    expect(onSelectCredential).toHaveBeenCalledWith('')
-  })
-
-  it('should render empty page selector when there are no workspaces', () => {
-    usePreImportNotionPages.mockReturnValue({
-      data: [],
-      isFetching: false,
-      isError: false,
-    } as unknown as ReturnType<typeof usePreImportNotionPages>)
-    render(<NotionPageSelector credentialList={mockCredentialList} onSelect={vi.fn()} />)
-    expect(screen.getByTestId('notion-page-selector-base')).toBeInTheDocument()
-  })
-
-  it('should run credential effect fallback when onSelectCredential is not provided', () => {
-    usePreImportNotionPages.mockReturnValue(createPreImportResult())
-    const { rerender } = render(
-      <NotionPageSelector credentialList={mockCredentialList} onSelect={vi.fn()} />,
-    )
-
-    // Rerender with a new credentialList but same credential to hit the else block without onSelectCredential
-    rerender(
-      <NotionPageSelector
-        credentialList={[...mockCredentialList, buildCredential('c3', 'Cred 3', 'Workspace 3')]}
-        onSelect={vi.fn()}
-      />,
-    )
-
-    expect(screen.getByTestId('notion-page-selector-base')).toBeInTheDocument()
   })
 })

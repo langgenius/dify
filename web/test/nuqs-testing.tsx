@@ -3,7 +3,7 @@ import type { ComponentProps, ReactElement, ReactNode } from 'react'
 import type { Mock } from 'vite-plus/test'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { vi } from 'vite-plus/test'
-import { render, renderHook } from '@/test/console/render'
+import { render, renderHook } from './console/render'
 
 type NuqsSearchParams = ComponentProps<typeof NuqsTestingAdapter>['searchParams']
 type NuqsOnUrlUpdate = (event: UrlUpdateEvent) => void
@@ -11,6 +11,7 @@ type NuqsOnUrlUpdateSpy = Mock<NuqsOnUrlUpdate>
 
 type NuqsTestOptions = {
   searchParams?: NuqsSearchParams
+  hasMemory?: boolean
   onUrlUpdate?: NuqsOnUrlUpdateSpy
 }
 
@@ -23,10 +24,16 @@ type NuqsWrapperProps = {
 }
 
 export const createNuqsTestWrapper = (options: NuqsTestOptions = {}) => {
-  const { searchParams = '', onUrlUpdate } = options
+  const { searchParams = '', onUrlUpdate, hasMemory = false } = options
   const urlUpdateSpy = onUrlUpdate ?? vi.fn<NuqsOnUrlUpdate>()
   const wrapper = ({ children }: NuqsWrapperProps) => (
-    <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={urlUpdateSpy}>
+    <NuqsTestingAdapter
+      searchParams={searchParams}
+      onUrlUpdate={urlUpdateSpy}
+      hasMemory={hasMemory}
+      // Like the production router adapter, retain pending URL updates until React catches up.
+      autoResetQueueOnUpdate={!hasMemory}
+    >
       {children}
     </NuqsTestingAdapter>
   )

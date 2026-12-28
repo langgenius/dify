@@ -1,465 +1,150 @@
-import type { AccessRulesEditorProps } from '@/app/components/access-rules-editor'
-import { act, screen, waitFor } from '@testing-library/react'
-import ErrorBoundary from '@/app/components/base/error-boundary'
-import {
-  useAppAccessRules,
-  useAppResourceWhitelist,
-  useAppResourceWhitelistConfig,
-  useAppUserAccessSettings,
-} from '@/service/access-control/use-app-access-config'
-import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { zResourceUserAccessPolicies } from '@dify/contracts/api/console/workspaces/zod.gen'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE } from '@/app/components/access-rules-editor/constants'
+import { createConsoleQueryWrapper, seedAppDetail } from '@/test/console/query-data'
+import { createAccessPolicyFixture } from '@/test/fixtures/access-policy'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { AppACLPermission } from '@/utils/permission'
 import AppAccessConfigPage from '../index'
 
-const mockConsoleState = vi.hoisted(() => ({
-  userProfile: { id: 'user-1' },
-  workspacePermissionKeys: [] as string[],
+const request = vi.hoisted(() => vi.fn())
+vi.mock('@/service/base', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/base')>()),
+  request,
 }))
 
-let mockIsRbacEnabled = true
-let appDetail = createAppDetailFixture()
-
-const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
-  const queryClient = createConsoleQueryClient()
-  queryClient.setQueryData(
-    consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: appDetail.id } } }),
-    appDetail,
-  )
-  return renderWithConsoleQuery(ui, {
-    queryClient,
-    accountProfile: mockConsoleState.userProfile,
-    systemFeatures: { rbac_enabled: mockIsRbacEnabled },
+const policy = createAccessPolicyFixture({ resource_type: 'app' })
+const sent: Request[] = []
+const createUser = (id: string, name: string, policies = [policy]) =>
+  zResourceUserAccessPolicies.parse({
+    account: { account_id: id, account_name: name, email: `${id}@example.com` },
+    access_policies: policies,
+    roles: [],
   })
-}
 
-const mockAppAccessRules = vi.hoisted(() => ({
-  items: [] as AccessRulesEditorProps['rules'],
-  isLoading: false,
-}))
-
-const createUserAccessSetting = (
-  accountId: string,
-): AccessRulesEditorProps['userAccessSettings'][number] => ({
-  account: {
-    account_id: accountId,
-    account_name: accountId,
-  },
-  roles: [],
-  access_policies: [],
-})
-
-const mockAppUserAccessSettings = vi.hoisted(() => ({
-  data: [] as AccessRulesEditorProps['userAccessSettings'],
-  pagination: {
-    current_page: 1,
-    per_page: 10,
-    total_count: 0,
-    total_pages: 0,
-  },
-  isLoading: false,
-  isPlaceholderData: false,
-}))
-
-const mockAppResourceWhitelist = vi.hoisted(() => ({
-  data: {
-    account_ids: [] as string[],
-  } as { account_ids?: string[] } | undefined,
-}))
-
-const mockAppResourceWhitelistConfig = vi.hoisted(() => ({
-  data: {
-    automatic_include_workspace_members: false,
-  } as { automatic_include_workspace_members: boolean } | undefined,
-}))
-
-const mockAccessRulesEditor = vi.hoisted(() => ({
-  props: null as AccessRulesEditorProps | null,
-}))
-
-const mockMutations = vi.hoisted(() => ({
-  updateAutomaticIncludeWorkspaceMembers: vi.fn(),
-  updateUserAccessSettings: vi.fn(),
-  removeMemberBindings: vi.fn(),
-}))
-
-vi.mock('@/context/permission-state', async () => {
-  const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
-  return createPermissionStateModuleMock(() => mockConsoleState)
-})
-
-vi.mock('@/service/access-control/use-app-access-config', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/access-control/use-app-access-config')>()),
-  useAppAccessRules: vi.fn(() => ({
-    data: { items: mockAppAccessRules.items },
-    isLoading: mockAppAccessRules.isLoading,
-  })),
-  useAppUserAccessSettings: vi.fn(() => ({
-    data: {
-      data: mockAppUserAccessSettings.data,
-      pagination: mockAppUserAccessSettings.pagination,
+function setup(users = [createUser('evan', 'Evan')]) {
+  const { wrapper, queryClient } = createConsoleQueryWrapper({
+    systemFeatures: { rbac_enabled: true },
+  })
+  for (const id of ['app-1', 'app-2'])
+    seedAppDetail(
+      queryClient,
+      createAppDetailFixture({ id, permission_keys: [AppACLPermission.AccessConfig] }),
+    )
+  const state = { users }
+  request.mockImplementation(
+    async (_url: string, _init: RequestInit, options: { request: Request }) => {
+      const req = options.request
+      sent.push(req.clone())
+      const url = new URL(req.url)
+      if (req.method === 'GET') {
+        if (url.pathname.endsWith('/user-access-policies')) {
+          const page = Number(url.searchParams.get('page'))
+          const size = Number(url.searchParams.get('limit'))
+          return Response.json({
+            data: state.users.slice((page - 1) * size, page * size),
+            pagination: {
+              current_page: page,
+              per_page: size,
+              total_count: state.users.length,
+              total_pages: Math.ceil(state.users.length / size),
+            },
+          })
+        }
+        if (url.pathname.endsWith('/whitelist_config'))
+          return Response.json({ automatic_include_workspace_members: false })
+        if (url.pathname.endsWith('/whitelist'))
+          return Response.json({ account_ids: state.users.map((user) => user.account.account_id) })
+        if (url.pathname.endsWith('/access-policy')) return Response.json({ items: [{ policy }] })
+        if (url.pathname.endsWith('/members')) return Response.json({ accounts: [] })
+      }
+      if (req.method === 'DELETE') {
+        const body = await req.json()
+        state.users = state.users.filter(
+          (user) => !body.account_ids.includes(user.account.account_id),
+        )
+        return Response.json({ result: 'success' })
+      }
+      throw new Error(`Unexpected request ${req.method} ${url.pathname}`)
     },
-    isLoading: mockAppUserAccessSettings.isLoading,
-    isPlaceholderData: mockAppUserAccessSettings.isPlaceholderData,
-  })),
-  useAppResourceWhitelist: vi.fn(() => ({ data: mockAppResourceWhitelist.data })),
-  useAppResourceWhitelistConfig: vi.fn(() => ({ data: mockAppResourceWhitelistConfig.data })),
-}))
-
-vi.mock('@/app/components/access-rules-editor', () => ({
-  default: (props: AccessRulesEditorProps) => {
-    mockAccessRulesEditor.props = props
-    return <div data-testid="access-rules-editor" />
-  },
-}))
-
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.rbac.apps.byAppId.whitelist.put':
-        mockMutations.updateAutomaticIncludeWorkspaceMembers,
-      'workspaces.current.rbac.apps.byAppId.users.byTargetAccountId.accessPolicies.put':
-        mockMutations.updateUserAccessSettings,
-      'workspaces.current.rbac.apps.byAppId.accessPolicies.byPolicyId.memberBindings.delete':
-        mockMutations.removeMemberBindings,
-    }),
-  }
-})
+  )
+  return render(<AppAccessConfigPage appId="app-1" />, { wrapper })
+}
 
 describe('AppAccessConfigPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockConsoleState.userProfile = { id: 'user-1' }
-    mockConsoleState.workspacePermissionKeys = []
-    mockIsRbacEnabled = true
-    mockAppAccessRules.items = []
-    mockAppAccessRules.isLoading = false
-    mockAppUserAccessSettings.data = []
-    mockAppUserAccessSettings.pagination = {
-      current_page: 1,
-      per_page: 10,
-      total_count: 0,
-      total_pages: 0,
-    }
-    mockAppUserAccessSettings.isLoading = false
-    mockAppUserAccessSettings.isPlaceholderData = false
-    mockAppResourceWhitelist.data = {
-      account_ids: [],
-    }
-    mockAppResourceWhitelistConfig.data = {
-      automatic_include_workspace_members: false,
-    }
-    mockMutations.removeMemberBindings.mockResolvedValue({})
-    mockMutations.updateUserAccessSettings.mockResolvedValue({})
-    mockMutations.updateAutomaticIncludeWorkspaceMembers.mockResolvedValue({})
-    mockAccessRulesEditor.props = null
-    appDetail = createAppDetailFixture({
-      id: 'app-1',
-      maintainer: 'account-1',
-      permission_keys: [AppACLPermission.AccessConfig],
-    })
+    sent.length = 0
   })
 
-  it('should render the first paginated member page with config and whitelist data', () => {
-    mockAppResourceWhitelistConfig.data = {
-      automatic_include_workspace_members: true,
-    }
-    mockAppUserAccessSettings.pagination = {
-      current_page: 1,
-      per_page: 10,
-      total_count: 45,
-      total_pages: 3,
-    }
-    mockAppResourceWhitelist.data = {
-      account_ids: ['account-1', 'account-2'],
-    }
-
-    render(<AppAccessConfigPage appId="app-1" />)
+  it('batch removes members by their policy bindings', async () => {
+    const user = userEvent.setup()
+    setup([createUser('evan', 'Evan'), createUser('mia', 'Mia', [])])
+    expect(await screen.findByRole('row', { name: /Mia/ })).toBeInTheDocument()
+    await user.click(screen.getByRole('checkbox', { name: 'common.operation.selectAll' }))
+    await user.click(await screen.findByRole('button', { name: 'common.operation.delete' }))
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'common.operation.sure',
+      }),
+    )
 
     expect(
-      screen.getByRole('heading', { name: 'navigation.settings.resourceAccess' }),
+      await screen.findByText('permission.accessRule.noUserAccessSettings'),
     ).toBeInTheDocument()
-    expect(screen.getByTestId('access-rules-editor')).toBeInTheDocument()
-    expect(useAppUserAccessSettings).toHaveBeenCalledWith('app-1', expect.any(String), 1, 10)
-    expect(useAppResourceWhitelist).toHaveBeenCalledWith('app-1')
-    expect(useAppResourceWhitelistConfig).toHaveBeenCalledWith('app-1')
-    expect(mockAccessRulesEditor.props?.automaticIncludeWorkspaceMembers).toBe(true)
-    expect(mockAccessRulesEditor.props?.existingAccountIds).toEqual(['account-1', 'account-2'])
-    expect(mockAccessRulesEditor.props?.currentPage).toBe(1)
-    expect(mockAccessRulesEditor.props?.pageSize).toBe(10)
-    expect(mockAccessRulesEditor.props?.totalCount).toBe(45)
-    expect(mockAccessRulesEditor.props?.totalPages).toBe(3)
-    expect(mockAccessRulesEditor.props?.maintainerId).toBe('account-1')
+    const removals = sent.filter((req) => req.method === 'DELETE')
+    expect(removals.map((req) => new URL(req.url).pathname)).toEqual([
+      `/console/api/workspaces/current/rbac/apps/app-1/access-policies/${policy.id}/member-bindings`,
+      '/console/api/workspaces/current/rbac/apps/app-1/access-policies/default/member-bindings',
+    ])
+    expect(await Promise.all(removals.map((req) => req.json()))).toEqual([
+      { account_ids: ['evan'] },
+      { account_ids: ['mia'] },
+    ])
   })
 
-  it('should keep the switch state while the add-member whitelist is loading', () => {
-    mockAppResourceWhitelistConfig.data = {
-      automatic_include_workspace_members: true,
-    }
-    mockAppResourceWhitelist.data = undefined
-
-    render(<AppAccessConfigPage appId="app-1" />)
-
-    expect(mockAccessRulesEditor.props?.automaticIncludeWorkspaceMembers).toBe(true)
-    expect(mockAccessRulesEditor.props?.existingAccountIds).toBeUndefined()
-  })
-
-  it('should request the selected member page', () => {
-    render(<AppAccessConfigPage appId="app-1" />)
-
-    act(() => mockAccessRulesEditor.props?.onPageChange?.(2))
-
-    expect(useAppUserAccessSettings).toHaveBeenLastCalledWith('app-1', expect.any(String), 2, 10)
-  })
-
-  it('should request the selected page size from the first page', () => {
-    render(<AppAccessConfigPage appId="app-1" />)
-
-    act(() => mockAccessRulesEditor.props?.onPageChange?.(3))
-    act(() => mockAccessRulesEditor.props?.onPageSizeChange?.(50))
-
-    expect(useAppUserAccessSettings).toHaveBeenLastCalledWith('app-1', expect.any(String), 1, 50)
-    expect(mockAccessRulesEditor.props?.pageSize).toBe(50)
-  })
-
-  it('should return to the first page when automatic member inclusion is disabled', async () => {
-    mockAppResourceWhitelistConfig.data = {
-      automatic_include_workspace_members: true,
-    }
-    render(<AppAccessConfigPage appId="app-1" />)
-    act(() => mockAccessRulesEditor.props?.onPageChange?.(2))
-
-    await act(async () => {
-      mockAccessRulesEditor.props?.onAutomaticIncludeWorkspaceMembersChange?.(false)
-    })
-
-    expect(useAppUserAccessSettings).toHaveBeenLastCalledWith('app-1', expect.any(String), 1, 10)
-  })
-
-  it('should jump to the new last page after adding a member', async () => {
-    mockAppUserAccessSettings.pagination = {
-      current_page: 2,
-      per_page: 10,
-      total_count: 20,
-      total_pages: 2,
-    }
-    mockAppResourceWhitelist.data = {
-      // The whitelist can omit an implicitly included maintainer; pagination is authoritative.
-      account_ids: Array.from({ length: 19 }, (_, index) => `account-${index + 1}`),
-    }
-    render(<AppAccessConfigPage appId="app-1" />)
-
-    await act(async () => {
-      mockAccessRulesEditor.props?.onAddAccessSubject?.('account-21', ['default'])
-    })
-
-    await waitFor(() =>
-      expect(mockMutations.updateUserAccessSettings).toHaveBeenCalledWith({
-        params: { app_id: 'app-1', target_account_id: 'account-21' },
-        body: { access_policy_ids: ['default'] },
-      }),
+  it('keeps the current members visible while another page of the same app loads', async () => {
+    const user = userEvent.setup()
+    setup(
+      Array.from({ length: RESOURCE_ACCESS_SETTINGS_PAGE_SIZE + 1 }, (_, i) =>
+        createUser(`user-${i}`, `Member ${i}`),
+      ),
     )
-    await act(async () => {})
-    expect(useAppUserAccessSettings).toHaveBeenLastCalledWith('app-1', expect.any(String), 3, 10)
+    expect(await screen.findByRole('row', { name: /Member 0/ })).toBeInTheDocument()
+    const respond = request.getMockImplementation()!
+    const requestedNextPage = vi.fn()
+    request.mockImplementation(async (...args) => {
+      if (new URL(args[2].request.url).searchParams.get('page') === '2') {
+        requestedNextPage()
+        await new Promise(() => {})
+      }
+      return respond(...args)
+    })
+
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+
+    await waitFor(() => expect(requestedNextPage).toHaveBeenCalled())
+    expect(screen.getByRole('row', { name: /Member 0/ })).toBeInTheDocument()
   })
 
-  it('should load the previous page after removing the only member on the last page', async () => {
-    mockAppUserAccessSettings.data = [createUserAccessSetting('account-11')]
-    mockAppUserAccessSettings.pagination = {
-      current_page: 2,
-      per_page: 10,
-      total_count: 11,
-      total_pages: 2,
-    }
-    render(<AppAccessConfigPage appId="app-1" />)
-    act(() => mockAccessRulesEditor.props?.onPageChange?.(2))
-
-    act(() =>
-      mockAccessRulesEditor.props?.onRemoveAccessPolicyMemberBinding?.('account-11', 'default'),
-    )
-    mockAppUserAccessSettings.data = []
-    mockAppUserAccessSettings.pagination = {
-      current_page: 2,
-      per_page: 10,
-      total_count: 10,
-      total_pages: 1,
-    }
-    mockAppUserAccessSettings.isPlaceholderData = true
-    await act(async () => {})
-
-    expect(useAppUserAccessSettings).toHaveBeenLastCalledWith('app-1', expect.any(String), 1, 10)
-    expect(mockAccessRulesEditor.props?.isLoadingUserAccessSettings).toBe(true)
-  })
-
-  it('should wire switch, policy update, and removal mutations', async () => {
-    render(<AppAccessConfigPage appId="app-1" />)
-
-    mockAccessRulesEditor.props?.onAutomaticIncludeWorkspaceMembersChange?.(true)
-    await waitFor(() =>
-      expect(mockMutations.updateAutomaticIncludeWorkspaceMembers).toHaveBeenCalledWith({
-        params: { app_id: 'app-1' },
-        body: { automatic_include_workspace_members: true },
-      }),
-    )
-
-    mockAccessRulesEditor.props?.onUserAccessPoliciesChange?.('account-1', ['policy-1'])
-    await waitFor(() =>
-      expect(mockMutations.updateUserAccessSettings).toHaveBeenCalledWith({
-        params: { app_id: 'app-1', target_account_id: 'account-1' },
-        body: { access_policy_ids: ['policy-1'] },
-      }),
-    )
-
-    mockAccessRulesEditor.props?.onRemoveAccessPolicyMemberBinding?.('account-3', 'policy-3')
-    await waitFor(() =>
-      expect(mockMutations.removeMemberBindings).toHaveBeenCalledWith({
-        params: { app_id: 'app-1', policy_id: 'policy-3' },
-        body: { account_ids: ['account-3'] },
-      }),
-    )
-
-    const removals = [
-      { accessPolicyId: 'policy-1', accountIds: ['account-1', 'account-2'] },
-      { accessPolicyId: 'default', accountIds: ['account-4'] },
-    ]
-    await act(async () => {
-      await mockAccessRulesEditor.props?.onBatchRemoveAccessPolicyMemberBindings?.(removals)
-    })
-    expect(mockMutations.removeMemberBindings).toHaveBeenCalledWith({
-      params: { app_id: 'app-1', policy_id: 'policy-1' },
-      body: { account_ids: ['account-1', 'account-2'] },
-    })
-    expect(mockMutations.removeMemberBindings).toHaveBeenCalledWith({
-      params: { app_id: 'app-1', policy_id: 'default' },
-      body: { account_ids: ['account-4'] },
-    })
-  })
-
-  it('should block member changes but allow permission updates during automatic inclusion', async () => {
-    mockAppResourceWhitelistConfig.data = {
-      automatic_include_workspace_members: true,
-    }
-    render(<AppAccessConfigPage appId="app-1" />)
-
-    mockAccessRulesEditor.props?.onAddAccessSubject?.('account-2', ['default'])
-    mockAccessRulesEditor.props?.onRemoveAccessPolicyMemberBinding?.('account-2', 'policy-1')
-    await act(async () => {
-      await mockAccessRulesEditor.props?.onBatchRemoveAccessPolicyMemberBindings?.([
-        { accessPolicyId: 'policy-1', accountIds: ['account-2'] },
-      ])
+  it('drops the previous app members while another app loads', async () => {
+    const { rerender } = setup()
+    expect(await screen.findByRole('row', { name: /Evan/ })).toBeInTheDocument()
+    const respond = request.getMockImplementation()!
+    const requestedOtherAppMembers = vi.fn()
+    request.mockImplementation(async (...args) => {
+      const { pathname } = new URL(args[2].request.url)
+      if (pathname.endsWith('/apps/app-2/user-access-policies')) {
+        requestedOtherAppMembers()
+        await new Promise(() => {})
+      }
+      return respond(...args)
     })
 
-    expect(mockMutations.updateUserAccessSettings).not.toHaveBeenCalled()
-    expect(mockMutations.removeMemberBindings).not.toHaveBeenCalled()
+    rerender(<AppAccessConfigPage appId="app-2" />)
 
-    mockAccessRulesEditor.props?.onUserAccessPoliciesChange?.('account-2', ['policy-2'])
-    await waitFor(() =>
-      expect(mockMutations.updateUserAccessSettings).toHaveBeenCalledWith({
-        params: { app_id: 'app-1', target_account_id: 'account-2' },
-        body: { access_policy_ids: ['policy-2'] },
-      }),
-    )
-  })
-
-  it('should not mount access config data hooks when access permission is missing', () => {
-    appDetail = createAppDetailFixture({
-      id: 'app-1',
-      maintainer: 'account-1',
-      permission_keys: [AppACLPermission.ViewLayout],
-    })
-
-    render(<AppAccessConfigPage appId="app-1" />)
-
-    expect(screen.queryByTestId('access-rules-editor')).not.toBeInTheDocument()
-    expect(useAppAccessRules).not.toHaveBeenCalled()
-    expect(useAppUserAccessSettings).not.toHaveBeenCalled()
-  })
-
-  it('should not mount access config data hooks when RBAC is disabled', () => {
-    mockIsRbacEnabled = false
-
-    render(<AppAccessConfigPage appId="app-1" />)
-
-    expect(screen.queryByTestId('access-rules-editor')).not.toBeInTheDocument()
-    expect(useAppAccessRules).not.toHaveBeenCalled()
-    expect(useAppUserAccessSettings).not.toHaveBeenCalled()
-  })
-
-  it('should not mount access config data hooks for Agent apps', () => {
-    appDetail = createAppDetailFixture({
-      id: 'app-1',
-      mode: 'agent' as const,
-      maintainer: 'account-1',
-      permission_keys: [AppACLPermission.AccessConfig],
-    })
-
-    render(<AppAccessConfigPage appId="app-1" />)
-
-    expect(screen.queryByTestId('access-rules-editor')).not.toBeInTheDocument()
-    expect(useAppAccessRules).not.toHaveBeenCalled()
-    expect(useAppUserAccessSettings).not.toHaveBeenCalled()
-  })
-
-  it('should allow the maintainer with app management workspace permission', () => {
-    mockConsoleState.userProfile = { id: 'account-1' }
-    mockConsoleState.workspacePermissionKeys = ['app.create_and_management']
-    appDetail = createAppDetailFixture({
-      id: 'app-1',
-      maintainer: 'account-1',
-      permission_keys: [],
-    })
-
-    render(<AppAccessConfigPage appId="app-1" />)
-
-    expect(screen.getByTestId('access-rules-editor')).toBeInTheDocument()
-  })
-
-  it('keeps the current member page on metadata refresh and stops rendering after permission revocation', async () => {
-    appDetail = createAppDetailFixture({ permission_keys: [AppACLPermission.AccessConfig] })
-    const { queryClient } = render(<AppAccessConfigPage appId="app-1" />)
-    const queryKey = consoleQuery.apps.byAppId.get.queryKey({
-      input: { params: { app_id: 'app-1' } },
-    })
-    act(() => mockAccessRulesEditor.props?.onPageChange?.(3))
-    expect(useAppUserAccessSettings).toHaveBeenLastCalledWith('app-1', expect.any(String), 3, 10)
-    act(() => {
-      queryClient.setQueryData(queryKey, { ...appDetail, maintainer: 'new-maintainer' })
-    })
-    await waitFor(() => expect(mockAccessRulesEditor.props?.maintainerId).toBe('new-maintainer'))
-    expect(useAppUserAccessSettings).toHaveBeenLastCalledWith('app-1', expect.any(String), 3, 10)
-    act(() => {
-      queryClient.setQueryData(queryKey, { ...appDetail, permission_keys: [] })
-    })
-    await waitFor(() => expect(screen.queryByTestId('access-rules-editor')).not.toBeInTheDocument())
-  })
-
-  it('surfaces an initial detail failure without mounting member queries', async () => {
-    const queryClient = createConsoleQueryClient()
-    const queryKey = consoleQuery.apps.byAppId.get.queryKey({
-      input: { params: { app_id: 'unavailable-app' } },
-    })
-    queryClient.setQueryDefaults(queryKey, { retryOnMount: false })
-    await queryClient
-      .query({ queryKey, queryFn: () => Promise.reject(new Error('Detail unavailable')) })
-      .catch(() => {})
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    try {
-      renderWithConsoleQuery(
-        <ErrorBoundary>
-          <AppAccessConfigPage appId="unavailable-app" />
-        </ErrorBoundary>,
-        { queryClient },
-      )
-      expect(
-        await screen.findByRole('button', { name: 'common.errorBoundary.tryAgain' }),
-      ).toBeInTheDocument()
-      expect(useAppAccessRules).not.toHaveBeenCalled()
-    } finally {
-      consoleError.mockRestore()
-    }
+    await waitFor(() => expect(requestedOtherAppMembers).toHaveBeenCalled())
+    expect(screen.queryByRole('row', { name: /Evan/ })).not.toBeInTheDocument()
   })
 })

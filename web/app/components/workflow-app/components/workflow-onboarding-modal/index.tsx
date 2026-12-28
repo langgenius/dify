@@ -1,13 +1,11 @@
-'use client'
-import type { FC } from 'react'
 import type { BlockDefaultValue } from '@/app/components/workflow/block-selector/types'
 import {
   Dialog,
   DialogBody,
-  DialogCloseButton,
   DialogContent,
   DialogDescription,
   DialogHeader,
+  DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useTranslation } from 'react-i18next'
@@ -20,25 +18,22 @@ type WorkflowOnboardingModalProps = {
   onSelectStartNode: (nodeType: BlockEnum, toolConfig?: BlockDefaultValue) => void
 }
 
-const WorkflowOnboardingModal: FC<WorkflowOnboardingModalProps> = ({
+const WorkflowOnboardingModal = ({
   isShow,
   onClose,
   onSelectStartNode,
-}) => {
+}: WorkflowOnboardingModalProps) => {
   const { t } = useTranslation(['common', 'workflow'])
 
   return (
     <Dialog open={isShow} onOpenChange={onClose} disablePointerDismissal>
-      <DialogContent
-        className="w-154.5 max-w-154.5"
-        backdropProps={{ className: 'bg-workflow-canvas-canvas-overlay' }}
-      >
+      <DialogContent className="w-154.5">
         <DialogHeader>
           <DialogTitle>{t(($) => $['onboarding.title'], { ns: 'workflow' })}</DialogTitle>
           <DialogDescription>
             {t(($) => $['onboarding.description'], { ns: 'workflow' })}
           </DialogDescription>
-          <DialogCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
         </DialogHeader>
 
         <DialogBody>

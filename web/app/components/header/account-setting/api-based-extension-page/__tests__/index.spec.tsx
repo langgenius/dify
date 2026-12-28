@@ -1,7 +1,8 @@
 import type { ApiBasedExtensionResponse } from '@dify/contracts/api/console/api-based-extension/types.gen'
+import type { ReactElement } from 'react'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { ApiBasedExtensionPage } from '../index'
 
 const {
@@ -20,12 +21,10 @@ const {
   },
 }))
 
-vi.mock('@/context/permission-state', async () => {
-  const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
-  return createPermissionStateModuleMock(() => ({
+const render = (ui: ReactElement) =>
+  renderWithConsoleQuery(ui, {
     workspacePermissionKeys: mockWorkspacePermissionKeys.current,
-  }))
-})
+  })
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -41,28 +40,53 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
+const page = (
+  <ApiBasedExtensionPage
+    layout={({ body, toolbar }) => (
+      <>
+        <div data-testid="toolbar">{toolbar}</div>
+        <div>{body}</div>
+      </>
+    )}
+  />
+)
+
 describe('ApiBasedExtensionPage', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
     mockWorkspacePermissionKeys.current = ['api_extension.manage']
     listExtensions.mockResolvedValue([])
   })
 
   describe('Rendering', () => {
     it('should render empty state when no data exists', async () => {
-      // Arrange
       listExtensions.mockResolvedValue([])
 
-      // Act
-      render(<ApiBasedExtensionPage />)
+      render(page)
 
-      // Assert
-      // Assert
-      expect(await screen.findByText('common.apiBasedExtension.title'))!.toBeInTheDocument()
+      expect(await screen.findByText('common.apiBasedExtension.title')).toBeInTheDocument()
+    })
+
+    it('offers a retry instead of the empty state when the list fails', async () => {
+      const user = userEvent.setup()
+      listExtensions
+        .mockRejectedValueOnce(new Error('Unavailable'))
+        .mockResolvedValue([
+          { id: '1', name: 'Extension 1', api_endpoint: 'url1', api_key: 'key1' },
+        ])
+
+      render(page)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+      expect(screen.queryByText('common.apiBasedExtension.title')).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+      expect(await screen.findByText('Extension 1')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
     it('should render list of extensions when data exists', async () => {
-      // Arrange
       const mockData: ApiBasedExtensionResponse[] = [
         { id: '1', name: 'Extension 1', api_endpoint: 'url1', api_key: 'key1' },
         { id: '2', name: 'Extension 2', api_endpoint: 'url2', api_key: 'key2' },
@@ -70,46 +94,30 @@ describe('ApiBasedExtensionPage', () => {
 
       listExtensions.mockResolvedValue(mockData)
 
-      // Act
-      render(<ApiBasedExtensionPage />)
+      render(page)
 
-      // Assert
-      // Assert
-      expect(await screen.findByText('Extension 1'))!.toBeInTheDocument()
-      expect(await screen.findByText('url1'))!.toBeInTheDocument()
-      expect(await screen.findByText('Extension 2'))!.toBeInTheDocument()
-      expect(await screen.findByText('url2'))!.toBeInTheDocument()
+      expect(await screen.findByText('Extension 1')).toBeInTheDocument()
+      expect(await screen.findByText('url1')).toBeInTheDocument()
+      expect(await screen.findByText('Extension 2')).toBeInTheDocument()
+      expect(await screen.findByText('url2')).toBeInTheDocument()
     })
 
     it('should pass search and add controls through the layout toolbar', async () => {
-      // Arrange
       const mockData: ApiBasedExtensionResponse[] = [
         { id: '1', name: 'Extension 1', api_endpoint: 'url1', api_key: 'key1' },
       ]
       listExtensions.mockResolvedValue(mockData)
 
-      // Act
-      render(
-        <ApiBasedExtensionPage
-          layout={({ body, toolbar }) => (
-            <>
-              <div data-testid="toolbar">{toolbar}</div>
-              <div>{body}</div>
-            </>
-          )}
-        />,
-      )
+      render(page)
 
-      // Assert
       expect(screen.getByTestId('toolbar')).toContainElement(
         screen.getByPlaceholderText('common.operation.search'),
       )
       expect(screen.getByTestId('toolbar')).toHaveTextContent('common.apiBasedExtension.add')
-      expect(await screen.findByText('Extension 1'))!.toBeInTheDocument()
+      expect(await screen.findByText('Extension 1')).toBeInTheDocument()
     })
 
     it('should filter extensions by search keywords', async () => {
-      // Arrange
       const mockData: ApiBasedExtensionResponse[] = [
         {
           id: '1',
@@ -126,19 +134,16 @@ describe('ApiBasedExtensionPage', () => {
       ]
       listExtensions.mockResolvedValue(mockData)
 
-      // Act
-      render(<ApiBasedExtensionPage />)
+      render(page)
       fireEvent.change(screen.getByPlaceholderText('common.operation.search'), {
         target: { value: 'alpha' },
       })
 
-      // Assert
-      expect(await screen.findByText('Alpha Extension'))!.toBeInTheDocument()
+      expect(await screen.findByText('Alpha Extension')).toBeInTheDocument()
       expect(screen.queryByText('Beta Extension')).not.toBeInTheDocument()
     })
 
     it('should announce an empty search result without showing the onboarding empty state', async () => {
-      // Arrange
       const mockData: ApiBasedExtensionResponse[] = [
         {
           id: '1',
@@ -149,12 +154,10 @@ describe('ApiBasedExtensionPage', () => {
       ]
       listExtensions.mockResolvedValue(mockData)
 
-      // Act
-      render(<ApiBasedExtensionPage />)
+      render(page)
       const user = userEvent.setup()
       await user.type(screen.getByPlaceholderText('common.operation.search'), 'missing')
 
-      // Assert
       expect(screen.getByRole('status')).toHaveTextContent(
         'common.dataSource.notion.selector.noSearchResult',
       )
@@ -163,20 +166,16 @@ describe('ApiBasedExtensionPage', () => {
     })
 
     it('should handle loading state', () => {
-      // Arrange
       listExtensions.mockImplementation(() => new Promise(() => {}))
 
-      // Act
-      render(<ApiBasedExtensionPage />)
+      render(page)
 
-      // Assert
-      expect(screen.getByRole('status', { name: 'common.loading' }))!.toBeInTheDocument()
+      expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
       expect(screen.queryByText('common.apiBasedExtension.title')).not.toBeInTheDocument()
-      expect(screen.getByText('common.apiBasedExtension.add'))!.toBeInTheDocument()
+      expect(screen.getByText('common.apiBasedExtension.add')).toBeInTheDocument()
     })
 
     it('should disable management actions when api extension permission is missing', async () => {
-      // Arrange
       mockWorkspacePermissionKeys.current = []
       const extension: ApiBasedExtensionResponse = {
         id: '1',
@@ -186,10 +185,8 @@ describe('ApiBasedExtensionPage', () => {
       }
       listExtensions.mockResolvedValue([extension])
 
-      // Act
-      render(<ApiBasedExtensionPage />)
+      render(page)
 
-      // Assert
       expect(screen.getByRole('button', { name: 'common.apiBasedExtension.add' })).toBeDisabled()
       expect(
         await screen.findByRole('button', { name: /common\.operation\.edit.*Extension 1/i }),
@@ -201,22 +198,8 @@ describe('ApiBasedExtensionPage', () => {
   })
 
   describe('User Interactions', () => {
-    it('should open modal when clicking add button', () => {
-      // Arrange
-      listExtensions.mockResolvedValue([])
-
-      // Act
-      render(<ApiBasedExtensionPage />)
-      fireEvent.click(screen.getByText('common.apiBasedExtension.add'))
-
-      // Assert
-      expect(
-        screen.getByRole('dialog', { name: 'common.apiBasedExtension.modal.title' }),
-      ).toBeInTheDocument()
-    })
-
     it('should close add modal when create mutation succeeds', async () => {
-      // Arrange
+      const user = userEvent.setup()
       mockCreateApiBasedExtension.mockResolvedValue({
         id: 'new-id',
         name: 'New Ext',
@@ -225,9 +208,8 @@ describe('ApiBasedExtensionPage', () => {
       })
       listExtensions.mockResolvedValue([])
 
-      // Act
-      render(<ApiBasedExtensionPage />)
-      fireEvent.click(screen.getByText('common.apiBasedExtension.add'))
+      render(page)
+      await user.click(screen.getByText('common.apiBasedExtension.add'))
       fireEvent.change(
         screen.getByPlaceholderText('common.apiBasedExtension.modal.name.placeholder'),
         { target: { value: 'New Ext' } },
@@ -240,9 +222,8 @@ describe('ApiBasedExtensionPage', () => {
         screen.getByPlaceholderText('common.apiBasedExtension.modal.apiKey.placeholder'),
         { target: { value: 'secret-key' } },
       )
-      fireEvent.click(screen.getByText('common.operation.save'))
+      await user.click(screen.getByText('common.operation.save'))
 
-      // Assert
       await waitFor(() => {
         expect(mockCreateApiBasedExtension).toHaveBeenCalledWith({
           body: {
@@ -258,7 +239,7 @@ describe('ApiBasedExtensionPage', () => {
     })
 
     it('should close edit modal when update mutation succeeds', async () => {
-      // Arrange
+      const user = userEvent.setup()
       const extension: ApiBasedExtensionResponse = {
         id: '1',
         name: 'Extension 1',
@@ -268,20 +249,21 @@ describe('ApiBasedExtensionPage', () => {
       mockUpdateApiBasedExtension.mockResolvedValue({ ...extension, name: 'Updated' })
       listExtensions.mockResolvedValue([extension])
 
-      render(<ApiBasedExtensionPage />)
+      render(page)
 
-      // Act - Click edit on the rendered item
-      fireEvent.click(await screen.findByText('common.operation.edit'))
-      fireEvent.click(screen.getByText('common.operation.save'))
+      await user.click(await screen.findByText('common.operation.edit'))
+      const name = screen.getByPlaceholderText('common.apiBasedExtension.modal.name.placeholder')
+      await user.clear(name)
+      await user.type(name, 'Updated')
+      await user.click(screen.getByText('common.operation.save'))
 
-      // Assert
       await waitFor(() => {
         expect(mockUpdateApiBasedExtension).toHaveBeenCalledWith({
           params: {
             id: '1',
           },
           body: {
-            name: 'Extension 1',
+            name: 'Updated',
             api_endpoint: 'url1',
             api_key: '[__HIDDEN__]',
           },

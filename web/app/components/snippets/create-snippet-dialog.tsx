@@ -1,15 +1,14 @@
-'use client'
-import type { Hotkey } from '@tanstack/react-hotkeys'
+import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { InputVar } from '@/models/pipeline'
 import type { SnippetCanvasData } from '@/models/snippet'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
-  DialogCloseButton,
   DialogContent,
   DialogFooter,
   DialogHeader,
+  DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Input } from '@langgenius/dify-ui/input'
@@ -18,7 +17,7 @@ import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-const CREATE_SNIPPET_HOTKEY = 'Mod+Enter' satisfies Hotkey
+const CREATE_SNIPPET_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
 export type CreateSnippetDialogPayload = {
   name: string
@@ -121,60 +120,68 @@ export function CreateSnippetDialog({
             <DialogTitle>
               {title || t(($) => $['snippet.createDialogTitle'], { ns: 'workflow' })}
             </DialogTitle>
-            <DialogCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+            <DialogHeaderCloseButton
+              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            />
           </DialogHeader>
 
-          <DialogBody className="space-y-4">
-            <div>
-              <label
-                htmlFor={nameInputId}
-                className="mb-1 flex h-6 items-center system-sm-medium text-text-secondary"
-              >
-                {t(($) => $['snippet.nameLabel'], { ns: 'workflow' })}
-              </label>
-              <Input
-                ref={nameInputRef}
-                id={nameInputId}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={t(($) => $['snippet.namePlaceholder'], { ns: 'workflow' }) || ''}
-                disabled={isSubmitting}
-              />
-            </div>
+          <form
+            className="contents"
+            onSubmit={(event) => {
+              event.preventDefault()
+              handleConfirm()
+            }}
+          >
+            <DialogBody className="space-y-4">
+              <div>
+                <label
+                  htmlFor={nameInputId}
+                  className="mb-1 flex h-6 items-center system-sm-medium text-text-secondary"
+                >
+                  {t(($) => $['snippet.nameLabel'], { ns: 'workflow' })}
+                </label>
+                <Input
+                  ref={nameInputRef}
+                  id={nameInputId}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={t(($) => $['snippet.namePlaceholder'], { ns: 'workflow' })}
+                  disabled={isSubmitting}
+                />
+              </div>
 
-            <div>
-              <label
-                htmlFor={descriptionInputId}
-                className="mb-1 flex h-6 items-center system-sm-medium text-text-secondary"
-              >
-                {t(($) => $['snippet.descriptionLabel'], { ns: 'workflow' })}
-              </label>
-              <Textarea
-                id={descriptionInputId}
-                className="resize-none"
-                value={description}
-                onValueChange={(value) => setDescription(value)}
-                placeholder={
-                  t(($) => $['snippet.descriptionPlaceholder'], { ns: 'workflow' }) || ''
-                }
-                disabled={isSubmitting}
-              />
-            </div>
-          </DialogBody>
+              <div>
+                <label
+                  htmlFor={descriptionInputId}
+                  className="mb-1 flex h-6 items-center system-sm-medium text-text-secondary"
+                >
+                  {t(($) => $['snippet.descriptionLabel'], { ns: 'workflow' })}
+                </label>
+                <Textarea
+                  id={descriptionInputId}
+                  className="resize-none"
+                  value={description}
+                  onValueChange={(value) => setDescription(value)}
+                  placeholder={t(($) => $['snippet.descriptionPlaceholder'], { ns: 'workflow' })}
+                  disabled={isSubmitting}
+                />
+              </div>
+            </DialogBody>
 
-          <DialogFooter>
-            <Button disabled={isSubmitting} onClick={handleClose}>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </Button>
-            <Button
-              variant="primary"
-              disabled={!name.trim()}
-              loading={isSubmitting}
-              onClick={handleConfirm}
-            >
-              {confirmText || t(($) => $['snippet.confirm'], { ns: 'workflow' })}
-            </Button>
-          </DialogFooter>
+            <DialogFooter>
+              <Button disabled={isSubmitting} onClick={handleClose}>
+                {t(($) => $['operation.cancel'], { ns: 'common' })}
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={!name.trim()}
+                loading={isSubmitting}
+              >
+                {confirmText || t(($) => $['snippet.confirm'], { ns: 'workflow' })}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </>

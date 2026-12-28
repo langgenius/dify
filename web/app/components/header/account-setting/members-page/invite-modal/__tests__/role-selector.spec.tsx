@@ -2,7 +2,7 @@ import type { Role, RoleListResponse } from '@/models/access-control'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vite-plus/test'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { RoleSelector } from '../role-selector'
 
@@ -47,8 +47,6 @@ const createPage = (data: Role[]): RoleListResponse => ({
   },
 })
 
-const RoleSelectorWrapper = () => <RoleSelector />
-
 const getTrigger = () => screen.getByRole('combobox', { name: /members\.role/i })
 const getListbox = () => screen.getByRole('listbox')
 
@@ -63,7 +61,7 @@ describe('RoleSelector', () => {
   })
 
   it('requires an explicit selection and exposes select semantics', () => {
-    render(<RoleSelectorWrapper />)
+    render(<RoleSelector />)
 
     expect(getTrigger().textContent).toMatch(/members\.selectRole/i)
     expect(document.querySelector('input[name="role"]')).toBeRequired()
@@ -71,22 +69,15 @@ describe('RoleSelector', () => {
 
   it('uses the selected Role object as its typed value', async () => {
     const user = userEvent.setup()
-    render(<RoleSelectorWrapper />)
+    render(<RoleSelector />)
 
     await user.click(getTrigger())
-    await user.click(within(getListbox()).getByRole('option', { name: /Admin/i }))
+    const admin = await within(getListbox()).findByRole('option', { name: /Admin/i })
+    expect(admin).toHaveTextContent('Can manage workspace settings')
+    await user.click(admin)
 
     expect(getTrigger()).toHaveTextContent('Admin')
     expect(document.querySelector('input[name="role"]')).toHaveValue('admin')
-  })
-
-  it('shows role descriptions in the option list', async () => {
-    const user = userEvent.setup()
-    render(<RoleSelectorWrapper />)
-
-    await user.click(getTrigger())
-
-    expect(within(getListbox()).getByText('Can manage workspace settings')).toBeInTheDocument()
   })
 
   it('falls back to localized descriptions for legacy built-in roles', async () => {
@@ -97,7 +88,7 @@ describe('RoleSelector', () => {
         createRole({ id: 'dataset_operator', name: 'dataset_operator', description: '' }),
       ]),
     )
-    render(<RoleSelectorWrapper />)
+    render(<RoleSelector />)
 
     await user.click(getTrigger())
 
@@ -113,7 +104,7 @@ describe('RoleSelector', () => {
     const user = userEvent.setup()
     const request = createDeferred<RoleListResponse>()
     getRoles.mockReturnValue(request.promise)
-    render(<RoleSelectorWrapper />)
+    render(<RoleSelector />)
     await user.click(getTrigger())
     expect(within(getListbox()).getByText(/common\.loading/i)).toBeInTheDocument()
     await act(async () => request.resolve(createPage([])))
@@ -123,72 +114,85 @@ describe('RoleSelector', () => {
   it('shows an error instead of treating a failed first page as empty', async () => {
     const user = userEvent.setup()
     getRoles.mockRejectedValue(new Error('Failed to load roles'))
-    render(<RoleSelectorWrapper />)
+    render(<RoleSelector />)
     await user.click(getTrigger())
     expect(await within(getListbox()).findByText(/dynamicSelect\.error/i)).toBeInTheDocument()
     expect(within(getListbox()).queryByText(/dynamicSelect\.noData/i)).not.toBeInTheDocument()
   })
 
-  it.each([false, true])(
-    'preserves loaded roles after requesting the next page (failure: %s)',
-    async (fails) => {
-      const user = userEvent.setup()
-      const callbacks: IntersectionObserverCallback[] = []
-      vi.stubGlobal(
-        'IntersectionObserver',
-        class {
-          readonly root: Element | Document | null = null
-          readonly rootMargin = ''
-          readonly scrollMargin = ''
-          readonly thresholds: ReadonlyArray<number> = []
+  const requestNextRolePage = async (mockSecondPage: () => void) => {
+    const user = userEvent.setup()
+    const callbacks: IntersectionObserverCallback[] = []
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        readonly root: Element | Document | null = null
+        readonly rootMargin = ''
+        readonly scrollMargin = ''
+        readonly thresholds: ReadonlyArray<number> = []
 
-          constructor(callback: IntersectionObserverCallback) {
-            callbacks.push(callback)
-          }
+        constructor(callback: IntersectionObserverCallback) {
+          callbacks.push(callback)
+        }
 
-          observe() {}
-          unobserve() {}
-          disconnect() {}
-          takeRecords(): IntersectionObserverEntry[] {
-            return []
-          }
-        },
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+        takeRecords(): IntersectionObserverEntry[] {
+          return []
+        }
+      },
+    )
+
+    getRoles.mockResolvedValueOnce({
+      ...createPage(roles),
+      pagination: { total_count: 4, per_page: 3, current_page: 1, total_pages: 2 },
+    })
+    mockSecondPage()
+    render(<RoleSelector />)
+
+    await user.click(getTrigger())
+    await within(getListbox()).findByRole('option', { name: /Admin/i })
+    await waitFor(() => expect(callbacks.length).toBeGreaterThan(0))
+
+    await act(async () => {
+      callbacks.at(-1)!(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
       )
+    })
 
-      const nextRole = createRole({ id: 'next-role', name: 'Additional role' })
+    await waitFor(() => expect(getRoles).toHaveBeenCalledTimes(2))
+    expect(getRoles).toHaveBeenLastCalledWith({
+      query: expect.objectContaining({ page: 2, limit: 20 }),
+    })
+  }
+
+  it('appends and preserves loaded roles after requesting the next page', async () => {
+    const nextRole = createRole({ id: 'next-role', name: 'Additional role' })
+    await requestNextRolePage(() => {
       getRoles.mockResolvedValueOnce({
-        ...createPage(roles),
-        pagination: { total_count: 4, per_page: 3, current_page: 1, total_pages: 2 },
+        ...createPage([nextRole]),
+        pagination: { total_count: 4, per_page: 3, current_page: 2, total_pages: 2 },
       })
-      if (fails) getRoles.mockRejectedValueOnce(new Error('Failed to load another role page'))
-      else
-        getRoles.mockResolvedValueOnce({
-          ...createPage([nextRole]),
-          pagination: { total_count: 4, per_page: 3, current_page: 2, total_pages: 2 },
-        })
-      render(<RoleSelectorWrapper />)
+    })
 
-      await user.click(getTrigger())
-      await within(getListbox()).findByRole('option', { name: /Admin/i })
-      await waitFor(() => expect(callbacks.length).toBeGreaterThan(0))
+    expect(
+      await within(getListbox()).findByRole('option', { name: /Additional role/i }),
+    ).toBeInTheDocument()
+    expect(within(getListbox()).getByRole('option', { name: /Admin/i })).toBeInTheDocument()
+    expect(within(getListbox()).queryByText(/dynamicSelect\.error/i)).not.toBeInTheDocument()
+  })
 
-      await act(async () => {
-        callbacks.at(-1)!(
-          [{ isIntersecting: true } as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        )
-      })
+  it('preserves loaded roles when requesting the next page fails', async () => {
+    await requestNextRolePage(() => {
+      getRoles.mockRejectedValueOnce(new Error('Failed to load another role page'))
+    })
 
-      await waitFor(() => expect(getRoles).toHaveBeenCalledTimes(2))
-      expect(getRoles).toHaveBeenLastCalledWith({
-        query: expect.objectContaining({ page: 2, limit: 20 }),
-      })
-      if (!fails)
-        expect(
-          await within(getListbox()).findByRole('option', { name: /Additional role/i }),
-        ).toBeInTheDocument()
-      expect(within(getListbox()).getByRole('option', { name: /Admin/i })).toBeInTheDocument()
-      expect(within(getListbox()).queryByText(/dynamicSelect\.error/i)).not.toBeInTheDocument()
-    },
-  )
+    expect(
+      within(getListbox()).queryByRole('option', { name: /Additional role/i }),
+    ).not.toBeInTheDocument()
+    expect(within(getListbox()).getByRole('option', { name: /Admin/i })).toBeInTheDocument()
+    expect(within(getListbox()).queryByText(/dynamicSelect\.error/i)).not.toBeInTheDocument()
+  })
 })

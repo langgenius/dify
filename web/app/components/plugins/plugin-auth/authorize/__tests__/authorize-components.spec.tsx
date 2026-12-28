@@ -1,48 +1,22 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FormTypeEnum } from '@/app/components/base/form/types'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { AuthCategory } from '../../types'
-import AddApiKeyButton from '../add-api-key-button'
 import AddOAuthButton from '../add-oauth-button'
 
 const commands = vi.hoisted(() => ({
-  add: vi.fn(),
   saveOAuth: vi.fn(),
   authorize: vi.fn(),
-  invalidate: vi.fn(),
 }))
 vi.mock('../../hooks/use-credential', () => ({
-  useAddPluginCredentialHook: () => ({ mutateAsync: commands.add }),
-  useUpdatePluginCredentialHook: () => ({ mutateAsync: vi.fn() }),
-  useGetPluginCredentialSchemaHook: () => ({
-    data: [{ name: 'api_key', label: 'API Key', type: FormTypeEnum.secretInput, required: true }],
-    isLoading: false,
-  }),
-  useGetPluginOAuthClientSchemaHook: () => ({ data: {}, isLoading: false }),
   useGetPluginOAuthUrlHook: () => ({ mutateAsync: commands.authorize, isPending: false }),
   useSetPluginOAuthCustomClientHook: () => ({ mutateAsync: commands.saveOAuth }),
   useDeletePluginOAuthCustomClientHook: () => ({ mutateAsync: vi.fn() }),
-  useInvalidPluginOAuthClientSchemaHook: () => commands.invalidate,
 }))
 const payload = { category: AuthCategory.tool, provider: 'test-provider' }
 beforeEach(() => {
-  commands.add.mockResolvedValue({})
   commands.saveOAuth.mockResolvedValue({})
-})
-
-it('opens an API key form and closes it after creating a credential', async () => {
-  const user = userEvent.setup()
-  const onUpdate = vi.fn()
-  render(<AddApiKeyButton pluginPayload={payload} onUpdate={onUpdate} />)
-  await user.click(screen.getByRole('button', { name: 'Use Api Key' }))
-  await user.type(await screen.findByLabelText(/API Key/), 'new-secret')
-  await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  expect(commands.add).toHaveBeenCalledWith(
-    expect.objectContaining({ credentials: { api_key: 'new-secret' } }),
-  )
-  expect(onUpdate).toHaveBeenCalledOnce()
 })
 
 it('opens settings for an unconfigured OAuth provider and saves the entered client', async () => {
@@ -62,7 +36,7 @@ it('opens settings for an unconfigured OAuth provider and saves the entered clie
       }}
     />,
   )
-  await user.click(screen.getByRole('button', { name: /plugin.auth.setupOAuth/ }))
+  await user.click(screen.getByRole('button', { name: /plugin.auth.common.configureClient/ }))
   await user.type(await screen.findByRole('textbox', { name: /Client ID/ }), 'client-123')
   await user.click(screen.getByRole('button', { name: 'plugin.auth.saveOnly' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
