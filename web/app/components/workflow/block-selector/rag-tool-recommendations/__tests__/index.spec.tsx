@@ -1,12 +1,12 @@
-import type { ComponentType } from 'react'
-import { act, render, screen } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useRAGRecommendedPlugins } from '@/service/use-tools'
-import { Theme } from '@/types/app'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { RAGToolRecommendations } from '..'
 import { BlockEnum } from '../../../types'
-import { createToolProvider } from '../../__tests__/factories'
 import { ViewType } from '../../types'
+
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const moduleReady = vi.hoisted(() => {
   let resolve!: () => void
@@ -16,53 +16,54 @@ const moduleReady = vi.hoisted(() => {
   return { promise, resolve }
 })
 
-// Delay delivery at the framework boundary while keeping the real list and loader.
-vi.mock('next/dynamic', async (importOriginal) => {
-  const { default: dynamic } = await importOriginal<typeof import('next/dynamic')>()
-  return {
-    default: <P extends object>(
-      loader: () => Promise<{ default: ComponentType<P> }>,
-      options: Parameters<typeof dynamic<P>>[1],
-    ) => dynamic(() => moduleReady.promise.then(loader), options),
-  }
+// Delay delivery of the lazy list chunk while keeping the real list component.
+vi.mock('../list', async (importOriginal) => {
+  await moduleReady.promise
+  return importOriginal<typeof import('../list')>()
 })
 
-vi.mock('@/context/i18n', () => ({
+vi.mock('@/context/language', () => ({
   useGetLanguage: () => 'zh_Hans',
 }))
 
-vi.mock('@/hooks/use-theme', () => ({
-  default: () => ({ theme: Theme.light }),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { createToolProvider } = await import('../../__tests__/factories')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'rag.pipelines.recommendedPlugins.get': async () => ({
+        installed_recommended_plugins: [
+          createToolProvider({ label: { en_US: 'Chinese Provider', zh_Hans: '中文工具' } }),
+        ],
+        uninstalled_recommended_plugins: [],
+      }),
+    }),
+  }
+})
 
-vi.mock('@/service/use-tools', () => ({
-  useRAGRecommendedPlugins: vi.fn(),
-}))
-
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-availability', () => ({
+vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({ allowed: true }),
 }))
+
+afterEach(() => {
+  localStorage.removeItem('workflow_rag_recommendations_collapsed')
+})
 
 it('can collapse while recommendations load, then reopen and select an installed tool', async () => {
   const user = userEvent.setup()
   const onSelect = vi.fn()
   localStorage.setItem('workflow_rag_recommendations_collapsed', 'true')
-  vi.mocked(useRAGRecommendedPlugins, { partial: true }).mockReturnValue({
-    data: {
-      installed_recommended_plugins: [
-        createToolProvider({ label: { en_US: 'Chinese Provider', zh_Hans: '中文工具' } }),
-      ],
-      uninstalled_recommended_plugins: [],
-    },
-    isLoading: false,
-    isFetching: false,
-  })
 
-  render(
+  const { queryClient } = renderWithConsoleQuery(
     <RAGToolRecommendations viewType={ViewType.flat} onSelect={onSelect} onLoadMore={vi.fn()} />,
+    { systemFeatures: { enable_marketplace: false } },
   )
 
   try {
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+
     const toggle = screen.getByRole('button', { name: 'pipeline.ragToolSuggestions.title' })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()

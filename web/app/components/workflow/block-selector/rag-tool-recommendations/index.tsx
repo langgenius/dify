@@ -1,22 +1,20 @@
-'use client'
 import type { ViewType } from '@/app/components/workflow/block-selector/types'
 import type { OnSelectBlock } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import dynamic from 'next/dynamic'
-import { useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { lazy, Suspense, useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { getFormattedPlugin } from '@/app/components/plugins/marketplace/utils'
-import { useRAGRecommendationsCollapsed } from '@/app/components/workflow/block-selector/storage'
-import Link from '@/next/link'
-import { useRAGRecommendedPlugins } from '@/service/use-tools'
-import { getMarketplaceUrl } from '@/utils/var'
+import { TextLink } from '@/app/components/base/text-link'
+import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
+import { selectRAGRecommendedPlugins } from '@/app/components/tools/utils/query-select'
+import { ragRecommendationsCollapsedStorage } from '@/app/components/workflow/block-selector/storage'
+import { useMarketplace } from '@/features/marketplace/client'
+import { consoleQuery } from '@/service/console'
+import { useStorageValue } from '@/utils/storage'
 
-const List = dynamic(() => import('./list'), {
-  ssr: false,
-  loading: () => <LoadingPlaceholder className="py-2" />,
-})
+const List = lazy(() => import('./list'))
 
 type RAGToolRecommendationsProps = {
   viewType: ViewType
@@ -30,13 +28,19 @@ export function RAGToolRecommendations({
   onLoadMore,
 }: RAGToolRecommendationsProps) {
   const { t } = useTranslation(['common', 'pipeline'])
-  const [isCollapsed, setIsCollapsed] = useRAGRecommendationsCollapsed()
+  const isCollapsed = useStorageValue(ragRecommendationsCollapsedStorage)
+  const marketplace = useMarketplace()
 
   const {
     data: ragRecommendedPlugins,
     isLoading: isLoadingRAGRecommendedPlugins,
     isFetching: isFetchingRAGRecommendedPlugins,
-  } = useRAGRecommendedPlugins('tool')
+  } = useQuery(
+    consoleQuery.rag.pipelines.recommendedPlugins.get.queryOptions({
+      input: { query: { type: 'tool' } },
+      select: selectRAGRecommendedPlugins,
+    }),
+  )
 
   const recommendedPlugins = useMemo(() => {
     if (ragRecommendedPlugins) return ragRecommendedPlugins.installed_recommended_plugins
@@ -45,7 +49,7 @@ export function RAGToolRecommendations({
 
   const unInstalledPlugins = useMemo(() => {
     if (ragRecommendedPlugins)
-      return ragRecommendedPlugins.uninstalled_recommended_plugins.map(getFormattedPlugin)
+      return ragRecommendedPlugins.uninstalled_recommended_plugins.map(toPluginCard)
     return []
   }, [ragRecommendedPlugins])
 
@@ -53,9 +57,9 @@ export function RAGToolRecommendations({
     <div className="flex flex-col p-1">
       <button
         type="button"
-        className="flex w-full items-center rounded-md px-3 pt-1 pb-0.5 text-left text-text-tertiary focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex w-full items-center rounded-md px-3 pt-1 pb-0.5 text-start text-text-tertiary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         aria-expanded={!isCollapsed}
-        onClick={() => setIsCollapsed((prev) => !prev)}
+        onClick={() => ragRecommendationsCollapsedStorage.set((prev) => !prev)}
       >
         <span className="system-xs-medium text-text-tertiary">
           {t(($) => $['ragToolSuggestions.title'], { ns: 'pipeline' })}
@@ -63,7 +67,7 @@ export function RAGToolRecommendations({
         <span
           aria-hidden="true"
           className={cn(
-            'ml-1 i-custom-vender-solid-arrows-arrow-down-round-fill size-4 text-text-tertiary transition-transform motion-reduce:transition-none',
+            'ms-1 i-custom-vender-solid-arrows-arrow-down-round-fill size-4 text-text-tertiary transition-transform motion-reduce:transition-none',
             isCollapsed && '-rotate-90',
           )}
         />
@@ -76,7 +80,8 @@ export function RAGToolRecommendations({
               <LoadingPlaceholder className="h-full" />
             </div>
           )}
-          {!isFetchingRAGRecommendedPlugins &&
+          {marketplace &&
+            !isFetchingRAGRecommendedPlugins &&
             recommendedPlugins.length === 0 &&
             unInstalledPlugins.length === 0 && (
               <p className="px-3 py-1 system-xs-regular text-text-tertiary">
@@ -85,12 +90,7 @@ export function RAGToolRecommendations({
                   ns="pipeline"
                   components={{
                     CustomLink: (
-                      <Link
-                        className="text-text-accent"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        href={getMarketplaceUrl('', { tags: 'rag' })}
-                      />
+                      <TextLink target="_blank" href={marketplace.page('', { tags: 'rag' })} />
                     ),
                   }}
                 />
@@ -98,19 +98,21 @@ export function RAGToolRecommendations({
             )}
           {(recommendedPlugins.length > 0 || unInstalledPlugins.length > 0) && (
             <>
-              <List
-                tools={recommendedPlugins}
-                unInstalledPlugins={unInstalledPlugins}
-                onSelect={onSelect}
-                viewType={viewType}
-              />
+              <Suspense fallback={<LoadingPlaceholder className="py-2" />}>
+                <List
+                  tools={recommendedPlugins}
+                  unInstalledPlugins={unInstalledPlugins}
+                  onSelect={onSelect}
+                  viewType={viewType}
+                />
+              </Suspense>
               <Button
                 variant="ghost"
-                size="medium"
-                className="w-full justify-start pr-2 pl-3 text-left focus-visible:ring-inset"
+                size="md"
+                className="w-full justify-start ps-3 pe-2 text-start focus-visible:-outline-offset-2"
                 onClick={onLoadMore}
               >
-                <div className="pl-1">
+                <div className="ps-1">
                   <span
                     aria-hidden="true"
                     className="i-ri-more-line block size-4 text-text-tertiary"

@@ -1,38 +1,28 @@
-import type { ReactNode, RefObject } from 'react'
-import type { Plugin } from '../../plugins/types'
+import type { ReactNode } from 'react'
 import type { BlockEnum, ToolWithProvider } from '../types'
+import type { ListProps, ListRef } from './marketplace-plugin/list'
 import type { ToolDefaultValue, ToolValue } from './types'
-import type {
-  ListProps,
-  ListRef,
-} from '@/app/components/workflow/block-selector/marketplace-plugin/list'
+import type { Plugin } from '@/app/components/plugins/types'
 import type { OnSelectBlock } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
-import dynamic from 'next/dynamic'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
-import { getMarketplaceCategoryUrl } from '@/app/components/plugins/marketplace/utils'
-import PluginList from '@/app/components/workflow/block-selector/marketplace-plugin/list'
-import { useGetLanguage } from '@/context/i18n'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
-import { PluginCategoryEnum } from '../../plugins/types'
+import { PluginCategoryEnum } from '@/app/components/plugins/types'
+import { useGetLanguage } from '@/context/language'
+import { useMarketplace } from '@/features/marketplace/client'
 import FeaturedTools from './featured-tools'
-import { useToolTabs } from './hooks'
+import PluginList from './marketplace-plugin/list'
 import { RAGToolRecommendations } from './rag-tool-recommendations'
+import { ToolCategoryBar } from './tool-category-bar'
 import { ToolType, ViewType } from './types'
-import ViewTypeSelect from './view-type-select'
 
-const Tools = dynamic(() => import('./tools'), {
-  ssr: false,
-  loading: () => <LoadingPlaceholder className="py-2" />,
-})
+const Tools = lazy(() => import('./tools'))
 
 const marketplaceFooterClassName =
   'system-sm-medium flex h-8 flex-none items-center border-t border-divider-subtle bg-components-panel-bg-blur px-4 py-1'
@@ -69,13 +59,13 @@ function ToolCategoryEmptyState({ type }: { type: ToolType }) {
       action={
         href && tip ? (
           <Link
-            href={href}
+            to={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center rounded-md system-xs-regular text-text-tertiary hover:text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="inline-flex items-center rounded-md system-xs-regular text-text-tertiary hover:text-text-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <span>{tip}</span>
-            <span aria-hidden className="ml-0.5 i-ri-arrow-right-up-line size-3" />
+            <span aria-hidden className="ms-0.5 i-ri-arrow-right-up-line size-3" />
           </Link>
         ) : undefined
       }
@@ -131,25 +121,18 @@ function ToolBrowser({
 }: ToolBrowserProps) {
   const { t } = useTranslation(['plugin', 'tools', 'workflow'])
   const language = useGetLanguage()
-  const tabs = useToolTabs()
   const [activeTab, setActiveTab] = useState<ToolType>(ToolType.All)
   const [activeView, setActiveView] = useState<ViewType>(ViewType.flat)
   const trimmedSearchText = searchText.trim()
   const hasSearchText = trimmedSearchText.length > 0
   const hasTags = tags.length > 0
   const hasFilter = hasSearchText || hasTags
-  const marketplaceFilters = useMemo(
-    () => ({ query: trimmedSearchText, tags }),
-    [tags, trimmedSearchText],
-  )
-  const debouncedMarketplaceFilters = useDebounce(marketplaceFilters, { wait: 500 })
+  const marketplaceFilters = { query: trimmedSearchText, tags }
+  const debouncedMarketplaceFilters = useDebouncedValue(marketplaceFilters, 500)
   const isMarketplaceSearchSettled = debouncedMarketplaceFilters === marketplaceFilters
   const handleLoadMoreRAGTools = () => {
     if (!onTagsChange || tags.includes('rag')) return
     onTagsChange([...tags, 'rag'])
-  }
-  const isMatchingKeywords = (text: string, keywords: string) => {
-    return text.toLowerCase().includes(keywords.toLowerCase())
   }
   const allProviders = useMemo(
     () => [...buildInTools, ...customTools, ...workflowTools, ...mcpTools],
@@ -173,6 +156,7 @@ function ToolBrowser({
     if (activeTab === ToolType.MCP) mergedTools = mcpTools
 
     const normalizedSearch = trimmedSearchText.toLowerCase()
+    const isMatchingKeywords = (text: string) => text.toLowerCase().includes(normalizedSearch)
     const getLocalizedText = (text?: Record<string, string> | null) => {
       if (!text) return ''
 
@@ -190,7 +174,7 @@ function ToolBrowser({
     return mergedTools.reduce<ToolWithProvider[]>((acc, toolWithProvider) => {
       const providerLabel = getLocalizedText(toolWithProvider.label)
       const providerMatches = [toolWithProvider.name, providerLabel].some((text) =>
-        isMatchingKeywords(text || '', normalizedSearch),
+        isMatchingKeywords(text || ''),
       )
 
       if (providerMatches) {
@@ -200,9 +184,7 @@ function ToolBrowser({
 
       const matchedTools = toolWithProvider.tools.filter((tool) => {
         const toolLabel = getLocalizedText(tool.label)
-        return [tool.name, toolLabel].some((text) =>
-          isMatchingKeywords(text || '', normalizedSearch),
-        )
+        return [tool.name, toolLabel].some((text) => isMatchingKeywords(text || ''))
       })
 
       if (matchedTools.length > 0) {
@@ -225,31 +207,22 @@ function ToolBrowser({
     language,
   ])
 
-  const { data: enable_marketplace } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (s) => s.enable_marketplace,
-  })
-  const marketplaceSearchParams = useMemo(
-    () =>
-      enable_marketplace && hasFilter && isMarketplaceSearchSettled
-        ? {
-            query: debouncedMarketplaceFilters.query,
-            tags: debouncedMarketplaceFilters.tags,
-            category: PluginCategoryEnum.tool,
-          }
-        : undefined,
-    [debouncedMarketplaceFilters, enable_marketplace, hasFilter, isMarketplaceSearchSettled],
-  )
+  const marketplace = useMarketplace()
+  const marketplaceSearchParams =
+    marketplace && hasFilter && isMarketplaceSearchSettled
+      ? {
+          query: debouncedMarketplaceFilters.query,
+          tags: debouncedMarketplaceFilters.tags,
+          category: PluginCategoryEnum.tool,
+        }
+      : undefined
   const { data: marketplacePluginsData, isFetching: isMarketplaceFetching } =
     useMarketplacePlugins(marketplaceSearchParams)
   const installedPluginLookup = installedPluginIds ?? providerMap
-  const notInstalledPlugins = useMemo(
-    () =>
-      marketplacePluginsData?.pages.flatMap((page) =>
-        page.plugins.filter((plugin) => !installedPluginLookup.has(plugin.plugin_id)),
-      ) ?? [],
-    [marketplacePluginsData?.pages, installedPluginLookup],
-  )
+  const notInstalledPlugins =
+    marketplacePluginsData?.pages.flatMap((page) =>
+      page.plugins.filter((plugin) => !installedPluginLookup.has(plugin.plugin_id)),
+    ) ?? []
 
   const pluginRef = useRef<ListRef>(null)
   const wrapElemRef = useRef<HTMLDivElement>(null)
@@ -257,28 +230,20 @@ function ToolBrowser({
 
   const isShowRAGRecommendations = isInRAGPipeline && activeTab === ToolType.All && !hasFilter
   const hasToolsListContent = tools.length > 0 || isShowRAGRecommendations
-  const hasPluginContent = enable_marketplace && notInstalledPlugins.length > 0
+  const hasPluginContent = marketplace !== null && notInstalledPlugins.length > 0
   const isMarketplaceSearchPending =
-    enable_marketplace && hasFilter && (!isMarketplaceSearchSettled || isMarketplaceFetching)
+    marketplace !== null && hasFilter && (!isMarketplaceSearchSettled || isMarketplaceFetching)
   const shouldShowEmptyState =
     hasFilter && !isMarketplaceSearchPending && !hasToolsListContent && !hasPluginContent
   const shouldShowCategoryEmptyState =
     !hasFilter && activeTab !== ToolType.All && !hasToolsListContent
   const shouldShowFeatured =
-    showFeatured &&
-    enable_marketplace &&
-    !isInRAGPipeline &&
-    activeTab === ToolType.All &&
-    !hasFilter
-  const shouldShowMarketplaceFooter = enable_marketplace && !hasFilter
+    showFeatured && !isInRAGPipeline && activeTab === ToolType.All && !hasFilter
 
-  const handleRAGSelect = useCallback<OnSelectBlock>(
-    (type, pluginDefaultValue) => {
-      if (!pluginDefaultValue) return
-      onSelect(type, pluginDefaultValue as ToolDefaultValue)
-    },
-    [onSelect],
-  )
+  const handleRAGSelect: OnSelectBlock = (type, pluginDefaultValue) => {
+    if (!pluginDefaultValue) return
+    onSelect(type, pluginDefaultValue as ToolDefaultValue)
+  }
   const toolsListTitle = useMemo(() => {
     if (activeTab === ToolType.BuiltIn) return t(($) => $.allToolPlugins, { ns: 'tools' })
     if (activeTab === ToolType.Custom) return t(($) => $.allSwaggerAPIAsTool, { ns: 'tools' })
@@ -289,26 +254,12 @@ function ToolBrowser({
 
   return (
     <div className={cn('max-w-125', className)}>
-      <div className="flex items-center justify-between border-b border-divider-subtle px-3">
-        <div className="flex h-8 items-center space-x-1">
-          {tabs.map((tab) => (
-            <button
-              type="button"
-              className={cn(
-                'flex h-6 cursor-pointer items-center rounded-md border-0 bg-transparent px-2 hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden',
-                'text-xs font-medium text-text-secondary',
-                activeTab === tab.key && 'bg-state-base-hover-alt',
-              )}
-              key={tab.key}
-              aria-pressed={activeTab === tab.key}
-              onClick={() => setActiveTab(tab.key)}
-            >
-              {tab.name}
-            </button>
-          ))}
-        </div>
-        {isSupportGroupView && <ViewTypeSelect viewType={activeView} onChange={setActiveView} />}
-      </div>
+      <ToolCategoryBar
+        activeTab={activeTab}
+        activeView={activeView}
+        onTabChange={setActiveTab}
+        onViewChange={setActiveView}
+      />
       <div className="flex max-h-116 flex-col">
         <div
           ref={wrapElemRef}
@@ -323,9 +274,10 @@ function ToolBrowser({
                 onLoadMore={handleLoadMoreRAGTools}
               />
             )}
-            {shouldShowFeatured && (
+            {marketplace && shouldShowFeatured && (
               <>
                 <FeaturedTools
+                  marketplace={marketplace}
                   plugins={featuredPlugins}
                   providerMap={providerMap}
                   onSelect={onSelect}
@@ -345,23 +297,26 @@ function ToolBrowser({
                 <div className="px-3 pt-2 pb-1">
                   <span className="system-xs-medium text-text-primary">{toolsListTitle}</span>
                 </div>
-                <Tools
-                  className={toolContentClassName}
-                  tools={tools}
-                  onSelect={onSelect}
-                  canNotSelectMultiple={canNotSelectMultiple}
-                  onSelectMultiple={onSelectMultiple}
-                  viewType={isSupportGroupView ? activeView : ViewType.flat}
-                  hasSearchText={hasSearchText}
-                  selectedTools={selectedTools}
-                />
+                <Suspense fallback={<LoadingPlaceholder className="py-2" />}>
+                  <Tools
+                    className={toolContentClassName}
+                    tools={tools}
+                    onSelect={onSelect}
+                    canNotSelectMultiple={canNotSelectMultiple}
+                    onSelectMultiple={onSelectMultiple}
+                    viewType={isSupportGroupView ? activeView : ViewType.flat}
+                    hasSearchText={hasSearchText}
+                    selectedTools={selectedTools}
+                  />
+                </Suspense>
               </>
             )}
             {shouldShowCategoryEmptyState && <ToolCategoryEmptyState type={activeTab} />}
-            {enable_marketplace && (
+            {marketplace && (
               <PluginList
+                marketplace={marketplace}
                 ref={pluginRef}
-                wrapElemRef={wrapElemRef as RefObject<HTMLElement>}
+                wrapElemRef={wrapElemRef}
                 list={notInstalledPlugins}
                 searchText={trimmedSearchText}
                 category={PluginCategoryEnum.tool}
@@ -377,10 +332,10 @@ function ToolBrowser({
               title={t(($) => $['tabs.noPluginsFound'], { ns: 'workflow' })}
               action={
                 <Link
-                  href="https://github.com/langgenius/dify-plugins/issues/new?template=plugin_request.yaml"
+                  to="https://github.com/langgenius/dify-plugins/issues/new?template=plugin_request.yaml"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex h-6 items-center justify-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 text-xs font-medium text-components-button-secondary-accent-text shadow-xs hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="inline-flex h-6 items-center justify-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 text-xs font-medium text-components-button-secondary-accent-text shadow-xs hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 >
                   {t(($) => $['tabs.requestToCommunity'], { ns: 'workflow' })}
                 </Link>
@@ -388,16 +343,16 @@ function ToolBrowser({
             />
           )}
         </div>
-        {shouldShowMarketplaceFooter && (
+        {marketplace && !hasFilter && (
           <footer className={marketplaceFooterClassName}>
             <Link
-              className="inline-flex items-center rounded-md text-text-accent-light-mode-only focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-              href={getMarketplaceCategoryUrl(PluginCategoryEnum.tool)}
+              className="inline-flex items-center rounded-md text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              to={marketplace.category(PluginCategoryEnum.tool)}
               target="_blank"
               rel="noopener noreferrer"
             >
               <span>{t(($) => $.findMoreInMarketplace, { ns: 'plugin' })}</span>
-              <span aria-hidden className="ml-0.5 i-ri-arrow-right-up-line size-3" />
+              <span aria-hidden className="ms-0.5 i-ri-arrow-right-up-line size-3" />
             </Link>
           </footer>
         )}

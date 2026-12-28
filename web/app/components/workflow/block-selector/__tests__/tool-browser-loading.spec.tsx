@@ -1,11 +1,12 @@
-import type { ComponentType } from 'react'
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
-import { Theme } from '@/types/app'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { BlockEnum } from '../../types'
 import ToolBrowser from '../tool-browser'
 import { createToolProvider } from './factories'
+
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const moduleReady = vi.hoisted(() => {
   let resolve!: () => void
@@ -15,30 +16,21 @@ const moduleReady = vi.hoisted(() => {
   return { promise, resolve }
 })
 
-// Delay delivery at the framework boundary while keeping the real list and loader.
-vi.mock('next/dynamic', async (importOriginal) => {
-  const { default: dynamic } = await importOriginal<typeof import('next/dynamic')>()
-  return {
-    default: <P extends object>(
-      loader: () => Promise<{ default: ComponentType<P> }>,
-      options: Parameters<typeof dynamic<P>>[1],
-    ) => dynamic(() => moduleReady.promise.then(loader), options),
-  }
+// Delay delivery of the lazy list chunk while keeping the real list component.
+vi.mock('../tools', async (importOriginal) => {
+  await moduleReady.promise
+  return importOriginal<typeof import('../tools')>()
 })
 
-vi.mock('@/context/i18n', () => ({
+vi.mock('@/context/language', () => ({
   useGetLanguage: () => 'zh_Hans',
-}))
-
-vi.mock('@/hooks/use-theme', () => ({
-  default: () => ({ theme: Theme.light }),
 }))
 
 vi.mock('@/app/components/plugins/marketplace/query', () => ({
   useMarketplacePlugins: () => ({ data: undefined, isFetching: false }),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-availability', () => ({
+vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({ allowed: true }),
 }))
 
@@ -77,7 +69,10 @@ it('keeps filters usable while loading and selects from the latest filtered list
     )
     rerender(<ToolBrowser {...props} searchText="中文" />)
 
-    await act(async () => moduleReady.resolve())
+    await act(async () => {
+      moduleReady.resolve()
+      await vi.dynamicImportSettled()
+    })
 
     expect(await screen.findByText('中文工具')).toBeInTheDocument()
     expect(screen.queryByText('Other Provider')).not.toBeInTheDocument()

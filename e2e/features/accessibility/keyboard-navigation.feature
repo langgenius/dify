@@ -7,7 +7,7 @@ Feature: Keyboard navigation
     When I open the default console entry
     Then I should be on the console home
     When I focus and activate the skip navigation link with the keyboard
-    Then the console main content should have keyboard focus
+    Then tabbing next should move keyboard focus into the console main content
 
   @unauthenticated
   Scenario: Sign in by following the form tab order
