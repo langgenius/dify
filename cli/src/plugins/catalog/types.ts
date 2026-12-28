@@ -60,5 +60,5 @@ export function parseCatalog(bytes: Uint8Array): CatalogDoc {
       message: `catalog document failed validation: ${result.error.issues.map((issue) => issue.message).join('; ')}`,
     })
   }
-  return result.data as CatalogDoc
+  return result.data
 }

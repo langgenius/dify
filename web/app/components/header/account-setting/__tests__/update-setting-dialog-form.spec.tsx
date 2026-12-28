@@ -1,9 +1,9 @@
+import type { ReactElement } from 'react'
 import type { SettingsDestination } from '@/app/components/header/account-setting/query-params'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render as renderWithoutUrlState, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import {
   AUTO_UPDATE_MODE,
   AUTO_UPDATE_STRATEGY,
@@ -25,10 +25,11 @@ vi.mock('react-i18next', async () => {
         components,
       }: {
         i18nKey: string
-        components?: Record<string, React.ReactElement>
+        components?: { setTimezone?: ReactElement<{ children?: string }> }
       }) => {
         const setTimezone = components?.setTimezone
-        if (setTimezone) return React.cloneElement(setTimezone, undefined, i18nKey)
+        if (setTimezone)
+          return <setTimezone.type {...setTimezone.props}>{i18nKey}</setTimezone.type>
 
         return <span>{i18nKey}</span>
       },
@@ -49,7 +50,7 @@ const render = createNuqsTestRenderer(renderWithoutUrlState, () => ({
   searchParams: mockSettingsDestination ? { settings: mockSettingsDestination } : '',
 }))
 
-function renderForm(ui: React.ReactElement) {
+function renderForm(ui: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
   client.setQueryData(userProfileQueryOptions().queryKey, {
     profile: {

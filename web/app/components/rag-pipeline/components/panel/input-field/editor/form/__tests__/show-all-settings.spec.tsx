@@ -7,18 +7,20 @@ import ShowAllSettings from '../show-all-settings'
 it('updates the settings summary when the form type changes and opens the settings', async () => {
   const user = userEvent.setup()
   const openSettings = vi.fn()
-  const initialData: NonNullable<Parameters<typeof ShowAllSettings>[0]['initialData']> = {
+  const initialData: Record<string, unknown> & { type?: PipelineInputVarType } = {
     type: PipelineInputVarType.textInput,
   }
-  const Settings = ShowAllSettings({ initialData, handleShowAllSettings: openSettings })
   const Harness = () => {
     const form = useAppForm({ defaultValues: initialData })
     return (
       <>
-        <button onClick={() => form.setFieldValue('type', PipelineInputVarType.multiFiles)}>
+        <button
+          type="button"
+          onClick={() => form.setFieldValue('type', PipelineInputVarType.multiFiles)}
+        >
           Use file list
         </button>
-        <Settings form={form} />
+        <ShowAllSettings form={form} handleShowAllSettings={openSettings} />
       </>
     )
   }

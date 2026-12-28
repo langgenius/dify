@@ -1,10 +1,16 @@
 import type { SnippetDetail } from '@/models/snippet'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import SnippetInfoMenu from '../actions-menu'
 
-const mockReplace = vi.fn()
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const mockDownloadBlob = vi.fn()
 const mockToastSuccess = vi.fn()
 const mockToastError = vi.fn()
@@ -14,12 +20,6 @@ const mockDeleteMutate = vi.fn()
 let mockWorkspacePermissionKeys: string[] = ['snippets.create_and_modify', 'snippets.management']
 const render = (ui: React.ReactElement) =>
   renderWithConsoleQuery(ui, { workspacePermissionKeys: mockWorkspacePermissionKeys })
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    replace: mockReplace,
-  }),
-}))
 
 vi.mock('@/utils/download', () => ({
   downloadBlob: (args: { data: Blob; fileName: string }) => mockDownloadBlob(args),
@@ -44,10 +44,10 @@ const mockSnippet: SnippetDetail = {
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.customizedSnippets.bySnippetId.patch': (...args: unknown[]) =>
         mockUpdateMutate(...args),
       'workspaces.current.customizedSnippets.bySnippetId.delete': (...args: unknown[]) =>
@@ -163,7 +163,7 @@ describe('SnippetInfoMenu', () => {
       await user.click(screen.getByText('snippet.menu.exportSnippet'))
 
       await waitFor(() => {
-        expect(mockToastError).toHaveBeenCalledWith('snippet.exportFailed')
+        expect(mockToastError).toHaveBeenCalledWith('export failed')
       })
     })
   })
@@ -187,7 +187,7 @@ describe('SnippetInfoMenu', () => {
       await waitFor(() =>
         expect(mockDeleteMutate).toHaveBeenCalledWith({ params: { snippet_id: mockSnippet.id } }),
       )
-      await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/snippets'))
+      await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/snippets'))
       expect(mockToastSuccess).toHaveBeenCalledWith('snippet.deleted')
     })
   })

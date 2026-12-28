@@ -2,39 +2,34 @@ import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactFlowInstance } from 'reactflow'
 import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { act, waitFor } from '@testing-library/react'
-import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { createRef, useImperativeHandle } from 'react'
-import { useReactFlow } from 'reactflow'
-import WorkflowWithDefaultContext, { Workflow } from '@/app/components/workflow'
+import ReactFlow, { ReactFlowProvider, useEdgesState, useNodesState, useReactFlow } from 'reactflow'
 import {
   createEdge,
   createNode,
   createStartNode,
 } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { CUSTOM_NODE } from '@/app/components/workflow/constants'
+import { useWorkflowDataUpdateSubscription } from '@/app/components/workflow/hooks/use-workflow-data-update-subscription'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { consoleQuery } from '@/service/console'
-import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { seedToolProviders } from '@/test/console/tool-providers'
+import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import { useWorkflowRefreshDraft } from '../use-workflow-refresh-draft'
 
-const { fetchDraft } = vi.hoisted(() => ({
-  fetchDraft: vi.fn<(url: string) => Promise<FetchWorkflowDraftResponse>>(),
-}))
+const nodeTypes = {
+  [CUSTOM_NODE]: ({ data }: { data: { title?: string } }) => <div>{data.title}</div>,
+}
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/app/app-1/workflow',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+const { fetchDraft } = vi.hoisted(() => ({
+  fetchDraft: vi.fn<(appId: string) => Promise<FetchWorkflowDraftResponse>>(),
 }))
 
 vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
-  fetchWorkflowDraft: fetchDraft,
+  fetchAppWorkflowDraft: fetchDraft,
   fetchAllInspectVars: async () => [],
 }))
 
@@ -90,48 +85,41 @@ const draftResponse: FetchWorkflowDraftResponse = {
 }
 
 function setup(mode: AppMode = 'advanced-chat') {
-  const { queryClient } = createConsoleQueryWrapper({
-    systemFeatures: { enable_collaboration_mode: false },
-    appDslVersion: '0.6.0',
-  })
-  seedModelProviderQueries(queryClient)
-  seedToolProviders(queryClient, {
-    builtInTools: [],
-    customTools: [],
-    workflowTools: [],
-    mcpTools: [],
-  })
-  queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
-  queryClient.setQueryData(consoleQuery.workspaces.current.agentProviders.get.queryKey(), [])
-  queryClient.setQueryData(consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }), [])
-
   const refresh = createRef<ReturnType<typeof useWorkflowRefreshDraft>>()
   const flow = createRef<ReactFlowInstance>()
   function RefreshProbe() {
+    const [nodes, setNodes] = useNodesState(localNodes)
+    const [edges, setEdges] = useEdgesState(localEdges)
+    useWorkflowDataUpdateSubscription({ setNodes, setEdges })
     const hook = useWorkflowRefreshDraft()
     const canvas = useReactFlow()
     useImperativeHandle(refresh, () => hook, [hook])
     useImperativeHandle(flow, () => canvas, [canvas])
-    return null
+    return (
+      <div style={{ width: 800, height: 600 }}>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          defaultViewport={localViewport}
+        />
+      </div>
+    )
   }
 
   const rendered = renderWorkflowComponent(
-    <NuqsTestingAdapter>
-      <EventEmitterContextProvider>
-        <WorkflowWithDefaultContext nodes={localNodes} edges={localEdges}>
-          <Workflow nodes={localNodes} edges={localEdges} viewport={localViewport}>
-            <RefreshProbe />
-          </Workflow>
-        </WorkflowWithDefaultContext>
-      </EventEmitterContextProvider>
-    </NuqsTestingAdapter>,
+    <EventEmitterContextProvider>
+      <ReactFlowProvider>
+        <RefreshProbe />
+      </ReactFlowProvider>
+    </EventEmitterContextProvider>,
     {
-      queryClient,
       resource: { kind: 'app', appId: 'app-1', mode: mode === 'advanced-chat' ? mode : 'workflow' },
       initialStoreState: {
         nodes: localNodes,
         isWorkflowDataLoaded: true,
         syncWorkflowDraftHash: 'local-hash',
+        syncWorkflowDraftIsEmpty: false,
       },
     },
   )
@@ -166,19 +154,21 @@ describe('useWorkflowRefreshDraft', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it.each([undefined, false, true])(
     'refreshes draft metadata and respects notUpdateCanvas=%s',
     async (notUpdateCanvas) => {
       const { flow, refresh, store } = setup()
+      store.setState({ syncWorkflowDraftIsEmpty: true })
       await expectGraph(flow, ['local-start', 'local-code'], ['local-edge'], localViewport)
 
       await act(async () => {
         expect(await refresh.current!.handleRefreshWorkflowDraft(notUpdateCanvas)).toBe(true)
       })
 
-      expect(fetchDraft).toHaveBeenCalledWith('/apps/app-1/workflows/draft')
+      expect(fetchDraft).toHaveBeenCalledWith('app-1')
       await expectGraph(
         flow,
         notUpdateCanvas ? ['local-start', 'local-code'] : ['saved-start', 'saved-code'],
@@ -187,6 +177,7 @@ describe('useWorkflowRefreshDraft', () => {
       )
       expect(store.getState()).toMatchObject({
         syncWorkflowDraftHash: 'server-hash',
+        syncWorkflowDraftIsEmpty: false,
         isSyncingWorkflowDraft: false,
         isWorkflowDataLoaded: true,
       })
@@ -214,6 +205,7 @@ describe('useWorkflowRefreshDraft', () => {
     await expectGraph(flow, ['local-start', 'local-code'], ['local-edge'], localViewport)
     expect(store.getState()).toMatchObject({
       syncWorkflowDraftHash: 'local-hash',
+      syncWorkflowDraftIsEmpty: false,
       environmentVariables: [],
       conversationVariables: [],
     })
@@ -316,35 +308,37 @@ describe('useWorkflowRefreshDraft', () => {
     })
   })
 
-  it.each(['workflow', 'advanced-chat'] as const)(
-    'restores the appropriate empty canvas for %s',
-    async (mode) => {
-      fetchDraft.mockResolvedValue({ ...draftResponse, graph: { nodes: [], edges: [] } })
-      const { flow, refresh } = setup(mode)
-
-      await act(async () => {
-        await refresh.current!.handleRefreshWorkflowDraft()
-      })
-
-      await waitFor(() => {
-        const nodes = flow.current!.getNodes()
-        if (mode === 'workflow') {
-          expect(nodes).toEqual([
-            expect.objectContaining({
-              data: expect.objectContaining({
-                type: BlockEnum.StartPlaceholder,
-                selected: true,
-              }),
-            }),
-          ])
-        } else {
-          expect(nodes).toEqual([])
-        }
-        expect(flow.current!.getEdges()).toEqual([])
-        expect(flow.current!.getViewport()).toEqual({ x: 0, y: 0, zoom: 1 })
-      })
+  it.each([
+    {
+      mode: 'workflow' as const,
+      expectedNodes: [
+        expect.objectContaining({
+          data: expect.objectContaining({
+            type: BlockEnum.StartPlaceholder,
+            selected: true,
+          }),
+        }),
+      ],
     },
-  )
+    {
+      mode: 'advanced-chat' as const,
+      expectedNodes: [],
+    },
+  ])('restores the appropriate empty canvas for $mode', async ({ mode, expectedNodes }) => {
+    fetchDraft.mockResolvedValue({ ...draftResponse, graph: { nodes: [], edges: [] } })
+    const { flow, refresh, store } = setup(mode)
+
+    await act(async () => {
+      await refresh.current!.handleRefreshWorkflowDraft()
+    })
+
+    await waitFor(() => {
+      expect(flow.current!.getNodes()).toEqual(expectedNodes)
+      expect(flow.current!.getEdges()).toEqual([])
+      expect(flow.current!.getViewport()).toEqual({ x: 0, y: 0, zoom: 1 })
+    })
+    expect(store.getState().syncWorkflowDraftIsEmpty).toBe(true)
+  })
 
   it('restores the previously loaded state and releases the sync guard after failure', async () => {
     const deferred = createDeferred<FetchWorkflowDraftResponse>()
@@ -368,7 +362,40 @@ describe('useWorkflowRefreshDraft', () => {
       isWorkflowDataLoaded: true,
       isSyncingWorkflowDraft: false,
       syncWorkflowDraftHash: 'local-hash',
+      syncWorkflowDraftIsEmpty: false,
     })
     await expectGraph(flow, ['local-start', 'local-code'], ['local-edge'], localViewport)
+  })
+
+  const draftUnavailable = () =>
+    createHttpError(
+      { status: 500, statusText: '', headers: new Headers() },
+      { message: 'Draft unavailable' },
+    )
+
+  it('reports a failed refresh with the server message', async () => {
+    const toastError = vi.spyOn(toast, 'error')
+    fetchDraft.mockRejectedValue(draftUnavailable())
+    const { refresh } = setup()
+
+    await act(async () => {
+      expect(await refresh.current!.handleRefreshWorkflowDraft()).toBe(false)
+    })
+
+    expect(toastError).toHaveBeenCalledExactlyOnceWith('Draft unavailable')
+  })
+
+  it('keeps a failed collaboration reload silent', async () => {
+    const toastError = vi.spyOn(toast, 'error')
+    fetchDraft.mockRejectedValue(draftUnavailable())
+    const { refresh } = setup()
+
+    await act(async () => {
+      expect(
+        await refresh.current!.handleRefreshWorkflowDraft(false, { shouldApply: () => true }),
+      ).toBe(false)
+    })
+
+    expect(toastError).not.toHaveBeenCalled()
   })
 })
