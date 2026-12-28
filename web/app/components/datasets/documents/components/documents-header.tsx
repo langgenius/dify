@@ -1,10 +1,8 @@
-'use client'
-import type { FC } from 'react'
+import type { SortType } from '@/app/components/datasets/documents/status-filter'
 import type {
   BuiltInMetadataItem,
   MetadataItemWithValueLength,
 } from '@/app/components/datasets/metadata/types'
-import type { SortType } from '@/service/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -59,7 +57,7 @@ type DocumentsHeaderProps = {
   onAddDocument: () => void
 }
 
-const DocumentsHeader: FC<DocumentsHeaderProps> = ({
+const DocumentsHeader = ({
   datasetId,
   dataSourceType,
   embeddingAvailable,
@@ -84,7 +82,7 @@ const DocumentsHeader: FC<DocumentsHeaderProps> = ({
   onDeleteMetaData,
   onBuiltInEnabledChange,
   onAddDocument,
-}) => {
+}: DocumentsHeaderProps) => {
   const { t } = useTranslation(['dataset', 'datasetDocuments'])
   const statusFilterId = useId()
   const statusFilterLabelId = useId()
@@ -94,35 +92,28 @@ const DocumentsHeader: FC<DocumentsHeaderProps> = ({
   const isDataSourceNotion = dataSourceType === DataSourceType.NOTION
   const isDataSourceWeb = dataSourceType === DataSourceType.WEB
 
-  const statusFilterItems: SelectOption[] = useMemo(
-    () => [
-      { value: 'all', name: t(($) => $['list.index.all'], { ns: 'datasetDocuments' }) as string },
-      { value: 'queuing', name: DOC_INDEX_STATUS_MAP.queuing.text },
-      { value: 'indexing', name: DOC_INDEX_STATUS_MAP.indexing.text },
-      { value: 'paused', name: DOC_INDEX_STATUS_MAP.paused.text },
-      { value: 'error', name: DOC_INDEX_STATUS_MAP.error.text },
-      { value: 'available', name: DOC_INDEX_STATUS_MAP.available.text },
-      { value: 'enabled', name: DOC_INDEX_STATUS_MAP.enabled.text },
-      { value: 'disabled', name: DOC_INDEX_STATUS_MAP.disabled.text },
-      { value: 'archived', name: DOC_INDEX_STATUS_MAP.archived.text },
-    ],
-    [DOC_INDEX_STATUS_MAP, t],
-  )
+  const statusFilterItems: SelectOption[] = [
+    { value: 'all', name: t(($) => $['list.index.all'], { ns: 'datasetDocuments' }) as string },
+    { value: 'queuing', name: DOC_INDEX_STATUS_MAP.queuing.text },
+    { value: 'indexing', name: DOC_INDEX_STATUS_MAP.indexing.text },
+    { value: 'paused', name: DOC_INDEX_STATUS_MAP.paused.text },
+    { value: 'error', name: DOC_INDEX_STATUS_MAP.error.text },
+    { value: 'available', name: DOC_INDEX_STATUS_MAP.available.text },
+    { value: 'enabled', name: DOC_INDEX_STATUS_MAP.enabled.text },
+    { value: 'disabled', name: DOC_INDEX_STATUS_MAP.disabled.text },
+    { value: 'archived', name: DOC_INDEX_STATUS_MAP.archived.text },
+  ]
 
-  const sortItems = useMemo(
-    () =>
-      [
-        {
-          value: 'created_at',
-          name: t(($) => $['list.sort.uploadTime'], { ns: 'datasetDocuments' }) as string,
-        },
-        {
-          value: 'hit_count',
-          name: t(($) => $['list.sort.hitCount'], { ns: 'datasetDocuments' }) as string,
-        },
-      ] as const,
-    [t],
-  )
+  const sortItems = [
+    {
+      value: 'created_at',
+      name: t(($) => $['list.sort.uploadTime'], { ns: 'datasetDocuments' }) as string,
+    },
+    {
+      value: 'hit_count',
+      name: t(($) => $['list.sort.hitCount'], { ns: 'datasetDocuments' }) as string,
+    },
+  ] as const
 
   // Determine add button text based on data source type
   const addButtonText = useMemo(() => {
@@ -213,7 +204,7 @@ const DocumentsHeader: FC<DocumentsHeaderProps> = ({
           />
           {embeddingAvailable && canAddDocument && (
             <Button variant="primary" onClick={onAddDocument} className="shrink-0">
-              <span className="i-heroicons-plus-solid size-4 stroke-current" />
+              <span aria-hidden="true" className="i-ri-add-line size-4" />
               {addButtonText}
             </Button>
           )}

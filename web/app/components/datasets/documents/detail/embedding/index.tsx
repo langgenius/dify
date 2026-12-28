@@ -1,9 +1,7 @@
-import type { FC } from 'react'
 import type { IndexingType } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -18,7 +16,7 @@ import {
   usePauseIndexing,
   useResumeIndexing,
 } from './hooks/use-embedding-status'
-import EmbeddingSkeleton from './skeleton'
+import { EmbeddingSkeleton } from './skeleton'
 
 type EmbeddingDetailProps = {
   datasetId?: string
@@ -27,16 +25,15 @@ type EmbeddingDetailProps = {
   retrievalMethod?: RETRIEVE_METHOD
   detailUpdate: VoidFunction
 }
-const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
+const EmbeddingDetail = ({
   datasetId: dstId,
   documentId: docId,
   detailUpdate,
   indexingType,
   retrievalMethod,
-}) => {
+}: EmbeddingDetailProps) => {
   const { t } = useTranslation(['common'])
-  const contextDatasetId = useDocumentContext((s) => s.datasetId)
-  const contextDocumentId = useDocumentContext((s) => s.documentId)
+  const { datasetId: contextDatasetId, documentId: contextDocumentId } = useDocumentContext()
   const datasetId = dstId ?? contextDatasetId
   const documentId = docId ?? contextDocumentId
   const {
@@ -59,17 +56,14 @@ const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
       enabled: !!documentId,
     }),
   )
-  const handleSuccess = useCallback(() => {
+  const handleSuccess = () => {
     toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
-  }, [t])
-  const handleError = useCallback(
-    (error: unknown) => {
-      toast.error(
-        getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
-      )
-    },
-    [t],
-  )
+  }
+  const handleError = (error: unknown) => {
+    toast.error(
+      getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+    )
+  }
   const pauseMutation = usePauseIndexing({
     meta: { errorToast: false },
     datasetId,
@@ -91,12 +85,12 @@ const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
     },
     onError: handleError,
   })
-  const handlePause = useCallback(() => {
+  const handlePause = () => {
     pauseMutation.mutate()
-  }, [pauseMutation])
-  const handleResume = useCallback(() => {
+  }
+  const handleResume = () => {
     resumeMutation.mutate()
-  }, [resumeMutation])
+  }
   return (
     <>
       <div className="flex flex-col gap-y-2 px-16 py-12">
@@ -128,8 +122,8 @@ const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
           retrievalMethod={retrievalMethod}
         />
       </div>
-      <EmbeddingSkeleton />
+      {!isPaused && !isError && <EmbeddingSkeleton />}
     </>
   )
 }
-export default React.memo(EmbeddingDetail)
+export default memo(EmbeddingDetail)

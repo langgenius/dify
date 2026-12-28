@@ -1,6 +1,6 @@
 import { keepPreviousData } from '@tanstack/react-query'
-import { consoleClient, consoleQuery } from '@/service/console'
-import { isNotFoundError } from '@/service/http-error'
+import { consoleClient, consoleQuery } from './console'
+import { isNotFoundError } from './http-error'
 
 type SnippetListParams = {
   page?: number

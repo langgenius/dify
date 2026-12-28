@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { providerSupportsCredits } from '../supports-credits'
 
 type CreditAwareProvider = NonNullable<Parameters<typeof providerSupportsCredits>[0]>

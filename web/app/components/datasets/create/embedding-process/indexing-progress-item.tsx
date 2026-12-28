@@ -1,8 +1,7 @@
 import type { DocumentStatusResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { ComponentProps, FC } from 'react'
+import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { RiCheckboxCircleFill } from '@remixicon/react'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import NotionIcon from '@/app/components/base/notion-icon'
@@ -19,11 +18,16 @@ type IndexingProgressItemProps = {
 }
 
 // Status icon component for completed/error states
-const StatusIcon: FC<{ status: string; error?: string }> = ({ status, error }) => {
+const StatusIcon = ({ status, error }: { status: string; error?: string }) => {
   const { t } = useTranslation(['common'])
 
   if (status === 'completed')
-    return <RiCheckboxCircleFill aria-hidden="true" className="size-4 shrink-0 text-text-success" />
+    return (
+      <span
+        aria-hidden="true"
+        className="i-ri-checkbox-circle-fill size-4 shrink-0 text-text-success"
+      />
+    )
 
   if (status === 'error') {
     const errorLabel = error || t(($) => $.error, { ns: 'common' })
@@ -51,11 +55,15 @@ const StatusIcon: FC<{ status: string; error?: string }> = ({ status, error }) =
 }
 
 // Source type icon component
-const SourceTypeIcon: FC<{
+const SourceTypeIcon = ({
+  sourceType,
+  name,
+  notionIcon,
+}: {
   sourceType?: DataSourceType
   name?: string
   notionIcon?: ComponentProps<typeof NotionIcon>['src']
-}> = ({ sourceType, name, notionIcon }) => {
+}) => {
   if (sourceType === DataSourceType.FILE) {
     return (
       <DocumentFileIcon size="sm" className="shrink-0" name={name} extension={getFileType(name)} />
@@ -69,12 +77,12 @@ const SourceTypeIcon: FC<{
   return null
 }
 
-const IndexingProgressItem: FC<IndexingProgressItemProps> = ({
+const IndexingProgressItem = ({
   detail,
   name,
   sourceType,
   notionIcon,
-}) => {
+}: IndexingProgressItemProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const nameId = useId()
   const isEmbedding = isSourceEmbedding(detail)

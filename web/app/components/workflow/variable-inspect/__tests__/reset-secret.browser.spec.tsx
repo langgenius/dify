@@ -3,6 +3,7 @@ import { I18nextProvider, initReactI18next } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { createErrorToastCaches } from '@/app/query-error-toast'
+import common from '@/i18n/locales/en-US/common.json'
 import requestErrors from '@/i18n/locales/en-US/request-errors.json'
 import workflowDebug from '@/i18n/locales/en-US/workflow-debug.json'
 import { TEST_APP_ID } from '@/test/console/ids'
@@ -49,7 +50,7 @@ async function openVariable(edited: boolean) {
   await i18n.init({
     lng: 'en-US',
     keySeparator: false,
-    resources: { 'en-US': { requestErrors, workflowDebug } },
+    resources: { 'en-US': { common, requestErrors, workflowDebug } },
   })
   const { queryClient } = createConsoleQueryWrapper({
     queryClient: createTestQueryClient(undefined, { caches: createErrorToastCaches() }),

@@ -5,7 +5,7 @@ export function CheckboxReadOnlyDemo() {
   return (
     <Field name="requireCitations" className="w-full max-w-80">
       <FieldLabel className="flex items-start gap-2">
-        <Checkbox defaultChecked readOnly className="mt-0.5" />
+        <Checkbox defaultChecked readOnly />
         Require source citations in published replies
       </FieldLabel>
       <FieldDescription className="ps-6">

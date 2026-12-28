@@ -468,8 +468,8 @@ class DifyStreamedResponse(StreamedResponse):
             if chunk.delta.usage is not None:
                 self._dify_usage = chunk.delta.usage
                 self._usage: RequestUsage = _map_usage(chunk.delta.usage)
-            if chunk.delta.finish_reason is not None:
-                self.finish_reason: FinishReason | None = _normalize_finish_reason(chunk.delta.finish_reason)
+            if (finish_reason := _normalize_finish_reason(chunk.delta.finish_reason)) is not None:
+                self.finish_reason = finish_reason
 
             tool_call_ids = self._allocate_chunk_tool_call_ids(
                 chunk.delta.message.tool_calls,
@@ -1036,13 +1036,58 @@ def _map_usage(usage: LLMUsage) -> RequestUsage:
     return RequestUsage(input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens)
 
 
-def _normalize_finish_reason(finish_reason: str) -> FinishReason:
-    lowered = finish_reason.lower()
-    if lowered in {"stop", "length", "content_filter", "error", "tool_call"}:
-        return cast(FinishReason, lowered)
-    if lowered in {"tool_calls", "function_call", "function_calls"}:
-        return "tool_call"
-    return "error"
+# Dify model plugins forward raw provider stop reasons (e.g. Anthropic, Gemini, Bedrock)
+# through the LLM gateway, so normalize them to Pydantic AI's FinishReason literals here
+# at the adapter boundary without changing plugin or gateway contracts.
+_FINISH_REASON_MAP: dict[str, FinishReason] = {
+    # stop
+    "stop": "stop",
+    "end_turn": "stop",
+    "stop_sequence": "stop",
+    "compaction": "stop",
+    "completed": "stop",
+    "complete": "stop",
+    "eos_token": "stop",
+    # length
+    "length": "length",
+    "max_tokens": "length",
+    "max_output_tokens": "length",
+    "model_context_window_exceeded": "length",
+    "model_length": "length",
+    "continuation": "length",
+    # tool_call
+    "tool_call": "tool_call",
+    "tool_calls": "tool_call",
+    "function_call": "tool_call",
+    "function_calls": "tool_call",
+    "tool_use": "tool_call",
+    # content_filter
+    "content_filter": "content_filter",
+    "refusal": "content_filter",
+    "content_filtered": "content_filter",
+    "guardrail_intervened": "content_filter",
+    "safety": "content_filter",
+    "recitation": "content_filter",
+    "blocklist": "content_filter",
+    "prohibited_content": "content_filter",
+    "spii": "content_filter",
+    "image_safety": "content_filter",
+    "image_prohibited_content": "content_filter",
+    "image_recitation": "content_filter",
+    "model_armor": "content_filter",
+    "sensitive": "content_filter",
+}
+
+
+def _normalize_finish_reason(finish_reason: str | None) -> FinishReason | None:
+    """Normalize a provider finish reason, returning ``None`` for absent or blank values.
+
+    Blank strings are treated as absent so trailing usage-only chunks with ``finish_reason=""``
+    do not overwrite an earlier finish reason with ``"error"``.
+    """
+    if finish_reason is None or not (normalized := finish_reason.strip().lower()):
+        return None
+    return _FINISH_REASON_MAP.get(normalized, "error")
 
 
 def _normalize_tool_call_id(tool_call_id: str | None) -> str | None:

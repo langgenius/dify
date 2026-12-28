@@ -239,7 +239,7 @@ it('replaces an external agent with a Dify agent and removes its failure branch'
   await expect.element(picker).not.toBeInTheDocument()
 })
 
-it('uses the same Change picker on a Dify node to select an external agent', async () => {
+it('switches a Dify node to an external agent with error handling set to None', async () => {
   const graph = createExternalAgentWorkflowGraph()
   const node = graph.nodes.find((node) => node.id === 'external-agent')!
   const difyData: AgentV2NodeType = {
@@ -280,7 +280,7 @@ it('uses the same Change picker on a Dify node to select an external agent', asy
     }),
   )
   const { panel: difyPanel } = await setup({ graph })
-  await expect.element(difyPanel).toBeVisible()
+  await expect.element(difyPanel.getByRole('button', { name: 'None', exact: true })).toBeVisible()
   await difyPanel.getByRole('button', { name: 'Change', exact: true }).click()
   const difyPicker = page.getByRole('dialog', { name: 'Select an agent', exact: true })
   await expect.element(difyPicker.getByRole('tab', { name: 'Dify', exact: true })).toBeVisible()
@@ -289,10 +289,12 @@ it('uses the same Change picker on a Dify node to select an external agent', asy
   await difyPicker.getByRole('button', { name: /Document Review Agent/ }).click()
   await expect
     .element(
-      page.getByRole('region', {
-        name: 'Document Review Agent Node configuration panel',
-        exact: true,
-      }),
+      page
+        .getByRole('region', {
+          name: 'Document Review Agent Node configuration panel',
+          exact: true,
+        })
+        .getByRole('button', { name: 'None', exact: true }),
     )
     .toBeVisible()
   const saved = await saveDraft({
@@ -304,11 +306,11 @@ it('uses the same Change picker on a Dify node to select an external agent', asy
     agent_task: 'Keep this task',
     agent_declared_outputs: [{ name: 'text', type: 'string', required: true }],
     external_wait: expect.objectContaining({ enabled: true, wait_seconds: 600 }),
-    error_strategy: 'fail-branch',
   })
   const externalNode = (saved.graph as WorkflowDataUpdater).nodes.find(
     (node) => node.id === 'external-agent',
   )!
+  expect(externalNode.data).not.toHaveProperty('error_strategy')
   expect(externalNode.data).not.toHaveProperty('agent_output_routes')
   expect(externalNode.data).not.toHaveProperty('_targetBranches')
   expect((saved.graph as WorkflowDataUpdater).edges).not.toContainEqual(
@@ -391,7 +393,11 @@ it('keeps the external agent and its settings when inline creation fails', async
   const originalOutputs = [{ name: 'external_summary', type: 'string' as const, required: false }]
   const { panel } = await setup({
     graph: createExternalAgentWorkflowGraph({
-      nodeData: { agent_task: 'Keep this task', agent_declared_outputs: originalOutputs },
+      nodeData: {
+        agent_task: 'Keep this task',
+        agent_declared_outputs: originalOutputs,
+        error_strategy: 'fail-branch',
+      },
     }),
   })
   await panel.getByRole('button', { name: 'Change', exact: true }).click()

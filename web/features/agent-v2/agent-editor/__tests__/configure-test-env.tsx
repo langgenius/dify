@@ -1,6 +1,7 @@
 import type {
   AgentConfigSnapshotDetailResponse,
   AgentSoulConfig,
+  CallTargetReferencesResponse,
   MessageDetailResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type userEvent from '@testing-library/user-event'
@@ -14,22 +15,32 @@ import { createStore, Provider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
+import { createExternalAgentCapabilities } from '@/test/console/external-agents'
 import {
   createDefaultModelFixture,
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAgentFixture } from '@/test/fixtures/agent'
-import { renderWithNuqs } from '@/test/nuqs-testing'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { renderWithNuqs as renderWithNuqsWithoutRouter } from '@/test/nuqs-testing'
 import { AgentConfigurePage } from '../roster-page'
+
+const navigation = createTestNavigation({
+  url: '/agents/agent-1/configure',
+  params: { agentId: 'agent-1' },
+})
+const renderWithNuqs = createRouterTestRenderer(renderWithNuqsWithoutRouter, navigation)
 
 const ssePost = vi.hoisted(() => vi.fn<import('@/test/stream-recorder').RecordedStreamCall>())
 const api = vi.hoisted(() => ({
   getAgent: vi.fn(),
   getComposer: vi.fn(),
+  getCallAgentReferences: vi.fn<() => Promise<CallTargetReferencesResponse>>(),
   getBuildDraft: vi.fn(),
   getVersion: vi.fn(),
   getVersions: vi.fn(),
@@ -45,14 +56,16 @@ const api = vi.hoisted(() => ({
   track: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
+  dismiss: vi.fn(),
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ agentId: 'agent-1' }),
-  usePathname: () => '/agents/agent-1/configure',
+vi.mock('@/app/notifications', () => ({
+  toast: { error: api.error, success: api.success, dismiss: api.dismiss },
 }))
-vi.mock('@/app/notifications', () => ({ toast: { error: api.error, success: api.success } }))
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.track }))
+// boundary: decorative 4,608-cell dot grid texture has no interactive contract and dominates happy-dom render cost.
+vi.mock('../build-grid-texture', () => ({
+  AgentBuildGridTexture: () => null,
+}))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
   return createStreamRecorder({ post: ssePost, get: vi.fn() })
@@ -82,6 +95,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'agent.byAgentId.get': api.getAgent,
       'agent.byAgentId.composer.get': api.getComposer,
+      'agent.byAgentId.composer.callAgents.references.get': api.getCallAgentReferences,
       'agent.byAgentId.buildDraft.get': api.getBuildDraft,
       'agent.byAgentId.versions.byVersionId.get': api.getVersion,
       'agent.byAgentId.composer.put': api.saveComposer,
@@ -94,6 +108,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'agent.byAgentId.chatMessages.get': api.history,
       'agent.byAgentId.versions.get': api.getVersions,
       'agent.byAgentId.referencingWorkflows.get': async () => ({ data: [] }),
+      'externalAgents.capabilities.get': async () => createExternalAgentCapabilities(),
       'workspaces.current.modelProviders.byProvider.models.parameterRules.get': async () => ({
         data: [],
       }),
@@ -103,6 +118,7 @@ vi.mock('@/service/console', async (importOriginal) => {
         binary: false,
         truncated: false,
       }),
+      'agent.byAgentId.difyctlPat.get': async () => ({ enabled: false }),
       'agent.byAgentId.sandbox.get': async () => ({ workspace_cwd: '.' }),
       'agent.byAgentId.sandbox.files.get': async () => ({
         path: '.',
@@ -211,6 +227,7 @@ export function setupConfigureTest() {
     options.getAbortController?.(new AbortController())
   })
   api.getBuildDraft.mockRejectedValue(createHttpError(new Response(null, { status: 404 })))
+  api.getCallAgentReferences.mockResolvedValue({ items: [] })
   api.getVersion.mockResolvedValue(publishedVersion)
   api.getVersions.mockResolvedValue({ data: [publishedVersion] })
   api.saveComposer.mockImplementation(async (input) => createComposer(input.body.agent_soul))
@@ -240,6 +257,7 @@ export function createEnvironment({
   previewEnabled = true,
   permissions = Object.values(AgentPermission),
   conversationId = 'old-build',
+  refreshAfterWrites = false,
 }: {
   composer?: ReturnType<typeof createComposer> | null
   buildDraft?: ReturnType<typeof createBuildDraft>
@@ -247,8 +265,13 @@ export function createEnvironment({
   previewEnabled?: boolean
   permissions?: string[]
   conversationId?: string | null
+  /** Refresh the agent's queries after each write, like the app's QueryClient does. */
+  refreshAfterWrites?: boolean
 } = {}) {
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
+    ...(refreshAfterWrites && {
+      queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
+    }),
     systemFeatures: { deployment_edition: edition, license: { status: 'lost' } },
     features: {
       agent_preview_enabled: previewEnabled,
@@ -307,7 +330,7 @@ export function createEnvironment({
     const view = renderWithNuqs(ui(), { searchParams, hasMemory: true })
     return { ...view, show: (visible: boolean) => view.rerender(ui(visible)) }
   }
-  return { queryClient, render }
+  return { queryClient, render, ui }
 }
 
 export async function send(

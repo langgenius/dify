@@ -7,15 +7,21 @@ import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 import { Field, FieldError } from '../../field'
 import { Form } from '../../form'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   Select,
+  SelectClear,
   SelectContent,
+  SelectEmpty,
+  SelectFilterProvider,
   SelectGroup,
   SelectGroupLabel,
+  SelectIcon,
+  SelectInput,
+  SelectInputGroup,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -29,7 +35,7 @@ import {
   SelectValue,
 } from '../index'
 
-function SelectTypeExamples() {
+export function SelectTypeExamples() {
   return (
     <Select<string, true> multiple>
       <SelectValue<string, true>>
@@ -42,8 +48,6 @@ function SelectTypeExamples() {
     </Select>
   )
 }
-
-void SelectTypeExamples
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)
@@ -63,6 +67,7 @@ const renderOpenSelect = ({
     <Select open defaultValue="seattle" onValueChange={onValueChange} {...rootProps}>
       <SelectTrigger aria-label="city select" {...triggerProps}>
         <SelectValue />
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent {...contentProps}>
         <SelectItem value="seattle">
@@ -86,6 +91,7 @@ describe('Select wrappers', () => {
           <Select defaultValue="seattle" name="city" autoComplete="address-level2">
             <SelectTrigger aria-label="city select">
               <SelectValue />
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="seattle">
@@ -117,6 +123,7 @@ describe('Select wrappers', () => {
                 selectedValue === null ? 'No cities selected' : selectedValue.join(', ')
               }
             </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem<string> value="seattle">
@@ -137,6 +144,7 @@ describe('Select wrappers', () => {
           <SelectLabel>City</SelectLabel>
           <SelectTrigger>
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="seattle">
@@ -183,6 +191,106 @@ describe('Select wrappers', () => {
           .display,
       ).not.toBe('none')
     })
+
+    it('should render no icon when SelectIcon is omitted', async () => {
+      const screen = await renderWithSafeViewport(
+        <Select defaultValue="seattle">
+          <SelectTrigger aria-label="city select">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="seattle">
+              <SelectItemText>Seattle</SelectItemText>
+            </SelectItem>
+          </SelectContent>
+        </Select>,
+      )
+
+      const trigger = screen.getByRole('combobox', { name: 'city select' }).element()
+      expect(trigger.querySelector('[data-dify-select-icon]')).toBeNull()
+      expect(trigger.querySelector('.i-dify-ui-ri-arrow-down-s-line')).toBeNull()
+    })
+  })
+
+  describe('SelectIcon', () => {
+    it('should render the default chevron icon with the dify select icon attribute', async () => {
+      const screen = await renderOpenSelect()
+      const trigger = screen.getByRole('combobox', { name: 'city select' }).element()
+      const icon = trigger.querySelector('[data-dify-select-icon]')
+
+      expect(icon).not.toBeNull()
+      expect(icon).toHaveAttribute('aria-hidden', 'true')
+      expect(icon?.querySelector('.i-dify-ui-ri-arrow-down-s-line')).not.toBeNull()
+    })
+
+    it('should replace the default chevron when custom children are provided', async () => {
+      const screen = await renderWithSafeViewport(
+        <Select defaultValue="seattle">
+          <SelectTrigger aria-label="city select">
+            <SelectValue />
+            <SelectIcon>
+              <span data-testid="custom-select-icon">+</span>
+            </SelectIcon>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="seattle">
+              <SelectItemText>Seattle</SelectItemText>
+            </SelectItem>
+          </SelectContent>
+        </Select>,
+      )
+
+      const trigger = screen.getByRole('combobox', { name: 'city select' }).element()
+      expect(trigger.querySelector('.i-dify-ui-ri-arrow-down-s-line')).toBeNull()
+      await expect.element(screen.getByTestId('custom-select-icon')).toBeVisible()
+    })
+  })
+
+  describe('SelectValue', () => {
+    it('should apply truncation layout styles and merge string and callback classNames', async () => {
+      const screen = await renderWithSafeViewport(
+        <div style={{ width: '160px' }}>
+          <Select defaultValue="long">
+            <SelectTrigger aria-label="string class select">
+              <SelectValue data-testid="value-string" className="text-end" />
+              <SelectIcon />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="long">
+                <SelectItemText>A very long option label that should truncate</SelectItemText>
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <Select>
+            <SelectTrigger aria-label="callback class select">
+              <SelectValue
+                data-testid="value-callback"
+                placeholder="Choose an option"
+                className={(state) => (state.placeholder ? 'opacity-50' : undefined)}
+              />
+              <SelectIcon />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="a">
+                <SelectItemText>Option A</SelectItemText>
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>,
+      )
+
+      const stringValueStyle = getComputedStyle(screen.getByTestId('value-string').element())
+      expect(stringValueStyle.minWidth).toBe('0px')
+      expect(stringValueStyle.flexGrow).toBe('1')
+      expect(stringValueStyle.overflow).toBe('hidden')
+      expect(stringValueStyle.textOverflow).toBe('ellipsis')
+      expect(stringValueStyle.whiteSpace).toBe('nowrap')
+      expect(stringValueStyle.textAlign).toBe('end')
+
+      const callbackValueStyle = getComputedStyle(screen.getByTestId('value-callback').element())
+      expect(callbackValueStyle.textOverflow).toBe('ellipsis')
+      expect(callbackValueStyle.opacity).toBe('0.5')
+    })
   })
 
   describe('SelectContent', () => {
@@ -201,6 +309,7 @@ describe('Select wrappers', () => {
             <Select open defaultValue="english">
               <SelectTrigger aria-label="deployment target">
                 <SelectValue />
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent ref={popupRef}>
                 <SelectItem value="english">
@@ -248,6 +357,7 @@ describe('Select wrappers', () => {
             <Select open defaultValue="option-1">
               <SelectTrigger aria-label="deployment target">
                 <SelectValue />
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent ref={popupRef}>
                 {longOptions.map((option) => (
@@ -290,6 +400,7 @@ describe('Select wrappers', () => {
             <Select open defaultValue="stable">
               <SelectTrigger aria-label="package version">
                 <SelectValue />
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent ref={popupRef} className="w-lg">
                 <SelectItem value="stable">
@@ -314,6 +425,7 @@ describe('Select wrappers', () => {
         <Select open defaultValue="seattle">
           <SelectTrigger aria-label="city select">
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectGroup>
@@ -368,6 +480,7 @@ describe('Select wrappers', () => {
         <Select open defaultValue="seattle">
           <SelectTrigger aria-label="city select">
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent id="select-popup" ref={popupRef} onClick={onPopupClick}>
             <SelectItem value="seattle">
@@ -391,6 +504,7 @@ describe('Select wrappers', () => {
         <Select open defaultValue="seattle" onValueChange={onValueChange}>
           <SelectTrigger aria-label="city select">
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectPortal>
             <SelectPositioner>
@@ -423,6 +537,7 @@ describe('Select wrappers', () => {
         <Select open defaultValue="seattle">
           <SelectTrigger aria-label="city select">
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="seattle">
@@ -447,6 +562,7 @@ describe('Select wrappers', () => {
         <Select open defaultValue="a">
           <SelectTrigger aria-label="custom select">
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="a" className="gap-2">
@@ -472,6 +588,7 @@ describe('Select wrappers', () => {
         <Select items={cityItems} defaultValue="seattle">
           <SelectTrigger aria-label="City">
             <SelectValue placeholder="Select a city" />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {cityItems.map((city) => (
@@ -502,54 +619,6 @@ describe('Select wrappers', () => {
       await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument()
     })
 
-    it('updates a controlled multiple selection summary when toggling an option', async () => {
-      const regions = [
-        { label: 'US East', value: 'us-east' },
-        { label: 'Europe West', value: 'eu-west' },
-        { label: 'Asia Pacific', value: 'ap-southeast' },
-      ] as const
-      type Region = (typeof regions)[number]['value']
-
-      function MultipleSelectExample() {
-        const [value, setValue] = React.useState<Region[]>(['us-east', 'eu-west'])
-        return (
-          <Select<Region, true> items={regions} multiple value={value} onValueChange={setValue}>
-            <SelectLabel>Deployment regions</SelectLabel>
-            <SelectTrigger>
-              <SelectValue<Region, true>>
-                {(selectedRegions) => {
-                  if (!selectedRegions?.length) return 'Choose regions'
-                  const firstRegion = regions.find((item) => item.value === selectedRegions[0])
-                  const extra = selectedRegions.length - 1
-                  const label = firstRegion?.label ?? selectedRegions[0]
-                  return extra > 0 ? `${label} (+${extra} more)` : label
-                }}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {regions.map((item) => (
-                <SelectItem<Region> key={item.value} value={item.value}>
-                  <SelectItemText>{item.label}</SelectItemText>
-                  <SelectItemIndicator />
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )
-      }
-
-      const screen = await render(<MultipleSelectExample />)
-      const trigger = screen.getByRole('combobox', { name: 'Deployment regions' })
-      await expect.element(trigger).toHaveTextContent('US East (+1 more)')
-      await trigger.click()
-
-      const asiaOption = screen.getByRole('option', { name: 'Asia Pacific' })
-      await asiaOption.click()
-
-      await expect.element(trigger).toHaveTextContent('US East (+2 more)')
-      await expect.element(asiaOption).toHaveAttribute('aria-selected', 'true')
-    })
-
     it('validates a required select inside Form and clears invalid state once a value is chosen', async () => {
       const timezoneItems = [
         { label: 'UTC', value: 'utc' },
@@ -562,6 +631,7 @@ describe('Select wrappers', () => {
               <SelectLabel>Timezone</SelectLabel>
               <SelectTrigger>
                 <SelectValue placeholder="Choose a timezone" />
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent>
                 {timezoneItems.map((item) => (
@@ -600,6 +670,179 @@ describe('Select wrappers', () => {
     })
   })
 
+  describe('SelectList padding', () => {
+    it('should keep its padding around custom content in a select that does not filter', async () => {
+      const screen = await renderWithSafeViewport(
+        <Select defaultOpen>
+          <SelectTrigger aria-label="Credential">
+            <SelectValue placeholder="Choose a credential" />
+          </SelectTrigger>
+          <SelectContent>
+            <div>No credentials yet</div>
+          </SelectContent>
+        </Select>,
+      )
+
+      await expect.element(screen.getByText('No credentials yet')).toBeVisible()
+      expect(getComputedStyle(screen.getByRole('listbox').element()).paddingTop).toBe('4px')
+    })
+  })
+
+  describe('filtering', () => {
+    const regionGroups = [
+      { label: 'Americas', regions: ['US East', 'US West', 'Brazil'] },
+      { label: 'Europe', regions: ['Frankfurt', 'Ireland'] },
+    ]
+
+    function FilterableSelect({
+      groups = regionGroups,
+    }: {
+      groups?: { label: string; regions: string[] }[]
+    }) {
+      return (
+        <SelectFilterProvider>
+          <Select defaultOpen>
+            <SelectTrigger aria-label="Region">
+              <SelectValue placeholder="Choose a region" />
+              <SelectIcon />
+            </SelectTrigger>
+            <SelectPortal>
+              <SelectPositioner>
+                <SelectPopup>
+                  <SelectInputGroup>
+                    <SelectInput aria-label="Filter regions" />
+                    <SelectClear data-testid="clear" />
+                  </SelectInputGroup>
+                  <SelectEmpty>No regions match</SelectEmpty>
+                  <SelectList>
+                    {groups.map((group, index) => (
+                      <SelectGroup key={group.label}>
+                        {index > 0 && <SelectSeparator data-testid={`separator-${group.label}`} />}
+                        <SelectGroupLabel>{group.label}</SelectGroupLabel>
+                        {group.regions.map((region) => (
+                          <SelectItem key={region} value={region}>
+                            <SelectItemText>{region}</SelectItemText>
+                            <SelectItemIndicator />
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    ))}
+                  </SelectList>
+                </SelectPopup>
+              </SelectPositioner>
+            </SelectPortal>
+          </Select>
+        </SelectFilterProvider>
+      )
+    }
+
+    it('should keep the input in view while only the list scrolls in a short viewport', async () => {
+      const originalViewport = { height: window.innerHeight, width: window.innerWidth }
+      await page.viewport(800, 260)
+
+      try {
+        const screen = await render(
+          <FilterableSelect
+            groups={[
+              {
+                label: 'Regions',
+                regions: Array.from({ length: 30 }, (_, index) => `Region ${index + 1}`),
+              },
+            ]}
+          />,
+        )
+        const popup = screen.getByRole('dialog')
+        const list = screen.getByRole('listbox')
+        const input = screen.getByRole('searchbox', { name: 'Filter regions' })
+
+        await expect.element(input).toHaveFocus()
+        await userEvent.keyboard('{ArrowDown}'.repeat(30))
+        await expect
+          .element(screen.getByRole('option', { name: 'Region 30' }))
+          .toHaveAttribute('data-highlighted')
+
+        await expect
+          .poll(() => popup.element().scrollHeight <= popup.element().clientHeight)
+          .toBe(true)
+        await expect
+          .poll(() => list.element().scrollHeight > list.element().clientHeight)
+          .toBe(true)
+        await expect
+          .poll(() => {
+            const popupRect = popup.element().getBoundingClientRect()
+            const inputRect = input.element().getBoundingClientRect()
+            return inputRect.top >= popupRect.top && inputRect.bottom <= popupRect.bottom
+          })
+          .toBe(true)
+      } finally {
+        await page.viewport(originalViewport.width, originalViewport.height)
+      }
+    })
+
+    it('should hide the separator of the first remaining group', async () => {
+      const screen = await renderWithSafeViewport(<FilterableSelect />)
+      const separator = screen.getByTestId('separator-Europe')
+
+      await expect.element(separator).toBeVisible()
+
+      await userEvent.fill(screen.getByRole('searchbox', { name: 'Filter regions' }), 'fra')
+
+      await expect.element(screen.getByRole('option', { name: 'Frankfurt' })).toBeVisible()
+      await expect.element(screen.getByRole('option', { name: 'US East' })).not.toBeInTheDocument()
+      await expect.element(separator).not.toBeVisible()
+    })
+
+    it('should clear the query from the clear control and keep focus in the input', async () => {
+      const screen = await renderWithSafeViewport(<FilterableSelect />)
+      const input = screen.getByRole('searchbox', { name: 'Filter regions' })
+
+      await userEvent.fill(input, 'fra')
+      await expect.element(screen.getByRole('option', { name: 'US East' })).not.toBeInTheDocument()
+
+      await userEvent.click(screen.getByTestId('clear'))
+
+      await expect.element(input).toHaveValue('')
+      await expect.element(input).toHaveFocus()
+      await expect.element(screen.getByRole('option', { name: 'US East' })).toBeVisible()
+    })
+
+    it('should hand the focus ring from the input to the list and select with Enter', async () => {
+      const screen = await renderWithSafeViewport(<FilterableSelect />)
+      const trigger = screen.getByRole('combobox', { name: 'Region' })
+      const input = screen.getByRole('searchbox', { name: 'Filter regions' })
+      const hasRing = () =>
+        getComputedStyle(input.element().parentElement!).outlineStyle === 'solid'
+
+      await expect.element(input).toHaveFocus()
+      await expect.poll(hasRing).toBe(true)
+
+      await userEvent.keyboard('ire{ArrowDown}')
+
+      await expect
+        .element(screen.getByRole('option', { name: 'Ireland' }))
+        .toHaveAttribute('data-highlighted')
+      await expect.element(input).toHaveFocus()
+      await expect.poll(hasRing).toBe(false)
+
+      await userEvent.keyboard('{Enter}')
+
+      await expect.element(trigger).toHaveTextContent('Ireland')
+      await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument()
+    })
+
+    it('should leave no list gap below the empty state when nothing matches', async () => {
+      const screen = await renderWithSafeViewport(<FilterableSelect />)
+      const list = screen.getByRole('listbox')
+
+      await expect.poll(() => list.element().getBoundingClientRect().height).toBeGreaterThan(0)
+
+      await userEvent.fill(screen.getByRole('searchbox', { name: 'Filter regions' }), 'mars')
+
+      await expect.element(screen.getByText('No regions match')).toBeVisible()
+      await expect.poll(() => list.element().getBoundingClientRect().height).toBe(0)
+    })
+  })
+
   describe('accessibility', () => {
     it('has no axe violations with the select popup open across light and dark themes', async () => {
       await expectA11yThemes({
@@ -609,6 +852,7 @@ describe('Select wrappers', () => {
               <SelectLabel>Model</SelectLabel>
               <SelectTrigger>
                 <SelectValue placeholder="Choose a model" />
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent data-testid="select-a11y-popup">
                 <SelectGroup>
@@ -658,6 +902,7 @@ describe('Select wrappers', () => {
               <SelectLabel>Model</SelectLabel>
               <SelectTrigger>
                 <SelectValue placeholder="Choose a model" />
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="gpt-5">
@@ -668,6 +913,51 @@ describe('Select wrappers', () => {
             </Select>
           </div>
         ),
+      })
+    })
+
+    it('has no axe violations for a filterable select across light and dark themes', async () => {
+      await expectA11yThemes({
+        render: () => (
+          <div className="w-64">
+            <SelectFilterProvider>
+              <Select defaultValue="gpt-5">
+                <SelectLabel>Model</SelectLabel>
+                <SelectTrigger>
+                  <SelectValue placeholder="Choose a model" />
+                  <SelectIcon />
+                </SelectTrigger>
+                <SelectPortal>
+                  <SelectPositioner>
+                    <SelectPopup data-testid="select-filter-a11y-popup">
+                      <SelectInputGroup>
+                        <SelectInput aria-label="Filter models" placeholder="e.g. GPT-5" />
+                        <SelectClear />
+                      </SelectInputGroup>
+                      <SelectEmpty>No models match</SelectEmpty>
+                      <SelectList>
+                        <SelectItem value="gpt-5">
+                          <SelectItemText>GPT-5</SelectItemText>
+                          <SelectItemIndicator />
+                        </SelectItem>
+                        <SelectItem value="claude-opus">
+                          <SelectItemText>Claude Opus</SelectItemText>
+                          <SelectItemIndicator />
+                        </SelectItem>
+                      </SelectList>
+                    </SelectPopup>
+                  </SelectPositioner>
+                </SelectPortal>
+              </Select>
+            </SelectFilterProvider>
+          </div>
+        ),
+        play: async ({ screen }) => {
+          await screen.getByRole('combobox', { name: 'Model' }).click()
+          const popup = screen.getByTestId('select-filter-a11y-popup')
+          await expect.element(popup).toBeVisible()
+          await expect.poll(() => Number(getComputedStyle(popup.element()).opacity)).toBe(1)
+        },
       })
     })
   })

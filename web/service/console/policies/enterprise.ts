@@ -222,21 +222,5 @@ export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies[
         },
       },
     },
-    webAppAuth: {
-      updateWebAppWhitelistSubjects: {
-        mutationOptions: {
-          meta: { alsoInvalidate: ['apps'] },
-          // The access dialog reopens with the access mode and subjects from these queries
-          // (the app or agent detail shows the mode), so the save waits for them.
-          onSuccess: (_data, _variables, _result, context) =>
-            invalidateQueryKeys(context.client, [
-              consoleQuery.enterprise.webAppAuth.getWebAppAccessMode.key(),
-              consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.key(),
-              consoleQuery.apps.byAppId.get.key(),
-              consoleQuery.agent.byAgentId.get.key(),
-            ]),
-        },
-      },
-    },
   }
 }
