@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import timedelta
 from threading import Barrier
 from uuid import uuid4
 
@@ -131,7 +132,11 @@ def test_update_delete_race_cannot_restore_deleted_row(db_session_with_container
     if update_result.status is UpdateEmailConfigurationStatus.UPDATED:
         assert delete_result.status is DeleteEmailConfigurationStatus.STALE
         assert update_result.configuration is not None
-        assert persisted == update_result.configuration
+        assert persisted is not None
+        assert replace(persisted, updated_at=update_result.configuration.updated_at) == update_result.configuration
+        # MySQL DATETIME stores no fractional seconds, so persisted.updated_at may
+        # differ from the in-memory value by rounding.
+        assert abs(persisted.updated_at - update_result.configuration.updated_at) < timedelta(seconds=1)
     else:
         assert update_result.status is UpdateEmailConfigurationStatus.STALE
         assert delete_result.status is DeleteEmailConfigurationStatus.DELETED
@@ -157,4 +162,8 @@ def test_delete_recreate_rejects_previous_identity(db_session_with_containers: S
             now=naive_utc_now(),
         )
         assert stale.status is UpdateEmailConfigurationStatus.STALE
-        assert repository.load(tenant_id) == recreated
+        loaded = repository.load(tenant_id)
+        assert loaded is not None
+        assert abs((loaded.created_at - recreated.created_at).total_seconds()) <= 1
+        assert abs((loaded.updated_at - recreated.updated_at).total_seconds()) <= 1
+        assert replace(loaded, created_at=recreated.created_at, updated_at=recreated.updated_at) == recreated

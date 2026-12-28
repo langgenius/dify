@@ -1,5 +1,4 @@
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -13,8 +12,7 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
+import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const i18nPrefix = 'batchAction'
@@ -26,25 +24,25 @@ type IBatchActionProps = {
   onSelectedIdsChange: (selectedIds: string[]) => void
 }
 
-const BatchAction: FC<IBatchActionProps> = ({
+const BatchAction = ({
   className,
   selectedIds,
   onBatchDelete,
   onSelectedIdsChange,
-}) => {
+}: IBatchActionProps) => {
   const { t } = useTranslation(['appAnnotation', 'common'])
-  const deleteConfirmActionsRef = React.useRef<AlertDialogActions>(null)
-  const [isDeleting, { setTrue: setIsDeleting, setFalse: setIsNotDeleting }] = useBoolean(false)
+  const deleteConfirmActionsRef = useRef<AlertDialogActions>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   const handleBatchDelete = async () => {
-    setIsDeleting()
+    setIsDeleting(true)
     try {
       await onBatchDelete()
       deleteConfirmActionsRef.current?.close()
     } catch {
       // The owner reports the failure; the dialog stays open so the user can retry.
     } finally {
-      setIsNotDeleting()
+      setIsDeleting(false)
     }
   }
   return (
@@ -95,4 +93,4 @@ const BatchAction: FC<IBatchActionProps> = ({
   )
 }
 
-export default React.memo(BatchAction)
+export default memo(BatchAction)

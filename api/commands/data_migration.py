@@ -389,6 +389,7 @@ def _print_wizard_substep(title: str) -> None:
 
 @click.command("app-migration-wizard", help="Interactively export workflow migration data.")
 def migration_data_wizard() -> None:
+    """Export the selected apps, closing the tool discovery session before prompting for additional tools."""
     try:
         tenant = _prompt_source_tenant()
         apps = _eligible_apps_for_tenant(tenant.id)
@@ -399,10 +400,11 @@ def migration_data_wizard() -> None:
             default=True,
             show_default=False,
         )
-        auto_tools = _discover_auto_tools(
-            [app for app in apps if app.id in set(app_ids)], include_referenced_tools, session=db.session()
-        )
-        auto_tools = _resolve_auto_tool_names(tenant.id, auto_tools)
+        with session_factory.create_session() as session:
+            auto_tools = _discover_auto_tools(
+                [app for app in apps if app.id in set(app_ids)], include_referenced_tools, session=session
+            )
+            auto_tools = _resolve_auto_tool_names(tenant.id, auto_tools, session=session)
         _print_auto_tools(auto_tools)
         additional_tools = _prompt_additional_tools(tenant.id, auto_tools)
         include_secrets, create_tokens, id_strategy, conflict_strategy = _prompt_import_options()
@@ -599,21 +601,23 @@ def _discover_auto_tools(apps: list[App], include_referenced_tools: bool, *, ses
     return auto_tools
 
 
-def _resolve_auto_tool_names(tenant_id: str, auto_tools: WizardToolMap) -> WizardToolMap:
+def _resolve_auto_tool_names(tenant_id: str, auto_tools: WizardToolMap, *, session: Session) -> WizardToolMap:
+    """Resolve discovered tools in the caller's session, keeping unmatched references unchanged."""
     return {
-        "api_tools": _resolve_api_tool_names(tenant_id, auto_tools["api_tools"]),
-        "workflow_tools": _resolve_workflow_tool_names(tenant_id, auto_tools["workflow_tools"]),
-        "mcp_tools": _resolve_mcp_tool_names(tenant_id, auto_tools["mcp_tools"]),
+        "api_tools": _resolve_api_tool_names(tenant_id, auto_tools["api_tools"], session=session),
+        "workflow_tools": _resolve_workflow_tool_names(tenant_id, auto_tools["workflow_tools"], session=session),
+        "mcp_tools": _resolve_mcp_tool_names(tenant_id, auto_tools["mcp_tools"], session=session),
     }
 
 
-def _resolve_api_tool_names(tenant_id: str, tools: dict[str, str | None]) -> dict[str, str | None]:
+def _resolve_api_tool_names(tenant_id: str, tools: dict[str, str | None], *, session: Session) -> dict[str, str | None]:
+    """Match API tools by name or UUID within the tenant, retaining unresolved entries."""
     resolved: dict[str, str | None] = {}
     for name, identifier in tools.items():
         predicates = [ApiToolProvider.name == name]
         if _is_uuid_string(identifier):
             predicates.append(ApiToolProvider.id == identifier)
-        provider = db.session.scalar(
+        provider = session.scalar(
             sa.select(ApiToolProvider).where(
                 ApiToolProvider.tenant_id == tenant_id,
                 sa.or_(*predicates),
@@ -623,13 +627,16 @@ def _resolve_api_tool_names(tenant_id: str, tools: dict[str, str | None]) -> dic
     return resolved
 
 
-def _resolve_workflow_tool_names(tenant_id: str, tools: dict[str, str | None]) -> dict[str, str | None]:
+def _resolve_workflow_tool_names(
+    tenant_id: str, tools: dict[str, str | None], *, session: Session
+) -> dict[str, str | None]:
+    """Match workflow tools by name or UUID within the tenant, retaining unresolved entries."""
     resolved: dict[str, str | None] = {}
     for name, identifier in tools.items():
         predicates = [WorkflowToolProvider.name == name]
         if _is_uuid_string(identifier):
             predicates.append(WorkflowToolProvider.id == identifier)
-        provider = db.session.scalar(
+        provider = session.scalar(
             sa.select(WorkflowToolProvider).where(
                 WorkflowToolProvider.tenant_id == tenant_id,
                 sa.or_(*predicates),
@@ -639,7 +646,8 @@ def _resolve_workflow_tool_names(tenant_id: str, tools: dict[str, str | None]) -
     return resolved
 
 
-def _resolve_mcp_tool_names(tenant_id: str, tools: dict[str, str | None]) -> dict[str, str | None]:
+def _resolve_mcp_tool_names(tenant_id: str, tools: dict[str, str | None], *, session: Session) -> dict[str, str | None]:
+    """Match tenant MCP tools by name, server identifier or UUID, retaining unresolved entries."""
     resolved: dict[str, str | None] = {}
     for name, identifier in tools.items():
         predicates = [MCPToolProvider.name == name]
@@ -647,7 +655,7 @@ def _resolve_mcp_tool_names(tenant_id: str, tools: dict[str, str | None]) -> dic
             predicates.append(MCPToolProvider.server_identifier == identifier)
         if _is_uuid_string(identifier):
             predicates.append(MCPToolProvider.id == identifier)
-        provider = db.session.scalar(
+        provider = session.scalar(
             sa.select(MCPToolProvider).where(
                 MCPToolProvider.tenant_id == tenant_id,
                 sa.or_(*predicates),

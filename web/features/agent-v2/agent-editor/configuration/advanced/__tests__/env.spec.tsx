@@ -243,7 +243,7 @@ describe('AgentEnvEditor', () => {
         }),
       )
 
-      expect(screen.getByDisplayValue('sk-original')).toBeInTheDocument()
+      expect(screen.getByDisplayValue('sk-original')).toHaveAttribute('autocomplete', 'off')
 
       await user.click(
         screen.getByRole('button', {

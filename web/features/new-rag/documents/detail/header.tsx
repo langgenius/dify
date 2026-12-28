@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 
 export const DOCUMENT_DETAIL_TITLE_ID = 'document-detail-title'
 
@@ -19,8 +19,8 @@ export function DocumentDetailHeader({
     <>
       <div className="flex h-6 items-center">
         <Link
-          className="inline-flex w-fit items-center gap-1 system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:rounded focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-          href={backPath}
+          className="inline-flex w-fit items-center gap-1 system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+          to={backPath}
         >
           <span aria-hidden className="i-ri-arrow-left-line size-4" />
           {t(($) => $.documents)}
@@ -30,7 +30,7 @@ export function DocumentDetailHeader({
         <div className="min-w-0">
           <h1
             id={DOCUMENT_DETAIL_TITLE_ID}
-            className="truncate title-2xl-semi-bold text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="truncate title-2xl-semi-bold text-text-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             tabIndex={-1}
           >
             {title}

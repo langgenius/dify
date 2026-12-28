@@ -1,23 +1,12 @@
-'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { DrawerActions } from '@langgenius/dify-ui/drawer'
-import type { FC } from 'react'
+import type { SheetActions } from '@langgenius/dify-ui/sheet'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTrigger,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
+import { Sheet, SheetContent, SheetTrigger } from '@langgenius/dify-ui/sheet'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
 import { useKnowledge } from '@/hooks/use-knowledge'
 import SettingsModal from '../settings-modal'
 
@@ -30,14 +19,14 @@ type ItemProps = {
   editable?: boolean
 }
 
-const Item: FC<ItemProps> = ({ config, onSave, onRemove, readonly = false, editable = true }) => {
-  const settingsDrawerActionsRef = useRef<DrawerActions>(null)
+const Item = ({ config, onSave, onRemove, readonly = false, editable = true }: ItemProps) => {
+  const settingsSheetActionsRef = useRef<SheetActions>(null)
   const { formatIndexingTechniqueAndMethod } = useKnowledge()
   const { t } = useTranslation(['common', 'dataset'])
 
   const handleSave = (newDataset: DatasetDetailWithPartialMembersResponse) => {
     onSave(newDataset)
-    settingsDrawerActionsRef.current?.close()
+    settingsSheetActionsRef.current?.close()
   }
 
   const [isDeleting, setIsDeleting] = useState(false)
@@ -65,8 +54,8 @@ const Item: FC<ItemProps> = ({ config, onSave, onRemove, readonly = false, edita
       </div>
       <div className="ms-2 hidden shrink-0 items-center space-x-1 group-hover:flex">
         {editable && !readonly && (
-          <Drawer actionsRef={settingsDrawerActionsRef} modal swipeDirection="right">
-            <DrawerTrigger
+          <Sheet actionsRef={settingsSheetActionsRef}>
+            <SheetTrigger
               render={
                 <IconButton
                   aria-label={t(($) => $['operation.edit'], { ns: 'common' })}
@@ -79,21 +68,10 @@ const Item: FC<ItemProps> = ({ config, onSave, onRemove, readonly = false, edita
                 </IconButton>
               }
             />
-            <DrawerPortal>
-              <DrawerBackdrop className="sm:bg-transparent" />
-              <DrawerViewport>
-                <DrawerPopup className="p-0! data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-3 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-160 data-[swipe-direction=right]:rounded-xl">
-                  <DrawerContent>
-                    <SettingsModal
-                      currentDataset={config}
-                      onCancel={() => settingsDrawerActionsRef.current?.close()}
-                      onSave={handleSave}
-                    />
-                  </DrawerContent>
-                </DrawerPopup>
-              </DrawerViewport>
-            </DrawerPortal>
-          </Drawer>
+            <SheetContent className="w-160">
+              <SettingsModal currentDataset={config} onSave={handleSave} />
+            </SheetContent>
+          </Sheet>
         )}
         {!readonly && (
           <IconButton
@@ -108,19 +86,15 @@ const Item: FC<ItemProps> = ({ config, onSave, onRemove, readonly = false, edita
         )}
       </div>
       {!!config.indexing_technique && (
-        <Badge
-          className="shrink-0 group-hover:hidden"
-          text={formatIndexingTechniqueAndMethod(
+        <Badge className="group-hover:hidden">
+          {formatIndexingTechniqueAndMethod(
             config.indexing_technique,
             config.retrieval_model_dict?.search_method,
           )}
-        />
+        </Badge>
       )}
       {config.provider === 'external' && (
-        <Badge
-          className="shrink-0 group-hover:hidden"
-          text={t(($) => $.externalTag, { ns: 'dataset' }) as string}
-        />
+        <Badge className="group-hover:hidden">{t(($) => $.externalTag, { ns: 'dataset' })}</Badge>
       )}
     </div>
   )

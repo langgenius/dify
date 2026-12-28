@@ -2,9 +2,12 @@ import json
 import logging
 import time
 from collections.abc import Generator, Mapping, Sequence
+from dataclasses import replace
+from pathlib import PurePosixPath
 from threading import Thread
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
+from dify_agent.protocol.tool_call_limits import agent_tool_activity_from_metadata
 from dify_trace_sdk.events import MessageCompleted
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,12 +15,15 @@ from sqlalchemy.orm import Session
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import AppGenerateError
 from core.app.entities.app_invoke_entities import (
+    AgentAppGenerateEntity,
     AgentChatAppGenerateEntity,
     ChatAppGenerateEntity,
     CompletionAppGenerateEntity,
+    InvokeFrom,
     get_credit_usage_app_type,
 )
 from core.app.entities.queue_entities import (
+    QueueAgentCallEvent,
     QueueAgentMessageEvent,
     QueueAgentThoughtEvent,
     QueueAnnotationReplyEvent,
@@ -32,6 +38,7 @@ from core.app.entities.queue_entities import (
     QueueTextChunkEvent,
 )
 from core.app.entities.task_entities import (
+    AgentCallStreamResponse,
     AgentMessageStreamResponse,
     AgentThoughtStreamResponse,
     ChatbotAppBlockingResponse,
@@ -65,10 +72,31 @@ from graphon.model_runtime.entities.message_entities import (
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from libs.datetime_utils import naive_utc_now
 from models.model import AppMode, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
+from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
+from repositories.entities.web_execution import EndUserBusyError
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from services.entities.message_entities import MessageAccount, MessageEndUser
+from services.file_reference_parser import trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
 
 type EasyUIAppGenerateEntity = ChatAppGenerateEntity | CompletionAppGenerateEntity | AgentChatAppGenerateEntity
+
+
+class _ReplyFileView(TypedDict):
+    """Assistant file card projected from a verified delivery into message_end."""
+
+    related_id: str
+    upload_file_id: str
+    remote_url: str
+    type: str
+    transfer_method: str
+    filename: str | None
+    mime_type: str | None
+    size: int | None
+    url: str | None
+    belongs_to: str | None
+    extension: str
 
 
 class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerateEntity]):
@@ -266,6 +294,8 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                         raise RuntimeError("TTS publisher returned an error terminal without an exception")
                     yield ErrorStreamResponse(err=audio.error, task_id=task_id)
                 return
+        except (ConversationAccessDeniedError, EndUserBusyError) as error:
+            yield self.error_to_stream_response(error)
         finally:
             if publisher:
                 publisher.cancel()
@@ -341,7 +371,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                         if final_answer.startswith(delivered_answer):
                             tail = final_answer[len(delivered_answer) :]
                             if publisher:
-                                publisher.publish(message.model_copy(update={"event": QueueTextChunkEvent(text=tail)}))
+                                publisher.publish(replace(message, event=QueueTextChunkEvent(text=tail)))
                             yield self._message_cycle_manager.message_to_stream_response(
                                 answer=tail, message_id=self._message_id
                             )
@@ -349,6 +379,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                             yield self._message_cycle_manager.message_replace_to_stream_response(answer=final_answer)
 
                     stopped_agent_message: Message | None = None
+                    completed_chat_message: Message | None = None
                     with session_factory.create_session() as session:
                         # A stopped Agent run may persist provider-reported usage after
                         # cancellation completes. Do not replace it with local token estimates.
@@ -357,8 +388,15 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                             if self._app_config.app_mode == AppMode.AGENT:
                                 stopped_agent_message = saved_message
                         else:
-                            self._save_message(session=session)
+                            saved_message = self._save_message(session=session)
+                        if self._requires_web_chat_ownership_check():
+                            completed_chat_message = saved_message
                         session.commit()
+                    if completed_chat_message is not None:
+                        message_was_created.send(
+                            completed_chat_message,
+                            application_generate_entity=self._application_generate_entity,
+                        )
                     if stopped_agent_message is not None:
                         # Provider/billing subscribers may perform external I/O.
                         # Release the stop-save row lock before notifying them.
@@ -381,6 +419,8 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                             annotation_content = annotation.content
                     if annotation_content:
                         self._task_state.llm_result.message.content = annotation_content
+                case QueueAgentCallEvent():
+                    yield AgentCallStreamResponse(task_id=self._application_generate_entity.task_id, data=event.data)
                 case QueueAgentThoughtEvent():
                     agent_thought_response = self._agent_thought_to_stream_response(event)
                     if agent_thought_response is not None:
@@ -409,9 +449,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
 
                     for response in self._handle_output_moderation_chunk(delta_text):
                         if publisher and moderated and isinstance(response, MessageStreamResponse):
-                            publisher.publish(
-                                message.model_copy(update={"event": QueueTextChunkEvent(text=response.answer)})
-                            )
+                            publisher.publish(replace(message, event=QueueTextChunkEvent(text=response.answer)))
                         yield response
                 case QueueMessageReplaceEvent():
                     yield self._message_cycle_manager.message_replace_to_stream_response(answer=event.text)
@@ -455,9 +493,22 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
         preserve_existing_usage: bool = False,
     ) -> Message:
         """
-        Save message.
+        Stage message output only while the original Chatbot actor still owns its history.
+
+        The caller commits or rolls back this short transaction. Ownership loss
+        raises before mutation or completion signals; no replacement actor is inferred.
         :return:
         """
+        entity = self._application_generate_entity
+        check_owner = self._requires_web_chat_ownership_check()
+        if check_owner:
+            require_web_message_owner(
+                session,
+                tenant_id=entity.app_config.tenant_id,
+                app_id=entity.app_config.app_id,
+                end_user_id=entity.user_id,
+                message_id=self._message_id,
+            )
         llm_result = self._task_state.llm_result
         usage = llm_result.usage
 
@@ -490,11 +541,18 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             message.message_tokens = usage.prompt_tokens
             message.message_unit_price = usage.prompt_unit_price
             message.message_price_unit = usage.prompt_price_unit
-        message.answer = (
+        answer = (
             PromptTemplateParser.remove_template_variables(llm_result.message.get_text_content().strip())
             if llm_result.message.content
             else ""
         )
+        introduced_file_ids = trusted_upload_file_ids(answer) - trusted_upload_file_ids(message.answer)
+        lock_and_validate_owned_upload_files_in_session(
+            session,
+            tenant_id=self._app_config.tenant_id,
+            upload_file_ids=tuple(sorted(introduced_file_ids)),
+        )
+        message.answer = answer
         message.updated_at = naive_utc_now()
         if not has_persisted_usage:
             message.answer_tokens = usage.completion_tokens
@@ -507,6 +565,8 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             self._task_state.metadata.usage = self._task_state.llm_result.usage
 
         metadata = self._task_state.metadata.model_dump(mode="json")
+        if existing_metadata.get("agent_stop_confirmed") is True:
+            metadata["agent_stop_confirmed"] = True
         if has_persisted_usage and "usage" in existing_metadata:
             metadata["usage"] = existing_metadata["usage"]
         if agent_stop_requested:
@@ -515,7 +575,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             metadata["agent_stop_requested"] = True
         message.message_metadata = json.dumps(metadata, ensure_ascii=False)
 
-        if not agent_stop_requested:
+        if not agent_stop_requested and not check_owner:
             message_was_created.send(
                 message,
                 application_generate_entity=self._application_generate_entity,
@@ -558,6 +618,39 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             model, credentials, prompt_tokens, completion_tokens
         )
 
+    def _agent_reply_files(self, entity: AgentAppGenerateEntity) -> list[_ReplyFileView]:
+        """Resolve reply cards for a streamed Agent turn after the message has committed."""
+        from extensions.ext_application_services import application_services
+
+        actor = (
+            MessageAccount(entity.user_id)
+            if entity.invoke_from == InvokeFrom.DEBUGGER
+            else MessageEndUser(entity.user_id, is_web_app=True)
+        )
+        cards = application_services().agent_call_files.reply_files(
+            tenant_id=entity.app_config.tenant_id,
+            app_id=entity.app_config.app_id,
+            conversation_id=self._conversation_id,
+            actor=actor,
+            message_ids=(self._message_id,),
+        )
+        return [
+            {
+                "related_id": card.id,
+                "upload_file_id": "",
+                "remote_url": "",
+                "type": card.type,
+                "transfer_method": card.transfer_method,
+                "filename": card.filename,
+                "mime_type": card.mime_type,
+                "size": card.size,
+                "url": card.url,
+                "belongs_to": card.belongs_to,
+                "extension": PurePosixPath(card.filename or "").suffix,
+            }
+            for card in cards.get(self._message_id, [])
+        ]
+
     def _message_end_to_stream_response(self) -> MessageEndStreamResponse:
         """
         Message end to stream response.
@@ -565,6 +658,17 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
         """
         self._task_state.metadata.usage = self._task_state.llm_result.usage
         metadata_dict = self._task_state.metadata.model_dump(exclude_none=True)
+
+        # Agent inputs belong on the question, never on the assistant's reply.
+        if isinstance(
+            self._application_generate_entity, AgentAppGenerateEntity
+        ) and self._application_generate_entity.invoke_from in (InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP):
+            return MessageEndStreamResponse(
+                task_id=self._application_generate_entity.task_id,
+                id=self._message_id,
+                metadata=metadata_dict,
+                files=self._agent_reply_files(self._application_generate_entity),
+            )
 
         # Fetch files associated with this message
         files: Sequence[Mapping[str, Any]] = []
@@ -611,10 +715,11 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
         )
 
     def _agent_thought_to_stream_response(self, event: QueueAgentThoughtEvent) -> AgentThoughtStreamResponse | None:
-        """
-        Agent thought to stream response.
-        :param event: agent thought event
-        :return:
+        """Serialize a committed thought snapshot and its validated tool sidecar.
+
+        The queue carries the owning thought id. Legacy rows remain unchanged;
+        raw tool metadata is never exposed, and execution is not inferred from
+        its observation. A missing row produces no SSE update.
         """
         with session_factory.create_session() as session:
             agent_thought: MessageAgentThought | None = session.scalar(
@@ -632,6 +737,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                 tool_labels=agent_thought.tool_labels,
                 tool_input=agent_thought.tool_input or "",
                 message_files=agent_thought.files,
+                tool_activity=agent_tool_activity_from_metadata(agent_thought.tool_meta),
             )
 
         return None

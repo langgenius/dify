@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from constants.oauth_bearer import Scope, TokenType
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi.auth.requirements import Requirement
 from enums import DeploymentEdition
@@ -37,18 +38,21 @@ class Effect(StrEnum):
 
     Each member owns the HTTP methods that imply it; an op overrides that default
     through `endpoint(effect=...)` when its method understates what it does.
+    `scope` is the grant scope an MCP sign-in needs to run an op of this effect.
     """
 
     methods: frozenset[str]
+    scope: Scope
 
-    READ = ("read", frozenset({"GET"}))
-    WRITE = ("write", frozenset({"POST", "PUT", "PATCH"}))
-    DESTRUCTIVE = ("destructive", frozenset({"DELETE"}))
+    READ = ("read", frozenset({"GET", "HEAD"}), Scope.OPENAPI_READ)
+    WRITE = ("write", frozenset({"POST", "PUT", "PATCH"}), Scope.OPENAPI_WRITE)
+    DESTRUCTIVE = ("destructive", frozenset({"DELETE"}), Scope.OPENAPI_WRITE)
 
-    def __new__(cls, value: str, methods: frozenset[str]) -> Effect:
+    def __new__(cls, value: str, methods: frozenset[str], scope: Scope) -> Effect:
         obj = str.__new__(cls, value)
         obj._value_ = value
         obj.methods = methods
+        obj.scope = scope
         return obj
 
     @classmethod
@@ -69,7 +73,7 @@ class Example:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CatalogMeta:
-    """What the catalog (`_catalog.py`) says about a route; the router never reads it.
+    """What the catalog (`_catalog.py`) says about a route; the router reads only its effect.
 
     `internal` hides the op from the CLI's default listing; `deprecated` marks it
     as kept for compatibility only. `effect` overrides the effect the op's HTTP
@@ -88,6 +92,10 @@ class CatalogMeta:
     effect: Effect | None = None
     examples: tuple[Example, ...] = ()
 
+    def effect_for(self, method: str) -> Effect:
+        """The effect of running the op with ``method``: the declared override, else what the method implies."""
+        return self.effect or Effect.for_method(method)
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class EndpointSpec:
@@ -95,6 +103,13 @@ class EndpointSpec:
     is read, because the route is not exposed on this edition at all. It is
     not `ExternalSsoPipeline`'s own gate, which 403s a token kind after
     authentication.
+
+    `mcp` is false for an operation the MCP tools must not offer: no token kind sees it there, while the
+    catalog and difyctl still list it.
+
+    `grant_scope` is a grant scope the op needs on top of its effect's: an op that returns a secret in
+    usable form needs `openapi:write`, though its published effect stays read. It adds a requirement and
+    never replaces one, so it can only raise what the op needs.
 
     `context` selects the handler's `ctx` argument and admission Session lifetime.
     `"orm"` keeps the Session open for the handler; all other values commit and
@@ -107,6 +122,13 @@ class EndpointSpec:
     edition: frozenset[DeploymentEdition] | None = None
     context: AdmissionContext | None = "orm"
     pat_policy: PersonalAccessTokenPolicy | None = None
+    mcp: bool = True
+    grant_scope: Scope | None = None
+
+    def grant_scopes_for(self, method: str) -> frozenset[Scope]:
+        """Every grant scope running the op with ``method`` needs: its effect's, plus the declared one."""
+        needed = (self.catalog.effect_for(method).scope, self.grant_scope)
+        return frozenset(scope for scope in needed if scope is not None)
 
     def allows(self, edition: DeploymentEdition) -> bool:
         """Whether this deployment exposes the route at all. `edition is None`
@@ -114,6 +136,14 @@ class EndpointSpec:
         catalog leaves the op out, so both read the gate from here.
         """
         return self.edition is None or edition in self.edition
+
+    def admits(self, token_type: TokenType) -> bool:
+        """Whether a token of this kind can ever reach the handler: the PAT policy admits it and so does every
+        requirement. The MCP tools hide the ops this answers False for."""
+        if token_type is TokenType.PERSONAL_ACCESS:
+            if self.pat_policy is None:
+                return False
+        return all(requirement.admits(token_type) for requirement in self.requirements)
 
 
 def spec_of(view: Any) -> EndpointSpec | None:
