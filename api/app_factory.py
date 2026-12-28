@@ -238,23 +238,34 @@ def initialize_extensions(app: DifyApp):
         ext_otel,
         ext_enterprise_telemetry,
         ext_request_logging,
-        ext_session_factory,
         ext_knowledge_fs_observability,
         ext_application_services,
     ]
-    for ext in extensions:
+
+    def _load_extension(ext) -> None:
         short_name = ext.__name__.split(".")[-1]
         is_enabled = ext.is_enabled() if hasattr(ext, "is_enabled") else True
         if not is_enabled:
             if dify_config.DEBUG:
                 logger.info("Skipped %s", short_name)
-            continue
+            return
 
         start_time = time.perf_counter()
         ext.init_app(app)
         end_time = time.perf_counter()
         if dify_config.DEBUG:
             logger.info("Loaded %s (%s ms)", short_name, round((end_time - start_time) * 1000, 2))
+
+    for ext in extensions:
+        _load_extension(ext)
+
+    start_time = time.perf_counter()
+    ext_session_factory.init_app(app, engine=ext_session_factory.resolve_app_engine(app))
+    if dify_config.DEBUG:
+        logger.info("Loaded ext_session_factory (%s ms)", round((time.perf_counter() - start_time) * 1000, 2))
+
+    for ext in (ext_knowledge_fs_observability, ext_application_services):
+        _load_extension(ext)
 
 
 def create_migrations_app() -> DifyApp:
