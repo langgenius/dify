@@ -2633,11 +2633,6 @@
       "count": 1
     }
   },
-  "web/app/components/signin/__tests__/countdown.spec.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/snippet-list/components/snippet-card.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1

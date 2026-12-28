@@ -55,7 +55,8 @@ export default function AppIcon({
       {resolved?.type === 'face' ? (
         <AgentFaceArt
           face={resolved.face}
-          accent={icon?.icon_background}
+          palette={resolved.palette}
+          background={icon?.icon_background}
           shape={shape}
           detail={size === 'xs' ? 'tiny' : size === 'tiny' || size === 'small' ? 'compact' : 'full'}
         />
