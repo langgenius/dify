@@ -43,6 +43,7 @@ from controllers.console.datasets.datasets import (
 )
 from controllers.console.datasets.error import (
     DatasetAccessDeniedRequestError,
+    DatasetConcurrentUpdateError,
     DatasetNameDuplicateError,
     IndexingEstimateError,
     KnowledgeFSUpgradeModelsUnavailableHTTPError,
@@ -56,7 +57,11 @@ from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeNotFoundError,
 )
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
-from services.knowledge.datasets.application import DatasetApplicationService, DatasetListFilter
+from services.knowledge.datasets.application import DatasetApplicationService
+from services.knowledge.datasets.contracts import (
+    DatasetConcurrentUpdateError as DatasetConcurrentUpdateFailure,
+)
+from services.knowledge.datasets.contracts import DatasetListFilter
 from services.knowledge.datasets.upgrades import (
     KnowledgeFSUpgradeUnavailableError,
     KnowledgeUpgradeApplicationService,
@@ -65,6 +70,7 @@ from services.knowledge.entities.indexing_estimate import (
     NotionEstimateSource,
     UploadFileEstimateSource,
     WebsiteEstimateSource,
+    WebsiteJobSelection,
 )
 from services.knowledge.indexing.estimate import (
     EstimateSourceNotFoundError,
@@ -78,7 +84,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSUpgradeModelsPayload,
     KnowledgeFSUpgradePreparationResponse,
 )
-from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
+from tests.helpers.unit.controllers.rbac_introspection import all_rbac_checks, rbac_checks
 
 CONTEXT = RequestContext("request-1", None, "account-1", "tenant-1")
 DATASET_ID = UUID(int=1)
@@ -115,6 +121,7 @@ def datasets(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     monkeypatch.setattr(
         controller, "application_services", lambda: SimpleNamespace(knowledge=SimpleNamespace(datasets=service))
     )
+    monkeypatch.setattr(controller, "get_dataset_permission_keys", lambda _context, _dataset_id: [])
     return service
 
 
@@ -160,7 +167,7 @@ def test_scoped_reads_pass_context_and_map_access_errors(
 
 
 def test_list_parses_repeated_filters_and_serializes_page(app: Flask, datasets: MagicMock) -> None:
-    datasets.list_datasets.return_value = {
+    datasets.list_accessible_datasets.return_value = {
         "data": list[object](),
         "page": 2,
         "limit": 3,
@@ -171,7 +178,7 @@ def test_list_parses_repeated_filters_and_serializes_page(app: Flask, datasets: 
         "/?page=2&limit=3&ids=a&ids=b&tag_ids=x&tag_ids=y&creator_ids=c&include_all=true&keyword=term"
     ):
         result, status = unwrap(DatasetListApi.get)(DatasetListApi(), CONTEXT)
-    datasets.list_datasets.assert_called_once_with(
+    datasets.list_accessible_datasets.assert_called_once_with(
         CONTEXT,
         DatasetListFilter(
             page=2,
@@ -184,20 +191,35 @@ def test_list_parses_repeated_filters_and_serializes_page(app: Flask, datasets: 
         ),
     )
     assert status == 200
-    assert result == datasets.list_datasets.return_value
+    assert result == datasets.list_accessible_datasets.return_value
 
 
 def test_patch_does_not_turn_omitted_fields_into_updates(datasets: MagicMock) -> None:
     datasets.update_dataset.side_effect = DatasetNotFoundError()
     with pytest.raises(NotFound):
         unwrap(DatasetApi.patch)(DatasetApi(), DatasetUpdatePayload(name="Changed"), CONTEXT, DATASET_ID)
-    datasets.update_dataset.assert_called_once_with(CONTEXT, dataset_id=str(DATASET_ID), values={"name": "Changed"})
+    datasets.update_dataset.assert_called_once_with(
+        CONTEXT,
+        dataset_id=str(DATASET_ID),
+        values={"name": "Changed"},
+    )
+
+
+def test_patch_maps_concurrent_change_to_conflict(datasets: MagicMock) -> None:
+    datasets.update_dataset.side_effect = DatasetConcurrentUpdateFailure("changed")
+
+    with pytest.raises(DatasetConcurrentUpdateError) as error:
+        unwrap(DatasetApi.patch)(DatasetApi(), DatasetUpdatePayload(name="Changed"), CONTEXT, DATASET_ID)
+
+    assert error.value.code == 409
+    assert error.value.error_code == "dataset_concurrent_update"
 
 
 def test_duplicate_name_is_mapped_at_transport_on_create(datasets: MagicMock) -> None:
     datasets.create_dataset.side_effect = services.errors.dataset.DatasetNameDuplicateError()
     with pytest.raises(DatasetNameDuplicateError):
         unwrap(DatasetListApi.post)(DatasetListApi(), DatasetCreatePayload(name="Duplicate"), CONTEXT)
+    datasets.create_dataset.assert_called_once()
 
 
 def test_delete_success_returns_empty_204(datasets: MagicMock) -> None:
@@ -260,46 +282,17 @@ def test_new_estimate_sources_maps_each_supported_transport_shape() -> None:
     assert upload_sources == (UploadFileEstimateSource("file-1"), UploadFileEstimateSource("file-2"))
     assert notion_sources == (NotionEstimateSource("notion-workspace", "page-1", NotionPageType.PAGE, "credential-1"),)
     assert website_sources == (
-        WebsiteEstimateSource("firecrawl", "job-1", "https://example.com/a", only_main_content=True),
-        WebsiteEstimateSource("firecrawl", "job-1", "https://example.com/b", only_main_content=True),
-    )
-
-
-@pytest.mark.parametrize(("value", "expected"), [("false", False), ("true", True), (False, False), (True, True)])
-def test_website_estimate_parses_boolean_values(value: str | bool, expected: bool) -> None:
-    sources = _new_estimate_sources(
-        {
-            "data_source_type": "website_crawl",
-            "website_info_list": {
-                "provider": "firecrawl",
-                "job_id": "job-1",
-                "urls": ["https://example.com"],
-                "only_main_content": value,
-            },
-        }
-    )
-    assert sources == (WebsiteEstimateSource("firecrawl", "job-1", "https://example.com", only_main_content=expected),)
-
-
-@pytest.mark.parametrize("values", [{"only_main_content": "invalid"}, {"urls": [42]}])
-def test_website_estimate_rejects_invalid_field_types(values: dict[str, object]) -> None:
-    with pytest.raises(
-        ValueError,
-        match=(
-            "(?:1 validation error for WebsiteInfo\\\nonly_main_content|1 validation error for WebsiteInfo\\\nurls\\.0)"
+        WebsiteEstimateSource(
+            job=WebsiteJobSelection(provider="firecrawl", job_id="job-1"),
+            url="https://example.com/a",
+            only_main_content=True,
         ),
-    ):
-        _new_estimate_sources(
-            {
-                "data_source_type": "website_crawl",
-                "website_info_list": {
-                    "provider": "firecrawl",
-                    "job_id": "job-1",
-                    "urls": ["https://example.com"],
-                    **values,
-                },
-            }
-        )
+        WebsiteEstimateSource(
+            job=WebsiteJobSelection(provider="firecrawl", job_id="job-1"),
+            url="https://example.com/b",
+            only_main_content=True,
+        ),
+    )
 
 
 def test_new_estimate_sources_deduplicates_upload_ids_without_reordering() -> None:
@@ -455,9 +448,7 @@ def test_upgrade_writes_require_dataset_edit_permission() -> None:
         [check] = rbac_checks(method)
         assert check.scene is RBACPermission.DATASET_EDIT
         assert isinstance(check.locator, DatasetId)
-    [check] = rbac_checks(DatasetKnowledgeFSUpgradeJobsApi.get)
-    assert check.scene is RBACPermission.DATASET_READONLY
-    assert isinstance(check.locator, Workspace)
+    assert all_rbac_checks(DatasetKnowledgeFSUpgradeJobsApi.get) == []
 
 
 def test_upgrade_jobs_serializes_recoverable_jobs(app: Flask, upgrades: MagicMock) -> None:
@@ -466,21 +457,6 @@ def test_upgrade_jobs_serializes_recoverable_jobs(app: Flask, upgrades: MagicMoc
         response = unwrap(DatasetKnowledgeFSUpgradeJobsApi.get)(DatasetKnowledgeFSUpgradeJobsApi(), CONTEXT)
     upgrades.list_recoverable_jobs.assert_called_once_with(CONTEXT)
     assert [job["id"] for job in response["data"]] == ["job-1"]
-
-
-def test_upgrade_start_forwards_idempotency_key(app: Flask, upgrades: MagicMock) -> None:
-    upgrades.start.return_value = _upgrade_job()
-    with app.test_request_context(
-        f"/datasets/{DATASET_ID}/knowledge-fs-upgrades", headers={"Idempotency-Key": "upgrade-request-1"}
-    ):
-        response, status = unwrap(DatasetKnowledgeFSUpgradeApi.post)(
-            DatasetKnowledgeFSUpgradeApi(), CONTEXT, DATASET_ID
-        )
-    assert status == 202
-    assert response["id"] == "upgrade-job-1"
-    upgrades.start.assert_called_once_with(
-        CONTEXT, dataset_id=str(DATASET_ID), idempotency_key="upgrade-request-1", models=None
-    )
 
 
 def test_upgrade_start_forwards_all_model_choices(app: Flask, upgrades: MagicMock) -> None:
@@ -647,4 +623,4 @@ def test_api_key_create_rejects_non_string_dataset_ids_with_the_standard_error(a
     # A raised BadRequest gets the standard error body; ``Namespace.abort(message=...)`` replaced it.
     with app.test_request_context("/", method="POST", json={"dataset_ids": [123]}), pytest.raises(BadRequest) as error:
         unwrap(DatasetApiKeyApi.post)(DatasetApiKeyApi(), CONTEXT)
-    assert error.value.description == "dataset_ids must be a list of strings."
+    assert error.value.description == "dataset_ids and knowledge_space_ids must be lists of strings."

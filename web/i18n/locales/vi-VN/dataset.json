@@ -1,7 +1,7 @@
 {
   "allExternalTip": "Khi chỉ sử dụng kiến thức bên ngoài, người dùng có thể chọn có bật mô hình Xếp hạng lại hay không. Nếu không được bật, các đoạn được truy xuất sẽ được sắp xếp dựa trên điểm số. Khi các chiến lược truy xuất của các cơ sở kiến thức khác nhau không nhất quán, nó sẽ không chính xác.",
   "allKnowledge": "Tất cả kiến thức",
-  "allKnowledgeDescription": "Chọn để hiển thị tất cả kiến thức trong không gian làm việc này. Chỉ Chủ sở hữu không gian làm việc mới có thể quản lý tất cả kiến thức.",
+  "allKnowledgeDescription": "Chọn để hiển thị tất cả cơ sở tri thức trong không gian làm việc này. Các thao tác quản lý phụ thuộc vào quyền truy cập của bạn đối với từng cơ sở tri thức.",
   "appCount": " ứng dụng liên kết",
   "batchAction.archive": "Lưu trữ",
   "batchAction.cancel": "Hủy",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "Đã có cơ sở tri thức? Kết nối qua API mà không cần di chuyển dữ liệu.",
   "firstEmpty.createDescription": "Cách nhanh nhất để bắt đầu. Bạn có thể chuyển sang tùy chỉnh bất cứ lúc nào.",
   "firstEmpty.createTitle": "Tạo cơ sở tri thức dùng ngay",
-  "firstEmpty.noCreatePermission": "Không có cơ sở tri thức nào có thể truy cập.\nHãy liên hệ người bảo trì tài nguyên hoặc Chủ sở hữu workspace để yêu cầu quyền truy cập.",
+  "firstEmpty.noCreatePermission": "Không có cơ sở tri thức nào mà bạn có thể truy cập.\nHãy yêu cầu quyền truy cập từ người quản lý cơ sở tri thức bạn cần.",
   "firstEmpty.or": "Hoặc",
   "firstEmpty.pipelineDescription": "Tự định nghĩa luồng chia đoạn, làm sạch và lập chỉ mục cho dữ liệu chuyên biệt.",
   "firstEmpty.pipelineTitle": "Xây dựng cơ sở tri thức tùy chỉnh",

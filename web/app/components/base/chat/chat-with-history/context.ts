@@ -1,12 +1,10 @@
-'use client'
-
 import type { RefObject } from 'react'
 import type { ChatProps } from '../chat'
 import type { Theme } from '../embedded-chatbot/theme/theme'
 import type { Callback, ChatConfig, ChatItemInTree, OnFeedback } from '../types'
 import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
 import { noop } from 'es-toolkit/function'
-import { createContext, useContext } from 'use-context-selector'
+import { createContext, use } from 'react'
 
 export type ChatWithHistoryContextValue = {
   appMeta?: AppMeta | null
@@ -32,6 +30,7 @@ export type ChatWithHistoryContextValue = {
   handleRenameConversation: (conversationId: string, newName: string, callback: Callback) => void
   handleNewConversationCompleted: (newConversationId: string) => void
   chatShouldReloadKey: string
+  conversationSession?: number
   isBelowSm: boolean
   isInstalledApp: boolean
   appId?: string
@@ -90,4 +89,4 @@ export const ChatWithHistoryContext = createContext<ChatWithHistoryContextValue>
   initUserVariables: {},
   isNewAgent: false,
 })
-export const useChatWithHistoryContext = () => useContext(ChatWithHistoryContext)
+export const useChatWithHistoryContext = () => use(ChatWithHistoryContext)

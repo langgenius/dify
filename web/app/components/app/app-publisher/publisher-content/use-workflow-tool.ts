@@ -19,6 +19,7 @@ type UseWorkflowToolParams = {
   appPublished: boolean
   hasPublishedVersion: boolean
   hasTriggerNode: boolean
+  hasEndUserAuthTools: boolean
   inputs?: InputVar[]
   outputs?: WorkflowToolOutputVariable[]
   toolPublished?: boolean
@@ -39,6 +40,7 @@ export function useWorkflowTool({
   appPublished,
   hasPublishedVersion,
   hasTriggerNode,
+  hasEndUserAuthTools,
   inputs,
   onClosePublisher,
   onPublish,
@@ -48,14 +50,19 @@ export function useWorkflowTool({
   workflowToolAvailable,
 }: UseWorkflowToolParams) {
   const { t } = useTranslation(['workflow'] as const)
-  const [drawerOpen, setDrawerOpen] = useState(false)
+  // Creating the tool publishes it, so the drawer keeps the mode it opened in while it closes.
+  const [drawer, setDrawer] = useState({ open: false, isAdd: false })
   const canManageTools = useCanManageTools()
   const visible = appMode === 'workflow' && !hasTriggerNode
   const published = Boolean(toolPublished)
+  const availableForUser = workflowToolAvailable && canManageTools && !hasEndUserAuthTools
   const message =
-    !hasPublishedVersion || !workflowToolAvailable
+    !hasEndUserAuthTools && (!hasPublishedVersion || !workflowToolAvailable)
       ? t(($) => $['common.workflowAsToolDisabledHint'], { ns: 'workflow' })
       : undefined
+  const tooltipMessage = hasEndUserAuthTools
+    ? t(($) => $['common.workflowAsToolEndUserAuth'], { ns: 'workflow' })
+    : undefined
   const icon = {
     content: (appIconType === 'image' ? '🤖' : appIcon) || '🤖',
     background:
@@ -64,7 +71,7 @@ export function useWorkflowTool({
   }
 
   function closeDrawer() {
-    setDrawerOpen(false)
+    setDrawer((current) => ({ ...current, open: false }))
   }
 
   const configuration = useConfigureButton({
@@ -83,19 +90,21 @@ export function useWorkflowTool({
   })
 
   function openDrawer() {
-    if (!canManageTools) return
+    if (!hasPublishedVersion || !availableForUser) return
 
     onClosePublisher()
-    setDrawerOpen(true)
+    if (published) configuration.refreshDetail()
+    setDrawer({ open: true, isAdd: !published })
   }
 
   return {
-    availableForUser: workflowToolAvailable && canManageTools,
+    availableForUser,
     canManageTools,
     closeDrawer,
     configuration,
-    drawerOpen,
+    drawer,
     message,
+    tooltipMessage,
     openDrawer,
     published,
     visible,

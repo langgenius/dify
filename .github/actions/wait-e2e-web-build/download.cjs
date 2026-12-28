@@ -37,10 +37,16 @@ async function downloadWebBuild({
     })
   const list = async (endpoint) => {
     const args = ['api', endpoint, '--paginate', '--slurp']
-    const { stdout } = await run('gh', args).catch((error) => {
-      if (error.code !== 1 || error.stderr?.trim() !== 'unexpected end of JSON input') throw error
-      // An incomplete page makes gh exit before it can return a usable listing.
-      console.log(`Retrying GitHub Actions metadata request after incomplete JSON: ${endpoint}`)
+    const { stdout } = await run('gh', args).catch(async (error) => {
+      const stderr = error.stderr?.trim() ?? ''
+      const serverError = stderr.match(/^gh: .+ \(HTTP 50[0234]\)$/m)?.[0]
+      if (error.code !== 1 || (!serverError && stderr !== 'unexpected end of JSON input')) {
+        throw error
+      }
+      console.warn(
+        `Retrying GitHub Actions metadata request: ${endpoint} (${serverError ?? stderr})`,
+      )
+      if (serverError) await sleep(5_000)
       return run('gh', args)
     })
     return JSON.parse(stdout)

@@ -26,6 +26,8 @@ export type WorkflowSliceShape = {
   setIsListening: (listening: boolean) => void
   canvasReadOnly: boolean
   setCanvasReadOnly: (readOnly: boolean) => void
+  viewportInteractiveWhileReadOnly: boolean
+  autoFollowExecution: boolean
   listeningTriggerType: TriggerNodeType | null
   setListeningTriggerType: (triggerType: TriggerNodeType | null) => void
   listeningTriggerNodeId: string | null
@@ -60,8 +62,6 @@ export type WorkflowSliceShape = {
   setShowConfirm: (showConfirm: WorkflowSliceShape['showConfirm']) => void
   controlPromptEditorRerenderKey: number
   setControlPromptEditorRerenderKey: (controlPromptEditorRerenderKey: number) => void
-  showImportDSLModal: boolean
-  setShowImportDSLModal: (showImportDSLModal: boolean) => void
   fileUploadConfig?: UploadConfig
   setFileUploadConfig: (fileUploadConfig: UploadConfig) => void
 }
@@ -73,6 +73,8 @@ export const createWorkflowSlice: StateCreator<WorkflowSliceShape> = (set) => ({
   setIsListening: (listening) => set(() => ({ isListening: listening })),
   canvasReadOnly: false,
   setCanvasReadOnly: (canvasReadOnly) => set(() => ({ canvasReadOnly })),
+  viewportInteractiveWhileReadOnly: false,
+  autoFollowExecution: true,
   listeningTriggerType: null,
   setListeningTriggerType: (triggerType) => set(() => ({ listeningTriggerType: triggerType })),
   listeningTriggerNodeId: null,
@@ -126,8 +128,6 @@ export const createWorkflowSlice: StateCreator<WorkflowSliceShape> = (set) => ({
   controlPromptEditorRerenderKey: 0,
   setControlPromptEditorRerenderKey: (controlPromptEditorRerenderKey) =>
     set(() => ({ controlPromptEditorRerenderKey })),
-  showImportDSLModal: false,
-  setShowImportDSLModal: (showImportDSLModal) => set(() => ({ showImportDSLModal })),
   fileUploadConfig: undefined,
   setFileUploadConfig: (fileUploadConfig) => set(() => ({ fileUploadConfig })),
 })

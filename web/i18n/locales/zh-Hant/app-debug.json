@@ -1,5 +1,5 @@
 {
-  "agent.agentMode": "Agent Mode",
+  "agent.agentMode": "Agent 模式",
   "agent.agentModeDes": "設定代理的推理模式型別",
   "agent.agentModeType.ReACT": "ReAct",
   "agent.agentModeType.functionCall": "Function Calling",
@@ -61,7 +61,7 @@
   "feature.dataSet.queryVariable.noVar": "沒有變數",
   "feature.dataSet.queryVariable.noVarTip": "請建立變數",
   "feature.dataSet.queryVariable.ok": "好的",
-  "feature.dataSet.queryVariable.tip": "該變數將用作上下文檢索的查詢輸入，獲取與該變數的輸入相關的上下文資訊。",
+  "feature.dataSet.queryVariable.tip": "該變數將用作上下文檢索的查詢輸入，取得與該變數的輸入相關的上下文資訊。",
   "feature.dataSet.queryVariable.title": "查詢變數",
   "feature.dataSet.queryVariable.unableToQueryDataSet": "無法查詢知識庫",
   "feature.dataSet.queryVariable.unableToQueryDataSetTip": "無法成功查詢知識庫，請在上下文部分選擇一個上下文查詢變數。",

@@ -46,7 +46,7 @@ it('keeps streamed tool results readable and focused as the response completes',
   }
   const screen = await renderChat(
     <>
-      <button>Before response</button>
+      <button type="button">Before response</button>
       <AgentContent item={answer} responding />
     </>,
   )
@@ -61,7 +61,7 @@ it('keeps streamed tool results readable and focused as the response completes',
   await expect.element(screen.getByRole('button', { name: 'Using fetch' })).toBeVisible()
   await screen.rerender(
     <>
-      <button>Before response</button>
+      <button type="button">Before response</button>
       <AgentContent item={answer} responding={false} />
     </>,
   )
@@ -122,7 +122,7 @@ it('keeps normalized streaming attachment names paired with their actual downloa
   ])
 })
 
-it('resolves historical thought file ids to an operable attachment download', async () => {
+it('keeps a historical attachment downloadable when another file record is missing', async () => {
   const downloads = captureDownloads()
   const file = {
     id: 'history-file',
@@ -137,7 +137,7 @@ it('resolves historical thought file ids to an operable attachment download', as
     url: 'https://example.com/history.pdf',
     remote_url: '',
   } satisfies FileResponse & { id: string }
-  const thoughts = addFileInfos([thought({ files: [file.id] })], [file])
+  const thoughts = addFileInfos([thought({ files: ['missing-file', file.id] })], [file])
   const screen = await renderChat(<AgentContent item={{ ...item, agent_thoughts: thoughts }} />)
   await expect.element(screen.getByRole('button', { name: 'history.pdf' })).toBeVisible()
   await screen.getByText('history.pdf', { exact: true }).hover()

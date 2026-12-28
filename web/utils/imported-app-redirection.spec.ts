@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { resolveImportedAppRedirectionTarget } from './imported-app-redirection'
 
 const mockFetchAppDetail = vi.hoisted(() => vi.fn())

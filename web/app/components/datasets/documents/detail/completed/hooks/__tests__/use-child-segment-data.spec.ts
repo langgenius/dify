@@ -8,7 +8,8 @@ import type { ChunkingMode, ParentMode } from '@/models/datasets'
 import { act, waitFor } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
-import { createConsoleQueryClient, renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { useChildSegmentData } from '../use-child-segment-data'
 
@@ -23,27 +24,27 @@ const {
   mockEventEmitter,
   mockDeleteChildSegment,
   mockUpdateChildSegment,
-} = vi.hoisted(() => ({
-  mockParentMode: { current: 'paragraph' as ParentMode },
-  mockDatasetId: { current: 'test-dataset-id' },
-  mockDocumentId: { current: 'test-document-id' },
-  mockNotify: vi.fn(),
-  mockEventEmitter: { emit: vi.fn(), on: vi.fn(), off: vi.fn() },
-  getChildren: vi.fn(),
-  mockDeleteChildSegment: vi.fn(),
-  mockUpdateChildSegment: vi.fn(),
-}))
+} = vi.hoisted(() => {
+  const mockParentMode: { current: ParentMode } = { current: 'paragraph' }
+  return {
+    mockParentMode,
+    mockDatasetId: { current: 'test-dataset-id' },
+    mockDocumentId: { current: 'test-document-id' },
+    mockNotify: vi.fn(),
+    mockEventEmitter: { emit: vi.fn(), on: vi.fn(), off: vi.fn() },
+    getChildren: vi.fn(),
+    mockDeleteChildSegment: vi.fn(),
+    mockUpdateChildSegment: vi.fn(),
+  }
+})
 
 vi.mock('../../../context', () => ({
-  useDocumentContext: (selector: (value: DocumentContextValue) => unknown) => {
-    const value: DocumentContextValue = {
-      datasetId: mockDatasetId.current,
-      documentId: mockDocumentId.current,
-      docForm: 'text' as ChunkingMode,
-      parentMode: mockParentMode.current,
-    }
-    return selector(value)
-  },
+  useDocumentContext: (): DocumentContextValue => ({
+    datasetId: mockDatasetId.current,
+    documentId: mockDocumentId.current,
+    docForm: 'text' as ChunkingMode,
+    parentMode: mockParentMode.current,
+  }),
 }))
 
 vi.mock('@/app/notifications', () => ({

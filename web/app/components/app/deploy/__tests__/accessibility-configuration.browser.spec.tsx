@@ -149,7 +149,8 @@ it('keeps focused configuration fields and actions fully visible in a short view
 it('keeps deployment status and version text readable in dark mode', async () => {
   document.documentElement.dataset.theme = 'dark'
   try {
-    await renderDeploy()
+    const screen = await renderDeploy()
+    await expect.element(screen.getByRole('main', { name: 'Deploy', exact: true })).toBeVisible()
     await checkAccessibility()
   } finally {
     document.documentElement.dataset.theme = 'light'

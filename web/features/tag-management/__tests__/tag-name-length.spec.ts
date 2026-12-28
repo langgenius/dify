@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { ORPCError } from '@orpc/client'
 import { isTagNameTooLong, isTagNameTooLongError } from '../tag-name-length'
 

@@ -1,25 +1,12 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import CornerLabel from '@/app/components/base/corner-label'
-import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
-import Link from '@/next/link'
+import { ResourceCardSkeleton } from '@/app/components/base/resource-card'
+import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import { newKnowledgeCreatePathWithStartMode } from '../routes'
-
-const LOADING_CARD_IDS = [
-  'loading-card-1',
-  'loading-card-2',
-  'loading-card-3',
-  'loading-card-4',
-  'loading-card-5',
-  'loading-card-6',
-  'loading-card-7',
-  'loading-card-8',
-] as const
 
 const EMPTY_GHOST_CARD_IDS = Array.from({ length: 16 }, (_, index) => `empty-ghost-card-${index}`)
 
@@ -28,28 +15,11 @@ export function NewKnowledgeLoadingState() {
 
   return (
     <div
-      className={cn('gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}
+      className={cn('gap-2.5', RESOURCE_CARD_GRID_CLASS_NAME)}
       role="status"
       aria-label={t(($) => $.loading, { ns: 'common' })}
     >
-      {LOADING_CARD_IDS.map((id) => (
-        <div
-          key={id}
-          className="h-41.5 rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg p-4 shadow-xs"
-        >
-          <SkeletonContainer className="h-full">
-            <div className="flex gap-3">
-              <SkeletonRectangle className="size-10 animate-pulse rounded-lg motion-reduce:animate-none" />
-              <div className="flex-1 space-y-2">
-                <SkeletonRectangle className="h-4 w-2/3 animate-pulse motion-reduce:animate-none" />
-                <SkeletonRectangle className="h-3 w-1/3 animate-pulse motion-reduce:animate-none" />
-              </div>
-            </div>
-            <SkeletonRectangle className="mt-4 h-3 w-full animate-pulse motion-reduce:animate-none" />
-            <SkeletonRectangle className="mt-2 h-3 w-4/5 animate-pulse motion-reduce:animate-none" />
-          </SkeletonContainer>
-        </div>
-      ))}
+      <ResourceCardSkeleton count={8} />
     </div>
   )
 }
@@ -102,7 +72,7 @@ function EmptyAction({
       href={href}
       aria-label={title}
       aria-describedby={`${descriptionId}${href ? '' : ` ${unavailableId}`}${recommended ? ` ${recommendedId}` : ''}`}
-      className="relative flex min-h-14.5 w-full items-center overflow-hidden rounded-xl bg-components-button-secondary-bg px-3 py-2 text-start text-text-secondary outline-hidden backdrop-blur-[6px] hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-components-button-secondary-bg"
+      className="relative flex min-h-14.5 w-full items-center overflow-hidden rounded-xl bg-components-button-secondary-bg px-3 py-2 text-start text-text-secondary outline-hidden backdrop-blur-[6px] hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-components-button-secondary-bg"
     >
       <span className="me-3 flex size-9 shrink-0 items-center justify-center rounded-lg bg-background-section">
         <span
@@ -143,9 +113,9 @@ function EmptyAction({
         <div id={recommendedId}>
           <CornerLabel
             label={recommendedLabel}
-            className="absolute inset-e-0 top-0 z-5"
+            className="absolute inset-e-0 top-0"
             cornerClassName="text-util-colors-indigo-indigo-100"
-            labelClassName="-ml-px rounded-tr-xl bg-util-colors-indigo-indigo-100 pr-2"
+            labelClassName="-ms-px rounded-se-xl bg-util-colors-indigo-indigo-100 pe-2"
             textClassName="text-util-colors-indigo-indigo-700"
           />
         </div>
@@ -167,7 +137,7 @@ function ButtonOrLink({
 }) {
   if (href)
     return (
-      <Link href={href} {...props}>
+      <Link to={href} {...props}>
         {children}
       </Link>
     )
@@ -181,10 +151,8 @@ function ButtonOrLink({
 
 function EmptyGhostGrid() {
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
-      <div
-        className={cn('absolute inset-x-8 inset-y-2 gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}
-      >
+    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+      <div className={cn('absolute inset-x-8 inset-y-2 gap-2.5', RESOURCE_CARD_GRID_CLASS_NAME)}>
         {EMPTY_GHOST_CARD_IDS.map((id) => (
           <div key={id} className="h-41.5 rounded-xl bg-background-default-lighter opacity-75" />
         ))}
@@ -207,9 +175,9 @@ export function NewKnowledgeEmptyState({
   const canStart = canCreate
 
   return (
-    <div className="relative isolate flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2 text-center">
+    <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2 text-center">
       <EmptyGhostGrid />
-      <div className="relative z-10 flex w-full flex-col items-center gap-6">
+      <div className="relative flex w-full flex-col items-center gap-6">
         <div className="flex w-full flex-col items-center gap-3">
           <div className="flex size-14 items-center justify-center rounded-xl border border-dashed border-divider-regular bg-components-card-bg p-1 backdrop-blur-[6px]">
             <span aria-hidden className="i-custom-public-new-rag-book-open size-6" />

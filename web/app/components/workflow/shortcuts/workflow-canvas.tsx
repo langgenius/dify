@@ -14,6 +14,7 @@ export function WorkflowCanvas({
   onEdgeContextMenu,
   onNodeDragStart,
   onSelectionStart,
+  onMoveStart,
   ...props
 }: Omit<ReactFlowProps, 'panOnScroll' | 'zoomOnScroll' | 'zoomOnPinch'>) {
   const canvasRef = useRef<HTMLDivElement>(null)
@@ -45,7 +46,7 @@ export function WorkflowCanvas({
       role="region"
       aria-label={t(($) => $['types.workflow'], { ns: 'app' })}
       className={cn(
-        'focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-none focus-visible:ring-inset',
+        'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         className,
       )}
       onFocus={(event) => {
@@ -87,6 +88,11 @@ export function WorkflowCanvas({
       onSelectionStart={(event) => {
         focusCanvas()
         onSelectionStart?.(event)
+      }}
+      onMoveStart={(event, viewport) => {
+        // Wheel navigation must not blur inputs in adjacent panels.
+        if (event?.type === 'mousedown' || event?.type === 'touchstart') focusCanvas()
+        onMoveStart?.(event, viewport)
       }}
     />
   )

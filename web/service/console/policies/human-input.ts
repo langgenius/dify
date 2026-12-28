@@ -2,7 +2,8 @@ import type { RouterUtils } from '@orpc/tanstack-query'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
 import type { ConsoleQuery, WorkspaceCurrentPolicies } from './types'
-import { invalidateHumanInputContactQueries, invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { invalidateHumanInputContactQueries } from './shared'
 
 export function humanInputPolicies(
   consoleQuery: ConsoleQuery,

@@ -9,13 +9,15 @@ import { KnowledgeUpgradeProvider } from '@/features/new-rag/upgrade/knowledge-u
 import { consoleQuery } from '@/service/console'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { DatasetACLPermission } from '@/utils/permission'
 import OperationsMenu from '../operations-menu'
 
 let mockIsRbacEnabled = true
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 
 const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   const queryClient = createConsoleQueryClient()
@@ -36,6 +38,7 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
     workspacePermissionKeys: [],
     systemFeatures: {
       rbac_enabled: mockIsRbacEnabled,
+      deployment_edition: mockDeploymentEdition,
     },
   })
 }
@@ -71,6 +74,7 @@ describe('OperationsMenu', () => {
     vi.clearAllMocks()
     localStorage.clear()
     mockIsRbacEnabled = true
+    mockDeploymentEdition = 'ENTERPRISE'
   })
 
   describe('Props', () => {
@@ -78,7 +82,7 @@ describe('OperationsMenu', () => {
       const user = userEvent.setup()
       render(<OperationsMenu {...defaultProps} />)
 
-      await user.click(screen.getByLabelText('common.operation.more'))
+      await user.click(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
 
       expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
     })
@@ -90,7 +94,7 @@ describe('OperationsMenu', () => {
       })
       render(<OperationsMenu {...defaultProps} dataset={dataset} />)
 
-      await user.click(screen.getByLabelText('common.operation.more'))
+      await user.click(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
 
       expect(screen.queryByText('common.operation.delete')).not.toBeInTheDocument()
     })
@@ -100,7 +104,7 @@ describe('OperationsMenu', () => {
       const dataset = createMockDataset({ runtime_mode: 'rag_pipeline' })
       render(<OperationsMenu {...defaultProps} dataset={dataset} />)
 
-      await user.click(screen.getByLabelText('common.operation.more'))
+      await user.click(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
 
       expect(screen.getByText('datasetPipeline.operations.exportPipeline')).toBeInTheDocument()
     })
@@ -110,7 +114,7 @@ describe('OperationsMenu', () => {
       const dataset = createMockDataset({ runtime_mode: 'general' })
       render(<OperationsMenu {...defaultProps} dataset={dataset} />)
 
-      await user.click(screen.getByLabelText('common.operation.more'))
+      await user.click(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
 
       expect(
         screen.queryByText('datasetPipeline.operations.exportPipeline'),
@@ -124,7 +128,7 @@ describe('OperationsMenu', () => {
       })
       render(<OperationsMenu {...defaultProps} dataset={dataset} />)
 
-      await user.click(screen.getByLabelText('common.operation.more'))
+      await user.click(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
 
       expect(screen.getByText('navigation.settings.resourceAccess')).toBeInTheDocument()
     })
@@ -137,7 +141,21 @@ describe('OperationsMenu', () => {
       })
       render(<OperationsMenu {...defaultProps} dataset={dataset} />)
 
-      await user.click(screen.getByLabelText('common.operation.more'))
+      await user.click(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
+
+      expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
+      expect(screen.queryByText('navigation.settings.resourceAccess')).not.toBeInTheDocument()
+    })
+
+    it('should hide resource access option on Cloud even when RBAC is enabled', async () => {
+      const user = userEvent.setup()
+      mockDeploymentEdition = 'CLOUD'
+      const dataset = createMockDataset({
+        permission_keys: [DatasetACLPermission.AccessConfig, DatasetACLPermission.Delete],
+      })
+      render(<OperationsMenu {...defaultProps} dataset={dataset} />)
+
+      await user.click(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
 
       expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
       expect(screen.queryByText('navigation.settings.resourceAccess')).not.toBeInTheDocument()
@@ -154,7 +172,7 @@ describe('OperationsMenu', () => {
         </KnowledgeUpgradeProvider>,
       )
 
-      await user.click(screen.getByLabelText('common.operation.more'))
+      await user.click(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
       const upgradeItem = await screen.findByRole('menuitem', {
         name: 'knowledgeUpgrade.upgrade.menuLabel',
       })
@@ -186,7 +204,9 @@ describe('OperationsMenu', () => {
         </KnowledgeUpgradeProvider>,
       )
 
-      const operationsTrigger = screen.getByLabelText('common.operation.more')
+      const operationsTrigger = screen.getByRole('button', {
+        name: /common\.operation\.moreActionsFor/,
+      })
       await user.click(operationsTrigger)
       await user.click(
         await screen.findByRole('menuitem', { name: 'knowledgeUpgrade.upgrade.menuLabel' }),
@@ -225,7 +245,7 @@ describe('OperationsMenu', () => {
           />
         </KnowledgeUpgradeProvider>,
       )
-      await user.click(screen.getByLabelText('common.operation.more'))
+      await user.click(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
 
       expect(
         screen.queryByRole('menuitem', { name: 'knowledgeUpgrade.upgrade.menuLabel' }),
@@ -245,7 +265,7 @@ describe('OperationsMenu', () => {
         </div>,
       )
 
-      await user.click(screen.getByLabelText('common.operation.more'))
+      await user.click(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
       await user.click(screen.getByRole('button', { name: 'Outside action' }))
 
       expect(onOutsideClick).toHaveBeenCalledTimes(1)
