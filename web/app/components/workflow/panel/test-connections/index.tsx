@@ -22,7 +22,7 @@ import WorkspaceConnectionItem from '@/app/components/plugins/plugin-auth/worksp
 import ConfigureConnectionsButton from '@/app/components/share/connections/configure-connections-button'
 import ConnectionLoadState from '@/app/components/share/connections/connection-load-state'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { consoleQuery } from '@/service/console'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
 

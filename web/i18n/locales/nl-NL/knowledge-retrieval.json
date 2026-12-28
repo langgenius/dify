@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Kwaliteit",
   "retrievalTest.queryImages": "Queryafbeeldingen",
   "retrievalTest.queryPlaceholder": "Voer een zoekvraag in om het ophalen te testen…",
+  "retrievalTest.recordCount": "Gevonden fragmenten ({{count}})",
   "retrievalTest.recordSummary": "{{count}} fragmenten in {{duration}}",
   "retrievalTest.records": "Geschiedenis",
   "retrievalTest.removeImage": "{{name}} verwijderen",

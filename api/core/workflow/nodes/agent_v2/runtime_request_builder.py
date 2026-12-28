@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol, assert_never, cast
+from typing import Any, Literal, Protocol, TypedDict, assert_never, cast
 
 from dify_agent.agent_stub.protocol import AgentStubFileMapping
 from dify_agent.layers.config import (
@@ -42,18 +42,24 @@ from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import OperationalError
 
+from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
+from adapters.agent_call_temporary_plan import ResolvedRuntimeSkill, capture_temporary_configuration
 from clients.agent_backend import (
     AgentBackendModelConfig,
     AgentBackendOutputConfig,
     AgentBackendRunRequestBuilder,
     AgentBackendWorkflowNodeRunInput,
-    redact_for_agent_backend_log,
+    redact_run_request_for_log,
 )
 from configs import dify_config
+from constants.workflow_agent import WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
+from core.app.file_access.scope import get_current_file_access_scope
 from core.app.llm import model_access
+from core.helper.encrypter import decrypt_token
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.entities.common_entities import I18nObjectDict
+from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.system_variables import SystemVariableKey, get_system_text, get_system_value
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
@@ -116,6 +122,8 @@ _AGENT_STUB_FILE_TRANSFER_METHODS: Mapping[FileTransferMethod, AgentStubFileTran
     FileTransferMethod.REMOTE_URL: "remote_url",
 }
 _CANONICAL_DIFY_FILE_REFERENCE_PATTERN = r"^dify-file-ref:eyJyZWNvcmRfaWQiOi[A-Za-z0-9_-]+={0,2}$"
+_TRUNCATION_SUFFIX = "...[truncated]"
+_WORKFLOW_AGENT_NON_TEXT_CONTEXT_CHARACTER_LIMIT = 2_000
 
 
 class WorkflowAgentRuntimeRequestBuildError(ValueError):
@@ -130,6 +138,15 @@ class VariablePoolReader(Protocol):
     def get(self, selector: Sequence[str], /) -> Segment | None: ...
 
     def get_by_prefix(self, prefix: str, /) -> Mapping[str, object]: ...
+
+
+class WorkflowAgentTextTruncation(TypedDict):
+    """Describe the retained prefix of one referenced text value without storing its contents."""
+
+    selector: tuple[str, ...]
+    original_characters: int
+    limit: int
+    sent_characters: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,14 +173,22 @@ class WorkflowAgentRuntimeBuildContext:
 
 @dataclass(frozen=True, slots=True)
 class WorkflowAgentRuntimeRequest:
-    request: CreateRunRequest
-    redacted_request: dict[str, Any]
+    request: CreateRunRequest = field(repr=False)
     agent_soul: AgentSoulConfig
     node_job: WorkflowNodeJobConfig
     metadata: dict[str, Any]
     available_tools: tuple[AgentRuntimeToolDefinition, ...] = ()
-    # Display labels belong to the prepared API run, never the native request.
+    # Display labels and icons belong to the prepared API run, never the native request.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    delegation: AgentCallLaunch | None = None
+    tool_icons: Mapping[str, str | EmojiIconDict] = field(default_factory=dict)
+    # Only the workflow execution record uses these diagnostics.
+    input_text_truncations: tuple[WorkflowAgentTextTruncation, ...] = ()
+
+    @property
+    def redacted_request(self) -> dict[str, Any]:
+        """Serialize and redact the full request on every read. Only the first attempt needs this copy."""
+        return redact_run_request_for_log(self.request)
 
 
 class WorkflowAgentRuntimeRequestBuilder:
@@ -177,9 +202,11 @@ class WorkflowAgentRuntimeRequestBuilder:
         *,
         request_builder: AgentBackendRunRequestBuilder | None = None,
         dify_tools_builder: WorkflowAgentDifyToolLayersBuilder | None = None,
+        call_launch: AgentCallLaunchGateway | None = None,
     ) -> None:
         self._request_builder = request_builder or AgentBackendRunRequestBuilder()
         self._dify_tools_builder = dify_tools_builder or WorkflowAgentDifyToolsBuilder()
+        self._call_launch = call_launch
 
     def build(self, context: WorkflowAgentRuntimeBuildContext) -> WorkflowAgentRuntimeRequest:
         """Prepare a validated node invocation and its detached display labels.
@@ -202,7 +229,9 @@ class WorkflowAgentRuntimeRequestBuilder:
             update={"previous_node_output_refs": self._effective_previous_node_output_refs(node_job)}
         )
         workflow_task_prompt = self._build_workflow_task_prompt(context, effective_node_job)
-        workflow_context_prompt = self._build_workflow_context_prompt(context, effective_node_job)
+        workflow_context_prompt, input_text_truncations = self._build_workflow_context_prompt(
+            context, effective_node_job
+        )
         workflow_job_prompt = workflow_task_prompt or self._WORKFLOW_JOB_PROMPT_FALLBACK
         user_prompt = workflow_context_prompt or self._WORKFLOW_USER_PROMPT_FALLBACK
         if context.attempt > 0 and context.retry_failures:
@@ -235,6 +264,7 @@ class WorkflowAgentRuntimeRequestBuilder:
         runtime_config_skills = load_runtime_agent_skill_configs(
             tenant_id=context.dify_context.tenant_id,
             agent_id=context.agent.id,
+            config_snapshot_id=context.snapshot.id,
         )
         config_layer_config, config_warnings = build_config_layer_config(
             agent_soul,
@@ -248,7 +278,6 @@ class WorkflowAgentRuntimeRequestBuilder:
             agent_soul,
             runtime_config_skills=runtime_config_skills,
         )
-        soul_prompt = expand_prompt_mentions(agent_soul.prompt.system_prompt, soul_prompt_resolver).strip()
         try:
             knowledge_fs_config = build_knowledge_fs_layer_config(agent_soul, run_context=context.dify_context)
         except KnowledgeFsError as exc:
@@ -262,19 +291,74 @@ class WorkflowAgentRuntimeRequestBuilder:
             ModelProviderID(agent_soul.model.model_provider),
             agent_soul.model.plugin_id,
         )
-        shell_config = build_shell_layer_config(agent_soul)
+        shell_config = build_shell_layer_config(
+            agent_soul,
+            tenant_id=context.dify_context.tenant_id,
+            difyctl_pat_encrypted=context.agent.difyctl_pat_encrypted,
+        )
 
+        file_scope = get_current_file_access_scope()
+        upload_grants = (
+            file_scope.granted_upload_file_ids
+            if file_scope is not None
+            and file_scope.tenant_id == context.dify_context.tenant_id
+            and file_scope.user_id == context.dify_context.user_id
+            and file_scope.user_from == context.dify_context.user_from
+            else frozenset()
+        )
+        model_config = AgentBackendModelConfig(
+            plugin_id=model_plugin_id,
+            model_provider=model_provider,
+            model=agent_soul.model.model,
+            model_settings=agent_soul.model.model_settings.model_dump(mode="json", exclude_none=True),
+            context_window_tokens=model_profile.context_window_tokens,
+            supported_modalities=model_profile.supported_modalities,
+        )
+        knowledge = build_knowledge_layer_config(agent_soul, variable_pool=context.variable_pool)
+        agent_mode = self._agent_backend_agent_mode(context.dify_context.invoke_from)
+        temporary_configuration = capture_temporary_configuration(
+            configuration_id=context.snapshot.id,
+            configuration_kind="snapshot",
+            soul=agent_soul,
+            model=model_config,
+            invoke_from=context.dify_context.invoke_from,
+            agent_mode=agent_mode,
+            connection_context=context.dify_context.connection_context,
+            workflow_id=context.workflow_id,
+            node_id=context.node_id,
+            tools=tool_layers.inherited_tool_grants,
+            knowledge=knowledge,
+            knowledge_fs=knowledge_fs_config,
+            shell=shell_config,
+            config=config_layer_config,
+            runtime_skills=runtime_config_skills,
+        )
+        delegation = (
+            self._call_launch.workflow(
+                context,
+                soul=agent_soul,
+                granted_upload_ids=upload_grants,
+                temporary_configuration=temporary_configuration,
+            )
+            if self._call_launch is not None
+            else None
+        )
+        if delegation is not None:
+            soul_prompt_resolver = delegation.mention_resolver(soul_prompt_resolver)
+        soul_prompt = expand_prompt_mentions(agent_soul.prompt.system_prompt, soul_prompt_resolver).strip()
         tracing_hooks = application_tracing_hooks()
+        tracing = (
+            tracing_hooks.prepare_workflow_agent(
+                context, get_system_text(context.variable_pool, SystemVariableKey.CONVERSATION_ID)
+            )
+            if tracing_hooks is not None
+            else None
+        )
+        if delegation is not None:
+            delegation.bind_tracing(tracing)
         request = self._request_builder.build_for_workflow_node(
             AgentBackendWorkflowNodeRunInput(
-                model=AgentBackendModelConfig(
-                    plugin_id=model_plugin_id,
-                    model_provider=model_provider,
-                    model=agent_soul.model.model,
-                    model_settings=agent_soul.model.model_settings.model_dump(mode="json", exclude_none=True),
-                    context_window_tokens=model_profile.context_window_tokens,
-                    supported_modalities=model_profile.supported_modalities,
-                ),
+                model=model_config,
                 # The execution-context layer is now the only public protocol
                 # carrier for Dify tenant/user/run identifiers. ``user_id`` and
                 # ``user_from`` must be forwarded here because downstream plugin-
@@ -294,16 +378,10 @@ class WorkflowAgentRuntimeRequestBuilder:
                     agent_id=context.agent.id,
                     agent_config_version_id=context.snapshot.id,
                     agent_config_version_kind="snapshot",
-                    agent_mode=self._agent_backend_agent_mode(context.dify_context.invoke_from),
+                    agent_mode=agent_mode,
                     invoke_from=cast(DifyExecutionContextInvokeFrom, context.dify_context.invoke_from.value),
                     trace_id=context.dify_context.trace_session_id,
-                    tracing=(
-                        tracing_hooks.prepare_workflow_agent(
-                            context, get_system_text(context.variable_pool, SystemVariableKey.CONVERSATION_ID)
-                        )
-                        if tracing_hooks is not None
-                        else None
-                    ),
+                    tracing=tracing,
                 ),
                 backend_binding_ref=context.backend_binding_ref,
                 agent_soul_prompt=soul_prompt or None,
@@ -321,7 +399,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                 ),
                 tools=tool_layers.plugin_tools,
                 core_tools=tool_layers.core_tools,
-                knowledge=build_knowledge_layer_config(agent_soul, variable_pool=context.variable_pool),
+                knowledge=knowledge,
                 knowledge_fs=knowledge_fs_config,
                 config_layer_config=config_layer_config,
                 include_shell=dify_config.AGENT_SHELL_ENABLED,
@@ -332,13 +410,14 @@ class WorkflowAgentRuntimeRequestBuilder:
                 metadata=metadata,
             )
         )
-        redacted = cast(dict[str, Any], redact_for_agent_backend_log(request))
+        if delegation is not None:
+            request.composition.layers.append(delegation.layer)
         return WorkflowAgentRuntimeRequest(
             request=request,
-            redacted_request=redacted,
             agent_soul=agent_soul,
             node_job=node_job,
             metadata=metadata,
+            delegation=delegation,
             available_tools=(
                 build_runtime_tool_definitions(
                     tool_layers=tool_layers,
@@ -348,6 +427,10 @@ class WorkflowAgentRuntimeRequestBuilder:
                 else ()
             ),
             tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},
+            tool_icons={
+                name: icon if isinstance(icon, str) else icon.copy() for name, icon in tool_layers.tool_icons.items()
+            },
+            input_text_truncations=input_text_truncations,
         )
 
     @staticmethod
@@ -481,16 +564,21 @@ class WorkflowAgentRuntimeRequestBuilder:
         self,
         context: WorkflowAgentRuntimeBuildContext,
         node_job: WorkflowNodeJobConfig,
-    ) -> str:
+    ) -> tuple[str, tuple[WorkflowAgentTextTruncation, ...]]:
+        """Render the context and describe any text prefixes sent in place of full values.
+
+        Each reference must resolve before the request can be sent. Diagnostics
+        describe the rendered context and contain only selectors and counts.
+        """
         lines: list[str] = []
         query = get_system_text(context.variable_pool, SystemVariableKey.QUERY)
         uploaded_files = self._summarize_uploaded_workflow_files(context.variable_pool)
-        resolved_outputs = self._resolve_previous_node_outputs(
+        resolved_outputs, input_text_truncations = self._resolve_previous_node_outputs(
             context.variable_pool,
             node_job.previous_node_output_refs,
         )
         if not query and uploaded_files is None and not resolved_outputs:
-            return ""
+            return "", ()
 
         lines.append("Workflow context loaded for this run:")
         if query:
@@ -501,11 +589,11 @@ class WorkflowAgentRuntimeRequestBuilder:
 
         if resolved_outputs:
             lines.append("- Previous node outputs:")
-            for item in resolved_outputs:
-                lines.append(f"  - {item['label']}: {item['value']}")
+            for label, value in resolved_outputs:
+                lines.append(f"  - {label}: {value}")
 
         lines.append("The above workflow context is run-specific. Do not treat it as Agent Soul or persistent memory.")
-        return "\n".join(lines)
+        return "\n".join(lines), tuple(input_text_truncations)
 
     def _summarize_uploaded_workflow_files(self, variable_pool: VariablePoolReader) -> str | None:
         files = get_system_value(variable_pool, SystemVariableKey.FILES)
@@ -544,18 +632,36 @@ class WorkflowAgentRuntimeRequestBuilder:
         self,
         variable_pool: VariablePoolReader,
         refs: Sequence[WorkflowPreviousNodeOutputRef],
-    ) -> list[dict[str, Any]]:
-        resolved: list[dict[str, Any]] = []
+    ) -> tuple[list[tuple[str, str]], list[WorkflowAgentTextTruncation]]:
+        """Resolve each reference before rendering and record each clipped text value."""
+        resolved: list[tuple[str, str]] = []
+        truncations: list[WorkflowAgentTextTruncation] = []
+        limit = WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT
         for ref in refs:
-            label, value = self._resolve_previous_node_output(variable_pool, ref)
-            resolved.append({"label": label, "value": self._summarize_value(value)})
-        return resolved
+            selector, value = self._resolve_previous_node_output(variable_pool, ref)
+            if isinstance(value, str):
+                original_characters = len(value)
+                if original_characters > limit:
+                    truncations.append(
+                        {
+                            "selector": selector,
+                            "original_characters": original_characters,
+                            "limit": limit,
+                            "sent_characters": limit,
+                        }
+                    )
+                    value = value[:limit] + _TRUNCATION_SUFFIX
+                rendered_value = value
+            else:
+                rendered_value = self._summarize_value(value)
+            resolved.append((".".join(selector), rendered_value))
+        return resolved, truncations
 
     @staticmethod
     def _resolve_previous_node_output(
         variable_pool: VariablePoolReader, ref: WorkflowPreviousNodeOutputRef
-    ) -> tuple[str, Any]:
-        """Resolve a canonical selector to its label and unmodified workflow value.
+    ) -> tuple[tuple[str, ...], Any]:
+        """Resolve a canonical selector to its path and unmodified workflow value.
 
         The pool must contain the referenced segment. Invalid or missing references
         raise the existing request-build error; no pool state is changed.
@@ -572,17 +678,18 @@ class WorkflowAgentRuntimeRequestBuilder:
                 "missing_previous_node_output",
                 f"Workflow Agent node cannot resolve previous node output {'.'.join(selector)}.",
             )
-        return ".".join(selector), segment.value
+        return selector, segment.value
 
     @staticmethod
     def _summarize_value(value: Any) -> str:
+        """Render file mappings and retain the legacy preview limit for other values."""
         prompt_payload, used_download_mapping = WorkflowAgentRuntimeRequestBuilder._resolve_prompt_payload_value(value)
         if used_download_mapping:
             return json.dumps(prompt_payload, ensure_ascii=False, separators=(",", ":"))
 
         text = str(value)
-        if len(text) > 2000:
-            return text[:2000] + "...[truncated]"
+        if len(text) > _WORKFLOW_AGENT_NON_TEXT_CONTEXT_CHARACTER_LIMIT:
+            return text[:_WORKFLOW_AGENT_NON_TEXT_CONTEXT_CHARACTER_LIMIT] + _TRUNCATION_SUFFIX
         return text
 
     @classmethod
@@ -869,8 +976,29 @@ class WorkflowAgentRuntimeRequestBuilder:
             schema["required"] = required
 
 
-def build_shell_layer_config(agent_soul: AgentSoulConfig) -> DifyShellLayerConfig:
-    """Map Agent Soul shell-adjacent fields into the Agent backend shell config."""
+def build_shell_layer_config(
+    agent_soul: AgentSoulConfig,
+    *,
+    tenant_id: str | None = None,
+    difyctl_pat_encrypted: str | None = None,
+    token_decryptor: Callable[[str, str], str] | None = None,
+) -> DifyShellLayerConfig:
+    """Map Agent Soul shell-adjacent fields into the Agent backend shell config.
+
+    Also serves as the centralized decryption point for an Agent's optional
+    ``difyctl_pat_encrypted`` across both Agent App and Workflow Agent run paths,
+    keeping plaintext PATs in memory on the wire request rather than in
+    ``AgentSoulConfig``, shell ``env``, or ``secret_refs``.
+    Preconditions: ``agent_soul`` is validated; ``token_decryptor``, when
+    provided, accepts ``(tenant_id, ciphertext)`` and returns plaintext.
+    Postconditions: Returns ``DifyShellLayerConfig`` with decrypted
+    ``difyctl_token`` only when both ``tenant_id`` and ``difyctl_pat_encrypted``
+    are truthy.
+    """
+    difyctl_token: str | None = None
+    if tenant_id and difyctl_pat_encrypted:
+        resolved_decryptor = token_decryptor or decrypt_token
+        difyctl_token = resolved_decryptor(tenant_id, difyctl_pat_encrypted)
     return DifyShellLayerConfig(
         cli_tools=[
             tool
@@ -881,6 +1009,7 @@ def build_shell_layer_config(agent_soul: AgentSoulConfig) -> DifyShellLayerConfi
         secret_refs=[
             secret for secret in (_shell_secret_ref(item) for item in agent_soul.env.secret_refs) if secret is not None
         ],
+        difyctl_token=difyctl_token,
     )
 
 
@@ -1060,19 +1189,27 @@ def build_config_aware_soul_mention_resolver(
     return _resolve
 
 
-def load_runtime_agent_skill_configs(*, tenant_id: str, agent_id: str) -> list[DifyConfigSkillConfig]:
-    """Return workspace-bound Skills as prompt-safe runtime config skills."""
+def load_runtime_agent_skill_configs(
+    *, tenant_id: str, agent_id: str, config_snapshot_id: str | None
+) -> list[DifyConfigSkillConfig]:
+    """Describe Skills for the selected snapshot. Pass None for shared and personal Build Draft runs."""
     from services.skill_management_service import SkillManagementService
 
     try:
-        runtime_skills = SkillManagementService().list_runtime_agent_skills(tenant_id=tenant_id, agent_id=agent_id)
+        runtime_skills = SkillManagementService().list_runtime_agent_skills(
+            tenant_id=tenant_id,
+            agent_id=agent_id,
+            include_draft=config_snapshot_id is None,
+            config_snapshot_id=config_snapshot_id,
+        )
     except OperationalError as exc:
         if "no such table: agent_skill_bindings" not in str(exc.orig):
             raise
         runtime_skills = []
     return [
-        DifyConfigSkillConfig(
+        ResolvedRuntimeSkill(
             name=str(item["name"]),
+            archive_id=str(item["file_id"]),
             description=str(item.get("description") or ""),
             size=cast(int | None, item.get("size")),
             mime_type=cast(str | None, item.get("mime_type")),

@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsTaskFailureMessageKey } from '../../../knowledge-fs-task-error'
 import type { BackgroundTask } from '../../models'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
@@ -7,9 +5,9 @@ import { useMutation } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { KnowledgeTaskFailure } from '@/features/new-rag/components/knowledge-task-failure'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -68,7 +66,9 @@ export function DocumentTaskRow({
   const actionButtonRef = useRef<HTMLButtonElement>(null)
   const currentLifecycle = taskLifecycle(task)
   const currentLifecycleRef = useRef(currentLifecycle)
-  currentLifecycleRef.current = currentLifecycle
+  useLayoutEffect(() => {
+    currentLifecycleRef.current = currentLifecycle
+  }, [currentLifecycle])
   const [actionFailure, setActionFailure] = useState<{
     lifecycle: string
     error: unknown
@@ -241,7 +241,7 @@ export function DocumentTaskRow({
               ? `${t(($) => $.interruptTask, { ns: 'knowledgeTasks' })} · ${actionTarget}`
               : undefined
           }
-          size="small"
+          size="sm"
           loading={pending}
           onClick={() => void performAction('cancel')}
         >
@@ -251,7 +251,7 @@ export function DocumentTaskRow({
         <Button
           ref={actionButtonRef}
           aria-label={retryActionCount > 1 ? `${retryLabel} · ${actionTarget}` : undefined}
-          size="small"
+          size="sm"
           loading={pending}
           onClick={() => void performAction('retry')}
         >
@@ -260,8 +260,8 @@ export function DocumentTaskRow({
       ) : canEdit && recoveryPath && recoveryLabel ? (
         <Link
           aria-label={`${recoveryLabel} · ${actionTarget}`}
-          className={buttonVariants({ size: 'small' })}
-          href={recoveryPath}
+          className={buttonVariants({ size: 'sm' })}
+          to={recoveryPath}
         >
           {recoveryLabel}
         </Link>

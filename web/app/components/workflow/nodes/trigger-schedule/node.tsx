@@ -1,6 +1,5 @@
 import type { ScheduleTriggerNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getNextExecutionTime } from './utils/execution-time-calculator'
 
@@ -25,4 +24,4 @@ const Node = ({ data }: NodeProps<ScheduleTriggerNodeType>) => {
   )
 }
 
-export default memo(Node)
+export default Node

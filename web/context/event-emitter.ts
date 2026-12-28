@@ -1,38 +1,33 @@
-'use client'
-
-import { useEffect, useEffectEvent } from 'react'
-import { createContext, useContextSelector } from 'use-context-selector'
+import { createContext, use, useEffect, useEffectEvent } from 'react'
 
 type Subscription<T> = (val: T) => void
 
-function useEmitterSubscription<T>(subscriptions: Set<Subscription<T>>, callback: Subscription<T>) {
+function useEmitterSubscription<T>(emitter: EventEmitter<T> | null, callback: Subscription<T>) {
   const onEvent = useEffectEvent(callback)
-  useEffect(() => {
-    const subscription: Subscription<T> = (val) => {
-      onEvent(val)
-    }
-    subscriptions.add(subscription)
-    return () => {
-      subscriptions.delete(subscription)
-    }
-  }, [subscriptions])
+  useEffect(() => emitter?.subscribe((val) => onEvent(val)), [emitter])
 }
 
 export class EventEmitter<T> {
   private subscriptions = new Set<Subscription<T>>()
 
   emit = (val: T) => {
-    for (const subscription of this.subscriptions) {
+    for (const subscription of Array.from(this.subscriptions)) {
       subscription(val)
+    }
+  }
+
+  subscribe(subscription: Subscription<T>) {
+    this.subscriptions.add(subscription)
+    return () => {
+      this.subscriptions.delete(subscription)
     }
   }
 
   useSubscription: (callback: Subscription<T>) => void
 
   constructor() {
-    const subscriptions = this.subscriptions
     const useSubscription = (callback: Subscription<T>) => {
-      useEmitterSubscription(subscriptions, callback)
+      useEmitterSubscription(this, callback)
     }
     this.useSubscription = useSubscription
   }
@@ -56,4 +51,9 @@ export const EventEmitterContext = createContext<{
   eventEmitter: null,
 })
 
-export const useEventEmitterContextContext = () => useContextSelector(EventEmitterContext, (v) => v)
+export const useEventEmitterContextContext = () => use(EventEmitterContext)
+
+export function useEventEmitterSubscription(callback: Subscription<EventEmitterValue>) {
+  const { eventEmitter } = useEventEmitterContextContext()
+  useEmitterSubscription(eventEmitter, callback)
+}

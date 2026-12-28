@@ -1,4 +1,5 @@
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { TextLink } from '@langgenius/dify-ui/text-link'
 import * as React from 'react'
 
 export function InfotipLinkDemo() {
@@ -17,14 +18,9 @@ export function InfotipLinkDemo() {
         />
         <InfotipContent aria-labelledby={labelId} className="w-60">
           Describe the agent’s task and the rules it follows.{' '}
-          <a
-            href="https://docs.dify.ai"
-            className="rounded-xs font-medium text-text-accent underline decoration-text-accent/70 decoration-1 underline-offset-[0.2em] outline-offset-2 outline-state-accent-solid transition-colors hover:decoration-current hover:decoration-2 focus-visible:outline-2 focus-visible:outline-solid active:opacity-80"
-            target="_blank"
-            rel="noreferrer"
-          >
+          <TextLink href="https://docs.dify.ai" target="_blank">
             Read the documentation
-          </a>
+          </TextLink>
         </InfotipContent>
       </Infotip>
     </div>

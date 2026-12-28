@@ -28,6 +28,14 @@ describe('Chip', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   })
 
+  it('keeps a persistent label visible when a different item is the empty value', () => {
+    render(<Chip label="Status" emptyValue="all" value="active" items={items} onSelect={vi.fn()} />)
+
+    const trigger = screen.getByRole('combobox', { name: 'Status Active' })
+    expect(within(trigger).getByText('Status')).toBeVisible()
+    expect(within(trigger).getByText('Active')).toBeVisible()
+  })
+
   it('clears the selected value without opening the listbox', async () => {
     const user = userEvent.setup()
     const onClear = vi.fn()

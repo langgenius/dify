@@ -4,6 +4,7 @@ import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialo
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -14,15 +15,10 @@ import { useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { toast } from '@/app/components/app/configuration/toast'
 import FormGeneration from '@/app/components/base/features/new-feature-panel/moderation/form-generation'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import { ApiBasedExtensionSelector } from '@/app/components/header/account-setting/api-based-extension-page/selector'
+import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
 import { codeBasedExtensionsQueryOptions } from '@/service/console/code-based-extension-query'
 import {
@@ -137,11 +133,9 @@ const ExternalDataToolModal = ({
             defaultValue={localeData.type}
             onValueChange={(value) => value && handleDataTypeChange(value)}
           >
-            <SelectTrigger
-              className="w-full"
-              aria-label={t(($) => $['apiBasedExtension.type'], { ns: 'common' })}
-            >
+            <SelectTrigger aria-label={t(($) => $['apiBasedExtension.type'], { ns: 'common' })}>
               <SelectValue />
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent className="w-88.5">
               {providers.map((option) => (
@@ -184,14 +178,9 @@ const ExternalDataToolModal = ({
               }}
             >
               <IconPickerTrigger
+                size="lg"
                 aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-                className="shrink-0 rounded-lg"
-              >
-                <IconPickerIcon
-                  size="medium"
-                  className="rounded-lg border-[0.5px] border-components-panel-border"
-                />
-              </IconPickerTrigger>
+              />
               <IconPickerContent enableImageUpload={false} />
             </IconPicker>
           </div>

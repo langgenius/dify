@@ -88,13 +88,18 @@ export function invalidateQueryKeys(
       }).length > 0,
   )
   if (!hasUnrestartedFetch) return invalidateEach(client, queryKeys, options)
-  return Promise.all(
-    queryKeys.map((queryKey) =>
-      client.cancelQueries({
-        queryKey,
-        ...(exact !== undefined && { exact }),
-        predicate: shouldCancelQuery,
-      }),
-    ),
-  ).then(() => invalidateEach(client, queryKeys, options))
+  // Observed first loads are cancelled silently and refetched in the same tick, so a caller
+  // awaiting one gets the new read's result. The others are not refetched: awaiting them rejects.
+  for (const queryKey of queryKeys) {
+    const filters = { queryKey, ...(exact !== undefined && { exact }) }
+    void client.cancelQueries(
+      { ...filters, predicate: (query) => query.isActive() && shouldCancelQuery(query) },
+      { silent: true },
+    )
+    void client.cancelQueries({
+      ...filters,
+      predicate: (query) => !query.isActive() && shouldCancelQuery(query),
+    })
+  }
+  return invalidateEach(client, queryKeys, options)
 }

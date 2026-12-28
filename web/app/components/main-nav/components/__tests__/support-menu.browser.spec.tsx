@@ -115,7 +115,7 @@ it('surfaces a failed Zendesk launch and permits a fresh retry', async () => {
   const notification = screen.getByRole('dialog', { name: 'common.api.actionFailed' })
   await expect.element(notification).toBeVisible()
   await notification.hover()
-  await userEvent.click(screen.getByRole('button', { name: 'Close notification' }))
+  await userEvent.click(screen.getByRole('button', { name: 'common.toast.close' }))
   await expect.element(notification).not.toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('button', { name: 'common.userProfile.contactSupport' }))

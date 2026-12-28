@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AgentSkillBindingItemResponse,
   SkillResponse,
@@ -10,16 +8,32 @@ import type { AgentSkill } from '@/features/agent-v2/agent-composer/form-state'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuLinkItem,
+  MenuSeparator,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
+import {
+  createPopoverHandle,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@langgenius/dify-ui/popover'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useCallback, useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SearchInput } from '@/app/components/base/search-input'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
+import { Link } from 'react-router'
+import { SearchInputClear } from '@/app/components/base/search-input'
+import { useSearchInput } from '@/app/components/base/search-input/use-search-input'
 import { toast } from '@/app/notifications'
 import {
   agentComposerSkillsAtom,
@@ -28,7 +42,6 @@ import {
 } from '@/features/agent-v2/agent-composer/store-modules/skills'
 import { getSkillErrorCode, getSkillErrorDetailString } from '@/features/skills/error'
 import { TagFilter } from '@/features/tag-management/tag-filter'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { useRegisterAgentOrchestrateAddAction } from '../add-actions-context'
@@ -37,7 +50,7 @@ import { ConfigureSection } from '../common/section'
 import { AgentConfigureTipContent } from '../common/tip-content'
 import { useAgentConfigApiContext, useAgentConfigSkills } from '../config-context'
 import { useAgentOrchestrateReadOnly } from '../read-only-context'
-import { AgentSkillItem } from './item'
+import { AgentSkillItem, AgentSkillPreviewDialogContent } from './item'
 import { AgentSkillUploadDialog } from './upload-dialog'
 
 const WORKSPACE_SKILLS_PAGE_SIZE = 20
@@ -145,6 +158,21 @@ function WorkspaceSkillRow({
   )
 }
 
+function WorkspaceSkillRowsSkeleton({ count }: { count: number }) {
+  const { t } = useTranslation(['common'])
+
+  return (
+    <div role="status" aria-label={t(($) => $.loading)}>
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index} className="flex h-8 w-full items-center gap-1 ps-3 pe-2.5">
+          <WorkspaceSkillIcon />
+          <SkeletonText className="w-1/2 system-sm-medium" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function WorkspaceSkillPreview({ skill }: { skill?: SkillResponse }) {
   const { t } = useTranslation(['agentV2'])
 
@@ -192,7 +220,13 @@ function WorkspaceSkillSelector({
   onSelect: (skill: SkillResponse) => void
 }) {
   const { t } = useTranslation(['agentV2'])
+  const { t: tCommon } = useTranslation(['common'])
   const [keyword, setKeyword] = useState('')
+  const {
+    inputProps: searchInputProps,
+    canClear: canClearSearch,
+    clearProps: searchClearProps,
+  } = useSearchInput({ value: keyword, onValueChange: setKeyword })
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
   const [previewSkillId, setPreviewSkillId] = useState<string | undefined>(undefined)
   const selectorRef = useRef<HTMLDivElement>(null)
@@ -226,7 +260,7 @@ function WorkspaceSkillSelector({
       placeholderData: keepPreviousData,
     }),
   })
-  const boundSkillIdSet = useMemo(() => new Set(boundSkillIds), [boundSkillIds])
+  const boundSkillIdSet = new Set(boundSkillIds)
   const skills =
     skillsQuery.data?.pages
       .flatMap((page) => page.data ?? [])
@@ -236,32 +270,38 @@ function WorkspaceSkillSelector({
   const isFetchingNextPage = skillsQuery.isFetchingNextPage
   const fetchNextPage = skillsQuery.fetchNextPage
 
-  const handleListScroll = useCallback(
-    (event: UIEvent<HTMLDivElement>) => {
-      const target = event.currentTarget
-      const scrollBottom = target.scrollHeight - target.scrollTop - target.clientHeight
-      if (scrollBottom < 80 && hasNextPage && !isFetchingNextPage) void fetchNextPage()
-    },
-    [fetchNextPage, hasNextPage, isFetchingNextPage],
-  )
+  const handleListScroll = (event: UIEvent<HTMLDivElement>) => {
+    const target = event.currentTarget
+    const scrollBottom = target.scrollHeight - target.scrollTop - target.clientHeight
+    if (scrollBottom < 80 && hasNextPage && !isFetchingNextPage) void fetchNextPage()
+  }
 
   return (
     <div ref={selectorRef} className="relative h-130 w-[320px]">
       <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg backdrop-blur-[5px]">
         <div className="border-b border-divider-subtle p-2">
-          <div className="relative">
-            <SearchInput
-              className={keyword ? '[&_input]:pe-14' : '[&_input]:pe-9'}
-              value={keyword}
-              onValueChange={setKeyword}
+          <InputGroup>
+            <InputGroupInput
+              {...searchInputProps}
+              name="query"
+              autoComplete="off"
+              enterKeyHint="search"
+              aria-label={tCommon(($) => $['operation.search'])}
               placeholder={t(($) => $['agentDetail.configure.skills.workspaceSelector.search'])}
             />
-            <div
-              className={cn(
-                'absolute top-1/2 size-6 -translate-y-1/2',
-                keyword ? 'inset-e-7' : 'inset-e-1.5',
+            <InputGroupAddon>
+              <span
+                className="i-ri-search-line size-4 text-components-input-text-placeholder"
+                aria-hidden="true"
+              />
+            </InputGroupAddon>
+            <InputGroupAddon align="inline-end" className="gap-1">
+              {canClearSearch && (
+                <SearchInputClear
+                  {...searchClearProps}
+                  aria-label={tCommon(($) => $['operation.clear'])}
+                />
               )}
-            >
               <TagFilter
                 iconOnly
                 type="skill"
@@ -271,17 +311,11 @@ function WorkspaceSkillSelector({
                 showTagManagement={false}
                 triggerClassName="bg-transparent hover:bg-state-base-hover focus-visible:bg-state-base-hover data-popup-open:bg-state-base-hover"
               />
-            </div>
-          </div>
+            </InputGroupAddon>
+          </InputGroup>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-1" onScroll={handleListScroll}>
-          {skillsQuery.isPending && (
-            <div className="space-y-1">
-              <SkeletonRectangle className="h-8 rounded-lg" />
-              <SkeletonRectangle className="h-8 rounded-lg" />
-              <SkeletonRectangle className="h-8 rounded-lg" />
-            </div>
-          )}
+          {skillsQuery.isPending && <WorkspaceSkillRowsSkeleton count={6} />}
           {!skillsQuery.isPending && skills.length === 0 && (
             <div className="flex h-full items-center justify-center px-4 text-center system-xs-regular text-text-tertiary">
               {t(($) => $['agentDetail.configure.skills.workspaceSelector.empty'])}
@@ -300,15 +334,10 @@ function WorkspaceSkillSelector({
                 onSelect={onSelect}
               />
             ))}
-          {skillsQuery.isFetchingNextPage && (
-            <div className="space-y-1">
-              <SkeletonRectangle className="h-8 rounded-lg" />
-              <SkeletonRectangle className="h-8 rounded-lg" />
-            </div>
-          )}
+          {skillsQuery.isFetchingNextPage && <WorkspaceSkillRowsSkeleton count={2} />}
         </div>
         <Link
-          href="/skills"
+          to="/skills"
           className="flex h-8 items-center gap-0.5 border-t border-divider-subtle px-4 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         >
           <span>{t(($) => $['agentDetail.configure.skills.workspaceSelector.manage'])}</span>
@@ -335,9 +364,6 @@ function WorkspaceAgentSkillItem({
   const readOnly = useAgentOrchestrateReadOnly()
   const [isRemoveHighlighted, setIsRemoveHighlighted] = useState(false)
   const displayName = skill.display_name || skill.name
-  const handleOpenInLibrary = useCallback(() => {
-    window.open(`/skills/${skill.id}`, '_blank', 'noopener,noreferrer')
-  }, [skill.id])
 
   return (
     <div
@@ -349,7 +375,7 @@ function WorkspaceAgentSkillItem({
       )}
     >
       <Link
-        href={`/skills/${skill.id}`}
+        to={`/skills/${skill.id}`}
         target="_blank"
         rel="noreferrer"
         className="flex h-full w-full min-w-0 items-center gap-1 rounded-lg px-2 py-1 text-start outline-hidden select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
@@ -388,7 +414,7 @@ function WorkspaceAgentSkillItem({
             name: displayName,
           })}
           className={cn(
-            'pointer-events-none absolute inset-e-1 top-1/2 z-10 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-text-tertiary opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-state-base-hover hover:text-text-secondary data-popup-open:pointer-events-auto data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary data-popup-open:opacity-100',
+            'pointer-events-none absolute inset-e-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-text-tertiary opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-state-base-hover hover:text-text-secondary data-popup-open:pointer-events-auto data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary data-popup-open:opacity-100',
             isRemoveHighlighted && 'text-text-destructive!',
           )}
           onClick={(event) => event.stopPropagation()}
@@ -396,13 +422,16 @@ function WorkspaceAgentSkillItem({
           <span aria-hidden className="i-ri-more-fill size-4" />
         </MenuTrigger>
         <MenuContent align="end" className="w-48">
-          <MenuItem className="gap-2" onClick={handleOpenInLibrary}>
+          <MenuLinkItem
+            className="gap-2"
+            render={<Link to={`/skills/${skill.id}`} target="_blank" rel="noreferrer" />}
+          >
             <span
               aria-hidden
               className="i-ri-arrow-right-up-line size-4 shrink-0 text-text-tertiary"
             />
             <span>{t(($) => $['agentDetail.configure.skills.openInLibrary'])}</span>
-          </MenuItem>
+          </MenuLinkItem>
           {canRemove && (
             <>
               <MenuSeparator />
@@ -429,6 +458,61 @@ function WorkspaceAgentSkillItem({
   )
 }
 
+type AgentSkillAddMenuView = 'menu' | 'workspace-selector'
+
+function AgentSkillAddPopoverPanel({
+  boundSkillIds,
+  enableSkill,
+  getInitialView,
+  isBindingPending,
+  onOpenUpload,
+  onSelectWorkspaceSkill,
+}: {
+  boundSkillIds: string[]
+  enableSkill: boolean
+  getInitialView: () => AgentSkillAddMenuView
+  isBindingPending: boolean
+  onOpenUpload: () => void
+  onSelectWorkspaceSkill: (skill: SkillResponse) => void
+}) {
+  const { t } = useTranslation(['agentV2'])
+  const [view, setView] = useState<AgentSkillAddMenuView>(getInitialView)
+
+  if (view === 'menu') {
+    return (
+      <div className="w-70 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg backdrop-blur-[5px]">
+        {enableSkill && (
+          <AgentSkillAddMenuItem
+            iconClassName="i-custom-vender-agent-v2-building-blocks"
+            label={t(($) => $['agentDetail.configure.skills.addMenu.workspace.label'])}
+            description={t(($) => $['agentDetail.configure.skills.addMenu.workspace.description'])}
+            onClick={() => setView('workspace-selector')}
+          />
+        )}
+        <AgentSkillAddMenuItem
+          badge={t(($) => $['agentDetail.configure.skills.addMenu.upload.badge'])}
+          iconClassName="i-ri-upload-cloud-2-line"
+          label={t(($) => $['agentDetail.configure.skills.addMenu.upload.label'])}
+          description={t(($) => $['agentDetail.configure.skills.addMenu.upload.description'])}
+          onClick={onOpenUpload}
+        />
+      </div>
+    )
+  }
+
+  if (!enableSkill) return null
+
+  return (
+    <div className="w-[320px]">
+      <WorkspaceSkillSelector
+        boundSkillIds={boundSkillIds}
+        isBindingPending={isBindingPending}
+        onSelect={onSelectWorkspaceSkill}
+      />
+    </div>
+  )
+}
+
 export function AgentSkills() {
   const { t } = useTranslation(['agentV2'])
   const { t: tSkill } = useTranslation(['skill'])
@@ -436,10 +520,12 @@ export function AgentSkills() {
   const describeRequestError = useRequestErrorDescriber()
 
   const skillsListId = 'agent-configure-skills-list'
+  const addTriggerId = useId()
   const readOnly = useAgentOrchestrateReadOnly()
-  const [addMenuOpen, setAddMenuOpen] = useState(false)
-  const [addMenuView, setAddMenuView] = useState<'menu' | 'workspace-selector'>('menu')
-  const [isUploadOpen, setIsUploadOpen] = useState(false)
+  const [addMenuPopover] = useState(() => createPopoverHandle<AgentSkillAddMenuView>())
+  const [uploadDialog] = useState(() => createDialogHandle())
+  const [previewDialog] = useState(() => createDialogHandle<AgentSkill>())
+  const pendingAddMenuViewRef = useRef<AgentSkillAddMenuView>('menu')
   const promptAddCallbackRef = useRef<AgentOrchestrateAddActionOptions['onAdded']>(undefined)
   const apiContext = useAgentConfigApiContext()
   const { data: enableSkill } = useQuery(
@@ -479,193 +565,151 @@ export function AgentSkills() {
   const boundSkillIds =
     agentSkillBindingsQuery.data?.skill_ids ?? workspaceSkills.map((skill) => skill.id)
   const hasSkills = skills.length > 0 || workspaceSkills.length > 0
-  const replaceWorkspaceSkillBindings = useCallback(
-    (skillIds: string[], onSuccess?: () => void) => {
-      if (readOnly || !hasLoadedAgentSkillBindings) return
+  const replaceWorkspaceSkillBindings = (skillIds: string[], onSuccess?: () => void) => {
+    if (readOnly || !hasLoadedAgentSkillBindings) return
 
-      replaceAgentSkillBindings(
-        {
-          params: {
-            agent_id: apiContext.agentId,
-          },
-          body: {
-            skill_ids: skillIds,
-          },
+    replaceAgentSkillBindings(
+      {
+        params: {
+          agent_id: apiContext.agentId,
         },
-        {
-          onError: (error) => {
-            const errorCode = getSkillErrorCode(error)
-            if (errorCode === 'too_many_agent_skills') {
-              toast.error(
-                t(($) => $['agentDetail.configure.skills.workspaceSelector.limitReached']),
-              )
-              return
-            }
-            if (errorCode === 'skill_name_conflict') {
-              toast.error(
-                tSkill(($) => $['skillManagement.errors.nameConflict'], {
-                  name: getSkillErrorDetailString(error, 'name') ?? '',
-                }),
-              )
-              return
-            }
+        body: {
+          skill_ids: skillIds,
+        },
+      },
+      {
+        onError: (error) => {
+          const errorCode = getSkillErrorCode(error)
+          if (errorCode === 'too_many_agent_skills') {
+            toast.error(t(($) => $['agentDetail.configure.skills.workspaceSelector.limitReached']))
+            return
+          }
+          if (errorCode === 'skill_name_conflict') {
             toast.error(
-              describeRequestError(
-                error,
-                t(($) => $['agentDetail.configure.skills.workspaceSelector.saveFailed']),
-              ),
+              tSkill(($) => $['skillManagement.errors.nameConflict'], {
+                name: getSkillErrorDetailString(error, 'name') ?? '',
+              }),
             )
-          },
-          onSuccess: () => {
-            onSuccess?.()
-          },
+            return
+          }
+          toast.error(
+            describeRequestError(
+              error,
+              t(($) => $['agentDetail.configure.skills.workspaceSelector.saveFailed']),
+            ),
+          )
         },
-      )
-    },
-    [
-      apiContext.agentId,
-      describeRequestError,
-      hasLoadedAgentSkillBindings,
-      readOnly,
-      replaceAgentSkillBindings,
-      t,
-      tSkill,
-    ],
-  )
+        onSuccess: () => {
+          onSuccess?.()
+        },
+      },
+    )
+  }
 
-  const handlePromptAdd = useCallback(
-    (options?: AgentOrchestrateAddActionOptions) => {
-      promptAddCallbackRef.current = options?.onAdded
-      if (options?.skillSource === 'library' && enableSkill) {
-        setAddMenuView('workspace-selector')
-        setAddMenuOpen(true)
-        return
-      }
+  const handlePromptAdd = (options?: AgentOrchestrateAddActionOptions) => {
+    promptAddCallbackRef.current = options?.onAdded
+    if (options?.skillSource === 'library' && enableSkill) {
+      pendingAddMenuViewRef.current = 'workspace-selector'
+      addMenuPopover.open(addTriggerId)
+      return
+    }
 
-      if (options?.skillSource === 'upload') {
-        setIsUploadOpen(true)
-        return
-      }
+    if (options?.skillSource === 'upload') {
+      uploadDialog.open(null)
+      return
+    }
 
-      setAddMenuView('menu')
-      setAddMenuOpen(true)
-    },
-    [enableSkill],
-  )
+    pendingAddMenuViewRef.current = 'menu'
+    addMenuPopover.open(addTriggerId)
+  }
   useRegisterAgentOrchestrateAddAction('skills', handlePromptAdd)
 
-  const handleAddMenuOpenChange = useCallback((open: boolean) => {
-    setAddMenuOpen(open)
-    if (!open) {
-      setAddMenuView('menu')
-      promptAddCallbackRef.current = undefined
+  const getInitialAddMenuView = () => pendingAddMenuViewRef.current
+
+  const handleOpenUploadFromMenu = () => {
+    addMenuPopover.close()
+    uploadDialog.open(null)
+  }
+
+  const handleUploaded = (skill: AgentSkill) => {
+    upsertAgentSkill(skill)
+    promptAddCallbackRef.current?.([skill])
+    promptAddCallbackRef.current = undefined
+  }
+
+  const handleSelectWorkspaceSkill = (skill: SkillResponse) => {
+    if (
+      !enableSkill ||
+      !hasLoadedAgentSkillBindings ||
+      !skill.latest_published_version_id ||
+      boundSkillIds.includes(skill.id)
+    )
+      return
+    if (boundSkillIds.length >= MAX_AGENT_LIBRARY_SKILLS) {
+      toast.error(t(($) => $['agentDetail.configure.skills.workspaceSelector.limitReached']))
+      return
     }
-  }, [])
 
-  const handleOpenWorkspaceSelector = useCallback(() => {
-    if (!enableSkill) return
-
-    setAddMenuView('workspace-selector')
-  }, [enableSkill])
-
-  const handleOpenUploadFromMenu = useCallback(() => {
-    setAddMenuOpen(false)
-    setIsUploadOpen(true)
-  }, [])
-
-  const handleUploaded = useCallback(
-    (skill: AgentSkill) => {
-      upsertAgentSkill(skill)
-      promptAddCallbackRef.current?.([skill])
+    replaceWorkspaceSkillBindings([...boundSkillIds, skill.id], () => {
+      promptAddCallbackRef.current?.([
+        {
+          description: skill.description,
+          id: skill.name,
+          name: skill.display_name,
+        },
+      ])
       promptAddCallbackRef.current = undefined
-    },
-    [upsertAgentSkill],
-  )
+      addMenuPopover.close()
+    })
+  }
 
-  const handleSelectWorkspaceSkill = useCallback(
-    (skill: SkillResponse) => {
-      if (
-        !enableSkill ||
-        !hasLoadedAgentSkillBindings ||
-        !skill.latest_published_version_id ||
-        boundSkillIds.includes(skill.id)
-      )
-        return
-      if (boundSkillIds.length >= MAX_AGENT_LIBRARY_SKILLS) {
-        toast.error(t(($) => $['agentDetail.configure.skills.workspaceSelector.limitReached']))
-        return
-      }
-
-      replaceWorkspaceSkillBindings([...boundSkillIds, skill.id], () => {
-        promptAddCallbackRef.current?.([
-          {
-            description: skill.description,
-            id: skill.name,
-            name: skill.display_name,
-          },
-        ])
-        promptAddCallbackRef.current = undefined
-        setAddMenuOpen(false)
-        setAddMenuView('menu')
-      })
-    },
-    [boundSkillIds, enableSkill, hasLoadedAgentSkillBindings, replaceWorkspaceSkillBindings, t],
-  )
-
-  const handleUploadOpenChange = useCallback((open: boolean) => {
+  const handleUploadOpenChange = (open: boolean) => {
     if (!open) promptAddCallbackRef.current = undefined
-    setIsUploadOpen(open)
-  }, [])
+  }
 
-  const handleRemoveWorkspaceSkill = useCallback(
-    (skillId: string) => {
-      replaceWorkspaceSkillBindings(boundSkillIds.filter((item) => item !== skillId))
-    },
-    [boundSkillIds, replaceWorkspaceSkillBindings],
-  )
+  const handleRemoveWorkspaceSkill = (skillId: string) => {
+    replaceWorkspaceSkillBindings(boundSkillIds.filter((item) => item !== skillId))
+  }
 
-  const handleRemoveSkill = useCallback(
-    (skillId: string) => {
-      const skill = skills.find((item) => item.id === skillId)
-      if (!skill) return
+  const handleRemoveSkill = (skillId: string) => {
+    const skill = skills.find((item) => item.id === skillId)
+    if (!skill) return
 
-      const onSuccess = () => {
-        removeAgentSkill(skillId)
-      }
-      if (apiContext.workflow) {
-        deleteAppSkill(
-          {
-            params: {
-              app_id: apiContext.workflow.appId,
-              name: skill.name,
-            },
-            query: {
-              node_id: apiContext.workflow.nodeId,
-              draft_type: apiContext.draftType,
-              version_id: apiContext.versionId,
-            },
-          },
-          { onSuccess },
-        )
-        return
-      }
-
-      deleteAgentSkill(
+    const onSuccess = () => {
+      removeAgentSkill(skillId)
+    }
+    if (apiContext.workflow) {
+      deleteAppSkill(
         {
           params: {
-            agent_id: apiContext.agentId,
+            app_id: apiContext.workflow.appId,
             name: skill.name,
           },
           query: {
+            node_id: apiContext.workflow.nodeId,
             draft_type: apiContext.draftType,
             version_id: apiContext.versionId,
           },
         },
         { onSuccess },
       )
-    },
-    [apiContext, deleteAgentSkill, deleteAppSkill, removeAgentSkill, skills],
-  )
+      return
+    }
+
+    deleteAgentSkill(
+      {
+        params: {
+          agent_id: apiContext.agentId,
+          name: skill.name,
+        },
+        query: {
+          draft_type: apiContext.draftType,
+          version_id: apiContext.versionId,
+        },
+      },
+      { onSuccess },
+    )
+  }
 
   return (
     <>
@@ -678,13 +722,23 @@ export function AgentSkills() {
         panelContentClassName="flex flex-col gap-1"
         actions={
           !readOnly && (
-            <Popover open={addMenuOpen} onOpenChange={handleAddMenuOpenChange}>
+            <Popover
+              handle={addMenuPopover}
+              onOpenChange={(open, details) => {
+                if (!open && details.reason !== 'imperative-action')
+                  promptAddCallbackRef.current = undefined
+              }}
+              onOpenChangeComplete={(open) => {
+                if (!open) pendingAddMenuViewRef.current = 'menu'
+              }}
+            >
               <PopoverTrigger
+                id={addTriggerId}
                 render={
                   <Button
                     aria-label={t(($) => $['agentDetail.configure.skills.add'])}
                     variant="ghost"
-                    size="small"
+                    size="sm"
                     className="shrink-0 gap-1 px-2 data-popup-open:bg-state-base-hover"
                   >
                     <span aria-hidden className="i-ri-add-line size-3.5" />
@@ -695,45 +749,16 @@ export function AgentSkills() {
               <PopoverContent
                 align="end"
                 sideOffset={4}
-                className={
-                  addMenuView === 'menu'
-                    ? 'w-70 bg-components-panel-bg-blur p-1 shadow-lg backdrop-blur-[5px]'
-                    : 'w-[320px] overflow-visible border-none bg-transparent p-0 shadow-none'
-                }
+                className="overflow-visible border-none bg-transparent p-0 shadow-none"
               >
-                {addMenuView === 'menu' ? (
-                  <>
-                    {enableSkill && (
-                      <AgentSkillAddMenuItem
-                        iconClassName="i-custom-vender-agent-v2-building-blocks"
-                        label={t(($) => $['agentDetail.configure.skills.addMenu.workspace.label'])}
-                        description={t(
-                          ($) => $['agentDetail.configure.skills.addMenu.workspace.description'],
-                        )}
-                        onClick={handleOpenWorkspaceSelector}
-                      />
-                    )}
-                    <AgentSkillAddMenuItem
-                      badge={t(($) => $['agentDetail.configure.skills.addMenu.upload.badge'])}
-                      iconClassName="i-ri-upload-cloud-2-line"
-                      label={t(($) => $['agentDetail.configure.skills.addMenu.upload.label'])}
-                      description={t(
-                        ($) => $['agentDetail.configure.skills.addMenu.upload.description'],
-                      )}
-                      onClick={handleOpenUploadFromMenu}
-                    />
-                  </>
-                ) : (
-                  enableSkill && (
-                    <WorkspaceSkillSelector
-                      boundSkillIds={boundSkillIds}
-                      isBindingPending={
-                        !hasLoadedAgentSkillBindings || isReplacingAgentSkillBindings
-                      }
-                      onSelect={handleSelectWorkspaceSkill}
-                    />
-                  )
-                )}
+                <AgentSkillAddPopoverPanel
+                  boundSkillIds={boundSkillIds}
+                  enableSkill={Boolean(enableSkill)}
+                  getInitialView={getInitialAddMenuView}
+                  isBindingPending={!hasLoadedAgentSkillBindings || isReplacingAgentSkillBindings}
+                  onOpenUpload={handleOpenUploadFromMenu}
+                  onSelectWorkspaceSkill={handleSelectWorkspaceSkill}
+                />
               </PopoverContent>
             </Popover>
           )
@@ -760,6 +785,7 @@ export function AgentSkills() {
                 apiContext={apiContext}
                 canDownload
                 canRemove={!readOnly}
+                previewDialog={previewDialog}
                 skill={skill}
                 onRemove={handleRemoveSkill}
               />
@@ -767,9 +793,14 @@ export function AgentSkills() {
           </>
         )}
       </ConfigureSection>
+      <Dialog handle={previewDialog}>
+        {({ payload }) => (
+          <AgentSkillPreviewDialogContent apiContext={apiContext} canDownload skill={payload} />
+        )}
+      </Dialog>
       <AgentSkillUploadDialog
         apiContext={apiContext}
-        open={isUploadOpen}
+        handle={uploadDialog}
         onOpenChange={handleUploadOpenChange}
         onUploaded={handleUploaded}
       />
@@ -781,33 +812,46 @@ export function AgentTemplateSkills() {
   const { t } = useTranslation(['agentV2'])
   const labelId = useId()
   const { apiContext, skills } = useAgentConfigSkills()
+  const [previewDialog] = useState(() => createDialogHandle<AgentSkill>())
 
   return (
-    <ConfigureSection
-      label={t(($) => $['agentDetail.configure.skills.label'])}
-      labelId={labelId}
-      tip={<AgentConfigureTipContent type="skills" />}
-    >
-      {skills.length === 0 ? (
-        <ConfigureSectionEmpty
-          title={t(($) => $['agentDetail.configure.skills.empty.title'])}
-          description={t(($) => $['agentDetail.configure.skills.empty.description'])}
-        />
-      ) : (
-        <ul className="flex flex-col gap-1">
-          {skills.map((skill) => (
-            <li key={skill.id}>
-              <AgentSkillItem
-                apiContext={apiContext}
-                canDownload={false}
-                canRemove={false}
-                skill={skill}
-                onRemove={noop}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-    </ConfigureSection>
+    <>
+      <ConfigureSection
+        label={t(($) => $['agentDetail.configure.skills.label'])}
+        labelId={labelId}
+        tip={<AgentConfigureTipContent type="skills" />}
+      >
+        {skills.length === 0 ? (
+          <ConfigureSectionEmpty
+            title={t(($) => $['agentDetail.configure.skills.empty.title'])}
+            description={t(($) => $['agentDetail.configure.skills.empty.description'])}
+          />
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {skills.map((skill) => (
+              <li key={skill.id}>
+                <AgentSkillItem
+                  apiContext={apiContext}
+                  canDownload={false}
+                  canRemove={false}
+                  previewDialog={previewDialog}
+                  skill={skill}
+                  onRemove={noop}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </ConfigureSection>
+      <Dialog handle={previewDialog}>
+        {({ payload }) => (
+          <AgentSkillPreviewDialogContent
+            apiContext={apiContext}
+            canDownload={false}
+            skill={payload}
+          />
+        )}
+      </Dialog>
+    </>
   )
 }
