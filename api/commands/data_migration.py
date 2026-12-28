@@ -15,6 +15,7 @@ from uuid import UUID
 import click
 import sqlalchemy as sa
 import yaml
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from commands.rbac import (
@@ -22,8 +23,7 @@ from commands.rbac import (
     migrate_only_me_resource_whitelist_scopes_to_automatic_include,
     migrate_resource_whitelist_scopes_to_automatic_include,  # noqa: F401
 )
-from core.db.session_factory import session_factory
-from extensions.ext_database import db
+from core.db.session_factory import get_session_maker, session_factory
 from graphon.model_runtime.entities.model_entities import ModelType
 from models import Tenant
 from models.model import App
@@ -202,8 +202,12 @@ def legacy_model_types(
             raise click.ClickException(f"failed to open output file '{output}': {exc.strerror or exc}") from exc
 
     with output_context as output_stream:
+        session_maker = get_session_maker()
+        engine = session_maker.kw.get("bind")
+        if not isinstance(engine, Engine):
+            raise RuntimeError("shared session factory is not bound to a database engine")
         LegacyModelTypeMigrationService(
-            engine=db.engine,
+            engine=engine,
             apply=apply,
             concurrency=concurrency,
             output=cast(io.TextIOBase, output_stream),
@@ -488,7 +492,8 @@ def _build_options_override(
 
 
 def _prompt_source_tenant() -> Tenant:
-    tenants = list(db.session.scalars(sa.select(Tenant).order_by(Tenant.name.asc())).all())
+    with session_factory.create_session() as session:
+        tenants = list(session.scalars(sa.select(Tenant).order_by(Tenant.name.asc())).all())
     if not tenants:
         raise MigrationDataError("No tenants found.")
 
@@ -504,13 +509,14 @@ def _prompt_source_tenant() -> Tenant:
 
 
 def _eligible_apps_for_tenant(tenant_id: str) -> list[App]:
-    return list(
-        db.session.scalars(
-            sa.select(App)
-            .where(App.tenant_id == tenant_id, App.mode.in_(SUPPORTED_WIZARD_APP_MODES))
-            .order_by(App.name.asc())
-        ).all()
-    )
+    with session_factory.create_session() as session:
+        return list(
+            session.scalars(
+                sa.select(App)
+                .where(App.tenant_id == tenant_id, App.mode.in_(SUPPORTED_WIZARD_APP_MODES))
+                .order_by(App.name.asc())
+            ).all()
+        )
 
 
 def _prompt_app_ids(apps: list[App]) -> list[str]:
@@ -703,38 +709,39 @@ def _prompt_additional_tools(tenant_id: str, auto_tools: WizardToolMap) -> Wizar
         _print_final_tool_selection(auto_tools, selections, {})
         return selections
     manual_labels: dict[str, str] = {}
-    api_tool_options = [
-        (tool.name, tool.name, tool.id)
-        for tool in db.session.scalars(
-            sa.select(ApiToolProvider).where(ApiToolProvider.tenant_id == tenant_id).order_by(ApiToolProvider.name)
-        ).all()
-    ]
+    with session_factory.create_session() as session:
+        api_tool_options = [
+            (tool.name, tool.name, tool.id)
+            for tool in session.scalars(
+                sa.select(ApiToolProvider).where(ApiToolProvider.tenant_id == tenant_id).order_by(ApiToolProvider.name)
+            ).all()
+        ]
+        workflow_tool_options = [
+            (tool.id, tool.name, tool.id)
+            for tool in session.scalars(
+                sa.select(WorkflowToolProvider)
+                .where(WorkflowToolProvider.tenant_id == tenant_id)
+                .order_by(WorkflowToolProvider.name)
+            ).all()
+        ]
+        mcp_tool_options = [
+            (tool.id, tool.name, tool.server_identifier)
+            for tool in session.scalars(
+                sa.select(MCPToolProvider).where(MCPToolProvider.tenant_id == tenant_id).order_by(MCPToolProvider.name)
+            ).all()
+        ]
     selections["api_tools"] = _prompt_tool_category(
         "Custom API tools",
         api_tool_options,
         auto_tools=auto_tools["api_tools"],
     )
     manual_labels.update(_selected_tool_labels(api_tool_options, selections["api_tools"]))
-    workflow_tool_options = [
-        (tool.id, tool.name, tool.id)
-        for tool in db.session.scalars(
-            sa.select(WorkflowToolProvider)
-            .where(WorkflowToolProvider.tenant_id == tenant_id)
-            .order_by(WorkflowToolProvider.name)
-        ).all()
-    ]
     selections["workflow_tools"] = _prompt_tool_category(
         "Workflow tools",
         workflow_tool_options,
         auto_tools=auto_tools["workflow_tools"],
     )
     manual_labels.update(_selected_tool_labels(workflow_tool_options, selections["workflow_tools"]))
-    mcp_tool_options = [
-        (tool.id, tool.name, tool.server_identifier)
-        for tool in db.session.scalars(
-            sa.select(MCPToolProvider).where(MCPToolProvider.tenant_id == tenant_id).order_by(MCPToolProvider.name)
-        ).all()
-    ]
     selections["mcp_tools"] = _prompt_tool_category(
         "MCP tools",
         mcp_tool_options,
@@ -747,48 +754,49 @@ def _prompt_additional_tools(tenant_id: str, auto_tools: WizardToolMap) -> Wizar
 
 def _selected_tool_labels_for_tenant(tenant_id: str, selected_tools: WizardToolSelection) -> dict[str, str]:
     labels: dict[str, str] = {}
-    if selected_tools["api_tools"]:
-        labels.update(
-            _selected_tool_labels(
-                [
-                    (tool.name, tool.name, tool.id)
-                    for tool in db.session.scalars(
-                        sa.select(ApiToolProvider)
-                        .where(ApiToolProvider.tenant_id == tenant_id)
-                        .order_by(ApiToolProvider.name)
-                    ).all()
-                ],
-                selected_tools["api_tools"],
+    with session_factory.create_session() as session:
+        if selected_tools["api_tools"]:
+            labels.update(
+                _selected_tool_labels(
+                    [
+                        (tool.name, tool.name, tool.id)
+                        for tool in session.scalars(
+                            sa.select(ApiToolProvider)
+                            .where(ApiToolProvider.tenant_id == tenant_id)
+                            .order_by(ApiToolProvider.name)
+                        ).all()
+                    ],
+                    selected_tools["api_tools"],
+                )
             )
-        )
-    if selected_tools["workflow_tools"]:
-        labels.update(
-            _selected_tool_labels(
-                [
-                    (tool.id, tool.name, tool.id)
-                    for tool in db.session.scalars(
-                        sa.select(WorkflowToolProvider)
-                        .where(WorkflowToolProvider.tenant_id == tenant_id)
-                        .order_by(WorkflowToolProvider.name)
-                    ).all()
-                ],
-                selected_tools["workflow_tools"],
+        if selected_tools["workflow_tools"]:
+            labels.update(
+                _selected_tool_labels(
+                    [
+                        (tool.id, tool.name, tool.id)
+                        for tool in session.scalars(
+                            sa.select(WorkflowToolProvider)
+                            .where(WorkflowToolProvider.tenant_id == tenant_id)
+                            .order_by(WorkflowToolProvider.name)
+                        ).all()
+                    ],
+                    selected_tools["workflow_tools"],
+                )
             )
-        )
-    if selected_tools["mcp_tools"]:
-        labels.update(
-            _selected_tool_labels(
-                [
-                    (tool.id, tool.name, tool.server_identifier)
-                    for tool in db.session.scalars(
-                        sa.select(MCPToolProvider)
-                        .where(MCPToolProvider.tenant_id == tenant_id)
-                        .order_by(MCPToolProvider.name)
-                    ).all()
-                ],
-                selected_tools["mcp_tools"],
+        if selected_tools["mcp_tools"]:
+            labels.update(
+                _selected_tool_labels(
+                    [
+                        (tool.id, tool.name, tool.server_identifier)
+                        for tool in session.scalars(
+                            sa.select(MCPToolProvider)
+                            .where(MCPToolProvider.tenant_id == tenant_id)
+                            .order_by(MCPToolProvider.name)
+                        ).all()
+                    ],
+                    selected_tools["mcp_tools"],
+                )
             )
-        )
     return labels
 
 

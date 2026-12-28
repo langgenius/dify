@@ -15,7 +15,6 @@ from typing import cast, override
 import pytest
 import sqlalchemy as sa
 from click.testing import CliRunner
-from flask import Flask
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
@@ -27,13 +26,16 @@ from commands.data_migration import (
     ID_STRATEGY_CHOICES,
     WizardToolMap,
     _confirm_wizard_summary,
+    _eligible_apps_for_tenant,
     _print_auto_tools,
     _print_final_tool_selection,
     _print_wizard_step,
     _prompt_additional_tools,
     _prompt_output_file,
+    _prompt_source_tenant,
     _prompt_tool_category,
     _resolve_auto_tool_names,
+    _selected_tool_labels_for_tenant,
     export_migration_data,
     export_migration_data_template,
     import_migration_data,
@@ -41,7 +43,6 @@ from commands.data_migration import (
     parse_index_selection,
 )
 from core.tools.entities.tool_entities import ApiProviderSchemaType
-from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import ModelType
 from models import Dataset, DatasetPermission, DatasetPermissionEnum, TenantAccountJoin, TenantAccountRole
 from models.account import Tenant
@@ -463,7 +464,7 @@ class TestDataMigrationWizardCases:
 
     @staticmethod
     def test_wizard_displays_resolved_tool_before_manual_selection(
-        sqlite_session: Session, sqlite_engine: Engine, wizard_api_provider: ApiToolProvider
+        sqlite_session: Session, wizard_api_provider: ApiToolProvider
     ) -> None:
         """Read a draft with a stale API tool name and show the current name before the user cancels."""
         provider = wizard_api_provider
@@ -475,21 +476,75 @@ class TestDataMigrationWizardCases:
         sqlite_session.add_all([tenant, app, draft, provider])
         sqlite_session.commit()
 
-        cli_app = Flask(__name__)
-        cli_app.config["SQLALCHEMY_DATABASE_URI"] = str(sqlite_engine.url)
-        db.init_app(cli_app)
-        with cli_app.app_context():
-            engine = db.engine
-        try:
-            with cli_app.app_context():
-                result = CliRunner().invoke(migration_data_wizard, input="1\nall\ny\n")
-        finally:
-            engine.dispose()
+        result = CliRunner().invoke(migration_data_wizard, input="1\nall\ny\n")
 
         assert result.exit_code == 1
         assert "Aborted!" in result.output
         assert f"- {provider.name}: {provider.id}" in result.output
         assert "Export additional tools manually?" in result.output
+
+    @staticmethod
+    def test_wizard_database_helpers_use_the_shared_session_factory(
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+        wizard_api_provider: ApiToolProvider,
+    ) -> None:
+        provider = wizard_api_provider
+        tenant = Tenant(name="Source")
+        tenant.id = provider.tenant_id
+        app = make_app(tenant_id=tenant.id, mode=AppMode.WORKFLOW)
+        workflow = WorkflowToolProvider(
+            name="forecast",
+            label="Forecast",
+            icon="{}",
+            app_id=app.id,
+            version="",
+            user_id=provider.user_id,
+            tenant_id=tenant.id,
+            description="",
+        )
+        mcp = MCPToolProvider(
+            name="resolved-provider",
+            server_identifier="my-test-mcp",
+            server_url="encrypted-url",
+            server_url_hash="server-url-hash",
+            icon=None,
+            tenant_id=tenant.id,
+            user_id=provider.user_id,
+        )
+        sqlite_session.add_all([tenant, app, provider, workflow, mcp])
+        sqlite_session.commit()
+
+        prompts: list[str] = []
+
+        def fake_prompt(prompt: str, *_args: object, **_kwargs: object) -> int | str:
+            prompts.append(prompt)
+            if "source tenant" in prompt:
+                return 1
+            return "1"
+
+        monkeypatch.setattr("commands.data_migration.click.echo", lambda *_args, **_kwargs: None)
+        monkeypatch.setattr("commands.data_migration.click.prompt", fake_prompt)
+        monkeypatch.setattr("commands.data_migration.click.confirm", lambda *_args, **_kwargs: True)
+
+        assert _prompt_source_tenant().id == tenant.id
+        assert [eligible.id for eligible in _eligible_apps_for_tenant(tenant.id)] == [app.id]
+        selected = _prompt_additional_tools(
+            tenant.id,
+            {"api_tools": {}, "workflow_tools": {}, "mcp_tools": {}},
+        )
+        assert selected == {
+            "api_tools": [provider.name],
+            "workflow_tools": [workflow.id],
+            "mcp_tools": [mcp.id],
+        }
+        assert _selected_tool_labels_for_tenant(tenant.id, selected) == {
+            provider.name: f"{provider.name}: {provider.id}",
+            workflow.id: f"{workflow.name}: {workflow.id}",
+            mcp.id: f"{mcp.name}: {mcp.server_identifier}",
+        }
+        assert "source tenant" in prompts[0]
+        assert len(prompts) == 4
 
     @staticmethod
     def test_prompt_additional_tools_prints_final_selection_when_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1348,6 +1403,7 @@ class TestLegacyModelTypeMigrationCases:
     def test_data_migrate_command_defaults_output_to_stdout_stream(
         command_module: ModuleType,
         monkeypatch: pytest.MonkeyPatch,
+        sqlite_engine: Engine,
         tmp_path: Path,
     ) -> None:
         service_calls: list[dict[str, object]] = []
@@ -1381,7 +1437,6 @@ class TestLegacyModelTypeMigrationCases:
                 service_calls.append({"migrated": True})
 
         monkeypatch.setattr(command_module, "LegacyModelTypeMigrationService", FakeService)
-        monkeypatch.setattr(command_module, "db", SimpleNamespace(engine=object()))
         monkeypatch.setattr(command_module.sys, "stdout", fake_stdout)
         tenant_id_file = tmp_path / "tenant_ids.txt"
         tenant_id_file.write_text("tenant-alpha\n", encoding="utf-8")
@@ -1399,6 +1454,7 @@ class TestLegacyModelTypeMigrationCases:
             concurrency=7,
         )
 
+        assert service_calls[0]["engine"] is sqlite_engine
         assert service_calls[0]["apply"] is True
         assert service_calls[0]["concurrency"] == 7
         assert service_calls[0]["output"] is fake_stdout
@@ -1411,6 +1467,7 @@ class TestLegacyModelTypeMigrationCases:
     def test_data_migrate_command_opens_output_file_and_closes_stream(
         command_module: ModuleType,
         monkeypatch: pytest.MonkeyPatch,
+        sqlite_engine: Engine,
         tmp_path: Path,
     ) -> None:
         service_calls: list[dict[str, object]] = []
@@ -1445,7 +1502,6 @@ class TestLegacyModelTypeMigrationCases:
                 service_calls.append({"migrated": True})
 
         monkeypatch.setattr(command_module, "LegacyModelTypeMigrationService", FakeService)
-        monkeypatch.setattr(command_module, "db", SimpleNamespace(engine=object()))
         output_path = tmp_path / "migration.jsonl"
 
         data_migrate = command_module.data_migrate
@@ -1462,6 +1518,7 @@ class TestLegacyModelTypeMigrationCases:
         )
 
         output_stream = cast(io.TextIOBase, service_calls[0]["output"])
+        assert service_calls[0]["engine"] is sqlite_engine
         assert service_calls[0]["concurrency"] == 3
         assert output_stream is not output_path
         assert isinstance(output_stream, io.TextIOWrapper)
@@ -1517,7 +1574,6 @@ class TestLegacyModelTypeMigrationCases:
         importlib.reload(command_module)
         try:
             monkeypatch.setattr(command_module, "LegacyModelTypeMigrationService", FakeService)
-            monkeypatch.setattr(command_module, "db", SimpleNamespace(engine=object()))
 
             result = CliRunner().invoke(command_module.data_migrate, ["legacy-model-types"])
 
