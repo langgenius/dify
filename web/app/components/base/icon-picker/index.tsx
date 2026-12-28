@@ -1,23 +1,39 @@
-'use client'
-
+import type { DialogActions, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, ReactNode, RefCallback } from 'react'
 import type { ImageIconInputValue } from './image-input'
+import type { FaceIconEditorActions } from '@/app/components/base/agent-faces/face-icon-editor'
+import type { AgentFaceId } from '@/app/components/base/agent-faces/faces'
+import type { FaceIconDraft } from '@/app/components/base/agent-faces/selection'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from '@langgenius/dify-ui/dialog'
+import { mergeProps } from '@langgenius/dify-ui/merge-props'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useMutation } from '@tanstack/react-query'
-import { createContext, use, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { cva } from 'class-variance-authority'
+import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { FaceIconEditor } from '@/app/components/base/agent-faces/face-icon-editor'
+import { getAgentFaceByIcon, isAgentFaceIcon } from '@/app/components/base/agent-faces/faces'
+import { createInitialFaceDraft } from '@/app/components/base/agent-faces/selection'
 import AppIcon from '@/app/components/base/app-icon'
 import { DISABLE_UPLOAD_IMAGE_AS_ICON } from '@/config'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { resolveEmoji } from '@/utils/emoji'
+import { emojiCatalogOptions } from './emoji-data'
 import { EmojiIconEditor } from './emoji-icon-editor'
 import { defaultEmojiBackground, getRandomEmoji, getRandomEmojiBackground } from './emoji-styles'
 import getCroppedImg from './image-crop'
 import { ImageIconInput } from './image-input'
-import { addRecentEmoji, useRecentEmojis } from './recent-emojis'
+import { addRecentEmoji } from './recent-emojis'
 
 export type EmojiIcon = {
   type: 'emoji'
@@ -49,7 +65,7 @@ type IconPickerProps = {
 
 type IconPickerContextValue = Omit<IconPickerProps, 'children'> & {
   open: boolean
-  setOpen: (open: boolean) => void
+  close: () => void
 }
 
 const IconPickerContext = createContext<IconPickerContextValue | null>(null)
@@ -63,19 +79,146 @@ function useIconPicker(part: string) {
 /** Owns the committed icon and the open state for `IconPickerTrigger`, `IconPickerIcon` and `IconPickerContent`. */
 export function IconPicker({ value, onValueChange, children }: IconPickerProps) {
   const [open, setOpen] = useState(false)
+  const actionsRef = useRef<DialogActions>(null)
+  const close = useCallback(() => {
+    actionsRef.current?.close()
+  }, [])
+  const contextValue = useMemo(
+    () => ({ value, onValueChange, open, close }),
+    [value, onValueChange, open, close],
+  )
   return (
-    <IconPickerContext value={{ value, onValueChange, open, setOpen }}>
-      <Dialog open={open} onOpenChange={setOpen}>
+    <IconPickerContext value={contextValue}>
+      <Dialog open={open} onOpenChange={setOpen} actionsRef={actionsRef}>
         {children}
       </Dialog>
     </IconPickerContext>
   )
 }
 
-/** Opens the picker. The caller owns its appearance. */
-export const IconPickerTrigger = DialogTrigger
+export type IconPickerTriggerSize = 'md' | 'lg' | 'xl' | '2xl' | '3xl'
+export type IconPickerTriggerShape = 'square' | 'circle'
+
+export type IconPickerTriggerProps = Omit<DialogTriggerProps, 'render'> & {
+  /**
+   * Size of the trigger, its default icon, and its corner edit badge.
+   * Aligns with `@langgenius/dify-ui` T-shirt sizes (`md` 32px, `lg` 36px, `xl` 40px, `2xl` 56px, `3xl` 64px).
+   * @default 'xl'
+   */
+  size?: IconPickerTriggerSize
+  /**
+   * Corner shape of the trigger and its default icon.
+   * @default 'square'
+   */
+  shape?: IconPickerTriggerShape
+}
+
+const iconPickerTriggerVariants = cva(
+  [
+    'group/icon-picker-trigger relative inline-flex shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0 align-middle select-none',
+    'disabled:cursor-not-allowed disabled:opacity-60 data-disabled:cursor-not-allowed data-disabled:opacity-60',
+  ],
+  {
+    variants: {
+      size: {
+        md: 'size-8 rounded-lg',
+        lg: 'size-9 rounded-[10px]',
+        xl: 'size-10 rounded-[10px]',
+        '2xl': 'size-14 rounded-2xl',
+        '3xl': 'size-16 rounded-2xl',
+      },
+      shape: {
+        square: '',
+        circle: 'rounded-full',
+      },
+    },
+    defaultVariants: {
+      size: 'xl',
+      shape: 'square',
+    },
+  },
+)
+
+const iconPickerTriggerBadgeVariants = cva(
+  [
+    'pointer-events-none absolute inline-flex items-center justify-center rounded-full border-[0.5px] border-components-button-secondary-border bg-components-panel-on-panel-item-bg text-text-tertiary shadow-xs',
+    'transition-colors duration-150',
+    'group-hover/icon-picker-trigger:border-components-button-secondary-border-hover group-hover/icon-picker-trigger:bg-components-panel-on-panel-item-bg-hover group-hover/icon-picker-trigger:text-text-primary',
+    'group-data-popup-open/icon-picker-trigger:border-components-button-secondary-border-hover group-data-popup-open/icon-picker-trigger:bg-components-panel-on-panel-item-bg-hover group-data-popup-open/icon-picker-trigger:text-text-primary',
+    'group-focus-visible/icon-picker-trigger:border-state-accent-solid group-focus-visible/icon-picker-trigger:text-text-accent',
+    'group-disabled/icon-picker-trigger:hidden group-data-disabled/icon-picker-trigger:hidden',
+  ],
+  {
+    variants: {
+      size: {
+        md: '-inset-e-1 -bottom-1 size-4',
+        lg: '-inset-e-1 -bottom-1 size-4',
+        xl: '-inset-e-1 -bottom-1 size-4.5',
+        '2xl': '-inset-e-0.5 -bottom-0.5 size-5.5',
+        '3xl': '-inset-e-0.5 -bottom-0.5 size-5.5',
+      },
+    },
+    defaultVariants: {
+      size: 'xl',
+    },
+  },
+)
+
+const iconPickerTriggerBadgeIconSize: Record<IconPickerTriggerSize, string> = {
+  md: 'size-2.5',
+  lg: 'size-2.5',
+  xl: 'size-2.5',
+  '2xl': 'size-3',
+  '3xl': 'size-3',
+}
 
 type IconPickerIconProps = Pick<ComponentProps<typeof AppIcon>, 'size' | 'shape' | 'className'>
+
+const iconPickerIconByTriggerSize: Record<
+  IconPickerTriggerSize,
+  { size: NonNullable<IconPickerIconProps['size']>; className?: string }
+> = {
+  md: { size: 'small' },
+  lg: { size: 'medium' },
+  xl: { size: 'large' },
+  '2xl': { size: 'xxl' },
+  '3xl': { size: 'xxl', className: 'size-16' },
+}
+
+/** Opens the picker with unified trigger semantics, sizing, focus indicator, and corner edit affordance. */
+export function IconPickerTrigger({
+  size = 'xl',
+  shape = 'square',
+  className,
+  children,
+  ...props
+}: IconPickerTriggerProps) {
+  const prefetchHandlers = usePrefetchOnIntent({
+    enabled: !props.disabled,
+    getQueries: () => [emojiCatalogOptions],
+  })
+  const defaultIcon = iconPickerIconByTriggerSize[size]
+  return (
+    <DialogTrigger
+      {...mergeProps<typeof DialogTrigger>(prefetchHandlers, props)}
+      className={(state) =>
+        cn(
+          iconPickerTriggerVariants({ size, shape }),
+          typeof className === 'function' ? className(state) : className,
+        )
+      }
+    >
+      {children ?? (
+        <IconPickerIcon size={defaultIcon.size} shape={shape} className={defaultIcon.className} />
+      )}
+      {!props.disabled && (
+        <span aria-hidden="true" className={iconPickerTriggerBadgeVariants({ size })}>
+          <span className={cn('i-ri-pencil-line', iconPickerTriggerBadgeIconSize[size])} />
+        </span>
+      )}
+    </DialogTrigger>
+  )
+}
 
 /** Shows the committed icon, usually inside `IconPickerTrigger`. */
 export function IconPickerIcon(props: IconPickerIconProps) {
@@ -94,20 +237,27 @@ export function IconPickerIcon(props: IconPickerIconProps) {
 
 type IconPickerContentProps = {
   enableImageUpload?: boolean
+  /** Offers the Agent Faces tab, for icons that belong to a native Agent. */
+  enableAgentFaces?: boolean
+  /** Faces to avoid when shuffling. Only applies with `enableAgentFaces`. */
+  usedFaceIds?: readonly AgentFaceId[]
 }
 
-export function IconPickerContent({ enableImageUpload }: IconPickerContentProps) {
+export function IconPickerContent({
+  enableImageUpload,
+  enableAgentFaces,
+  usedFaceIds,
+}: IconPickerContentProps) {
   const { t } = useTranslation(['app'])
-  const { value, onValueChange, open, setOpen } = useIconPicker('IconPickerContent')
+  const { value, onValueChange, open, close } = useIconPicker('IconPickerContent')
   const popupRef = useRef<HTMLDivElement>(null)
   const focusTargetRef = useRef<HTMLElement | null>(null)
-  const setFocusTarget = useCallback((element: HTMLElement | null) => {
+  const setFocusTarget = (element: HTMLElement | null) => {
     focusTargetRef.current = element
-  }, [])
+  }
   return (
     <DialogContent
       ref={popupRef}
-      backdropProps={{ forceRender: true }}
       initialFocus={(interaction) =>
         interaction === 'touch' ? popupRef.current : (focusTargetRef.current ?? true)
       }
@@ -120,36 +270,57 @@ export function IconPickerContent({ enableImageUpload }: IconPickerContentProps)
         defaultValue={value?.type === 'link' ? undefined : value}
         onConfirm={onValueChange}
         enableImageUpload={enableImageUpload}
+        enableAgentFaces={enableAgentFaces}
+        usedFaceIds={usedFaceIds}
         open={open}
-        onOpenChange={setOpen}
+        onClose={close}
         initialFocusRef={setFocusTarget}
       />
     </DialogContent>
   )
 }
 
+type IconPickerTab = IconPickerValue['type'] | 'face'
+
 function IconPickerSession({
   open,
   defaultValue,
   onConfirm,
-  onOpenChange,
+  onClose,
   enableImageUpload = true,
+  enableAgentFaces = false,
+  usedFaceIds,
   initialFocusRef,
 }: IconPickerContentProps & {
   /** Initial draft for each mounted dialog session; changes while open do not replace edits. */
   defaultValue?: Exclude<IconPickerInputValue, { type: 'link' }>
   onConfirm: (value: IconPickerValue) => void
   open: boolean
-  onOpenChange: (open: boolean) => void
+  onClose: () => void
   initialFocusRef: RefCallback<HTMLElement>
 }) {
   const { t } = useTranslation(['app', 'common'])
+  const describeRequestError = useRequestErrorDescriber()
   const imageEnabled = enableImageUpload && !DISABLE_UPLOAD_IMAGE_AS_ICON
-  const [activeTab, setActiveTab] = useState<IconPickerValue['type']>(
-    defaultValue?.type === 'image' && imageEnabled ? 'image' : 'emoji',
+  const initialFace =
+    enableAgentFaces && defaultValue?.type === 'emoji'
+      ? getAgentFaceByIcon(defaultValue.icon)
+      : undefined
+  const [activeTab, setActiveTab] = useState<IconPickerTab>(
+    initialFace ? 'face' : defaultValue?.type === 'image' && imageEnabled ? 'image' : 'emoji',
   )
+  const [faceDraft, setFaceDraft] = useState<FaceIconDraft | undefined>(() =>
+    enableAgentFaces
+      ? createInitialFaceDraft({
+          icon: defaultValue?.type === 'emoji' ? defaultValue.icon : undefined,
+          background: defaultValue?.type === 'emoji' ? defaultValue.background : undefined,
+          usedFaceIds,
+        })
+      : undefined,
+  )
+  const faceActionsRef = useRef<FaceIconEditorActions>(null)
   const [emoji, setEmoji] = useState<EmojiIcon | undefined>(() =>
-    defaultValue?.type === 'emoji'
+    defaultValue?.type === 'emoji' && !isAgentFaceIcon(defaultValue.icon)
       ? {
           ...defaultValue,
           icon: resolveEmoji(defaultValue.icon),
@@ -177,7 +348,6 @@ function IconPickerSession({
     defaultValue?.type === 'image' ? defaultValue : null,
   )
   const [preparing, setPreparing] = useState(false)
-  const [, setRecentEmojis] = useRecentEmojis()
   const [preparationError, setPreparationError] = useState('')
   const isOpenRef = useRef(open)
   useLayoutEffect(() => {
@@ -188,31 +358,42 @@ function IconPickerSession({
   }, [open])
 
   const upload = useMutation(
-    consoleQuery.files.upload.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.files.upload.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const uploading = preparing || upload.isPending
   const uploadError =
     preparationError ||
     (upload.isError
-      ? t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' })
+      ? describeRequestError(
+          upload.error,
+          t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' }),
+        )
       : '')
   const handleImageChange = (value: ImageIconInputValue | null) => {
+    if (!uploading) setImageDraft(value)
+  }
+  const clearImageError = () => {
     if (uploading) return
-    setImageDraft(value)
     setPreparationError('')
     upload.reset()
   }
   const confirm = async () => {
-    if (activeTab === 'emoji') {
+    if (activeTab === 'face') {
+      if (!faceDraft) return
+      onConfirm({ type: 'emoji', ...faceDraft })
+      onClose()
+    } else if (activeTab === 'emoji') {
       if (!emoji) return
-      setRecentEmojis((recent) => addRecentEmoji(recent, emoji.icon))
+      addRecentEmoji(emoji.icon)
       onConfirm(emoji)
-      onOpenChange(false)
+      onClose()
     } else if (imageDraft) {
       if (!imageEnabled || uploading) return
       if (imageDraft.type === 'image') {
         onConfirm(imageDraft)
-        onOpenChange(false)
+        onClose()
         return
       }
       setPreparationError('')
@@ -240,7 +421,7 @@ function IconPickerSession({
             onSuccess: (uploaded) => {
               if (!isOpenRef.current) return
               onConfirm({ type: 'image', fileId: uploaded.id, url })
-              onOpenChange(false)
+              onClose()
             },
           },
         )
@@ -255,20 +436,22 @@ function IconPickerSession({
     }
   }
 
+  const availableTabs: IconPickerTab[] = [
+    ...(enableAgentFaces ? (['face'] as const) : []),
+    'emoji',
+    ...(imageEnabled ? (['image'] as const) : []),
+  ]
+  const showTabs = availableTabs.length > 1
+
   return (
     <Tabs
       value={activeTab}
       onValueChange={(value) => {
-        if (value === 'emoji' || value === 'image') setActiveTab(value)
+        if (value === 'face' || value === 'emoji' || value === 'image') setActiveTab(value)
       }}
-      className={cn(
-        'flex min-h-0 flex-col',
-        activeTab === 'emoji'
-          ? 'h-[min(479px,calc(100dvh-2rem-1px))]'
-          : 'max-h-[calc(100dvh-2rem)]',
-      )}
+      className="flex h-[min(479px,calc(100dvh-2rem-1px))] min-h-0 flex-col"
     >
-      {imageEnabled && (
+      {showTabs && (
         <div
           className={cn(
             'shrink-0 px-3 pt-3 pb-2',
@@ -279,103 +462,142 @@ function IconPickerSession({
             aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
             className="gap-px rounded-[10px] bg-components-segmented-control-bg-normal p-0.5"
           >
-            {(['emoji', 'image'] as const).map((kind) => (
+            {availableTabs.map((kind) => (
               <TabsTab
                 key={kind}
                 value={kind}
                 disabled={uploading}
-                className="flex h-7 flex-1 items-center justify-center gap-1 rounded-lg border-0 p-1 system-sm-medium data-active:bg-components-segmented-control-item-active-bg data-active:text-text-accent-light-mode-only data-active:shadow-xs"
+                className="flex h-7 flex-1 items-center justify-center gap-1 rounded-lg border-0 px-1.5 py-1 system-sm-medium whitespace-nowrap data-active:bg-components-segmented-control-item-active-bg data-active:text-text-accent-light-mode-only data-active:shadow-xs"
               >
-                <span
-                  aria-hidden="true"
-                  className={kind === 'image' ? 'i-ri-image-circle-ai-line size-4' : 'text-base'}
-                >
-                  {kind === 'emoji' ? '🤖' : null}
-                </span>
-                {t(($) => $[kind === 'emoji' ? 'iconPicker.emoji' : 'iconPicker.image'], {
-                  ns: 'app',
-                })}
+                {kind === 'face' ? (
+                  <span aria-hidden="true" className="i-ri-user-smile-line size-4 shrink-0" />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className={
+                      kind === 'image' ? 'i-ri-image-circle-ai-line size-4 shrink-0' : 'text-base'
+                    }
+                  >
+                    {kind === 'emoji' ? '🤖' : null}
+                  </span>
+                )}
+                {t(
+                  ($) =>
+                    $[
+                      kind === 'face'
+                        ? 'iconPicker.faces'
+                        : kind === 'emoji'
+                          ? 'iconPicker.emoji'
+                          : 'iconPicker.image'
+                    ],
+                  { ns: 'app' },
+                )}
               </TabsTab>
             ))}
           </TabsList>
         </div>
       )}
-      {imageEnabled ? (
-        <TabsPanel
-          keepMounted
-          value="emoji"
-          tabIndex={-1}
-          className="flex min-h-0 flex-1 flex-col data-hidden:hidden"
-        >
-          <EmojiIconEditor
-            inputRef={activeTab === 'emoji' ? initialFocusRef : undefined}
-            value={emoji}
-            onEmojiChange={handleEmojiChange}
-            onBackgroundChange={handleBackgroundChange}
-          />
-        </TabsPanel>
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col pt-3">
-          <EmojiIconEditor
-            inputRef={activeTab === 'emoji' ? initialFocusRef : undefined}
-            value={emoji}
-            onEmojiChange={handleEmojiChange}
-            onBackgroundChange={handleBackgroundChange}
-          />
-        </div>
-      )}
-      {imageEnabled && (
-        <TabsPanel
-          keepMounted
-          value="image"
-          tabIndex={-1}
-          className="min-h-0 overflow-y-auto data-hidden:hidden"
-        >
-          <ImageIconInput
-            previewUrl={imageDraft?.type === 'image' ? imageDraft.url : undefined}
-            initialFocusRef={activeTab === 'image' ? initialFocusRef : undefined}
-            disabled={uploading}
-            onChange={handleImageChange}
-          />
-        </TabsPanel>
-      )}
-      {uploadError && (
+      {/* Every panel keeps its layout, so scroll and crop positions survive a visit to another tab. */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1">
+        {faceDraft && (
+          <TabsPanel
+            keepMounted
+            value="face"
+            tabIndex={-1}
+            className="col-start-1 row-start-1 flex min-h-0 flex-col data-hidden:invisible"
+          >
+            <FaceIconEditor
+              firstItemRef={activeTab === 'face' ? initialFocusRef : undefined}
+              value={faceDraft}
+              onValueChange={setFaceDraft}
+              usedFaceIds={usedFaceIds}
+              actionsRef={faceActionsRef}
+            />
+          </TabsPanel>
+        )}
+        {showTabs ? (
+          <TabsPanel
+            keepMounted
+            value="emoji"
+            tabIndex={-1}
+            className="col-start-1 row-start-1 flex min-h-0 flex-col data-hidden:invisible"
+          >
+            <EmojiIconEditor
+              inputRef={activeTab === 'emoji' ? initialFocusRef : undefined}
+              value={emoji}
+              onEmojiChange={handleEmojiChange}
+              onBackgroundChange={handleBackgroundChange}
+            />
+          </TabsPanel>
+        ) : (
+          <div className="flex min-h-0 flex-col pt-3">
+            <EmojiIconEditor
+              inputRef={activeTab === 'emoji' ? initialFocusRef : undefined}
+              value={emoji}
+              onEmojiChange={handleEmojiChange}
+              onBackgroundChange={handleBackgroundChange}
+            />
+          </div>
+        )}
+        {imageEnabled && (
+          <TabsPanel
+            keepMounted
+            value="image"
+            tabIndex={-1}
+            className="col-start-1 row-start-1 flex min-h-0 flex-col overflow-y-auto data-hidden:invisible"
+          >
+            <ImageIconInput
+              className="flex-1"
+              previewUrl={imageDraft?.type === 'image' ? imageDraft.url : undefined}
+              initialFocusRef={activeTab === 'image' ? initialFocusRef : undefined}
+              disabled={uploading}
+              onChange={handleImageChange}
+              onEdit={clearImageError}
+            />
+          </TabsPanel>
+        )}
+      </div>
+      {activeTab === 'image' && uploadError && (
         <p role="alert" className="px-3 text-text-destructive">
           {uploadError}
         </p>
       )}
-      {(activeTab === 'emoji' || imageDraft) && (
-        <div className="flex shrink-0 gap-2 border-t border-divider-subtle bg-components-panel-bg-blur p-3 backdrop-blur-sm">
-          {activeTab === 'emoji' ? (
-            <Button
-              className="min-w-0 flex-1"
-              onClick={() =>
-                setEmoji({
-                  type: 'emoji',
-                  icon: getRandomEmoji(emoji?.icon),
-                  background: getRandomEmojiBackground(emoji?.background),
-                })
-              }
-            >
-              <span className="i-ri-dice-line size-4" aria-hidden="true" />
-              {t(($) => $['iconPicker.tryYourLuck'], { ns: 'app' })}
-            </Button>
-          ) : (
-            <Button className="min-w-0 flex-1" onClick={() => onOpenChange(false)}>
-              {t(($) => $['iconPicker.cancel'], { ns: 'app' })}
-            </Button>
-          )}
+      <div className="flex shrink-0 gap-2 border-t border-divider-subtle bg-components-panel-bg-blur p-3 backdrop-blur-sm">
+        {activeTab !== 'image' ? (
           <Button
-            variant="primary"
             className="min-w-0 flex-1"
-            disabled={activeTab === 'emoji' ? !emoji : !imageDraft}
-            loading={uploading}
-            onClick={() => void confirm()}
+            onClick={() => {
+              if (activeTab === 'face') {
+                faceActionsRef.current?.shuffle()
+                return
+              }
+              setEmoji({
+                type: 'emoji',
+                icon: getRandomEmoji(emoji?.icon),
+                background: getRandomEmojiBackground(emoji?.background),
+              })
+            }}
           >
-            {t(($) => $['iconPicker.ok'], { ns: 'app' })}
+            <span className="i-ri-dice-line size-4" aria-hidden="true" />
+            {t(($) => $['iconPicker.tryYourLuck'], { ns: 'app' })}
           </Button>
-        </div>
-      )}
+        ) : (
+          <DialogClose render={<Button className="min-w-0 flex-1" />}>
+            {t(($) => $['iconPicker.cancel'], { ns: 'app' })}
+          </DialogClose>
+        )}
+        <Button
+          variant="primary"
+          className="min-w-0 flex-1"
+          disabled={
+            activeTab === 'face' ? !faceDraft : activeTab === 'emoji' ? !emoji : !imageDraft
+          }
+          loading={uploading}
+          onClick={() => void confirm()}
+        >
+          {t(($) => $['iconPicker.ok'], { ns: 'app' })}
+        </Button>
+      </div>
     </Tabs>
   )
 }
@@ -387,7 +609,7 @@ function readImageDataURL(file: File): Promise<string> {
       if (typeof reader.result === 'string') resolve(reader.result)
       else reject(new Error('Invalid image preview'))
     }
-    reader.onerror = () => reject(reader.error)
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read image'))
     reader.onabort = () => reject(new DOMException('Image read aborted', 'AbortError'))
     reader.readAsDataURL(file)
   })
