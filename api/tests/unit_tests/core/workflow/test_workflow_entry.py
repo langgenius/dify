@@ -521,7 +521,9 @@ class _ScriptedEngine(Engine):
 
 class TestResponseStreamFilterIssue46034Cases:
     @staticmethod
-    def _build_graph_and_state(*, pool_value: str) -> tuple[Graph, RuntimeState]:
+    def _build_graph_and_state(
+        *, pool_value: str, answer_template: str = "{{#tool.answer1#}}"
+    ) -> tuple[Graph, RuntimeState]:
         variable_pool = VariablePool.from_bootstrap(
             system_variables=build_system_variables(
                 workflow_execution_id="wf-exec-46034",
@@ -570,7 +572,7 @@ class TestResponseStreamFilterIssue46034Cases:
         )
         answer_node = AnswerNode(
             node_id="answer",
-            data=AnswerNodeData(title="answer", answer="{{#tool.answer1#}}"),
+            data=AnswerNodeData(title="answer", answer=answer_template),
             init_params=params,
             runtime_state=runtime_state,
         )
@@ -723,29 +725,127 @@ class TestDifyTemplateStreamChildFrameCases:
         assert "".join(event.chunk for event in events) == "partial"
         assert session.index == 0
 
-    def test_child_frame_missing_variable_with_finished_source_streams_nothing(self) -> None:
+    def test_child_frame_missing_variable_releases_response_cursor(self) -> None:
         graph, runtime_state = TestResponseStreamFilterIssue46034Cases._build_graph_and_state(pool_value="unused")
         stream = _DifyTemplateStream(frame_id="child-frame", container_id="tool")
+        session = self._answer_session("{{#tool.missing#}} done")
+
+        # With no source stream and no pool value, the cursor waits: the
+        # trailing literal must not be emitted yet.
+        waiting = stream.flush(session, graph=graph, variable_pool=runtime_state.variable_pool)
+        assert waiting == []
+        assert not session.is_complete()
+
+        # The source finishes with an empty final marker for the missing
+        # selector. That releases the cursor instead of waiting forever,
+        # and the missing pool value emits nothing for the segment.
+        stream.append(
+            NodeRunStreamChunkEvent(
+                id="tool-exec-1",
+                node_id="tool",
+                node_type=BuiltinNodeTypes.TOOL,
+                selector=["tool", "missing"],
+                chunk="",
+                is_final=True,
+            )
+        )
         stream.finished_node_ids.add("tool")
 
-        events = stream.flush(
-            self._answer_session("{{#tool.missing#}}"), graph=graph, variable_pool=runtime_state.variable_pool
+        events = stream.flush(session, graph=graph, variable_pool=runtime_state.variable_pool)
+
+        assert "".join(event.chunk for event in events) == " done"
+        assert session.is_complete()
+
+    def test_loads_before_initialize_restores_buffered_response_progress(self) -> None:
+        graph, runtime_state = TestResponseStreamFilterIssue46034Cases._build_graph_and_state(
+            pool_value="The child workflow says hello",
+            answer_template="Say: {{#tool.answer1#}}!",
         )
-
-        assert events == []
-
-    def test_loads_restores_dify_template_stream(self) -> None:
-        graph, runtime_state = TestResponseStreamFilterIssue46034Cases._build_graph_and_state(pool_value="unused")
         engine = _ScriptedEngine(graph=graph, runtime_state=runtime_state, events=[])
         context = EngineEventFilterContext.from_engine(engine)
+        start_edge_id = graph.get_outgoing_edges("start")[0].id
+        tool_edge_id = graph.get_outgoing_edges("tool")[0].id
+        now = naive_utc_now()
+
+        def chunk_text(events: list[EngineEvent]) -> str:
+            return "".join(event.chunk for event in events if isinstance(event, NodeRunStreamChunkEvent))
+
+        # Before the pause, a partial variable chunk is buffered while the
+        # Answer node is not reachable yet, so nothing has streamed and the
+        # response session is still pending.
         original = DifyResponseStreamFilter()
         original.initialize(context)
+        before_pause: list[EngineEvent] = []
+        for event in [
+            GraphRunStartedEvent(),
+            FrameStartedEvent(frame_id=ROOT_FRAME_ID, reason=WorkflowStartReason.INITIAL, variables=[]),
+            GraphEdgeTakenEvent(
+                frame_id=ROOT_FRAME_ID,
+                edge_id=start_edge_id,
+                source_node_id="start",
+                target_node_id="tool",
+            ),
+            NodeRunStreamChunkEvent(
+                id="tool-exec-1",
+                node_id="tool",
+                node_type=BuiltinNodeTypes.TOOL,
+                selector=["tool", "answer1"],
+                chunk="The child ",
+                is_final=False,
+            ),
+        ]:
+            before_pause.extend(original.on_event(event))
+        assert chunk_text(before_pause) == ""
 
+        # Production resumption loads the saved state before initialize()
+        # binds the new run context (see WorkflowResumptionContext).
         restored = DifyResponseStreamFilter()
-        restored.initialize(context)
         restored.loads(original.dumps())
+        restored.initialize(context)
 
-        assert isinstance(restored._frame_sessions[ROOT_FRAME_ID]._template_stream, _DifyTemplateStream)
+        after_resume: list[EngineEvent] = []
+        for event in [
+            NodeRunStreamChunkEvent(
+                id="tool-exec-1",
+                node_id="tool",
+                node_type=BuiltinNodeTypes.TOOL,
+                selector=["tool", "answer1"],
+                chunk="workflow says hello",
+                is_final=True,
+            ),
+            FrameVariablesUpdatedEvent(
+                frame_id=ROOT_FRAME_ID,
+                variables=[
+                    StringVariable(
+                        name="answer1",
+                        selector=("tool", "answer1"),
+                        value="The child workflow says hello",
+                    )
+                ],
+            ),
+            NodeRunSucceededEvent(
+                id="tool-exec-1",
+                node_id="tool",
+                node_type=BuiltinNodeTypes.TOOL,
+                start_at=now,
+                finished_at=now,
+            ),
+            GraphEdgeTakenEvent(
+                frame_id=ROOT_FRAME_ID,
+                edge_id=tool_edge_id,
+                source_node_id="tool",
+                target_node_id="answer",
+            ),
+            GraphRunSucceededEvent(outputs={}),
+        ]:
+            after_resume.extend(restored.on_event(event))
+        after_resume.extend(restored.flush())
+
+        # The buffered partial chunk survives the snapshot, so the complete
+        # answer streams exactly once after resumption.
+        assert chunk_text(before_pause + after_resume) == "Say: The child workflow says hello!"
+        chunk_events = [event for event in after_resume if isinstance(event, NodeRunStreamChunkEvent)]
+        assert chunk_events[-1].is_final is True
 
 
 """In-memory regression test: if-else branch + human_input pause + downstream answer nodes.
