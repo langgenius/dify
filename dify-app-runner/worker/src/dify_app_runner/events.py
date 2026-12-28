@@ -58,6 +58,7 @@ class EventProjector:
         previous_steps: int = 0,
     ) -> None:
         self._request = request
+        self.system_inputs: dict[str, object] = {}
         self._emit = emit
         self._message_id = message_id
         self._form_id = form_id
@@ -106,7 +107,7 @@ class EventProjector:
                 started = app.WorkflowStarted(
                     id=result.run_id,
                     workflow_id=result.workflow_id,
-                    inputs_json=self._request.inputs_json or b"{}",
+                    inputs_json=_json(json.loads(self._request.inputs_json or b"{}") | self.system_inputs),
                     created_at=result.created_at,
                     reason=event.reason,
                 )
@@ -240,7 +241,8 @@ class EventProjector:
         if detail:
             node.inputs_json = _json(run.inputs)
             node.process_data_json = _json(run.process_data)
-            node.outputs_json = _json(run.outputs)
+            # Graphon's Start outputs flatten the entire variable pool, including host-only variables.
+            node.outputs_json = node.inputs_json if event.node_type == "start" else _json(run.outputs)
             node.inputs_truncated = node.process_data_truncated = node.outputs_truncated = False
             metadata = dict(run.metadata)
             if node.iteration_id:
@@ -336,6 +338,9 @@ class EventProjector:
             return
         if not result.HasField("finished_at"):
             self._record_time()
+        actor = self._request.actor
+        # The host supplies EndUser.id, not the session_id used for created_by.user.
+        creator = {"id": actor.user_id} if actor.user_from == "end-user" and actor.user_id else {}
         finished = app.WorkflowFinished(
             id=result.run_id,
             workflow_id=result.workflow_id,
@@ -348,7 +353,7 @@ class EventProjector:
             exceptions_count=self._exceptions,
             created_at=result.created_at,
             finished_at=result.finished_at,
-            created_by_json=b"{}",
+            created_by_json=_json(creator),
             files_json=_files(result.outputs_json),
         )
         self._publish(app.ApplicationEvent(workflow_finished=finished), "outputs", "error")

@@ -135,6 +135,13 @@ def _load_engine(
 
 def _run(engine: Engine, request: app.InvokeRequest, host: Host | None, projector: EventProjector) -> bytes:
     state = engine.runtime_state
+    if host and not host.start.message_id:
+        system = state.variable_pool.get_by_prefix("sys")
+        projector.system_inputs = {
+            f"sys.{name}": system[name]
+            for name in ("app_id", "workflow_id", "workflow_run_id", "files")
+            if name in system
+        }
     responses = ResponseStreamFilter()
     context = EngineEventFilterContext.from_engine(engine)
     if request.pause_before_start:

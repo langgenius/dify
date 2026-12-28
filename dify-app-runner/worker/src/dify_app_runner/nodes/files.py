@@ -18,6 +18,12 @@ from .host import HOST_EXECUTION_TIMEOUT_SECONDS, HOST_RPC_TIMEOUT_SECONDS, Host
 MAX_TEXT_BYTES = 1 << 20
 
 
+class HostedFile(File):
+    # A runtime grant permits scoped reads, not public URLs. Graphon calls this in File.to_dict().
+    def generate_url(self, for_external: bool = True) -> None:
+        return None
+
+
 class Upload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     type: FileType
@@ -45,7 +51,7 @@ def authorize_files(host: Host, ids: list[str], node_id: str = "") -> dict[str, 
 
 def resolve_files(
     host: Host, request: app.InvokeRequest, start: StartNodeData | None, inputs: dict[str, Any]
-) -> list[File]:
+) -> list[HostedFile]:
     # StartRun grants cover named upload inputs. Separate sys.files need their own authorization.
     uploads_by_id = {grant.file_id: grant.size_bytes for grant in host.start.files.grants}
     file_ids = [ref.file_id for ref in request.files]
@@ -61,8 +67,8 @@ def resolve_files(
             if upload.upload_file_id not in uploads_by_id:
                 raise ValueError("Unapproved file input")
             files.append(
-                File(
-                    file_type=upload.type,
+                HostedFile(
+                    type=upload.type,
                     transfer_method=FileTransferMethod.LOCAL_FILE,
                     reference=upload.upload_file_id,
                     size=uploads_by_id[upload.upload_file_id],
@@ -74,8 +80,8 @@ def resolve_files(
         media = ref.mime_type.partition("/")[0]
         kind = FileType(media) if media in {"image", "video", "audio"} else FileType.DOCUMENT
         files.append(
-            File(
-                file_type=kind,
+            HostedFile(
+                type=kind,
                 transfer_method=FileTransferMethod.LOCAL_FILE,
                 reference=ref.file_id,
                 filename=ref.name,

@@ -270,10 +270,26 @@ def test_authorized_document(hosted: Hosted) -> None:
     )
     host.files.grants.add(file_id="upload", size_bytes=5)
     request = published("document")
+    request.actor.user_from = "end-user"
+    request.detail_view = True
     request.inputs_json = b'{"doc":{"type":"document","transfer_method":"local_file","upload_file_id":"upload"}}'
     result = stub.Invoke(request, metadata=AUTH, timeout=10)
     assert result.status == "SUCCEEDED", result
     assert json.loads(result.outputs_json) == {"text": "hello"}
+    cursor = app.AttachStreamRequest(app_id=request.app_id, run_id=request.run_id)
+    events = list(stub.AttachEventStream(cursor, metadata=AUTH, timeout=10))
+    assert json.loads(events[0].workflow_started.inputs_json) == {
+        **json.loads(request.inputs_json),
+        "sys.app_id": "demo",
+        "sys.workflow_id": "rev",
+        "sys.workflow_run_id": "document",
+        "sys.files": [],
+    }
+    assert json.loads(events[-1].workflow_finished.created_by_json) == {"id": "user"}
+    start = next(e.node_finished for e in events if e.node_finished.node_id == "input")
+    outputs = json.loads(start.outputs_json)
+    assert outputs == json.loads(start.inputs_json)
+    assert outputs["doc"]["related_id"] == "upload" and outputs["doc"]["url"] is None
     assert host.authorizations[0].node_id == host.reads[0].node_id == "extract"
     assert host.authorizations[0].identity == host.reads[0].identity == host.starts[0].identity
     request.run_id = "truncated"
