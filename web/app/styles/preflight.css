@@ -175,6 +175,21 @@ table {
 }
 
 /*
+Inherit horizontal alignment and font weight on table headers so they match body
+cells and respect ancestor typography, `text-*` utilities, and document direction
+instead of falling back to the browser's centered bold defaults.
+Preserve explicit HTML `align` presentational attributes (e.g. GFM tables).
+*/
+
+th {
+  font-weight: inherit;
+}
+
+th:not([align]) {
+  text-align: inherit;
+}
+
+/*
 1. Change the font styles in all browsers.
 2. Remove the margin in Firefox and Safari.
 3. Remove default padding in all browsers.
@@ -350,11 +365,22 @@ textarea::placeholder {
 }
 
 /*
-Set the default cursor for buttons.
+Use a pointer for buttons, selection controls, and tabs.
+Labels opt in at the call site: only labels that toggle a control should get a pointer.
 */
 
 button,
 [role='button'] {
+  cursor: pointer;
+}
+
+:is([role='switch'], [role='checkbox'], [role='radio'], [role='tab']):not(
+  :disabled,
+  [aria-disabled='true'],
+  [aria-readonly='true'],
+  [data-disabled],
+  [data-readonly]
+) {
   cursor: pointer;
 }
 

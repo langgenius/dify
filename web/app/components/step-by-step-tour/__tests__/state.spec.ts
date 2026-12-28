@@ -1,10 +1,12 @@
-import type {
-  StepByStepTourStatePatchPayload,
-  StepByStepTourStateResponse,
-} from '@dify/contracts/api/console/onboarding/types.gen'
+// @vitest-environment node
+
+import type { StepByStepTourStatePatchPayload } from '@dify/contracts/api/console/onboarding/types.gen'
+import type { zStepByStepTourStateResponse } from '@dify/contracts/api/console/onboarding/zod.gen'
+import type { z } from 'zod'
 import { QueryClient } from '@tanstack/react-query'
 import { createStore } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
+import { consoleQuery } from '@/service/console'
 import {
   activeStepByStepTourGuideGroupAtom,
   activeStepByStepTourGuideIndexAtom,
@@ -24,7 +26,9 @@ import {
   uncompleteStepByStepTourTaskAtom,
 } from '../state'
 
-const stepByStepTourStateQueryKey = ['console', 'onboarding', 'step-by-step-tour', 'state'] as const
+type StepByStepTourStateResponse = z.output<typeof zStepByStepTourStateResponse>
+
+const stepByStepTourStateQueryKey = consoleQuery.onboarding.stepByStepTour.state.get.queryKey()
 let mockStepByStepTourState: StepByStepTourStateResponse
 
 const getStepByStepTourState = vi.fn(async () => mockStepByStepTourState)
@@ -84,29 +88,19 @@ vi.mock('@/features/system-features/state', async () => {
   return { deploymentEditionAtom: atom('CLOUD') }
 })
 
-vi.mock('@/service/client', () => ({
-  consoleQuery: {
-    onboarding: {
-      stepByStepTour: {
-        state: {
-          get: {
-            queryKey: () => stepByStepTourStateQueryKey,
-            queryOptions: () => ({
-              queryKey: stepByStepTourStateQueryKey,
-              queryFn: getStepByStepTourState,
-            }),
-          },
-          patch: {
-            mutationOptions: (options = {}) => ({
-              mutationFn: patchStepByStepTourState,
-              ...options,
-            }),
-          },
-        },
-      },
-    },
-  },
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'onboarding.stepByStepTour.state.get': () => getStepByStepTourState(),
+      'onboarding.stepByStepTour.state.patch': (
+        input: Parameters<typeof patchStepByStepTourState>[0],
+      ) => patchStepByStepTourState(input),
+    }),
+  }
+})
 
 const createStepByStepTourState = (
   overrides: Partial<StepByStepTourStateResponse> = {},
@@ -152,6 +146,8 @@ describe('step-by-step tour state', () => {
     queryClient.setQueryData(stepByStepTourStateQueryKey, mockStepByStepTourState)
   })
 
+  afterEach(() => queryClient.clear())
+
   it.each([
     ['first workspace', createStepByStepTourState(), true],
     [
@@ -188,24 +184,22 @@ describe('step-by-step tour state', () => {
     store.set(startStepByStepTourTaskAtom, {
       taskId: 'studio',
       guideGroup: 'studioWithApps',
-      guideIndexes: [0, 2],
     })
 
     expect(store.get(completedStepByStepTourTaskIdsAtom)).toEqual(['home'])
     expect(store.get(activeStepByStepTourTaskIdAtom)).toBe('studio')
     expect(store.get(activeStepByStepTourGuideIndexAtom)).toBe(0)
     expect(store.get(activeStepByStepTourGuideGroupAtom)).toBe('studioWithApps')
-    expect(store.get(activeStepByStepTourGuideIndexesAtom)).toEqual([0, 2])
-    expect(
-      queryClient.getQueryData<StepByStepTourStateResponse>(stepByStepTourStateQueryKey)
-        ?.completed_task_ids,
-    ).toEqual(['home'])
+    expect(store.get(activeStepByStepTourGuideIndexesAtom)).toBeUndefined()
+    expect(queryClient.getQueryData(stepByStepTourStateQueryKey)?.completed_task_ids).toEqual([
+      'home',
+    ])
   })
 
   it('exposes exact session commands instead of a generic state setter', () => {
     store.set(startStepByStepTourTaskAtom, {
       taskId: 'studio',
-      guideGroup: 'studioEmpty',
+      guideGroup: 'studioEmptyLegacy',
     })
     store.set(advanceStepByStepTourGuideAtom, { guideIndex: 2, guideIndexes: [0, 2] })
     store.set(resolveStepByStepTourGuideGroupAtom, {
@@ -247,8 +241,8 @@ describe('step-by-step tour state', () => {
   ] as const)(
     'sends the generated patch action through a domain command',
     async (command, value, body) => {
-      if (value) store.set(command, value)
-      else store.set(command)
+      if (value) await store.set(command, value)
+      else await store.set(command)
 
       await vi.waitFor(() => {
         expect(patchStepByStepTourState.mock.calls[0]?.[0]).toEqual({ body })
@@ -271,10 +265,7 @@ describe('step-by-step tour state', () => {
     await vi.waitFor(() => {
       expect(store.get(completedStepByStepTourTaskIdsAtom)).toEqual(['home'])
     })
-    expect(
-      queryClient.getQueryData<StepByStepTourStateResponse>(stepByStepTourStateQueryKey)
-        ?.completed_task_ids,
-    ).toEqual([])
+    expect(queryClient.getQueryData(stepByStepTourStateQueryKey)?.completed_task_ids).toEqual([])
     expect(store.get(stepByStepTourStateUpdatingAtom)).toBe(true)
     expect(onSuccess).not.toHaveBeenCalled()
     expect(onError).not.toHaveBeenCalled()
@@ -289,10 +280,9 @@ describe('step-by-step tour state', () => {
     expect(onSuccess).toHaveBeenCalledWith(['home'])
     expect(onError).not.toHaveBeenCalled()
     expect(store.get(stepByStepTourStateUpdatingAtom)).toBe(false)
-    expect(
-      queryClient.getQueryData<StepByStepTourStateResponse>(stepByStepTourStateQueryKey)
-        ?.completed_task_ids,
-    ).toEqual(['home'])
+    expect(queryClient.getQueryData(stepByStepTourStateQueryKey)?.completed_task_ids).toEqual([
+      'home',
+    ])
   })
 
   it('keeps the canonical cache unchanged when a patch fails', async () => {
@@ -302,10 +292,7 @@ describe('step-by-step tour state', () => {
     await store.set(completeStepByStepTourTaskAtom, { taskId: 'home', onError })
 
     expect(onError).toHaveBeenCalledOnce()
-    expect(
-      queryClient.getQueryData<StepByStepTourStateResponse>(stepByStepTourStateQueryKey)
-        ?.completed_task_ids,
-    ).toEqual([])
+    expect(queryClient.getQueryData(stepByStepTourStateQueryKey)?.completed_task_ids).toEqual([])
   })
 
   it('rolls back a failed projection before canonical reconciliation settles', async () => {
@@ -343,10 +330,9 @@ describe('step-by-step tour state', () => {
     expect(onError).toHaveBeenCalledOnce()
     await vi.waitFor(() => {
       expect(store.get(completedStepByStepTourTaskIdsAtom)).toEqual(['home'])
-      expect(
-        queryClient.getQueryData<StepByStepTourStateResponse>(stepByStepTourStateQueryKey)
-          ?.completed_task_ids,
-      ).toEqual(['home'])
+      expect(queryClient.getQueryData(stepByStepTourStateQueryKey)?.completed_task_ids).toEqual([
+        'home',
+      ])
     })
     unsubscribe()
   })

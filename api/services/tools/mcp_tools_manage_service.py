@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+import uuid
 from collections.abc import Mapping
 from datetime import datetime
 from enum import StrEnum
@@ -8,7 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -23,6 +24,7 @@ from core.mcp.types import Tool as MCPTool
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.utils.encryption import ProviderConfigEncrypter
 from models.tools import MCPToolProvider
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.tools.tools_transform_service import ToolTransformService
 
 logger = logging.getLogger(__name__)
@@ -70,7 +72,7 @@ class ProviderUrlValidationData(BaseModel):
     """Data required for URL validation, extracted from database to perform network operations outside of session"""
 
     current_server_url_hash: str
-    headers: dict[str, str]
+    masked_headers: dict[str, str]
     timeout: float | None
     sse_read_timeout: float | None
 
@@ -83,15 +85,35 @@ class MCPToolManageService:
 
     # ========== Provider CRUD Operations ==========
 
-    def get_provider(
-        self, *, provider_id: str | None = None, server_identifier: str | None = None, tenant_id: str
-    ) -> MCPToolProvider:
+    def get_provider_by_id(self, *, provider_id: str, tenant_id: str) -> MCPToolProvider:
         """
-        Get MCP provider by ID or server identifier.
+        Get MCP provider by its primary key.
 
         Args:
-            provider_id: Provider ID (UUID)
-            server_identifier: Server identifier
+            provider_id: Provider primary key (UUID). Server identifiers are not
+                accepted here — use get_provider_by_server_identifier instead.
+            tenant_id: Tenant ID
+
+        Returns:
+            MCPToolProvider instance
+
+        Raises:
+            ValueError: If provider_id is not a UUID, or the provider does not exist
+        """
+        try:
+            uuid.UUID(provider_id)
+        except (AttributeError, TypeError, ValueError) as caught_error:
+            raise ValueError("expected a valid UUID, but got: " + provider_id) from caught_error
+
+        stmt = select(MCPToolProvider).where(MCPToolProvider.tenant_id == tenant_id, MCPToolProvider.id == provider_id)
+        return self._scalar_one_provider(stmt)
+
+    def get_provider_by_server_identifier(self, *, server_identifier: str, tenant_id: str) -> MCPToolProvider:
+        """
+        Get MCP provider by its tenant-scoped server identifier.
+
+        Args:
+            server_identifier: Server identifier (the runtime-facing reference)
             tenant_id: Tenant ID
 
         Returns:
@@ -100,27 +122,66 @@ class MCPToolManageService:
         Raises:
             ValueError: If provider not found
         """
-        if server_identifier:
-            stmt = select(MCPToolProvider).where(
-                MCPToolProvider.tenant_id == tenant_id, MCPToolProvider.server_identifier == server_identifier
-            )
-        else:
-            stmt = select(MCPToolProvider).where(
-                MCPToolProvider.tenant_id == tenant_id, MCPToolProvider.id == provider_id
-            )
+        stmt = select(MCPToolProvider).where(
+            MCPToolProvider.tenant_id == tenant_id, MCPToolProvider.server_identifier == server_identifier
+        )
+        return self._scalar_one_provider(stmt)
 
+    def _scalar_one_provider(self, stmt: Select[tuple[MCPToolProvider]]) -> MCPToolProvider:
         provider = self._session.scalar(stmt)
         if not provider:
             raise ValueError("MCP tool not found")
         return provider
 
-    def get_provider_entity(self, provider_id: str, tenant_id: str, by_server_id: bool = False) -> MCPProviderEntity:
-        """Get provider entity by ID or server identifier."""
-        if by_server_id:
-            db_provider = self.get_provider(server_identifier=provider_id, tenant_id=tenant_id)
-        else:
-            db_provider = self.get_provider(provider_id=provider_id, tenant_id=tenant_id)
-        return db_provider.to_entity()
+    def get_provider_entity_by_id(self, *, provider_id: str, tenant_id: str) -> MCPProviderEntity:
+        """Get provider entity by primary key."""
+        return self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id).to_entity()
+
+    def get_provider_entity_by_server_identifier(self, *, server_identifier: str, tenant_id: str) -> MCPProviderEntity:
+        """Get provider entity by server identifier."""
+        return self.get_provider_by_server_identifier(
+            server_identifier=server_identifier, tenant_id=tenant_id
+        ).to_entity()
+
+    def get_provider_by_persisted_reference(self, *, id_or_server_identifier: str, tenant_id: str) -> MCPToolProvider:
+        """
+        Resolve an MCP provider from a reference persisted in a graph or agent config.
+
+        For backward compatibility. Previously, the id returned by the
+        server is non-deterministic, depending on the query parameter,
+        so we accept both primary key (id) and server identifier for any existing DSLs
+
+        Raises:
+            ValueError: If no provider matches the reference
+        """
+        try:
+            uuid.UUID(id_or_server_identifier)
+        except (AttributeError, TypeError, ValueError):
+            # Not uuid-shaped, so it can only ever be a server identifier. Skipping
+            # the primary-key lookup also keeps its "expected a valid UUID" error,
+            # which would misdescribe a legitimate reference, out of this path.
+            return self.get_provider_by_server_identifier(
+                server_identifier=id_or_server_identifier, tenant_id=tenant_id
+            )
+
+        try:
+            return self.get_provider_by_id(provider_id=id_or_server_identifier, tenant_id=tenant_id)
+        except ValueError:
+            # A server identifier is free text, so it may itself look like a uuid.
+            return self.get_provider_by_server_identifier(
+                server_identifier=id_or_server_identifier, tenant_id=tenant_id
+            )
+
+    def get_provider_entity_by_persisted_reference(
+        self, *, id_or_server_identifier: str, tenant_id: str
+    ) -> MCPProviderEntity:
+        """Resolve a provider entity from a persisted graph or agent config reference.
+
+        Accepts both meanings — see get_provider_by_persisted_reference.
+        """
+        return self.get_provider_by_persisted_reference(
+            id_or_server_identifier=id_or_server_identifier, tenant_id=tenant_id
+        ).to_entity()
 
     def create_provider(
         self,
@@ -158,6 +219,12 @@ class MCPToolManageService:
             )
 
         # Create provider
+        if icon_type != "emoji" and icon:
+            lock_and_validate_owned_upload_files_in_session(
+                self._session,
+                tenant_id=tenant_id,
+                upload_file_ids=(icon,),
+            )
         mcp_tool = MCPToolProvider(
             tenant_id=tenant_id,
             name=name,
@@ -178,7 +245,7 @@ class MCPToolManageService:
         self._session.add(mcp_tool)
         self._session.flush()
 
-        mcp_providers = ToolTransformService.mcp_provider_to_user_provider(mcp_tool, for_list=True)
+        mcp_providers = ToolTransformService.mcp_provider_to_user_provider(mcp_tool, session=self._session)
         return mcp_providers
 
     def update_provider(
@@ -206,7 +273,9 @@ class MCPToolManageService:
                               If provided and contains reconnect_result, it will be used
                               instead of performing network operations.
         """
-        mcp_provider = self.get_provider(provider_id=provider_id, tenant_id=tenant_id)
+        mcp_provider = self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
+        self._session.refresh(mcp_provider, with_for_update=True)
+        previous_icon = mcp_provider.icon
 
         # Check for duplicate name (excluding current provider)
         if name != mcp_provider.name:
@@ -234,10 +303,17 @@ class MCPToolManageService:
             # Update basic fields
             mcp_provider.updated_at = datetime.now()
             mcp_provider.name = name
+            if icon_type != "emoji" and icon and icon != previous_icon:
+                lock_and_validate_owned_upload_files_in_session(
+                    self._session,
+                    tenant_id=tenant_id,
+                    upload_file_ids=(icon,),
+                )
             mcp_provider.icon = self._prepare_icon(icon, icon_type, icon_background)
             mcp_provider.server_identifier = server_identifier
 
             # Update server URL if changed
+            server_url_changed = server_url_hash is not None and server_url_hash != mcp_provider.server_url_hash
             if encrypted_server_url and server_url_hash:
                 mcp_provider.server_url = encrypted_server_url
                 mcp_provider.server_url_hash = server_url_hash
@@ -252,7 +328,9 @@ class MCPToolManageService:
 
             # Update headers if provided
             if headers is not None:
-                mcp_provider.encrypted_headers = self._process_headers(headers, mcp_provider, tenant_id)
+                mcp_provider.encrypted_headers = self._process_headers(
+                    headers, mcp_provider, tenant_id, server_url_changed=server_url_changed
+                )
 
             # Update credentials if provided
             if authentication and authentication.client_id:
@@ -271,17 +349,14 @@ class MCPToolManageService:
 
     def delete_provider(self, *, tenant_id: str, provider_id: str) -> None:
         """Delete an MCP provider."""
-        mcp_tool = self.get_provider(provider_id=provider_id, tenant_id=tenant_id)
+        mcp_tool = self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
         self._session.delete(mcp_tool)
 
-    def list_providers(
-        self, *, tenant_id: str, for_list: bool = False, include_sensitive: bool = True
-    ) -> list[ToolProviderApiEntity]:
+    def list_providers(self, *, tenant_id: str, include_sensitive: bool = True) -> list[ToolProviderApiEntity]:
         """List all MCP providers for a tenant.
 
         Args:
             tenant_id: Tenant ID
-            for_list: If True, return provider ID; if False, return server identifier
             include_sensitive: If False, skip expensive decryption operations (default: True for backward compatibility)
         """
         from models.account import Account
@@ -300,9 +375,9 @@ class MCPToolManageService:
         return [
             ToolTransformService.mcp_provider_to_user_provider(
                 provider,
-                for_list=for_list,
                 user_name=user_name_map.get(provider.user_id),
                 include_sensitive=include_sensitive,
+                session=self._session,
             )
             for provider in mcp_providers
         ]
@@ -312,7 +387,7 @@ class MCPToolManageService:
     def list_provider_tools(self, *, tenant_id: str, provider_id: str) -> ToolProviderApiEntity:
         """List tools from remote MCP server."""
         # Load provider and convert to entity
-        db_provider = self.get_provider(provider_id=provider_id, tenant_id=tenant_id)
+        db_provider = self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
         provider_entity = db_provider.to_entity()
 
         # Verify authentication
@@ -327,7 +402,7 @@ class MCPToolManageService:
         try:
             tools = self._retrieve_remote_mcp_tools(server_url, headers, provider_entity)
         except MCPError as e:
-            raise ValueError(f"Failed to connect to MCP server: {e}")
+            raise ValueError(f"Failed to connect to MCP server: {e}") from e
 
         # Update database with retrieved tools (ensure description is a non-null string)
         tools_payload = []
@@ -361,7 +436,7 @@ class MCPToolManageService:
         from core.tools.mcp_tool.provider import MCPToolProviderController
 
         # Get provider from current session
-        provider = self.get_provider(provider_id=provider_id, tenant_id=tenant_id)
+        provider = self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
 
         # Encrypt new credentials
         provider_controller = MCPToolProviderController.from_db(provider)
@@ -413,7 +488,7 @@ class MCPToolManageService:
             tenant_id: Tenant ID
         """
         # Get provider from current session
-        provider = self.get_provider(provider_id=provider_id, tenant_id=tenant_id)
+        provider = self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
 
         provider.tools = EMPTY_TOOLS_JSON
         provider.encrypted_credentials = EMPTY_CREDENTIALS_JSON
@@ -568,11 +643,11 @@ class MCPToolManageService:
         Returns:
             ProviderUrlValidationData: Data needed for standalone URL validation
         """
-        provider = self.get_provider(provider_id=provider_id, tenant_id=tenant_id)
+        provider = self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
         provider_entity = provider.to_entity()
         return ProviderUrlValidationData(
             current_server_url_hash=provider.server_url_hash,
-            headers=provider_entity.headers,
+            masked_headers=provider_entity.masked_headers(),
             timeout=provider_entity.timeout,
             sse_read_timeout=provider_entity.sse_read_timeout,
         )
@@ -582,6 +657,7 @@ class MCPToolManageService:
         *,
         tenant_id: str,
         new_server_url: str,
+        headers: Mapping[str, str],
         validation_data: ProviderUrlValidationData,
     ) -> ServerUrlValidationResult:
         """
@@ -592,10 +668,15 @@ class MCPToolManageService:
         Args:
             tenant_id: Tenant ID for encryption
             new_server_url: The new server URL to validate
+            headers: The headers sent with the new URL; the new server is tested with exactly these
             validation_data: Provider data obtained from get_provider_for_url_validation
 
         Returns:
             ServerUrlValidationResult: Validation result with connection status and tools if successful
+
+        Raises:
+            ValueError: the URL is not valid, the new server refuses the connection, or the URL changes while a
+                header still holds its masked value, which would hand the saved secret to the new server
         """
         # Handle hidden/unchanged URL
         if UNCHANGED_SERVER_URL_PLACEHOLDER in new_server_url:
@@ -619,10 +700,16 @@ class MCPToolManageService:
                 server_url_hash=new_server_url_hash,
             )
 
+        still_masked = [
+            name for name, value in headers.items() if value and value == validation_data.masked_headers.get(name)
+        ]
+        if still_masked:
+            raise ValueError(f"The server URL changed, so enter these headers again: {', '.join(still_masked)}")
+
         # Perform network validation - this is the expensive operation that should be outside session
         reconnect_result = MCPToolManageService._reconnect_with_url(
             server_url=new_server_url,
-            headers=validation_data.headers,
+            headers=dict(headers),
             timeout=validation_data.timeout,
             sse_read_timeout=validation_data.sse_read_timeout,
         )
@@ -692,12 +779,15 @@ class MCPToolManageService:
         self, db_provider: MCPToolProvider, provider_entity: MCPProviderEntity, tools: list[MCPTool]
     ) -> ToolProviderApiEntity:
         """Build API response for tool provider."""
-        user = db_provider.load_user()
+        user = db_provider.load_user(self._session)
+        user_name = user.name if user else None
         response = provider_entity.to_api_response(
-            user_name=user.name if user else None,
+            user_name=user_name,
         )
-        response["tools"] = ToolTransformService.mcp_tool_to_user_tool(db_provider, tools)
-        response["plugin_unique_identifier"] = provider_entity.provider_id
+        response["tools"] = ToolTransformService.mcp_tool_to_user_tool(
+            db_provider, tools, user_name=user_name, session=self._session
+        )
+        response["plugin_unique_identifier"] = provider_entity.server_identifier
         return ToolProviderApiEntity(**response)
 
     def _handle_integrity_error(
@@ -731,10 +821,18 @@ class MCPToolManageService:
             if value is not None:
                 setattr(mcp_provider, field, value)
 
-    def _process_headers(self, headers: dict[str, str], mcp_provider: MCPToolProvider, tenant_id: str) -> str | None:
-        """Process headers update, handling empty dict to clear headers."""
+    def _process_headers(
+        self, headers: dict[str, str], mcp_provider: MCPToolProvider, tenant_id: str, *, server_url_changed: bool
+    ) -> str | None:
+        """Process headers update, handling empty dict to clear headers.
+
+        A masked value keeps the saved one only while the URL stays the same: a saved secret never follows the
+        provider to a new server.
+        """
         if not headers:
             return None
+        if server_url_changed:
+            return self._prepare_encrypted_dict(headers, tenant_id)
 
         # Merge with existing headers to preserve masked values
         final_headers = self._merge_headers_with_masked(incoming_headers=headers, mcp_provider=mcp_provider)
