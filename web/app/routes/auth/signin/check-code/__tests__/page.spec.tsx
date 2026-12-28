@@ -303,6 +303,8 @@ describe('CheckCode', () => {
     await waitFor(() => {
       expect(verifyButton).toBeEnabled()
     })
+    expect(verificationCodeResendAtStorage.get()).toBeNull()
+    expect(screen.getByRole('button', { name: 'login.checkCode.resend' })).toBeEnabled()
   })
 
   it('requires a fresh verify-action Turnstile token after every Cloud login attempt', async () => {

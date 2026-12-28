@@ -89,6 +89,15 @@ describe('ExamplePrompts', () => {
       expect(mockFetch).toHaveBeenCalledTimes(1)
       expect(toastErrorSpy).not.toHaveBeenCalled()
 
+      await act(async () => {
+        focusManager.setFocused(false)
+        focusManager.setFocused(true)
+        onlineManager.setOnline(false)
+        onlineManager.setOnline(true)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+
       unmount()
 
       mockFetch.mockResolvedValueOnce({ suggestions: ['Recovered suggestion'] })
@@ -136,6 +145,15 @@ describe('ExamplePrompts', () => {
       ).toBeInTheDocument()
       expect(mockFetch).toHaveBeenCalledTimes(1)
       expect(toastErrorSpy).not.toHaveBeenCalled()
+
+      await act(async () => {
+        focusManager.setFocused(false)
+        focusManager.setFocused(true)
+        onlineManager.setOnline(false)
+        onlineManager.setOnline(true)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      expect(mockFetch).toHaveBeenCalledTimes(1)
 
       unmount()
 
@@ -288,8 +306,9 @@ describe('ExamplePrompts', () => {
             data: { code: 'provider_quota_exceeded', message: 'Quota exceeded' },
           }),
         )
+        .mockResolvedValueOnce({ suggestions: ['chatflow idea'] })
       const user = userEvent.setup()
-      const { unmount } = renderWithClient(
+      const { rerender, unmount } = renderWithClient(
         <ExamplePrompts mode="workflow" onSelect={vi.fn()} />,
         queryClient,
       )
@@ -308,10 +327,35 @@ describe('ExamplePrompts', () => {
       expect(mockFetch).toHaveBeenCalledTimes(3)
       expect(toastErrorSpy).not.toHaveBeenCalled()
 
+      await act(async () => {
+        focusManager.setFocused(false)
+        focusManager.setFocused(true)
+        onlineManager.setOnline(false)
+        onlineManager.setOnline(true)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      expect(mockFetch).toHaveBeenCalledTimes(3)
+
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <ExamplePrompts mode="advanced-chat" onSelect={vi.fn()} />
+        </QueryClientProvider>,
+      )
+      expect(await screen.findByRole('button', { name: 'chatflow idea' })).toBeInTheDocument()
+      expect(mockFetch).toHaveBeenCalledTimes(4)
+
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <ExamplePrompts mode="workflow" onSelect={vi.fn()} />
+        </QueryClientProvider>,
+      )
+      expect(screen.getByRole('button', { name: 'keep me' })).toBeInTheDocument()
+      expect(mockFetch).toHaveBeenCalledTimes(4)
+
       unmount()
       renderWithClient(<ExamplePrompts mode="workflow" onSelect={vi.fn()} />, queryClient)
       expect(screen.getByRole('button', { name: 'keep me' })).toBeInTheDocument()
-      expect(mockFetch).toHaveBeenCalledTimes(3)
+      expect(mockFetch).toHaveBeenCalledTimes(4)
     })
   })
 

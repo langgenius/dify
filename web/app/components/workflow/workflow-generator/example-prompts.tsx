@@ -45,11 +45,8 @@ const ExamplePrompts = ({ mode, onSelect }: Props) => {
 
   const suggestionsQueryOptions = consoleQuery.workflowGenerate.suggestions.post.queryOptions({
     input: { body: { mode, language: i18n.language, count: 4 } },
-    staleTime: Infinity,
+    staleTime: 'static',
     gcTime: Infinity,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
     retry: false,
     meta: { errorToast: false },
   })
