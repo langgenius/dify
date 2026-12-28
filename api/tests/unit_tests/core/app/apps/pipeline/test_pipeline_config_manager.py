@@ -1,38 +1,28 @@
-import json
-from types import SimpleNamespace
-
 from pytest_mock import MockerFixture
 
 import core.app.apps.pipeline.pipeline_config_manager as module
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfigManager
 from models.dataset import Pipeline
 from models.model import AppMode
-from models.workflow import Workflow, WorkflowType
+from models.workflow import WorkflowType
+from tests.helpers.unit.model_factories import make_workflow
 
 
-def test_get_pipeline_config(mocker: MockerFixture):
+def test_get_pipeline_config() -> None:
     pipeline = Pipeline(tenant_id="tenant", name="Pipeline", description="")
     pipeline.id = "pipe1"
-    workflow = Workflow.new(
+    workflow = make_workflow(
+        workflow_id="wf1",
         tenant_id="tenant",
         app_id="pipe1",
-        type=WorkflowType.RAG_PIPELINE.value,
-        version=Workflow.VERSION_DRAFT,
-        graph=json.dumps({"nodes": [], "edges": []}),
-        features="{}",
+        workflow_type=WorkflowType.RAG_PIPELINE,
         created_by="user",
-        environment_variables=[],
-        conversation_variables=[],
-        rag_pipeline_variables=[],
+        rag_pipeline_variables=[
+            {"variable": "own", "belong_to_node_id": "start", "type": "text-input", "label": "Own"},
+            {"variable": "foreign", "belong_to_node_id": "other", "type": "text-input", "label": "Foreign"},
+            {"variable": "common", "belong_to_node_id": "shared", "type": "text-input", "label": "Common"},
+        ],
     )
-    workflow.id = "wf1"
-
-    mocker.patch.object(
-        module.WorkflowVariablesConfigManager,
-        "convert_rag_pipeline_variable",
-        return_value=["var1"],
-    )
-    mocker.patch.object(module, "PipelineConfig", side_effect=lambda **kwargs: SimpleNamespace(**kwargs))
 
     result = PipelineConfigManager.get_pipeline_config(pipeline=pipeline, workflow=workflow, start_node_id="start")
 
@@ -40,10 +30,10 @@ def test_get_pipeline_config(mocker: MockerFixture):
     assert result.app_id == "pipe1"
     assert result.workflow_id == "wf1"
     assert result.app_mode == AppMode.RAG_PIPELINE
-    assert result.rag_pipeline_variables == ["var1"]
+    assert [variable.variable for variable in result.rag_pipeline_variables] == ["own", "common"]
 
 
-def test_config_validate_filters_related_keys(mocker: MockerFixture):
+def test_config_validate_filters_related_keys(mocker: MockerFixture) -> None:
     config = {
         "file_upload": {"enabled": True},
         "tts": {"enabled": True},

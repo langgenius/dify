@@ -23,10 +23,12 @@ export default function UsagePrioritySection({
 }: UsagePrioritySectionProps) {
   const priorityLabelId = useId()
 
-  const { t } = useTranslation(['common'])
+  const { t } = useTranslation(['modelProvider'])
   const selectedKey =
     value === 'credits' ? PreferredProviderTypeEnum.system : PreferredProviderTypeEnum.custom
-  const usagePriorityTip = t(($) => $['modelProvider.card.usagePriorityTip'], { ns: 'common' })
+  const usagePriorityTip = t(($) => $['modelProvider.card.usagePriorityTip'], {
+    ns: 'modelProvider',
+  })
 
   return (
     <div className="p-1">
@@ -39,7 +41,7 @@ export default function UsagePrioritySection({
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-0.5 py-0.5">
           <span id={priorityLabelId} className="truncate system-sm-medium text-text-secondary">
-            {t(($) => $['modelProvider.card.usagePriority'], { ns: 'common' })}
+            {t(($) => $['modelProvider.card.usagePriority'], { ns: 'modelProvider' })}
           </span>
           <Infotip>
             <InfotipTrigger aria-labelledby={priorityLabelId} />
@@ -56,7 +58,7 @@ export default function UsagePrioritySection({
                 type="button"
                 aria-pressed={selected}
                 className={cn(
-                  'shrink-0 rounded-md px-2 py-1 text-center whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-components-button-primary-border focus-visible:outline-hidden disabled:opacity-50',
+                  'shrink-0 rounded-md px-2 py-1 text-center whitespace-nowrap outline-offset-2 outline-state-accent-solid transition-colors focus-visible:outline-2 focus-visible:outline-solid disabled:opacity-50',
                   selected
                     ? 'border-[1.5px] border-components-option-card-option-selected-border bg-components-panel-bg system-xs-medium text-text-primary shadow-xs'
                     : 'border border-components-option-card-option-border bg-components-option-card-option-bg system-xs-regular text-text-secondary hover:bg-components-option-card-option-bg-hover',
@@ -64,7 +66,7 @@ export default function UsagePrioritySection({
                 disabled={disabled}
                 onClick={() => onSelect(option.key)}
               >
-                {t(($) => $[option.labelKey], { ns: 'common' })}
+                {t(($) => $[option.labelKey], { ns: 'modelProvider' })}
               </button>
             )
           })}

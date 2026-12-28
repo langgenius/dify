@@ -1,7 +1,7 @@
 import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { IndexingType } from '../../create/step-two'
+import { IndexingType } from '@/models/datasets'
 
 type ShowMultiModalTipProps = {
   embeddingModel: DefaultModel
