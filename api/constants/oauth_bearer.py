@@ -19,14 +19,13 @@ class Scope(StrEnum):
 
     `FULL` is the catch-all carried by `dfoa_` account tokens with no grant — it
     satisfies any per-route scope requirement. `dfoe_` tokens carry the
-    per-feature scopes (`APPS_RUN`, `APPS_READ_PERMITTED_EXTERNAL`). A
+    per-feature scopes (`APPS_RUN`, `APPS_READ`). A
     grant-bound token carries `GRANT_BOUND_SCOPES` (`services.openapi_resource.grant_policy`);
     its grant scopes are read off the grant.
     """
 
     FULL = "full"
     APPS_READ = "apps:read"
-    APPS_READ_PERMITTED_EXTERNAL = "apps:read:permitted-external"
     APPS_RUN = "apps:run"
     WORKSPACE_READ = "workspace:read"
     WORKSPACE_WRITE = "workspace:write"
@@ -46,7 +45,7 @@ class SubjectType(StrEnum):
     ACCOUNT = ("account", frozenset({Scope.FULL}), True)
     EXTERNAL_SSO = (
         "external_sso",
-        frozenset({Scope.APPS_RUN, Scope.APPS_READ_PERMITTED_EXTERNAL, Scope.APPS_READ}),
+        frozenset({Scope.APPS_RUN, Scope.APPS_READ}),
         False,
     )
 

@@ -1,7 +1,6 @@
 import type { ReactElement } from 'react'
 import type { Node } from '../../types'
 import { render, screen } from '@testing-library/react'
-import { cloneElement } from 'react'
 import { CUSTOM_NODE } from '../../constants'
 import { BlockEnum } from '../../types'
 import Panel from '../panel'
@@ -38,11 +37,9 @@ vi.mock('@/features/agent-v2/external-agent/workflow-preview/panel', () => {
     ),
   }
 })
-// The shell owns running and resizing. Preserve its node-prop injection contract
-// while exercising the real registry, lazy loaders, and Agent discriminator.
+// boundary: Isolate panel routing from the shell's run and resize controls.
 vi.mock('../_base/components/workflow-panel', () => ({
-  default: ({ children, ...props }: InjectedProps & { children: ReactElement<InjectedProps> }) =>
-    cloneElement(children, props),
+  default: ({ children }: { children: () => ReactElement }) => children(),
 }))
 
 it('loads only the Agent panel variant selected by the node', async () => {

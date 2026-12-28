@@ -177,7 +177,7 @@ class DeviceApproveApi(Resource):
     @openapi_ns.response(
         HTTPStatus.SERVICE_UNAVAILABLE, "Approval outcome unknown", openapi_ns.models[DeviceFlowErrorResponse.__name__]
     )
-    @console_account_admission(require_oauth_bearer_enabled=True)
+    @console_account_admission(require_oauth_bearer_enabled=True, require_browser_session=True)
     @rate_limit(LIMIT_DEVICE_FLOW_APPROVE)
     def post(self, request_context: RequestContext):
         payload = _validate_json(DeviceMutateRequest)
@@ -203,7 +203,7 @@ class DeviceDenyApi(Resource):
     @openapi_ns.response(
         HTTPStatus.SERVICE_UNAVAILABLE, "Approval outcome unknown", openapi_ns.models[DeviceFlowErrorResponse.__name__]
     )
-    @console_account_admission(require_oauth_bearer_enabled=True)
+    @console_account_admission(require_oauth_bearer_enabled=True, require_browser_session=True)
     @rate_limit(LIMIT_DEVICE_FLOW_APPROVE)
     def post(self, _request_context: RequestContext):
         payload = _validate_json(DeviceMutateRequest)

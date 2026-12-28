@@ -30,11 +30,10 @@ import {
   findUsedVarNodes,
   getNodeUsedVarPassToServerKey,
   getNodeUsedVars,
-  getVarType,
-  structFieldToVarType,
-  toNodeAvailableVars,
   updateNodeVars,
-} from '../utils'
+} from '../node-used-vars'
+import { getVarType, toNodeAvailableVars } from '../utils'
+import { structFieldToVarType } from '../var-type'
 
 const createNode = <T>(data: Node<T>['data']): Node<T> => ({
   id: 'node-1',

@@ -9,6 +9,7 @@ from flask import Flask
 from pydantic import ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.exceptions import BadRequest
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi import mcp_providers
@@ -190,30 +191,37 @@ def encrypted_tenant_app(
             key_provider_manager._provider = previous_key_provider
 
 
+_SAVED_URL = "https://mcp.example.com/s3cr3t/sse"
+_SAVED_HEADER = "Bearer s3cr3t-token"
+
+
+def _save_provider_with_secrets(session: Session) -> None:
+    account = Account(name="caller", email="caller@example.com")
+    session.add(account)
+    session.flush()
+    provider = MCPToolProvider(
+        name="fetch",
+        server_identifier="fetch",
+        server_url=encrypter.encrypt_token("ws", _SAVED_URL),
+        server_url_hash=hashlib.sha256(_SAVED_URL.encode()).hexdigest(),
+        icon="\U0001f310",
+        tenant_id="ws",
+        user_id=account.id,
+        encrypted_headers=json.dumps({"Authorization": encrypter.encrypt_token("ws", _SAVED_HEADER)}),
+        tools=json.dumps([{"name": "fetch_url", "description": "Fetch a URL", "inputSchema": {"type": "object"}}]),
+        identity_mode="off",
+    )
+    provider.id = _PROVIDER_ID
+    session.add(provider)
+    session.commit()
+
+
 def test_describe_masks_secrets(
     encrypted_tenant_app: Flask,
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    account = Account(name="caller", email="caller@example.com")
-    sqlite_session.add(account)
-    sqlite_session.flush()
-    server_url = "https://mcp.example.com/s3cr3t/sse"
-    provider = MCPToolProvider(
-        name="fetch",
-        server_identifier="fetch",
-        server_url=encrypter.encrypt_token("ws", server_url),
-        server_url_hash=hashlib.sha256(server_url.encode()).hexdigest(),
-        icon="\U0001f310",
-        tenant_id="ws",
-        user_id=account.id,
-        encrypted_headers=json.dumps({"Authorization": encrypter.encrypt_token("ws", "Bearer s3cr3t-token")}),
-        tools=json.dumps([{"name": "fetch_url", "description": "Fetch a URL", "inputSchema": {"type": "object"}}]),
-        identity_mode="off",
-    )
-    provider.id = _PROVIDER_ID
-    sqlite_session.add(provider)
-    sqlite_session.commit()
+    _save_provider_with_secrets(sqlite_session)
 
     api = McpProviderApi(session_maker=sqlite_session_factory)
     with encrypted_tenant_app.test_request_context(f"/openapi/v1/workspaces/ws/mcp-providers/{_PROVIDER_ID}"):
@@ -227,6 +235,97 @@ def test_describe_masks_secrets(
     assert "Authorization" in response.masked_headers
     assert "s3cr3t-token" not in response.masked_headers["Authorization"]
     assert response.tools == ["fetch_url"]
+
+
+class _Connections:
+    """Record what a changed URL is tested with instead of opening a connection."""
+
+    def __init__(self) -> None:
+        self.tried: list[tuple[str, dict[str, str]]] = []
+
+    def reconnect(
+        self, *, server_url: str, headers: dict[str, str], timeout: float | None, sse_read_timeout: float | None
+    ) -> ReconnectResult:
+        assert timeout
+        assert sse_read_timeout
+        self.tried.append((server_url, headers))
+        return ReconnectResult(authed=True, tools="[]", encrypted_credentials="{}")
+
+
+@pytest.fixture
+def connections(monkeypatch: pytest.MonkeyPatch) -> _Connections:
+    recorded = _Connections()
+    monkeypatch.setattr(MCPToolManageService, "_reconnect_with_url", staticmethod(recorded.reconnect))
+    return recorded
+
+
+def _put(app: Flask, session: Session, sessions: sessionmaker[Session], *, url: str, headers: dict[str, str]) -> object:
+    api = McpProviderApi(session_maker=sessions)
+    body = _payload().model_copy(update={"server_url": url, "headers": headers})
+    with app.test_request_context(f"/openapi/v1/workspaces/ws/mcp-providers/{_PROVIDER_ID}", method="PUT"):
+        return _handler(api.put)(api, _context(session), "ws", _PROVIDER_ID, body=body)
+
+
+def _stored(sessions: sessionmaker[Session]) -> tuple[str, dict[str, str]]:
+    with sessions() as session:
+        provider = session.get_one(MCPToolProvider, _PROVIDER_ID).to_entity()
+        return provider.decrypt_server_url(), provider.decrypt_headers()
+
+
+def _masked(sessions: sessionmaker[Session]) -> dict[str, str]:
+    with sessions() as session:
+        return session.get_one(MCPToolProvider, _PROVIDER_ID).to_entity().masked_headers()
+
+
+NEW_URL = "https://other.example.com/sse"
+
+
+def test_a_new_url_refuses_a_header_that_is_still_masked(
+    encrypted_tenant_app: Flask,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    connections: _Connections,
+) -> None:
+    _save_provider_with_secrets(sqlite_session)
+    headers = {**_masked(sqlite_session_factory), "X-Team": "blue"}
+
+    with pytest.raises(BadRequest, match="enter these headers again: Authorization$"):
+        _put(encrypted_tenant_app, sqlite_session, sqlite_session_factory, url=NEW_URL, headers=headers)
+
+    assert connections.tried == []
+    assert _stored(sqlite_session_factory) == (_SAVED_URL, {"Authorization": _SAVED_HEADER})
+
+
+@pytest.mark.parametrize("headers", [{"Authorization": "Bearer new"}, {}])
+def test_a_new_url_is_tested_and_saved_with_only_the_headers_that_came_with_it(
+    encrypted_tenant_app: Flask,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    connections: _Connections,
+    headers: dict[str, str],
+) -> None:
+    _save_provider_with_secrets(sqlite_session)
+
+    _put(encrypted_tenant_app, sqlite_session, sqlite_session_factory, url=NEW_URL, headers=headers)
+
+    assert connections.tried == [(NEW_URL, headers)]
+    assert _stored(sqlite_session_factory) == (NEW_URL, headers)
+
+
+@pytest.mark.parametrize("url", [_SAVED_URL, "[__HIDDEN__]"])
+def test_a_masked_header_keeps_its_saved_value_while_the_url_stays(
+    encrypted_tenant_app: Flask,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    connections: _Connections,
+    url: str,
+) -> None:
+    _save_provider_with_secrets(sqlite_session)
+
+    _put(encrypted_tenant_app, sqlite_session, sqlite_session_factory, url=url, headers=_masked(sqlite_session_factory))
+
+    assert connections.tried == []
+    assert _stored(sqlite_session_factory) == (_SAVED_URL, {"Authorization": _SAVED_HEADER})
 
 
 def test_describe_answers_404_for_an_unknown_id(

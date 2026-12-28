@@ -1,5 +1,6 @@
 'use client'
 
+import type { DecorativeProps } from '../internal/decorative'
 import { Button as BaseButton } from '@base-ui/react/button'
 import { formatNumber } from '@base-ui/utils/formatNumber'
 import { ownerDocument } from '@base-ui/utils/owner'
@@ -12,6 +13,7 @@ import { resolveClassName } from '../internal/resolve-class-name'
 import { mergeProps } from '../merge-props'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '../number-field'
 import { SegmentedControl, SegmentedControlItem } from '../segmented-control'
+import { Skeleton } from '../skeleton'
 import { useMergedRefs } from '../use-merged-refs'
 import { useRender } from '../use-render'
 
@@ -436,6 +438,92 @@ type PaginationPageJumpProps = Omit<BaseButton.Props, 'children'> & {
   children?: React.ReactNode
 }
 
+type PageJumpEditorProps = Pick<PaginationPageJumpProps, 'inputLabel'> & {
+  onClose: (restoreFocus?: boolean) => void
+}
+
+function PageJumpEditor({ inputLabel, onClose }: PageJumpEditorProps) {
+  const pagination = usePaginationContext('PaginationPageJump')
+  const pendingKeyboardValueRef = React.useRef<number | null>(null)
+  const settledRef = React.useRef(false)
+
+  const commitPage = (nextPage: number | null) => {
+    if (settledRef.current) return
+
+    settledRef.current = true
+
+    if (nextPage !== null) pagination.onPageChange(nextPage)
+  }
+
+  return (
+    <span
+      data-page-summary={`${pagination.page}/${pagination.totalPages}`}
+      className="inline-grid h-7 system-xs-medium tabular-nums after:invisible after:col-start-1 after:row-start-1 after:py-1.5 after:ps-2 after:pe-3 after:content-[attr(data-page-summary)]"
+    >
+      <NumberField
+        className="col-start-1 row-start-1 w-full"
+        defaultValue={pagination.page}
+        format={pageNumberFormat}
+        min={1}
+        max={Math.max(pagination.totalPages, 1)}
+        smallStep={1}
+        onValueChange={(_value, eventDetails) => {
+          if (eventDetails.reason !== 'keyboard') pendingKeyboardValueRef.current = null
+        }}
+        onValueCommitted={(value, eventDetails) => {
+          if (settledRef.current) return
+
+          if (eventDetails.reason === 'keyboard') {
+            pendingKeyboardValueRef.current = value
+            return
+          }
+
+          commitPage(value)
+          onClose()
+        }}
+      >
+        <NumberFieldGroup className="h-7 border-[0.5px] bg-components-input-bg-active shadow-xs">
+          <NumberFieldInput
+            aria-label={inputLabel ?? pagination.labels.pageNumberInput}
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- Editing starts after an explicit user action and focus must move to the replacement input.
+            autoFocus
+            className="px-2 py-1.5 text-center system-xs-medium tabular-nums select-text"
+            onBlur={(event) => {
+              if (
+                pendingKeyboardValueRef.current !== null &&
+                event.currentTarget.value ===
+                  formatNumber(pendingKeyboardValueRef.current, undefined, pageNumberFormat)
+              ) {
+                commitPage(pendingKeyboardValueRef.current)
+              }
+
+              onClose()
+            }}
+            onFocus={(event) => event.currentTarget.select()}
+            onKeyDown={(event) => {
+              // oxlint-disable-next-line typescript/no-deprecated -- Safari reports IME composition through keyCode 229 without or after isComposing.
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                onClose(true)
+                event.currentTarget.blur()
+                return
+              }
+
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                settledRef.current = true
+                onClose(true)
+              }
+            }}
+          />
+        </NumberFieldGroup>
+      </NumberField>
+    </span>
+  )
+}
+
 /**
  * A button showing the current and total pages that turns into a number input for jumping to a
  * page. Enter or blur commits the page and Escape cancels.
@@ -453,16 +541,9 @@ function PaginationPageJump({
   const [editing, setEditing] = React.useState(false)
   const summaryButtonRef = React.useRef<HTMLButtonElement | null>(null)
   const restoreSummaryFocusRef = React.useRef(false)
-  const pendingKeyboardValueRef = React.useRef<number | null>(null)
-  const settledRef = React.useRef(false)
   const mergedSummaryRef = useMergedRefs(summaryButtonRef, ref)
 
   if (props.disabled && editing) setEditing(false)
-
-  React.useLayoutEffect(() => {
-    pendingKeyboardValueRef.current = null
-    settledRef.current = false
-  }, [editing, pagination.page])
 
   React.useLayoutEffect(() => {
     if (editing || !restoreSummaryFocusRef.current) return
@@ -481,87 +562,16 @@ function PaginationPageJump({
 
   if (!pagination.hasPages) return null
 
-  const commitPage = (nextPage: number | null) => {
-    if (settledRef.current || props.disabled) return
-
-    settledRef.current = true
-    pendingKeyboardValueRef.current = null
-
-    if (nextPage !== null) pagination.onPageChange(nextPage)
-  }
-
   if (editing && !props.disabled) {
     return (
-      <span
-        data-page-summary={`${pagination.page}/${pagination.totalPages}`}
-        className="inline-grid h-7 system-xs-medium tabular-nums after:invisible after:col-start-1 after:row-start-1 after:py-1.5 after:ps-2 after:pe-3 after:content-[attr(data-page-summary)]"
-      >
-        <NumberField
-          key={pagination.page}
-          className="col-start-1 row-start-1 w-full"
-          defaultValue={pagination.page}
-          format={pageNumberFormat}
-          min={1}
-          max={Math.max(pagination.totalPages, 1)}
-          smallStep={1}
-          onValueChange={(_value, eventDetails) => {
-            if (eventDetails.reason !== 'keyboard') pendingKeyboardValueRef.current = null
-          }}
-          onValueCommitted={(value, eventDetails) => {
-            if (settledRef.current || props.disabled) return
-
-            if (eventDetails.reason === 'keyboard') {
-              pendingKeyboardValueRef.current = value
-              return
-            }
-
-            commitPage(value)
-            setEditing(false)
-          }}
-        >
-          <NumberFieldGroup className="h-7 border-[0.5px] bg-components-input-bg-active shadow-xs">
-            <NumberFieldInput
-              aria-label={inputLabel ?? pagination.labels.pageNumberInput}
-              // oxlint-disable-next-line jsx-a11y/no-autofocus -- Editing starts after an explicit user action and focus must move to the replacement input.
-              autoFocus
-              className="px-2 py-1.5 text-center system-xs-medium tabular-nums select-text"
-              onBlur={(event) => {
-                if (
-                  !settledRef.current &&
-                  !props.disabled &&
-                  pendingKeyboardValueRef.current !== null &&
-                  event.currentTarget.value ===
-                    formatNumber(pendingKeyboardValueRef.current, undefined, pageNumberFormat)
-                ) {
-                  commitPage(pendingKeyboardValueRef.current)
-                }
-
-                setEditing(false)
-              }}
-              onFocus={(event) => event.currentTarget.select()}
-              onKeyDown={(event) => {
-                // oxlint-disable-next-line typescript/no-deprecated -- Safari reports IME composition through keyCode 229 without or after isComposing.
-                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
-
-                if (event.key === 'Enter') {
-                  event.preventDefault()
-                  restoreSummaryFocusRef.current = true
-                  event.currentTarget.blur()
-                  return
-                }
-
-                if (event.key === 'Escape') {
-                  event.preventDefault()
-                  settledRef.current = true
-                  pendingKeyboardValueRef.current = null
-                  restoreSummaryFocusRef.current = true
-                  setEditing(false)
-                }
-              }}
-            />
-          </NumberFieldGroup>
-        </NumberField>
-      </span>
+      <PageJumpEditor
+        key={pagination.page}
+        inputLabel={inputLabel}
+        onClose={(restoreFocus) => {
+          if (restoreFocus) restoreSummaryFocusRef.current = true
+          setEditing(false)
+        }}
+      />
     )
   }
 
@@ -584,11 +594,7 @@ function PaginationPageJump({
       onClick={(event) => {
         props.onClick?.(event)
 
-        if (!event.defaultPrevented && !props.disabled) {
-          settledRef.current = false
-          pendingKeyboardValueRef.current = null
-          setEditing(true)
-        }
+        if (!event.defaultPrevented && !props.disabled) setEditing(true)
       }}
     >
       {children ?? (
@@ -803,46 +809,35 @@ function PaginationPageSize<Value extends number = number>({
   )
 }
 
-type PaginationSkeletonProps = useRender.ComponentProps<'div'>
+type PaginationSkeletonProps = Omit<DecorativeProps<'div'>, 'style' | 'dangerouslySetInnerHTML'>
 
 /**
  * A loading placeholder that matches the pagination layout, hidden from assistive technology.
  * Renders a `<div>` element.
  */
-function PaginationSkeleton({ render, className, ...props }: PaginationSkeletonProps) {
-  const defaultProps: useRender.ElementProps<'div'> = {
-    'aria-hidden': true,
-    className: cn(
-      '@container flex w-full min-w-0 items-center justify-between px-6 py-3 select-none',
-      className,
-    ),
-    children: (
+function PaginationSkeleton({ className, ...props }: PaginationSkeletonProps) {
+  return (
+    <div
+      {...props}
+      className={cn(
+        '@container flex w-full min-w-0 items-center justify-between px-6 py-3 select-none',
+        className,
+      )}
+      aria-hidden="true"
+    >
       <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 @max-2xl:flex @max-2xl:flex-wrap @max-2xl:justify-between">
-        <div className="flex shrink-0 items-center gap-0.5 justify-self-start rounded-[10px] bg-background-section-burn p-0.5">
-          <div className="size-7 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none" />
-          <div className="h-7 min-w-14 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none" />
-          <div className="size-7 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none" />
-        </div>
+        <Skeleton className="h-8 w-30 justify-self-start rounded-[10px]" />
         <div className="col-start-2 flex min-w-0 items-center gap-0.5 justify-self-center @max-2xl:flex-wrap @max-2xl:justify-center">
           {range(1, 8).map((item) => (
-            <div
-              key={item}
-              className="h-8 min-w-8 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none"
-            />
+            <div key={item} className="flex size-8 items-center justify-center">
+              <Skeleton className="size-2" />
+            </div>
           ))}
         </div>
-        <div className="col-start-3 flex shrink-0 items-center justify-self-end">
-          <div className="h-8 w-28 animate-pulse rounded-[10px] bg-state-base-hover motion-reduce:animate-none" />
-        </div>
+        <Skeleton className="col-start-3 h-8 w-28 justify-self-end rounded-[10px]" />
       </div>
-    ),
-  }
-
-  return useRender({
-    defaultTagName: 'div',
-    render,
-    props: mergeProps<'div'>(defaultProps, props),
-  })
+    </div>
+  )
 }
 
 export {

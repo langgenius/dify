@@ -1,7 +1,7 @@
 import { act, waitFor } from '@testing-library/react'
 import { createHttpError } from '@/service/http-error'
 import { AppSourceType } from '@/service/share'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { useTextGenerationAppState } from '../use-text-generation-app-state'
 
 const renderHook = <Result, Props = void>(callback: (props: Props) => Result) =>

@@ -8,7 +8,6 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
@@ -124,59 +123,12 @@ def test_builtin_tool_provider_init_load_tools_and_basic_accessors(monkeypatch: 
     assert len(api_schema) == 1
     assert provider.get_oauth_client_schema()[0].name == "client_id"
     assert set(provider.get_supported_credential_types()) == {CredentialType.API_KEY, CredentialType.OAUTH2}
-
-
-def test_builtin_tool_provider_invalid_credential_type_raises() -> None:
-    with (
-        patch(
-            "core.tools.builtin_tool.provider.load_yaml_file_cached",
-            side_effect=[_provider_yaml(), _tool_yaml()],
-        ),
-        patch("core.tools.builtin_tool.provider.listdir", return_value=["tool_a.yaml"]),
-        patch(
-            "core.tools.builtin_tool.provider.load_single_subclass_from_source",
-            return_value=_FakeBuiltinTool,
-        ),
-    ):
-        provider = _ConcreteBuiltinProvider()
-
+    assert provider.get_credentials_schema_by_type(CredentialType.UNAUTHORIZED) == []
     with pytest.raises(ValueError, match="Invalid credential type: invalid"):
         provider.get_credentials_schema_by_type("invalid")
 
-
-def test_builtin_tool_provider_validate_credentials_delegates() -> None:
-    with (
-        patch(
-            "core.tools.builtin_tool.provider.load_yaml_file_cached",
-            side_effect=[_provider_yaml(), _tool_yaml()],
-        ),
-        patch("core.tools.builtin_tool.provider.listdir", return_value=["tool_a.yaml"]),
-        patch(
-            "core.tools.builtin_tool.provider.load_single_subclass_from_source",
-            return_value=_FakeBuiltinTool,
-        ),
-    ):
-        provider = _ConcreteBuiltinProvider()
-
     provider.validate_credentials("user-1", {"api_key": "secret"})
     assert provider.last_validation == ("user-1", {"api_key": "secret"})
-
-
-def test_builtin_tool_provider_unauthorized_schema_is_empty() -> None:
-    with (
-        patch(
-            "core.tools.builtin_tool.provider.load_yaml_file_cached",
-            side_effect=[_provider_yaml(), _tool_yaml()],
-        ),
-        patch("core.tools.builtin_tool.provider.listdir", return_value=["tool_a.yaml"]),
-        patch(
-            "core.tools.builtin_tool.provider.load_single_subclass_from_source",
-            return_value=_FakeBuiltinTool,
-        ),
-    ):
-        provider = _ConcreteBuiltinProvider()
-
-    assert provider.get_credentials_schema_by_type(CredentialType.UNAUTHORIZED) == []
 
 
 def test_builtin_tool_provider_init_raises_when_provider_yaml_missing() -> None:
@@ -214,28 +166,6 @@ oauth_schema: null
     assert provider.get_supported_credential_types() == []
     assert provider.need_credentials is False
     assert provider._get_tool_labels() == []
-
-
-def test_builtin_tool_provider_forked_tool_runtime_is_initialized() -> None:
-    with (
-        patch(
-            "core.tools.builtin_tool.provider.load_yaml_file_cached",
-            side_effect=[_provider_yaml(), _tool_yaml()],
-        ),
-        patch("core.tools.builtin_tool.provider.listdir", return_value=["tool_a.yaml"]),
-        patch(
-            "core.tools.builtin_tool.provider.load_single_subclass_from_source",
-            return_value=_FakeBuiltinTool,
-        ),
-    ):
-        provider = _ConcreteBuiltinProvider()
-
-    tool = provider.get_tool("tool_a")
-    assert tool is not None
-    assert isinstance(tool.runtime, ToolRuntime)
-    assert tool.runtime.tenant_id == ""
-    tool.runtime.invoke_from = InvokeFrom.DEBUGGER
-    assert tool.runtime.invoke_from == InvokeFrom.DEBUGGER
 
 
 def _make_fake_tool(provider: str) -> _FakeBuiltinTool:

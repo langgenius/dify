@@ -8,11 +8,11 @@ import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import copy from 'copy-to-clipboard'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStoreApi } from 'reactflow'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { getNextExecutionTime } from '@/app/components/workflow/nodes/trigger-schedule/utils/execution-time-calculator'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useGetToolIconSources } from '../hooks/use-tool-icon'
+import { useWorkflowGraphSnapshot } from '../hooks/use-workflow'
 import { useStore } from '../store/workflow'
 
 const resolveListeningDescription = (
@@ -85,7 +85,6 @@ type ListeningProps = {
 
 const Listening = ({ onStop, message }: ListeningProps) => {
   const { t } = useTranslation(['workflow', 'workflowDebug', 'workflowIntegrations'])
-  const store = useStoreApi()
 
   // Get the current trigger type and node ID from store
   const listeningTriggerType = useStore((s) => s.listeningTriggerType)
@@ -96,8 +95,7 @@ const Listening = ({ onStop, message }: ListeningProps) => {
   const getToolIconSources = useGetToolIconSources()
 
   // Get the trigger node data to extract icon information
-  const { getNodes } = store.getState()
-  const nodes = getNodes()
+  const { nodes } = useWorkflowGraphSnapshot()
   const triggerNode = listeningTriggerNodeId
     ? nodes.find((node) => node.id === listeningTriggerNodeId)
     : undefined

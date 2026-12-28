@@ -29,7 +29,7 @@ const gear = [
 ]
 
 export function ComboboxInlineDemo() {
-  const [packed, setPacked] = React.useState(['Passport', 'Headlamp'])
+  const [packed, setPacked] = React.useState<string[]>([])
 
   return (
     <Field name="gear" className="w-full max-w-72">

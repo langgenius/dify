@@ -1,6 +1,6 @@
 import type { MenuChangeEventDetails, MenuContentProps } from '@langgenius/dify-ui/menu'
 import type { SyntheticEvent } from 'react'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 
 const STEP_BY_STEP_TOUR_HIGHLIGHT_PART_DATA_ATTR = 'data-step-by-step-tour-highlight-part'
 
@@ -59,32 +59,32 @@ export const useStepByStepTourControlledMenu = ({
   const normalizedState = getNextMenuStateForControlledOpen(state, controlledOpen)
   if (normalizedState !== state) setState(normalizedState)
 
-  const onOpenChange = useCallback(
-    (nextOpen: boolean, eventDetails: Pick<MenuChangeEventDetails, 'reason'>) => {
-      setState((currentState) => {
-        const nextState = getNextMenuStateForControlledOpen(currentState, controlledOpen)
-        if (
-          nextState.controlledOpen &&
-          !nextOpen &&
-          (!allowTriggerCloseWhileControlled || eventDetails.reason !== 'trigger-press')
-        )
-          return nextState
+  const onOpenChange = (
+    nextOpen: boolean,
+    eventDetails: Pick<MenuChangeEventDetails, 'reason'>,
+  ) => {
+    setState((currentState) => {
+      const nextState = getNextMenuStateForControlledOpen(currentState, controlledOpen)
+      if (
+        nextState.controlledOpen &&
+        !nextOpen &&
+        (!allowTriggerCloseWhileControlled || eventDetails.reason !== 'trigger-press')
+      )
+        return nextState
 
-        return {
-          ...nextState,
-          open: nextOpen,
-        }
-      })
-    },
-    [allowTriggerCloseWhileControlled, controlledOpen],
-  )
+      return {
+        ...nextState,
+        open: nextOpen,
+      }
+    })
+  }
 
-  const close = useCallback(() => {
+  const close = () => {
     setState((currentState) => ({
       ...currentState,
       open: false,
     }))
-  }, [])
+  }
 
   return {
     close,

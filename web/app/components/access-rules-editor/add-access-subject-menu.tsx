@@ -1,5 +1,3 @@
-'use client'
-
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -16,7 +14,7 @@ import {
 } from '@langgenius/dify-ui/menu'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
@@ -183,7 +181,7 @@ function AddAccessSubjectMenu({
         <MenuContent
           sideOffset={8}
           aria-label={t(($) => $['accessRule.addMembersTitle'], { ns: 'permission' })}
-          className="w-86 max-w-[calc(100vw-32px)]"
+          className="w-86"
         >
           {existingAccountIds !== undefined && (
             <AddAccessSubjectMenuContent
@@ -199,4 +197,4 @@ function AddAccessSubjectMenu({
   )
 }
 
-export default memo(AddAccessSubjectMenu)
+export default AddAccessSubjectMenu

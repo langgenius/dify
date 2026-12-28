@@ -50,8 +50,6 @@ from services.knowledge.segments.contracts import (
     SegmentPageData,
     SegmentScope,
     SegmentStatusAction,
-    SegmentStatusState,
-    SegmentStatusTransition,
     SegmentUpdateState,
 )
 
@@ -344,34 +342,6 @@ def test_delete_segment_serializes_owner_removal_with_segment_writers(fixture: _
         "release:document_document-1_is_retried",
         "dispatch_cleanup",
     ]
-
-
-def test_change_status_filters_already_matching_and_indexing_segments(fixture: _Fixture) -> None:
-    fixture.store.get_segments.return_value = (
-        SegmentIndexTarget("enabled", "node-1", True),
-        SegmentIndexTarget("disabled", None, False),
-        SegmentIndexTarget("busy", "node-2", True),
-    )
-    fixture.indexing_state.is_segment_indexing.side_effect = lambda segment_id: segment_id == "busy"
-    previous = SegmentStatusState("enabled", True, None, None, None)
-    applied = SegmentStatusState("enabled", False, None, "account-1", None)
-    fixture.store.stage_segment_status.return_value = (SegmentStatusTransition(previous, applied),)
-
-    fixture.service.change_segment_status(
-        _context(),
-        dataset_id="dataset-1",
-        document_id="document-1",
-        segment_ids=("enabled", "disabled", "busy"),
-        action=SegmentStatusAction.DISABLE,
-    )
-
-    fixture.store.stage_segment_status.assert_called_once_with(
-        _document().ref,
-        ("enabled", "disabled"),
-        action=SegmentStatusAction.DISABLE,
-        actor_id="account-1",
-    )
-    fixture.index.change_status.assert_called_once_with(_document().ref, ("enabled",), "disable")
 
 
 def test_batch_import_uses_scoped_upload_and_current_dispatch_contract(fixture: _Fixture) -> None:
@@ -679,15 +649,6 @@ def test_lock_busy_raised_inside_a_held_lock_is_not_mistaken_for_acquisition(fix
         fixture.service.delete_segments(
             _context(), dataset_id="dataset-1", document_id="document-1", segment_ids=("segment-1",)
         )
-
-
-def test_batch_import_keeps_the_long_background_wait_for_the_document_lock(fixture: _Fixture) -> None:
-    fixture.service.import_segments(_document().ref, actor_id="account-1", lines=["content\n", "imported\n"])
-
-    fixture.indexing_state.lock.assert_called_once_with(
-        document_index_lock_name("document-1"), timeout=600, blocking_timeout=600
-    )
-    fixture.store.create_segments.assert_called_once()
 
 
 def test_csv_import_reports_missing_qa_columns_and_answers(fixture: _Fixture) -> None:

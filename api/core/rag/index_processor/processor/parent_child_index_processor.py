@@ -158,9 +158,7 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
             for document in documents:
                 child_documents = document.children
                 if child_documents:
-                    formatted_child_documents = [
-                        Document.model_validate(child_document.model_dump()) for child_document in child_documents
-                    ]
+                    formatted_child_documents = [child_document.to_document() for child_document in child_documents]
                     vector.create(formatted_child_documents)
             if multimodal_documents and dataset.is_multimodal:
                 vector.create_multimodal(multimodal_documents)

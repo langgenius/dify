@@ -44,7 +44,7 @@ Build this one app; never make copies.
    - `draft_changed` (409, also on `confirm`): someone else edited the draft since your export. Export again, show the human the difference, and never overwrite it.
    - Any other failure: stop and show the human the message.
 
-5. Test each new node alone. It reuses the last full run's values; override them with `--inputs`. The keys are the node's own inputs: `#<node_id>.<var>#` for a reference in a prompt, the input's own name (such as `text`) in a Code or Template node. A wrong key is refused with the list of right ones; a server before 1.22 ignores it and reuses the old value, so check the inputs in the result. Give a file variable a local file with `--files '{"<variable>": "<path>"}'`.
+5. Test each new node alone. It reuses the last full run's values; override them with `--inputs`. The keys are the node's own inputs: `#<node_id>.<var>#` for a reference in a prompt, the input's own name (such as `text`) in a Code or Template node. A wrong key is refused with the list of right ones; a server before 1.21.1 ignores it and reuses the old value, so check the inputs in the result. Give a file variable a local file with `--files '{"<variable>": "<path>"}'`.
 
    ```bash
    difyctl test node <mode> --app-id <app_id> --node-id <node_id> --inputs '{"#<node_id>.<var>#": "<value>"}' --json
