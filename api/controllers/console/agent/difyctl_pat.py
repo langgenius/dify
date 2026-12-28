@@ -13,6 +13,7 @@ from controllers.common.schema import register_response_schema_models
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission
+from core.logging.context import get_trace_id
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -80,8 +81,9 @@ class AgentDifyctlPatApi(Resource):
     )
     def post(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Issue or rotate the Agent's managed ``difyctl`` PAT."""
+        audit_context = context._replace(trace_id=get_trace_id() or None)
         try:
-            status = application_services().agent_difyctl_pat.issue_or_rotate(context, str(agent_id))
+            status = application_services().agent_difyctl_pat.issue_or_rotate(audit_context, str(agent_id))
         except DifyctlPatAgentNotFoundError as exc:
             raise AgentNotFoundError() from exc
         except DifyctlPatAgentArchivedError as exc:
