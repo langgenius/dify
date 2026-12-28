@@ -7,10 +7,10 @@ import mimetypes
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NotRequired, TypedDict
 
-import orjson
 from flask import Request
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import RequestEntityTooLarge
+from werkzeug.wsgi import get_input_stream
 
 from configs import dify_config
 from core.workflow.nodes.trigger_webhook.entities import (
@@ -22,6 +22,7 @@ from core.workflow.nodes.trigger_webhook.entities import (
 from graphon.entities.graph_config import NodeConfigDict
 from graphon.file import File
 from graphon.variables.types import ArrayValidation, SegmentType
+from libs import json_codec
 from services.trigger.webhook_service import RawWebhookDataDict, WebhookContext, WebhookFiles
 from services.workflow.entities import TriggerActor
 
@@ -108,7 +109,7 @@ class WebhookRequestParser:
                 - body: Request body (varies by content type; JSON parsing errors raise ValueError)
                 - files: Uploaded files (if any)
         """
-        self._validate_content_length()
+        self._validate_body_size()
 
         data: RawWebhookDataDict = {
             "method": self._request.method,
@@ -169,13 +170,29 @@ class WebhookRequestParser:
 
         return result
 
-    def _validate_content_length(self) -> None:
-        """Validate request content length against maximum allowed size."""
+    def _validate_body_size(self) -> None:
+        """Reject oversized bodies before parsing or storing files.
+
+        Cache a bounded read when the request has no declared body length so
+        the body remains available to the extractors.
+        """
+        max_body_size = dify_config.WEBHOOK_REQUEST_BODY_MAX_SIZE
+        request_limit = self._request.max_content_length
+        if request_limit is not None:
+            max_body_size = min(max_body_size, request_limit)
+
         content_length = self._request.content_length
-        if content_length and content_length > dify_config.WEBHOOK_REQUEST_BODY_MAX_SIZE:
+        if content_length is None:
+            # Allow one extra byte to distinguish overflow from a body exactly at the limit.
+            self._request.stream = get_input_stream(self._request.environ, max_content_length=max_body_size + 1)
+            if len(self._request.get_data(cache=True)) > max_body_size:
+                raise RequestEntityTooLarge(
+                    f"Webhook request too large: body exceeds maximum allowed size of {max_body_size} bytes"
+                )
+        elif content_length > max_body_size:
             raise RequestEntityTooLarge(
                 f"Webhook request too large: {content_length} bytes exceeds maximum allowed size "
-                f"of {dify_config.WEBHOOK_REQUEST_BODY_MAX_SIZE} bytes"
+                f"of {max_body_size} bytes"
             )
 
     def _extract_json_body(self) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -194,11 +211,10 @@ class WebhookRequestParser:
             return {}, {}
 
         try:
-            body = orjson.loads(raw_body)
-        except orjson.JSONDecodeError as exc:
+            body = json_codec.loads(raw_body)
+        except ValueError as exc:
             logger.warning("Failed to parse JSON body: %s", exc)
-            message = f"{exc.msg}: line {exc.lineno} column {exc.colno} (char {exc.pos})"
-            raise WebhookRequestValidationError(f"Invalid JSON body: {message}") from exc
+            raise WebhookRequestValidationError(f"Invalid JSON body: {exc}") from exc
         return body, {}
 
     def _extract_form_body(self) -> tuple[dict[str, Any], dict[str, Any]]:

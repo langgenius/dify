@@ -19,10 +19,10 @@ Usage:
 
 Example:
     ```python
-    from repositories.dify_api_repository_factory import DifyAPIRepositoryFactory
+    from repositories.workflow.factory import WorkflowRepositoryFactory
 
     session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
-    repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
+    repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
 
     # Get paginated workflow runs
     runs = repo.get_paginated_workflow_runs(
@@ -42,10 +42,11 @@ from typing import Protocol, TypedDict
 from sqlalchemy.orm import Session
 
 from core.workflow.nodes.human_input.pause_reason import PauseReason as DifyPauseReason
+from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import PauseReason as GraphonPauseReason
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
 from libs.infinite_scroll_pagination import InfiniteScrollPagination
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowAppLog, WorkflowArchiveLog, WorkflowPause, WorkflowPauseReason, WorkflowRun
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from repositories.types import (
@@ -181,10 +182,13 @@ class APIWorkflowRunRepository(Protocol):
         error: str,
         finished_at: datetime,
     ) -> None:
-        """Persist STOPPED and invalidate the run's active pause together.
+        """Persist a durable stop and invalidate the run's active pause together.
 
         The caller owns the transaction, has locked the owner-scoped run in
         this Session, and has decided that execution must stop.
+        Persist STOPPED, stop_requested_at, error and finished_at atomically so
+        delayed execution history cannot revive the run or clear its stop details.
+        Database failures propagate for the caller to roll back the transaction.
         """
         ...
 
@@ -620,6 +624,18 @@ class APIWorkflowRunRepository(Protocol):
 
         If there is no current pause, this method would return `None`.
         """
+        ...
+
+    def fail_workflow_pause(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        workflow_run_id: str,
+        pause_id: str,
+        error: str,
+    ) -> WorkflowRun | None:
+        """Fail the specified active pause; return None if another attempt already transitioned it."""
         ...
 
     def has_active_workflow_pause(

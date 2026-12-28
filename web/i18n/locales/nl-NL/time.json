@@ -1,13 +1,14 @@
 {
   "dateFormats.compact": "MM/DD/YYYY HH:mm",
   "dateFormats.withSeconds": "MM/DD/YYYY hh:mm:ss A",
-  "operation.cancel": "Cancel",
+  "operation.cancel": "Annuleren",
   "operation.close": "Sluiten",
-  "operation.now": "Now",
+  "operation.now": "Nu",
   "operation.ok": "OK",
-  "operation.pickDate": "Pick Date",
+  "operation.pickDate": "Datum kiezen",
   "picker.chooseMonthAndYear": "Kies maand en jaar",
   "picker.endDate": "Einddatum",
+  "picker.from": "Van",
   "picker.hour": "Uur",
   "picker.minute": "Minuut",
   "picker.month": "Maand",
@@ -17,7 +18,8 @@
   "picker.required": "Kies een waarde.",
   "picker.requiredLabel": "Verplicht",
   "picker.startDate": "Begindatum",
+  "picker.to": "Tot",
   "picker.unavailable": "Deze datum of tijd is niet beschikbaar.",
   "picker.year": "Jaar",
-  "title.pickTime": "Pick Time"
+  "title.pickTime": "Tijd kiezen"
 }

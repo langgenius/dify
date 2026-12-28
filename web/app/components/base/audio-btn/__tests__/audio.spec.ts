@@ -1,7 +1,11 @@
 import { Buffer } from 'node:buffer'
 import { waitFor } from '@testing-library/react'
+import { createHttpError } from '@/service/http-error'
 import { AppSourceType } from '@/service/share'
 import { AudioPlayer } from '../audio'
+
+const mockToastRequestError = vi.hoisted(() => vi.fn())
+vi.mock('@/app/query-error-toast', () => ({ reportRequestError: mockToastRequestError }))
 
 const mockTextToAudioStream = vi.hoisted(() => vi.fn())
 
@@ -99,6 +103,10 @@ class MockMediaSource {
 
 class MockAudio {
   src = ''
+  load = vi.fn()
+  removeAttribute(name: string) {
+    if (name === 'src') this.src = ''
+  }
   autoplay = false
   disableRemotePlayback = false
   controls = false
@@ -458,6 +466,45 @@ describe('AudioPlayer', () => {
       expect(mockTextToAudioStream).toHaveBeenCalledTimes(1)
     })
 
+    it('reports a rejected speech request before emitting the error callback', async () => {
+      MockMediaSourceCtor.isTypeSupported.mockReturnValue(false)
+      const callback = vi.fn()
+      const error = createHttpError(
+        { status: 400, statusText: '', headers: new Headers() },
+        { message: 'TTS provider quota exhausted' },
+      )
+      mockTextToAudioStream.mockRejectedValue(error)
+
+      const player = new AudioPlayer('/text-to-audio', false, 'msg-3', 'hi', undefined, callback)
+      player.playAudio()
+
+      await waitFor(() => expect(callback).toHaveBeenCalledWith('error'))
+      expect(mockToastRequestError).toHaveBeenCalledExactlyOnceWith(error)
+      expect(player.isLoadData).toBe(false)
+    })
+
+    it('ends loading without playing a missing reply and retries when speech is available', async () => {
+      MockMediaSourceCtor.isTypeSupported.mockReturnValue(false)
+      const callback = vi.fn()
+      mockTextToAudioStream
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(
+          makeAudioResponse(200, [{ value: new Uint8Array([1, 2]), done: true }]),
+        )
+      const player = new AudioPlayer('/text-to-audio', true, 'msg-2', 'world', undefined, callback)
+      player.playAudio()
+      await waitFor(() => expect(callback).toHaveBeenCalledWith('ended'))
+      expect(player.isLoadData).toBe(false)
+      expect(callback).not.toHaveBeenCalledWith('error')
+      expect(mockToastRequestError).not.toHaveBeenCalled()
+      expect(globalThis.URL.createObjectURL).not.toHaveBeenCalled()
+      expect(testState.audios[0]!.play).not.toHaveBeenCalled()
+
+      player.playAudio()
+      await waitFor(() => expect(testState.audios[0]!.play).toHaveBeenCalledOnce())
+      expect(mockTextToAudioStream).toHaveBeenCalledTimes(2)
+    })
+
     it('should emit error callback and reset load flag when stream response status is not 200', async () => {
       MockMediaSourceCtor.isTypeSupported.mockReturnValue(false)
       const callback = vi.fn()
@@ -702,7 +749,7 @@ describe('AudioPlayer', () => {
           status: 200,
           headers: { get: () => 'audio/mpeg' },
           body: { getReader: () => failedReader },
-        } as AudioResponse)
+        })
         .mockResolvedValueOnce(
           makeAudioResponse(200, [{ value: new Uint8Array([3, 4]), done: true }]),
         )
@@ -747,7 +794,7 @@ describe('AudioPlayer', () => {
         status: 200,
         headers: { get: () => 'audio/wav' },
         body: { getReader },
-      } as unknown as AudioResponse)
+      })
       await Promise.resolve()
       await Promise.resolve()
 

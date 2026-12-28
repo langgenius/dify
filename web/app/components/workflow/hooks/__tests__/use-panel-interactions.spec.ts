@@ -1,4 +1,4 @@
-import type * as React from 'react'
+import type { MouseEvent } from 'react'
 import { act, waitFor } from '@testing-library/react'
 import { createEdge, createNode } from '../../__tests__/fixtures'
 import { renderWorkflowHook } from '../../__tests__/workflow-test-env'
@@ -30,9 +30,7 @@ it('replaces the node menu with the pane menu, imports clipboard data, and clear
       initialStoreState: { contextMenuTarget: { type: 'node', nodeId: 'n1' } },
     })
     const preventDefault = vi.fn()
-    act(() =>
-      result.current.handlePaneContextMenu({ preventDefault } as unknown as React.MouseEvent),
-    )
+    act(() => result.current.handlePaneContextMenu({ preventDefault } as unknown as MouseEvent))
     expect(preventDefault).toHaveBeenCalledOnce()
     expect(store.getState().contextMenuTarget).toEqual({ type: 'panel' })
     await waitFor(() => {

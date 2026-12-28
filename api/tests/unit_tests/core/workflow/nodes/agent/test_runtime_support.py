@@ -3,11 +3,13 @@ from collections.abc import Mapping, Sequence
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy.orm import Session
 
 from core.agent.plugin_entities import AgentStrategyEntity, AgentStrategyIdentity, AgentStrategyParameter
 from core.agent.strategy.plugin import PluginAgentStrategy
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.entities.provider_entities import CustomProviderConfiguration
+from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from core.tools.entities.common_entities import I18nObject as ToolI18nObject
@@ -15,6 +17,7 @@ from core.tools.entities.tool_entities import ToolDescription, ToolEntity, ToolI
 from core.workflow.nodes.agent.entities import AgentNodeData
 from core.workflow.nodes.agent.exceptions import AgentVariableNotFoundError
 from core.workflow.nodes.agent.runtime_support import AgentRuntimeSupport
+from core.workflow.system_variables import build_system_variables
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import (
     AIModelEntity,
@@ -26,7 +29,9 @@ from graphon.model_runtime.entities.model_entities import (
     ParameterType,
 )
 from graphon.runtime import VariablePool
-from tests.helpers.unit.core.model_fixtures import make_model_config
+from models.enums import ConversationFromSource, ConversationStatus
+from models.model import AppMode, Conversation
+from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance
 
 
 def test_fetch_model_reuses_single_model_assembly() -> None:
@@ -556,3 +561,57 @@ def test_build_parameters_resolving_to_empty_or_falsy_not_treated_as_unset(
     )
 
     assert result["context"] == expected_value
+
+
+def test_fetch_memory_reads_the_conversation_through_the_session_factory(sqlite_session: Session) -> None:
+    conversation = Conversation(
+        app_id="app-1",
+        mode=AppMode.CHAT,
+        name="Conversation",
+        status=ConversationStatus.NORMAL,
+        _inputs={},
+        from_source=ConversationFromSource.CONSOLE,
+        from_account_id=None,
+        from_end_user_id="end-user-1",
+    )
+    sqlite_session.add(conversation)
+    sqlite_session.commit()
+
+    variable_pool = VariablePool.from_bootstrap(
+        system_variables=build_system_variables(conversation_id=conversation.id, app_id="app-1")
+    )
+    model_instance = make_model_instance(provider="openai", model="gpt-4o-mini")
+
+    memory = AgentRuntimeSupport().fetch_memory(
+        variable_pool=variable_pool,
+        app_id="app-1",
+        model_instance=model_instance,
+    )
+
+    assert isinstance(memory, TokenBufferMemory)
+    assert memory.conversation.id == conversation.id
+    assert memory.model_instance is model_instance
+
+
+def test_fetch_memory_returns_none_when_the_conversation_is_missing() -> None:
+    variable_pool = VariablePool.from_bootstrap(
+        system_variables=build_system_variables(conversation_id="missing-conversation", app_id="app-1")
+    )
+
+    memory = AgentRuntimeSupport().fetch_memory(
+        variable_pool=variable_pool,
+        app_id="app-1",
+        model_instance=make_model_instance(provider="openai", model="gpt-4o-mini"),
+    )
+
+    assert memory is None
+
+
+def test_fetch_memory_returns_none_without_a_conversation_id() -> None:
+    memory = AgentRuntimeSupport().fetch_memory(
+        variable_pool=VariablePool.from_bootstrap(),
+        app_id="app-1",
+        model_instance=make_model_instance(provider="openai", model="gpt-4o-mini"),
+    )
+
+    assert memory is None

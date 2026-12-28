@@ -3,8 +3,10 @@ import type { KnowledgeRetrievalNodeType } from '../types'
 import { render, screen } from '@testing-library/react'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { RETRIEVE_TYPE } from '@/types/app'
-import { DatasetsDetailContext } from '../../../datasets-detail-store/provider'
-import { createDatasetsDetailStore } from '../../../datasets-detail-store/store'
+import {
+  createDatasetsDetailStore,
+  DatasetsDetailContext,
+} from '../../../datasets-detail-store/store'
 import { BlockEnum } from '../../../types'
 import Node from '../node'
 import { MetadataFilteringModeEnum } from '../types'
@@ -40,9 +42,9 @@ const renderWithDatasets = (
   store.getState().updateDatasetsDetail(datasets)
 
   return render(
-    <DatasetsDetailContext.Provider value={store}>
+    <DatasetsDetailContext value={store}>
       <Node id="knowledge-node" data={data} />
-    </DatasetsDetailContext.Provider>,
+    </DatasetsDetailContext>,
   )
 }
 
@@ -81,14 +83,14 @@ describe('knowledge-retrieval/node', () => {
     store.getState().updateDatasetsDetail([createDataset()])
 
     rerender(
-      <DatasetsDetailContext.Provider value={store}>
+      <DatasetsDetailContext value={store}>
         <Node
           id="knowledge-node"
           data={createData({
             dataset_ids: [],
           })}
         />
-      </DatasetsDetailContext.Provider>,
+      </DatasetsDetailContext>,
     )
 
     expect(container).toBeEmptyDOMElement()

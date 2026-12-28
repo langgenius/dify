@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Qualidade",
   "retrievalTest.queryImages": "Imagens da consulta",
   "retrievalTest.queryPlaceholder": "Digite uma consulta para testar a recuperação…",
+  "retrievalTest.recordCount": "Trechos recuperados ({{count}})",
   "retrievalTest.recordSummary": "{{count}} trechos em {{duration}}",
   "retrievalTest.records": "Histórico",
   "retrievalTest.removeImage": "Remover {{name}}",

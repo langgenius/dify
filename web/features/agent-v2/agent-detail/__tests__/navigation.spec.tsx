@@ -1,22 +1,23 @@
 import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
-import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { consoleQuery } from '@/service/console'
+import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AgentDetailSection, AgentDetailTop } from '../navigation'
+
+const testNavigation = createTestNavigation({ url: '/agents/agent-1/configure' })
+const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
 
 const mocks = vi.hoisted(() => ({
   deleteAgent: vi.fn(),
   exportAppDsl: vi.fn(),
-  pathname: '/agents/agent-1/configure',
-  deploymentEdition: 'ENTERPRISE' as DeploymentEdition,
-  cloudPlan: 'professional' as 'sandbox' | 'professional',
+  evaluation: { evaluation_enabled: true, evaluation_upgrade_available: false },
   queryData: undefined as ReturnType<typeof createAgentFixture> | undefined,
-  replace: vi.fn(),
 }))
 
 vi.mock('@/features/agent-v2/permissions', async (importOriginal) => ({
@@ -27,15 +28,6 @@ vi.mock('@/app/components/app/use-export-app-dsl', () => ({
   useExportAppDsl: () => ({
     exportAppDsl: mocks.exportAppDsl,
     isExporting: false,
-  }),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => mocks.pathname,
-  useSelectedLayoutSegment: () => mocks.pathname.split('/').at(-1),
-  useRouter: () => ({
-    back: vi.fn(),
-    replace: mocks.replace,
   }),
 }))
 
@@ -51,6 +43,12 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'agent.byAgentId.delete': mocks.deleteAgent,
+      'agent.byAgentId.referencingWorkflows.get': async () => ({
+        data: [],
+        agent_app_references: [
+          { agent_id: 'parent', app_id: 'parent-app', app_name: 'Calling Agent' },
+        ],
+      }),
       'agent.byAgentId.get': async () => mocks.queryData,
     }),
   }
@@ -76,8 +74,8 @@ const createAgent = (overrides: Partial<AgentAppDetailWithSite> = {}) =>
 
 function renderAgentDetailSection(expand = true) {
   const { queryClient, wrapper } = createConsoleQueryWrapper({
-    systemFeatures: { deployment_edition: mocks.deploymentEdition, rbac_enabled: true },
-    features: { billing: { subscription: { plan: mocks.cloudPlan } } },
+    systemFeatures: { rbac_enabled: true },
+    features: mocks.evaluation,
   })
   queryClient.setQueryData(
     consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
@@ -93,10 +91,8 @@ describe('AgentDetailSection', () => {
     vi.clearAllMocks()
     mocks.deleteAgent.mockResolvedValue({})
     mocks.exportAppDsl.mockResolvedValue(undefined)
-    mocks.pathname = '/agents/agent-1/configure'
     mocks.queryData = createAgent()
-    mocks.deploymentEdition = 'ENTERPRISE'
-    mocks.cloudPlan = 'professional'
+    mocks.evaluation = { evaluation_enabled: true, evaluation_upgrade_available: false }
   })
 
   afterEach(() => vi.restoreAllMocks())
@@ -186,16 +182,17 @@ describe('AgentDetailSection', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: /agentRoster\.roster\.deleteDialog\.title/,
     })
+    expect(await within(dialog).findByText('Calling Agent')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.fill' }))
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
 
     await waitFor(() => expect(mocks.deleteAgent).toHaveBeenCalledOnce())
     await user.keyboard('{Escape}')
     expect(dialog).toBeInTheDocument()
-    expect(mocks.replace).not.toHaveBeenCalled()
+    expect(testNavigation.router.replace).not.toHaveBeenCalled()
     await act(async () => pending.resolve())
     await waitFor(() => {
-      expect(mocks.replace).toHaveBeenCalledWith('/agents')
+      expect(testNavigation.router.replace).toHaveBeenCalledWith('/agents')
     })
     expect(mocks.deleteAgent).toHaveBeenCalledExactlyOnceWith({
       params: {
@@ -206,7 +203,12 @@ describe('AgentDetailSection', () => {
 
   it('keeps the current agent open when deletion fails', async () => {
     const user = userEvent.setup()
-    mocks.deleteAgent.mockRejectedValue(new Error('Delete failed'))
+    mocks.deleteAgent.mockRejectedValue(
+      createHttpError(new Response(null, { status: 400 }), {
+        code: 'agent_not_found_error',
+        message: 'Server says why',
+      }),
+    )
     renderAgentDetailSection()
 
     await user.click(screen.getByRole('button', { name: /agentRoster\.roster\.moreActions/ }))
@@ -215,13 +217,14 @@ describe('AgentDetailSection', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: /agentRoster\.roster\.deleteDialog\.title/,
     })
+    expect(await within(dialog).findByText('Calling Agent')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.fill' }))
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'agentRoster.roster.deleteFailed',
+      'requestErrors.code.agent_not_found_error',
     )
-    expect(mocks.replace).not.toHaveBeenCalled()
+    expect(testNavigation.router.replace).not.toHaveBeenCalled()
     expect(dialog).toBeInTheDocument()
   })
 
@@ -241,15 +244,15 @@ describe('AgentDetailSection', () => {
     ).toHaveAttribute('href', '/agents/agent-1/evaluation')
   })
 
-  it('disables evaluation until the Agent has a published snapshot', () => {
+  it('links unpublished Agents with test-and-run access to evaluation so they can preview the page', () => {
     mocks.queryData = createAgent({ access_ready: false })
     renderAgentDetailSection()
 
     expect(
-      screen.getByRole('button', { name: 'agentV2.agentDetail.sections.evaluation' }),
-    ).toBeDisabled()
+      screen.getByRole('link', { name: 'agentV2.agentDetail.sections.evaluation' }),
+    ).toHaveAttribute('href', '/agents/agent-1/evaluation')
     expect(
-      screen.queryByRole('link', { name: 'agentV2.agentDetail.sections.evaluation' }),
+      screen.queryByRole('button', { name: 'agentV2.agentDetail.sections.evaluation' }),
     ).not.toBeInTheDocument()
   })
 
@@ -260,19 +263,18 @@ describe('AgentDetailSection', () => {
     expect(screen.queryByText('agentV2.agentDetail.sections.evaluation')).not.toBeInTheDocument()
   })
 
-  it('disables evaluation on a Cloud plan without evaluation instead of redirecting', async () => {
-    mocks.deploymentEdition = 'CLOUD'
-    mocks.cloudPlan = 'sandbox'
+  it('links evaluation when the workspace can upgrade into it so it can preview the page', async () => {
+    mocks.evaluation = { evaluation_enabled: false, evaluation_upgrade_available: true }
 
     renderAgentDetailSection()
 
     expect(
-      await screen.findByRole('button', { name: 'agentV2.agentDetail.sections.evaluation' }),
-    ).toBeDisabled()
+      await screen.findByRole('link', { name: 'agentV2.agentDetail.sections.evaluation' }),
+    ).toHaveAttribute('href', '/agents/agent-1/evaluation')
   })
 
-  it('hides evaluation in the community edition', () => {
-    mocks.deploymentEdition = 'COMMUNITY'
+  it('hides evaluation when the workspace cannot use or upgrade into it', () => {
+    mocks.evaluation = { evaluation_enabled: false, evaluation_upgrade_available: false }
 
     renderAgentDetailSection()
 
@@ -285,14 +287,12 @@ describe('AgentDetailTop', () => {
     vi.clearAllMocks()
   })
 
-  it('links the combined home control to home', () => {
-    render(<AgentDetailTop />)
+  it('returns to the agent list', () => {
+    render(<AgentDetailTop expand onToggle={vi.fn()} />)
 
-    expect(screen.getByRole('link', { name: 'navigation.mainNav.home' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'agentRoster.roster.title' })).toHaveAttribute(
       'href',
-      '/',
+      '/agents',
     )
-    expect(screen.getByRole('link', { name: 'Agents' })).toHaveAttribute('href', '/agents')
-    expect(screen.queryByRole('button', { name: 'common.operation.back' })).not.toBeInTheDocument()
   })
 })

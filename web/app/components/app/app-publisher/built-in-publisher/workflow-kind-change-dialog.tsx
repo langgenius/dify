@@ -43,7 +43,7 @@ export function WorkflowKindChangeDialog({
           <AlertDialogDescription>
             {toStandard
               ? t(($) => $['common.switchToStandardWorkflowDescription'], { ns: 'workflow' })
-              : t(($) => $['common.evaluationWorkflowDescription'], { ns: 'workflow' })}
+              : t(($) => $['common.switchToEvaluationWorkflowDescription'], { ns: 'workflow' })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
