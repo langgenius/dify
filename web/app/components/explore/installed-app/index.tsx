@@ -1,51 +1,142 @@
-'use client'
-import type { FC } from 'react'
-import type { AccessMode } from '@/models/access-control'
+import type { AppMode } from '@dify/contracts/api/console/installed-apps/types.gen'
+import type { ReactNode } from 'react'
 import type { AppData } from '@/models/share'
-import * as React from 'react'
-import { useEffect } from 'react'
-import { useContext } from 'use-context-selector'
-import ChatWithHistory from '@/app/components/base/chat/chat-with-history'
-import Loading from '@/app/components/base/loading'
+import { cn } from '@langgenius/dify-ui/cn'
+import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { lazy, Suspense, useEffect } from 'react'
+import AppUnavailable from '@/app/components/base/app-unavailable'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import TextGenerationApp from '@/app/components/share/text-generation'
-import ExploreContext from '@/context/explore-context'
 import { useWebAppStore } from '@/context/web-app-context'
-import { useGetUserCanAccessApp } from '@/service/access-control'
-import { useGetInstalledAppAccessModeByAppId, useGetInstalledAppMeta, useGetInstalledAppParams } from '@/service/use-explore'
-import { AppModeEnum } from '@/types/app'
-import AppUnavailable from '../../base/app-unavailable'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { AccessMode } from '@/models/access-control'
+import { consoleQuery } from '@/service/console'
+import { isNotFoundError } from '@/service/http-error'
+import { getErrorMessage } from '@/utils/error-message'
+import { toInstalledAppAccessMode, toInstalledAppMeta, toInstalledAppParameters } from './runtime'
 
-export type IInstalledAppProps = {
-  id: string
+const ChatWithHistory = lazy(() => import('@/app/components/base/chat/chat-with-history'))
+
+const InstalledAppFrame = ({ children, embedded }: { children: ReactNode; embedded: boolean }) => (
+  <div className={cn('h-full bg-background-body', !embedded && 'ps-2 pt-2')}>{children}</div>
+)
+
+const installedAppSurfaceClassName =
+  'rounded-se-none rounded-es-none border-t-4 border-s-4 border-components-chat-input-border'
+
+const InstalledTextGenerationSurface = ({
+  children,
+  embedded,
+}: {
+  children: ReactNode
+  embedded: boolean
+}) => (
+  <div
+    className={cn(
+      'h-full overflow-hidden',
+      !embedded && `rounded-2xl shadow-md ${installedAppSurfaceClassName}`,
+    )}
+  >
+    {children}
+  </div>
+)
+
+const getInstalledAppSurface = (
+  mode: AppMode,
+): 'chat' | 'completion' | 'unsupported' | 'workflow' => {
+  switch (mode) {
+    case 'chat':
+    case 'advanced-chat':
+    case 'agent-chat':
+      return 'chat'
+    case 'completion':
+      return 'completion'
+    case 'workflow':
+      return 'workflow'
+    case 'agent':
+    case 'channel':
+    case 'rag-pipeline':
+      return 'unsupported'
+  }
 }
 
-const InstalledApp: FC<IInstalledAppProps> = ({
-  id,
-}) => {
-  const { installedApps, isFetchingInstalledApps } = useContext(ExploreContext)
-  const updateAppInfo = useWebAppStore(s => s.updateAppInfo)
-  const installedApp = installedApps.find(item => item.id === id)
-  const updateWebAppAccessMode = useWebAppStore(s => s.updateWebAppAccessMode)
-  const updateAppParams = useWebAppStore(s => s.updateAppParams)
-  const updateWebAppMeta = useWebAppStore(s => s.updateWebAppMeta)
-  const updateUserCanAccessApp = useWebAppStore(s => s.updateUserCanAccessApp)
-  const { isFetching: isFetchingWebAppAccessMode, data: webAppAccessMode, error: webAppAccessModeError } = useGetInstalledAppAccessModeByAppId(installedApp?.id ?? null)
-  const { isFetching: isFetchingAppParams, data: appParams, error: appParamsError } = useGetInstalledAppParams(installedApp?.id ?? null)
-  const { isFetching: isFetchingAppMeta, data: appMeta, error: appMetaError } = useGetInstalledAppMeta(installedApp?.id ?? null)
-  const { data: userCanAccessApp, error: useCanAccessAppError } = useGetUserCanAccessApp({ appId: installedApp?.app.id, isInstalledApp: true })
+const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean }) => {
+  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const webappAuthEnabled = systemFeatures.webapp_auth.enabled
+  const {
+    data: installedApp,
+    isPending: isPendingInstalledApp,
+    error: installedAppError,
+  } = useQuery({
+    ...consoleQuery.installedApps.byInstalledAppId.get.queryOptions({
+      input: {
+        params: {
+          installed_app_id: id,
+        },
+      },
+    }),
+  })
+  const updateAppInfo = useWebAppStore((s) => s.updateAppInfo)
+  const updateWebAppAccessMode = useWebAppStore((s) => s.updateWebAppAccessMode)
+  const updateAppParams = useWebAppStore((s) => s.updateAppParams)
+  const updateWebAppMeta = useWebAppStore((s) => s.updateWebAppMeta)
+  const {
+    isPending: isPendingWebAppAccessMode,
+    data: webAppAccessMode,
+    error: webAppAccessModeError,
+  } = useQuery({
+    ...consoleQuery.enterprise.webAppAuth.getWebAppAccessMode.queryOptions({
+      input: { query: { appId: id } },
+    }),
+    enabled: webappAuthEnabled,
+    select: toInstalledAppAccessMode,
+  })
+  const {
+    isPending: isPendingAppParams,
+    data: appParams,
+    error: appParamsError,
+  } = useQuery({
+    ...consoleQuery.installedApps.byInstalledAppId.parameters.get.queryOptions({
+      input: { params: { installed_app_id: id } },
+    }),
+    select: toInstalledAppParameters,
+  })
+  const {
+    isPending: isPendingAppMeta,
+    data: appMeta,
+    error: appMetaError,
+  } = useQuery({
+    ...consoleQuery.installedApps.byInstalledAppId.meta.get.queryOptions({
+      input: { params: { installed_app_id: id } },
+    }),
+    select: toInstalledAppMeta,
+  })
+  const resolvedWebAppAccessMode = webappAuthEnabled
+    ? webAppAccessMode?.accessMode
+    : AccessMode.PUBLIC
+  const {
+    data: userCanAccessApp,
+    error: accessCheckError,
+    isPending: isPendingUserCanAccessApp,
+  } = useQuery(
+    consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.queryOptions({
+      input:
+        webappAuthEnabled && installedApp ? { query: { appId: installedApp.app.id } } : skipToken,
+    }),
+  )
 
   useEffect(() => {
     if (!installedApp) {
       updateAppInfo(null)
-    }
-    else {
+    } else {
       const { id, app } = installedApp
       updateAppInfo({
         app_id: id,
         site: {
           title: app.name,
+          description: app.description,
           icon_type: app.icon_type,
-          icon: app.icon,
+          icon: app.icon ?? undefined,
           icon_background: app.icon_background,
           icon_url: app.icon_url,
           prompt_public: false,
@@ -53,81 +144,142 @@ const InstalledApp: FC<IInstalledAppProps> = ({
           show_workflow_steps: true,
           use_icon_as_answer_icon: app.use_icon_as_answer_icon,
         },
-        plan: 'basic',
         custom_config: null,
-      } as AppData)
+      } satisfies AppData)
     }
 
-    if (appParams)
-      updateAppParams(appParams)
-    if (appMeta)
-      updateWebAppMeta(appMeta)
-    if (webAppAccessMode)
-      updateWebAppAccessMode((webAppAccessMode as { accessMode: AccessMode }).accessMode)
-    updateUserCanAccessApp(Boolean(userCanAccessApp && (userCanAccessApp as { result: boolean })?.result))
-  }, [installedApp, appMeta, appParams, updateAppInfo, updateAppParams, updateUserCanAccessApp, updateWebAppMeta, userCanAccessApp, webAppAccessMode, updateWebAppAccessMode])
+    if (appParams) updateAppParams(appParams)
+    if (appMeta) updateWebAppMeta(appMeta)
+    if (resolvedWebAppAccessMode) updateWebAppAccessMode(resolvedWebAppAccessMode)
+  }, [
+    installedApp,
+    appMeta,
+    appParams,
+    updateAppInfo,
+    updateAppParams,
+    updateWebAppMeta,
+    resolvedWebAppAccessMode,
+    updateWebAppAccessMode,
+  ])
 
   if (appParamsError) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <AppUnavailable unknownReason={appParamsError.message} />
-      </div>
+      <InstalledAppFrame embedded={embedded}>
+        <div className="flex h-full items-center justify-center">
+          <AppUnavailable unknownReason={getErrorMessage(appParamsError)} />
+        </div>
+      </InstalledAppFrame>
     )
   }
   if (appMetaError) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <AppUnavailable unknownReason={appMetaError.message} />
-      </div>
+      <InstalledAppFrame embedded={embedded}>
+        <div className="flex h-full items-center justify-center">
+          <AppUnavailable unknownReason={getErrorMessage(appMetaError)} />
+        </div>
+      </InstalledAppFrame>
     )
   }
-  if (useCanAccessAppError) {
+  if (accessCheckError) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <AppUnavailable unknownReason={useCanAccessAppError.message} />
-      </div>
+      <InstalledAppFrame embedded={embedded}>
+        <div className="flex h-full items-center justify-center">
+          <AppUnavailable unknownReason={getErrorMessage(accessCheckError)} />
+        </div>
+      </InstalledAppFrame>
     )
   }
   if (webAppAccessModeError) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <AppUnavailable unknownReason={webAppAccessModeError.message} />
-      </div>
+      <InstalledAppFrame embedded={embedded}>
+        <div className="flex h-full items-center justify-center">
+          <AppUnavailable unknownReason={getErrorMessage(webAppAccessModeError)} />
+        </div>
+      </InstalledAppFrame>
+    )
+  }
+  if (installedAppError) {
+    const isNotFound = isNotFoundError(installedAppError)
+    return (
+      <InstalledAppFrame embedded={embedded}>
+        <div className="flex h-full items-center justify-center">
+          {isNotFound ? (
+            <AppUnavailable code={404} isUnknownReason />
+          ) : (
+            <AppUnavailable unknownReason={getErrorMessage(installedAppError)} />
+          )}
+        </div>
+      </InstalledAppFrame>
     )
   }
   if (userCanAccessApp && !userCanAccessApp.result) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-y-2">
-        <AppUnavailable className="h-auto w-auto" code={403} unknownReason="no permission." />
-      </div>
+      <InstalledAppFrame embedded={embedded}>
+        <div className="flex h-full flex-col items-center justify-center gap-y-2">
+          <AppUnavailable className="size-auto" code={403} unknownReason="no permission." />
+        </div>
+      </InstalledAppFrame>
     )
   }
-  if (isFetchingAppParams || isFetchingAppMeta || isFetchingWebAppAccessMode || isFetchingInstalledApps) {
+  if (
+    isPendingInstalledApp ||
+    isPendingAppParams ||
+    isPendingAppMeta ||
+    (webappAuthEnabled && (isPendingWebAppAccessMode || isPendingUserCanAccessApp))
+  ) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <Loading />
-      </div>
+      <InstalledAppFrame embedded={embedded}>
+        <div className="flex h-full items-center justify-center">
+          <LoadingPlaceholder />
+        </div>
+      </InstalledAppFrame>
     )
   }
   if (!installedApp) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <AppUnavailable code={404} isUnknownReason />
-      </div>
+      <InstalledAppFrame embedded={embedded}>
+        <div className="flex h-full items-center justify-center">
+          <AppUnavailable code={404} isUnknownReason />
+        </div>
+      </InstalledAppFrame>
     )
   }
+  const surface = getInstalledAppSurface(installedApp.app.mode)
+
+  if (surface === 'unsupported') {
+    return (
+      <InstalledAppFrame embedded={embedded}>
+        <div className="flex h-full items-center justify-center">
+          <AppUnavailable unknownReason="Unsupported installed app mode." />
+        </div>
+      </InstalledAppFrame>
+    )
+  }
+
   return (
-    <div className="h-full bg-background-default py-2 pl-0 pr-2 sm:p-2">
-      {installedApp?.app.mode !== AppModeEnum.COMPLETION && installedApp?.app.mode !== AppModeEnum.WORKFLOW && (
-        <ChatWithHistory installedAppInfo={installedApp} className="overflow-hidden rounded-2xl shadow-md" />
+    <InstalledAppFrame embedded={embedded}>
+      {surface === 'chat' && (
+        <Suspense fallback={null}>
+          <ChatWithHistory
+            installedAppInfo={installedApp}
+            className={cn(
+              'overflow-hidden',
+              !embedded && `rounded-2xl shadow-md ${installedAppSurfaceClassName}`,
+            )}
+          />
+        </Suspense>
       )}
-      {installedApp?.app.mode === AppModeEnum.COMPLETION && (
-        <TextGenerationApp isInstalledApp installedAppInfo={installedApp} />
+      {surface === 'completion' && (
+        <InstalledTextGenerationSurface embedded={embedded}>
+          <TextGenerationApp isInstalledApp />
+        </InstalledTextGenerationSurface>
       )}
-      {installedApp?.app.mode === AppModeEnum.WORKFLOW && (
-        <TextGenerationApp isWorkflow isInstalledApp installedAppInfo={installedApp} />
+      {surface === 'workflow' && (
+        <InstalledTextGenerationSurface embedded={embedded}>
+          <TextGenerationApp isWorkflow isInstalledApp installedAppId={id} />
+        </InstalledTextGenerationSurface>
       )}
-    </div>
+    </InstalledAppFrame>
   )
 }
-export default React.memo(InstalledApp)
+export default InstalledApp

@@ -1,0 +1,51 @@
+import { renderHook } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { useCategories, useTags } from '../hooks'
+
+describe('useTags', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('should return non-empty tags array with name and label properties', () => {
+    const { result } = renderHook(() => useTags())
+
+    expect(result.current.tags.length).toBeGreaterThan(0)
+    result.current.tags.forEach((tag) => {
+      expect(result.current.tagsMap[tag.name]).toEqual(tag)
+      expect(tag.label).toBe(`pluginTags.tags.${tag.name}`)
+    })
+  })
+
+  describe('getTagLabel', () => {
+    it('should return translated label for existing tags', () => {
+      const { result } = renderHook(() => useTags())
+
+      expect(result.current.getTagLabel('agent')).toBe('pluginTags.tags.agent')
+      expect(result.current.getTagLabel('search')).toBe('pluginTags.tags.search')
+      expect(result.current.getTagLabel('rag')).toBe('pluginTags.tags.rag')
+    })
+
+    it('should return the name itself for non-existing tags', () => {
+      const { result } = renderHook(() => useTags())
+
+      expect(result.current.getTagLabel('non-existing')).toBe('non-existing')
+      expect(result.current.getTagLabel('custom-tag')).toBe('custom-tag')
+    })
+  })
+})
+
+describe('useCategories', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('labels a category in the singular', () => {
+    const { result } = renderHook(() => useCategories())
+
+    expect(result.current.categoriesMap.tool!.label).toBe('plugin.categorySingle.tool')
+    expect(result.current.categoriesMap['agent-strategy']!.label).toBe(
+      'plugin.categorySingle.agent',
+    )
+  })
+})

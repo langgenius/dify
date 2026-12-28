@@ -1,248 +1,394 @@
-'use client'
-import type { FC } from 'react'
-import type { StructuredOutput } from '../../../llm/types'
-import type { Field } from '@/app/components/workflow/nodes/llm/types'
+import type { MouseEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react'
+import type { Field } from '../../../llm/types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
-import { useHover } from 'ahooks'
-import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import { ChevronRight } from '@/app/components/base/icons/src/vender/line/arrows'
-import { CodeAssistant, MagicEdit } from '@/app/components/base/icons/src/vender/line/general'
-import { Variable02 } from '@/app/components/base/icons/src/vender/solid/development'
-import Input from '@/app/components/base/input'
+import { cn } from '@langgenius/dify-ui/cn'
 import {
-  PortalToFollowElem,
-  PortalToFollowElemContent,
-  PortalToFollowElemTrigger,
-} from '@/app/components/base/portal-to-follow-elem'
-import { VAR_SHOW_NAME_MAP } from '@/app/components/workflow/constants'
-import PickerStructurePanel from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/picker'
-import { VariableIconWithColor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
-import { VarType } from '@/app/components/workflow/types'
-import { cn } from '@/utils/classnames'
-import { checkKeys } from '@/utils/var'
-import { Type } from '../../../llm/types'
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
+import {
+  Popover,
+  PopoverContent,
+  PopoverPopup,
+  PopoverPortal,
+  PopoverPositioner,
+  PopoverTrigger,
+} from '@langgenius/dify-ui/popover'
+import { noop } from 'es-toolkit/function'
+import { memo, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import ManageInputField from './manage-input-field'
-import { isSpecialVar, varTypeToStructType } from './utils'
+import PickerStructurePanel from './object-child-tree-panel/picker'
+import {
+  filterReferenceVars,
+  getVariableCategory,
+  getVariableDisplayName,
+  getVariableStructuredOutput,
+  normalizeSpecialVariableSelector,
+  resolveSelectedChildVar,
+  resolveVariableValueSelector,
+} from './var-reference-vars.helpers'
+import VariableIconWithColor from './variable-label/variable-icon-with-color'
+
+export const VAR_REFERENCE_CHILD_POPUP_CLASS_NAME = 'var-reference-vars-child-popup'
+
+function indexFilteredVars(filteredVars: NodeOutPutVar[]) {
+  let optionIndex = 0
+  return filteredVars.map((node) => ({
+    ...node,
+    vars: node.vars.map((variable) => ({
+      variable,
+      optionIndex: optionIndex++,
+    })),
+  }))
+}
+
+type VarReferenceControlledSelection = {
+  optionIdPrefix: string
+  activeIndex: number
+  openSubmenuIndex: number | null
+  isSubmenuKeyboardActive: boolean
+  childListboxId: string
+  childOptionIdPrefix: string
+  activeChildKey?: string
+  onSubmenuPointerEnter: (index: number) => void
+  onSubmenuPointerLeave: (index: number) => void
+  onSubmenuPopupPointerEnter: (index: number) => void
+  onHighlightChild: (key: string) => void
+}
 
 type ItemProps = {
+  id?: string
+  optionIndex?: number
   nodeId: string
   title: string
   objPath: string[]
   itemData: Var
   onChange: (value: ValueSelector, item: Var) => void
-  onHovering?: (value: boolean) => void
+  onClose?: () => void
   itemWidth?: number
   isSupportFileVar?: boolean
   isException?: boolean
   isLoopVar?: boolean
   isFlat?: boolean
   isInCodeGeneratorInstructionEditor?: boolean
-  zIndex?: number
   className?: string
   preferSchemaType?: boolean
+  isSelected?: boolean
+  isSubmenuOpen?: boolean
+  isSubmenuKeyboardActive?: boolean
+  childListboxId?: string
+  childOptionIdPrefix?: string
+  activeChildKey?: string
+  onActivate?: () => void
+  onSubmenuPointerEnter?: () => void
+  onSubmenuPointerLeave?: () => void
+  onSubmenuPopupPointerEnter?: () => void
+  onHighlightChild?: (key: string) => void
+  filterVar?: (payload: Var, selector: ValueSelector) => boolean
 }
 
-const Item: FC<ItemProps> = ({
+const Item = ({
+  id,
+  optionIndex,
   nodeId,
   title,
   objPath,
   itemData,
   onChange,
-  onHovering,
+  onClose,
   isSupportFileVar,
   isException,
   isLoopVar,
   isFlat,
   isInCodeGeneratorInstructionEditor,
-  zIndex,
   className,
   preferSchemaType,
-}) => {
-  const isStructureOutput = itemData.type === VarType.object && (itemData.children as StructuredOutput)?.schema?.properties
-  const isFile = itemData.type === VarType.file && !isStructureOutput
-  const isObj = ([VarType.object, VarType.file].includes(itemData.type) && itemData.children && (itemData.children as Var[]).length > 0)
-  const isSys = itemData.variable.startsWith('sys.')
+  isSelected,
+  isSubmenuOpen = false,
+  isSubmenuKeyboardActive = false,
+  childListboxId,
+  childOptionIdPrefix,
+  activeChildKey,
+  onActivate,
+  onSubmenuPointerEnter,
+  onSubmenuPointerLeave,
+  onSubmenuPopupPointerEnter,
+  onHighlightChild,
+  filterVar,
+}: ItemProps) => {
   const isEnv = itemData.variable.startsWith('env.')
   const isChatVar = itemData.variable.startsWith('conversation.')
   const isRagVariable = itemData.isRagVariable
-  const flatVarIcon = useMemo(() => {
-    if (!isFlat)
-      return null
-    const variable = itemData.variable
-    let Icon
-    switch (variable) {
+  const flatVarIcon = (() => {
+    if (!isFlat) return null
+    switch (itemData.variable) {
       case 'current':
-        Icon = isInCodeGeneratorInstructionEditor ? CodeAssistant : MagicEdit
-        return <Icon className="h-3.5 w-3.5 shrink-0 text-util-colors-violet-violet-600" />
+        return (
+          <span
+            aria-hidden
+            className={cn(
+              'size-3.5 shrink-0 text-util-colors-violet-violet-600',
+              isInCodeGeneratorInstructionEditor
+                ? 'i-custom-vender-line-general-code-assistant'
+                : 'i-custom-vender-line-general-magic-edit',
+            )}
+          />
+        )
       case 'error_message':
-        return <Variable02 className="h-3.5 w-3.5 shrink-0 text-util-colors-orange-dark-orange-dark-600" />
+        return (
+          <span
+            aria-hidden
+            className="i-custom-vender-solid-development-variable-02 size-3.5 shrink-0 text-util-colors-orange-dark-orange-dark-600"
+          />
+        )
       default:
-        return <Variable02 className="h-3.5 w-3.5 shrink-0 text-text-accent" />
+        return (
+          <span
+            aria-hidden
+            className="i-custom-vender-solid-development-variable-02 size-3.5 shrink-0 text-text-accent"
+          />
+        )
     }
-  }, [isFlat, isInCodeGeneratorInstructionEditor, itemData.variable])
-
-  const varName = useMemo(() => {
-    if (VAR_SHOW_NAME_MAP[itemData.variable])
-      return VAR_SHOW_NAME_MAP[itemData.variable]
-
-    if (!isFlat)
-      return itemData.variable
-    if (itemData.variable === 'current')
-      return isInCodeGeneratorInstructionEditor ? 'current_code' : 'current_prompt'
-
-    return itemData.variable
-  }, [isFlat, isInCodeGeneratorInstructionEditor, itemData.variable])
-
-  const objStructuredOutput: StructuredOutput | null = useMemo(() => {
-    if (!isObj)
-      return null
-    const properties: Record<string, Field> = {}
-    const childrenVars = (itemData.children as Var[]) || []
-    childrenVars.forEach((c) => {
-      properties[c.variable] = {
-        type: varTypeToStructType(c.type),
-      }
-    })
-    return {
-      schema: {
-        type: Type.object,
-        properties,
-        required: [],
-        additionalProperties: false,
-      },
-    }
-  }, [isObj, itemData.children])
-
-  const structuredOutput = (() => {
-    if (isStructureOutput)
-      return itemData.children as StructuredOutput
-    return objStructuredOutput
   })()
 
-  const itemRef = useRef<HTMLDivElement>(null)
-  const [isItemHovering, setIsItemHovering] = useState(false)
-  useHover(itemRef, {
-    onChange: (hovering) => {
-      if (hovering) {
-        setIsItemHovering(true)
-      }
-      else {
-        if (isObj || isStructureOutput) {
-          setTimeout(() => {
-            setIsItemHovering(false)
-          }, 100)
-        }
-        else {
-          setIsItemHovering(false)
-        }
-      }
-    },
+  const varName = getVariableDisplayName(
+    itemData.variable,
+    !!isFlat,
+    isInCodeGeneratorInstructionEditor,
+  )
+
+  const rowRef = useRef<HTMLButtonElement | null>(null)
+  const structuredOutput = getVariableStructuredOutput(itemData)
+  const hasChildren = structuredOutput !== null
+  const resolvedValueSelector = resolveVariableValueSelector({
+    itemData,
+    isFlat,
+    isSupportFileVar,
+    nodeId,
+    objPath,
+    filterVar,
   })
-  const [isChildrenHovering, setIsChildrenHovering] = useState(false)
-  const isHovering = isItemHovering || isChildrenHovering
-  const open = (isObj || isStructureOutput) && isHovering
-  useEffect(() => {
-    onHovering?.(isHovering)
-  }, [isHovering])
-  const handleChosen = (e: React.MouseEvent) => {
+  const isControlledOption = Boolean(id)
+  const isDisabled = isControlledOption && !resolvedValueSelector && !hasChildren
+
+  const handleChosen = (e: MouseEvent) => {
     e.stopPropagation()
-    if (!isSupportFileVar && isFile)
-      return
-
-    if (isFlat) {
-      onChange([itemData.variable], itemData)
-    }
-    else if (isSys || isEnv || isChatVar || isRagVariable) { // system variable | environment variable | conversation variable
-      onChange([...objPath, ...itemData.variable.split('.')], itemData)
-    }
-    else {
-      onChange([nodeId, ...objPath, itemData.variable], itemData)
-    }
+    e.nativeEvent.stopImmediatePropagation()
+    if (resolvedValueSelector) onChange(resolvedValueSelector, itemData)
   }
-  const variableCategory = useMemo(() => {
-    if (isEnv)
-      return 'environment'
-    if (isChatVar)
-      return 'conversation'
-    if (isLoopVar)
-      return 'loop'
-    if (isRagVariable)
-      return 'rag'
-    return 'system'
-  }, [isEnv, isChatVar, isSys, isLoopVar, isRagVariable])
-  return (
-    <PortalToFollowElem
-      open={open}
-      onOpenChange={noop}
-      placement="left-start"
-    >
-      <PortalToFollowElemTrigger className="w-full">
-        <div
-          ref={itemRef}
-          className={cn(
-            (isObj || isStructureOutput) ? ' pr-1' : 'pr-[18px]',
-            isHovering && ((isObj || isStructureOutput) ? 'bg-components-panel-on-panel-item-bg-hover' : 'bg-state-base-hover'),
-            'relative flex h-6 w-full cursor-pointer items-center rounded-md pl-3',
-            className,
-          )}
-          onClick={handleChosen}
-          onMouseDown={e => e.preventDefault()}
-        >
-          <div className="flex w-0 grow items-center">
-            {!isFlat && (
-              <VariableIconWithColor
-                variables={itemData.variable.split('.')}
-                variableCategory={variableCategory}
-                isExceptionVariable={isException}
-              />
-            )}
-            {isFlat && flatVarIcon}
+  const variableCategory = getVariableCategory({ isEnv, isChatVar, isLoopVar, isRagVariable })
 
-            {!isEnv && !isChatVar && !isRagVariable && (
-              <div title={itemData.variable} className="system-sm-medium ml-1 w-0 grow truncate text-text-secondary">{varName}</div>
-            )}
-            {isEnv && (
-              <div title={itemData.variable} className="system-sm-medium ml-1 w-0 grow truncate text-text-secondary">{itemData.variable.replace('env.', '')}</div>
-            )}
-            {isChatVar && (
-              <div title={itemData.des} className="system-sm-medium ml-1 w-0 grow truncate text-text-secondary">{itemData.variable.replace('conversation.', '')}</div>
-            )}
-            {isRagVariable && (
-              <div title={itemData.des} className="system-sm-medium ml-1 w-0 grow truncate text-text-secondary">{itemData.variable.split('.').slice(-1)[0]}</div>
-            )}
-          </div>
-          <div className="ml-1 shrink-0 text-xs font-normal capitalize text-text-tertiary">{(preferSchemaType && itemData.schemaType) ? itemData.schemaType : itemData.type}</div>
-          {
-            (isObj || isStructureOutput) && (
-              <ChevronRight className={cn('ml-0.5 h-3 w-3 text-text-quaternary', isHovering && 'text-text-tertiary')} />
-            )
-          }
-        </div>
-      </PortalToFollowElemTrigger>
-      <PortalToFollowElemContent style={{
-        zIndex: zIndex || 100,
+  const isControlledPopover = Boolean(onSubmenuPointerEnter)
+  const popoverOpen = isControlledPopover ? isSubmenuOpen : undefined
+
+  const isChildFieldDisabled = (valueSelector: ValueSelector, field: Field) => {
+    if (!filterVar) return false
+    const selector = normalizeSpecialVariableSelector(valueSelector)
+    const selectedItem = resolveSelectedChildVar(itemData, valueSelector, field)
+    return !filterVar(selectedItem, selector)
+  }
+
+  const handleChildSelect = (valueSelector: ValueSelector, field?: Field) => {
+    const selector = filterVar ? normalizeSpecialVariableSelector(valueSelector) : valueSelector
+    const selectedItem = resolveSelectedChildVar(itemData, valueSelector, field)
+    if (filterVar && !filterVar(selectedItem, selector)) return
+    onChange(selector, selectedItem)
+  }
+
+  const itemButton = (
+    <button
+      ref={rowRef}
+      id={id}
+      type="button"
+      role={isControlledOption ? 'option' : undefined}
+      tabIndex={isControlledOption ? -1 : undefined}
+      aria-selected={isControlledOption ? Boolean(isSelected && !isDisabled) : undefined}
+      aria-disabled={isDisabled || undefined}
+      data-option-index={optionIndex}
+      data-popup-open={isControlledPopover && popoverOpen ? '' : undefined}
+      className={cn(
+        'relative flex h-6 w-full items-center rounded-md border-0 bg-transparent ps-3 text-start outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+        hasChildren
+          ? 'group pe-1 hover:bg-components-panel-on-panel-item-bg-hover data-popup-open:bg-components-panel-on-panel-item-bg-hover'
+          : !isDisabled && 'pe-4.5 hover:bg-state-base-hover',
+        isDisabled && 'cursor-not-allowed pe-4.5 opacity-30',
+        isSelected &&
+          !isDisabled &&
+          (hasChildren ? 'bg-components-panel-on-panel-item-bg-hover' : 'bg-state-base-hover'),
+        className,
+      )}
+      data-selected={isSelected && !isDisabled ? 'true' : 'false'}
+      onClick={handleChosen}
+      onMouseEnter={
+        isControlledPopover && hasChildren
+          ? onSubmenuPointerEnter
+          : !isControlledOption
+            ? onActivate
+            : undefined
+      }
+      onMouseLeave={isControlledPopover && hasChildren ? onSubmenuPointerLeave : undefined}
+      onMouseDown={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        e.nativeEvent.stopImmediatePropagation()
       }}
-      >
-        {(isStructureOutput || isObj) && (
-          <PickerStructurePanel
-            root={{ nodeId, nodeName: title, attrName: itemData.variable, attrAlias: itemData.schemaType }}
-            payload={structuredOutput!}
-            onHovering={setIsChildrenHovering}
-            onSelect={(valueSelector) => {
-              onChange(valueSelector, itemData)
-            }}
+    >
+      <span className="flex w-0 grow items-center">
+        {!isFlat && (
+          <VariableIconWithColor
+            variables={itemData.variable.split('.')}
+            variableCategory={variableCategory}
+            isExceptionVariable={isException}
           />
         )}
-      </PortalToFollowElemContent>
-    </PortalToFollowElem>
+        {isFlat && flatVarIcon}
+
+        {!isEnv && !isChatVar && !isRagVariable && (
+          <span
+            title={itemData.variable}
+            className="ms-1 block w-0 grow truncate system-sm-medium text-text-secondary"
+          >
+            {varName}
+          </span>
+        )}
+        {isEnv && (
+          <span
+            title={itemData.variable}
+            className="ms-1 block w-0 grow truncate system-sm-medium text-text-secondary"
+          >
+            {itemData.variable.replace('env.', '')}
+          </span>
+        )}
+        {isChatVar && (
+          <span
+            title={itemData.des}
+            className="ms-1 block w-0 grow truncate system-sm-medium text-text-secondary"
+          >
+            {itemData.variable.replace('conversation.', '')}
+          </span>
+        )}
+        {isRagVariable && (
+          <span
+            title={itemData.des}
+            className="ms-1 block w-0 grow truncate system-sm-medium text-text-secondary"
+          >
+            {itemData.variable.split('.').slice(-1)[0]}
+          </span>
+        )}
+      </span>
+      <span className="ms-1 shrink-0 text-xs font-normal text-text-tertiary capitalize">
+        {preferSchemaType && itemData.schemaType ? itemData.schemaType : itemData.type}
+      </span>
+      {hasChildren && (
+        <span
+          aria-hidden
+          className="ms-0.5 i-custom-vender-line-arrows-chevron-right size-3 text-text-quaternary group-hover:text-text-tertiary group-data-popup-open:text-text-tertiary"
+        />
+      )}
+    </button>
+  )
+
+  if (!hasChildren) return itemButton
+
+  // In controlled inline-listbox mode, anchor the nested PopoverPositioner directly to `rowRef`
+  // instead of wrapping `role="option"` in `PopoverTrigger`, preventing invalid `aria-haspopup` /
+  // `aria-expanded` on `option` and preventing Base UI FocusGuards from mounting inside `listbox`.
+  if (isControlledPopover) {
+    return (
+      <>
+        {itemButton}
+        <Popover
+          open={popoverOpen}
+          modal={false}
+          onOpenChange={(nextOpen, details) => {
+            if (!nextOpen && details.reason === 'escape-key') onClose?.()
+          }}
+        >
+          <PopoverPortal>
+            <PopoverPositioner anchor={rowRef} side="left" align="start" sideOffset={0}>
+              <PopoverPopup
+                role="presentation"
+                tabIndex={undefined}
+                initialFocus={false}
+                finalFocus={false}
+                className={VAR_REFERENCE_CHILD_POPUP_CLASS_NAME}
+                onMouseEnter={onSubmenuPopupPointerEnter}
+                onMouseLeave={onSubmenuPointerLeave}
+                onMouseDown={(event) => event.preventDefault()}
+              >
+                <PickerStructurePanel
+                  root={{
+                    nodeId,
+                    nodeName: title,
+                    attrName: itemData.variable,
+                    attrAlias: itemData.schemaType,
+                  }}
+                  payload={structuredOutput}
+                  listboxId={childListboxId}
+                  optionIdPrefix={childOptionIdPrefix}
+                  activeKey={isSubmenuKeyboardActive ? activeChildKey : undefined}
+                  isFieldDisabled={isChildFieldDisabled}
+                  onHighlight={onHighlightChild}
+                  onSelect={handleChildSelect}
+                />
+              </PopoverPopup>
+            </PopoverPositioner>
+          </PopoverPortal>
+        </Popover>
+      </>
+    )
+  }
+
+  return (
+    <Popover
+      onOpenChange={(_nextOpen, details) => {
+        if (details.reason === 'trigger-press') {
+          details.cancel()
+          return
+        }
+        if (!_nextOpen && details.reason === 'escape-key') onClose?.()
+      }}
+    >
+      <PopoverTrigger
+        openOnHover
+        // oxlint-disable-next-line dify/no-overlay-delay-override -- Dense variable picker row opens nested object fields immediately on hover.
+        delay={0}
+        // oxlint-disable-next-line dify/no-overlay-delay-override -- Dense variable picker row keeps a brief close grace window when crossing to the child panel.
+        closeDelay={100}
+        render={itemButton}
+      />
+      <PopoverContent
+        side="left"
+        align="start"
+        sideOffset={0}
+        finalFocus={onClose ? false : undefined}
+        aria-label={`${title}.${itemData.variable}`}
+        className={cn(
+          VAR_REFERENCE_CHILD_POPUP_CLASS_NAME,
+          'border-none bg-transparent p-0 shadow-none backdrop-blur-none',
+        )}
+      >
+        <PickerStructurePanel
+          root={{
+            nodeId,
+            nodeName: title,
+            attrName: itemData.variable,
+            attrAlias: itemData.schemaType,
+          }}
+          payload={structuredOutput}
+          isFieldDisabled={isChildFieldDisabled}
+          onSelect={handleChildSelect}
+        />
+      </PopoverContent>
+    </Popover>
   )
 }
 
 type Props = {
-  hideSearch?: boolean
+  searchText?: string
   searchBoxClassName?: string
   vars: NodeOutPutVar[]
   isSupportFileVar?: boolean
@@ -251,15 +397,28 @@ type Props = {
   maxHeightClass?: string
   onClose?: () => void
   onBlur?: () => void
-  zIndex?: number
   isInCodeGeneratorInstructionEditor?: boolean
   showManageInputField?: boolean
   onManageInputField?: () => void
-  autoFocus?: boolean
+  searchInputRef?: RefObject<HTMLInputElement | null>
   preferSchemaType?: boolean
-}
-const VarReferenceVars: FC<Props> = ({
+  filterVar?: (payload: Var, selector: ValueSelector) => boolean
+  controlledSelection?: VarReferenceControlledSelection
+  listboxId?: string
+  listboxLabel?: string
+  extraListboxContent?: ReactNode
+  onListboxMouseMove?: (event: MouseEvent<HTMLDivElement>) => void
+} & (
+  | { hideSearch: true; keyboardTarget?: HTMLElement | RefObject<HTMLElement | null> | null }
+  | {
+      hideSearch?: false
+      keyboardTarget?: HTMLElement | RefObject<HTMLElement | null> | null
+    }
+)
+const VarReferenceVars = ({
   hideSearch,
+  keyboardTarget,
+  searchText,
   searchBoxClassName,
   vars,
   isSupportFileVar,
@@ -268,133 +427,333 @@ const VarReferenceVars: FC<Props> = ({
   maxHeightClass,
   onClose,
   onBlur,
-  zIndex,
   isInCodeGeneratorInstructionEditor,
   showManageInputField,
   onManageInputField,
-  autoFocus = true,
+  searchInputRef: externalSearchInputRef,
   preferSchemaType,
-}) => {
-  const { t } = useTranslation()
-  const [searchText, setSearchText] = useState('')
+  filterVar,
+  controlledSelection,
+  listboxId,
+  listboxLabel,
+  extraListboxContent,
+  onListboxMouseMove,
+}: Props) => {
+  const { t } = useTranslation(['common', 'workflow', 'workflowDebug'])
+  const [internalSearchValue, setInternalSearchValue] = useState('')
+  const listRef = useRef<HTMLDivElement>(null)
+  const internalSearchInputRef = useRef<HTMLInputElement>(null)
+  const searchInputRef = externalSearchInputRef ?? internalSearchInputRef
+  const searchValue = searchText ?? internalSearchValue
+  const searchLabel = t(($) => $['common.searchVar'], { ns: 'workflow' })
+  const filteredVars = filterReferenceVars(vars, searchValue)
+  const selectableItems = filteredVars.flatMap((node) =>
+    node.vars.map((item) => ({
+      nodeId: node.nodeId,
+      isFlat: node.isFlat,
+      itemData: item,
+    })),
+  )
+  const indexedFilteredVars = indexFilteredVars(filteredVars)
+  const [selectedIndex, setSelectedIndex] = useState(-1)
+  const effectiveSelectedIndex = selectableItems.length
+    ? Math.min(Math.max(selectedIndex, 0), selectableItems.length - 1)
+    : -1
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      onClose?.()
+  const isControlled = Boolean(controlledSelection)
+
+  useEffect(() => {
+    if (isControlled || effectiveSelectedIndex < 0) return
+    const listElement = listRef.current
+    const selectedElement =
+      listElement?.querySelectorAll<HTMLElement>('[data-selected]')[effectiveSelectedIndex]
+    if (!listElement || !selectedElement) return
+
+    const selectedTop = selectedElement.offsetTop
+    const selectedBottom = selectedTop + selectedElement.offsetHeight
+    const visibleTop = listElement.scrollTop
+    const visibleBottom = visibleTop + listElement.clientHeight
+
+    if (selectedTop < visibleTop) listElement.scrollTop = selectedTop
+    else if (selectedBottom > visibleBottom)
+      listElement.scrollTop = selectedBottom - listElement.clientHeight
+  }, [effectiveSelectedIndex, isControlled])
+
+  const selectItem = (index: number) => {
+    const selectedItem = selectableItems[index]
+    if (!selectedItem) return
+
+    const { itemData, nodeId, isFlat } = selectedItem
+    const valueSelector = resolveVariableValueSelector({
+      itemData,
+      isFlat,
+      isSupportFileVar,
+      nodeId,
+      objPath: [],
+      filterVar,
+    })
+
+    if (valueSelector) onChange(valueSelector, itemData)
+  }
+
+  const handleKeyboardEvent = (
+    event: Pick<KeyboardEvent, 'key' | 'preventDefault' | 'stopPropagation'>,
+  ) => {
+    if (event.key === 'Escape' && onClose) {
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+      return
+    }
+
+    if (!selectableItems.length) return
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      event.stopPropagation()
+      setSelectedIndex(
+        event.key === 'ArrowDown'
+          ? Math.min(effectiveSelectedIndex + 1, selectableItems.length - 1)
+          : Math.max(effectiveSelectedIndex - 1, 0),
+      )
+      return
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      event.stopPropagation()
+      selectItem(effectiveSelectedIndex)
     }
   }
 
-  const filteredVars = vars.filter((v) => {
-    const children = v.vars.filter(v => checkKeys([v.variable], false).isValid || isSpecialVar(v.variable.split('.')[0]))
-    return children.length > 0
-  }).filter((node) => {
-    if (!searchText)
-      return node
-    const children = node.vars.filter((v) => {
-      const searchTextLower = searchText.toLowerCase()
-      return v.variable.toLowerCase().includes(searchTextLower) || node.title.toLowerCase().includes(searchTextLower)
-    })
-    return children.length > 0
-  }).map((node) => {
-    let vars = node.vars.filter(v => checkKeys([v.variable], false).isValid || isSpecialVar(v.variable.split('.')[0]))
-    if (searchText) {
-      const searchTextLower = searchText.toLowerCase()
-      if (!node.title.toLowerCase().includes(searchTextLower))
-        vars = vars.filter(v => v.variable.toLowerCase().includes(searchText.toLowerCase()))
+  const handleKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing) return
+    handleKeyboardEvent(e)
+  }
+
+  const onTargetKeyboardEvent = useEffectEvent(handleKeyboardEvent)
+
+  useEffect(() => {
+    if (isControlled || !keyboardTarget) return
+    const target = 'current' in keyboardTarget ? keyboardTarget.current : keyboardTarget
+    if (!target) return
+
+    const handleTargetKeyDown = (event: KeyboardEvent) => {
+      if (
+        !(event.target instanceof Node) ||
+        !target.contains(event.target) ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey
+      )
+        return
+      if (!['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(event.key)) return
+
+      onTargetKeyboardEvent(event)
     }
 
-    return {
-      ...node,
-      vars,
-    }
-  })
+    // Run before React's node-movement capture handler while claiming only the declared owner.
+    const ownerDocument = target.ownerDocument
+    ownerDocument.addEventListener('keydown', handleTargetKeyDown, true)
+    return () => ownerDocument.removeEventListener('keydown', handleTargetKeyDown, true)
+  }, [isControlled, keyboardTarget])
 
   return (
     <>
-      {
-        !hideSearch && (
-          <>
-            <div className={cn('var-search-input-wrapper mx-2 mb-2 mt-2', searchBoxClassName)} onClick={e => e.stopPropagation()}>
-              <Input
-                className="var-search-input"
-                showLeftIcon
-                showClearIcon
-                value={searchText}
-                placeholder={t('common.searchVar', { ns: 'workflow' }) || ''}
-                onChange={e => setSearchText(e.target.value)}
-                onKeyDown={handleKeyDown}
-                onClear={() => setSearchText('')}
-                onBlur={onBlur}
-                autoFocus={autoFocus}
+      {!hideSearch && (
+        <>
+          <InputGroup
+            className={cn('m-2 w-auto', searchBoxClassName)}
+            onClick={(event) => event.stopPropagation()}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) onBlur?.()
+            }}
+          >
+            <InputGroupInput
+              ref={searchInputRef}
+              type="search"
+              aria-label={searchLabel}
+              autoComplete="off"
+              className="[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+              value={searchValue}
+              placeholder={searchLabel}
+              onValueChange={setInternalSearchValue}
+              onKeyDown={handleKeyDown}
+            />
+            <InputGroupAddon>
+              <span
+                aria-hidden="true"
+                className="i-ri-search-line size-4 text-components-input-text-placeholder"
               />
-            </div>
-            <div
-              className="relative left-[-4px] h-[0.5px] bg-black/5"
-              style={{
-                width: 'calc(100% + 8px)',
-              }}
-            >
-            </div>
-          </>
-        )
-      }
+            </InputGroupAddon>
+            {!!searchValue && (
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
+                  className="text-text-quaternary hover:bg-transparent hover:text-text-tertiary focus-visible:bg-components-input-bg-hover focus-visible:-outline-offset-2"
+                  onClick={() => {
+                    setInternalSearchValue('')
+                    searchInputRef.current?.focus()
+                  }}
+                >
+                  <span aria-hidden="true" className="i-ri-close-circle-fill size-3.5" />
+                </InputGroupButton>
+              </InputGroupAddon>
+            )}
+          </InputGroup>
+          <div
+            className="relative -inset-s-1 h-[0.5px] bg-black/5"
+            style={{
+              width: 'calc(100% + 8px)',
+            }}
+          ></div>
+        </>
+      )}
 
-      {filteredVars.length > 0
-        ? (
-            <div className={cn('max-h-[85vh] overflow-y-auto', maxHeightClass)}>
-
-              {
-                filteredVars.map((item, i) => (
-                  <div key={i} className={cn(!item.isFlat && 'mt-3', i === 0 && item.isFlat && 'mt-2')}>
-                    {!item.isFlat && (
-                      <div
-                        className="system-xs-medium-uppercase truncate px-3 leading-[22px] text-text-tertiary"
-                        title={item.title}
-                      >
-                        {item.title}
-                      </div>
-                    )}
-                    {item.vars.map((v, j) => (
+      {isControlled || filteredVars.length > 0 ? (
+        <div
+          ref={listRef}
+          id={isControlled ? listboxId : undefined}
+          role={isControlled ? 'listbox' : undefined}
+          tabIndex={isControlled ? -1 : undefined}
+          aria-label={isControlled ? listboxLabel : undefined}
+          className={cn(
+            'overflow-x-hidden overflow-y-auto',
+            isControlled ? 'max-h-[34vh]' : 'max-h-[85vh]',
+            maxHeightClass,
+          )}
+          onMouseMove={isControlled ? onListboxMouseMove : undefined}
+        >
+          {filteredVars.length > 0 ? (
+            indexedFilteredVars.map((item, i) => {
+              const groupLabelId =
+                controlledSelection && !item.isFlat
+                  ? `${controlledSelection.optionIdPrefix}group-${i}`
+                  : undefined
+              return (
+                <div
+                  key={item.nodeId}
+                  role={groupLabelId ? 'group' : undefined}
+                  aria-labelledby={groupLabelId}
+                  className={cn(
+                    controlledSelection
+                      ? !item.isFlat && i > 0 && 'mt-2'
+                      : [!item.isFlat && 'mt-3', i === 0 && item.isFlat && 'mt-2'],
+                  )}
+                >
+                  {!item.isFlat && (
+                    <div
+                      id={groupLabelId}
+                      className="truncate px-3 system-xs-medium-uppercase leading-5.5 text-text-tertiary"
+                      title={item.title}
+                    >
+                      {item.title}
+                    </div>
+                  )}
+                  {item.vars.map(({ variable, optionIndex }) => {
+                    const isItemSelected = controlledSelection
+                      ? controlledSelection.activeIndex === optionIndex
+                      : effectiveSelectedIndex === optionIndex
+                    const isItemSubmenuOpen = controlledSelection
+                      ? controlledSelection.openSubmenuIndex === optionIndex
+                      : false
+                    const isItemSubmenuKeyboardActive = Boolean(
+                      isItemSubmenuOpen && controlledSelection?.isSubmenuKeyboardActive,
+                    )
+                    return (
                       <Item
-                        key={j}
+                        key={`${item.nodeId}:${variable.variable}`}
+                        id={
+                          controlledSelection
+                            ? `${controlledSelection.optionIdPrefix}${optionIndex}`
+                            : undefined
+                        }
+                        optionIndex={controlledSelection ? optionIndex : undefined}
                         title={item.title}
                         nodeId={item.nodeId}
                         objPath={[]}
-                        itemData={v}
+                        itemData={variable}
                         onChange={onChange}
+                        onClose={onClose}
                         itemWidth={itemWidth}
                         isSupportFileVar={isSupportFileVar}
-                        isException={v.isException}
+                        isException={variable.isException}
                         isLoopVar={item.isLoop}
                         isFlat={item.isFlat}
                         isInCodeGeneratorInstructionEditor={isInCodeGeneratorInstructionEditor}
-                        zIndex={zIndex}
                         preferSchemaType={preferSchemaType}
+                        filterVar={filterVar}
+                        isSelected={isItemSelected}
+                        isSubmenuOpen={isItemSubmenuOpen}
+                        isSubmenuKeyboardActive={isItemSubmenuKeyboardActive}
+                        childListboxId={controlledSelection?.childListboxId}
+                        childOptionIdPrefix={controlledSelection?.childOptionIdPrefix}
+                        activeChildKey={
+                          isItemSubmenuKeyboardActive
+                            ? controlledSelection?.activeChildKey
+                            : undefined
+                        }
+                        onActivate={
+                          controlledSelection ? undefined : () => setSelectedIndex(optionIndex)
+                        }
+                        onSubmenuPointerEnter={
+                          controlledSelection
+                            ? () => controlledSelection.onSubmenuPointerEnter(optionIndex)
+                            : undefined
+                        }
+                        onSubmenuPointerLeave={
+                          controlledSelection
+                            ? () => controlledSelection.onSubmenuPointerLeave(optionIndex)
+                            : undefined
+                        }
+                        onSubmenuPopupPointerEnter={
+                          controlledSelection
+                            ? () => controlledSelection.onSubmenuPopupPointerEnter(optionIndex)
+                            : undefined
+                        }
+                        onHighlightChild={controlledSelection?.onHighlightChild}
                       />
-                    ))}
-                    {item.isFlat && !filteredVars[i + 1]?.isFlat && !!filteredVars.find(item => !item.isFlat) && (
-                      <div className="relative mt-[14px] flex  items-center space-x-1">
-                        <div className="h-0 w-3 shrink-0 border border-divider-subtle"></div>
-                        <div className="system-2xs-semibold-uppercase text-text-tertiary">{t('debug.lastOutput', { ns: 'workflow' })}</div>
-                        <div className="h-0  shrink-0 grow border border-divider-subtle"></div>
+                    )
+                  })}
+                  {item.isFlat &&
+                    !indexedFilteredVars[i + 1]?.isFlat &&
+                    !!indexedFilteredVars.find((node) => !node.isFlat) && (
+                      <div
+                        aria-hidden="true"
+                        className={cn(
+                          'relative flex items-center space-x-1',
+                          controlledSelection ? 'mt-2.5' : 'mt-3.5',
+                        )}
+                      >
+                        <div className="h-0 w-3 shrink-0 border border-divider-subtle" />
+                        <div className="system-2xs-semibold-uppercase text-text-tertiary">
+                          {t(($) => $['debug.lastOutput'], { ns: 'workflowDebug' })}
+                        </div>
+                        <div className="h-0 shrink-0 grow border border-divider-subtle" />
                       </div>
                     )}
-                  </div>
-                ))
-              }
+                </div>
+              )
+            })
+          ) : (
+            <div className="px-3 py-1.5 text-xs leading-4.5 font-medium text-text-tertiary uppercase">
+              {t(($) => $['common.noVar'], { ns: 'workflow' })}
             </div>
-          )
-        : <div className="mt-2 pl-3 text-xs font-medium uppercase leading-[18px] text-gray-500">{t('common.noVar', { ns: 'workflow' })}</div>}
-      {
-        showManageInputField && (
-          <ManageInputField
-            onManage={onManageInputField || noop}
-          />
-        )
-      }
+          )}
+          {isControlled && extraListboxContent}
+        </div>
+      ) : (
+        <div className="mt-2 ps-3 text-xs leading-4.5 font-medium text-text-tertiary uppercase">
+          {t(($) => $['common.noVar'], { ns: 'workflow' })}
+        </div>
+      )}
+      {!isControlled && showManageInputField && (
+        <ManageInputField onManage={onManageInputField || noop} />
+      )}
     </>
   )
 }
 
-export default React.memo(VarReferenceVars)
+export default memo(VarReferenceVars)

@@ -9,7 +9,7 @@
   box-sizing: border-box; /* 1 */
   border-width: 0; /* 2 */
   border-style: solid; /* 2 */
-  border-color: theme('borderColor.DEFAULT', currentColor); /* 2 */
+  border-color: currentColor; /* 2 */
 }
 
 ::before,
@@ -33,7 +33,16 @@ html,
   -webkit-text-size-adjust: 100%; /* 2 */
   -moz-tab-size: 4; /* 3 */
   tab-size: 4; /* 3 */
-  font-family: theme('fontFamily.sans', ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"); /* 4 */
+  font-family: var(
+    --font-sans,
+    ui-sans-serif,
+    system-ui,
+    sans-serif,
+    'Apple Color Emoji',
+    'Segoe UI Emoji',
+    'Segoe UI Symbol',
+    'Noto Color Emoji'
+  ); /* 4 */
   -webkit-tap-highlight-color: transparent; /* 7 */
 }
 
@@ -45,6 +54,7 @@ html,
 body {
   margin: 0; /* 1 */
   line-height: inherit; /* 2 */
+  position: relative;
 }
 
 /*
@@ -110,7 +120,17 @@ code,
 kbd,
 samp,
 pre {
-  font-family: theme('fontFamily.mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace); /* 1 */
+  font-family: var(
+    --font-mono,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    'Liberation Mono',
+    'Courier New',
+    monospace
+  ); /* 1 */
   font-size: 1em; /* 4 */
 }
 
@@ -152,6 +172,21 @@ table {
   text-indent: 0; /* 1 */
   border-color: inherit; /* 2 */
   border-collapse: collapse; /* 3 */
+}
+
+/*
+Inherit horizontal alignment and font weight on table headers so they match body
+cells and respect ancestor typography, `text-*` utilities, and document direction
+instead of falling back to the browser's centered bold defaults.
+Preserve explicit HTML `align` presentational attributes (e.g. GFM tables).
+*/
+
+th {
+  font-weight: inherit;
+}
+
+th:not([align]) {
+  text-align: inherit;
 }
 
 /*
@@ -326,15 +361,26 @@ textarea {
 input::placeholder,
 textarea::placeholder {
   opacity: 1; /* 1 */
-  color: theme('colors.gray.400', #9ca3af); /* 2 */
+  color: var(--color-gray-400, #9ca3af); /* 2 */
 }
 
 /*
-Set the default cursor for buttons.
+Use a pointer for buttons, selection controls, and tabs.
+Labels opt in at the call site: only labels that toggle a control should get a pointer.
 */
 
 button,
-[role="button"] {
+[role='button'] {
+  cursor: pointer;
+}
+
+:is([role='switch'], [role='checkbox'], [role='radio'], [role='tab']):not(
+  :disabled,
+  [aria-disabled='true'],
+  [aria-readonly='true'],
+  [data-disabled],
+  [data-readonly]
+) {
   cursor: pointer;
 }
 

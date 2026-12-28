@@ -1,39 +1,40 @@
-'use client'
-import type { FC } from 'react'
-import type { GithubRepo } from '@/models/common'
-import { RiLoader2Line } from '@remixicon/react'
-import { useQuery } from '@tanstack/react-query'
-import { IS_DEV } from '@/config'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 
-const defaultData = {
-  stargazers_count: 110918,
+type GithubStarResponse = {
+  repo: {
+    stars: number
+  }
 }
 
-const getStar = async () => {
-  const res = await fetch('https://api.github.com/repos/langgenius/dify')
-
-  if (!res.ok)
-    throw new Error('Failed to fetch github star')
-
-  return res.json()
+const defaultData: GithubStarResponse = {
+  repo: { stars: 110918 },
 }
 
-const GithubStar: FC<{ className: string }> = (props) => {
-  const { isFetching, isError, data } = useQuery<GithubRepo>({
-    queryKey: ['github-star'],
-    queryFn: getStar,
-    enabled: !IS_DEV,
-    retry: false,
-    placeholderData: defaultData,
-  })
+const getStar = async (): Promise<GithubStarResponse> => {
+  // oxlint-disable-next-line no-restricted-globals -- Public third-party ungh.cc repository endpoint is outside Dify backend contracts.
+  const res = await fetch('https://ungh.cc/repos/langgenius/dify')
+
+  if (!res.ok) throw new Error('Failed to fetch github star')
+
+  return res.json() as Promise<GithubStarResponse>
+}
+
+const githubStarQueryOptions = queryOptions({
+  queryKey: ['github-star'],
+  queryFn: getStar,
+  retry: false,
+  placeholderData: defaultData,
+})
+
+const GithubStar = (props: { className: string }) => {
+  const { isFetching, isError, data } = useQuery(githubStarQueryOptions)
 
   if (isFetching)
-    return <RiLoader2Line className="size-3 shrink-0 animate-spin text-text-tertiary" />
+    return <span className="i-ri-loader-2-line size-3 shrink-0 animate-spin text-text-tertiary" />
 
-  if (isError)
-    return <span {...props}>{defaultData.stargazers_count.toLocaleString()}</span>
+  if (isError) return <span {...props}>{defaultData.repo.stars.toLocaleString()}</span>
 
-  return <span {...props}>{data?.stargazers_count.toLocaleString()}</span>
+  return <span {...props}>{data?.repo.stars.toLocaleString()}</span>
 }
 
 export default GithubStar

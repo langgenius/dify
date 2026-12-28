@@ -1,30 +1,15 @@
-from typing import Literal
+from collections.abc import Mapping
+from typing import Any, Literal, NamedTuple, Self
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
+from core.rag.index_processor.constant.index_type import IndexTechniqueType
+from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from services.knowledge.entities.metadata import MetadataFilteringCondition
+from services.knowledge.entities.retrieval_settings import KeywordSetting, VectorSetting
 
-
-class IconInfo(BaseModel):
-    icon: str
-    icon_background: str | None = None
-    icon_type: str | None = None
-    icon_url: str | None = None
-
-
-class PipelineTemplateInfoEntity(BaseModel):
-    name: str
-    description: str
-    icon_info: IconInfo
-
-
-class RagPipelineDatasetCreateEntity(BaseModel):
-    name: str
-    description: str
-    icon_info: IconInfo
-    permission: str
-    partial_member_list: list[dict[str, str]] | None = None
-    yaml_content: str | None = None
+CURRENT_DSL_VERSION = "0.1.0"
 
 
 class RerankingModelConfig(BaseModel):
@@ -36,48 +21,25 @@ class RerankingModelConfig(BaseModel):
     reranking_model_name: str | None = ""
 
 
-class VectorSetting(BaseModel):
-    """
-    Vector Setting.
-    """
-
-    vector_weight: float
-    embedding_provider_name: str
-    embedding_model_name: str
-
-
-class KeywordSetting(BaseModel):
-    """
-    Keyword Setting.
-    """
-
-    keyword_weight: float
-
-
 class WeightedScoreConfig(BaseModel):
     """
     Weighted score Config.
     """
 
+    weight_type: str | None = Field(default=None, exclude_if=lambda value: value is None)
     vector_setting: VectorSetting | None
     keyword_setting: KeywordSetting | None
 
 
-class EmbeddingSetting(BaseModel):
-    """
-    Embedding Setting.
-    """
-
-    embedding_provider_name: str
-    embedding_model_name: str
+class IconInfo(BaseModel):
+    icon: str
+    icon_background: str | None = None
+    icon_type: str | None = None
+    icon_url: str | None = None
 
 
-class EconomySetting(BaseModel):
-    """
-    Economy Setting.
-    """
-
-    keyword_number: int
+def default_pipeline_dataset_icon() -> IconInfo:
+    return IconInfo(icon="📙", icon_background="#FFF4ED", icon_type="emoji")
 
 
 class RetrievalSetting(BaseModel):
@@ -93,16 +55,19 @@ class RetrievalSetting(BaseModel):
     reranking_enable: bool | None = True
     reranking_model: RerankingModelConfig | None = None
     weights: WeightedScoreConfig | None = None
+    metadata_filtering_conditions: MetadataFilteringCondition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
-
-class IndexMethod(BaseModel):
-    """
-    Knowledge Index Setting.
-    """
-
-    indexing_technique: Literal["high_quality", "economy"]
-    embedding_setting: EmbeddingSetting
-    economy_setting: EconomySetting
+    @classmethod
+    def from_dataset(cls, settings: Mapping[str, Any], indexing_technique: str | None) -> Self:
+        """Validate stored settings for a workflow node, preserving the original dataset mapping."""
+        retrieval = dict(settings)
+        if retrieval.get("weights") == {}:
+            retrieval["weights"] = None
+        if indexing_technique == IndexTechniqueType.ECONOMY:
+            retrieval["search_method"] = RetrievalMethod.KEYWORD_SEARCH
+        return cls.model_validate(retrieval)
 
 
 class KnowledgeConfiguration(BaseModel):
@@ -117,18 +82,17 @@ class KnowledgeConfiguration(BaseModel):
     keyword_number: int | None = 10
     retrieval_model: RetrievalSetting
     # add summary index setting
-    summary_index_setting: dict | None = None
+    summary_index_setting: SummaryIndexSettingDict | None = None
 
-    @field_validator("embedding_model_provider", mode="before")
+    @field_validator("embedding_model_provider", "embedding_model", mode="before")
     @classmethod
-    def validate_embedding_model_provider(cls, v):
+    def validate_embedding_model_fields(cls, v: str | None) -> str:
         if v is None:
             return ""
         return v
 
-    @field_validator("embedding_model", mode="before")
-    @classmethod
-    def validate_embedding_model(cls, v):
-        if v is None:
-            return ""
-        return v
+
+class PublishedTemplateContent(NamedTuple):
+    version_id: str
+    chunk_structure: str
+    yaml_content: str

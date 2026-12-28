@@ -5,6 +5,10 @@ class ToolProviderNotFoundError(ValueError):
     pass
 
 
+class BuiltinToolNotFoundError(ToolProviderNotFoundError):
+    """A known built-in provider no longer declares the requested operation."""
+
+
 class ToolNotFoundError(ValueError):
     pass
 
@@ -35,6 +39,17 @@ class ToolSSRFError(ValueError):
 
 class ToolCredentialPolicyViolationError(ValueError):
     pass
+
+
+class ApiToolProviderNotFoundError(ValueError):
+    error_code = "api_tool_provider_not_found"
+    provider_name: str
+    tenant_id: str
+
+    def __init__(self, provider_name: str, tenant_id: str):
+        self.provider_name = provider_name
+        self.tenant_id = tenant_id
+        super().__init__(f"api provider {provider_name} does not exist")
 
 
 class ToolEngineInvokeError(Exception):

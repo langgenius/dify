@@ -1,6 +1,5 @@
 import type { ColorPickerProps } from './color-picker'
 import type { OperatorProps } from './operator'
-import { memo } from 'react'
 import ColorPicker from './color-picker'
 import Command from './command'
 import Divider from './divider'
@@ -18,11 +17,13 @@ const Toolbar = ({
   onShowAuthorChange,
 }: ToolbarProps) => {
   return (
-    <div className="inline-flex items-center rounded-lg border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-sm">
-      <ColorPicker
-        theme={theme}
-        onThemeChange={onThemeChange}
-      />
+    <div
+      role="presentation"
+      className="nodrag nopan nowheel inline-flex items-center rounded-lg border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-sm"
+      onMouseDown={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <ColorPicker theme={theme} onThemeChange={onThemeChange} />
       <Divider />
       <FontSizeSelector />
       <Divider />
@@ -45,4 +46,4 @@ const Toolbar = ({
   )
 }
 
-export default memo(Toolbar)
+export default Toolbar

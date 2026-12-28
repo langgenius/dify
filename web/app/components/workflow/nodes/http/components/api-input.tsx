@@ -1,12 +1,8 @@
-'use client'
-import type { FC } from 'react'
 import type { Var } from '../../../types'
-import { RiArrowDownSLine } from '@remixicon/react'
-import * as React from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
-import { cn } from '@/utils/classnames'
 import { VarType } from '../../../types'
 import Selector from '../../_base/components/selector'
 import useAvailableVarList from '../../_base/hooks/use-available-var-list'
@@ -29,54 +25,68 @@ type Props = {
   onUrlChange: (url: string) => void
 }
 
-const ApiInput: FC<Props> = ({
-  nodeId,
-  readonly,
-  method,
-  onMethodChange,
-  url,
-  onUrlChange,
-}) => {
-  const { t } = useTranslation()
+const ApiInput = ({ nodeId, readonly, method, onMethodChange, url, onUrlChange }: Props) => {
+  const { t } = useTranslation(['workflowIntegrations'])
 
   const [isFocus, setIsFocus] = useState(false)
   const { availableVars, availableNodesWithParent } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,
     filterVar: (varPayload: Var) => {
-      return [VarType.string, VarType.number, VarType.secret].includes(varPayload.type)
+      const textVariableTypes: readonly VarType[] = [VarType.string, VarType.number, VarType.secret]
+
+      return textVariableTypes.includes(varPayload.type)
     },
   })
 
   return (
-    <div className="flex items-start  space-x-1">
+    <div className="flex items-start space-x-1">
       <Selector
         value={method}
         onChange={onMethodChange}
         options={MethodOptions}
-        trigger={(
-          <div className={cn(readonly && 'cursor-pointer', 'flex h-8 shrink-0 items-center rounded-lg border border-components-button-secondary-border bg-components-button-secondary-bg px-2.5')}>
-            <div className="w-12 pl-0.5 text-xs font-medium uppercase leading-[18px] text-text-primary">{method}</div>
-            {!readonly && <RiArrowDownSLine className="ml-1 h-3.5 w-3.5 text-text-secondary" />}
-          </div>
-        )}
-        popupClassName="top-[34px] w-[108px]"
+        trigger={
+          <span
+            className={cn(
+              readonly && 'cursor-pointer',
+              'flex h-8 shrink-0 items-center rounded-lg border border-components-button-secondary-border bg-components-button-secondary-bg px-2.5',
+            )}
+          >
+            <span className="w-12 ps-0.5 text-xs leading-4.5 font-medium text-text-primary uppercase">
+              {method}
+            </span>
+            {!readonly && (
+              <span
+                aria-hidden="true"
+                className="ms-1 i-ri-arrow-down-s-line size-3.5 text-text-secondary"
+              />
+            )}
+          </span>
+        }
+        popupClassName="w-27"
         showChecked
         readonly={readonly}
       />
 
       <Input
         instanceId="http-api-url"
-        className={cn(isFocus ? 'border-components-input-border-active bg-components-input-bg-active shadow-xs' : 'border-components-input-border-hover bg-components-input-bg-normal', 'w-0 grow rounded-lg border px-3 py-[6px]')}
+        className={cn(
+          isFocus
+            ? 'border-components-input-border-active bg-components-input-bg-active shadow-xs'
+            : 'border-components-input-border-hover bg-components-input-bg-normal',
+          'w-0 grow rounded-lg border px-3 py-1.5',
+        )}
         value={url}
         onChange={onUrlChange}
         readOnly={readonly}
         nodesOutputVars={availableVars}
         availableNodes={availableNodesWithParent}
         onFocusChange={setIsFocus}
-        placeholder={!readonly ? t('nodes.http.apiPlaceholder', { ns: 'workflow' })! : ''}
-        placeholderClassName="!leading-[21px]"
+        placeholder={
+          !readonly ? t(($) => $['nodes.http.apiPlaceholder'], { ns: 'workflowIntegrations' }) : ''
+        }
+        placeholderClassName="truncate leading-[21px]!"
       />
     </div>
   )
 }
-export default React.memo(ApiInput)
+export default ApiInput

@@ -1,220 +1,199 @@
-import {
-  RiCheckboxCircleLine,
-  RiCloseLine,
-  RiErrorWarningLine,
-} from '@remixicon/react'
-import {
-  memo,
-  useState,
-} from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle } from '@/app/components/base/icons/src/vender/line/alertsAndFeedback'
-import {
-  ClockPlay,
-  ClockPlaySlim,
-} from '@/app/components/base/icons/src/vender/line/time'
-import Loading from '@/app/components/base/loading'
-import {
-  PortalToFollowElem,
-  PortalToFollowElemContent,
-  PortalToFollowElemTrigger,
-} from '@/app/components/base/portal-to-follow-elem'
-import Tooltip from '@/app/components/base/tooltip'
-import { useInputFieldPanel } from '@/app/components/rag-pipeline/hooks'
-import {
-  useStore,
-  useWorkflowStore,
-} from '@/app/components/workflow/store'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { useInputFieldPanel } from '@/app/components/rag-pipeline/hooks/use-input-field-panel'
+import { editorResourceAtom, isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import { useWorkflowRunHistory } from '@/service/use-workflow'
-import { cn } from '@/utils/classnames'
-import {
-  useIsChatMode,
-  useNodesInteractions,
-  useWorkflowInteractions,
-  useWorkflowRun,
-} from '../hooks'
+import { workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
+import { useNodesInteractions } from '../hooks/use-nodes-interactions'
+import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
+import { useWorkflowRun } from '../hooks/use-workflow-run'
 import { ControlMode, WorkflowRunningStatus } from '../types'
-import { formatWorkflowRunIdentifier } from '../utils'
+import { formatWorkflowRunIdentifier } from '../utils/common'
+
+// Only chatflow runs carry a conversation id.
+const getRunConversationId = (run: { id: string; conversation_id?: string | null }) =>
+  run.conversation_id ?? undefined
 
 export type ViewHistoryProps = {
   withText?: boolean
   onClearLogAndMessageModal?: () => void
-  historyUrl?: string
 }
-const ViewHistory = ({
-  withText,
-  onClearLogAndMessageModal,
-  historyUrl,
-}: ViewHistoryProps) => {
-  const { t } = useTranslation()
-  const isChatMode = useIsChatMode()
+const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) => {
+  const { t } = useTranslation(['common', 'workflow'])
+  const resource = useAtomValue(editorResourceAtom)
+  const isApp = resource.kind === 'app'
+  const isChatflow = useAtomValue(isChatflowAtom)
   const [open, setOpen] = useState(false)
   const { formatTimeFromNow } = useFormatTimeFromNow()
-  const {
-    handleNodesCancelSelected,
-  } = useNodesInteractions()
-  const {
-    handleCancelDebugAndPreviewPanel,
-  } = useWorkflowInteractions()
+  const { handleNodesCancelSelected } = useNodesInteractions()
+  const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
   const workflowStore = useWorkflowStore()
-  const setControlMode = useStore(s => s.setControlMode)
-  const historyWorkflowData = useStore(s => s.historyWorkflowData)
+  const setControlMode = useStore((s) => s.setControlMode)
+  const historyWorkflowData = useStore((s) => s.historyWorkflowData)
   const { handleBackupDraft } = useWorkflowRun()
   const { closeAllInputFieldPanels } = useInputFieldPanel()
 
-  const shouldFetchHistory = open && !!historyUrl
-  const {
-    data,
-    isLoading,
-  } = useWorkflowRunHistory(historyUrl, shouldFetchHistory)
+  const { data, isLoading } = useQuery({
+    ...workflowRunHistoryQueryOptions(resource),
+    enabled: open,
+  })
 
   return (
-    (
-      <PortalToFollowElem
-        placement={withText ? 'bottom-start' : 'bottom-end'}
-        offset={{
-          mainAxis: 4,
-          crossAxis: withText ? -8 : 10,
-        }}
-        open={open}
-        onOpenChange={setOpen}
-      >
-        <PortalToFollowElemTrigger onClick={() => setOpen(v => !v)}>
-          {
-            withText && (
-              <div className={cn(
+    <Popover open={open} onOpenChange={setOpen}>
+      {withText ? (
+        <PopoverTrigger
+          render={
+            <button
+              type="button"
+              className={cn(
                 'flex h-8 items-center rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 shadow-xs',
-                'cursor-pointer text-[13px] font-medium text-components-button-secondary-text hover:bg-components-button-secondary-bg-hover',
-                open && 'bg-components-button-secondary-bg-hover',
+                'text-[13px] font-medium text-components-button-secondary-text hover:bg-components-button-secondary-bg-hover',
+                'data-popup-open:bg-components-button-secondary-bg-hover',
               )}
-              >
-                <ClockPlay
-                  className="mr-1 h-4 w-4"
-                />
-                {t('common.showRunHistory', { ns: 'workflow' })}
-              </div>
-            )
+            >
+              <span className="me-1 i-custom-vender-line-time-clock-play size-4" />
+              {t(($) => $['common.showRunHistory'], { ns: 'workflow' })}
+            </button>
           }
-          {
-            !withText && (
-              <Tooltip
-                popupContent={t('common.viewRunHistory', { ns: 'workflow' })}
-              >
-                <div
-                  className={cn('group flex h-7 w-7 cursor-pointer items-center justify-center rounded-md hover:bg-state-accent-hover', open && 'bg-state-accent-hover')}
+        />
+      ) : (
+        <Tooltip>
+          <TooltipTrigger render={<div className="flex" />}>
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={t(($) => $['common.viewRunHistory'], { ns: 'workflow' })}
+                  className="group flex size-7 items-center justify-center rounded-md hover:bg-state-accent-hover data-popup-open:bg-state-accent-hover"
                   onClick={() => {
                     onClearLogAndMessageModal?.()
                   }}
                 >
-                  <ClockPlay className={cn('h-4 w-4 group-hover:text-components-button-secondary-accent-text', open ? 'text-components-button-secondary-accent-text' : 'text-components-button-ghost-text')} />
-                </div>
-              </Tooltip>
-            )
-          }
-        </PortalToFollowElemTrigger>
-        <PortalToFollowElemContent className="z-[12]">
-          <div
-            className="ml-2 flex w-[240px] flex-col overflow-y-auto rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
-            style={{
-              maxHeight: 'calc(2 / 3 * 100vh)',
-            }}
-          >
-            <div className="sticky top-0 flex items-center justify-between bg-components-panel-bg px-4 pt-3 text-base font-semibold text-text-primary">
-              <div className="grow">{t('common.runHistory', { ns: 'workflow' })}</div>
-              <div
-                className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center"
-                onClick={() => {
-                  onClearLogAndMessageModal?.()
-                  setOpen(false)
-                }}
-              >
-                <RiCloseLine className="h-4 w-4 text-text-tertiary" />
-              </div>
-            </div>
-            {
-              isLoading && (
-                <div className="flex h-10 items-center justify-center">
-                  <Loading />
-                </div>
-              )
-            }
-            {
-              !isLoading && (
-                <div className="p-2">
-                  {
-                    !data?.data.length && (
-                      <div className="py-12">
-                        <ClockPlaySlim className="mx-auto mb-2 h-8 w-8 text-text-quaternary" />
-                        <div className="text-center text-[13px] text-text-quaternary">
-                          {t('common.notRunning', { ns: 'workflow' })}
-                        </div>
-                      </div>
-                    )
-                  }
-                  {
-                    data?.data.map(item => (
-                      <div
-                        key={item.id}
-                        className={cn(
-                          'mb-0.5 flex cursor-pointer rounded-lg px-2 py-[7px] hover:bg-state-base-hover',
-                          item.id === historyWorkflowData?.id && 'bg-state-accent-hover hover:bg-state-accent-hover',
-                        )}
-                        onClick={() => {
-                          workflowStore.setState({
-                            historyWorkflowData: item,
-                            showInputsPanel: false,
-                            showEnvPanel: false,
-                          })
-                          closeAllInputFieldPanels()
-                          handleBackupDraft()
-                          setOpen(false)
-                          handleNodesCancelSelected()
-                          handleCancelDebugAndPreviewPanel()
-                          setControlMode(ControlMode.Hand)
-                        }}
-                      >
-                        {
-                          !isChatMode && item.status === WorkflowRunningStatus.Stopped && (
-                            <AlertTriangle className="mr-1.5 mt-0.5 h-3.5 w-3.5 text-[#F79009]" />
-                          )
-                        }
-                        {
-                          !isChatMode && item.status === WorkflowRunningStatus.Failed && (
-                            <RiErrorWarningLine className="mr-1.5 mt-0.5 h-3.5 w-3.5 text-[#F04438]" />
-                          )
-                        }
-                        {
-                          !isChatMode && item.status === WorkflowRunningStatus.Succeeded && (
-                            <RiCheckboxCircleLine className="mr-1.5 mt-0.5 h-3.5 w-3.5 text-[#12B76A]" />
-                          )
-                        }
-                        <div>
-                          <div
-                            className={cn(
-                              'flex items-center text-[13px] font-medium leading-[18px] text-text-primary',
-                              item.id === historyWorkflowData?.id && 'text-text-accent',
-                            )}
-                          >
-                            {`Test ${isChatMode ? 'Chat' : 'Run'}${formatWorkflowRunIdentifier(item.finished_at)}`}
-                          </div>
-                          <div className="flex items-center text-xs leading-[18px] text-text-tertiary">
-                            {item.created_by_account?.name}
-                            {' '}
-                            ·
-                            {formatTimeFromNow((item.finished_at || item.created_at) * 1000)}
-                          </div>
-                        </div>
-                      </div>
-                    ))
-                  }
-                </div>
-              )
-            }
+                  <span className="i-custom-vender-line-time-clock-play size-4 text-components-button-ghost-text group-hover:text-components-button-secondary-accent-text group-data-popup-open:text-components-button-secondary-accent-text" />
+                </button>
+              }
+            />
+          </TooltipTrigger>
+          <TooltipContent>
+            {t(($) => $['common.viewRunHistory'], { ns: 'workflow' })}
+          </TooltipContent>
+        </Tooltip>
+      )}
+      <PopoverContent
+        align={withText ? 'start' : 'end'}
+        sideOffset={4}
+        alignOffset={withText ? -8 : 10}
+        className="border-none bg-transparent shadow-none"
+      >
+        <div
+          className="ms-2 flex w-60 flex-col overflow-y-auto rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
+          style={{
+            maxHeight: 'calc(2 / 3 * 100vh)',
+          }}
+        >
+          <div className="sticky top-0 flex items-center justify-between bg-components-panel-bg px-4 pt-3 text-base font-semibold text-text-primary">
+            <div className="grow">{t(($) => $['common.runHistory'], { ns: 'workflow' })}</div>
+            <button
+              type="button"
+              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+              className="flex size-6 shrink-0 items-center justify-center"
+              onClick={() => {
+                onClearLogAndMessageModal?.()
+                setOpen(false)
+              }}
+            >
+              <span className="i-ri-close-line size-4 text-text-tertiary" />
+            </button>
           </div>
-        </PortalToFollowElemContent>
-      </PortalToFollowElem>
-    )
+          {isLoading && (
+            <div className="flex h-10 items-center justify-center">
+              <LoadingPlaceholder />
+            </div>
+          )}
+          {!isLoading && (
+            <div className="p-2">
+              {!data?.data.length && (
+                <div className="py-12">
+                  <span className="mx-auto mb-2 i-custom-vender-line-time-clock-play-slim size-8 text-text-quaternary" />
+                  <div className="text-center text-[13px] text-text-quaternary">
+                    {t(($) => $['common.notRunning'], { ns: 'workflow' })}
+                  </div>
+                </div>
+              )}
+              {data?.data.map((item) => {
+                const status = item.status ?? ''
+                const finishedAt = item.finished_at ?? undefined
+                const isInterrupted =
+                  status === WorkflowRunningStatus.Stopped ||
+                  status === WorkflowRunningStatus.Paused
+                return (
+                  <button
+                    type="button"
+                    key={item.id}
+                    className={cn(
+                      'mb-0.5 flex w-full rounded-lg px-2 py-1.75 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+                      item.id === historyWorkflowData?.id &&
+                        'bg-state-accent-hover hover:bg-state-accent-hover',
+                    )}
+                    onClick={() => {
+                      workflowStore.setState({
+                        historyWorkflowData: {
+                          id: item.id,
+                          status,
+                          conversation_id: getRunConversationId(item),
+                          finished_at: finishedAt,
+                        },
+                        showInputsPanel: false,
+                        showEnvPanel: false,
+                      })
+                      closeAllInputFieldPanels()
+                      // Exclude the active app run's node and edge status from the draft snapshot.
+                      if (isApp) handleCancelDebugAndPreviewPanel()
+                      handleBackupDraft()
+                      setOpen(false)
+                      handleNodesCancelSelected()
+                      if (!isApp) handleCancelDebugAndPreviewPanel()
+                      setControlMode(ControlMode.Hand)
+                    }}
+                  >
+                    {!isChatflow && isInterrupted && (
+                      <span className="me-1.5 mt-0.5 i-custom-vender-line-alertsAndFeedback-alert-triangle h-3.5 w-3.5 text-[#F79009]" />
+                    )}
+                    {!isChatflow && status === WorkflowRunningStatus.Failed && (
+                      <span className="me-1.5 mt-0.5 i-ri-error-warning-line h-3.5 w-3.5 text-[#F04438]" />
+                    )}
+                    {!isChatflow && status === WorkflowRunningStatus.Succeeded && (
+                      <span className="me-1.5 mt-0.5 i-ri-checkbox-circle-line h-3.5 w-3.5 text-[#12B76A]" />
+                    )}
+                    <div>
+                      <div
+                        className={cn(
+                          'flex items-center text-[13px] leading-4.5 font-medium text-text-primary',
+                          item.id === historyWorkflowData?.id && 'text-text-accent',
+                        )}
+                      >
+                        {`Test ${isChatflow ? 'Chat' : 'Run'}${formatWorkflowRunIdentifier(finishedAt, status || undefined)}`}
+                      </div>
+                      <div className="flex items-center text-xs leading-4.5 text-text-tertiary">
+                        {item.created_by_account?.name} ·
+                        {formatTimeFromNow((finishedAt || item.created_at || 0) * 1000)}
+                      </div>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }
 

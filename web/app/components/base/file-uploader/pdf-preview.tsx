@@ -1,109 +1,147 @@
-import type { FC } from 'react'
-import { RiCloseLine, RiZoomInLine, RiZoomOutLine } from '@remixicon/react'
+import type { RefObject } from 'react'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { getHotkeyManager } from '@tanstack/react-hotkeys'
 import { noop } from 'es-toolkit/function'
-import { t } from 'i18next'
-import * as React from 'react'
-import { useState } from 'react'
-import { createPortal } from 'react-dom'
-import { useHotkeys } from 'react-hotkeys-hook'
-import { PdfHighlighter, PdfLoader } from 'react-pdf-highlighter'
-import Loading from '@/app/components/base/loading'
-import Tooltip from '@/app/components/base/tooltip'
-import useBreakpoints, { MediaType } from '@/hooks/use-breakpoints'
-import 'react-pdf-highlighter/dist/style.css'
+import { useEffect, useEffectEvent, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { basePath } from '@/utils/var'
+import { PdfHighlighter, PdfLoader } from './pdf-highlighter-adapter'
 
 type PdfPreviewProps = {
   url: string
-  onCancel: () => void
+  popupRef: RefObject<HTMLDivElement | null>
 }
 
-const PdfPreview: FC<PdfPreviewProps> = ({
-  url,
-  onCancel,
-}) => {
-  const media = useBreakpoints()
+const previewControlButtonClassName =
+  'border border-white/15 bg-black/75 text-text-primary-on-surface backdrop-blur-sm hover:border-white/30 hover:bg-black/90 hover:text-text-primary-on-surface'
+
+export function PdfPreview({ url, popupRef }: PdfPreviewProps) {
+  const { t } = useTranslation(['common'])
   const [scale, setScale] = useState(1)
-  const [position, setPosition] = useState({ x: 0, y: 0 })
-  const isMobile = media === MediaType.mobile
 
   const zoomIn = () => {
-    setScale(prevScale => Math.min(prevScale * 1.2, 15))
-    setPosition({ x: position.x - 50, y: position.y - 50 })
+    setScale((prevScale) => Math.min(prevScale * 1.2, 15))
   }
 
   const zoomOut = () => {
-    setScale((prevScale) => {
-      const newScale = Math.max(prevScale / 1.2, 0.5)
-      if (newScale === 1)
-        setPosition({ x: 0, y: 0 })
-      else
-        setPosition({ x: position.x + 50, y: position.y + 50 })
-
-      return newScale
-    })
+    setScale((prevScale) => Math.max(prevScale / 1.2, 0.5))
   }
 
-  useHotkeys('esc', onCancel)
-  useHotkeys('up', zoomIn)
-  useHotkeys('down', zoomOut)
+  const handleZoomIn = useEffectEvent(zoomIn)
+  const handleZoomOut = useEffectEvent(zoomOut)
 
-  return createPortal(
-    <div
-      className={`fixed inset-0 z-[1000] flex items-center justify-center bg-black/80 ${!isMobile && 'p-8'}`}
-      onClick={e => e.stopPropagation()}
-      tabIndex={-1}
-    >
+  useEffect(() => {
+    const target = popupRef.current
+    if (!target) return
+    // React hotkeys run at document, beyond DialogPopup's arrow propagation boundary.
+    const manager = getHotkeyManager()
+    const zoomInHotkey = manager.register(
+      'ArrowUp',
+      (event) => {
+        if (event.defaultPrevented || event.isComposing) return
+        event.preventDefault()
+        event.stopPropagation()
+        handleZoomIn()
+      },
+      {
+        target,
+        ignoreInputs: true,
+        preventDefault: false,
+        stopPropagation: false,
+      },
+    )
+    const zoomOutHotkey = manager.register(
+      'ArrowDown',
+      (event) => {
+        if (event.defaultPrevented || event.isComposing) return
+        event.preventDefault()
+        event.stopPropagation()
+        handleZoomOut()
+      },
+      {
+        target,
+        ignoreInputs: true,
+        preventDefault: false,
+        stopPropagation: false,
+      },
+    )
+    return () => {
+      zoomInHotkey.unregister()
+      zoomOutHotkey.unregister()
+    }
+  }, [popupRef])
+
+  const zoomOutLabel = t(($) => $['operation.zoomOut'], { ns: 'common' })
+  const zoomInLabel = t(($) => $['operation.zoomIn'], { ns: 'common' })
+
+  return (
+    <>
       <div
-        className="h-[95vh] max-h-full w-[100vw] max-w-full overflow-hidden"
-        style={{ transform: `scale(${scale})`, transformOrigin: 'center', scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+        tabIndex={-1}
+        className="h-[95vh] max-h-full w-screen max-w-full overflow-hidden"
+        style={{
+          transform: `scale(${scale})`,
+          transformOrigin: 'center',
+          scrollbarWidth: 'none',
+          msOverflowStyle: 'none',
+        }}
       >
         <PdfLoader
-          workerSrc="/pdf.worker.min.mjs"
+          workerSrc={`${basePath}/pdf.worker.min.mjs`}
           url={url}
-          beforeLoad={<div className="flex h-64 items-center justify-center"><Loading type="app" /></div>}
+          beforeLoad={<LoadingPlaceholder className="h-64" />}
         >
           {(pdfDocument) => {
             return (
               <PdfHighlighter
                 pdfDocument={pdfDocument}
-                enableAreaSelection={event => event.altKey}
+                enableAreaSelection={(event) => event.altKey}
                 scrollRef={noop}
                 onScrollChange={noop}
                 onSelectionFinished={() => null}
-                highlightTransform={() => { return <div /> }}
+                highlightTransform={() => {
+                  return <div />
+                }}
                 highlights={[]}
               />
             )
           }}
         </PdfLoader>
       </div>
-      <Tooltip popupContent={t('operation.zoomOut', { ns: 'common' })}>
-        <div
-          className="absolute right-24 top-6 flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg"
-          onClick={zoomOut}
-        >
-          <RiZoomOutLine className="h-4 w-4 text-gray-500" />
-        </div>
-      </Tooltip>
-      <Tooltip popupContent={t('operation.zoomIn', { ns: 'common' })}>
-        <div
-          className="absolute right-16 top-6 flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg"
-          onClick={zoomIn}
-        >
-          <RiZoomInLine className="h-4 w-4 text-gray-500" />
-        </div>
-      </Tooltip>
-      <Tooltip popupContent={t('operation.cancel', { ns: 'common' })}>
-        <div
-          className="absolute right-6 top-6 flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg bg-white/8 backdrop-blur-[2px]"
-          onClick={onCancel}
-        >
-          <RiCloseLine className="h-4 w-4 text-gray-500" />
-        </div>
-      </Tooltip>
-    </div>,
-    document.body,
+      <div className="absolute inset-e-16 top-6 flex items-center gap-1.5">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <IconButton
+                size="lg"
+                aria-label={zoomOutLabel}
+                className={previewControlButtonClassName}
+                onClick={zoomOut}
+              >
+                <span aria-hidden className="i-ri-zoom-out-line size-4" />
+              </IconButton>
+            }
+          />
+          <TooltipContent>{zoomOutLabel}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <IconButton
+                size="lg"
+                aria-label={zoomInLabel}
+                className={previewControlButtonClassName}
+                onClick={zoomIn}
+              >
+                <span aria-hidden className="i-ri-zoom-in-line size-4" />
+              </IconButton>
+            }
+          />
+          <TooltipContent>{zoomInLabel}</TooltipContent>
+        </Tooltip>
+      </div>
+    </>
   )
 }
-
-export default PdfPreview

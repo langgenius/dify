@@ -1,74 +1,204 @@
-import type { LLMNodeType } from '@/app/components/workflow/nodes/llm/types'
-import type { ToolNodeType } from '@/app/components/workflow/nodes/tool/types'
-import type { TryAppInfo } from '@/service/try-app'
+import type {
+  AgentAppComposerResponse,
+  TrialAppDetailResponse,
+} from '@dify/contracts/api/console/trial-apps/types.gen'
 import type { AgentTool } from '@/types/app'
-import { uniqBy } from 'es-toolkit/compat'
+import { useQuery } from '@tanstack/react-query'
+import uniqBy from 'es-toolkit/compat/uniqBy'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { MARKETPLACE_API_PREFIX } from '@/config'
-import { useGetTryAppFlowPreview } from '@/service/use-try-app'
+import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
+import { consoleQuery } from '@/service/console'
 
 type Params = {
-  appDetail: TryAppInfo
+  appDetail: TrialAppDetailResponse
   appId: string
+  agentComposer?: AgentAppComposerResponse
 }
 
 type RequirementItem = {
+  key: string
   name: string
   iconUrl: string
-}
-const getIconUrl = (provider: string, tool: string) => {
-  return `${MARKETPLACE_API_PREFIX}/plugins/${provider}/${tool}/icon`
+  category: ProviderType
 }
 
-const useGetRequirements = ({ appDetail, appId }: Params) => {
+type ProviderType = 'model' | 'tool'
+
+type ProviderInfo = {
+  organization: string
+  providerName: string
+}
+
+const PROVIDER_PLUGIN_ALIASES: Record<ProviderType, Record<string, string>> = {
+  model: {
+    google: 'gemini',
+  },
+  tool: {
+    stepfun: 'stepfun_tool',
+    jina: 'jina_tool',
+    siliconflow: 'siliconflow_tool',
+    gitee_ai: 'gitee_ai_tool',
+  },
+}
+
+const parseProviderId = (providerId: string): ProviderInfo | null => {
+  const segments = providerId.split('/').filter(Boolean)
+  if (!segments.length) return null
+
+  if (segments.length === 1) {
+    return {
+      organization: 'langgenius',
+      providerName: segments[0]!,
+    }
+  }
+
+  return {
+    organization: segments[0]!,
+    providerName: segments[1]!,
+  }
+}
+
+const getPluginName = (providerName: string, type: ProviderType) => {
+  return PROVIDER_PLUGIN_ALIASES[type][providerName] || providerName
+}
+
+const getProviderIcon = (providerId: string, category: ProviderType) => {
+  const parsed = parseProviderId(providerId)
+  return parsed
+    ? getMarketplacePluginIconUrl(
+        `${parsed.organization}/${parsed.organization === 'langgenius' ? getPluginName(parsed.providerName, category) : parsed.providerName}`,
+      )
+    : ''
+}
+
+const modelRequirement = (name: string, provider: string): RequirementItem => ({
+  key: JSON.stringify(['model', provider, name]),
+  name,
+  category: 'model',
+  iconUrl: getProviderIcon(provider, 'model'),
+})
+
+type ToolReference = {
+  provider_type?: string
+  provider_id?: string | null
+  provider?: string | null
+  plugin_id?: string | null
+  tool_name?: string | null
+}
+
+const toolRequirement = (name: string, tool: ToolReference): RequirementItem => {
+  const provider = tool.provider_id || tool.provider || tool.plugin_id || ''
+  const packageId = tool.plugin_id || provider
+  const type = tool.provider_type
+  const publicProvider =
+    type === 'builtin' || type === 'plugin' || (!type && packageId.includes('/'))
+  return {
+    key: JSON.stringify(['tool', type, provider, tool.tool_name || name]),
+    name,
+    category: 'tool',
+    iconUrl: publicProvider ? getProviderIcon(packageId, 'tool') : '',
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+const getGraphNodes = (graph: unknown): unknown[] => {
+  if (!isRecord(graph) || !Array.isArray(graph.nodes)) return []
+
+  return graph.nodes
+}
+
+const isAgentTool = (value: unknown): value is AgentTool => {
+  if (!isRecord(value)) return false
+
+  return (
+    typeof value.provider_id === 'string' &&
+    typeof value.tool_label === 'string' &&
+    value.enabled === true
+  )
+}
+
+const hasLLMRequirementData = (
+  value: unknown,
+): value is { model: { name: string; provider: string } } => {
+  if (!isRecord(value) || !isRecord(value.model)) return false
+
+  return typeof value.model.name === 'string' && typeof value.model.provider === 'string'
+}
+
+const hasToolRequirementData = (
+  value: unknown,
+): value is { provider_id: string; tool_label: string } & ToolReference => {
+  if (!isRecord(value)) return false
+
+  return (
+    typeof value.provider_id === 'string' &&
+    typeof value.tool_label === 'string' &&
+    (value.provider_type === undefined || typeof value.provider_type === 'string') &&
+    (value.tool_name == null || typeof value.tool_name === 'string') &&
+    (value.plugin_id == null || typeof value.plugin_id === 'string')
+  )
+}
+
+const useGetRequirements = ({ appDetail, appId, agentComposer }: Params) => {
   const isBasic = ['chat', 'completion', 'agent-chat'].includes(appDetail.mode)
   const isAgent = appDetail.mode === 'agent-chat'
-  const isAdvanced = !isBasic
-  const { data: flowData } = useGetTryAppFlowPreview(appId, isBasic)
+  const isAdvanced = !isBasic && appDetail.mode !== 'agent'
+  const { data: flowData } = useQuery(
+    consoleQuery.trialApps.byAppId.workflows.get.queryOptions({
+      input: { params: { app_id: appId } },
+      enabled: isAdvanced,
+    }),
+  )
 
   const requirements: RequirementItem[] = []
-  if (isBasic) {
-    const modelProviderAndName = appDetail.model_config.model.provider.split('/')
-    const name = appDetail.model_config.model.provider.split('/').pop() || ''
-    requirements.push({
-      name,
-      iconUrl: getIconUrl(modelProviderAndName[0], modelProviderAndName[1]),
-    })
+  if (appDetail.mode === 'agent' && agentComposer) {
+    const agentModel = agentComposer.agent_soul.model
+    if (agentModel) requirements.push(modelRequirement(agentModel.model, agentModel.plugin_id))
+    for (const tool of agentComposer.agent_soul.tools?.dify_tools ?? []) {
+      const name =
+        tool.name || tool.tool_name || tool.provider || tool.provider_id || tool.plugin_id
+      if (tool.enabled !== false && name) requirements.push(toolRequirement(name, tool))
+    }
   }
-  if (isAgent) {
-    requirements.push(...appDetail.model_config.agent_mode.tools.filter(data => (data as AgentTool).enabled).map((data) => {
-      const tool = data as AgentTool
-      const modelProviderAndName = tool.provider_id.split('/')
-      return {
-        name: tool.tool_label,
-        iconUrl: getIconUrl(modelProviderAndName[0], modelProviderAndName[1]),
-      }
-    }))
+  const modelConfig = appDetail.model_config
+  const model = modelConfig?.model
+  if (isBasic && model) {
+    const modelProvider = model.provider
+    const name = model.provider.split('/').pop() || ''
+    requirements.push(modelRequirement(name, modelProvider))
   }
-  if (isAdvanced && flowData && flowData?.graph?.nodes?.length > 0) {
-    const nodes = flowData.graph.nodes
-    const llmNodes = nodes.filter(node => node.data.type === BlockEnum.LLM)
-    requirements.push(...llmNodes.map((node) => {
-      const data = node.data as LLMNodeType
-      const modelProviderAndName = data.model.provider.split('/')
-      return {
-        name: data.model.name,
-        iconUrl: getIconUrl(modelProviderAndName[0], modelProviderAndName[1]),
-      }
-    }))
+  if (isAgent && modelConfig?.agent_mode?.tools) {
+    requirements.push(
+      ...modelConfig.agent_mode.tools
+        .filter(isAgentTool)
+        .map((tool) => toolRequirement(tool.tool_label, tool)),
+    )
+  }
+  const nodes = getGraphNodes(flowData?.graph)
+  if (isAdvanced && nodes.length > 0) {
+    requirements.push(
+      ...nodes.flatMap((node) => {
+        const data = isRecord(node) && isRecord(node.data) ? node.data : null
+        if (data?.type !== BlockEnum.LLM || !hasLLMRequirementData(data)) return []
 
-    const toolNodes = nodes.filter(node => node.data.type === BlockEnum.Tool)
-    requirements.push(...toolNodes.map((node) => {
-      const data = node.data as ToolNodeType
-      const toolProviderAndName = data.provider_id.split('/')
-      return {
-        name: data.tool_label,
-        iconUrl: getIconUrl(toolProviderAndName[0], toolProviderAndName[1]),
-      }
-    }))
+        return [modelRequirement(data.model.name, data.model.provider)]
+      }),
+    )
+
+    requirements.push(
+      ...nodes.flatMap((node) => {
+        const data = isRecord(node) && isRecord(node.data) ? node.data : null
+        if (data?.type !== BlockEnum.Tool || !hasToolRequirementData(data)) return []
+
+        return [toolRequirement(data.tool_label, data)]
+      }),
+    )
   }
 
-  const uniqueRequirements = uniqBy(requirements, 'name')
+  const uniqueRequirements = uniqBy(requirements, 'key')
 
   return {
     requirements: uniqueRequirements,

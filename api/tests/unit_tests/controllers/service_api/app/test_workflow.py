@@ -1,0 +1,672 @@
+"""
+Unit tests for Service API Workflow controllers.
+
+Tests coverage for:
+- Workflow execution error handling
+- App mode validation for workflow endpoints
+- Workflow stop mechanism validation
+"""
+
+import json
+import sys
+import uuid
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from inspect import unwrap
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from flask import Flask
+from pytest_mock import MockerFixture
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.exceptions import BadRequest, NotFound
+
+from controllers.service_api.app.error import (
+    CompletionRequestError,
+    NotWorkflowAppError,
+    TriggerWorkflowServiceModeUnavailableError,
+    WorkflowVersionExecutionNotAllowedError,
+)
+from controllers.service_api.app.workflow import (
+    WorkflowAppLogApi,
+    WorkflowRunApi,
+    WorkflowRunByIdApi,
+    WorkflowRunDetailApi,
+    WorkflowRunResponse,
+    WorkflowTaskStopApi,
+)
+from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
+from enums import (
+    DeploymentEdition,
+)
+from enums.creator import CreatorUserRole
+from graphon.enums import WorkflowExecutionStatus
+from graphon.model_runtime.errors.invoke import InvokeRateLimitError as ProviderInvokeRateLimitError
+from models import Account
+from models.enums import WorkflowRunTriggeredFrom
+from models.model import App, AppMode, EndUser
+from models.workflow import WorkflowAppLog, WorkflowAppLogCreatedFrom, WorkflowRun, WorkflowType
+from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
+from services.billing_service import BillingService
+from services.errors.app import (
+    IsDraftWorkflowError,
+    PinnedWorkflowVersionNotAllowedError,
+    WorkflowNotFoundError,
+)
+from services.errors.app import (
+    TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
+)
+from services.errors.llm import InvokeRateLimitError
+from services.workflow_app_log_query_service import WorkflowAppLogQueryService
+from tests.helpers import billing_builders as builders
+
+
+class _AppGenerationBoundary:
+    def generate(self, **_kwargs: object) -> object:
+        raise AssertionError("the test must install its generation behavior")
+
+
+@dataclass(frozen=True)
+class _AppGenerationServices:
+    app_generation: _AppGenerationBoundary
+
+
+@pytest.fixture(autouse=True)
+def app_generation(monkeypatch: pytest.MonkeyPatch) -> _AppGenerationBoundary:
+    generator = _AppGenerationBoundary()
+    application_services = _AppGenerationServices(app_generation=generator)
+    monkeypatch.setattr(
+        sys.modules["controllers.service_api.app.workflow"],
+        "application_services",
+        lambda: application_services,
+    )
+    return generator
+
+
+def _default_workflow_inputs() -> dict[str, object]:
+    return {"input": "value"}
+
+
+def _make_workflow_run(
+    run_id: str = "run-1",
+    *,
+    tenant_id: str = "tenant-1",
+    app_id: str = "app-1",
+    workflow_id: str = "wf-1",
+    inputs: dict[str, object] | None = None,
+    outputs: dict[str, object] | None = None,
+    created_at: datetime | None = None,
+    finished_at: datetime | None = None,
+) -> WorkflowRun:
+    run = WorkflowRun(
+        id=run_id,
+        tenant_id=tenant_id,
+        app_id=app_id,
+        workflow_id=workflow_id,
+        type=WorkflowType.WORKFLOW,
+        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+        version="2026-01-01",
+        graph=json.dumps({"nodes": [], "edges": []}),
+        inputs=json.dumps(inputs if inputs is not None else _default_workflow_inputs()),
+        outputs=json.dumps(outputs if outputs is not None else {"output": "value"}),
+        status=WorkflowExecutionStatus.SUCCEEDED,
+        error=None,
+        elapsed_time=0.1,
+        total_tokens=10,
+        total_steps=1,
+        created_by_role=CreatorUserRole.END_USER,
+        created_by="end-user-1",
+        finished_at=finished_at or datetime(2026, 1, 1, tzinfo=UTC),
+        exceptions_count=0,
+    )
+    run.created_at = created_at or datetime(2026, 1, 1, tzinfo=UTC)
+    return run
+
+
+def _make_workflow_app_log(
+    *,
+    tenant_id: str = "tenant-1",
+    app_id: str = "app-1",
+    workflow_run_id: str = "log-run-1",
+) -> WorkflowAppLog:
+    log = WorkflowAppLog(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        workflow_id="wf-1",
+        workflow_run_id=workflow_run_id,
+        created_from=WorkflowAppLogCreatedFrom.SERVICE_API,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account-1",
+    )
+    log.id = "app-log-1"
+    log.created_at = datetime(2026, 1, 1, 1, 0, 3, tzinfo=UTC)
+    return log
+
+
+def _make_app_model(
+    *,
+    app_id: str = "app-1",
+    tenant_id: str = "tenant-1",
+    mode: AppMode = AppMode.WORKFLOW,
+) -> App:
+    app = App()
+    app.id = app_id
+    app.tenant_id = tenant_id
+    app.mode = mode
+    return app
+
+
+def _make_end_user(user_id: str = "end-user-1") -> EndUser:
+    end_user = EndUser()
+    end_user.id = user_id
+    return end_user
+
+
+def _persist_workflow_log(
+    sqlite_session: Session,
+    *,
+    tenant_id: str,
+    app_id: str,
+) -> None:
+    workflow_run_id = "log-run-1"
+    account = Account(name="Log Account", email="log-account@example.com")
+    account.id = "account-1"
+    sqlite_session.add_all(
+        [
+            account,
+            _make_workflow_run(
+                run_id=workflow_run_id,
+                tenant_id=tenant_id,
+                app_id=app_id,
+                created_at=datetime(2026, 1, 1, 1, tzinfo=UTC),
+                finished_at=datetime(2026, 1, 1, 1, 0, 2, tzinfo=UTC),
+            ),
+            _make_workflow_app_log(
+                tenant_id=tenant_id,
+                app_id=app_id,
+                workflow_run_id=workflow_run_id,
+            ),
+        ]
+    )
+    sqlite_session.commit()
+
+
+def _expected_workflow_log_pagination_payload() -> dict[str, object]:
+    return {
+        "page": 1,
+        "limit": 20,
+        "total": 1,
+        "has_more": False,
+        "data": [
+            {
+                "id": "app-log-1",
+                "workflow_run": {
+                    "id": "log-run-1",
+                    "version": "2026-01-01",
+                    "status": "succeeded",
+                    "triggered_from": "app-run",
+                    "error": None,
+                    "elapsed_time": 0.1,
+                    "total_tokens": 10,
+                    "total_steps": 1,
+                    "created_at": int(datetime(2026, 1, 1, 1).timestamp()),
+                    "finished_at": int(datetime(2026, 1, 1, 1, 0, 2).timestamp()),
+                    "exceptions_count": 0,
+                },
+                "details": None,
+                "created_from": "service-api",
+                "created_by_role": "account",
+                "created_by_account": {
+                    "id": "account-1",
+                    "name": "Log Account",
+                    "email": "log-account@example.com",
+                },
+                "created_by_end_user": None,
+                "created_at": int(datetime(2026, 1, 1, 1, 0, 3).timestamp()),
+            }
+        ],
+    }
+
+
+class TestWorkflowRunResponse:
+    def test_validates_workflow_run_object_shape_and_clears_paused_outputs(self) -> None:
+        run = _make_workflow_run(run_id="run-paused")
+        run.status = WorkflowExecutionStatus.PAUSED
+        run.outputs = json.dumps({"should": "not leak"})
+
+        result = WorkflowRunResponse.model_validate(run, from_attributes=True).model_dump(mode="json")
+
+        assert result == {
+            "id": "run-paused",
+            "workflow_id": "wf-1",
+            "status": "paused",
+            "inputs": '{"input": "value"}',
+            "outputs": {},
+            "error": None,
+            "total_steps": 1,
+            "total_tokens": 10,
+            "created_at": 1767225600,
+            "finished_at": 1767225600,
+            "elapsed_time": 0.1,
+        }
+
+
+class TestWorkflowRunRepository:
+    """Test workflow run repository interface."""
+
+    @pytest.mark.parametrize("sqlite_session", [(WorkflowRun,)], indirect=True)
+    def test_workflow_run_repository_get_by_id(self, sqlite_engine: Engine, sqlite_session: Session) -> None:
+        """Test repository lookup against committed tenant-scoped state."""
+        run = _make_workflow_run(run_id=str(uuid.uuid4()))
+        sqlite_session.add(run)
+        sqlite_session.commit()
+        from repositories.workflow.factory import WorkflowRepositoryFactory
+
+        repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(
+            sessionmaker(bind=sqlite_engine, expire_on_commit=False)
+        )
+
+        result = repo.get_workflow_run_by_id(tenant_id="tenant-1", app_id="app-1", run_id=run.id)
+
+        assert result is not None
+        assert result.id == run.id
+        assert repo.get_workflow_run_by_id(tenant_id="other-tenant", app_id="app-1", run_id=run.id) is None
+
+
+class TestWorkflowRunDetailApi:
+    def test_not_workflow_app(self, app: Flask) -> None:
+        api = WorkflowRunDetailApi()
+        handler = unwrap(api.get)
+        app_model = _make_app_model(mode=AppMode.CHAT)
+
+        with app.test_request_context("/workflows/run/1", method="GET"):
+            with pytest.raises(NotWorkflowAppError):
+                handler(api, app_model=app_model, workflow_run_id="run")
+
+    def test_not_found(self) -> None:
+        api = WorkflowRunDetailApi()
+        handler = unwrap(api.get)
+        app_model = _make_app_model(app_id="a1", tenant_id="t1")
+
+        with pytest.raises(NotFound):
+            handler(api, app_model=app_model, workflow_run_id="missing-run")
+
+
+class TestWorkflowRunApi:
+    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+    def test_not_workflow_app(self, app: Flask, sqlite_session: Session) -> None:
+        api = WorkflowRunApi()
+        handler = unwrap(api.post)
+        app_model = _make_app_model(mode=AppMode.CHAT)
+        end_user = _make_end_user()
+
+        with app.test_request_context("/workflows/run", method="POST", json={"inputs": {}}):
+            with pytest.raises(NotWorkflowAppError):
+                handler(api, session=sqlite_session, app_model=app_model, end_user=end_user)
+
+    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+    @pytest.mark.parametrize(
+        ("api_class", "source_error", "http_error", "status_code", "error_code"),
+        [
+            pytest.param(
+                api_class,
+                source_error,
+                http_error,
+                status_code,
+                error_code,
+                id=f"{api_class.__name__}-{case_id}",
+            )
+            for api_class in (WorkflowRunApi, WorkflowRunByIdApi)
+            for source_error, http_error, status_code, error_code, case_id in (
+                (InvokeRateLimitError, InvokeRateLimitHttpError, 429, "rate_limit_error", "cloud-quota"),
+                (
+                    ProviderInvokeRateLimitError,
+                    CompletionRequestError,
+                    400,
+                    "completion_request_error",
+                    "provider",
+                ),
+            )
+        ],
+    )
+    def test_maps_rate_limits_by_source(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: MockerFixture,
+        sqlite_session: Session,
+        config_overrides: Callable[..., None],
+        api_class: type[WorkflowRunApi | WorkflowRunByIdApi],
+        source_error: type[InvokeRateLimitError | ProviderInvokeRateLimitError],
+        http_error: type[InvokeRateLimitHttpError | CompletionRequestError],
+        status_code: int,
+        error_code: str,
+        app_generation: _AppGenerationBoundary,
+    ) -> None:
+        """Map generated provider/cloud throttles while preserving their distinct HTTP contracts."""
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        mocker.patch.object(BillingService, "get_info", return_value=builders.subscription_info("professional"))
+        generate = Mock(side_effect=source_error("rate limit reached"))
+        monkeypatch.setattr(app_generation, "generate", generate)
+
+        api = api_class()
+        handler = unwrap(api.post)
+        app_model = _make_app_model()
+        end_user = _make_end_user()
+        kwargs: dict[str, str] = {"workflow_id": str(uuid.uuid4())} if isinstance(api, WorkflowRunByIdApi) else {}
+
+        with app.test_request_context(
+            "/workflows/run", method="POST", json={"inputs": {}, "response_mode": "blocking"}
+        ):
+            with pytest.raises(http_error) as exc_info:
+                handler(api, session=sqlite_session, app_model=app_model, end_user=end_user, **kwargs)
+
+        generate.assert_called_once()
+        assert exc_info.value.code == status_code
+        assert exc_info.value.error_code == error_code
+        assert exc_info.value.description == "rate limit reached"
+
+    def test_trigger_workflow_returns_stable_unavailable_error(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        app_generation: _AppGenerationBoundary,
+    ) -> None:
+        monkeypatch.setattr(
+            app_generation,
+            "generate",
+            Mock(side_effect=TriggerWorkflowServiceModeUnavailableServiceError()),
+        )
+        api = WorkflowRunApi()
+        handler = unwrap(api.post)
+
+        with app.test_request_context("/workflows/run", method="POST", json={"inputs": {}}):
+            with pytest.raises(TriggerWorkflowServiceModeUnavailableError) as exc_info:
+                handler(
+                    api,
+                    session=sqlite_session,
+                    app_model=_make_app_model(),
+                    end_user=_make_end_user(),
+                )
+
+        assert exc_info.value.code == 403
+        assert exc_info.value.error_code == "trigger_workflow_service_mode_unavailable"
+
+    def test_sandbox_billing_does_not_gate_default_workflow_run(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: MockerFixture,
+        sqlite_session: Session,
+        config_overrides: Callable[..., None],
+        app_generation: _AppGenerationBoundary,
+    ) -> None:
+        """Allow a default sandbox workflow run without billing I/O and invoke generation once."""
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        sys.modules["controllers.service_api.app.workflow"]
+
+        billing_get_info = mocker.patch.object(
+            BillingService, "get_info", return_value=builders.subscription_info("sandbox")
+        )
+        generate = Mock(return_value={"result": "ok"})
+        monkeypatch.setattr(app_generation, "generate", generate)
+
+        api = WorkflowRunApi()
+        handler = unwrap(api.post)
+
+        with app.test_request_context("/workflows/run", method="POST", json={"inputs": {}}):
+            response = handler(
+                api,
+                session=sqlite_session,
+                app_model=_make_app_model(),
+                end_user=_make_end_user(),
+            )
+
+        assert response.get_json() == {"result": "ok"}
+        billing_get_info.assert_not_called()
+        generate.assert_called_once()
+        assert "external_retrieval" not in generate.call_args.kwargs
+
+
+class TestWorkflowRunByIdApi:
+    def test_trigger_workflow_version_returns_stable_unavailable_error(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        app_generation: _AppGenerationBoundary,
+    ) -> None:
+        monkeypatch.setattr(
+            app_generation,
+            "generate",
+            Mock(side_effect=TriggerWorkflowServiceModeUnavailableServiceError()),
+        )
+        api = WorkflowRunByIdApi()
+        handler = unwrap(api.post)
+
+        with app.test_request_context("/workflows/w1/run", method="POST", json={"inputs": {}}):
+            with pytest.raises(TriggerWorkflowServiceModeUnavailableError) as exc_info:
+                handler(
+                    api,
+                    session=sqlite_session,
+                    app_model=_make_app_model(),
+                    end_user=_make_end_user(),
+                    workflow_id=str(uuid.uuid4()),
+                )
+
+        assert exc_info.value.code == 403
+        assert exc_info.value.error_code == "trigger_workflow_service_mode_unavailable"
+
+    def test_a_version_the_plan_does_not_allow_returns_the_upgrade_error(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        app_generation: _AppGenerationBoundary,
+    ) -> None:
+        asked: list[object] = []
+
+        def refuse(*, args: Mapping[str, object], **_kwargs: object) -> None:
+            asked.append(args["workflow_id"])
+            raise PinnedWorkflowVersionNotAllowedError
+
+        monkeypatch.setattr(app_generation, "generate", refuse)
+        api = WorkflowRunByIdApi()
+        workflow_id = str(uuid.uuid4())
+
+        with app.test_request_context("/workflows/w1/run", method="POST", json={"inputs": {}}):
+            with pytest.raises(WorkflowVersionExecutionNotAllowedError) as exc_info:
+                unwrap(api.post)(
+                    api,
+                    session=sqlite_session,
+                    app_model=_make_app_model(),
+                    end_user=_make_end_user(),
+                    workflow_id=workflow_id,
+                )
+
+        assert asked == [workflow_id]
+        assert exc_info.value.data == {
+            "code": "workflow_version_execution_not_allowed",
+            "message": "Workflow version execution is not available on your current plan. "
+            "Please upgrade to a paid plan.",
+            "status": 403,
+        }
+
+    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+    def test_not_found(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        config_overrides: Callable[..., None],
+        app_generation: _AppGenerationBoundary,
+    ) -> None:
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
+        sys.modules["controllers.service_api.app.workflow"]
+        monkeypatch.setattr(
+            app_generation,
+            "generate",
+            lambda *_args, **_kwargs: (_ for _ in ()).throw(WorkflowNotFoundError("missing")),
+        )
+
+        api = WorkflowRunByIdApi()
+        handler = unwrap(api.post)
+        app_model = _make_app_model()
+        end_user = _make_end_user()
+
+        with app.test_request_context("/workflows/1/run", method="POST", json={"inputs": {}}):
+            with pytest.raises(NotFound):
+                handler(api, session=sqlite_session, app_model=app_model, end_user=end_user, workflow_id="w1")
+
+    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+    def test_draft_workflow(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        config_overrides: Callable[..., None],
+        app_generation: _AppGenerationBoundary,
+    ) -> None:
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
+        sys.modules["controllers.service_api.app.workflow"]
+        monkeypatch.setattr(
+            app_generation,
+            "generate",
+            lambda *_args, **_kwargs: (_ for _ in ()).throw(IsDraftWorkflowError("draft")),
+        )
+
+        api = WorkflowRunByIdApi()
+        handler = unwrap(api.post)
+        app_model = _make_app_model()
+        end_user = _make_end_user()
+
+        with app.test_request_context("/workflows/1/run", method="POST", json={"inputs": {}}):
+            with pytest.raises(BadRequest):
+                handler(api, session=sqlite_session, app_model=app_model, end_user=end_user, workflow_id="w1")
+
+
+class TestWorkflowTaskStopApi:
+    @pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.COMPLETION])
+    def test_wrong_mode(self, app: Flask, mode: AppMode) -> None:
+        api = WorkflowTaskStopApi()
+        handler = unwrap(api.post)
+        app_model = _make_app_model(mode=mode)
+        end_user = _make_end_user()
+
+        with app.test_request_context("/workflows/tasks/1/stop", method="POST"):
+            with pytest.raises(NotWorkflowAppError):
+                handler(api, app_model=app_model, end_user=end_user, task_id="t1")
+
+    def test_success(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+        stop_mock = Mock()
+        workflow_module = sys.modules["controllers.service_api.app.workflow"]
+        monkeypatch.setattr(workflow_module.AppTaskService, "stop_workflow_task", stop_mock)
+
+        api = WorkflowTaskStopApi()
+        handler = unwrap(api.post)
+        app_model = _make_app_model()
+        end_user = _make_end_user(user_id="u1")
+
+        with app.test_request_context("/workflows/tasks/1/stop", method="POST"):
+            response = handler(api, app_model=app_model, end_user=end_user, task_id="t1")
+
+        assert response == {"result": "success"}
+        stop_mock.assert_called_once_with(
+            tenant_id=app_model.tenant_id,
+            app_id=app_model.id,
+            task_id="t1",
+            app_mode=AppMode.WORKFLOW,
+            owner=None,
+        )
+
+
+class TestWorkflowAppLogApi:
+    def test_success(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        api = WorkflowAppLogApi()
+        handler = unwrap(api.get)
+        app_model = _make_app_model(app_id="a1")
+        _persist_workflow_log(sqlite_session, tenant_id=app_model.tenant_id, app_id=app_model.id)
+
+        workflow_app_logs = WorkflowAppLogQueryService(
+            logs=WorkflowAppLogQueryRepository(session_factory=sqlite_session_factory),
+        )
+        monkeypatch.setattr(
+            sys.modules["controllers.service_api.app.workflow"],
+            "application_services",
+            lambda: SimpleNamespace(workflow_app_logs=workflow_app_logs),
+        )
+
+        with app.test_request_context("/workflows/logs", method="GET"):
+            response = handler(api, app_model=app_model)
+
+        assert response == _expected_workflow_log_pagination_payload()
+
+
+# =============================================================================
+# API Endpoint Tests
+#
+# ``WorkflowRunDetailApi`` uses ``@validate_app_token`` which preserves
+# ``__wrapped__`` via ``functools.wraps``.  We call the unwrapped method
+# directly to bypass the decorator.
+# =============================================================================
+
+
+@pytest.fixture
+def workflow_app() -> App:
+    return _make_app_model(app_id=str(uuid.uuid4()), tenant_id=str(uuid.uuid4()))
+
+
+class TestWorkflowRunDetailApiGet:
+    """Test suite for WorkflowRunDetailApi.get() endpoint.
+
+    ``get`` is wrapped by ``@validate_app_token`` (preserves ``__wrapped__``),
+    and we call the unwrapped method directly in tests.
+    """
+
+    def test_get_workflow_run_success(
+        self,
+        app: Flask,
+        workflow_app: App,
+        sqlite_session: Session,
+    ) -> None:
+        """Test successful workflow run detail retrieval."""
+        run = _make_workflow_run(
+            run_id="run-1",
+            tenant_id=workflow_app.tenant_id,
+            app_id=workflow_app.id,
+        )
+        sqlite_session.add(run)
+        sqlite_session.commit()
+
+        from controllers.service_api.app.workflow import WorkflowRunDetailApi
+
+        with app.test_request_context(
+            f"/workflows/run/{run.id}",
+            method="GET",
+        ):
+            api = WorkflowRunDetailApi()
+            result = unwrap(api.get)(api, app_model=workflow_app, workflow_run_id=run.id)
+
+        assert result == {
+            "id": "run-1",
+            "workflow_id": "wf-1",
+            "status": "succeeded",
+            "inputs": '{"input": "value"}',
+            "outputs": {"output": "value"},
+            "error": None,
+            "total_steps": 1,
+            "total_tokens": 10,
+            "created_at": int(datetime(2026, 1, 1).timestamp()),
+            "finished_at": int(datetime(2026, 1, 1).timestamp()),
+            "elapsed_time": 0.1,
+        }

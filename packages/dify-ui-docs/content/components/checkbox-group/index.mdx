@@ -1,0 +1,72 @@
+---
+title: Checkbox Group
+description: Shared multiple-selection state for the checkboxes it renders.
+---
+
+import { CheckboxGroupHeroDemo } from './demos/hero'
+import { CheckboxGroupPagedSelectionDemo } from './demos/paged-selection'
+import { CheckboxGroupParentDemo } from './demos/parent'
+
+<Demo preview={<CheckboxGroupHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `CheckboxGroup` for several values from a visible set. Use `Combobox` when the set is long enough to need search, `RadioGroup` when only one value applies, and a single `Checkbox` for one boolean value.
+- Compose it as a form field: `Field` holds the name, `Fieldset render={<CheckboxGroup />}` provides group semantics, `FieldsetLegend` names the group, and each option sits in a `FieldItem` with its own `FieldLabel`.
+- Pass `value`, `defaultValue`, `onValueChange` and `disabled` to `CheckboxGroup`, not to `Fieldset`. Each `Checkbox` only states which value it stands for.
+- The group holds the selection of the checkboxes it renders. Selection beyond them, such as other pages or filtered-out rows, stays in the owner's domain state, which hands the group only the part it can show.
+- The value is a `string[]`. Map stronger domain IDs at the boundary that owns them.
+
+## Anatomy
+
+```tsx
+import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
+import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
+```
+
+```tsx
+<Field>
+  <Fieldset render={<CheckboxGroup />}>
+    <FieldsetLegend />
+    <FieldItem>
+      <FieldLabel>
+        <Checkbox />
+        Label
+      </FieldLabel>
+    </FieldItem>
+  </Fieldset>
+</Field>
+```
+
+## Examples
+
+### Parent checkbox
+
+Add a `Checkbox` with `parent` and pass every child value to `allValues` on a controlled group. The parent shows the mixed state when only some children are selected. From a partial selection, it cycles through all, none, and back to that selection.
+
+<Demo preview={<CheckboxGroupParentDemo />}>
+  <include meta='title="parent.tsx"'>./demos/parent.tsx</include>
+</Demo>
+
+### Selection across pages
+
+The owner keeps the selection for every page. The group receives the current page's share as `value` and its values as `allValues`, and `onValueChange` merges the page's new selection back. Key the group by page so the parent checkbox does not restore a partial selection from another page.
+
+<Demo preview={<CheckboxGroupPagedSelectionDemo />}>
+  <include meta='title="paged-selection.tsx"'>./demos/paged-selection.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key     | Action                                                                                                     |
+| ------- | ---------------------------------------------------------------------------------------------------------- |
+| `Tab`   | Moves focus to the next checkbox in the group.                                                             |
+| `Space` | Toggles the focused checkbox. On the parent, cycles through all, none, and the previous partial selection. |
+
+## API reference
+
+<ApiReference module="checkbox-group" />

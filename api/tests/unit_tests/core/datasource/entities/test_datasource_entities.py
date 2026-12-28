@@ -1,0 +1,234 @@
+from collections.abc import Callable
+
+import pytest
+
+from core.datasource.entities.datasource_entities import (
+    DatasourceEntity,
+    DatasourceIdentity,
+    DatasourceMessage,
+    DatasourceParameter,
+    DatasourceProviderIdentity,
+    DatasourceProviderType,
+    OnlineDriveBrowseFilesResponse,
+    OnlineDriveDownloadMessage,
+    OnlineDriveFile,
+)
+from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_entities import ToolLabelEnum
+
+
+def test_online_drive_remote_metadata_survives_runtime_serialization() -> None:
+    response = OnlineDriveBrowseFilesResponse.model_validate(
+        {
+            "result": [
+                {
+                    "files": [
+                        {
+                            "id": "file-1",
+                            "name": "a.pdf",
+                            "size": 10,
+                            "type": "file",
+                            "remote_metadata": {
+                                "version_id": "900719925474099312345",
+                                "etag": '"opaque-2"',
+                                "checksum": {"algorithm": "sha256", "value": "A" * 64},
+                                "modified_time": "2026-09-09T00:00:00Z",
+                                "credentials": "must not pass through",
+                            },
+                        }
+                    ]
+                }
+            ]
+        }
+    )
+    remote = response.model_dump()["result"][0]["files"][0]["remote_metadata"]
+    assert remote == {
+        "version_id": "900719925474099312345",
+        "etag": '"opaque-2"',
+        "checksum": {"algorithm": "sha256", "value": "a" * 64},
+        "modified_time": "2026-09-09T00:00:00Z",
+    }
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        None,
+        [],
+        "bad",
+        {"version_id": "null"},
+        {"etag": 'W/"weak"'},
+        {"etag": "bad\nheader"},
+        {"etag": "x" * 1025},
+        {"checksum": []},
+        {"checksum": {"algorithm": "md5", "value": "a" * 31}},
+        {"checksum": {"algorithm": "sha256", "value": "not-hex".ljust(64, "x")}},
+        {"modified_time": "2026-13-09T00:00:00Z"},
+    ],
+)
+def test_online_drive_optional_metadata_does_not_break_legacy_files(metadata: dict[str, object] | None) -> None:
+    file = OnlineDriveFile.model_validate(
+        {
+            "id": "f1",
+            "name": "a.pdf",
+            "size": 10,
+            "type": "file",
+            "remote_metadata": metadata,
+        }
+    )
+    assert file.remote_metadata is None
+    assert file.id == "f1"
+
+
+def test_online_drive_remote_metadata_keeps_valid_hints_when_siblings_are_invalid() -> None:
+    file = OnlineDriveFile.model_validate(
+        {
+            "id": "f1",
+            "name": "a.pdf",
+            "size": 10,
+            "type": "file",
+            "remote_metadata": {
+                "version_id": "v2",
+                "etag": 'W/"weak"',
+                "checksum": {"algorithm": "sha256", "value": "bad"},
+                "modified_time": "not-a-time",
+            },
+        }
+    )
+
+    assert file.remote_metadata == {"version_id": "v2"}
+
+
+def test_online_drive_download_receipt_uses_the_same_bounded_wire_contract() -> None:
+    message = OnlineDriveDownloadMessage.model_validate(
+        {
+            "type": "blob",
+            "message": {"blob": "YQ=="},
+            "meta": {
+                "file_name": "a.pdf",
+                "remote_metadata": {
+                    "version_id": "download-v2",
+                    "etag": '"opaque"',
+                    "checksum": {"algorithm": "md5", "value": "A" * 32},
+                    "modified_time": "invalid",
+                    "credentials": "must not pass through",
+                },
+            },
+        }
+    )
+
+    assert message.meta == {
+        "file_name": "a.pdf",
+        "remote_metadata": {
+            "version_id": "download-v2",
+            "etag": '"opaque"',
+            "checksum": {"algorithm": "md5", "value": "a" * 32},
+        },
+    }
+
+
+def test_generic_datasource_message_does_not_apply_online_drive_metadata_contract() -> None:
+    metadata = {"custom": "online-document-value", "credentials": "opaque-to-the-generic-model"}
+    message = DatasourceMessage.model_validate(
+        {
+            "type": "text",
+            "message": {"text": "online document content"},
+            "meta": {"remote_metadata": metadata},
+        }
+    )
+
+    assert message.meta == {"remote_metadata": metadata}
+
+
+def test_datasource_provider_type() -> None:
+    assert DatasourceProviderType.value_of("online_document") == DatasourceProviderType.ONLINE_DOCUMENT
+    assert DatasourceProviderType.value_of("local_file") == DatasourceProviderType.LOCAL_FILE
+
+    with pytest.raises(ValueError, match="invalid mode value invalid"):
+        DatasourceProviderType.value_of("invalid")
+
+
+def test_datasource_parameter_type() -> None:
+    parameter_type = DatasourceParameter.DatasourceParameterType
+    assert parameter_type.STRING.as_normal_type() == "string"
+    assert parameter_type.NUMBER.as_normal_type() == "number"
+    assert parameter_type.SECRET_INPUT.as_normal_type() == "string"
+
+    assert parameter_type.STRING.cast_value("test") == "test"
+    assert parameter_type.NUMBER.cast_value("123") == 123
+    assert parameter_type.NUMBER.cast_value("10.5") == 10.5
+    assert parameter_type.BOOLEAN.cast_value("true") is True
+    assert parameter_type.FILES.cast_value(["f1", "f2"]) == ["f1", "f2"]
+
+
+def test_datasource_parameter() -> None:
+    param = DatasourceParameter.get_simple_instance(
+        name="test_param",
+        typ=DatasourceParameter.DatasourceParameterType.STRING,
+        required=True,
+        options=["opt1", "opt2"],
+    )
+    assert param.name == "test_param"
+    assert param.type == DatasourceParameter.DatasourceParameterType.STRING
+    assert param.required is True
+    assert len(param.options) == 2
+    assert param.options[0].value == "opt1"
+
+    param_no_options = DatasourceParameter.get_simple_instance(
+        name="test_param_2", typ=DatasourceParameter.DatasourceParameterType.NUMBER, required=False
+    )
+    assert param_no_options.options == []
+
+    # Test init_frontend_parameter
+    # For STRING, it should just return the value as is (or cast to str)
+    frontend_param = param.init_frontend_parameter("val")
+    assert frontend_param == "val"
+
+
+def test_datasource_entity() -> None:
+    label = I18nObject(en_US="label", zh_Hans="标签")
+    identity = DatasourceIdentity(author="author", name="name", label=label, provider="provider")
+    description = I18nObject(en_US="desc", zh_Hans="描述")
+
+    entity = DatasourceEntity(
+        identity=identity,
+        description=description,
+        parameters=None,  # Should be handled by validator
+    )
+    assert entity.parameters == []
+
+    param = DatasourceParameter.get_simple_instance("p1", DatasourceParameter.DatasourceParameterType.STRING, True)
+    entity_with_params = DatasourceEntity(identity=identity, description=description, parameters=[param])
+    assert entity_with_params.parameters == [param]
+
+
+def test_datasource_provider_identity(config_overrides: Callable[..., None]) -> None:
+    label = I18nObject(en_US="label", zh_Hans="标签")
+    description = I18nObject(en_US="desc", zh_Hans="描述")
+    identity = DatasourceProviderIdentity(
+        author="author", name="name", description=description, icon="icon.png", label=label, tags=[ToolLabelEnum.SEARCH]
+    )
+
+    assert identity.author == "author"
+    assert identity.name == "name"
+    assert identity.description == description
+    assert identity.icon == "icon.png"
+    assert identity.label == label
+    assert identity.tags == [ToolLabelEnum.SEARCH]
+
+    # Test generate_datasource_icon_url
+    config_overrides(CONSOLE_API_URL="http://api.example.com")
+    url = identity.generate_datasource_icon_url("tenant123")
+    assert "http://api.example.com/console/api/workspaces/current/plugin/icon" in url
+    assert "tenant_id=tenant123" in url
+    assert "filename=icon.png" in url
+
+    # Test hardcoded icon
+    identity.icon = "https://assets.dify.ai/images/File%20Upload.svg"
+    assert identity.generate_datasource_icon_url("tenant123") == identity.icon
+
+    # Test with empty CONSOLE_API_URL
+    identity.icon = "test.png"
+    config_overrides(CONSOLE_API_URL=None)
+    url = identity.generate_datasource_icon_url("tenant123")
+    assert url.startswith("/console/api/workspaces/current/plugin/icon")

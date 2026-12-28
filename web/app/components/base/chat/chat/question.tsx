@@ -1,30 +1,19 @@
-import type {
-  FC,
-  ReactNode,
-} from 'react'
-import type { Theme } from '../embedded-chatbot/theme/theme-context'
+import type { ReactNode } from 'react'
+import type { Theme } from '../embedded-chatbot/theme/theme'
 import type { ChatItem } from '../types'
-import { RiClipboardLine, RiEditLine } from '@remixicon/react'
-import copy from 'copy-to-clipboard'
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Textarea from 'react-textarea-autosize'
-import { FileList } from '@/app/components/base/file-uploader'
-import { User } from '@/app/components/base/icons/src/public/avatar'
+import { CopyFeedback } from '@/app/components/base/copy-feedback'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
-import { cn } from '@/utils/classnames'
-import ActionButton from '../../action-button'
-import Button from '../../button'
-import Toast from '../../toast'
-import { CssTransform } from '../embedded-chatbot/theme/utils'
+import { cssTransform } from '../embedded-chatbot/theme/utils'
 import ContentSwitch from './content-switch'
-import { useChatContext } from './context'
+import { useChatConfigContext } from './context'
+import { areMessagePropsEqual } from './utils'
 
 type QuestionProps = {
   item: ChatItem
@@ -32,67 +21,95 @@ type QuestionProps = {
   theme: Theme | null | undefined
   enableEdit?: boolean
   switchSibling?: (siblingMessageId: string) => void
+  hideAvatar?: boolean
 }
 
-const Question: FC<QuestionProps> = ({
+const Question = ({
   item,
   questionIcon,
   theme,
   enableEdit = true,
   switchSibling,
-}) => {
-  const { t } = useTranslation()
+  hideAvatar,
+}: QuestionProps) => {
+  const { t } = useTranslation(['common'])
 
-  const {
-    content,
-    message_files,
-  } = item
+  const { content, message_files } = item
 
-  const {
-    onRegenerate,
-  } = useChatContext()
+  const { onRegenerate } = useChatConfigContext()
+  const canEdit = enableEdit && Boolean(onRegenerate)
+  const editLabel = t(($) => $['operation.edit'], { ns: 'common' })
 
   const [isEditing, setIsEditing] = useState(false)
   const [editedContent, setEditedContent] = useState(content)
   const [contentWidth, setContentWidth] = useState(0)
   const contentRef = useRef<HTMLDivElement>(null)
+  const editInputRef = useRef<HTMLTextAreaElement>(null)
+  const isComposingRef = useRef(false)
+  const compositionEndTimeout = useTimeout()
 
-  const handleEdit = useCallback(() => {
+  useEffect(() => {
+    if (isEditing) editInputRef.current?.focus()
+  }, [isEditing])
+
+  const handleEdit = () => {
     setIsEditing(true)
     setEditedContent(content)
-  }, [content])
+  }
 
-  const handleResend = useCallback(() => {
+  const handleResend = () => {
+    compositionEndTimeout.clear()
+    isComposingRef.current = false
     setIsEditing(false)
     onRegenerate?.(item, { message: editedContent, files: message_files })
-  }, [editedContent, message_files, item, onRegenerate])
+  }
 
-  const handleCancelEditing = useCallback(() => {
+  const handleCancelEditing = () => {
+    compositionEndTimeout.clear()
+    isComposingRef.current = false
     setIsEditing(false)
     setEditedContent(content)
-  }, [content])
+  }
 
-  const handleSwitchSibling = useCallback((direction: 'prev' | 'next') => {
+  const handleEditInputKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== 'Enter' || e.shiftKey) return
+
+    if (e.nativeEvent.isComposing) return
+
+    if (isComposingRef.current) {
+      e.preventDefault()
+      return
+    }
+
+    e.preventDefault()
+    handleResend()
+  }
+
+  const handleCompositionStart = () => {
+    compositionEndTimeout.clear()
+    isComposingRef.current = true
+  }
+
+  const handleCompositionEnd = () => {
+    compositionEndTimeout.start(50, () => {
+      isComposingRef.current = false
+    })
+  }
+
+  const handleSwitchSibling = (direction: 'prev' | 'next') => {
     if (direction === 'prev') {
-      if (item.prevSibling)
-        switchSibling?.(item.prevSibling)
+      if (item.prevSibling) switchSibling?.(item.prevSibling)
+    } else {
+      if (item.nextSibling) switchSibling?.(item.nextSibling)
     }
-    else {
-      if (item.nextSibling)
-        switchSibling?.(item.nextSibling)
-    }
-  }, [switchSibling, item.prevSibling, item.nextSibling])
-
-  const getContentWidth = () => {
-    if (contentRef.current)
-      setContentWidth(contentRef.current?.clientWidth)
   }
 
   useEffect(() => {
-    if (!contentRef.current)
-      return
+    /* v8 ignore next 2 -- @preserve */
+    if (!contentRef.current) return
     const resizeObserver = new ResizeObserver(() => {
-      getContentWidth()
+      /* v8 ignore next 2 -- @preserve */
+      if (contentRef.current) setContentWidth(contentRef.current.clientWidth)
     })
     resizeObserver.observe(contentRef.current)
     return () => {
@@ -102,66 +119,76 @@ const Question: FC<QuestionProps> = ({
 
   return (
     <div className="mb-2 flex justify-end last:mb-0">
-      <div className={cn('group relative mr-4 flex max-w-full items-start overflow-x-hidden pl-14', isEditing && 'flex-1')}>
-        <div className={cn('mr-2 gap-1', isEditing ? 'hidden' : 'flex')}>
+      <div
+        className={cn(
+          'group relative me-4 flex max-w-full items-start overflow-x-hidden ps-14',
+          isEditing && 'flex-1',
+        )}
+      >
+        <div className={cn('me-2 gap-1', isEditing ? 'hidden' : 'flex')}>
           <div
-            className="absolute hidden gap-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-md backdrop-blur-sm group-hover:flex"
+            data-testid="action-container"
+            className="absolute hidden gap-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-md backdrop-blur-xs group-hover:flex"
             style={{ right: contentWidth + 8 }}
           >
-            <ActionButton onClick={() => {
-              copy(content)
-              Toast.notify({ type: 'success', message: t('actionMsg.copySuccessfully', { ns: 'common' }) })
-            }}
-            >
-              <RiClipboardLine className="h-4 w-4" />
-            </ActionButton>
-            {enableEdit && (
-              <ActionButton onClick={handleEdit}>
-                <RiEditLine className="h-4 w-4" />
-              </ActionButton>
+            <CopyFeedback content={content} />
+            {canEdit && (
+              <IconButton aria-label={editLabel} onClick={handleEdit}>
+                <div className="i-ri-edit-line size-4" aria-hidden="true" />
+              </IconButton>
             )}
           </div>
         </div>
         <div
           ref={contentRef}
-          className="w-full rounded-2xl bg-background-gradient-bg-fill-chat-bubble-bg-3 px-4 py-3 text-sm text-text-primary"
-          style={theme?.chatBubbleColorStyle ? CssTransform(theme.chatBubbleColorStyle) : {}}
-        >
-          {
-            !!message_files?.length && (
-              <FileList
-                className="mb-2"
-                files={message_files}
-                showDeleteAction={false}
-                showDownloadAction={true}
-              />
-            )
+          data-testid="question-content"
+          className={cn(
+            'w-full px-4 py-3 text-sm',
+            !isEditing &&
+              'rounded-2xl bg-background-gradient-bg-fill-chat-bubble-bg-3 text-text-primary',
+            isEditing &&
+              'rounded-3xl border-[3px] border-components-option-card-option-selected-border bg-components-panel-bg-blur shadow-lg',
+          )}
+          style={
+            !isEditing && theme?.chatBubbleColorStyle
+              ? cssTransform(theme.chatBubbleColorStyle)
+              : {}
           }
-          {!isEditing
-            ? <Markdown content={content} />
-            : (
-                <div className="
-                flex flex-col gap-2 rounded-xl
-                border border-components-chat-input-border bg-components-panel-bg-blur p-[9px] shadow-md
-              "
-                >
-                  <div className="max-h-[158px] overflow-y-auto overflow-x-hidden">
-                    <Textarea
-                      className={cn(
-                        'body-lg-regular w-full p-1 leading-6 text-text-tertiary outline-none',
-                      )}
-                      autoFocus
-                      minRows={1}
-                      value={editedContent}
-                      onChange={e => setEditedContent(e.target.value)}
-                    />
-                  </div>
-                  <div className="flex justify-end gap-2">
-                    <Button variant="ghost" onClick={handleCancelEditing}>{t('operation.cancel', { ns: 'common' })}</Button>
-                    <Button variant="primary" onClick={handleResend}>{t('chat.resend', { ns: 'common' })}</Button>
-                  </div>
-                </div>
-              )}
+        >
+          {!!message_files?.length && (
+            <FileList
+              className={cn(isEditing ? 'mb-3' : 'mb-2')}
+              files={message_files}
+              showDeleteAction={false}
+              showDownloadAction={true}
+            />
+          )}
+          {!isEditing ? (
+            <Markdown content={content} />
+          ) : (
+            <div className="flex flex-col gap-4">
+              <div className="max-h-39.5 min-w-0 overflow-x-hidden overflow-y-auto pe-1">
+                <textarea
+                  ref={editInputRef}
+                  rows={2}
+                  className="block field-sizing-content min-h-7 w-full min-w-0 resize-none bg-transparent p-0 body-lg-regular leading-7 text-text-primary outline-hidden"
+                  value={editedContent}
+                  onChange={(e) => setEditedContent(e.target.value)}
+                  onKeyDown={handleEditInputKeyDown}
+                  onCompositionStart={handleCompositionStart}
+                  onCompositionEnd={handleCompositionEnd}
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <Button className="min-w-24" onClick={handleCancelEditing}>
+                  {t(($) => $['operation.cancel'], { ns: 'common' })}
+                </Button>
+                <Button className="min-w-24" variant="primary" onClick={handleResend}>
+                  {t(($) => $['operation.save'], { ns: 'common' })}
+                </Button>
+              </div>
+            </div>
+          )}
           {!isEditing && (
             <ContentSwitch
               count={item.siblingCount}
@@ -172,19 +199,22 @@ const Question: FC<QuestionProps> = ({
             />
           )}
         </div>
-        <div className="mt-1 h-[18px]" />
+        <div className="mt-1 h-4.5" />
       </div>
-      <div className="h-10 w-10 shrink-0">
-        {
-          questionIcon || (
+      {!hideAvatar && (
+        <div className="size-10 shrink-0">
+          {questionIcon || (
             <div className="h-full w-full rounded-full border-[0.5px] border-black/5">
-              <User className="h-full w-full" />
+              <span
+                aria-hidden
+                className="question-default-user-icon i-custom-public-avatar-user size-full"
+              />
             </div>
-          )
-        }
-      </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }
 
-export default memo(Question)
+export default memo(Question, areMessagePropsEqual)

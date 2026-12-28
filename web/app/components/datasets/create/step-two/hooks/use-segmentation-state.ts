@@ -1,17 +1,21 @@
-import type { ParentMode, PreProcessingRule, ProcessRule, Rules, SummaryIndexSetting as SummaryIndexSettingType } from '@/models/datasets'
-import { useCallback, useRef, useState } from 'react'
+import type { PreProcessingRule } from '@dify/contracts/api/console/datasets/types.gen'
+import type {
+  ParentMode,
+  ProcessRule,
+  Rules,
+  SummaryIndexSetting as SummaryIndexSettingType,
+} from '@/models/datasets'
+import { useRef, useState } from 'react'
+import { env } from '@/env'
 import { ChunkingMode, ProcessMode } from '@/models/datasets'
 import escape from './escape'
 import unescape from './unescape'
 
 // Constants
-export const DEFAULT_SEGMENT_IDENTIFIER = '\\n\\n'
-export const DEFAULT_MAXIMUM_CHUNK_LENGTH = 1024
-export const DEFAULT_OVERLAP = 50
-export const MAXIMUM_CHUNK_TOKEN_LENGTH = Number.parseInt(
-  globalThis.document?.body?.getAttribute('data-public-indexing-max-segmentation-tokens-length') || '4000',
-  10,
-)
+const DEFAULT_SEGMENT_IDENTIFIER = '\\n\\n'
+const DEFAULT_MAXIMUM_CHUNK_LENGTH = 1024
+const DEFAULT_OVERLAP = 50
+export const MAXIMUM_CHUNK_TOKEN_LENGTH = env.NEXT_PUBLIC_INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH
 
 export type ParentChildConfig = {
   chunkForContext: ParentMode
@@ -25,7 +29,7 @@ export type ParentChildConfig = {
   }
 }
 
-export const defaultParentChildConfig: ParentChildConfig = {
+const defaultParentChildConfig: ParentChildConfig = {
   chunkForContext: 'paragraph',
   parent: {
     delimiter: '\\n\\n',
@@ -37,7 +41,7 @@ export const defaultParentChildConfig: ParentChildConfig = {
   },
 }
 
-export type UseSegmentationStateOptions = {
+type UseSegmentationStateOptions = {
   initialSegmentationType?: ProcessMode
   initialSummaryIndexSetting?: SummaryIndexSettingType
 }
@@ -59,38 +63,42 @@ export const useSegmentationState = (options: UseSegmentationStateOptions = {}) 
   // Pre-processing rules
   const [rules, setRules] = useState<PreProcessingRule[]>([])
   const [defaultConfig, setDefaultConfig] = useState<Rules>()
-  const [summaryIndexSetting, setSummaryIndexSetting] = useState<SummaryIndexSettingType | undefined>(initialSummaryIndexSetting)
-  const summaryIndexSettingRef = useRef<SummaryIndexSettingType | undefined>(initialSummaryIndexSetting)
-  const handleSummaryIndexSettingChange = useCallback((payload: SummaryIndexSettingType) => {
+  const [summaryIndexSetting, setSummaryIndexSetting] = useState<
+    SummaryIndexSettingType | undefined
+  >(initialSummaryIndexSetting)
+  const summaryIndexSettingRef = useRef<SummaryIndexSettingType | undefined>(
+    initialSummaryIndexSetting,
+  )
+  const handleSummaryIndexSettingChange = (payload: SummaryIndexSettingType) => {
     setSummaryIndexSetting((prev) => {
       const newSetting = { ...prev, ...payload }
       summaryIndexSettingRef.current = newSetting
       return newSetting
     })
-  }, [])
+  }
 
   // Parent-child config
-  const [parentChildConfig, setParentChildConfig] = useState<ParentChildConfig>(defaultParentChildConfig)
+  const [parentChildConfig, setParentChildConfig] =
+    useState<ParentChildConfig>(defaultParentChildConfig)
 
   // Escaped segment identifier setter
-  const setSegmentIdentifier = useCallback((value: string, canEmpty?: boolean) => {
+  const setSegmentIdentifier = (value: string, canEmpty?: boolean) => {
     if (value) {
       doSetSegmentIdentifier(escape(value))
-    }
-    else {
+    } else {
       doSetSegmentIdentifier(canEmpty ? '' : DEFAULT_SEGMENT_IDENTIFIER)
     }
-  }, [])
+  }
 
   // Rule toggle handler
-  const toggleRule = useCallback((id: string) => {
-    setRules(prev => prev.map(rule =>
-      rule.id === id ? { ...rule, enabled: !rule.enabled } : rule,
-    ))
-  }, [])
+  const toggleRule = (id: string) => {
+    setRules((prev) =>
+      prev.map((rule) => (rule.id === id ? { ...rule, enabled: !rule.enabled } : rule)),
+    )
+  }
 
   // Reset to defaults
-  const resetToDefaults = useCallback(() => {
+  const resetToDefaults = () => {
     if (defaultConfig) {
       setSegmentIdentifier(defaultConfig.segmentation.separator)
       setMaxChunkLength(defaultConfig.segmentation.max_tokens)
@@ -98,10 +106,10 @@ export const useSegmentationState = (options: UseSegmentationStateOptions = {}) 
       setRules(defaultConfig.pre_processing_rules)
     }
     setParentChildConfig(defaultParentChildConfig)
-  }, [defaultConfig, setSegmentIdentifier])
+  }
 
   // Apply config from document detail
-  const applyConfigFromRules = useCallback((rulesConfig: Rules, isHierarchical: boolean) => {
+  const applyConfigFromRules = (rulesConfig: Rules, isHierarchical: boolean) => {
     const separator = rulesConfig.segmentation.separator
     const max = rulesConfig.segmentation.max_tokens
     const chunkOverlap = rulesConfig.segmentation.chunk_overlap
@@ -125,10 +133,10 @@ export const useSegmentationState = (options: UseSegmentationStateOptions = {}) 
         },
       })
     }
-  }, [setSegmentIdentifier])
+  }
 
   // Get process rule for API
-  const getProcessRule = useCallback((docForm: ChunkingMode): ProcessRule => {
+  const getProcessRule = (docForm: ChunkingMode): ProcessRule => {
     if (docForm === ChunkingMode.parentChild) {
       return {
         rules: {
@@ -145,7 +153,7 @@ export const useSegmentationState = (options: UseSegmentationStateOptions = {}) 
         },
         mode: 'hierarchical',
         summary_index_setting: summaryIndexSettingRef.current,
-      } as ProcessRule
+      }
     }
 
     return {
@@ -159,43 +167,39 @@ export const useSegmentationState = (options: UseSegmentationStateOptions = {}) 
       },
       mode: segmentationType,
       summary_index_setting: summaryIndexSettingRef.current,
-    } as ProcessRule
-  }, [rules, parentChildConfig, segmentIdentifier, maxChunkLength, overlap, segmentationType])
+    }
+  }
 
   // Update parent config field
-  const updateParentConfig = useCallback((field: 'delimiter' | 'maxLength', value: string | number) => {
+  const updateParentConfig = (field: 'delimiter' | 'maxLength', value: string | number) => {
     setParentChildConfig((prev) => {
       let newValue: string | number
-      if (field === 'delimiter')
-        newValue = value ? escape(value as string) : ''
-      else
-        newValue = value
+      if (field === 'delimiter') newValue = value ? escape(value as string) : ''
+      else newValue = value
       return {
         ...prev,
         parent: { ...prev.parent, [field]: newValue },
       }
     })
-  }, [])
+  }
 
   // Update child config field
-  const updateChildConfig = useCallback((field: 'delimiter' | 'maxLength', value: string | number) => {
+  const updateChildConfig = (field: 'delimiter' | 'maxLength', value: string | number) => {
     setParentChildConfig((prev) => {
       let newValue: string | number
-      if (field === 'delimiter')
-        newValue = value ? escape(value as string) : ''
-      else
-        newValue = value
+      if (field === 'delimiter') newValue = value ? escape(value as string) : ''
+      else newValue = value
       return {
         ...prev,
         child: { ...prev.child, [field]: newValue },
       }
     })
-  }, [])
+  }
 
   // Set chunk for context mode
-  const setChunkForContext = useCallback((mode: ParentMode) => {
-    setParentChildConfig(prev => ({ ...prev, chunkForContext: mode }))
-  }, [])
+  const setChunkForContext = (mode: ParentMode) => {
+    setParentChildConfig((prev) => ({ ...prev, chunkForContext: mode }))
+  }
 
   return {
     // General chunking state
@@ -232,5 +236,3 @@ export const useSegmentationState = (options: UseSegmentationStateOptions = {}) 
     getProcessRule,
   }
 }
-
-export type SegmentationState = ReturnType<typeof useSegmentationState>
