@@ -6,12 +6,14 @@ from inspect import unwrap
 import pytest
 from flask import Flask
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import HTTPException, NotFound
+from werkzeug.exceptions import HTTPException, NotFound, ServiceUnavailable
 
 from controllers.console.app import workflow as workflow_module
 from controllers.console.error import PaidPlanRequiredError
 from enums import WorkflowKind
+from models import App
 from models.model import AppMode
+from services.agent_call_publication import CallAgentPublicationError, incomplete_publication_check
 from services.errors.app import WorkflowNotFoundError
 from services.errors.evaluation import (
     EvaluationDisabledError,
@@ -24,7 +26,7 @@ from tests.helpers.unit.model_factories import make_account, make_app
 
 def _service(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> WorkflowService:
     service = WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
-    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
+    monkeypatch.setattr(workflow_module, "WorkflowService", lambda **_kwargs: service)
     return service
 
 
@@ -46,6 +48,7 @@ def test_publish_evaluation_workflow_route_forwards_marking_and_returns_timestam
         response = unwrap(api.post)(
             api,
             workflow_module.PublishWorkflowPayload(marked_name="Evaluator", marked_comment="Quality checks"),
+            sqlite_session,
             account,
             target_app,
         )
@@ -56,6 +59,7 @@ def test_publish_evaluation_workflow_route_forwards_marking_and_returns_timestam
             "account": account,
             "marked_name": "Evaluator",
             "marked_comment": "Quality checks",
+            "session": sqlite_session,
         }
     ]
     assert response["result"] == "success"
@@ -75,7 +79,11 @@ def test_publish_evaluation_workflow_route_rejects_invalid_draft(
     with app.test_request_context("/apps/app-1/workflows/publish/evaluation", method="POST"):
         with pytest.raises(HTTPException, match="draft has no evaluator outputs") as exc_info:
             unwrap(api.post)(
-                api, workflow_module.PublishWorkflowPayload(), make_account(), make_app(mode=AppMode.WORKFLOW)
+                api,
+                workflow_module.PublishWorkflowPayload(),
+                sqlite_session,
+                make_account(),
+                make_app(mode=AppMode.WORKFLOW),
             )
 
     assert exc_info.value.code == 400
@@ -94,8 +102,64 @@ def test_publish_evaluation_workflow_route_maps_plan_denial(
     with app.test_request_context("/apps/app-1/workflows/publish/evaluation", method="POST"):
         with pytest.raises(PaidPlanRequiredError):
             unwrap(api.post)(
-                api, workflow_module.PublishWorkflowPayload(), make_account(), make_app(mode=AppMode.WORKFLOW)
+                api,
+                workflow_module.PublishWorkflowPayload(),
+                sqlite_session,
+                make_account(),
+                make_app(mode=AppMode.WORKFLOW),
             )
+
+
+def test_publish_evaluation_workflow_route_releases_failed_transaction_before_diagnostics(
+    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _service(sqlite_session, monkeypatch)
+    account = make_account()
+    target_app = make_app(mode=AppMode.WORKFLOW)
+    sqlite_session.add(target_app)
+    sqlite_session.commit()
+    captured: dict[str, object] = {}
+
+    def fail_publish(**kwargs: object) -> None:
+        app_model = kwargs["app_model"]
+        assert isinstance(app_model, App)
+        assert kwargs["session"] is sqlite_session
+        app_model.name = "Uncommitted"
+        sqlite_session.flush()
+        raise CallAgentPublicationError(incomplete_publication_check())
+
+    def build_context(*, tenant_id: str, account_id: str) -> object:
+        assert not sqlite_session.in_transaction()
+        captured["context"] = (tenant_id, account_id)
+        return object()
+
+    def map_error(error: CallAgentPublicationError, _context: object, *, app_id: str) -> HTTPException:
+        assert not sqlite_session.in_transaction()
+        captured["report"] = error.report
+        captured["app_id"] = app_id
+        return ServiceUnavailable("publication check incomplete")
+
+    monkeypatch.setattr(service, "publish_evaluation_workflow_for_app", fail_publish)
+    monkeypatch.setattr(workflow_module, "publication_request_context", build_context)
+    monkeypatch.setattr(workflow_module, "workflow_call_agent_publication_http_error", map_error)
+    api = workflow_module.EvaluationPublishedWorkflowApi()
+    with app.test_request_context("/apps/app-1/workflows/publish/evaluation", method="POST"):
+        with pytest.raises(ServiceUnavailable):
+            unwrap(api.post)(
+                api,
+                workflow_module.PublishWorkflowPayload(),
+                sqlite_session,
+                account,
+                target_app,
+            )
+
+    assert captured["context"] == ("tenant-1", "account-1")
+    assert captured["app_id"] == "app-1"
+    assert not sqlite_session.in_transaction()
+    sqlite_session.expire_all()
+    persisted_app = sqlite_session.get(App, "app-1")
+    assert persisted_app is not None
+    assert persisted_app.name == "Test App"
 
 
 @pytest.mark.parametrize(
@@ -142,12 +206,13 @@ def test_convert_workflow_kind_route_maps_query_and_response(
         selected.append(kind)
         assert kwargs["app_model"] is target_app
         assert kwargs["account"] is account
+        assert kwargs["session"] is sqlite_session
         return "workflow-1", "workflow", kind.value, datetime(2026, 11, 13)
 
     monkeypatch.setattr(service, "convert_published_workflow_kind_for_app", convert)
     api = workflow_module.WorkflowKindConvertApi()
     with app.test_request_context("/apps/app-1/workflows/convert-type?target_type=evaluation", method="POST"):
-        response = unwrap(api.post)(api, account, target_app)
+        response = unwrap(api.post)(api, sqlite_session, account, target_app)
 
     assert selected == [WorkflowKind.EVALUATION]
     assert response["workflow_id"] == "workflow-1"
@@ -170,7 +235,7 @@ def test_convert_workflow_kind_route_selects_standard_kind(
     monkeypatch.setattr(service, "convert_published_workflow_kind_for_app", convert)
     api = workflow_module.WorkflowKindConvertApi()
     with app.test_request_context("/apps/app-1/workflows/convert-type?target_type=workflow", method="POST"):
-        response = unwrap(api.post)(api, make_account(), make_app(mode=AppMode.WORKFLOW))
+        response = unwrap(api.post)(api, sqlite_session, make_account(), make_app(mode=AppMode.WORKFLOW))
 
     assert selected == [WorkflowKind.STANDARD]
     assert response["kind"] == "standard"
@@ -189,7 +254,7 @@ def test_convert_workflow_kind_route_maps_plan_denial_for_both_targets(
     api = workflow_module.WorkflowKindConvertApi()
     with app.test_request_context(f"/apps/app-1/workflows/convert-type?target_type={target_type}", method="POST"):
         with pytest.raises(PaidPlanRequiredError):
-            unwrap(api.post)(api, make_account(), make_app(mode=AppMode.WORKFLOW))
+            unwrap(api.post)(api, sqlite_session, make_account(), make_app(mode=AppMode.WORKFLOW))
 
 
 def test_convert_workflow_kind_route_maps_billing_failure_to_service_unavailable(
@@ -204,7 +269,7 @@ def test_convert_workflow_kind_route_maps_billing_failure_to_service_unavailable
     api = workflow_module.WorkflowKindConvertApi()
     with app.test_request_context("/apps/app-1/workflows/convert-type?target_type=workflow", method="POST"):
         with pytest.raises(HTTPException) as exc_info:
-            unwrap(api.post)(api, make_account(), make_app(mode=AppMode.WORKFLOW))
+            unwrap(api.post)(api, sqlite_session, make_account(), make_app(mode=AppMode.WORKFLOW))
 
     assert exc_info.value.code == 503
 
@@ -228,6 +293,6 @@ def test_convert_workflow_kind_route_maps_service_errors(
     api = workflow_module.WorkflowKindConvertApi()
     with app.test_request_context("/apps/app-1/workflows/convert-type?target_type=workflow", method="POST"):
         with pytest.raises(HTTPException) as exc_info:
-            unwrap(api.post)(api, make_account(), make_app(mode=AppMode.WORKFLOW))
+            unwrap(api.post)(api, sqlite_session, make_account(), make_app(mode=AppMode.WORKFLOW))
 
     assert exc_info.value.code == status_code

@@ -1281,23 +1281,29 @@ class EvaluationPublishedWorkflowApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()))
-    @get_app_model(mode=[AppMode.WORKFLOW])
     @with_current_user
     @edit_permission_required
+    @rbac_permission_required(RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()))
+    @with_session
+    @get_app_model(mode=[AppMode.WORKFLOW])
     @model_validate(PublishWorkflowPayload)
-    def post(self, args: PublishWorkflowPayload, current_user: Account, app_model: App):
-        workflow_service = WorkflowService()
+    def post(self, args: PublishWorkflowPayload, session: Session, current_user: Account, app_model: App):
+        workflow_service = WorkflowService(session_maker=sessionmaker_for(session))
+        tenant_id = app_model.tenant_id
+        app_id = app_model.id
+        account_id = current_user.id
         try:
             created_at = workflow_service.publish_evaluation_workflow_for_app(
                 app_model=app_model,
                 account=current_user,
                 marked_name=args.marked_name or "",
                 marked_comment=args.marked_comment or "",
+                session=session,
             )
         except CallAgentPublicationError as exc:
-            context = publication_request_context(tenant_id=app_model.tenant_id, account_id=current_user.id)
-            raise workflow_call_agent_publication_http_error(exc, context, app_id=app_model.id) from exc
+            session.rollback()  # guard-ignore: no-new-controller-sqlalchemy -- release failed transaction
+            context = publication_request_context(tenant_id=tenant_id, account_id=account_id)
+            raise workflow_call_agent_publication_http_error(exc, context, app_id=app_id) from exc
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
         except EvaluationDisabledError as exc:
@@ -1326,17 +1332,20 @@ class WorkflowKindConvertApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()))
-    @get_app_model(mode=[AppMode.WORKFLOW])
     @with_current_user
     @edit_permission_required
-    def post(self, current_user: Account, app_model: App):
+    @rbac_permission_required(RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()))
+    @with_session
+    @get_app_model(mode=[AppMode.WORKFLOW])
+    def post(self, session: Session, current_user: Account, app_model: App):
         query = WorkflowKindConvertQuery.model_validate(request.args.to_dict(flat=True))
         target_kind = WorkflowKind.EVALUATION if query.target_type == "evaluation" else WorkflowKind.STANDARD
 
         try:
-            workflow_id, workflow_type, kind, updated_at = WorkflowService().convert_published_workflow_kind_for_app(
-                app_model=app_model, target_kind=target_kind, account=current_user
+            workflow_id, workflow_type, kind, updated_at = WorkflowService(
+                session_maker=sessionmaker_for(session)
+            ).convert_published_workflow_kind_for_app(
+                app_model=app_model, target_kind=target_kind, account=current_user, session=session
             )
         except WorkflowNotFoundError as exc:
             raise NotFound(str(exc)) from exc

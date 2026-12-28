@@ -680,3 +680,80 @@ def test_convert_published_workflow_kind_rejects_invalid_kind(sqlite_session: Se
             target_kind=WorkflowKind.SNIPPET,
             account=make_account(),
         )
+
+
+def test_publish_evaluation_workflow_for_app_uses_caller_session(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id = str(uuid4())
+    app_id = str(uuid4())
+    workflow_id = str(uuid4())
+    app = make_app(app_id=app_id, tenant_id=tenant_id, mode=AppMode.WORKFLOW)
+    account = make_account(account_id="account-1")
+    created_at = datetime(2026, 11, 13)
+    workflow = _workflow(
+        workflow_id=workflow_id,
+        tenant_id=tenant_id,
+        app_id=app_id,
+        kind=WorkflowKind.EVALUATION,
+        version="1",
+    )
+    workflow.created_at = created_at
+    sqlite_session.add(app)
+    sqlite_session.flush()
+    calls: list[dict[str, object]] = []
+
+    def publish(**kwargs: object) -> Workflow:
+        calls.append(kwargs)
+        return workflow
+
+    service = WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
+    monkeypatch.setattr(service, "publish_evaluation_workflow", publish)
+
+    result = service.publish_evaluation_workflow_for_app(app_model=app, account=account, session=sqlite_session)
+
+    assert result == created_at
+    assert calls[0]["session"] is sqlite_session
+    assert app.workflow_id == workflow_id
+    assert app.updated_by == account.id
+
+
+def test_convert_published_workflow_kind_for_app_uses_caller_session(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE, ENABLE_EVALUATION=True)
+    tenant_id = str(uuid4())
+    app_id = str(uuid4())
+    active_id = str(uuid4())
+    app = make_app(app_id=app_id, tenant_id=tenant_id, workflow_id=active_id, mode=AppMode.WORKFLOW)
+    workflow = _workflow(
+        workflow_id=active_id,
+        tenant_id=tenant_id,
+        app_id=app_id,
+        kind=WorkflowKind.STANDARD,
+        version="2",
+        nodes=[{"id": "end", "data": {"type": BuiltinNodeTypes.END, "outputs": [{"variable": "score"}]}}],
+    )
+    sqlite_session.add_all([app, workflow])
+    sqlite_session.flush()
+    published_updates: list[tuple[str, Session]] = []
+
+    def record_published_update(sender: App, *, published_workflow: Workflow, session: Session) -> None:
+        assert sender is app
+        published_updates.append((published_workflow.id, session))
+
+    published_signal = Signal()
+    published_signal.connect(record_published_update)
+    monkeypatch.setattr("services.workflow_service.app_published_workflow_was_updated", published_signal)
+    service = WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
+
+    result = service.convert_published_workflow_kind_for_app(
+        app_model=app,
+        target_kind=WorkflowKind.EVALUATION,
+        account=make_account(account_id="account-1"),
+        session=sqlite_session,
+    )
+
+    assert result == (workflow.id, "workflow", "evaluation", workflow.updated_at)
+    assert workflow.resolved_kind == WorkflowKind.EVALUATION
+    assert published_updates == [(workflow.id, sqlite_session)]
