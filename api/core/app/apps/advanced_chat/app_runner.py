@@ -532,12 +532,10 @@ class AdvancedChatAppRunner(WorkflowBasedAppRunner):
         :return: Matching published variable, or None when there is none
         """
         try:
-            author_id = json.loads(row.data).get("id")
+            stored = variable_factory.build_conversation_variable_from_mapping(json.loads(row.data))
         except (ValueError, TypeError, AttributeError):
             return None
-        if isinstance(author_id, str):
-            return workflow_variables_by_author_id.get(author_id)
-        return None
+        return workflow_variables_by_author_id.get(stored.id)
 
     @staticmethod
     def _holds_published_default(row: ConversationVariable, published: VariableBase) -> bool:
@@ -574,8 +572,11 @@ class AdvancedChatAppRunner(WorkflowBasedAppRunner):
         if stored.name == published.name and stored.value_type == published.value_type:
             return stored_data
         if stored.value_type == published.value_type:
-            mapping = json.loads(stored_data)
-            mapping["name"] = published.name
-            mapping["selector"] = [CONVERSATION_VARIABLE_NODE_ID, published.name]
-            return variable_factory.build_conversation_variable_from_mapping(mapping).model_dump_json()
+            renamed = stored.model_copy(
+                update={
+                    "name": published.name,
+                    "selector": [CONVERSATION_VARIABLE_NODE_ID, published.name],
+                }
+            )
+            return renamed.model_dump_json()
         return published.model_dump_json()

@@ -174,19 +174,20 @@ class TestAppRunnerConversationVariablesCases:
         assert persisted[0].to_variable().value == "Alice"
 
     @staticmethod
+    @pytest.mark.parametrize("published_name", ["customer_name", "client_name"])
     @pytest.mark.parametrize("sqlite_session", [(ConversationVariable,)], indirect=True)
     def test_type_changed_conversation_variable_resets_to_default(
-        monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+        monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, published_name: str
     ) -> None:
         stored_variable = _variable(VAR_1_ID, "customer_name", "Alice")
-        changed_variable = _variable(VAR_1_ID, "client_name", 0, SegmentType.NUMBER)
+        changed_variable = _variable(VAR_1_ID, published_name, 0, SegmentType.NUMBER)
         _persist_variable(sqlite_session, variable=stored_variable)
         _bind_runner_sessions(monkeypatch, sqlite_session)
 
         variables = _runner([changed_variable])._initialize_conversation_variables()
 
         assert [variable.id for variable in variables] == [VAR_1_ID]
-        assert variables[0].name == "client_name"
+        assert variables[0].name == published_name
         assert variables[0].value_type == SegmentType.INTEGER
         assert variables[0].value == 0
         persisted = sqlite_session.scalars(
@@ -296,13 +297,23 @@ class TestAppRunnerConversationVariablesCases:
 
     @staticmethod
     def test_published_variable_for_row_rejects_non_string_author_id() -> None:
-        row = ConversationVariable(
+        published = _variable(VAR_1_ID, "weird", "")
+        by_author_id = {VAR_1_ID: published, "7": published}
+        valid_row = ConversationVariable(
             id=VAR_1_ID,
             app_id=APP_ID,
             conversation_id=CONVERSATION_ID,
-            data='{"id": 7, "name": "weird", "value_type": "string", "value": "x"}',
+            data=published.model_dump_json(),
         )
-        assert AdvancedChatAppRunner._published_variable_for_row(row, {}) is None
+        assert AdvancedChatAppRunner._published_variable_for_row(valid_row, by_author_id) is published
+        for author_id in ("7", '["weird"]'):
+            row = ConversationVariable(
+                id=VAR_1_ID,
+                app_id=APP_ID,
+                conversation_id=CONVERSATION_ID,
+                data=f'{{"id": {author_id}, "name": "weird", "value_type": "string", "value": "x"}}',
+            )
+            assert AdvancedChatAppRunner._published_variable_for_row(row, by_author_id) is None
 
     @staticmethod
     def test_holds_published_default_rejects_unparsable_payload() -> None:
