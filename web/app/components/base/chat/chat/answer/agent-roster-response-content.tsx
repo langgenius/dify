@@ -6,16 +6,19 @@ import type { ChatItem } from '@/app/components/base/chat/types'
 import type { Locale } from '@/i18n/locale'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
 import { getPluginLanguage, renderI18nObject } from '@/i18n/metadata'
 import styles from './agent-activity.module.css'
-import { AgentCallActivity } from './agent-call-activity'
 import { resolveKnowledgeCitationLinks } from './knowledge-citation-links'
 import { SHELL_TOOL_NAMES, ToolActivityItem } from './tool-activity-item'
+
+const AgentCallActivity = lazy(async () => ({
+  default: (await import('./agent-call-activity')).AgentCallActivity,
+}))
 
 type AgentCallGroup = [ConsoleCallLogDetail, ...ConsoleCallLogDetail[]]
 
@@ -359,7 +362,9 @@ function AgentActivityDisclosure({
                   {renderAgentCall ? (
                     renderAgentCall(entry.calls, responding)
                   ) : (
-                    <AgentCallActivity calls={entry.calls} responding={responding} />
+                    <Suspense fallback={null}>
+                      <AgentCallActivity calls={entry.calls} responding={responding} />
+                    </Suspense>
                   )}
                 </Fragment>
               )
