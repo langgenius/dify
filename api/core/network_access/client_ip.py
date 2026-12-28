@@ -10,6 +10,8 @@ import ipaddress
 from collections.abc import Mapping
 from functools import lru_cache
 
+from pydantic import BaseModel, Field, StrictStr, ValidationError
+
 type IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 type IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
@@ -19,6 +21,18 @@ MAX_FORWARDED_HEADER_LENGTH = 2048
 
 class NetworkAccessClientIPUnavailableError(ValueError):
     """A reliable current client address cannot be determined."""
+
+
+class _WSGIPeer(BaseModel):
+    """The socket address exposed by the WSGI server or saved by ProxyFix."""
+
+    remote_addr: StrictStr | None = Field(default=None, alias="REMOTE_ADDR")
+
+
+class _ProxyFixEnvironment(_WSGIPeer):
+    """Project the current and pre-rewrite peer from an open WSGI environment."""
+
+    original: _WSGIPeer | None = Field(default=None, alias="werkzeug.proxy_fix.orig")
 
 
 def _address(value: object) -> IPAddress:
@@ -59,14 +73,14 @@ def _trusted_networks(config: str) -> tuple[IPNetwork, ...]:
 
 
 def _immediate_peer(environ: Mapping[str, object]) -> IPAddress:
-    original = environ.get("werkzeug.proxy_fix.orig")
-    if original is not None:
-        if not isinstance(original, Mapping):
-            raise NetworkAccessClientIPUnavailableError("current client IP is unavailable")
-        peer_value = original.get("REMOTE_ADDR")
-    else:
-        peer_value = environ.get("REMOTE_ADDR")
-    return _address(peer_value)
+    """Use the pre-rewrite socket peer if ProxyFix recorded one."""
+    try:
+        parsed = _ProxyFixEnvironment.model_validate(environ)
+    except ValidationError:
+        # Validation errors can include the raw WSGI environment.
+        raise NetworkAccessClientIPUnavailableError("current client IP is unavailable") from None
+    peer = parsed.original if parsed.original is not None else parsed
+    return _address(peer.remote_addr)
 
 
 def is_trusted_proxy_peer(environ: Mapping[str, object], trusted_proxy_cidrs: str) -> bool:

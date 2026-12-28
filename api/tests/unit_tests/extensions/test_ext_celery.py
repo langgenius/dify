@@ -159,6 +159,8 @@ def test_deferred_publish_and_non_eager_failure_preserve_delivery_correlation(
             caplog.handler.removeFilter(capture_filter)
             delivery.ack()
         assert result.info.state == "FAILURE"
+        assert isinstance(result.info.retval, ValueError)
+        assert str(result.info.retval) == "synthetic failure"
         error = next(record for record in caplog.records if record.name == "celery.app.trace" and record.exc_info)
         assert vars(error)["req_id"] == "original-request"
         assert not is_trace_correlation_suppressed()
