@@ -1,6 +1,6 @@
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { RiAedFill } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
@@ -26,13 +26,13 @@ const PriorityLabel = ({ className }: PriorityLabelProps) => {
   const label = priority[plan]
 
   return (
-    <div className={cn('ml-1 inline-flex shrink-0 items-center gap-1', className)}>
-      <span className="inline-flex h-4.5 items-center rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1.25 system-2xs-medium text-text-accent-secondary">
+    <div className={cn('ms-1 inline-flex shrink-0 items-center gap-1', className)}>
+      <Badge tone="accent">
         {(plan === 'professional' || plan === 'team') && (
-          <RiAedFill aria-hidden className="mr-0.5 size-3" />
+          <span aria-hidden="true" className="i-ri-aed-fill size-3" />
         )}
         {t(($) => $[`plansCommon.priority.${label}`], { ns: 'billing' })}
-      </span>
+      </Badge>
       <Infotip>
         <InfotipTrigger
           aria-label={t(($) => $['plansCommon.documentProcessingPriority'], { ns: 'billing' })}

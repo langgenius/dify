@@ -1,6 +1,6 @@
 import { act } from 'react'
 import { toast } from '@/app/notifications'
-import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { downloadBlob } from '@/utils/download'
 import { useSnippetDSL } from '../use-snippet-dsl'
 
@@ -18,10 +18,10 @@ vi.mock('@/app/notifications', () => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.customizedSnippets.bySnippetId.export.get': (...args: unknown[]) =>
         mockMutateAsync(...args),
     }),
@@ -62,7 +62,7 @@ describe('useSnippetDSL', () => {
 
     await act(() => result.current.handleExportDSL(false, 'workflow-1'))
 
-    expect(toast.error).toHaveBeenCalledWith('snippet.exportFailed')
+    expect(toast.error).toHaveBeenCalledWith('failed')
     expect(downloadBlob).not.toHaveBeenCalled()
   })
 })

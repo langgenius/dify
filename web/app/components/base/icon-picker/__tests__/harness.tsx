@@ -1,5 +1,5 @@
 import type { IconPickerInputValue, IconPickerValue } from '..'
-import { IconPicker, IconPickerContent, IconPickerIcon, IconPickerTrigger } from '..'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '..'
 
 type IconPickerDialogProps = {
   value?: IconPickerInputValue
@@ -17,9 +17,7 @@ export function IconPickerDialog({
 }: IconPickerDialogProps) {
   return (
     <IconPicker value={value} onValueChange={onConfirm}>
-      <IconPickerTrigger aria-label={label}>
-        <IconPickerIcon />
-      </IconPickerTrigger>
+      <IconPickerTrigger aria-label={label} />
       <IconPickerContent enableImageUpload={enableImageUpload} />
     </IconPicker>
   )

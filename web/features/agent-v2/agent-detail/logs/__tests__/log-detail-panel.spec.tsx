@@ -3,17 +3,14 @@ import type {
   AgentLogMessageListResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
-import type { OnFeedback } from '@/app/components/base/chat/types'
-import { Drawer } from '@langgenius/dify-ui/drawer'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { QueryClient } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { consoleQuery } from '@/service/console'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { AgentLogDetailPanel } from '../components/log-detail-panel'
 
 const mocks = vi.hoisted(() => ({
-  chatProps: vi.fn(),
   feedbackMutationFn: vi.fn(),
   messagesQueryFn: vi.fn(),
   agentQueryFn: vi.fn(),
@@ -21,48 +18,14 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
 }))
 
-vi.mock('@/app/components/base/chat/chat', () => ({
-  default: ({
-    chatList,
-    config,
-    onFeedback,
-    onOpenLog,
-  }: {
-    chatList: IChatItem[]
-    config?: { supportFeedback?: boolean }
-    onFeedback?: OnFeedback
-    onOpenLog?: (item: IChatItem) => void
-  }) => {
-    mocks.chatProps({ chatList, config, onFeedback, onOpenLog })
-    return (
-      <div>
-        <button
-          onClick={() => void onFeedback?.('message-1', { rating: 'like' }).catch(() => undefined)}
-        >
-          submit-feedback
-        </button>
-        {onOpenLog && (
-          <button
-            onClick={() => onOpenLog(chatList.find((item) => item.conversationId) ?? chatList[0]!)}
-          >
-            open-log
-          </button>
-        )}
-      </div>
-    )
-  },
-}))
-
 vi.mock('@/app/components/base/agent-log-modal', () => ({
   default: ({ currentLogItem, onCancel }: { currentLogItem?: IChatItem; onCancel: () => void }) =>
-    currentLogItem
-      ? (
-          <div>
-            <span>agent-log-modal</span>
-            <button onClick={onCancel}>close-modal</button>
-          </div>
-        )
-      : null,
+    currentLogItem ? (
+      <div>
+        <span>agent-log-modal</span>
+        <button onClick={onCancel}>close-modal</button>
+      </div>
+    ) : null,
 }))
 
 vi.mock('@/app/notifications', () => ({
@@ -86,6 +49,10 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'agent.byAgentId.get': mocks.agentQueryFn,
       'agent.byAgentId.feedbacks.post': mocks.feedbackMutationFn,
+      'agent.byAgentId.traceRuns.byMessageId.get': async () => ({ status: 'not_collected' }),
+      'apps.byAppId.traceRuns.bySourceKind.bySourceId.get': async () => ({
+        status: 'not_collected',
+      }),
       'agent.byAgentId.logs.byConversationId.messages.get': mocks.messagesQueryFn,
     }),
   }
@@ -94,6 +61,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 const webappLog: AgentLogConversationItemResponse = {
   conversation_id: 'conversation-1',
   id: 'conversation-1',
+  is_sub_agent: false,
   message_count: 1,
   source: {
     app_id: 'app-1',
@@ -149,22 +117,25 @@ const webappMessages: AgentLogMessageListResponse = {
   total: 1,
 }
 
-function renderPanel(log: AgentLogConversationItemResponse, messages: AgentLogMessageListResponse) {
-  mocks.messagesQueryFn.mockResolvedValue(messages)
+function renderPanel(
+  log: AgentLogConversationItemResponse,
+  messages: AgentLogMessageListResponse,
+  refreshedMessages = messages,
+) {
+  mocks.messagesQueryFn.mockResolvedValueOnce(messages).mockResolvedValue(refreshedMessages)
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
 
   render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <Drawer open>
-        <AgentLogDetailPanel agentId="agent-1" log={log} onClose={vi.fn()} />
-      </Drawer>
+      <Sheet open>
+        <SheetContent>
+          <AgentLogDetailPanel agentId="agent-1" log={log} />
+        </SheetContent>
+      </Sheet>
     </QueryClientTestProvider>,
   )
-
-  return { invalidateQueries }
 }
 
 describe('AgentLogDetailPanel', () => {
@@ -174,56 +145,71 @@ describe('AgentLogDetailPanel', () => {
     mocks.agentQueryFn.mockResolvedValue({ backing_app_id: 'backing-app-1' })
   })
 
-  it('maps user and admin feedback and submits operator feedback for webapp messages', async () => {
+  it('maps user and admin feedback and removes operator feedback for webapp messages', async () => {
     const user = userEvent.setup()
-    const { invalidateQueries } = renderPanel(webappLog, webappMessages)
+    renderPanel(webappLog, webappMessages, {
+      ...webappMessages,
+      data: [
+        {
+          ...webappMessages.data[0]!,
+          answer: 'Refreshed answer',
+          feedbacks: webappMessages.data[0]!.feedbacks?.filter(
+            (feedback) => feedback.from_source === 'user',
+          ),
+        },
+      ],
+    })
 
-    await screen.findByRole('button', { name: 'submit-feedback' })
-    expect(mocks.chatProps).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        config: expect.objectContaining({ supportFeedback: true }),
-        chatList: expect.arrayContaining([
-          expect.objectContaining({
-            adminFeedback: { content: 'Needs work', from_source: 'admin', rating: 'dislike' },
-            feedback: { content: 'Helpful', from_source: 'user', rating: 'like' },
-            feedbackDisabled: false,
-            id: 'message-1',
-          }),
-        ]),
+    expect(
+      await screen.findByRole('img', {
+        name: 'appLog.table.header.userRate: appLog.detail.operation.like - Helpful',
+      }),
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', {
+        name: 'appLog.table.header.adminRate: appLog.detail.operation.dislike',
+        pressed: true,
       }),
     )
-
-    await user.click(screen.getByRole('button', { name: 'submit-feedback' }))
-
     await waitFor(() => {
-      expect(mocks.feedbackMutationFn).toHaveBeenCalledExactlyOnceWith({
+      expect(mocks.feedbackMutationFn).toHaveBeenLastCalledWith({
         body: {
           content: undefined,
           message_id: 'message-1',
-          rating: 'like',
+          rating: null,
         },
         params: { agent_id: 'agent-1' },
       })
     })
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.byAgentId.logs.get.key(),
-    })
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.byAgentId.logs.byConversationId.messages.get.key(),
-    })
+    expect(await screen.findByText('Refreshed answer')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', {
+        name: 'appLog.table.header.adminRate: appLog.detail.operation.like',
+        pressed: false,
+      }),
+    ).toBeInTheDocument()
   })
 
   it('reports operator feedback failures without refreshing log queries', async () => {
     const user = userEvent.setup()
     mocks.feedbackMutationFn.mockRejectedValue(new Error('feedback request failed'))
-    const { invalidateQueries } = renderPanel(webappLog, webappMessages)
+    renderPanel(webappLog, webappMessages)
 
-    await user.click(await screen.findByRole('button', { name: 'submit-feedback' }))
-
-    await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith('common.actionMsg.modifiedUnsuccessfully'),
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'appLog.table.header.adminRate: appLog.detail.operation.dislike',
+        pressed: true,
+      }),
     )
-    expect(invalidateQueries).not.toHaveBeenCalled()
+
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('feedback request failed'))
+    expect(
+      screen.getByRole('button', {
+        name: 'appLog.table.header.adminRate: appLog.detail.operation.dislike',
+        pressed: true,
+      }),
+    ).toBeInTheDocument()
+    expect(mocks.messagesQueryFn).toHaveBeenCalledOnce()
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
   })
 
@@ -240,26 +226,30 @@ describe('AgentLogDetailPanel', () => {
       ],
     })
 
-    await screen.findByRole('button', { name: 'submit-feedback' })
-    expect(mocks.chatProps).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        config: expect.objectContaining({ supportFeedback: false }),
-        chatList: expect.arrayContaining([
-          expect.objectContaining({ feedbackDisabled: true, id: 'message-1' }),
-        ]),
-      }),
-    )
+    expect(await screen.findByText('Question')).toBeInTheDocument()
+    expect(screen.getByText('Answer')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /appLog.table.header.(adminRate|userRate)/ }),
+    ).not.toBeInTheDocument()
+    expect(mocks.feedbackMutationFn).not.toHaveBeenCalled()
+  })
+
+  it('does not render the question edit button in read-only log details', async () => {
+    renderPanel(webappLog, webappMessages)
+
+    expect(await screen.findByText('Question')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
   })
 
   it('opens the agent log modal for a message and closes it', async () => {
     const user = userEvent.setup()
     renderPanel(webappLog, webappMessages)
 
-    await screen.findByRole('button', { name: 'open-log' })
+    await screen.findByRole('button', { name: 'common.operation.log' })
     expect(screen.queryByText('agent-log-modal')).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'open-log' }))
-    expect(screen.getByText('agent-log-modal')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'common.operation.log' }))
+    expect(await screen.findByText('agent-log-modal')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'close-modal' }))
     expect(screen.queryByText('agent-log-modal')).not.toBeInTheDocument()

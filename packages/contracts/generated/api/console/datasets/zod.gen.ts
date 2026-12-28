@@ -78,22 +78,9 @@ export const zMaxKeysExceededError = zErrorResponse.and(
 )
 
 /**
- * SegmentBatchImportStatusResponse
- */
-export const zSegmentBatchImportStatusResponse = z.object({
-  job_id: z.string(),
-  job_status: z.string(),
-})
-
-/**
  * ExternalDatasetCreatePayload
  *
- * Validated fields required to create an external dataset binding.
- *
- * The console controller owns HTTP concerns, but the service also needs this
- * contract when creating the tenant-scoped dataset and external knowledge
- * binding. Keep it outside controllers so service imports do not depend on
- * Flask blueprint initialization.
+ * Apply the deployment's description limit at the HTTP boundary.
  */
 export const zExternalDatasetCreatePayload = z.object({
   description: z.string().max(400).nullish(),
@@ -199,6 +186,18 @@ export const zRetrievalSettingResponse = z.object({
 })
 
 /**
+ * DatasetConcurrentUpdateError
+ *
+ * The dataset changed while it was being updated. Please retry the request.
+ */
+export const zDatasetConcurrentUpdateError = zErrorResponse.and(
+  z.object({
+    code: z.literal('dataset_concurrent_update'),
+    status: z.literal(409),
+  }),
+)
+
+/**
  * SimpleResultResponse
  */
 export const zSimpleResultResponse = z.object({
@@ -233,6 +232,13 @@ export const zDocumentAlreadyFinishedError = zErrorResponse.and(
 export const zDocumentBatchDownloadZipPayload = z.object({
   document_ids: z.array(z.uuid()).min(1).max(100),
 })
+
+/**
+ * BinaryFileResponse
+ */
+export const zBinaryFileResponse = z.custom<Blob | File>(
+  (value) => value instanceof Blob || value instanceof File,
+)
 
 /**
  * GenerateSummaryPayload
@@ -326,18 +332,6 @@ export const zSimpleResultMessageResponse = z.object({
 })
 
 /**
- * DocumentIndexingError
- *
- * The document is being processed and cannot be edited.
- */
-export const zDocumentIndexingError = zErrorResponse.and(
-  z.object({
-    code: z.literal('document_indexing'),
-    status: z.literal(400),
-  }),
-)
-
-/**
  * ArchivedDocumentImmutableError
  *
  * The archived document is not editable.
@@ -346,6 +340,18 @@ export const zArchivedDocumentImmutableError = zErrorResponse.and(
   z.object({
     code: z.literal('archived_document_immutable'),
     status: z.literal(403),
+  }),
+)
+
+/**
+ * DocumentIndexingError
+ *
+ * The document is being processed and cannot be edited.
+ */
+export const zDocumentIndexingError = zErrorResponse.and(
+  z.object({
+    code: z.literal('document_indexing'),
+    status: z.literal(400),
   }),
 )
 
@@ -441,12 +447,130 @@ export const zErrorDocsResponse = z.object({
 })
 
 /**
+ * PaidPlanRequiredError
+ *
+ * This feature requires a paid plan.
+ */
+export const zPaidPlanRequiredError = zErrorResponse.and(
+  z.object({
+    code: z.literal('paid_plan_required'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * EvaluationConfigInvalidError
+ *
+ * Evaluation configuration is invalid.
+ */
+export const zEvaluationConfigInvalidError = zErrorResponse.and(
+  z.object({
+    code: z.literal('evaluation_config_invalid'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * EvaluationFileResponse
+ */
+export const zEvaluationFileResponse = z.object({
+  created_at: z.int().nullish(),
+  download_url: z.string(),
+  extension: z.string(),
+  id: z.string(),
+  mime_type: z.string(),
+  name: z.string(),
+  size: z.int(),
+})
+
+/**
+ * EvaluationMetricsResponse
+ */
+export const zEvaluationMetricsResponse = z.object({
+  metrics: z.union([z.record(z.string(), z.array(z.string())), z.array(z.string())]),
+})
+
+/**
+ * EvaluationRunResponse
+ *
+ * Expose the model pinned in the run snapshot, independent of later config edits.
+ */
+export const zEvaluationRunResponse = z.object({
+  completed_at: z.int().nullish(),
+  completed_items: z.int(),
+  created_at: z.int().nullish(),
+  created_by: z.string(),
+  dataset_file_id: z.string().nullish(),
+  error: z.string().nullish(),
+  evaluation_config_id: z.string(),
+  evaluation_model: z.string().nullish(),
+  evaluation_model_provider: z.string().nullish(),
+  failed_items: z.int(),
+  id: z.string(),
+  metrics_summary: z.record(z.string(), z.unknown()).optional(),
+  progress: z.number(),
+  result_file_id: z.string().nullish(),
+  started_at: z.int().nullish(),
+  status: z.string(),
+  target_agent_config_snapshot_id: z.string().nullish(),
+  target_id: z.string(),
+  target_type: z.string(),
+  target_workflow_version_id: z.string().nullish(),
+  tenant_id: z.string(),
+  total_items: z.int(),
+})
+
+/**
+ * EvaluationRunPaginationResponse
+ */
+export const zEvaluationRunPaginationResponse = z.object({
+  data: z.array(zEvaluationRunResponse),
+  page: z.int(),
+  page_size: z.int(),
+  total: z.int(),
+})
+
+/**
+ * EvaluationDatasetInvalidError
+ *
+ * Evaluation dataset is invalid.
+ */
+export const zEvaluationDatasetInvalidError = zErrorResponse.and(
+  z.object({
+    code: z.literal('evaluation_dataset_invalid'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * EvaluationFrameworkNotConfiguredError
+ *
+ * Selected evaluation framework is unavailable.
+ */
+export const zEvaluationFrameworkNotConfiguredError = zErrorResponse.and(
+  z.object({
+    code: z.literal('evaluation_framework_not_configured'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * ExternalHitTestingPayload
  */
 export const zExternalHitTestingPayload = z.object({
   external_retrieval_model: z.record(z.string(), z.unknown()).nullish(),
   metadata_filtering_conditions: z.record(z.string(), z.unknown()).nullish(),
   query: z.string(),
+})
+
+/**
+ * FileScanPolicyResponse
+ */
+export const zFileScanPolicyResponse = z.object({
+  enabled: z.boolean(),
+  on_unavailable: z.string(),
+  on_unscannable: z.string(),
+  provider_id: z.string().nullish(),
 })
 
 /**
@@ -734,7 +858,7 @@ export const zProcessRuleLimitsResponse = z.object({
 /**
  * ProcessRuleMode
  *
- * Dataset Process Rule Mode
+ * Dataset process-rule mode.
  */
 export const zProcessRuleMode = z.enum(['automatic', 'custom', 'hierarchical'])
 
@@ -848,6 +972,26 @@ export const zDocumentSummaryStatusResponse = z.object({
 })
 
 /**
+ * EvaluationMaxConcurrentRunsDetails
+ */
+export const zEvaluationMaxConcurrentRunsDetails = z.object({
+  limit: z.int(),
+})
+
+/**
+ * EvaluationMaxConcurrentRunsError
+ *
+ * Maximum number of concurrent evaluation runs reached.
+ */
+export const zEvaluationMaxConcurrentRunsError = zErrorResponse.and(
+  z.object({
+    code: z.literal('evaluation_max_concurrent_runs'),
+    details: zEvaluationMaxConcurrentRunsDetails.optional(),
+    status: z.literal(429),
+  }),
+)
+
+/**
  * ExternalHitTestingQueryResponse
  */
 export const zExternalHitTestingQueryResponse = z.object({
@@ -857,12 +1001,14 @@ export const zExternalHitTestingQueryResponse = z.object({
 /**
  * ExternalHitTestingRecordResponse
  */
-export const zExternalHitTestingRecordResponse = z.object({
-  content: z.string().nullish(),
-  metadata: z.record(z.string(), z.unknown()).nullish(),
-  score: z.number().nullish(),
-  title: z.string().nullish(),
-})
+export const zExternalHitTestingRecordResponse = z
+  .object({
+    content: z.string().nullish(),
+    metadata: z.record(z.string(), z.unknown()).nullish(),
+    score: z.number().nullish(),
+    title: z.string().nullish(),
+  })
+  .strict()
 
 /**
  * ExternalHitTestingResponse
@@ -870,6 +1016,32 @@ export const zExternalHitTestingRecordResponse = z.object({
 export const zExternalHitTestingResponse = z.object({
   query: zExternalHitTestingQueryResponse,
   records: z.array(zExternalHitTestingRecordResponse),
+})
+
+/**
+ * FileScanFallbackAction
+ */
+export const zFileScanFallbackAction = z.enum(['allow', 'block'])
+
+/**
+ * FileScanPolicyPayload
+ */
+export const zFileScanPolicyPayload = z.object({
+  enabled: z.boolean(),
+  on_unavailable: zFileScanFallbackAction.optional().default('block'),
+  on_unscannable: zFileScanFallbackAction.optional().default('block'),
+  provider_id: z.string().nullish(),
+})
+
+/**
+ * HitTestingExternalRetrievalModel
+ *
+ * Optional per-request overrides for an external knowledge provider.
+ */
+export const zHitTestingExternalRetrievalModel = z.object({
+  score_threshold: z.number().nullish(),
+  score_threshold_enabled: z.boolean().nullish(),
+  top_k: z.int().nullish(),
 })
 
 /**
@@ -932,16 +1104,6 @@ export const zKnowledgeFsUpgradeJobListResponse = z.object({
 })
 
 /**
- * KnowledgeFSUpgradeDiscoveryResponse
- */
-export const zKnowledgeFsUpgradeDiscoveryResponse = z.object({
-  block_reason: zKnowledgeFsUpgradeBlockReason.nullish(),
-  can_retry: z.boolean(),
-  can_upgrade: z.boolean(),
-  job: zKnowledgeFsUpgradeJobResponse.nullish(),
-})
-
-/**
  * DatasetMetadataListItemResponse
  */
 export const zDatasetMetadataListItemResponse = z.object({
@@ -957,6 +1119,16 @@ export const zDatasetMetadataListItemResponse = z.object({
 export const zDatasetMetadataListResponse = z.object({
   built_in_field_enabled: z.boolean(),
   doc_metadata: z.array(zDatasetMetadataListItemResponse),
+})
+
+/**
+ * KnowledgeFSUpgradeDiscoveryResponse
+ */
+export const zKnowledgeFsUpgradeDiscoveryResponse = z.object({
+  block_reason: zKnowledgeFsUpgradeBlockReason.nullish(),
+  can_retry: z.boolean(),
+  can_upgrade: z.boolean(),
+  job: zKnowledgeFsUpgradeJobResponse.nullish(),
 })
 
 /**
@@ -978,6 +1150,36 @@ export const zRetrievalMethod = z.enum([
 ])
 
 /**
+ * SegmentImportIssue
+ *
+ * The first physical CSV line of an affected record, or None for a job-wide issue.
+ */
+export const zSegmentImportIssue = z.object({
+  message: z.string(),
+  row: z.int().nullish(),
+})
+
+/**
+ * SegmentImportResult
+ *
+ * Counts refer to data records. Headers and file-level diagnostics are not records.
+ */
+export const zSegmentImportResult = z.object({
+  errors: z.array(zSegmentImportIssue),
+  failed_count: z.int(),
+  success_count: z.int(),
+})
+
+/**
+ * SegmentBatchImportStatusResponse
+ */
+export const zSegmentBatchImportStatusResponse = z.object({
+  job_id: z.string(),
+  job_status: z.string(),
+  result: zSegmentImportResult.nullish(),
+})
+
+/**
  * RerankingModel
  */
 export const zRerankingModel = z.object({
@@ -989,7 +1191,7 @@ export const zRerankingModel = z.object({
  * Segmentation
  */
 export const zSegmentation = z.object({
-  chunk_overlap: z.int().optional().default(0),
+  chunk_overlap: z.int().gte(0).optional().default(0),
   max_tokens: z.int(),
   separator: z.string().optional().default('\n'),
 })
@@ -1147,6 +1349,48 @@ export const zConsoleSegmentListResponse = z.object({
 })
 
 /**
+ * CustomizedMetricOutputField
+ */
+export const zCustomizedMetricOutputField = z.object({
+  value_type: z.string(),
+  variable: z.string(),
+})
+
+/**
+ * CustomizedMetrics
+ *
+ * Custom evaluator selection.
+ *
+ * ``evaluation_workflow_id`` is the evaluator App ID retained for API
+ * compatibility. ``evaluation_workflow_version_id`` is resolved at run
+ * creation so an in-flight or historical run never follows a later publish.
+ */
+export const zCustomizedMetrics = z.object({
+  evaluation_workflow_id: z.string(),
+  evaluation_workflow_version_id: z.string().nullish(),
+  input_fields: z.record(z.string(), z.unknown()),
+  output_fields: z.array(zCustomizedMetricOutputField),
+})
+
+/**
+ * NodeInfo
+ */
+export const zNodeInfo = z.object({
+  node_id: z.string(),
+  title: z.string(),
+  type: z.string(),
+})
+
+/**
+ * DefaultMetric
+ */
+export const zDefaultMetric = z.object({
+  metric: z.string(),
+  node_info_list: z.array(zNodeInfo),
+  value_type: z.string().optional().default(''),
+})
+
+/**
  * HitTestingChildChunk
  */
 export const zHitTestingChildChunk = z.object({
@@ -1169,6 +1413,110 @@ export const zHitTestingFile = z.object({
 })
 
 /**
+ * KnowledgeFSUpgradeModelChoice
+ */
+export const zKnowledgeFsUpgradeModelChoice = z.object({
+  model: z.string().min(1).max(255),
+  provider: z.string().min(1).max(255),
+})
+
+/**
+ * KnowledgeFSUpgradeModelsPayload
+ */
+export const zKnowledgeFsUpgradeModelsPayload = z.object({
+  embedding: zKnowledgeFsUpgradeModelChoice,
+  reasoning: zKnowledgeFsUpgradeModelChoice,
+  rerank: zKnowledgeFsUpgradeModelChoice,
+})
+
+/**
+ * KnowledgeFSUpgradeStartPayload
+ */
+export const zKnowledgeFsUpgradeStartPayload = z.object({
+  models: zKnowledgeFsUpgradeModelsPayload.nullish(),
+})
+
+/**
+ * KnowledgeFSUpgradeModelRecommendationResponse
+ */
+export const zKnowledgeFsUpgradeModelRecommendationResponse = z.object({
+  available: z.boolean(),
+  source: z.enum(['legacy', 'workspace_default']).nullable(),
+  unavailable_reason: z
+    .enum([
+      'credential-removed',
+      'deprecated',
+      'disabled',
+      'missing',
+      'no-configure',
+      'no-permission',
+      'not_found',
+      'quota-exceeded',
+    ])
+    .nullish(),
+  value: zKnowledgeFsUpgradeModelChoice.nullable(),
+})
+
+/**
+ * KnowledgeFSUpgradeModelRecommendationsResponse
+ */
+export const zKnowledgeFsUpgradeModelRecommendationsResponse = z.object({
+  embedding: zKnowledgeFsUpgradeModelRecommendationResponse,
+  reasoning: zKnowledgeFsUpgradeModelRecommendationResponse,
+  rerank: zKnowledgeFsUpgradeModelRecommendationResponse,
+})
+
+/**
+ * KnowledgeFSUpgradePreparationResponse
+ */
+export const zKnowledgeFsUpgradePreparationResponse = z.object({
+  block_reason: zKnowledgeFsUpgradeBlockReason.nullish(),
+  can_retry: z.boolean(),
+  can_upgrade: z.boolean(),
+  job: zKnowledgeFsUpgradeJobResponse.nullish(),
+  models: zKnowledgeFsUpgradeModelRecommendationsResponse.nullish(),
+})
+
+/**
+ * KnowledgeFSUpgradeModelIssueResponse
+ */
+export const zKnowledgeFsUpgradeModelIssueResponse = z.object({
+  field: z.enum(['embedding', 'reasoning', 'rerank']),
+  model: z.string().nullish(),
+  provider: z.string().nullish(),
+  reason: z.enum([
+    'credential-removed',
+    'deprecated',
+    'disabled',
+    'missing',
+    'no-configure',
+    'no-permission',
+    'not_found',
+    'quota-exceeded',
+  ]),
+})
+
+/**
+ * KnowledgeFSUpgradeModelErrorDetailsResponse
+ */
+export const zKnowledgeFsUpgradeModelErrorDetailsResponse = z.object({
+  issues: z.array(zKnowledgeFsUpgradeModelIssueResponse).min(1).max(3),
+})
+
+/**
+ * KnowledgeFsUpgradeModelsUnavailableError
+ *
+ * One or more selected upgrade models are unavailable.
+ */
+export const zKnowledgeFsUpgradeModelsUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('knowledge_fs_upgrade_models_unavailable'),
+    details: zKnowledgeFsUpgradeModelErrorDetailsResponse.optional(),
+    status: z.literal(422),
+  }),
+)
+
+/**
  * CreatorUserRole
  */
 export const zCreatorUserRole = z.enum(['account', 'dataset_api_key', 'end_user'])
@@ -1182,6 +1530,8 @@ export const zDatasetQuerySource = z.enum(['app', 'hit_testing'])
 
 /**
  * IconType
+ *
+ * Supported App and Site icon representations.
  */
 export const zIconType = z.enum(['emoji', 'image', 'link'])
 
@@ -1534,14 +1884,8 @@ export const zRetrievalModel = z.object({
  * HitTestingPayload
  */
 export const zHitTestingPayload = z.object({
-  attachment_ids: z.array(z.string()).nullish(),
-  external_retrieval_model: z
-    .object({
-      score_threshold: z.number().optional(),
-      score_threshold_enabled: z.boolean().optional(),
-      top_k: z.int().optional(),
-    })
-    .nullish(),
+  attachment_ids: z.array(z.uuid()).nullish(),
+  external_retrieval_model: zHitTestingExternalRetrievalModel.nullish(),
   query: z.string().max(250),
   retrieval_model: zRetrievalModel.nullish(),
 })
@@ -1735,6 +2079,147 @@ export const zDocumentWithSegmentsListResponse = z.object({
   total: z.int(),
 })
 
+export const zSupportedComparisonOperator = z.enum([
+  '<',
+  '=',
+  '>',
+  'all of',
+  'contains',
+  'empty',
+  'end with',
+  'exists',
+  'in',
+  'is',
+  'is not',
+  'not contains',
+  'not empty',
+  'not exists',
+  'not in',
+  'not null',
+  'null',
+  'start with',
+  '≠',
+  '≤',
+  '≥',
+])
+
+/**
+ * JudgmentCondition
+ *
+ * A single judgment condition that checks one metric value.
+ *
+ * Mirrors ``graphon.utils.condition.entities.Condition`` with the left-hand
+ * side being a metric selector instead of a workflow variable selector.
+ *
+ * Attributes:
+ * variable_selector: ``[node_id, metric_name]`` identifying the metric.
+ * comparison_operator: Reuses workflow's ``SupportedComparisonOperator``.
+ * value: The comparison target (right side).  For unary operators such
+ * as ``empty`` or ``null`` this can be ``None``.
+ */
+export const zJudgmentCondition = z.object({
+  comparison_operator: zSupportedComparisonOperator,
+  value: z.union([z.string(), z.array(z.string()), z.boolean()]).nullish(),
+  variable_selector: z.array(z.string()),
+})
+
+/**
+ * JudgmentConfig
+ *
+ * A group of judgment conditions combined with a logical operator.
+ *
+ * Attributes:
+ * logical_operator: How to combine condition results — "and" requires
+ * all conditions to pass, "or" requires at least one.
+ * conditions: The list of individual conditions to evaluate.
+ */
+export const zJudgmentConfig = z.object({
+  conditions: z.array(zJudgmentCondition).optional(),
+  logical_operator: z.enum(['and', 'or']).optional().default('and'),
+})
+
+/**
+ * EvaluationConfigResponse
+ */
+export const zEvaluationConfigResponse = z.object({
+  customized_metrics: zCustomizedMetrics.nullish(),
+  default_metrics: z.array(zDefaultMetric).nullish(),
+  evaluation_framework: z.enum(['deepeval', 'ragas']).optional().default('ragas'),
+  evaluation_model: z.string().nullish(),
+  evaluation_model_provider: z.string().nullish(),
+  judgment_config: zJudgmentConfig.nullish(),
+})
+
+/**
+ * EvaluationConfigPayload
+ */
+export const zEvaluationConfigPayload = z.object({
+  customized_metrics: zCustomizedMetrics.nullish(),
+  default_metrics: z.array(zDefaultMetric).optional(),
+  evaluation_framework: z.enum(['deepeval', 'ragas']).optional().default('ragas'),
+  evaluation_model: z.string().optional().default(''),
+  evaluation_model_provider: z.string().optional().default(''),
+  judgment_config: zJudgmentConfig.nullish(),
+})
+
+/**
+ * EvaluationRunPayload
+ */
+export const zEvaluationRunPayload = z.object({
+  customized_metrics: zCustomizedMetrics.nullish(),
+  default_metrics: z.array(zDefaultMetric).optional(),
+  evaluation_framework: z.enum(['deepeval', 'ragas']).optional().default('ragas'),
+  evaluation_model: z.string().optional().default(''),
+  evaluation_model_provider: z.string().optional().default(''),
+  file_id: z.string(),
+  judgment_config: zJudgmentConfig.nullish(),
+})
+
+/**
+ * EvaluationMetric
+ */
+export const zEvaluationMetric = z.object({
+  details: z.record(z.string(), z.unknown()).optional(),
+  name: z.string(),
+  node_info: zNodeInfo.nullish(),
+  value: z.unknown(),
+})
+
+/**
+ * EvaluationRunItemResponse
+ */
+export const zEvaluationRunItemResponse = z.object({
+  actual_output: z.string().nullish(),
+  error: z.string().nullish(),
+  expected_output: z.string().nullish(),
+  id: z.string(),
+  inputs: z.record(z.string(), z.unknown()).optional(),
+  item_index: z.int(),
+  judgment: z.record(z.string(), z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+  metrics: z.array(zEvaluationMetric).optional(),
+  overall_score: z.number().nullish(),
+  workflow_run_id: z.string().nullish(),
+})
+
+/**
+ * EvaluationRunItemPaginationResponse
+ */
+export const zEvaluationRunItemPaginationResponse = z.object({
+  data: z.array(zEvaluationRunItemResponse),
+  page: z.int(),
+  page_size: z.int(),
+  total: z.int(),
+})
+
+/**
+ * EvaluationRunDetailResponse
+ */
+export const zEvaluationRunDetailResponse = z.object({
+  items: zEvaluationRunItemPaginationResponse,
+  run: zEvaluationRunResponse,
+})
+
 /**
  * HitTestingDocument
  */
@@ -1792,7 +2277,7 @@ export const zHitTestingRecord = z.object({
  */
 export const zHitTestingResponse = z.object({
   query: zHitTestingQuery,
-  records: z.array(zHitTestingRecord),
+  records: z.array(z.union([zHitTestingRecord, zExternalHitTestingRecordResponse])),
 })
 
 /**
@@ -1892,6 +2377,11 @@ export const zDataSource = z.object({
 
 /**
  * KnowledgeConfig
+ *
+ * Document ingestion configuration with a validated indexing technique.
+ *
+ * The indexing technique remains an IndexTechniqueType enum after validation.
+ * JSON serialization preserves its public economy or high_quality value.
  */
 export const zKnowledgeConfig = z.object({
   data_source: zDataSource.nullish(),
@@ -1903,7 +2393,7 @@ export const zKnowledgeConfig = z.object({
   duplicate: z.boolean().optional().default(true),
   embedding_model: z.string().nullish(),
   embedding_model_provider: z.string().nullish(),
-  indexing_technique: z.enum(['economy', 'high_quality']),
+  indexing_technique: zIndexTechniqueType,
   is_multimodal: z.boolean().optional().default(false),
   name: z.string().nullish(),
   original_document_id: z.string().nullish(),
@@ -2216,10 +2706,7 @@ export const zPostDatasetsByDatasetIdDocumentsDownloadZipPath = z.object({
 /**
  * ZIP archive downloaded successfully
  */
-export const zPostDatasetsByDatasetIdDocumentsDownloadZipResponse = z.record(
-  z.string(),
-  z.unknown(),
-)
+export const zPostDatasetsByDatasetIdDocumentsDownloadZipResponse = zBinaryFileResponse
 
 export const zPostDatasetsByDatasetIdDocumentsGenerateSummaryBody = zGenerateSummaryPayload
 
@@ -2367,18 +2854,6 @@ export const zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingResumePath 
  * Document resumed successfully
  */
 export const zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingResumeResponse = z.void()
-
-export const zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingByActionPath = z.object({
-  action: z.string(),
-  dataset_id: z.uuid(),
-  document_id: z.uuid(),
-})
-
-/**
- * Processing status updated successfully
- */
-export const zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingByActionResponse =
-  zSimpleResultResponse
 
 export const zPostDatasetsByDatasetIdDocumentsByDocumentIdRenameBody = zDocumentRenamePayload
 
@@ -2607,6 +3082,124 @@ export const zGetDatasetsByDatasetIdErrorDocsPath = z.object({
  */
 export const zGetDatasetsByDatasetIdErrorDocsResponse = zErrorDocsResponse
 
+export const zGetDatasetsByDatasetIdEvaluationPath = z.object({
+  dataset_id: z.uuid(),
+})
+
+/**
+ * Evaluation configuration
+ */
+export const zGetDatasetsByDatasetIdEvaluationResponse = zEvaluationConfigResponse
+
+export const zPutDatasetsByDatasetIdEvaluationBody = zEvaluationConfigPayload
+
+export const zPutDatasetsByDatasetIdEvaluationPath = z.object({
+  dataset_id: z.uuid(),
+})
+
+/**
+ * Evaluation configuration saved
+ */
+export const zPutDatasetsByDatasetIdEvaluationResponse = zEvaluationConfigResponse
+
+export const zGetDatasetsByDatasetIdEvaluationFilesByFileIdPath = z.object({
+  dataset_id: z.uuid(),
+  file_id: z.uuid(),
+})
+
+/**
+ * Evaluation file
+ */
+export const zGetDatasetsByDatasetIdEvaluationFilesByFileIdResponse = zEvaluationFileResponse
+
+export const zGetDatasetsByDatasetIdEvaluationLogsPath = z.object({
+  dataset_id: z.uuid(),
+})
+
+export const zGetDatasetsByDatasetIdEvaluationLogsQuery = z.object({
+  page: z.int().gte(1).lte(99999).optional().default(1),
+  page_size: z.int().gte(1).lte(100).optional().default(20),
+})
+
+/**
+ * Evaluation runs
+ */
+export const zGetDatasetsByDatasetIdEvaluationLogsResponse = zEvaluationRunPaginationResponse
+
+export const zGetDatasetsByDatasetIdEvaluationMetricsPath = z.object({
+  dataset_id: z.uuid(),
+})
+
+export const zGetDatasetsByDatasetIdEvaluationMetricsQuery = z.object({
+  evaluation_framework: z.enum(['deepeval', 'ragas']).optional().default('ragas'),
+})
+
+/**
+ * Retrieval evaluation metrics
+ */
+export const zGetDatasetsByDatasetIdEvaluationMetricsResponse = zEvaluationMetricsResponse
+
+export const zPostDatasetsByDatasetIdEvaluationRunBody = zEvaluationRunPayload
+
+export const zPostDatasetsByDatasetIdEvaluationRunPath = z.object({
+  dataset_id: z.uuid(),
+})
+
+/**
+ * Evaluation run started
+ */
+export const zPostDatasetsByDatasetIdEvaluationRunResponse = zEvaluationRunResponse
+
+export const zGetDatasetsByDatasetIdEvaluationRunsByRunIdPath = z.object({
+  dataset_id: z.uuid(),
+  run_id: z.uuid(),
+})
+
+export const zGetDatasetsByDatasetIdEvaluationRunsByRunIdQuery = z.object({
+  page: z.int().gte(1).lte(99999).optional().default(1),
+  page_size: z.int().gte(1).lte(100).optional().default(50),
+})
+
+/**
+ * Evaluation run detail
+ */
+export const zGetDatasetsByDatasetIdEvaluationRunsByRunIdResponse = zEvaluationRunDetailResponse
+
+export const zPostDatasetsByDatasetIdEvaluationRunsByRunIdCancelPath = z.object({
+  dataset_id: z.uuid(),
+  run_id: z.uuid(),
+})
+
+/**
+ * Evaluation run cancelled
+ */
+export const zPostDatasetsByDatasetIdEvaluationRunsByRunIdCancelResponse = zEvaluationRunResponse
+
+export const zPostDatasetsByDatasetIdEvaluationRunsByRunIdRetryPath = z.object({
+  dataset_id: z.uuid(),
+  run_id: z.uuid(),
+})
+
+/**
+ * Evaluation run retry scheduled
+ */
+export const zPostDatasetsByDatasetIdEvaluationRunsByRunIdRetryResponse = zEvaluationRunResponse
+
+export const zPostDatasetsByDatasetIdEvaluationTemplateDownloadPath = z.object({
+  dataset_id: z.uuid(),
+})
+
+export const zPostDatasetsByDatasetIdEvaluationTemplateDownloadQuery = z.object({
+  locale: z.string().optional(),
+})
+
+/**
+ * Knowledge base evaluation template
+ */
+export const zPostDatasetsByDatasetIdEvaluationTemplateDownloadResponse = z.custom<Blob | File>(
+  (value) => value instanceof Blob || value instanceof File,
+)
+
 export const zPostDatasetsByDatasetIdExternalHitTestingBody = zExternalHitTestingPayload
 
 export const zPostDatasetsByDatasetIdExternalHitTestingPath = z.object({
@@ -2617,6 +3210,26 @@ export const zPostDatasetsByDatasetIdExternalHitTestingPath = z.object({
  * External hit testing completed successfully
  */
 export const zPostDatasetsByDatasetIdExternalHitTestingResponse = zExternalHitTestingResponse
+
+export const zGetDatasetsByDatasetIdFileScanPolicyPath = z.object({
+  dataset_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zGetDatasetsByDatasetIdFileScanPolicyResponse = zFileScanPolicyResponse
+
+export const zPutDatasetsByDatasetIdFileScanPolicyBody = zFileScanPolicyPayload
+
+export const zPutDatasetsByDatasetIdFileScanPolicyPath = z.object({
+  dataset_id: z.uuid(),
+})
+
+/**
+ * Policy saved
+ */
+export const zPutDatasetsByDatasetIdFileScanPolicyResponse = zFileScanPolicyResponse
 
 export const zPostDatasetsByDatasetIdHitTestingBody = zHitTestingPayload
 
@@ -2646,7 +3259,9 @@ export const zGetDatasetsByDatasetIdKnowledgeFsUpgradesPath = z.object({
  * Upgrade availability from the Classic Knowledge Base to an Agent Knowledge Base
  */
 export const zGetDatasetsByDatasetIdKnowledgeFsUpgradesResponse =
-  zKnowledgeFsUpgradeDiscoveryResponse
+  zKnowledgeFsUpgradePreparationResponse
+
+export const zPostDatasetsByDatasetIdKnowledgeFsUpgradesBody = zKnowledgeFsUpgradeStartPayload
 
 export const zPostDatasetsByDatasetIdKnowledgeFsUpgradesHeaders = z.object({
   'Idempotency-Key': z.string().min(8).max(255),

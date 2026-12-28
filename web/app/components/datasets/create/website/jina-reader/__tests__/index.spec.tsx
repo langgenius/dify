@@ -1,27 +1,46 @@
 import type { Mock } from 'vite-plus/test'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
-import { act, render as renderWithoutUrlState, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  render as renderWithoutUrlStateWithoutRouter,
+  waitFor as rtlWaitFor,
+  screen,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { checkJinaReaderTaskStatus, createJinaReaderTask } from '@/service/datasets'
 import { createHttpError } from '@/service/http-error'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { sleep } from '@/utils'
 import JinaReader from '../index'
 
-const { mockRouterPush } = vi.hoisted(() => ({
-  mockRouterPush: vi.fn(),
-}))
+const navigation = createTestNavigation()
+const renderWithoutUrlState = createRouterTestRenderer(
+  renderWithoutUrlStateWithoutRouter,
+  navigation,
+)
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockRouterPush,
-  }),
+const { createJinaReaderTask, checkJinaReaderTaskStatus } = vi.hoisted(() => ({
+  createJinaReaderTask:
+    vi.fn<typeof import('@/service/console').consoleClient.website.crawl.post>(),
+  checkJinaReaderTaskStatus:
+    vi.fn<typeof import('@/service/console').consoleClient.website.crawl.status.byJobId.get>(),
 }))
+const statusInput = (jobId: string) => ({
+  params: { job_id: jobId },
+  query: { provider: 'jinareader' },
+})
 
-vi.mock('@/service/datasets', () => ({
-  createJinaReaderTask: vi.fn(),
-  checkJinaReaderTaskStatus: vi.fn(),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'website.crawl.post': createJinaReaderTask,
+      'website.crawl.status.byJobId.get': checkJinaReaderTaskStatus,
+    }),
+  }
+})
 
 vi.mock('@/utils', () => ({
   sleep: vi.fn(() => Promise.resolve()),
@@ -65,6 +84,8 @@ const createDefaultProps = (overrides: Partial<Parameters<typeof JinaReader>[0]>
 
 const onUrlUpdate = vi.fn()
 const render = createNuqsTestRenderer(renderWithoutUrlState, () => ({ onUrlUpdate }))
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, { interval: 1, ...options })
 
 describe('JinaReader', () => {
   beforeEach(() => {
@@ -72,11 +93,6 @@ describe('JinaReader', () => {
     vi.mocked(createJinaReaderTask).mockReset()
     vi.mocked(checkJinaReaderTaskStatus).mockReset()
     vi.mocked(sleep).mockReset().mockResolvedValue(undefined)
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
   })
 
   describe('Rendering', () => {
@@ -86,43 +102,34 @@ describe('JinaReader', () => {
       render(<JinaReader {...props} />)
 
       const docLink = screen.getByRole('link')
-      expect(docLink)!.toHaveAttribute('href', 'https://jina.ai/reader')
+      expect(docLink).toHaveAttribute('href', 'https://jina.ai/reader')
     })
   })
 
   describe('Props', () => {
     it('should call onCrawlOptionsChange when options change', async () => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const user = userEvent.setup({ delay: null })
       const onCrawlOptionsChange = vi.fn()
       const props = createDefaultProps({ onCrawlOptionsChange })
 
       render(<JinaReader {...props} />)
 
       // Find the limit input by its associated label text
-      const limitLabel = screen.queryByText('datasetCreation.stepOne.website.limit')
-
-      if (limitLabel) {
-        // The limit input is a number input (spinbutton role) within the same container
-        const limitInput = limitLabel
-          .closest('div')
-          ?.parentElement?.querySelector('input[type="number"]')
-
-        if (limitInput) {
-          await user.clear(limitInput)
-          await user.type(limitInput, '20')
-
-          expect(onCrawlOptionsChange).toHaveBeenCalled()
-        }
-      } else {
-        // Options might not be visible, just verify component renders
-        expect(screen.getByText('datasetCreation.stepOne.website.options'))!.toBeInTheDocument()
-      }
+      const limitLabel = screen.getByText('datasetCreation.stepOne.website.limit')
+      const limitInput =
+        limitLabel.parentElement?.parentElement?.querySelector<HTMLInputElement>(
+          'input[type="number"]',
+        )
+      expect(limitInput).toBeInstanceOf(HTMLInputElement)
+      await user.clear(limitInput!)
+      await user.type(limitInput!, '20')
+      expect(onCrawlOptionsChange).toHaveBeenCalled()
     })
   })
 
   describe('State Management', () => {
     it('should transition from init to running state when run is clicked', async () => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       let resolvePromise: () => void
       const taskPromise = new Promise((resolve) => {
@@ -144,7 +151,7 @@ describe('JinaReader', () => {
 
       // Assert - crawling indicator should appear
       await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped/i))!.toBeInTheDocument()
+        expect(screen.getByText(/totalPageScraped/i)).toBeInTheDocument()
       })
 
       // Cleanup - resolve the promise and wait for component to finish
@@ -155,7 +162,7 @@ describe('JinaReader', () => {
     })
 
     it('should fold options when step changes from init', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       mockCreateTask.mockResolvedValueOnce({
         data: {
@@ -171,7 +178,7 @@ describe('JinaReader', () => {
       render(<JinaReader {...props} />)
 
       // Options should be visible initially
-      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage'))!.toBeInTheDocument()
+      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage')).toBeInTheDocument()
 
       const input = screen.getByRole('textbox')
       await user.type(input, 'https://example.com')
@@ -193,7 +200,7 @@ describe('JinaReader', () => {
   // User Interactions and Event Handlers Tests
   describe('User Interactions', () => {
     it('should open account settings when configuration button is clicked', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const props = createDefaultProps()
 
       render(<JinaReader {...props} />)
@@ -203,11 +210,11 @@ describe('JinaReader', () => {
       await waitFor(() =>
         expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe('data-source'),
       )
-      expect(mockRouterPush).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
     })
 
     it('should handle preview action on crawled result', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       const onPreview = vi.fn()
       const crawlResultData = {
@@ -228,7 +235,7 @@ describe('JinaReader', () => {
 
       // Assert - result should be displayed
       await waitFor(() => {
-        expect(screen.getByText('Preview Test'))!.toBeInTheDocument()
+        expect(screen.getByText('Preview Test')).toBeInTheDocument()
       })
 
       const previewButton = screen.getByText('datasetCreation.stepOne.website.preview')
@@ -238,7 +245,7 @@ describe('JinaReader', () => {
     })
 
     it('should handle checkbox changes in options', async () => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const user = userEvent.setup({ delay: null })
       const onCrawlOptionsChange = vi.fn()
       const props = createDefaultProps({
         onCrawlOptionsChange,
@@ -254,13 +261,13 @@ describe('JinaReader', () => {
     })
 
     it('should toggle options visibility when clicking options header', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const props = createDefaultProps()
 
       render(<JinaReader {...props} />)
 
       // Options content should be visible initially
-      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage'))!.toBeInTheDocument()
+      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage')).toBeInTheDocument()
 
       const optionsHeader = screen.getByText('datasetCreation.stepOne.website.options')
       await user.click(optionsHeader)
@@ -273,14 +280,14 @@ describe('JinaReader', () => {
       await user.click(optionsHeader)
 
       // Options should be visible again
-      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage'))!.toBeInTheDocument()
+      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage')).toBeInTheDocument()
     })
   })
 
   // API Calls Tests
   describe('API Calls', () => {
     it('should call createJinaReaderTask with correct parameters', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       mockCreateTask.mockResolvedValueOnce({
         data: { title: 'T', content: 'C', description: 'D', url: 'https://api-test.com' },
@@ -303,14 +310,17 @@ describe('JinaReader', () => {
 
       await waitFor(() => {
         expect(mockCreateTask).toHaveBeenCalledWith({
-          url: 'https://api-test.com',
-          options: crawlOptions,
+          body: {
+            url: 'https://api-test.com',
+            options: crawlOptions,
+            provider: 'jinareader',
+          },
         })
       })
     })
 
     it('should handle failed status from polling', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       const mockCheckStatus = checkJinaReaderTaskStatus as Mock
 
@@ -330,14 +340,41 @@ describe('JinaReader', () => {
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
 
-      expect(screen.getByText('Crawl failed due to network error'))!.toBeInTheDocument()
+      expect(screen.getByText('Crawl failed due to network error')).toBeInTheDocument()
+    })
+
+    it('stops polling when the crawl is cancelled', async () => {
+      const user = userEvent.setup({ delay: null })
+      vi.mocked(createJinaReaderTask).mockResolvedValueOnce({
+        job_id: 'cancelled-job',
+        status: 'active',
+      })
+      vi.mocked(checkJinaReaderTaskStatus).mockResolvedValueOnce({
+        job_id: 'cancelled-job',
+        status: 'cancelled',
+        current: 0,
+        total: 1,
+        data: [],
+      })
+
+      render(<JinaReader {...createDefaultProps()} />)
+      await user.type(screen.getByRole('textbox'), 'https://cancelled-test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
+
+      expect(
+        await screen.findByText('datasetCreation.stepOne.website.unknownError'),
+      ).toBeInTheDocument()
+      expect(checkJinaReaderTaskStatus).toHaveBeenCalledExactlyOnceWith(
+        statusInput('cancelled-job'),
+      )
+      expect(sleep).not.toHaveBeenCalled()
     })
 
     it('should handle API error during status check', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       const mockCheckStatus = checkJinaReaderTaskStatus as Mock
 
@@ -356,7 +393,7 @@ describe('JinaReader', () => {
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
       expect(screen.getByText('API Error occurred')).toBeInTheDocument()
     })
@@ -369,22 +406,32 @@ describe('JinaReader', () => {
             resume = resolve
           }),
       )
-      vi.mocked(createJinaReaderTask).mockResolvedValueOnce({ job_id: 'limit-job' })
+      vi.mocked(createJinaReaderTask).mockResolvedValueOnce({
+        job_id: 'limit-job',
+        status: 'active',
+      })
       vi.mocked(checkJinaReaderTaskStatus)
-        .mockResolvedValueOnce({ status: 'running', current: 1, total: 100, data: [] })
         .mockResolvedValueOnce({
+          job_id: 'limit-job',
+          status: 'running',
+          current: 1,
+          total: 100,
+          data: [],
+        })
+        .mockResolvedValueOnce({
+          job_id: 'limit-job',
           status: 'completed',
           current: 1,
           total: 100,
           data: [createCrawlResultItem()],
         })
       const props = createDefaultProps({ crawlOptions: createDefaultCrawlOptions({ limit: 5 }) })
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const user = userEvent.setup({ delay: null })
       render(<JinaReader {...props} />)
       await user.type(screen.getByRole('textbox'), 'https://example.com')
       await user.click(screen.getByRole('button', { name: /run/i }))
       await waitFor(() => expect(screen.getByText(/totalPageScraped/)).toHaveTextContent('1/5'))
-      expect(checkJinaReaderTaskStatus).toHaveBeenCalledExactlyOnceWith('limit-job')
+      expect(checkJinaReaderTaskStatus).toHaveBeenCalledExactlyOnceWith(statusInput('limit-job'))
       await act(async () => resume())
       await screen.findByText('Test Page Title')
       expect(props.onCheckedCrawlResultChange).toHaveBeenLastCalledWith([createCrawlResultItem()])
@@ -394,7 +441,7 @@ describe('JinaReader', () => {
   // Edge Cases and Error Handling Tests
   describe('Edge Cases and Error Handling', () => {
     it('should show error for empty URL', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const props = createDefaultProps()
 
       render(<JinaReader {...props} />)
@@ -407,7 +454,7 @@ describe('JinaReader', () => {
     })
 
     it('should show error for invalid URL format', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const props = createDefaultProps()
 
       render(<JinaReader {...props} />)
@@ -421,7 +468,7 @@ describe('JinaReader', () => {
     })
 
     it('should show error for URL without protocol', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const props = createDefaultProps()
 
       render(<JinaReader {...props} />)
@@ -435,7 +482,7 @@ describe('JinaReader', () => {
     })
 
     it('should accept URL with http:// protocol', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       mockCreateTask.mockResolvedValueOnce({
         data: { title: 'T', content: 'C', description: 'D', url: 'http://example.com' },
@@ -454,7 +501,7 @@ describe('JinaReader', () => {
     })
 
     it('should show error when limit is empty', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const props = createDefaultProps({
         crawlOptions: createDefaultCrawlOptions({ limit: '' }),
       })
@@ -470,7 +517,7 @@ describe('JinaReader', () => {
     })
 
     it('should handle API throwing an exception', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       mockCreateTask.mockRejectedValueOnce(new Error('Network error'))
       // Suppress console output during test to avoid noisy logs
@@ -486,14 +533,38 @@ describe('JinaReader', () => {
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
+      expect(screen.getByText('datasetCreation.stepOne.website.unknownError')).toBeInTheDocument()
+
+      consoleSpy.mockRestore()
+    })
+
+    it('shows the translated error code when task creation fails with an HTTP error', async () => {
+      const user = userEvent.setup({ delay: null })
+      const mockCreateTask = createJinaReaderTask as Mock
+      mockCreateTask.mockRejectedValueOnce(
+        createHttpError(new Response(null, { status: 400 }), {
+          code: 'limit_exceeded',
+          message: 'Crawl quota exceeded',
+        }),
+      )
+      const consoleSpy = vi.spyOn(console, 'log').mockImplementation(vi.fn())
+
+      render(<JinaReader {...createDefaultProps()} />)
+      await user.type(screen.getByRole('textbox'), 'https://exception-test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
+
+      expect(await screen.findByText('requestErrors.code.limit_exceeded')).toBeInTheDocument()
+      expect(
+        screen.queryByText('datasetCreation.stepOne.website.unknownError'),
+      ).not.toBeInTheDocument()
 
       consoleSpy.mockRestore()
     })
 
     it('should handle status response without status field', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       const mockCheckStatus = checkJinaReaderTaskStatus as Mock
 
@@ -513,12 +584,12 @@ describe('JinaReader', () => {
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
     })
 
     it('should show unknown error when error message is empty', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       const mockCheckStatus = checkJinaReaderTaskStatus as Mock
 
@@ -536,14 +607,12 @@ describe('JinaReader', () => {
       await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
-        expect(
-          screen.getByText('datasetCreation.stepOne.website.unknownError'),
-        )!.toBeInTheDocument()
+        expect(screen.getByText('datasetCreation.stepOne.website.unknownError')).toBeInTheDocument()
       })
     })
 
     it('should handle empty data array from API', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       const mockCheckStatus = checkJinaReaderTaskStatus as Mock
       const onCheckedCrawlResultChange = vi.fn()
@@ -569,7 +638,7 @@ describe('JinaReader', () => {
     })
 
     it('should handle null data from running status', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       const mockCheckStatus = checkJinaReaderTaskStatus as Mock
       const onCheckedCrawlResultChange = vi.fn()
@@ -602,7 +671,7 @@ describe('JinaReader', () => {
     })
 
     it('should return empty array when completed job has undefined data', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       const mockCheckStatus = checkJinaReaderTaskStatus as Mock
       const onCheckedCrawlResultChange = vi.fn()
@@ -628,7 +697,7 @@ describe('JinaReader', () => {
     })
 
     it('should show zero current progress when crawlResult is not yet available', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       const mockCheckStatus = checkJinaReaderTaskStatus as Mock
       let resolveCheckStatus: () => void
@@ -650,7 +719,7 @@ describe('JinaReader', () => {
 
       // Assert - should show 0/10 when crawlResult is undefined
       await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped.*0\/10/))!.toBeInTheDocument()
+        expect(screen.getByText(/totalPageScraped.*0\/10/)).toBeInTheDocument()
       })
 
       // Cleanup - resolve the promise
@@ -661,7 +730,7 @@ describe('JinaReader', () => {
     })
 
     it('should show 0/0 progress when limit is zero string', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       const mockCheckStatus = checkJinaReaderTaskStatus as Mock
       let resolveCheckStatus: () => void
@@ -683,7 +752,7 @@ describe('JinaReader', () => {
 
       // Assert - should show 0/0 when limit parses to 0
       await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped.*0\/0/))!.toBeInTheDocument()
+        expect(screen.getByText(/totalPageScraped.*0\/0/)).toBeInTheDocument()
       })
 
       // Cleanup - resolve the promise
@@ -694,7 +763,7 @@ describe('JinaReader', () => {
     })
 
     it('should fallback to limit when crawlResult has zero total', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       const mockCheckStatus = checkJinaReaderTaskStatus as Mock
       let resolveCheckStatus: () => void
@@ -734,7 +803,7 @@ describe('JinaReader', () => {
     })
 
     it('should construct result item from direct data response', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       const onCheckedCrawlResultChange = vi.fn()
 
@@ -771,7 +840,7 @@ describe('JinaReader', () => {
   // Display and UI State Tests
   describe('Display and UI States', () => {
     it('should display time consumed after crawl completion', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
 
       mockCreateTask.mockResolvedValueOnce({
@@ -786,14 +855,14 @@ describe('JinaReader', () => {
       await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
-        expect(screen.getByText(/scrapTimeInfo/i))!.toBeInTheDocument()
+        expect(screen.getByText(/scrapTimeInfo/i)).toBeInTheDocument()
       })
     })
   })
 
   describe('Integration', () => {
     it('should complete full crawl workflow with job polling', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const mockCreateTask = createJinaReaderTask as Mock
       const mockCheckStatus = checkJinaReaderTaskStatus as Mock
       const onCheckedCrawlResultChange = vi.fn()
@@ -843,17 +912,20 @@ describe('JinaReader', () => {
 
       // Assert - final results should be displayed
       await waitFor(() => {
-        expect(screen.getByText('Page 1'))!.toBeInTheDocument()
-        expect(screen.getByText('Page 5'))!.toBeInTheDocument()
+        expect(screen.getByText('Page 1')).toBeInTheDocument()
+        expect(screen.getByText('Page 5')).toBeInTheDocument()
       })
 
       expect(mockCreateTask).toHaveBeenCalledExactlyOnceWith({
-        url: 'https://full-workflow.com',
-        options: props.crawlOptions,
+        body: {
+          url: 'https://full-workflow.com',
+          options: props.crawlOptions,
+          provider: 'jinareader',
+        },
       })
       expect(mockCheckStatus).toHaveBeenCalledTimes(2)
-      expect(mockCheckStatus).toHaveBeenNthCalledWith(1, 'full-workflow-job')
-      expect(mockCheckStatus).toHaveBeenNthCalledWith(2, 'full-workflow-job')
+      expect(mockCheckStatus).toHaveBeenNthCalledWith(1, statusInput('full-workflow-job'))
+      expect(mockCheckStatus).toHaveBeenNthCalledWith(2, statusInput('full-workflow-job'))
       // Assert - checked results should be updated
       expect(onCheckedCrawlResultChange).toHaveBeenLastCalledWith(
         [1, 2, 3, 4, 5].map((index) =>

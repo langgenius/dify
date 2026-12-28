@@ -66,7 +66,11 @@ class WorkflowToolSourceService:
         suspended_tools: Sequence[WorkflowToolContainerPayload] = (),
         snapshot: WorkflowToolSnapshot | None = None,
     ) -> MaterializedWorkflowTools:
-        """Restore saved definitions, or materialize current providers for new/legacy runs."""
+        """Materialize reachable providers or restore authoritative saved definitions.
+
+        Human Input versions share the caller's execution eligibility. A context
+        that forbids Human Input fails before execution, including for child graphs.
+        """
         sources: dict[str, WorkflowToolSource] = {}
         tools: dict[str, WorkflowTool] = {}
         pending = [graph_config]
@@ -102,6 +106,7 @@ class WorkflowToolSourceService:
                     workflow_call_depth=0,
                     entity=definition.entity.model_copy(deep=True),
                     runtime=ToolRuntime(tenant_id=tenant_id),
+                    knowledge_retrieval=None,
                     label=definition.label,
                 )
 

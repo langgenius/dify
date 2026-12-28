@@ -19,10 +19,10 @@ Usage:
 
 Example:
     ```python
-    from repositories.dify_api_repository_factory import DifyAPIRepositoryFactory
+    from repositories.workflow.factory import WorkflowRepositoryFactory
 
     session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
-    repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
+    repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
 
     # Get paginated workflow runs
     runs = repo.get_paginated_workflow_runs(
@@ -42,10 +42,11 @@ from typing import Protocol, TypedDict
 from sqlalchemy.orm import Session
 
 from core.workflow.nodes.human_input.pause_reason import PauseReason as DifyPauseReason
+from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import PauseReason as GraphonPauseReason
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
 from libs.infinite_scroll_pagination import InfiniteScrollPagination
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowAppLog, WorkflowArchiveLog, WorkflowPause, WorkflowPauseReason, WorkflowRun
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from repositories.types import (
@@ -154,6 +155,40 @@ class APIWorkflowRunRepository(Protocol):
 
         Returns:
             WorkflowRun object if found, None otherwise
+        """
+        ...
+
+    def get_workflow_run_by_id_for_update(
+        self,
+        session: Session,
+        *,
+        tenant_id: str,
+        app_id: str,
+        run_id: str,
+    ) -> WorkflowRun | None:
+        """Read and lock a run in the complete tenant/app scope.
+
+        The caller owns the Session and transaction. The lock remains held
+        until that transaction ends, allowing related writes to share it.
+        Return None when the run does not exist in the requested scope.
+        """
+        ...
+
+    def stop_workflow_run(
+        self,
+        session: Session,
+        *,
+        run: WorkflowRun,
+        error: str,
+        finished_at: datetime,
+    ) -> None:
+        """Persist a durable stop and invalidate the run's active pause together.
+
+        The caller owns the transaction, has locked the owner-scoped run in
+        this Session, and has decided that execution must stop.
+        Persist STOPPED, stop_requested_at, error and finished_at atomically so
+        delayed execution history cannot revive the run or clear its stop details.
+        Database failures propagate for the caller to roll back the transaction.
         """
         ...
 
@@ -588,6 +623,41 @@ class APIWorkflowRunRepository(Protocol):
         """Retrieve the current pause for a workflow execution.
 
         If there is no current pause, this method would return `None`.
+        """
+        ...
+
+    def fail_workflow_pause(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        workflow_run_id: str,
+        pause_id: str,
+        error: str,
+    ) -> WorkflowRun | None:
+        """Fail the specified active pause; return None if another attempt already transitioned it."""
+        ...
+
+    def has_active_workflow_pause(
+        self,
+        session: Session,
+        *,
+        tenant_id: str,
+        app_id: str,
+        run_id: str,
+    ) -> bool:
+        """Check for an unresumed pause in the complete tenant/app scope.
+
+        Use the caller's Session without managing its transaction. Callers
+        coordinating writes must lock the run first in the same transaction.
+        """
+        ...
+
+    def get_legacy_pause_reasons(self, session: Session, pause_id: str) -> Sequence[DifyPauseReason]:
+        """Load V1 presentation for an already-authorized pause using the caller's Session.
+
+        Only call when the checkpoint contains V1 references. This method does
+        not create a Session or manage its transaction.
         """
         ...
 

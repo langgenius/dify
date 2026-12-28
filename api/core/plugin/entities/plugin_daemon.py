@@ -1,23 +1,26 @@
 from __future__ import annotations
 
-import enum
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 
 from core.agent.plugin_entities import AgentProviderEntityWithPlugin
 from core.datasource.entities.datasource_entities import DatasourceProviderEntityWithPlugin
 from core.plugin.entities.base import BasePluginEntity
 from core.plugin.entities.parameters import PluginParameterOption
 from core.plugin.entities.plugin import PluginDeclaration, PluginEntity, PluginInstallationSource
+from core.schemas.resolver import SchemaType
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin
 from core.trigger.entities.entities import TriggerProviderEntity
+from enums.credentials import CredentialType as _CredentialType
 from graphon.model_runtime.entities.model_entities import AIModelEntity
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
+
+CredentialType = _CredentialType
 
 
 class PluginDaemonBasicResponse[T: BaseModel | dict | list | bool | str](BaseModel):
@@ -28,6 +31,55 @@ class PluginDaemonBasicResponse[T: BaseModel | dict | list | bool | str](BaseMod
     code: int
     message: str
     data: T | None = None
+
+
+_PLUGIN_DAEMON_JSON_VALUE_ADAPTER: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
+
+
+class PluginDaemonRawResponse(BaseModel):
+    """Parsed JSON envelope passed to plugin-daemon response transformers.
+
+    The raw boundary accepts an omitted or null ``data`` field because legacy
+    daemon responses can omit it; the final typed response still owns the
+    existing success/error semantics. Unknown fields are retained so
+    transformation does not silently discard future daemon data.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    code: int
+    message: str
+    data: JsonValue | None = None
+
+
+def validate_plugin_daemon_json_value(value: SchemaType) -> JsonValue:
+    """Validate a transformed plugin-daemon JSON value at its Pydantic boundary.
+
+    Preconditions: ``value`` is a schema produced by the plugin-schema resolver.
+    Postcondition: the result is a JSON-compatible value suitable for a JSON
+    field in the raw response model; invalid resolver output raises Pydantic's validation error.
+    """
+    return _PLUGIN_DAEMON_JSON_VALUE_ADAPTER.validate_python(value)
+
+
+def as_plugin_daemon_json_object(value: JsonValue) -> dict[str, JsonValue]:
+    """Return a mutable object or a detached empty object for malformed branches.
+
+    Preconditions: ``value`` is JSON data parsed by the raw response model.
+    Postcondition: valid objects are returned by identity; mutating a fallback
+    cannot affect the response envelope.
+    """
+    return value if isinstance(value, dict) else {}
+
+
+def as_plugin_daemon_json_array(value: JsonValue) -> list[JsonValue]:
+    """Return an array or an empty array for malformed branches.
+
+    Preconditions: ``value`` is JSON data parsed by the raw response model.
+    Postcondition: valid arrays are returned by identity; invalid values iterate
+    as empty arrays and do not affect the response envelope.
+    """
+    return value if isinstance(value, list) else []
 
 
 class InstallPluginMessage(BaseModel):
@@ -113,6 +165,17 @@ class PluginModelProviderBinding(BaseModel):
     source: PluginInstallationSource
     version: str
     verified: bool = False
+
+
+class PluginInstallationSourceRecord(BaseModel):
+    """The fields of a plugin installation that say where the plugin was installed from.
+
+    The daemon returns complete installations, each with its full plugin declaration. Callers
+    that only need the source validate against this model so the declarations are not parsed.
+    """
+
+    plugin_unique_identifier: str
+    source: PluginInstallationSource
 
 
 class PluginTextEmbeddingNumTokensResponse(BaseModel):
@@ -268,44 +331,6 @@ class PluginTriggerProviderEntity(BaseModel):
     plugin_unique_identifier: str
     plugin_id: str
     declaration: TriggerProviderEntity
-
-
-class CredentialType(enum.StrEnum):
-    API_KEY = "api-key"
-    OAUTH2 = "oauth2"
-    UNAUTHORIZED = "unauthorized"
-
-    def get_name(self) -> str:
-        if self == CredentialType.API_KEY:
-            return "API KEY"
-        elif self == CredentialType.OAUTH2:
-            return "AUTH"
-        elif self == CredentialType.UNAUTHORIZED:
-            return "UNAUTHORIZED"
-        else:
-            return self.value.replace("-", " ").upper()
-
-    def is_editable(self):
-        return self == CredentialType.API_KEY
-
-    def is_validate_allowed(self):
-        return self == CredentialType.API_KEY
-
-    @classmethod
-    def values(cls):
-        return [item.value for item in cls]
-
-    @classmethod
-    def of(cls, credential_type: str) -> CredentialType:
-        type_name = credential_type.lower()
-        if type_name in {"api-key", "api_key"}:
-            return cls.API_KEY
-        elif type_name in {"oauth2", "oauth"}:
-            return cls.OAUTH2
-        elif type_name == "unauthorized":
-            return cls.UNAUTHORIZED
-        else:
-            raise ValueError(f"Invalid credential type: {credential_type}")
 
 
 class PluginReadmeResponse(BaseModel):
