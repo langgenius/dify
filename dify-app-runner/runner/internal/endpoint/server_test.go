@@ -98,9 +98,12 @@ func TestStopChecksEpochAndIsIdempotent(t *testing.T) {
 	if state, err := s.GetRunStatus(ctx, query); err != nil || state.Status != "STOPPING" {
 		t.Fatal(state, err)
 	}
-	finished := &app.WorkflowFinished{}
-	r.finish(&app.InvokeResponse{State: app.RunState_RUN_STATE_SUCCEEDED, Status: "SUCCEEDED"},
+	finished := &app.WorkflowFinished{OutputsJson: []byte(`{"file":"private"}`), FilesJson: []byte(`["private"]`)}
+	r.finish(&app.InvokeResponse{State: app.RunState_RUN_STATE_SUCCEEDED, Status: "SUCCEEDED", OutputsJson: finished.OutputsJson},
 		&app.ApplicationEvent{Event: &app.ApplicationEvent_WorkflowFinished{WorkflowFinished: finished}})
+	if len(finished.OutputsJson) != 0 || string(finished.FilesJson) != "[]" {
+		t.Fatal("stopped run retained outputs or files", finished)
+	}
 	if finished.GetStatus() != "stopped" || finished.GetError() == "" || finished.GetError() != r.result.Error {
 		t.Fatal(finished, r.result)
 	}

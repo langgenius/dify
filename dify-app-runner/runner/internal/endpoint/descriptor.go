@@ -60,8 +60,15 @@ func (s *service) Describe(_ context.Context, req *app.DescribeRequest) (*app.Ap
 		AppId:           req.AppId,
 		RevisionId:      req.RevisionId,
 		AppMode:         "workflow",
-		Capabilities:    []string{"start", "invoke", "invoke_stream", "attach_event_stream", "get_run_status", "stop"},
-		SupportedEvents: []string{"workflow_started", "node_started", "node_finished", "workflow_finished"},
+		Capabilities: []string{
+			"start", "invoke", "invoke_stream", "attach_event_stream", "get_run_status", "stop", "warmup",
+			"detail_view", "hosted_files", "hosted_model", "hosted_knowledge", "hosted_compute",
+		},
+		SupportedEvents: []string{
+			"workflow_started", "workflow_finished", "node_started", "node_finished", "node_retry",
+			"iteration_started", "iteration_next", "iteration_completed", "loop_started", "loop_next", "loop_completed",
+			"text_chunk", "reasoning_chunk", "message", "message_end", "error",
+		},
 	}
 	for _, node := range doc.Graph.Nodes {
 		switch node.Data.Type {

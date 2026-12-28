@@ -84,17 +84,19 @@ def test_inline_workflow(runner_service: tuple[subprocess.Popen[bytes], Applicat
     events = [first, *stream]
     assert [event.WhichOneof("event") for event in events] == [
         "workflow_started",
+        "text_chunk",
         "node_started",
         "node_finished",
         "node_started",
         "node_finished",
         "workflow_finished",
     ]
-    assert [event.seq for event in events] == list(range(1, 7))
+    assert [event.seq for event in events] == list(range(1, 8))
     assert all(event.run_id == "stream" and event.timestamp_ms > 0 for event in events)
-    assert events[1].node_started.node_id == "input"
-    assert events[1].node_started.id == events[2].node_finished.id
-    assert events[3].node_started.node_id == "output"
+    assert events[1].text_chunk.text == "你好"
+    assert events[2].node_started.node_id == "input"
+    assert events[2].node_started.id == events[3].node_finished.id
+    assert events[4].node_started.node_id == "output"
     assert events[-1].workflow_finished.status == "succeeded"
     assert json.loads(events[-1].workflow_finished.outputs_json) == {"answer": "你好"}
     assert runner.wait(timeout=8) == 0
@@ -111,9 +113,9 @@ def test_reconnect(runner_service: tuple[subprocess.Popen[bytes], ApplicationSer
     stream.cancel()
     request.after_seq = first.seq
     events = list(stub.AttachEventStream(request, metadata=AUTH, timeout=10))
-    assert [e.seq for e in events] == [2, 3, 4, 5, 6]
+    assert [e.seq for e in events] == [2, 3, 4, 5, 6, 7]
     state = stub.GetRunStatus(app.GetRunStatusRequest(app_id="demo", run_id=start.run_id), metadata=AUTH, timeout=5)
-    assert state.state == app.RUN_STATE_SUCCEEDED and state.last_seq == 6
+    assert state.state == app.RUN_STATE_SUCCEEDED and state.last_seq == 7
     assert state.outputs_json == events[-1].workflow_finished.outputs_json
     assert json.loads(state.outputs_json) == {"answer": "Ada"}
 

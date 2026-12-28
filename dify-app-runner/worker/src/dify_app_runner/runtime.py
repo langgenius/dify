@@ -11,8 +11,7 @@ from graphon.engine.command import InMemoryChannel
 
 from . import ipc
 from .execution import execute
-
-HOST_RPC_TIMEOUT_SECONDS = 5
+from .nodes.host import HOST_RPC_TIMEOUT_SECONDS, Host
 
 
 def authorize(start: rt.StartRunContext, scope: rt.RuntimeScope, raw: bytes) -> rt.RevisionBundle:
@@ -94,22 +93,14 @@ def run_published(
             status="RUNNING",
         )
         ipc.send(conn, ipc.FRAME_ACCEPTED, accepted)
-        indices: dict[str, int] = {}
         executions: list[rt.NodeExecution] = []
 
         def emit(event: app.ApplicationEvent) -> None:
-            if start.persist_node_executions:
-                if event.HasField("node_started"):
-                    indices[event.node_started.id] = len(indices) + 1
-                elif event.HasField("node_finished"):
-                    node = event.node_finished
-                    index = indices.get(node.id)
-                    if index is not None:
-                        executions.append(
-                            rt.NodeExecution(
-                                execution_id=node.id, node_id=node.node_id, status=node.status, index=index
-                            )
-                        )
+            if start.persist_node_executions and event.HasField("node_finished"):
+                node = event.node_finished
+                executions.append(
+                    rt.NodeExecution(execution_id=node.id, node_id=node.node_id, status=node.status, index=node.index)
+                )
             ipc.send(conn, ipc.FRAME_EVENT, event)
 
         def settle(result: app.InvokeResponse) -> None:
@@ -137,6 +128,7 @@ def run_published(
                 timeout=HOST_RPC_TIMEOUT_SECONDS,
             )
 
-        return execute(request, emit, commands, published_dsl=bundle.dsl, settle=settle)
+        host = Host(client, request.run_id, identity, start)
+        return execute(request, emit, commands, published_dsl=bundle.dsl, host=host, settle=settle)
     finally:
         client.close()

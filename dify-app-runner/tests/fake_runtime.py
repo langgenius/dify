@@ -1,4 +1,5 @@
 import hashlib
+import json
 import subprocess
 from collections.abc import Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +18,12 @@ def authenticate(context: grpc.ServicerContext) -> None:
 
 
 class FakeRuntimeServer(
-    rpc.RuntimeDiscoveryServiceServicer, rpc.RevisionServiceServicer, rpc.ExecutionStateServiceServicer
+    rpc.RuntimeDiscoveryServiceServicer,
+    rpc.RevisionServiceServicer,
+    rpc.ExecutionStateServiceServicer,
+    rpc.ModelServiceServicer,
+    rpc.KnowledgeServiceServicer,
+    rpc.ToolAndComputeServiceServicer,
 ):
     def __init__(self, dsl: bytes) -> None:
         self.bundle = rt.RevisionBundle(revision_id="rev", dsl=dsl).SerializeToString()
@@ -25,6 +31,12 @@ class FakeRuntimeServer(
         self.starts: list[rt.StartRunRequest] = []
         self.batches: list[rt.BatchSaveNodeExecutionsRequest] = []
         self.finishes: list[rt.FinishRunRequest] = []
+        self.message_id = "msg"
+        self.files = rt.RunFileContext()
+        self.authorizations: list[rt.AuthorizeFilesRequest] = []
+        self.reads: list[rt.ReadFileRequest] = []
+        self.queries: list[rt.KnowledgeQuery] = []
+        self.models: list[rt.InvokeModelRequest] = []
         self.blocked = Event()
         self.release = Event()
 
@@ -51,7 +63,8 @@ class FakeRuntimeServer(
             authorized_scope=request.identity.scope,
             task_id="task",
             conversation_id="chat",
-            message_id="msg",
+            message_id=self.message_id,
+            files=self.files,
             bundle_sha256=b"wrong" if request.run_id == "tampered" else hashlib.sha256(self.bundle).digest(),
             persist_node_executions=request.run_id != "no-save",
         )
@@ -73,6 +86,54 @@ class FakeRuntimeServer(
             self.blocked.set()
             self.release.wait(8)
         return rt.Empty()
+
+    def RetrieveKnowledge(self, request: rt.KnowledgeQuery, context: grpc.ServicerContext) -> rt.KnowledgeResult:
+        authenticate(context)
+        self.queries.append(request)
+        return rt.KnowledgeResult(records=[rt.KnowledgeRecord(content="private context", score=0.9)])
+
+    def InvokeModelStream(
+        self, request: rt.InvokeModelRequest, context: grpc.ServicerContext
+    ) -> Iterator[rt.ModelChunk]:
+        authenticate(context)
+        self.models.append(request)
+        for text in ("<thi", "nk>plan</think>he", "llo"):
+            yield rt.ModelChunk(delta_json=json.dumps({"text": text}).encode())
+        yield rt.ModelChunk(usage_json=b'{"total_tokens":17}')
+
+    def ExecuteSandboxCode(
+        self, request: rt.ExecuteCodeRequest, context: grpc.ServicerContext
+    ) -> rt.ExecuteCodeResponse:
+        authenticate(context)
+        if request.code != "upper":
+            context.abort(grpc.StatusCode.UNIMPLEMENTED, "unsupported code")
+        return rt.ExecuteCodeResponse(
+            outputs_json=json.dumps({"out": json.loads(request.inputs_json)["x"].upper()}).encode()
+        )
+
+    def RenderSandboxTemplate(
+        self, request: rt.RenderTemplateRequest, context: grpc.ServicerContext
+    ) -> rt.RenderTemplateResponse:
+        authenticate(context)
+        return rt.RenderTemplateResponse(output=request.template.replace("{{x}}", json.loads(request.inputs_json)["x"]))
+
+    def HttpProxyRequest(self, request: rt.HttpProxyReq, context: grpc.ServicerContext) -> rt.HttpProxyResp:
+        authenticate(context)
+        return rt.HttpProxyResp(status_code=200, body=f"{request.method} {request.url}".encode())
+
+    def AuthorizeFiles(self, request: rt.AuthorizeFilesRequest, context: grpc.ServicerContext) -> rt.RunFileContext:
+        authenticate(context)
+        self.authorizations.append(request)
+        if request.file_ids != ["upload"]:
+            context.abort(grpc.StatusCode.PERMISSION_DENIED, "unknown file")
+        return rt.RunFileContext(grants=[rt.FileGrant(file_id="upload", size_bytes=5)])
+
+    def ReadFileStream(self, request: rt.ReadFileRequest, context: grpc.ServicerContext) -> Iterator[rt.FileChunk]:
+        authenticate(context)
+        self.reads.append(request)
+        yield rt.FileChunk(data=b"he")
+        if request.run_id != "truncated":
+            yield rt.FileChunk(data=b"llo")
 
     @contextmanager
     def serve(self, path: Path) -> Generator[tuple[str, Path]]:
@@ -103,6 +164,9 @@ class FakeRuntimeServer(
             rpc.add_RuntimeDiscoveryServiceServicer_to_server(self, server)
             rpc.add_RevisionServiceServicer_to_server(self, server)
             rpc.add_ExecutionStateServiceServicer_to_server(self, server)
+            rpc.add_ModelServiceServicer_to_server(self, server)
+            rpc.add_KnowledgeServiceServicer_to_server(self, server)
+            rpc.add_ToolAndComputeServiceServicer_to_server(self, server)
             port = server.add_secure_port("127.0.0.1:0", credentials)
             server.start()
             try:

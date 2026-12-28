@@ -227,7 +227,8 @@ func readResponse(conn net.Conn, job Job) (*app.InvokeResponse, error) {
 				return nil, errors.New("invalid worker result")
 			}
 			switch response.State {
-			case app.RunState_RUN_STATE_SUCCEEDED, app.RunState_RUN_STATE_FAILED, app.RunState_RUN_STATE_STOPPED:
+			case app.RunState_RUN_STATE_SUCCEEDED, app.RunState_RUN_STATE_PARTIAL_SUCCEEDED,
+				app.RunState_RUN_STATE_FAILED, app.RunState_RUN_STATE_STOPPED:
 				return &response, nil
 			default:
 				return nil, errors.New("invalid terminal state")

@@ -2,6 +2,7 @@ import json
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import grpc
 import pytest
@@ -121,3 +122,167 @@ def test_settlement(hosted: Hosted, run_id: str, expected: str) -> None:
     assert [finish.status for finish in host.finishes] == ([] if run_id == "kill" else [expected])
     if run_id == "kill":
         assert stub.Invoke(workflow("replacement"), metadata=AUTH, timeout=5).status == "SUCCEEDED"
+
+
+def publish_graph(host: FakeRuntimeServer, steps: dict[str, dict[str, Any]]) -> None:
+    nodes = [{"id": name, "data": {"title": name, **data}} for name, data in steps.items()]
+    edges = [
+        {"source": source, "target": target, "sourceHandle": "true" if steps[source]["type"] == "if-else" else "source"}
+        for source, target in zip(steps, list(steps)[1:])
+    ]
+    dsl = json.dumps({"kind": "graph", "graph": {"nodes": nodes, "edges": edges}}).encode()
+    host.bundle = rt.RevisionBundle(revision_id="rev", dsl=dsl).SerializeToString()
+    host.message_id = ""
+
+
+def test_hosted_nodes(hosted: Hosted) -> None:
+    host, _, stub = hosted
+    expected = "GET https://example.invalid/greet/HELLO"
+    publish_graph(
+        host,
+        {
+            "input": {"type": "start"},
+            "search": {"type": "knowledge-retrieval", "query_variable_selector": ["sys", "query"]},
+            "model": {
+                "type": "llm",
+                "model": {"provider": "vendor/test", "name": "demo", "mode": "chat"},
+                "context": {"enabled": True, "variable_selector": ["search", "result"]},
+                "prompt_template": [{"role": "user", "text": "{{#input.name#}}: {{#context#}}"}],
+            },
+            "code": {
+                "type": "code",
+                "code_language": "python3",
+                "code": "upper",
+                "variables": [{"variable": "x", "value_selector": ["model", "text"]}],
+                "outputs": {"out": {"type": "string"}},
+            },
+            "render": {
+                "type": "template-transform",
+                "template": "greet/{{x}}",
+                "variables": [{"variable": "x", "value_selector": ["code", "out"]}],
+            },
+            "proxy": {
+                "type": "http-request",
+                "method": "get",
+                "authorization": {"type": "no-auth"},
+                "url": "https://example.invalid/{{#render.output#}}",
+                "params": "",
+                "headers": "",
+            },
+            "check": {
+                "type": "if-else",
+                "cases": [
+                    {
+                        "case_id": "true",
+                        "logical_operator": "and",
+                        "conditions": [
+                            {"variable_selector": ["proxy", "body"], "comparison_operator": "is", "value": expected}
+                        ],
+                    }
+                ],
+            },
+            "output": {
+                "type": "end",
+                "outputs": [
+                    {"variable": "answer", "value_selector": ["model", "text"]},
+                    {"variable": "body", "value_selector": ["proxy", "body"]},
+                ],
+            },
+        },
+    )
+    for detail in (False, True):
+        request = published(f"stream-{detail}")
+        request.query = "question"
+        request.detail_view = detail
+        events = list(stub.InvokeStream(request, metadata=AUTH, timeout=10))
+        finish = events[-1].workflow_finished
+        assert finish.status == "succeeded", events
+        assert finish.total_steps == 8 and finish.HasField("total_tokens") == detail
+        assert all(e.WhichOneof("event") == e.event_type and not e.payload_json for e in events)
+        assert [e.node_finished.node_id for e in events if e.HasField("node_finished")] == [
+            "input",
+            "search",
+            "model",
+            "code",
+            "render",
+            "proxy",
+            "check",
+            "output",
+        ]
+        # The branch to End is unresolved while the model emits reasoning.
+        assert not any(e.HasField("reasoning_chunk") for e in events)
+        assert "".join(e.text_chunk.text for e in events) == f"hello\n{expected}"
+        assert any(b"private context" in e.SerializeToString() for e in events) == detail
+        assert host.queries[-1].query == "question" and host.queries[-1].node_id == "search"
+        model = host.models[-1]
+        assert model.identity == host.starts[-1].identity == host.queries[-1].identity
+        assert model.model.provider == "vendor/test" and not model.parameters_json
+        assert json.loads(model.input_json) == [{"role": "user", "content": "Ada: private context"}]
+        assert host.finishes[-1].status == "SUCCEEDED" and host.finishes[-1].outputs_json == finish.outputs_json
+        assert json.loads(finish.outputs_json) == {"answer": "hello", "body": expected}
+    request.run_id = "stats"
+    result = stub.Invoke(request, metadata=AUTH, timeout=10)
+    assert result.total_tokens == finish.total_tokens == 17 and result.total_steps == 8
+    assert result.elapsed_time > 0 and 0 < result.created_at <= result.finished_at
+
+
+def test_chat_stream(hosted: Hosted) -> None:
+    host, _, stub = hosted
+    publish_graph(
+        host,
+        {
+            "input": {"type": "start"},
+            "model": {
+                "type": "llm",
+                "model": {"provider": "vendor/test", "name": "demo", "mode": "chat"},
+                "prompt_template": [{"role": "user", "text": "{{#sys.query#}}"}],
+            },
+            "reply": {"type": "answer", "answer": "{{#model.text#}}"},
+        },
+    )
+    host.message_id = "msg"
+    request = published("chat")
+    request.query = "question"
+    request.conversation_id = "chat"
+    events = list(stub.InvokeStream(request, metadata=AUTH, timeout=10))
+    assert "".join(e.reasoning_chunk.reasoning for e in events) == "plan"
+    assert sum(e.reasoning_chunk.is_final for e in events) == 1
+    assert "".join(e.message.answer for e in events) == "hello"
+    assert all(e.conversation_id == "chat" and e.message_id == "msg" for e in events)
+    assert [e.event_type for e in events[-2:]] == ["message_end", "workflow_finished"]
+
+
+def test_authorized_document(hosted: Hosted) -> None:
+    host, _, stub = hosted
+    publish_graph(
+        host,
+        {
+            "input": {
+                "type": "start",
+                "variables": [{"variable": "doc", "type": "file", "label": "Doc", "required": True}],
+            },
+            "extract": {"type": "document-extractor", "variable_selector": ["input", "doc"]},
+            "output": {"type": "end", "outputs": [{"variable": "text", "value_selector": ["extract", "text"]}]},
+        },
+    )
+    host.files.grants.add(file_id="upload", size_bytes=5)
+    request = published("document")
+    request.inputs_json = b'{"doc":{"type":"document","transfer_method":"local_file","upload_file_id":"upload"}}'
+    result = stub.Invoke(request, metadata=AUTH, timeout=10)
+    assert result.status == "SUCCEEDED", result
+    assert json.loads(result.outputs_json) == {"text": "hello"}
+    assert host.authorizations[0].node_id == host.reads[0].node_id == "extract"
+    assert host.authorizations[0].identity == host.reads[0].identity == host.starts[0].identity
+    request.run_id = "truncated"
+    assert stub.Invoke(request, metadata=AUTH, timeout=10).status == "FAILED"
+    assert host.finishes[-1].run_id == "truncated" and host.finishes[-1].status == "FAILED"
+    request.run_id = "invalid"
+    request.files.add(file_id="other")
+    assert stub.Invoke(request, metadata=AUTH, timeout=10).status == "FAILED"
+    assert host.authorizations[-1].file_ids == ["other"] and len(host.reads) == 2
+    # A sys.files grant must not authorize the same ID as a named upload.
+    host.files.Clear()
+    request.run_id = "missing-grant"
+    request.files[0].file_id = "upload"
+    assert stub.Invoke(request, metadata=AUTH, timeout=10).status == "FAILED"
+    assert not host.authorizations[-1].node_id and len(host.reads) == 2

@@ -179,10 +179,19 @@ func (r *RunSession) finish(result *app.InvokeResponse, terminal *app.Applicatio
 		}
 	}
 	finished := terminal.GetWorkflowFinished()
-	finished.Status = proto.String(strings.ToLower(result.Status))
+	finished.Status = proto.String(strings.ReplaceAll(strings.ToLower(result.Status), "_", "-"))
 	finished.OutputsJson = result.OutputsJson
+	// An inline stop can replace success after the worker projected its terminal event.
+	terminal.NullFields = nil
+	if len(result.OutputsJson) == 0 {
+		finished.FilesJson = []byte("[]")
+		terminal.NullFields = append(terminal.NullFields, "outputs")
+	}
 	if result.Error != "" {
 		finished.Error = proto.String(result.Error)
+	} else {
+		finished.Error = nil
+		terminal.NullFields = append(terminal.NullFields, "error")
 	}
 	r.state, r.result = result.State, result
 	r.finishedAt = time.Now()

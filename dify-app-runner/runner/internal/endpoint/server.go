@@ -155,7 +155,7 @@ func (s *service) start(ctx context.Context, req *app.InvokeRequest) (*RunSessio
 	if req.RuntimeEndpoint != "" && req.RuntimeEndpoint != s.runtimeEndpoint {
 		return nil, status.Error(codes.PermissionDenied, "runtime endpoint mismatch")
 	}
-	if req.PauseBeforeStart || len(req.Files) > 0 || req.TargetNodeId != "" {
+	if req.PauseBeforeStart || (hasInline && len(req.Files) > 0) || req.TargetNodeId != "" {
 		return nil, status.Error(codes.Unimplemented, "unsupported workflow options")
 	}
 	frame, err := worker.MarshalRequest(req)
