@@ -6,7 +6,7 @@ vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', (
     <textarea aria-label="JSON value" value={value} readOnly />
   ),
 }))
-it('renders an editable boolean checkbox and array-boolean JSON editor', () => {
+it('renders an editable boolean switch and array-boolean JSON editor', () => {
   const onFormChange = vi.fn()
   render(
     <DefaultValue
@@ -17,7 +17,7 @@ it('renders an editable boolean checkbox and array-boolean JSON editor', () => {
       onFormChange={onFormChange}
     />,
   )
-  fireEvent.click(screen.getByRole('checkbox', { name: 'flag' }))
+  fireEvent.click(screen.getByRole('switch', { name: 'flag' }))
   expect(onFormChange).toHaveBeenCalledWith({ key: 'flag', type: VarType.boolean, value: true })
   expect((screen.getByLabelText('JSON value') as HTMLTextAreaElement).value).toBe('[]')
 })

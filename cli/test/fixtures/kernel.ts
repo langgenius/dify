@@ -68,6 +68,7 @@ async function writeFileLogin(server: string): Promise<void> {
     workspaceId: FILE_WORKSPACE_ID,
     tokenStorage: 'file',
     insecure: false,
+    deviceId: null,
   }
   await sessionService.save(login)
   await tokenService.write(login, FILE_LOGIN_TOKEN)
@@ -80,7 +81,6 @@ export async function testContext(opts: TestWorldOptions): Promise<TestWorld> {
 
   const restoreEnv = applyEnv({
     [ENV.ConfigDir]: dir,
-    [ENV.CacheDir]: dir,
     [ENV.Server]: opts.env === true ? mock.url : undefined,
     [ENV.Token]: opts.env === true ? ENV_LOGIN_TOKEN : undefined,
     [ENV.WorkspaceId]: undefined,

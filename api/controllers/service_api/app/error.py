@@ -1,8 +1,40 @@
+from http import HTTPStatus
+
 from libs.exception import BaseHTTPException
 from services.errors.app import (
     TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_CODE,
     TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_MESSAGE,
 )
+
+
+class AppNotFoundError(BaseHTTPException):
+    error_code = "app_not_found"
+    description = "The app no longer exists."
+    code = HTTPStatus.FORBIDDEN
+
+
+class AppAbnormalStatusError(BaseHTTPException):
+    error_code = "app_abnormal_status"
+    description = "The app's status is abnormal."
+    code = HTTPStatus.FORBIDDEN
+
+
+class AppApiDisabledError(BaseHTTPException):
+    error_code = "app_api_disabled"
+    description = "The app's API service has been disabled."
+    code = HTTPStatus.FORBIDDEN
+
+
+class WorkspaceNotFoundError(BaseHTTPException):
+    error_code = "workspace_not_found"
+    description = "Tenant does not exist."
+    code = HTTPStatus.FORBIDDEN
+
+
+class WorkspaceArchivedError(BaseHTTPException):
+    error_code = "workspace_archived"
+    description = "The workspace's status is archived."
+    code = HTTPStatus.FORBIDDEN
 
 
 class AppUnavailableError(BaseHTTPException):
@@ -83,6 +115,12 @@ class CompletionRequestError(BaseHTTPException):
     code = 400
 
 
+class AppSuggestedQuestionsAfterAnswerDisabledError(BaseHTTPException):
+    error_code = "app_suggested_questions_after_answer_disabled"
+    description = "The 'Suggested Questions After Answer' feature is disabled."
+    code = 403
+
+
 class NoAudioUploadedError(BaseHTTPException):
     error_code = "no_audio_uploaded"
     description = "Please upload your audio."
@@ -99,12 +137,6 @@ class UnsupportedAudioTypeError(BaseHTTPException):
     error_code = "unsupported_audio_type"
     description = "Audio type not allowed."
     code = 415
-
-
-class ProviderNotSupportSpeechToTextError(BaseHTTPException):
-    error_code = "provider_not_support_speech_to_text"
-    description = "Provider not support speech to text."
-    code = 400
 
 
 class SpeechToTextDisabledError(BaseHTTPException):

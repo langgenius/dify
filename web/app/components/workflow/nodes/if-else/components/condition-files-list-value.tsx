@@ -2,8 +2,8 @@ import type { ValueSelector } from '../../../types'
 import type { Condition } from '../types'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { isSystemVar } from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import { VariableLabelInNode } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import { isSystemVar } from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
+import VariableLabelInNode from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-node'
 import { FILE_TYPE_OPTIONS, TRANSFER_METHOD } from '../../constants'
 import { ComparisonOperator } from '../types'
 import {
@@ -24,7 +24,7 @@ const ConditionValue = ({ condition }: ConditionValueProps) => {
   const operatorName = isComparisonOperatorNeedTranslate(operator)
     ? t(($) => $[`nodes.ifElse.comparisonOperator.${operator}`], { ns: 'workflowLogic' })
     : operator
-  const formatValue = useCallback((c: Condition) => {
+  const formatValue = (c: Condition) => {
     const notHasValue = comparisonOperatorNotRequireValue(c.comparison_operator)
     if (notHasValue) return ''
 
@@ -35,14 +35,14 @@ const ConditionValue = ({ condition }: ConditionValueProps) => {
 
       return `{{${arr.slice(1).join('.')}}}`
     })
-  }, [])
+  }
 
-  const isSelect = useCallback((c: Condition) => {
+  const isSelect = (c: Condition) => {
     return (
       c.comparison_operator === ComparisonOperator.in ||
       c.comparison_operator === ComparisonOperator.notIn
     )
-  }, [])
+  }
 
   const selectName = useCallback(
     (c: Condition) => {
@@ -78,7 +78,7 @@ const ConditionValue = ({ condition }: ConditionValueProps) => {
           {operatorName}
         </div>
       </div>
-      <div className="ml-2.5 border-l border-divider-regular pl-2.5">
+      <div className="ms-2.5 border-s border-divider-regular ps-2.5">
         {sub_variable_condition?.conditions.map((c: Condition, index) => {
           const comparisonOperator = c.comparison_operator
           const comparisonOperatorName =
@@ -97,7 +97,7 @@ const ConditionValue = ({ condition }: ConditionValueProps) => {
                 </div>
               )}
               {index !== sub_variable_condition.conditions.length - 1 && (
-                <div className="absolute right-1 -bottom-2.5 z-10 text-2xs leading-4 font-medium text-text-accent uppercase">
+                <div className="absolute inset-e-1 -bottom-2.5 z-10 text-2xs leading-4 font-medium text-text-accent uppercase">
                   {t(($) => $[`nodes.ifElse.${sub_variable_condition.logical_operator}`], {
                     ns: 'workflowLogic',
                   })}
