@@ -2,23 +2,19 @@ import type {
   ComparisonOperator,
   MetadataFilteringVariableType,
 } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
-import { RiArrowDownSLine } from '@remixicon/react'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
 import {
-  useMemo,
-  useState,
-} from 'react'
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Button from '@/app/components/base/button'
-import {
-  PortalToFollowElem,
-  PortalToFollowElemContent,
-  PortalToFollowElemTrigger,
-} from '@/app/components/base/portal-to-follow-elem'
-import { cn } from '@/utils/classnames'
-import {
-  getOperators,
-  isComparisonOperatorNeedTranslate,
-} from './utils'
+import { getOperators, isComparisonOperatorNeedTranslate } from './utils'
 
 const i18nPrefix = 'nodes.ifElse'
 
@@ -36,62 +32,52 @@ const ConditionOperator = ({
   value,
   onSelect,
 }: ConditionOperatorProps) => {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
+  const { t } = useTranslation(['workflow', 'workflowLogic'])
 
   const options = useMemo(() => {
     return getOperators(variableType).map((o) => {
       return {
-        label: isComparisonOperatorNeedTranslate(o) ? t(`${i18nPrefix}.comparisonOperator.${o}`, { ns: 'workflow' }) : o,
+        label: isComparisonOperatorNeedTranslate(o)
+          ? t(($) => $[`${i18nPrefix}.comparisonOperator.${o}`], { ns: 'workflowLogic' })
+          : o,
         value: o,
       }
     })
   }, [t, variableType])
-  const selectedOption = options.find(o => Array.isArray(value) ? o.value === value[0] : o.value === value)
+  const selectedOption = options.find((o) =>
+    Array.isArray(value) ? o.value === value[0] : o.value === value,
+  )
   return (
-    <PortalToFollowElem
-      open={open}
-      onOpenChange={setOpen}
-      placement="bottom-end"
-      offset={{
-        mainAxis: 4,
-        crossAxis: 0,
-      }}
-    >
-      <PortalToFollowElemTrigger onClick={() => setOpen(v => !v)}>
-        <Button
-          className={cn('shrink-0', !selectedOption && 'opacity-50', className)}
-          size="small"
-          variant="ghost"
-          disabled={disabled}
+    <Menu>
+      <MenuTrigger
+        disabled={disabled}
+        render={
+          <Button
+            className={cn('shrink-0', !selectedOption && 'opacity-50', className)}
+            size="sm"
+            variant="ghost"
+          />
+        }
+      >
+        {selectedOption
+          ? selectedOption.label
+          : t(($) => $[`${i18nPrefix}.select`], { ns: 'workflowLogic' })}
+        <span aria-hidden className="i-ri-arrow-down-s-line size-3.5" />
+      </MenuTrigger>
+      <MenuContent align="end" sideOffset={4}>
+        <MenuRadioGroup<ComparisonOperator>
+          value={selectedOption?.value}
+          onValueChange={(nextValue) => onSelect(nextValue)}
         >
-          {
-            selectedOption
-              ? selectedOption.label
-              : t(`${i18nPrefix}.select`, { ns: 'workflow' })
-          }
-          <RiArrowDownSLine className="ml-1 h-3.5 w-3.5" />
-        </Button>
-      </PortalToFollowElemTrigger>
-      <PortalToFollowElemContent className="z-10">
-        <div className="rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg">
-          {
-            options.map(option => (
-              <div
-                key={option.value}
-                className="flex h-7 cursor-pointer items-center rounded-lg px-3 py-1.5 text-[13px] font-medium text-text-secondary hover:bg-state-base-hover"
-                onClick={() => {
-                  onSelect(option.value)
-                  setOpen(false)
-                }}
-              >
-                {option.label}
-              </div>
-            ))
-          }
-        </div>
-      </PortalToFollowElemContent>
-    </PortalToFollowElem>
+          {options.map((option) => (
+            <MenuRadioItem key={option.value} value={option.value} closeOnClick>
+              <span className="grow">{option.label}</span>
+              <MenuRadioItemIndicator />
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   )
 }
 

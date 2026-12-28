@@ -1,137 +1,118 @@
-import type {
-  Credential,
-  PluginPayload,
-} from './types'
-import { RiArrowDownSLine } from '@remixicon/react'
-import {
-  memo,
-  useCallback,
-  useState,
-} from 'react'
+import type { StatusDotStatus } from '@langgenius/dify-ui/status-dot'
+import type { ComponentProps } from 'react'
+import type { Credential, PluginPayload } from './types'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Button from '@/app/components/base/button'
-import Indicator from '@/app/components/header/indicator'
-import { cn } from '@/utils/classnames'
 import Authorize from './authorize'
 import Authorized from './authorized'
 import { usePluginAuth } from './hooks/use-plugin-auth'
 
 type PluginAuthInAgentProps = {
   pluginPayload: PluginPayload
+  authorizationLabel?: string
   credentialId?: string
   onAuthorizationItemClick?: (id: string) => void
 }
 const PluginAuthInAgent = ({
   pluginPayload,
+  authorizationLabel,
   credentialId,
   onAuthorizationItemClick,
 }: PluginAuthInAgentProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['plugin'])
   const [isOpen, setIsOpen] = useState(false)
   const {
     isAuthorized,
     canOAuth,
     canApiKey,
     credentials,
-    disabled,
     invalidPluginCredentialInfo,
     notAllowCustomCredential,
-  } = usePluginAuth(pluginPayload, true)
+  } = usePluginAuth(pluginPayload, true, credentialId ? [credentialId] : undefined)
 
   const extraAuthorizationItems: Credential[] = [
     {
       id: '__workspace_default__',
-      name: t('auth.workspaceDefault', { ns: 'plugin' }),
+      name: t(($) => $['auth.workspaceDefault'], { ns: 'plugin' }),
       provider: '',
       is_default: !credentialId,
       isWorkspaceDefault: true,
     },
   ]
 
-  const handleAuthorizationItemClick = useCallback((id: string) => {
+  const handleAuthorizationItemClick = (id: string) => {
     onAuthorizationItemClick?.(id)
     setIsOpen(false)
-  }, [
-    onAuthorizationItemClick,
-    setIsOpen,
-  ])
+  }
 
-  const renderTrigger = useCallback((isOpen?: boolean) => {
+  const renderTrigger = (isOpen: boolean, triggerProps: ComponentProps<'button'>) => {
     let label = ''
     let removed = false
     let unavailable = false
-    let color = 'green'
+    let color: StatusDotStatus = 'success'
     if (!credentialId) {
-      label = t('auth.workspaceDefault', { ns: 'plugin' })
-    }
-    else {
-      const credential = credentials.find(c => c.id === credentialId)
-      label = credential ? credential.name : t('auth.authRemoved', { ns: 'plugin' })
+      label = t(($) => $['auth.workspaceDefault'], { ns: 'plugin' })
+    } else {
+      const credential = credentials.find((c) => c.id === credentialId)
+      label = credential ? credential.name : t(($) => $['auth.authRemoved'], { ns: 'plugin' })
       removed = !credential
       unavailable = !!credential?.not_allowed_to_use && !credential?.from_enterprise
-      if (removed)
-        color = 'red'
-      else if (unavailable)
-        color = 'gray'
+      if (removed) color = 'error'
+      else if (unavailable) color = 'disabled'
     }
     return (
       <Button
+        {...triggerProps}
         className={cn(
+          triggerProps.className,
           'w-full',
           isOpen && 'bg-components-button-secondary-bg-hover',
           removed && 'text-text-destructive',
         )}
       >
-        <Indicator
-          className="mr-2"
-          color={color as any}
-        />
+        <StatusDot status={color} />
         {label}
-        {
-          unavailable && t('auth.unavailable', { ns: 'plugin' })
-        }
-        <RiArrowDownSLine className="ml-0.5 h-4 w-4" />
+        {unavailable && t(($) => $['auth.unavailable'], { ns: 'plugin' })}
+        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
       </Button>
     )
-  }, [credentialId, credentials, t])
+  }
 
   return (
     <>
-      {
-        !isAuthorized && (
-          <Authorize
-            pluginPayload={pluginPayload}
-            canOAuth={canOAuth}
-            canApiKey={canApiKey}
-            disabled={disabled}
-            onUpdate={invalidPluginCredentialInfo}
-            notAllowCustomCredential={notAllowCustomCredential}
-          />
-        )
-      }
-      {
-        isAuthorized && (
-          <Authorized
-            pluginPayload={pluginPayload}
-            credentials={credentials}
-            canOAuth={canOAuth}
-            canApiKey={canApiKey}
-            disabled={disabled}
-            disableSetDefault
-            onItemClick={handleAuthorizationItemClick}
-            extraAuthorizationItems={extraAuthorizationItems}
-            showItemSelectedIcon
-            renderTrigger={renderTrigger}
-            isOpen={isOpen}
-            onOpenChange={setIsOpen}
-            selectedCredentialId={credentialId || '__workspace_default__'}
-            onUpdate={invalidPluginCredentialInfo}
-            notAllowCustomCredential={notAllowCustomCredential}
-          />
-        )
-      }
+      {!isAuthorized && (
+        <Authorize
+          pluginPayload={pluginPayload}
+          buttonText={authorizationLabel}
+          canOAuth={canOAuth}
+          canApiKey={canApiKey}
+          onUpdate={invalidPluginCredentialInfo}
+          notAllowCustomCredential={notAllowCustomCredential}
+        />
+      )}
+      {isAuthorized && (
+        <Authorized
+          pluginPayload={pluginPayload}
+          credentials={credentials}
+          canOAuth={canOAuth}
+          canApiKey={canApiKey}
+          disableSetDefault
+          onItemClick={handleAuthorizationItemClick}
+          extraAuthorizationItems={extraAuthorizationItems}
+          showItemSelectedIcon
+          renderTrigger={renderTrigger}
+          isOpen={isOpen}
+          onOpenChange={setIsOpen}
+          selectedCredentialId={credentialId || '__workspace_default__'}
+          onUpdate={invalidPluginCredentialInfo}
+          notAllowCustomCredential={notAllowCustomCredential}
+        />
+      )}
     </>
   )
 }
 
-export default memo(PluginAuthInAgent)
+export default PluginAuthInAgent

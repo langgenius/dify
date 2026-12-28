@@ -1,9 +1,7 @@
 import type { StateCreator } from 'zustand'
-import type { DataSourceNotionWorkspace, NotionPage } from '@/models/common'
+import type { NotionPage } from '@/models/common'
 
 export type OnlineDocumentSliceShape = {
-  documentsData: DataSourceNotionWorkspace[]
-  setDocumentsData: (documentData: DataSourceNotionWorkspace[]) => void
   searchValue: string
   setSearchValue: (searchValue: string) => void
   onlineDocuments: NotionPage[]
@@ -16,15 +14,12 @@ export type OnlineDocumentSliceShape = {
 }
 
 export const createOnlineDocumentSlice: StateCreator<OnlineDocumentSliceShape> = (set, get) => {
-  return ({
-    documentsData: [],
-    setDocumentsData: (documentsData: DataSourceNotionWorkspace[]) => set(() => ({
-      documentsData,
-    })),
+  return {
     searchValue: '',
-    setSearchValue: (searchValue: string) => set(() => ({
-      searchValue,
-    })),
+    setSearchValue: (searchValue: string) =>
+      set(() => ({
+        searchValue,
+      })),
     onlineDocuments: [],
     setOnlineDocuments: (documents: NotionPage[]) => {
       set(() => ({
@@ -34,13 +29,15 @@ export const createOnlineDocumentSlice: StateCreator<OnlineDocumentSliceShape> =
       previewOnlineDocumentRef.current = documents[0]
     },
     currentDocument: undefined,
-    setCurrentDocument: (document: NotionPage | undefined) => set(() => ({
-      currentDocument: document,
-    })),
+    setCurrentDocument: (document: NotionPage | undefined) =>
+      set(() => ({
+        currentDocument: document,
+      })),
     selectedPagesId: new Set(),
-    setSelectedPagesId: (selectedPagesId: Set<string>) => set(() => ({
-      selectedPagesId,
-    })),
+    setSelectedPagesId: (selectedPagesId: Set<string>) =>
+      set(() => ({
+        selectedPagesId,
+      })),
     previewOnlineDocumentRef: { current: undefined },
-  })
+  }
 }

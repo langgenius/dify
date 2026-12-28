@@ -1,21 +1,25 @@
-'use client'
-import type { FC } from 'react'
-import { RiDeleteBinLine } from '@remixicon/react'
-import * as React from 'react'
-import ActionButton from '@/app/components/base/action-button'
+import type { MouseEvent } from 'react'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { memo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 type Props = {
   className?: string
-  onClick: (e: React.MouseEvent) => void
+  onClick: (e: MouseEvent) => void
 }
 
-const Remove: FC<Props> = ({
-  onClick,
-}) => {
+const Remove = ({ onClick }: Props) => {
+  const { t } = useTranslation(['common'])
   return (
-    <ActionButton size="l" className="group shrink-0 hover:!bg-state-destructive-hover" onClick={onClick}>
-      <RiDeleteBinLine className="h-4 w-4 text-text-tertiary group-hover:text-text-destructive" />
-    </ActionButton>
+    <IconButton
+      aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
+      size="lg"
+      tone="destructive"
+      className="shrink-0"
+      onClick={onClick}
+    >
+      <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
+    </IconButton>
   )
 }
-export default React.memo(Remove)
+export default memo(Remove)

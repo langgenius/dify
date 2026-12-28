@@ -1,10 +1,17 @@
-'use client'
-import type { FC } from 'react'
-import * as React from 'react'
-import { useCallback } from 'react'
-import { Slider } from '@/app/components/base/ui/slider'
+import type { ChangeEvent } from 'react'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
+import {
+  Slider,
+  SliderControl,
+  SliderIndicator,
+  SliderLabel,
+  SliderThumb,
+  SliderTrack,
+} from '@langgenius/dify-ui/slider'
+import { memo } from 'react'
 
 export type InputNumberWithSliderProps = {
+  label: string
   value: number
   defaultValue?: number
   min?: number
@@ -13,15 +20,18 @@ export type InputNumberWithSliderProps = {
   onChange: (value: number) => void
 }
 
-const InputNumberWithSlider: FC<InputNumberWithSliderProps> = ({
+function InputNumberWithSlider({
+  label,
   value,
   defaultValue = 0,
   min,
   max,
   readonly,
   onChange,
-}) => {
-  const handleBlur = useCallback(() => {
+}: InputNumberWithSliderProps) {
+  const sliderValue = Number.isFinite(value) ? value : (min ?? 0)
+
+  const handleBlur = () => {
     if (value === undefined || value === null || Number.isNaN(value)) {
       onChange(defaultValue)
       return
@@ -30,38 +40,48 @@ const InputNumberWithSlider: FC<InputNumberWithSliderProps> = ({
       onChange(max)
       return
     }
-    if (min !== undefined && value < min)
-      onChange(min)
-  }, [defaultValue, max, min, onChange, value])
+    if (min !== undefined && value < min) onChange(min)
+  }
 
-  const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
     onChange(Number.parseFloat(e.target.value))
-  }, [onChange])
+  }
 
   return (
-    <div className="flex h-8 items-center justify-between space-x-2">
-      <input
-        value={value}
-        className="block h-8 w-12 shrink-0 appearance-none rounded-lg bg-components-input-bg-normal pl-3 text-[13px] text-components-input-text-filled outline-none"
-        type="number"
-        min={min}
-        max={max}
-        step={1}
-        onChange={handleChange}
-        onBlur={handleBlur}
-        disabled={readonly}
-      />
-      <Slider
-        className="grow"
-        value={value}
-        min={min}
-        max={max}
-        step={1}
-        onValueChange={onChange}
-        disabled={readonly}
-        aria-label="Number input slider"
-      />
-    </div>
+    <Fieldset>
+      <FieldsetLegend className="sr-only">{label}</FieldsetLegend>
+      <div className="flex h-8 items-center justify-between space-x-2">
+        <input
+          aria-label={label}
+          value={Number.isFinite(value) ? value : ''}
+          className="block h-8 w-12 shrink-0 appearance-none rounded-lg bg-components-input-bg-normal ps-3 text-[13px] text-components-input-text-filled outline-hidden"
+          type="number"
+          min={min}
+          max={max}
+          step={1}
+          onChange={handleChange}
+          onBlur={handleBlur}
+          disabled={readonly}
+        />
+        <Slider
+          className="grow"
+          value={sliderValue}
+          min={min}
+          max={max}
+          step={1}
+          onValueChange={onChange}
+          disabled={readonly}
+        >
+          <SliderLabel className="sr-only">{label}</SliderLabel>
+          <SliderControl>
+            <SliderTrack>
+              <SliderIndicator />
+              <SliderThumb />
+            </SliderTrack>
+          </SliderControl>
+        </Slider>
+      </div>
+    </Fieldset>
   )
 }
-export default React.memo(InputNumberWithSlider)
+export default memo(InputNumberWithSlider)

@@ -1,0 +1,57 @@
+preset = "strict"
+project-includes = [".", "../helpers/unit", "../helpers/workflow", "../e2e_tests/contracts"]
+search-path = ["../.."]
+python-platform = "linux"
+python-version = "3.13.0"
+infer-with-first-use = true
+min-severity = "warn"
+
+# Existing strict-mode debt. Remove a file when bringing it under strict checking.
+project-excludes = [
+  "controllers/console/app/test_app.py",
+  "controllers/console/app/test_generator.py",
+  "controllers/console/app/test_workflow.py",
+  "controllers/console/datasets/test_datasets_document.py",
+  "controllers/console/test_wraps.py",
+  "controllers/console/workspace/test_tool_providers.py",
+  "controllers/service_api/dataset/test_document.py",
+  "core/app/apps/advanced_chat/test_app_generator.py",
+  "core/app/apps/advanced_chat/test_generate_task_pipeline.py",
+  "core/app/apps/test_base_app_runner.py",
+  "core/app/apps/common/test_workflow_response_converter.py",
+  "core/app/apps/test_workflow_app_runner.py",
+  "core/app/apps/workflow/test_generate_task_pipeline.py",
+  "services/test_workflow_persistence.py",
+  "core/workflow/test_node_factory.py",
+  "core/mcp/client/test_streamable_client.py",
+  "core/plugin/impl/test_plugin.py",
+  "core/rag/datasource/test_retrieval_service.py",
+  "core/rag/extractor/test_helpers.py",
+  "core/rag/rerank/test_rerank_model.py",
+
+  "core/tools/test_tool_manager.py",
+  "services/workflow_generation/test_runner.py",
+  "core/workflow/nodes/agent_v2/test_agent_node.py",
+  "core/workflow/nodes/agent_v2/test_dify_tools_builder.py",
+  "core/workflow/nodes/agent_v2/test_runtime_request_builder.py",
+  "core/workflow/nodes/human_input/test_entities.py",
+  "core/workflow/nodes/knowledge_retrieval/test_knowledge_retrieval_node.py",
+  "../e2e_tests/contracts/core/workflow/nodes/llm/test_node.py",
+  "../e2e_tests/contracts/core/workflow/nodes/test_document_extractor_node.py",
+  "../e2e_tests/contracts/core/workflow/nodes/tool/test_tool_node.py",
+  "core/workflow/test_workflow_entry.py",
+  "enterprise/telemetry/test_enterprise_trace.py",
+  "services/retention/workflow_run/test_clear_free_plan_expired_workflow_run_logs.py",
+  "services/test_billing_service.py",
+  "services/test_workflow_service.py",
+  "tasks/app_generate/test_workflow_execute_task.py",
+]
+
+[errors]
+missing-override-decorator = "error"
+redundant-cast = true
+unannotated-return = true
+unnecessary-type-conversion = true
+unused-ignore = true
+implicit-any-lambda = "info"
+missing-attribute = "warn"

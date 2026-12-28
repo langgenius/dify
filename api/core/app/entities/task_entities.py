@@ -1,15 +1,19 @@
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from typing import Any
+from typing import Any, ClassVar, Final, Literal, override
 
+from dify_agent.protocol.tool_call_limits import AgentToolActivity
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from typing_extensions import TypedDict
+
+from core.app.entities.agent_strategy import AgentStrategyInfo
+from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
+from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
-from graphon.nodes.human_input.entities import FormInput, UserAction
-from pydantic import BaseModel, ConfigDict, Field
-
-from core.app.entities.agent_strategy import AgentStrategyInfo
-from core.rag.entities.citation_metadata import RetrievalSourceMetadata
+from services.agent_calls.logs import CallLogDetail
+from services.knowledge.entities.citation import RetrievalSourceMetadata
 
 
 class AnnotationReplyAccount(BaseModel):
@@ -26,6 +30,9 @@ class TaskStateMetadata(BaseModel):
     annotation_reply: AnnotationReply | None = None
     retriever_resources: Sequence[RetrievalSourceMetadata] = Field(default_factory=list)
     usage: LLMUsage | None = None
+    reasoning: dict[str, str] = Field(default_factory=dict)
+    """reasoning_content per LLM node id (separated mode), accumulated across iteration/loop
+    passes for that node; persisted to message_metadata"""
 
 
 class TaskState(BaseModel):
@@ -69,6 +76,7 @@ class StreamEvent(StrEnum):
     MESSAGE_FILE = "message_file"
     MESSAGE_REPLACE = "message_replace"
     AGENT_THOUGHT = "agent_thought"
+    AGENT_CALL = "agent_call"
     AGENT_MESSAGE = "agent_message"
     WORKFLOW_STARTED = "workflow_started"
     WORKFLOW_PAUSED = "workflow_paused"
@@ -84,10 +92,29 @@ class StreamEvent(StrEnum):
     LOOP_COMPLETED = "loop_completed"
     TEXT_CHUNK = "text_chunk"
     TEXT_REPLACE = "text_replace"
+    REASONING_CHUNK = "reasoning_chunk"
     AGENT_LOG = "agent_log"
     HUMAN_INPUT_REQUIRED = "human_input_required"
     HUMAN_INPUT_FORM_FILLED = "human_input_form_filled"
     HUMAN_INPUT_FORM_TIMEOUT = "human_input_form_timeout"
+
+
+class StreamTopicEvent(TypedDict, total=False, extra_items=JsonValue):
+    """One event object as it travels over the app stream topic.
+
+    Publishers serialise a ``StreamResponse`` to JSON before publishing it, so
+    subscribers decode this shape rather than the model: the fields model the
+    keywords the stream machinery reads, and every other keyword a response
+    carries stays readable as a JSON value. All fields are optional because an
+    event may be any response variant, and a topic may also carry payloads that
+    are not events at all.
+    """
+
+    event: str
+    task_id: str
+    message_id: str
+    answer: str
+    metadata: dict[str, JsonValue]
 
 
 class StreamResponse(BaseModel):
@@ -95,8 +122,15 @@ class StreamResponse(BaseModel):
     StreamResponse entity
     """
 
+    hidden_details: ClassVar[frozenset[str]] = frozenset()
+    """The ``data`` fields ``to_ignore_detail_dict`` leaves out."""
+
     event: StreamEvent
     task_id: str
+
+    def to_ignore_detail_dict(self) -> dict[str, Any]:
+        """Return the event as people who only use the published app may see it."""
+        return self.model_dump(mode="json", exclude={"data": set(self.hidden_details)})
 
 
 class ErrorStreamResponse(StreamResponse):
@@ -117,7 +151,7 @@ class MessageStreamResponse(StreamResponse):
     event: StreamEvent = StreamEvent.MESSAGE
     id: str
     answer: str
-    from_variable_selector: list[str] | None = None
+    from_variable_selector: list[str] = Field(default_factory=list)
 
 
 class MessageAudioStreamResponse(StreamResponse):
@@ -127,6 +161,7 @@ class MessageAudioStreamResponse(StreamResponse):
 
     event: StreamEvent = StreamEvent.TTS_MESSAGE
     audio: str
+    audio_type: str | None = None
 
 
 class MessageAudioEndStreamResponse(StreamResponse):
@@ -146,7 +181,7 @@ class MessageEndStreamResponse(StreamResponse):
     event: StreamEvent = StreamEvent.MESSAGE_END
     id: str
     metadata: Mapping[str, object] = Field(default_factory=dict)
-    files: Sequence[Mapping[str, Any]] | None = None
+    files: Sequence[Mapping[str, Any]] = Field(default_factory=list)
 
 
 class MessageFileStreamResponse(StreamResponse):
@@ -171,6 +206,13 @@ class MessageReplaceStreamResponse(StreamResponse):
     reason: str
 
 
+class AgentCallStreamResponse(StreamResponse):
+    """Direct Call Thinking update scoped to the current Agent App message."""
+
+    event: StreamEvent = StreamEvent.AGENT_CALL
+    data: CallLogDetail
+
+
 class AgentThoughtStreamResponse(StreamResponse):
     """
     AgentThoughtStreamResponse entity
@@ -185,6 +227,7 @@ class AgentThoughtStreamResponse(StreamResponse):
     tool_labels: Mapping[str, object] = Field(default_factory=dict)
     tool_input: str | None = None
     message_files: list[str] | None = None
+    tool_activity: AgentToolActivity | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AgentMessageStreamResponse(StreamResponse):
@@ -224,6 +267,8 @@ class WorkflowFinishStreamResponse(StreamResponse):
     WorkflowFinishStreamResponse entity
     """
 
+    hidden_details = frozenset({"total_tokens"})
+
     class Data(BaseModel):
         """
         Data entity
@@ -240,7 +285,7 @@ class WorkflowFinishStreamResponse(StreamResponse):
         created_by: Mapping[str, object] = Field(default_factory=dict)
         created_at: int
         finished_at: int | None
-        exceptions_count: int | None = 0
+        exceptions_count: int = 0
         files: Sequence[Mapping[str, Any]] | None = []
 
     event: StreamEvent = StreamEvent.WORKFLOW_FINISHED
@@ -252,6 +297,8 @@ class WorkflowPauseStreamResponse(StreamResponse):
     """
     WorkflowPauseStreamResponse entity
     """
+
+    hidden_details = frozenset({"total_tokens"})
 
     class Data(BaseModel):
         """
@@ -279,14 +326,17 @@ class HumanInputRequiredResponse(StreamResponse):
         Data entity
         """
 
+        form_version: Literal["1", "2"] = "1"
         form_id: str
+        node_execution_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
         node_id: str
         node_title: str
         form_content: str
-        inputs: Sequence[FormInput] = Field(default_factory=list)
-        actions: Sequence[UserAction] = Field(default_factory=list)
+        inputs: Sequence[FormInputConfig] = Field(default_factory=list)
+        actions: Sequence[UserActionConfig] = Field(default_factory=list)
         display_in_ui: bool = False
         form_token: str | None = None
+        approval_channels: list[str] = Field(default_factory=list)
         resolved_default_values: Mapping[str, Any] = Field(default_factory=dict)
         expiration_time: int = Field(..., description="Unix timestamp in seconds")
 
@@ -295,17 +345,60 @@ class HumanInputRequiredResponse(StreamResponse):
     data: Data
 
 
+class HumanInputRequiredPauseReasonPayload(BaseModel):
+    """
+    Public pause-reason payload used by blocking responses when only
+    ``human_input_required`` events are available.
+    """
+
+    TYPE: Literal[DifyHITLEventType.HUMAN_INPUT_REQUIRED] = DifyHITLEventType.HUMAN_INPUT_REQUIRED
+    form_version: Literal["1", "2"] = "1"
+    form_id: str
+    node_execution_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    node_id: str
+    node_title: str
+    form_content: str
+    inputs: Sequence[FormInputConfig] = Field(default_factory=list)
+    actions: Sequence[UserActionConfig] = Field(default_factory=list)
+    display_in_ui: bool = False
+    form_token: str | None = None
+    approval_channels: list[str] = Field(default_factory=list)
+    resolved_default_values: Mapping[str, Any] = Field(default_factory=dict)
+    expiration_time: int
+
+    @classmethod
+    def from_response_data(cls, data: HumanInputRequiredResponse.Data) -> "HumanInputRequiredPauseReasonPayload":
+        return cls(
+            form_version=data.form_version,
+            form_id=data.form_id,
+            node_execution_id=data.node_execution_id,
+            node_id=data.node_id,
+            node_title=data.node_title,
+            form_content=data.form_content,
+            inputs=data.inputs,
+            actions=data.actions,
+            display_in_ui=data.display_in_ui,
+            form_token=data.form_token,
+            approval_channels=data.approval_channels,
+            resolved_default_values=data.resolved_default_values,
+            expiration_time=data.expiration_time,
+        )
+
+
 class HumanInputFormFilledResponse(StreamResponse):
     class Data(BaseModel):
         """
         Data entity
         """
 
+        form_id: str
         node_id: str
         node_title: str
         rendered_content: str
         action_id: str
         action_text: str
+
+        submitted_data: Mapping[str, Any] | None = None
 
     event: StreamEvent = StreamEvent.HUMAN_INPUT_FORM_FILLED
     workflow_run_id: str
@@ -318,6 +411,7 @@ class HumanInputFormTimeoutResponse(StreamResponse):
         Data entity
         """
 
+        form_id: str
         node_id: str
         node_title: str
         expiration_time: int
@@ -355,7 +449,8 @@ class NodeStartStreamResponse(StreamResponse):
     workflow_run_id: str
     data: Data
 
-    def to_ignore_detail_dict(self):
+    @override
+    def to_ignore_detail_dict(self) -> dict[str, JsonValue]:
         return {
             "event": self.event.value,
             "task_id": self.task_id,
@@ -412,7 +507,8 @@ class NodeFinishStreamResponse(StreamResponse):
     workflow_run_id: str
     data: Data
 
-    def to_ignore_detail_dict(self):
+    @override
+    def to_ignore_detail_dict(self) -> dict[str, JsonValue]:
         return {
             "event": self.event.value,
             "task_id": self.task_id,
@@ -477,6 +573,7 @@ class NodeRetryStreamResponse(StreamResponse):
     workflow_run_id: str
     data: Data
 
+    @override
     def to_ignore_detail_dict(self):
         return {
             "event": self.event.value,
@@ -506,10 +603,15 @@ class NodeRetryStreamResponse(StreamResponse):
         }
 
 
+_CONTAINER_NODE_DETAILS: Final = frozenset({"inputs", "outputs", "total_tokens", "execution_metadata"})
+
+
 class IterationNodeStartStreamResponse(StreamResponse):
     """
     NodeStartStreamResponse entity
     """
+
+    hidden_details = frozenset({"inputs"})
 
     class Data(BaseModel):
         """
@@ -521,7 +623,7 @@ class IterationNodeStartStreamResponse(StreamResponse):
         node_type: str
         title: str
         created_at: int
-        extras: dict = Field(default_factory=dict)
+        extras: dict[str, Any] = Field(default_factory=dict)
         metadata: Mapping = {}
         inputs: Mapping = {}
         inputs_truncated: bool = False
@@ -547,7 +649,7 @@ class IterationNodeNextStreamResponse(StreamResponse):
         title: str
         index: int
         created_at: int
-        extras: dict = Field(default_factory=dict)
+        extras: dict[str, Any] = Field(default_factory=dict)
 
     event: StreamEvent = StreamEvent.ITERATION_NEXT
     workflow_run_id: str
@@ -558,6 +660,8 @@ class IterationNodeCompletedStreamResponse(StreamResponse):
     """
     NodeCompletedStreamResponse entity
     """
+
+    hidden_details = _CONTAINER_NODE_DETAILS
 
     class Data(BaseModel):
         """
@@ -571,7 +675,7 @@ class IterationNodeCompletedStreamResponse(StreamResponse):
         outputs: Mapping | None = None
         outputs_truncated: bool = False
         created_at: int
-        extras: dict | None = None
+        extras: dict[str, Any] | None = None
         inputs: Mapping | None = None
         inputs_truncated: bool = False
         status: WorkflowNodeExecutionStatus
@@ -592,6 +696,8 @@ class LoopNodeStartStreamResponse(StreamResponse):
     NodeStartStreamResponse entity
     """
 
+    hidden_details = frozenset({"inputs"})
+
     class Data(BaseModel):
         """
         Data entity
@@ -602,7 +708,7 @@ class LoopNodeStartStreamResponse(StreamResponse):
         node_type: str
         title: str
         created_at: int
-        extras: dict = Field(default_factory=dict)
+        extras: dict[str, Any] = Field(default_factory=dict)
         metadata: Mapping = {}
         inputs: Mapping = {}
         inputs_truncated: bool = False
@@ -616,6 +722,8 @@ class LoopNodeNextStreamResponse(StreamResponse):
     """
     NodeStartStreamResponse entity
     """
+
+    hidden_details = frozenset({"pre_loop_output"})
 
     class Data(BaseModel):
         """
@@ -641,6 +749,8 @@ class LoopNodeCompletedStreamResponse(StreamResponse):
     NodeCompletedStreamResponse entity
     """
 
+    hidden_details = _CONTAINER_NODE_DETAILS
+
     class Data(BaseModel):
         """
         Data entity
@@ -653,7 +763,7 @@ class LoopNodeCompletedStreamResponse(StreamResponse):
         outputs: Mapping | None = None
         outputs_truncated: bool = False
         created_at: int
-        extras: dict | None = None
+        extras: dict[str, Any] | None = None
         inputs: Mapping | None = None
         inputs_truncated: bool = False
         status: WorkflowNodeExecutionStatus
@@ -683,6 +793,29 @@ class TextChunkStreamResponse(StreamResponse):
         from_variable_selector: list[str] | None = None
 
     event: StreamEvent = StreamEvent.TEXT_CHUNK
+    data: Data
+
+
+class ReasoningChunkStreamResponse(StreamResponse):
+    """
+    ReasoningChunkStreamResponse entity
+
+    Out-of-band reasoning (chain-of-thought) delta, parallel to text_chunk. Only
+    emitted in "separated" mode; the answer/message stream stays free of <think>.
+    """
+
+    class Data(BaseModel):
+        """
+        Data entity
+        """
+
+        # chat apps set this; workflow runs have no message
+        message_id: str | None = None
+        reasoning: str
+        node_id: str | None = None
+        is_final: bool = False
+
+    event: StreamEvent = StreamEvent.REASONING_CHUNK
     data: Data
 
 
@@ -774,6 +907,34 @@ class ChatbotAppBlockingResponse(AppBlockingResponse):
     data: Data
 
 
+class AdvancedChatPausedBlockingResponse(AppBlockingResponse):
+    """
+    ChatbotAppPausedBlockingResponse entity
+    """
+
+    class Data(BaseModel):
+        """
+        Data entity
+        """
+
+        id: str
+        mode: str
+        conversation_id: str
+        message_id: str
+        workflow_run_id: str
+        answer: str
+        metadata: Mapping[str, object] = Field(default_factory=dict)
+        created_at: int
+        paused_nodes: Sequence[str] = Field(default_factory=list)
+        reasons: Sequence[Mapping[str, Any]] = Field(default_factory=list[Mapping[str, Any]])
+        status: WorkflowExecutionStatus
+        elapsed_time: float
+        total_tokens: int
+        total_steps: int
+
+    data: Data
+
+
 class CompletionAppBlockingResponse(AppBlockingResponse):
     """
     CompletionAppBlockingResponse entity
@@ -814,6 +975,33 @@ class WorkflowAppBlockingResponse(AppBlockingResponse):
         total_steps: int
         created_at: int
         finished_at: int | None
+
+    workflow_run_id: str
+    data: Data
+
+
+class WorkflowAppPausedBlockingResponse(AppBlockingResponse):
+    """
+    WorkflowAppPausedBlockingResponse entity
+    """
+
+    class Data(BaseModel):
+        """
+        Data entity
+        """
+
+        id: str
+        workflow_id: str
+        status: WorkflowExecutionStatus
+        outputs: Mapping[str, Any] | None = None
+        error: str | None = None
+        elapsed_time: float
+        total_tokens: int
+        total_steps: int
+        created_at: int
+        finished_at: int | None
+        paused_nodes: Sequence[str] = Field(default_factory=list)
+        reasons: Sequence[Mapping[str, Any]] = Field(default_factory=list)
 
     workflow_run_id: str
     data: Data

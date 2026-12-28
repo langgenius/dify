@@ -1,21 +1,25 @@
-import * as React from 'react'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Tooltip from '@/app/components/base/tooltip'
 
 const GlobalInputs = () => {
-  const { t } = useTranslation()
+  const titleId = useId()
+
+  const { t } = useTranslation(['datasetPipeline'])
 
   return (
     <div className="flex items-center gap-x-1">
-      <span className="system-sm-semibold-uppercase text-text-secondary">
-        {t('inputFieldPanel.globalInputs.title', { ns: 'datasetPipeline' })}
+      <span id={titleId} className="system-sm-semibold-uppercase text-text-secondary">
+        {t(($) => $['inputFieldPanel.globalInputs.title'], { ns: 'datasetPipeline' })}
       </span>
-      <Tooltip
-        popupContent={t('inputFieldPanel.globalInputs.tooltip', { ns: 'datasetPipeline' })}
-        popupClassName="w-[240px]"
-      />
+      <Infotip>
+        <InfotipTrigger aria-labelledby={titleId} />
+        <InfotipContent aria-labelledby={titleId} className="w-60">
+          {t(($) => $['inputFieldPanel.globalInputs.tooltip'], { ns: 'datasetPipeline' })}
+        </InfotipContent>
+      </Infotip>
     </div>
   )
 }
 
-export default React.memo(GlobalInputs)
+export default GlobalInputs

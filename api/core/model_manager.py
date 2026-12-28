@@ -1,45 +1,125 @@
 import logging
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
-from typing import IO, Any, Literal, Optional, Union, cast, overload
-
-from graphon.model_runtime.callbacks.base_callback import Callback
-from graphon.model_runtime.entities.llm_entities import LLMResult
-from graphon.model_runtime.entities.message_entities import PromptMessage, PromptMessageTool
-from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelFeature, ModelType
-from graphon.model_runtime.entities.rerank_entities import RerankResult
-from graphon.model_runtime.entities.text_embedding_entities import EmbeddingResult
-from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeConnectionError, InvokeRateLimitError
-from graphon.model_runtime.model_providers.__base.large_language_model import LargeLanguageModel
-from graphon.model_runtime.model_providers.__base.moderation_model import ModerationModel
-from graphon.model_runtime.model_providers.__base.rerank_model import RerankModel
-from graphon.model_runtime.model_providers.__base.speech2text_model import Speech2TextModel
-from graphon.model_runtime.model_providers.__base.text_embedding_model import TextEmbeddingModel
-from graphon.model_runtime.model_providers.__base.tts_model import TTSModel
+from contextlib import contextmanager
+from copy import deepcopy
+from typing import (
+    IO,
+    TYPE_CHECKING,
+    Any,
+    Literal,
+    Optional,
+    ParamSpec,
+    Protocol,
+    TypeVar,
+    cast,
+    overload,
+    override,
+)
+from uuid import UUID
 
 from configs import dify_config
+from core.credit_usage import (
+    CreditUsageAppType,
+    CreditUsageAppTypeInput,
+    CreditUsageCreatedBy,
+    CreditUsageCreatedByInput,
+    normalize_credit_usage_app_type,
+    normalize_credit_usage_created_by,
+)
+from core.entities import PluginCredentialType
 from core.entities.embedding_type import EmbeddingInputType
-from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
-from core.entities.provider_entities import ModelLoadBalancingConfiguration
-from core.errors.error import ProviderTokenNotInitError
-from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
+from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle, bind_model_route
+from core.entities.provider_entities import (
+    ModelLoadBalancingConfiguration,
+    current_quota_configuration,
+)
+from core.errors.error import InsufficientHostedCreditsError, ModelCurrentlyNotSupportError, ProviderTokenNotInitError
+from core.model_context import get_credit_usage_metadata
+from core.plugin.impl.model_runtime_factory import bind_model_moderation_policy, create_plugin_provider_manager
 from core.provider_manager import ProviderManager
+from enums.provider import ProviderQuotaType
 from extensions.ext_redis import redis_client
+from graphon.model_runtime.callbacks.base_callback import Callback
+from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
+from graphon.model_runtime.entities.message_entities import PromptMessage, PromptMessageTool
+from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelFeature, ModelType
+from graphon.model_runtime.entities.rerank_entities import MultimodalRerankInput, RerankResult
+from graphon.model_runtime.entities.text_embedding_entities import EmbeddingResult
+from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeConnectionError, InvokeRateLimitError
+from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
+from graphon.model_runtime.model_providers.base.moderation_model import ModerationModel
+from graphon.model_runtime.model_providers.base.rerank_model import RerankModel
+from graphon.model_runtime.model_providers.base.speech2text_model import Speech2TextModel
+from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel
+from graphon.model_runtime.model_providers.base.tts_model import TTSModel
+from graphon.model_runtime.protocols.tts_runtime import TTSModelVoice
 from models.provider import ProviderType
-from services.enterprise.plugin_manager_service import PluginCredentialType
+
+if TYPE_CHECKING:
+    from core.app.llm.quota import ModelQuotaReservation
 
 logger = logging.getLogger(__name__)
+P = ParamSpec("P")
+R = TypeVar("R")
+
+
+class LLMModerationPolicy(Protocol):
+    """Tenant-bound checks injected at assembly, including the policy for backend unavailability."""
+
+    @property
+    def tenant_id(self) -> str: ...
+
+    def check_inputs(self, prompt_messages: Sequence[PromptMessage]) -> None:
+        """Enforce input moderation before provider invocation and quota reservation."""
+        ...
+
+    def check_result(self, result: LLMResult) -> None:
+        """Enforce output moderation without changing the result or refunding settled quota."""
+        ...
+
+    def check_output(self, response: LLMResult | Generator) -> LLMResult | Generator:
+        """Apply the policy to the result or stream before releasing content."""
+        ...
 
 
 class ModelInstance:
     """
-    Model instance class.
+    A model instance with an assembly-bound, tenant-scoped moderation boundary.
+
+    Subclasses extend _invoke_llm for execution and accounting rather than
+    replacing the public invocation boundary that enforces the bound policy.
     """
 
-    def __init__(self, provider_model_bundle: ProviderModelBundle, model: str):
+    def __init__(
+        self,
+        provider_model_bundle: ProviderModelBundle,
+        model: str,
+        credentials: dict | None = None,
+        request_metadata: Mapping[str, object] | None = None,
+        *,
+        moderation: LLMModerationPolicy | None = None,
+    ) -> None:
+        """Assemble a model with an optional tenant-matched LLM policy.
+
+        None selects automatic platform moderation where enabled and
+        leaves other instances unmoderated. Explicit policies supplement rather
+        than replace enabled automatic platform moderation. A bound policy is immutable
+        through the public invocation API and cannot be bound across tenants or
+        to non-LLM capabilities. Invalid bindings fail before credential lookup.
+        """
+        if moderation is not None:
+            if provider_model_bundle.model_type_instance.model_type != ModelType.LLM:
+                raise ValueError("Moderation policies can only be bound to LLM instances.")
+            if moderation.tenant_id != provider_model_bundle.configuration.tenant_id:
+                raise ValueError("Moderation policy tenant does not match the model tenant.")
+        self._moderation = bind_model_moderation_policy(provider_model_bundle, moderation)
         self.provider_model_bundle = provider_model_bundle
         self.model_name = model
         self.provider = provider_model_bundle.configuration.provider.provider
-        self.credentials = self._fetch_credentials_from_bundle(provider_model_bundle, model)
+        if credentials is None:
+            credentials = self._fetch_credentials_from_bundle(provider_model_bundle, model)
+        self.credentials = credentials
+        self._request_metadata = dict(request_metadata) if request_metadata else None
         # Runtime LLM invocation fields.
         self.parameters: Mapping[str, Any] = {}
         self.stop: Sequence[str] = ()
@@ -50,6 +130,21 @@ class ModelInstance:
             model=model,
             credentials=self.credentials,
         )
+
+    @property
+    def moderation(self) -> LLMModerationPolicy | None:
+        """Return the assembly-bound policy; None means this instance has no moderation policy."""
+        return self._moderation
+
+    def _resolve_request_metadata(self, request_metadata: Mapping[str, object] | None) -> Mapping[str, object] | None:
+        bound_request_metadata = self._request_metadata
+        if bound_request_metadata is None:
+            if request_metadata is None:
+                return get_credit_usage_metadata()
+            return request_metadata
+        if request_metadata is None:
+            return bound_request_metadata
+        return {**bound_request_metadata, **request_metadata}
 
     def get_model_schema(self) -> AIModelEntity:
         """Return the resolved schema for the current model instance."""
@@ -77,7 +172,7 @@ class ModelInstance:
 
     @staticmethod
     def _get_load_balancing_manager(
-        configuration: ProviderConfiguration, model_type: ModelType, model: str, credentials: dict
+        configuration: ProviderConfiguration, model_type: ModelType, model: str, credentials: dict[str, Any]
     ) -> Optional["LBModelManager"]:
         """
         Get load balancing model credentials
@@ -115,44 +210,48 @@ class ModelInstance:
     def invoke_llm(
         self,
         prompt_messages: Sequence[PromptMessage],
-        model_parameters: dict | None = None,
+        model_parameters: dict[str, Any] | None = None,
         tools: Sequence[PromptMessageTool] | None = None,
         stop: list[str] | None = None,
         stream: Literal[True] = True,
         callbacks: list[Callback] | None = None,
+        request_metadata: Mapping[str, object] | None = None,
     ) -> Generator: ...
 
     @overload
     def invoke_llm(
         self,
         prompt_messages: list[PromptMessage],
-        model_parameters: dict | None = None,
+        model_parameters: dict[str, Any] | None = None,
         tools: Sequence[PromptMessageTool] | None = None,
         stop: list[str] | None = None,
         stream: Literal[False] = False,
         callbacks: list[Callback] | None = None,
+        request_metadata: Mapping[str, object] | None = None,
     ) -> LLMResult: ...
 
     @overload
     def invoke_llm(
         self,
         prompt_messages: list[PromptMessage],
-        model_parameters: dict | None = None,
+        model_parameters: dict[str, Any] | None = None,
         tools: Sequence[PromptMessageTool] | None = None,
         stop: list[str] | None = None,
         stream: bool = True,
         callbacks: list[Callback] | None = None,
-    ) -> Union[LLMResult, Generator]: ...
+        request_metadata: Mapping[str, object] | None = None,
+    ) -> LLMResult | Generator: ...
 
     def invoke_llm(
         self,
         prompt_messages: Sequence[PromptMessage],
-        model_parameters: dict | None = None,
+        model_parameters: dict[str, Any] | None = None,
         tools: Sequence[PromptMessageTool] | None = None,
         stop: Sequence[str] | None = None,
         stream: bool = True,
         callbacks: list[Callback] | None = None,
-    ) -> Union[LLMResult, Generator]:
+        request_metadata: Mapping[str, object] | None = None,
+    ) -> LLMResult | Generator:
         """
         Invoke large language model
 
@@ -162,22 +261,57 @@ class ModelInstance:
         :param stop: stop words
         :param stream: is stream response
         :param callbacks: callbacks
+        :param request_metadata: optional request metadata
         :return: full response or stream response chunk generator result
+
+        Requires an LLM instance. An assembly-bound policy checks inputs before
+        any provider or quota effects and outputs after accounting, before caller
+        delivery. Errors raised by the policy propagate without model retry.
+        """
+        if self._moderation is not None:
+            self._moderation.check_inputs(prompt_messages)
+        response = self._invoke_llm(
+            prompt_messages=prompt_messages,
+            model_parameters=model_parameters,
+            tools=tools,
+            stop=stop,
+            stream=stream,
+            callbacks=callbacks,
+            request_metadata=request_metadata,
+        )
+        return self._moderation.check_output(response) if self._moderation is not None else response
+
+    def _invoke_llm(
+        self,
+        prompt_messages: Sequence[PromptMessage],
+        model_parameters: dict[str, Any] | None,
+        tools: Sequence[PromptMessageTool] | None,
+        stop: Sequence[str] | None,
+        stream: bool,
+        callbacks: list[Callback] | None,
+        request_metadata: Mapping[str, object] | None,
+    ) -> LLMResult | Generator:
+        """Execute already-admitted LLM inputs; subclasses own accounting before results return.
+
+        Called only by the public guarded invocation path. Provider and load
+        balancing failures propagate; this step performs no moderation itself.
         """
         if not isinstance(self.model_type_instance, LargeLanguageModel):
             raise Exception("Model type instance is not LargeLanguageModel")
+        request_metadata = self._resolve_request_metadata(request_metadata)
         return cast(
-            Union[LLMResult, Generator],
+            LLMResult | Generator,
             self._round_robin_invoke(
-                function=self.model_type_instance.invoke,
+                self.model_type_instance.invoke,
                 model=self.model_name,
                 credentials=self.credentials,
-                prompt_messages=prompt_messages,
+                prompt_messages=list(prompt_messages),
                 model_parameters=model_parameters,
-                tools=tools,
-                stop=stop,
+                tools=list(tools) if tools else None,
+                stop=list(stop) if stop else None,
                 stream=stream,
                 callbacks=callbacks,
+                request_metadata=request_metadata,
             ),
         )
 
@@ -193,22 +327,23 @@ class ModelInstance:
         """
         if not isinstance(self.model_type_instance, LargeLanguageModel):
             raise Exception("Model type instance is not LargeLanguageModel")
-        return cast(
-            int,
-            self._round_robin_invoke(
-                function=self.model_type_instance.get_num_tokens,
-                model=self.model_name,
-                credentials=self.credentials,
-                prompt_messages=prompt_messages,
-                tools=tools,
-            ),
+        return self._round_robin_invoke(
+            self.model_type_instance.get_num_tokens,
+            model=self.model_name,
+            credentials=self.credentials,
+            prompt_messages=list(prompt_messages),
+            tools=list(tools) if tools else None,
         )
 
     def invoke_text_embedding(
-        self, texts: list[str], input_type: EmbeddingInputType = EmbeddingInputType.DOCUMENT
+        self,
+        texts: list[str],
+        input_type: EmbeddingInputType = EmbeddingInputType.DOCUMENT,
+        *,
+        request_metadata: Mapping[str, object] | None = None,
     ) -> EmbeddingResult:
         """
-        Invoke large language model
+        Invoke text embedding model
 
         :param texts: texts to embed
         :param input_type: input type
@@ -216,24 +351,24 @@ class ModelInstance:
         """
         if not isinstance(self.model_type_instance, TextEmbeddingModel):
             raise Exception("Model type instance is not TextEmbeddingModel")
-        return cast(
-            EmbeddingResult,
-            self._round_robin_invoke(
-                function=self.model_type_instance.invoke,
-                model=self.model_name,
-                credentials=self.credentials,
-                texts=texts,
-                input_type=input_type,
-            ),
+        return self._round_robin_invoke(
+            self.model_type_instance.invoke,
+            model=self.model_name,
+            credentials=self.credentials,
+            texts=texts,
+            input_type=input_type,
+            request_metadata=self._resolve_request_metadata(request_metadata),
         )
 
     def invoke_multimodal_embedding(
         self,
         multimodel_documents: list[dict],
         input_type: EmbeddingInputType = EmbeddingInputType.DOCUMENT,
+        *,
+        request_metadata: Mapping[str, object] | None = None,
     ) -> EmbeddingResult:
         """
-        Invoke large language model
+        Invoke multimodal embedding model
 
         :param multimodel_documents: multimodel documents to embed
         :param input_type: input type
@@ -241,15 +376,13 @@ class ModelInstance:
         """
         if not isinstance(self.model_type_instance, TextEmbeddingModel):
             raise Exception("Model type instance is not TextEmbeddingModel")
-        return cast(
-            EmbeddingResult,
-            self._round_robin_invoke(
-                function=self.model_type_instance.invoke,
-                model=self.model_name,
-                credentials=self.credentials,
-                multimodel_documents=multimodel_documents,
-                input_type=input_type,
-            ),
+        return self._round_robin_invoke(
+            self.model_type_instance.invoke,
+            model=self.model_name,
+            credentials=self.credentials,
+            multimodel_documents=multimodel_documents,
+            input_type=input_type,
+            request_metadata=self._resolve_request_metadata(request_metadata),
         )
 
     def get_text_embedding_num_tokens(self, texts: list[str]) -> list[int]:
@@ -261,14 +394,11 @@ class ModelInstance:
         """
         if not isinstance(self.model_type_instance, TextEmbeddingModel):
             raise Exception("Model type instance is not TextEmbeddingModel")
-        return cast(
-            list[int],
-            self._round_robin_invoke(
-                function=self.model_type_instance.get_num_tokens,
-                model=self.model_name,
-                credentials=self.credentials,
-                texts=texts,
-            ),
+        return self._round_robin_invoke(
+            self.model_type_instance.get_num_tokens,
+            model=self.model_name,
+            credentials=self.credentials,
+            texts=texts,
         )
 
     def invoke_rerank(
@@ -277,6 +407,8 @@ class ModelInstance:
         docs: list[str],
         score_threshold: float | None = None,
         top_n: int | None = None,
+        *,
+        request_metadata: Mapping[str, object] | None = None,
     ) -> RerankResult:
         """
         Invoke rerank model
@@ -289,25 +421,25 @@ class ModelInstance:
         """
         if not isinstance(self.model_type_instance, RerankModel):
             raise Exception("Model type instance is not RerankModel")
-        return cast(
-            RerankResult,
-            self._round_robin_invoke(
-                function=self.model_type_instance.invoke,
-                model=self.model_name,
-                credentials=self.credentials,
-                query=query,
-                docs=docs,
-                score_threshold=score_threshold,
-                top_n=top_n,
-            ),
+        return self._round_robin_invoke(
+            self.model_type_instance.invoke,
+            model=self.model_name,
+            credentials=self.credentials,
+            query=query,
+            docs=docs,
+            score_threshold=score_threshold,
+            top_n=top_n,
+            request_metadata=self._resolve_request_metadata(request_metadata),
         )
 
     def invoke_multimodal_rerank(
         self,
-        query: dict,
-        docs: list[dict],
+        query: MultimodalRerankInput,
+        docs: list[MultimodalRerankInput],
         score_threshold: float | None = None,
         top_n: int | None = None,
+        *,
+        request_metadata: Mapping[str, object] | None = None,
     ) -> RerankResult:
         """
         Invoke rerank model
@@ -320,20 +452,18 @@ class ModelInstance:
         """
         if not isinstance(self.model_type_instance, RerankModel):
             raise Exception("Model type instance is not RerankModel")
-        return cast(
-            RerankResult,
-            self._round_robin_invoke(
-                function=self.model_type_instance.invoke_multimodal_rerank,
-                model=self.model_name,
-                credentials=self.credentials,
-                query=query,
-                docs=docs,
-                score_threshold=score_threshold,
-                top_n=top_n,
-            ),
+        return self._round_robin_invoke(
+            self.model_type_instance.invoke_multimodal_rerank,
+            model=self.model_name,
+            credentials=self.credentials,
+            query=query,
+            docs=docs,
+            score_threshold=score_threshold,
+            top_n=top_n,
+            request_metadata=self._resolve_request_metadata(request_metadata),
         )
 
-    def invoke_moderation(self, text: str) -> bool:
+    def invoke_moderation(self, text: str, *, request_metadata: Mapping[str, object] | None = None) -> bool:
         """
         Invoke moderation model
 
@@ -342,57 +472,58 @@ class ModelInstance:
         """
         if not isinstance(self.model_type_instance, ModerationModel):
             raise Exception("Model type instance is not ModerationModel")
-        return cast(
-            bool,
-            self._round_robin_invoke(
-                function=self.model_type_instance.invoke,
-                model=self.model_name,
-                credentials=self.credentials,
-                text=text,
-            ),
+        return self._round_robin_invoke(
+            self.model_type_instance.invoke,
+            model=self.model_name,
+            credentials=self.credentials,
+            text=text,
+            request_metadata=self._resolve_request_metadata(request_metadata),
         )
 
-    def invoke_speech2text(self, file: IO[bytes]) -> str:
+    def invoke_speech2text(self, file: IO[bytes], *, request_metadata: Mapping[str, object] | None = None) -> str:
         """
-        Invoke large language model
+        Invoke speech-to-text model
 
         :param file: audio file
         :return: text for given audio file
         """
         if not isinstance(self.model_type_instance, Speech2TextModel):
             raise Exception("Model type instance is not Speech2TextModel")
-        return cast(
-            str,
-            self._round_robin_invoke(
-                function=self.model_type_instance.invoke,
-                model=self.model_name,
-                credentials=self.credentials,
-                file=file,
-            ),
+        return self._round_robin_invoke(
+            self.model_type_instance.invoke,
+            model=self.model_name,
+            credentials=self.credentials,
+            file=file,
+            request_metadata=self._resolve_request_metadata(request_metadata),
         )
 
-    def invoke_tts(self, content_text: str, voice: str = "") -> Iterable[bytes]:
+    def invoke_tts(
+        self,
+        content_text: str,
+        voice: str = "",
+        *,
+        request_metadata: Mapping[str, object] | None = None,
+    ) -> Iterable[bytes]:
         """
-        Invoke large language tts model
+        Invoke a text-to-speech model.
 
         :param content_text: text content to be translated
         :param voice: model timbre
-        :return: text for given audio file
+        :return: audio byte stream
         """
         if not isinstance(self.model_type_instance, TTSModel):
             raise Exception("Model type instance is not TTSModel")
-        return cast(
-            Iterable[bytes],
-            self._round_robin_invoke(
-                function=self.model_type_instance.invoke,
-                model=self.model_name,
-                credentials=self.credentials,
-                content_text=content_text,
-                voice=voice,
-            ),
+        chunks = self._round_robin_invoke(
+            self.model_type_instance.invoke,
+            model=self.model_name,
+            credentials=self.credentials,
+            content_text=content_text,
+            voice=voice,
+            request_metadata=self._resolve_request_metadata(request_metadata),
         )
+        return (chunk.data for chunk in chunks)
 
-    def _round_robin_invoke(self, function: Callable[..., Any], *args, **kwargs):
+    def _round_robin_invoke(self, function: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:
         """
         Round-robin invoke
         :param function: function to invoke
@@ -403,7 +534,7 @@ class ModelInstance:
         if not self.load_balancing_manager:
             return function(*args, **kwargs)
 
-        last_exception: Union[InvokeRateLimitError, InvokeAuthorizationError, InvokeConnectionError, None] = None
+        last_exception: InvokeRateLimitError | InvokeAuthorizationError | InvokeConnectionError | None = None
         while True:
             lb_config = self.load_balancing_manager.fetch_next()
             if not lb_config:
@@ -414,10 +545,10 @@ class ModelInstance:
 
             # Additional policy compliance check as fallback (in case fetch_next didn't catch it)
             try:
-                from core.helper.credential_utils import check_credential_policy_compliance
+                from core.helper.credential_utils import runtime_check_credential_policy_compliance
 
                 if lb_config.credential_id:
-                    check_credential_policy_compliance(
+                    runtime_check_credential_policy_compliance(
                         credential_id=lb_config.credential_id,
                         provider=self.provider,
                         credential_type=PluginCredentialType.MODEL,
@@ -430,9 +561,8 @@ class ModelInstance:
                 continue
 
             try:
-                if "credentials" in kwargs:
-                    del kwargs["credentials"]
-                return function(*args, **kwargs, credentials=lb_config.credentials)
+                kwargs["credentials"] = lb_config.credentials
+                return function(*args, **kwargs)
             except InvokeRateLimitError as e:
                 # expire in 60 seconds
                 self.load_balancing_manager.cooldown(lb_config, expire=60)
@@ -446,7 +576,7 @@ class ModelInstance:
             except Exception as e:
                 raise e
 
-    def get_tts_voices(self, language: str | None = None):
+    def get_tts_voices(self, language: str | None = None) -> list[TTSModelVoice]:
         """
         Invoke large language tts model voices
 
@@ -460,13 +590,512 @@ class ModelInstance:
         )
 
 
+class QuotaManagedModelInstance(ModelInstance):
+    """Reserve and settle hosted quota before delivering model results."""
+
+    def reserve_quota(
+        self,
+        *,
+        request_id: str | None = None,
+        app_type: CreditUsageAppTypeInput = None,
+        created_by: CreditUsageCreatedByInput = None,
+    ) -> "ModelQuotaReservation":
+        """Reserve this model's quota, using bound metadata for omitted accounting tags."""
+        if app_type is None:
+            app_type = self._get_reservation_app_type(self._request_metadata)
+        if created_by is None:
+            created_by = self._get_reservation_created_by(self._request_metadata)
+
+        return self._reserve_model_quota(request_id=request_id, app_type=app_type, created_by=created_by)
+
+    def _reserve_model_quota(
+        self,
+        *,
+        request_id: str | None,
+        app_type: CreditUsageAppTypeInput,
+        created_by: CreditUsageCreatedByInput,
+    ) -> "ModelQuotaReservation":
+        """Reserve using the current workspace provider configuration; propagate reservation errors."""
+        from core.app.llm.quota import reserve_model_quota_for_model
+
+        return reserve_model_quota_for_model(
+            tenant_id=self.provider_model_bundle.configuration.tenant_id,
+            provider=self.provider,
+            model_type=self.model_type_instance.model_type,
+            model=self.model_name,
+            request_id=request_id,
+            app_type=app_type,
+            created_by=created_by,
+        )
+
+    @staticmethod
+    def _get_reservation_request_id(request_metadata: Mapping[str, object] | None) -> str | None:
+        request_id = request_metadata.get("invocation_id") if request_metadata else None
+        if not isinstance(request_id, str) or not request_id:
+            return None
+        try:
+            return str(UUID(request_id))
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _get_reservation_created_by(
+        request_metadata: Mapping[str, object] | None,
+    ) -> CreditUsageCreatedBy | None:
+        created_by = request_metadata.get("created_by") if request_metadata else None
+        if created_by is None:
+            return None
+        return normalize_credit_usage_created_by(created_by)
+
+    @staticmethod
+    def _get_reservation_app_type(
+        request_metadata: Mapping[str, object] | None,
+    ) -> CreditUsageAppType | None:
+        app_type = request_metadata.get("app_type") if request_metadata else None
+        if app_type is None:
+            return None
+        return normalize_credit_usage_app_type(app_type)
+
+    def _reserve_quota_for_request(self, request_metadata: Mapping[str, object] | None) -> "ModelQuotaReservation":
+        request_id = self._get_reservation_request_id(request_metadata)
+        app_type = self._get_reservation_app_type(request_metadata)
+        created_by = self._get_reservation_created_by(request_metadata)
+        if request_id is None and app_type is None and created_by is None:
+            return self.reserve_quota()
+
+        reservation_kwargs: dict[str, str | CreditUsageAppType | CreditUsageCreatedBy] = {}
+        if request_id is not None:
+            reservation_kwargs["request_id"] = request_id
+        if app_type is not None:
+            reservation_kwargs["app_type"] = app_type
+        if created_by is not None:
+            reservation_kwargs["created_by"] = created_by
+        return self.reserve_quota(**reservation_kwargs)
+
+    def _prepare_invocation(
+        self, request_metadata: Mapping[str, object] | None
+    ) -> "ModelQuotaReservation | ModelInstance":
+        """Reserve hosted quota before inference; a subclass may return an unmetered executor instead."""
+        return self._reserve_quota_for_request(request_metadata)
+
+    @contextmanager
+    def _admitted_invocation(
+        self, request_metadata: Mapping[str, object] | None
+    ) -> "Generator[ModelQuotaReservation | ModelInstance]":
+        """Release any unsettled reservation when the hosted invocation ends."""
+        admission = self._prepare_invocation(request_metadata)
+        try:
+            yield admission
+        finally:
+            if not isinstance(admission, ModelInstance):
+                self.release_quota_safely(admission)
+
+    @staticmethod
+    def release_quota_safely(reservation) -> None:
+        try:
+            reservation.release()
+        except Exception:
+            logger.exception("Failed to release model quota reservation")
+
+    def _invoke_with_quota(
+        self,
+        function: Callable[P, R],
+        fallback_method: Callable[[ModelInstance], Callable[P, R]],
+        /,
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> R:
+        """Call the hosted method or its unmetered counterpart once, settling only hosted work."""
+        request_metadata = kwargs.get("request_metadata")
+        effective_request_metadata = self._resolve_request_metadata(
+            request_metadata if isinstance(request_metadata, Mapping) else None
+        )
+        if effective_request_metadata is not None:
+            kwargs["request_metadata"] = effective_request_metadata
+        with self._admitted_invocation(effective_request_metadata) as admission:
+            if isinstance(admission, ModelInstance):
+                return fallback_method(admission)(*args, **kwargs)
+            response = function(*args, **kwargs)
+            admission.commit()
+            return response
+
+    @override
+    def _invoke_llm(
+        self,
+        prompt_messages: Sequence[PromptMessage],
+        model_parameters: dict[str, Any] | None,
+        tools: Sequence[PromptMessageTool] | None,
+        stop: Sequence[str] | None,
+        stream: bool,
+        callbacks: list[Callback] | None,
+        request_metadata: Mapping[str, object] | None,
+    ) -> LLMResult | Generator:
+        """Execute admitted inputs within quota accounting before output moderation.
+
+        The public invocation has already checked input. Successful model usage
+        is committed before returning or yielding, and outstanding reservations
+        are released on failure. Output checks belong to the inherited boundary.
+        """
+        normalized_prompt_messages = list(prompt_messages)
+        normalized_stop = list(stop) if stop else None
+        if stream:
+            return self._invoke_llm_stream(
+                prompt_messages=normalized_prompt_messages,
+                model_parameters=model_parameters,
+                tools=tools,
+                stop=normalized_stop,
+                callbacks=callbacks,
+                request_metadata=request_metadata,
+            )
+
+        effective_request_metadata = self._resolve_request_metadata(request_metadata)
+        with self._admitted_invocation(effective_request_metadata) as admission:
+            invoke = admission._invoke_llm if isinstance(admission, ModelInstance) else super()._invoke_llm
+            response = invoke(
+                prompt_messages=normalized_prompt_messages,
+                model_parameters=model_parameters,
+                tools=tools,
+                stop=normalized_stop,
+                stream=False,
+                callbacks=callbacks,
+                request_metadata=effective_request_metadata,
+            )
+            if isinstance(response, Generator):
+                raise TypeError("Non-streaming LLM invocation returned a generator.")
+            if not isinstance(admission, ModelInstance):
+                admission.commit(response.usage)
+            return response
+
+    def _invoke_llm_stream(
+        self,
+        *,
+        prompt_messages: list[PromptMessage],
+        model_parameters: dict[str, Any] | None,
+        tools: Sequence[PromptMessageTool] | None,
+        stop: list[str] | None,
+        callbacks: list[Callback] | None,
+        request_metadata: Mapping[str, object] | None,
+    ) -> Generator:
+        effective_request_metadata = self._resolve_request_metadata(request_metadata)
+        with self._admitted_invocation(effective_request_metadata) as admission:
+            invoke = admission._invoke_llm if isinstance(admission, ModelInstance) else super()._invoke_llm
+            response = invoke(
+                prompt_messages=prompt_messages,
+                model_parameters=model_parameters,
+                tools=tools,
+                stop=stop,
+                stream=True,
+                callbacks=callbacks,
+                request_metadata=effective_request_metadata,
+            )
+            if not isinstance(response, Generator):
+                raise TypeError("Streaming LLM invocation did not return a generator.")
+
+            if isinstance(admission, ModelInstance):
+                yield from response
+                return
+
+            usage: LLMUsage | None = None
+            if admission.commit_before_delivery:
+                for chunk in response:
+                    chunk_usage = chunk.delta.usage
+                    if chunk_usage is not None:
+                        usage = chunk_usage
+                    admission.commit(usage)
+                    yield chunk
+                return
+
+            buffered_chunks = []
+            for chunk in response:
+                chunk_usage = chunk.delta.usage
+                if chunk_usage is not None:
+                    usage = chunk_usage
+                buffered_chunks.append(chunk)
+
+            admission.commit(usage)
+            yield from buffered_chunks
+
+    @override
+    def invoke_text_embedding(
+        self,
+        texts: list[str],
+        input_type: EmbeddingInputType = EmbeddingInputType.DOCUMENT,
+        *,
+        request_metadata: Mapping[str, object] | None = None,
+    ) -> EmbeddingResult:
+        return self._invoke_with_quota(
+            super().invoke_text_embedding,
+            lambda fallback: fallback.invoke_text_embedding,
+            texts=texts,
+            input_type=input_type,
+            request_metadata=request_metadata,
+        )
+
+    @override
+    def invoke_multimodal_embedding(
+        self,
+        multimodel_documents: list[dict],
+        input_type: EmbeddingInputType = EmbeddingInputType.DOCUMENT,
+        *,
+        request_metadata: Mapping[str, object] | None = None,
+    ) -> EmbeddingResult:
+        return self._invoke_with_quota(
+            super().invoke_multimodal_embedding,
+            lambda fallback: fallback.invoke_multimodal_embedding,
+            multimodel_documents=multimodel_documents,
+            input_type=input_type,
+            request_metadata=request_metadata,
+        )
+
+    @override
+    def invoke_rerank(
+        self,
+        query: str,
+        docs: list[str],
+        score_threshold: float | None = None,
+        top_n: int | None = None,
+        *,
+        request_metadata: Mapping[str, object] | None = None,
+    ) -> RerankResult:
+        return self._invoke_with_quota(
+            super().invoke_rerank,
+            lambda fallback: fallback.invoke_rerank,
+            query=query,
+            docs=docs,
+            score_threshold=score_threshold,
+            top_n=top_n,
+            request_metadata=request_metadata,
+        )
+
+    @override
+    def invoke_multimodal_rerank(
+        self,
+        query: MultimodalRerankInput,
+        docs: list[MultimodalRerankInput],
+        score_threshold: float | None = None,
+        top_n: int | None = None,
+        *,
+        request_metadata: Mapping[str, object] | None = None,
+    ) -> RerankResult:
+        return self._invoke_with_quota(
+            super().invoke_multimodal_rerank,
+            lambda fallback: fallback.invoke_multimodal_rerank,
+            query=query,
+            docs=docs,
+            score_threshold=score_threshold,
+            top_n=top_n,
+            request_metadata=request_metadata,
+        )
+
+    @override
+    def invoke_moderation(self, text: str, *, request_metadata: Mapping[str, object] | None = None) -> bool:
+        return self._invoke_with_quota(
+            super().invoke_moderation,
+            lambda fallback: fallback.invoke_moderation,
+            text=text,
+            request_metadata=request_metadata,
+        )
+
+    @override
+    def invoke_speech2text(self, file: IO[bytes], *, request_metadata: Mapping[str, object] | None = None) -> str:
+        return self._invoke_with_quota(
+            super().invoke_speech2text,
+            lambda fallback: fallback.invoke_speech2text,
+            file=file,
+            request_metadata=request_metadata,
+        )
+
+    @override
+    def invoke_tts(
+        self,
+        content_text: str,
+        voice: str = "",
+        *,
+        request_metadata: Mapping[str, object] | None = None,
+    ) -> Iterable[bytes]:
+        return self._invoke_tts_stream(content_text=content_text, voice=voice, request_metadata=request_metadata)
+
+    def _invoke_tts_stream(
+        self,
+        *,
+        content_text: str,
+        voice: str,
+        request_metadata: Mapping[str, object] | None = None,
+    ) -> Generator[bytes]:
+        effective_request_metadata = self._resolve_request_metadata(request_metadata)
+        with self._admitted_invocation(effective_request_metadata) as admission:
+            invoke = admission.invoke_tts if isinstance(admission, ModelInstance) else super().invoke_tts
+            response = invoke(content_text=content_text, voice=voice, request_metadata=effective_request_metadata)
+            if isinstance(admission, ModelInstance):
+                yield from response
+                return
+
+            for chunk in response:
+                admission.commit()
+                yield chunk
+
+
+class HostedCreditFallbackModelInstance(QuotaManagedModelInstance):
+    """Replace only an invocation that Cloud Billing declined before inference starts."""
+
+    @override
+    def _reserve_model_quota(
+        self,
+        *,
+        request_id: str | None,
+        app_type: CreditUsageAppTypeInput,
+        created_by: CreditUsageCreatedByInput,
+    ) -> "ModelQuotaReservation":
+        """Reserve against the already selected System route so it cannot drift from its credentials."""
+        from core.app.llm.quota import reserve_model_quota_for_configuration
+
+        return reserve_model_quota_for_configuration(
+            self.provider_model_bundle.configuration,
+            model_type=self.model_type_instance.model_type,
+            model=self.model_name,
+            request_id=request_id,
+            app_type=app_type,
+            created_by=created_by,
+        )
+
+    @override
+    def _prepare_invocation(
+        self, request_metadata: Mapping[str, object] | None
+    ) -> "ModelQuotaReservation | ModelInstance":
+        """Prefer hosted admission; keep its error if the same model cannot run on Custom."""
+        try:
+            return super()._prepare_invocation(request_metadata)
+        except InsufficientHostedCreditsError:
+            custom = self._resolve_custom_model(request_metadata)
+            if custom is None:
+                raise
+            return custom
+
+    def _resolve_custom_model(self, request_metadata: Mapping[str, object] | None) -> ModelInstance | None:
+        """Resolve workspace credentials for the same model without invoking or changing the hosted instance.
+
+        Call only after a definitive reservation denial. Return None for missing or inactive
+        configuration; credential policy failures propagate without running either model.
+        """
+        configuration = self.provider_model_bundle.configuration
+        custom = configuration.custom_configuration
+        if not (custom.provider or custom.models):
+            return None
+
+        custom_provider_configuration = configuration.model_copy(update={"using_provider_type": ProviderType.CUSTOM})
+        model_type = self.model_type_instance.model_type
+        if custom_provider_configuration.get_provider_model(model_type, self.model_name, only_active=True) is None:
+            return None
+        credentials = custom_provider_configuration.get_current_credentials(model_type, self.model_name)
+        if not credentials:
+            return None
+
+        bundle = ProviderModelBundle(
+            configuration=custom_provider_configuration, model_type_instance=self.model_type_instance
+        )
+        logger.info(
+            "Using custom credentials after hosted credit reservation denial: tenant_id=%s provider=%s model=%s",
+            configuration.tenant_id,
+            self.provider,
+            self.model_name,
+        )
+        return ModelInstance(bundle, self.model_name, credentials, request_metadata, moderation=self.moderation)
+
+
 class ModelManager:
-    def __init__(self, provider_manager: ProviderManager):
+    """Resolves :class:`ModelInstance` objects for a tenant and provider.
+
+    When ``enable_credentials_cache`` is ``True``, resolved credentials for each
+    ``(tenant_id, provider, model_type, model, provider_type)`` are stored in
+    ``_credentials_cache`` and reused. That can return **stale** credentials after
+    API keys or provider settings change, so a manager constructed with
+    ``enable_credentials_cache=True`` should not be kept for the lifetime of a
+    process or shared across unrelated work. Prefer a new manager per request,
+    workflow run, or similar bounded scope.
+
+    The default is ``enable_credentials_cache=False``; in that mode the internal
+    credential cache is not populated, and each ``get_model_instance`` call
+    loads credentials from the current provider configuration.
+    """
+
+    def __init__(
+        self,
+        provider_manager: ProviderManager,
+        *,
+        enable_credentials_cache: bool = False,
+        request_metadata: Mapping[str, object] | None = None,
+        moderation: LLMModerationPolicy | None = None,
+    ) -> None:
+        """Bind dependencies and an optional LLM policy for every model assembled by this manager.
+
+        None delegates to deployment policy selection during model construction.
+        Explicit policy tenant validation occurs when an LLM is constructed;
+        non-LLM models never inherit this policy.
+        """
         self._provider_manager = provider_manager
+        self._moderation = moderation
+        self._credentials_cache: dict[tuple[str, str, str, str, ProviderType], Any] = {}
+        self._enable_credentials_cache = enable_credentials_cache
+        self._request_metadata = dict(request_metadata) if request_metadata else None
 
     @classmethod
-    def for_tenant(cls, tenant_id: str, user_id: str | None = None) -> "ModelManager":
-        return cls(provider_manager=create_plugin_provider_manager(tenant_id=tenant_id, user_id=user_id))
+    def for_tenant(
+        cls,
+        tenant_id: str,
+        user_id: str | None = None,
+        *,
+        request_metadata: Mapping[str, object] | None = None,
+        moderation: LLMModerationPolicy | None = None,
+    ) -> "ModelManager":
+        """Construct a tenant runtime with an optional assembly-bound LLM policy.
+
+        A policy from another tenant is rejected before runtime construction.
+        None permits automatic platform moderation during model assembly.
+        Credit metadata behavior is unchanged.
+        """
+        if moderation is not None and moderation.tenant_id != tenant_id:
+            raise ValueError("Moderation policy tenant does not match the model tenant.")
+        if request_metadata is None:
+            request_metadata = get_credit_usage_metadata()
+        return cls(
+            provider_manager=create_plugin_provider_manager(tenant_id=tenant_id, user_id=user_id),
+            request_metadata=request_metadata,
+            moderation=moderation,
+        )
+
+    def _resolve_request_metadata(self, request_metadata: Mapping[str, object] | None) -> Mapping[str, object] | None:
+        if self._request_metadata is None:
+            return request_metadata
+        if request_metadata is None:
+            return self._request_metadata
+        return {**self._request_metadata, **request_metadata}
+
+    @staticmethod
+    def _validate_system_model_access(
+        provider_model_bundle: ProviderModelBundle,
+        *,
+        model_type: ModelType,
+        model: str,
+    ) -> None:
+        """Reject IDs outside the selected System bucket before reading credentials; Custom is unrestricted by it."""
+        configuration = provider_model_bundle.configuration
+        if configuration.using_provider_type != ProviderType.SYSTEM:
+            return
+
+        quota = current_quota_configuration(configuration.system_configuration)
+        allowed_names = quota.allowed_model_names if quota is not None else None
+        if allowed_names is not None and model not in allowed_names:
+            raise ModelCurrentlyNotSupportError(f"System model {model_type.value}/{model} is not allowed.")
+
+    @staticmethod
+    def _model_instance_class(provider_model_bundle: ProviderModelBundle) -> type[ModelInstance]:
+        """Compose the fallback layer only around a System model using a hosted credit bucket."""
+        configuration = provider_model_bundle.configuration
+        if configuration.using_provider_type != ProviderType.SYSTEM:
+            return ModelInstance
+        if configuration.system_configuration.current_quota_type in {ProviderQuotaType.TRIAL, ProviderQuotaType.PAID}:
+            return HostedCreditFallbackModelInstance
+        return QuotaManagedModelInstance
 
     def get_model_instance(
         self,
@@ -474,24 +1103,59 @@ class ModelManager:
         provider: str,
         model_type: ModelType,
         model: str,
+        *,
+        request_metadata: Mapping[str, object] | None = None,
+        require_custom_credentials: bool = False,
     ) -> ModelInstance:
+        """Resolve a model with its normal provider selection and the admitted LLM policy.
+
+        Tenant-only callers must name a provider and set ``require_custom_credentials``.
+        They resolve only workspace-owned credentials even if the provider prefers
+        system hosting, without mutating the provider or consulting its hosted
+        credential cache. Missing custom credentials do not fall back to hosting.
+        Otherwise, eligible zero-credit models stay on System when the credit pool is exhausted.
+        A bound LLM policy must match tenant_id before provider lookup.
         """
-        Get model instance
-        :param tenant_id: tenant id
-        :param provider: provider name
-        :param model_type: model type
-        :param model: model name
-        :return:
-        """
+        if model_type == ModelType.LLM and self._moderation is not None and self._moderation.tenant_id != tenant_id:
+            raise ValueError("Moderation policy tenant does not match the model tenant.")
         if not provider:
+            if require_custom_credentials:
+                raise ValueError("An explicit provider is required for custom model credentials.")
             return self.get_default_model_instance(tenant_id, model_type)
 
         provider_model_bundle = self._provider_manager.get_provider_model_bundle(
             tenant_id=tenant_id, provider=provider, model_type=model_type
         )
+        if not require_custom_credentials:
+            provider_model_bundle = bind_model_route(provider_model_bundle, model)
+        configuration = provider_model_bundle.configuration
+        if require_custom_credentials and configuration.using_provider_type != ProviderType.CUSTOM:
+            configuration = configuration.model_copy(update={"using_provider_type": ProviderType.CUSTOM})
+            provider_model_bundle = ProviderModelBundle(
+                configuration=configuration, model_type_instance=provider_model_bundle.model_type_instance
+            )
+        self._validate_system_model_access(provider_model_bundle, model_type=model_type, model=model)
+        model_instance_class = self._model_instance_class(provider_model_bundle)
+        effective_request_metadata = self._resolve_request_metadata(request_metadata)
+        moderation = self._moderation if model_type == ModelType.LLM else None
 
-        model_instance = ModelInstance(provider_model_bundle, model)
-        return model_instance
+        cred_cache_key = (tenant_id, provider, model_type.value, model, configuration.using_provider_type)
+
+        if cred_cache_key in self._credentials_cache:
+            return model_instance_class(
+                provider_model_bundle,
+                model,
+                deepcopy(self._credentials_cache[cred_cache_key]),
+                effective_request_metadata,
+                moderation=moderation,
+            )
+
+        ret = model_instance_class(
+            provider_model_bundle, model, request_metadata=effective_request_metadata, moderation=moderation
+        )
+        if self._enable_credentials_cache:
+            self._credentials_cache[cred_cache_key] = deepcopy(ret.credentials)
+        return ret
 
     def get_default_provider_model_name(self, tenant_id: str, model_type: ModelType) -> tuple[str | None, str | None]:
         """
@@ -543,9 +1207,7 @@ class ModelManager:
         model_schema = model_type_instance.get_model_schema(model, model_instance.credentials)
         if not model_schema:
             return False
-        if model_schema.features and ModelFeature.VISION in model_schema.features:
-            return True
-        return False
+        return bool(model_schema.features and ModelFeature.VISION in model_schema.features)
 
 
 class LBModelManager:
@@ -556,7 +1218,7 @@ class LBModelManager:
         model_type: ModelType,
         model: str,
         load_balancing_configs: list[ModelLoadBalancingConfiguration],
-        managed_credentials: dict | None = None,
+        managed_credentials: dict[str, Any] | None = None,
     ):
         """
         Load balancing model manager
@@ -587,9 +1249,7 @@ class LBModelManager:
         Strategy: Round Robin
         :return:
         """
-        cache_key = "model_lb_index:{}:{}:{}:{}".format(
-            self._tenant_id, self._provider, self._model_type.value, self._model
-        )
+        cache_key = f"model_lb_index:{self._tenant_id}:{self._provider}:{self._model_type.value}:{self._model}"
 
         cooldown_load_balancing_configs = []
         max_index = len(self._load_balancing_configs)
@@ -621,16 +1281,16 @@ class LBModelManager:
 
             # Check policy compliance for the selected configuration
             try:
-                from core.helper.credential_utils import check_credential_policy_compliance
+                from core.helper.credential_utils import runtime_check_credential_policy_compliance
 
                 if config.credential_id:
-                    check_credential_policy_compliance(
+                    runtime_check_credential_policy_compliance(
                         credential_id=config.credential_id,
                         provider=self._provider,
                         credential_type=PluginCredentialType.MODEL,
                     )
-            except Exception as e:
-                logger.warning("Load balancing config %s failed policy compliance check: %s", config.id, str(e))
+            except Exception:
+                logger.warning("Load balancing config %s failed policy compliance check", config.id, exc_info=True)
                 cooldown_load_balancing_configs.append(config)
                 if len(cooldown_load_balancing_configs) >= len(self._load_balancing_configs):
                     # all configs are in cooldown or failed policy compliance
@@ -663,8 +1323,9 @@ model: %s""",
         :param expire: cooldown time
         :return:
         """
-        cooldown_cache_key = "model_lb_index:cooldown:{}:{}:{}:{}:{}".format(
-            self._tenant_id, self._provider, self._model_type.value, self._model, config.id
+        cooldown_cache_key = (
+            f"model_lb_index:cooldown:{self._tenant_id}:{self._provider}:"
+            f"{self._model_type.value}:{self._model}:{config.id}"
         )
 
         redis_client.setex(cooldown_cache_key, expire, "true")
@@ -675,8 +1336,9 @@ model: %s""",
         :param config: model load balancing config
         :return:
         """
-        cooldown_cache_key = "model_lb_index:cooldown:{}:{}:{}:{}:{}".format(
-            self._tenant_id, self._provider, self._model_type.value, self._model, config.id
+        cooldown_cache_key = (
+            f"model_lb_index:cooldown:{self._tenant_id}:{self._provider}:"
+            f"{self._model_type.value}:{self._model}:{config.id}"
         )
 
         res: bool = redis_client.exists(cooldown_cache_key)
@@ -695,9 +1357,7 @@ model: %s""",
         :param config_id: model load balancing config id
         :return:
         """
-        cooldown_cache_key = "model_lb_index:cooldown:{}:{}:{}:{}:{}".format(
-            tenant_id, provider, model_type.value, model, config_id
-        )
+        cooldown_cache_key = f"model_lb_index:cooldown:{tenant_id}:{provider}:{model_type.value}:{model}:{config_id}"
 
         ttl = redis_client.ttl(cooldown_cache_key)
         if ttl == -2:

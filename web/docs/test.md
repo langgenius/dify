@@ -1,544 +1,224 @@
 # Frontend Testing Guide
 
-This document is the complete testing specification for the Dify frontend project.
-Goal: Readable, change-friendly, reusable, and debuggable tests.
-When I ask you to write/refactor/fix tests, follow these rules by default.
+This document is the single source of truth for automated frontend tests under `web/`. Tests should protect product behavior and make refactoring safer. They are not a file-by-file completion exercise. Dify UI owns its package-specific test boundary in the [Dify UI testing contract].
 
-## Tech Stack
+## Testing Mindset
 
-- **Framework**: Next.js 15 + React 19 + TypeScript
-- **Testing Tools**: Vitest 4.0.16 + React Testing Library 16.0
-- **Test Environment**: happy-dom
-- **File Naming**: `ComponentName.spec.tsx` inside a same-level `__tests__/` directory
-- **Placement Rule**: Component, hook, and utility tests must live in a sibling `__tests__/` folder at the same level as the source under test. For example, `foo/index.tsx` maps to `foo/__tests__/index.spec.tsx`, and `foo/bar.ts` maps to `foo/__tests__/bar.spec.ts`.
+Write or update a test when a change affects a stable, observable contract:
 
-## Running Tests
+- User interactions and resulting UI state.
+- Navigation, URL state, persistence, permissions, or data flow.
+- Loading, success, error, and empty states that users can actually reach.
+- Accessibility semantics, keyboard behavior, focus management, or disabled state.
+- Business logic or a reusable utility with meaningful input/output behavior.
+- A bug fix whose regression can be reproduced through a public boundary.
+
+Do not add tests merely for file/prop coverage, render-without-crashing checks, React implementation choices, or inputs excluded by TypeScript and the product contract.
+
+Decide whether a regression needs lasting automated coverage before choosing its boundary or runtime. Check existing tests first. For visual-only changes, default to reviewing the real UI at representative widths and states; record the result without adding a permanent test. Automate a stable visual requirement or meaningful regression risk, not every design adjustment. Do not move a low-value test to another runner or a screenshot suite merely to keep coverage.
+
+### Coverage
+
+Coverage is a diagnostic signal, not a quality target. This guide defines no required percentage and reviewers should not request tests solely to increase coverage. Use a report to find suspicious gaps, then decide whether each gap represents a product risk worth protecting.
+
+The unit coverage report includes authored JavaScript and TypeScript throughout `web/`, including runtime entry points, scripts, plugins, and files that no test imports. It excludes test infrastructure, declarations, generated sources, tool configuration, build output, and vendored static code. TypeScript modules containing only erased types have no executable statements and are not meaningful zero-coverage findings. Local coverage runs also produce an HTML report at `coverage/index.html`.
+
+Run the full `unit` project before using coverage to identify untested modules. A focused run measures only the selected tests. CI collects Browser Mode coverage separately and combines it with unit coverage under the same Codecov `web` flag. Zero unit coverage does not imply that Browser Mode or E2E never exercises the file; E2E does not contribute to the coverage report. Anonymous VM scripts and subprocesses can also execute code without attributing coverage to its source file. Check existing tests and separate product modules from development tooling when prioritizing the findings.
+
+Browser CI sets `DIFY_TEST_COVERAGE_ONLY_EXECUTED=true` so its report includes loaded source files without generating zero-coverage entries for every other Web module. The unit uploads retain the complete authored-source denominator, and Codecov combines both reports. Leave this variable unset when collecting the full unit diagnostic report.
+
+## Choose the Right Boundary
+
+Use the smallest boundary that includes the behavior owner and proves the product contract without coupling the test to implementation:
+
+- Test pure transformations and business rules as unit tests.
+- Test hooks directly only when the hook itself exposes a reusable public contract. Otherwise, exercise the hook through its owning component or feature.
+- Exercise component and feature behavior through rendered DOM or external side effects.
+- Use integration tests for behavior that crosses meaningful module boundaries.
+- Default rendered component and feature tests to the `browser` project under [Browser Mode Admission]. Keep non-DOM logic in `unit`.
+- Follow the [Dify UI testing contract] for the Vitest Browser unit and visual testing boundary of Dify UI primitives.
+
+Test the behavior owner. Barrel exports, pass-through wrappers, and purely presentational children do not need separate tests when the owning feature already proves their contract. Do not repeat generic behavior already owned by Base UI, React Aria, or the browser; test Dify's integration, overrides, and known regressions.
+
+### Browser Mode Admission
+
+Rendered React component and feature tests default to the `browser` project in Playwright Chromium. This includes dialogs, forms, pages, editors, canvas, and hooks exercised through a rendered owner. Use `*.browser.spec.{ts,tsx}` under `{app,features}/**`; one scenario belongs to one project. Do not duplicate unit cases in Browser Mode.
+
+Keep `unit` in `happy-dom` when a browser adds no useful evidence: pure functions, types and schemas, request builders, stores or hooks without DOM, and Node or build tooling. Files outside the browser project's include paths also remain in `unit`. If a required capability is unavailable in Browser Mode, explain the concrete blocker in the PR and propose the missing infrastructure instead of emulating browser behavior or weakening the test.
+
+The runtime does not make a weak test valuable. Every retained scenario must still protect a user-visible contract at its faithful production owner. Use the smallest journey that proves that contract with real rendering and interaction. Do not repeat a state matrix merely because a browser fixture exists; each viewport, theme, key, or variant row needs a distinct failure mode. Primitive and native defaults need no separate Dify tests unless Dify's integration or overrides are the contract.
+
+When migrating an existing spec, rewrite happy-dom workarounds into browser behavior: use public close/reopen or prop-change journeys, real layout, native input and semantic locators. Drop zero-size canvas expectations, fake geometry, CSS-class visibility proofs and aria-hiding assertions that stand in for actual removal. Do not merely rename a file or move low-value cases to another runner to preserve coverage. Use the [Vitest Interactivity API] when native gestures, capture or event ordering are the contract.
+
+Do not add permanent tests solely to freeze decorative spacing, radii, or artwork dimensions from a one-off visual adjustment. Geometry and computed styles are appropriate when they prove the chosen contract, such as readable content, unobstructed controls, or visible keyboard focus. Visual baselines need an explicit stable requirement and controlled rendering environment.
+
+Each `*.browser.spec.{ts,tsx}` must make its behavioral contract and browser evidence clear from its scenario and assertions; add a short explanation only when needed. Do not use forced interaction, fixed sleeps, private DOM assertions, or real network requests. When native browser behavior is the contract—including drag data, hit testing, focus and visibility, media sources, fullscreen, or file input—assert that outcome directly; markup state, matcher or helper shortcuts, and mocked browser API calls do not prove it.
+
+Browser input is real and nothing waits between keys. Split a `userEvent.keyboard` sequence wherever a later key depends on state an earlier key produces, such as an opened menu or moved focus, and await that state with `expect.element` before continuing.
+
+Browser Mode remains a focused component or feature test and currently proves Chromium only. Use the end-to-end suite for a running application, authentication, real routing, backend APIs, persistence, or complete journeys.
+
+## Assert Behavior, Not Implementation
+
+- Set initial state through render-time inputs (props, `initialStoreState`, seeded query data), not `store.setState` or internal setters after render. Drive mid-test transitions through user actions or public APIs, including prop and URL updates. Seed a reachable non-empty state before testing reset or clear.
+- Assert rendered UI, ARIA state, navigation, persistence, network-boundary calls, or another observable result.
+- For a reset-or-persistence regression in a hidden surface, exercise the public transition: open, modify, close and wait for the surface to disappear, then reopen. Assert the intended behavior without coupling the test to hook placement, component names, keys, or private mount structure.
+- Do not inspect React state, refs, hook call order, effect dependencies, or private DOM structure.
+- Test referential identity only when identity is itself a documented public contract.
+- One test should describe one behavior. It may contain multiple assertions when they jointly prove that behavior.
+- Test only input states supported by the type and product contract. Do not manufacture `null`, `undefined`, or extreme values without a reachable scenario.
+- Do not assert CSS class names or mechanically translate them into computed-style assertions. Assert the required outcome; use visual review for incidental styling.
+- Use DOM or data snapshots only when serialized output is itself an intentionally public, stable contract. Visual baselines follow Browser Mode Admission.
+- Never accept both correct and suspicious results, such as parsing again when a value is still a string. Assert the correct contract; if production violates it, mark the case `it.fails` with a tracking issue link and fix production separately. In Browser Mode, give the known-failing `expect.element` a short `timeout` so the expected failure does not wait for the test timeout.
+
+## Queries, Interaction, and Accessibility
+
+Prefer selectors in this order:
+
+1. `getByRole` with an accessible name.
+1. `getByLabelText` for labeled form controls.
+1. `getByText`, `getByPlaceholderText`, or other user-visible queries when appropriate.
+1. `getByTestId` only for boundaries with no useful DOM semantics, such as canvas output, editor shims, or mocked non-visual integrations.
+
+When repeated content creates ambiguity, narrow to a semantic container, then query within it with `within` in React Testing Library or locator chaining in Browser Mode.
+
+Toasts render as `dialog` or `alertdialog`. When a toast can be visible, query a dialog by its accessible name. An unnamed Browser Mode query resolves to more than one element and retries until the toast closes, and a negated assertion passes only after the toast closes. Assert that a named overlay is visible before asserting its absence so a wrong name cannot pass.
+
+If an interactive control cannot be found semantically, first check whether the production markup needs a real button, link, label, landmark, or accessible name.
+
+- In React Testing Library tests, use a `userEvent.setup()` instance inside the test. Use `fireEvent` only when the low-level event itself is the contract.
+- In Browser Mode, interact through awaited locators. Use `.element()` only for DOM APIs that locators do not expose; it does not wait, so await the element with `expect.element` first.
+- Semantic queries and automated checks do not constitute complete accessibility conformance.
+- Exact copy assertions are valid when the copy or translation key is the contract; otherwise prefer a semantic query or resilient match.
+- In React Testing Library, use `queryBy*` for synchronous absence, `findBy*` for asynchronous appearance, and `waitForElementToBeRemoved` or `waitFor` for asynchronous disappearance. In Browser Mode, use `expect.element` for eventual assertions.
+
+## Mock at Real Boundaries
+
+Keep the production code that owns or transforms the asserted behavior real. Mock only dependencies outside the target contract, where isolation improves the signal:
+
+- Service and network boundaries.
+- Browser APIs not provided by the test environment.
+- External SDKs and expensive providers.
+- Independently tested child boundaries that do not own or transform the asserted behavior and whose setup would otherwise dominate the owner test.
+
+Mocks must preserve the public contract needed by the test. A mock must not reimplement the owner's transformation, state, or subscription. A child double that only records props or manually invokes captured callbacks does not prove the real control exists or submits valid values; render the real child and drive it, or keep the double at an external SDK or service boundary. Do not mock interactive Dify UI primitives or feature-owned wrappers around them. Keep their semantic roles, state attributes, portals, focus behavior, and `render(props, state)` contract real; mock only service or external-data boundaries needed to reach the scenario.
+
+Put `// boundary: <reason>` immediately above each retained owned-path or otherwise non-obvious mock to name the external or unavailable capability it isolates.
+
+- Never make real network requests.
+- Reset shared mock state before each test that mutates it.
+- Create a fresh TanStack Query client for tests that exercise query behavior.
+- Prefer typed builders with valid defaults for complex data. Add overrides only for fields relevant to the scenario.
+- Keep local mocks local. Move a mock helper to `web/__mocks__/` only when multiple suites genuinely share it.
+
+### API Data in Browser Specs
+
+Browser specs serve API data from the fake API in `web/test/fake-api.ts`, never by mocking `@/service/*` modules or stubbing `fetch`/`XMLHttpRequest` directly; `web/scripts/check-browser-spec-policy.ts` rejects both. Requests then run through the real clients, transports, error handling, and TanStack Query, and the fake validates every request and response against the generated oRPC contract, so a fixture that drifts from the API fails the test.
+
+- Call `setupFakeApi({ console: { … } })` once at module level. It installs a fresh fake before each test, tears it down afterwards, and fails the test on contract violations, requests no handler answers, and requests outside the known API prefixes. Use `installFakeApi` with `onTestFinished` only when the handlers depend on per-test arguments.
+- Handlers mirror the contract tree used by `consoleClient` (for example `workspaces.current.members.get`) and receive the validated input. Keep mutable server state in the handlers' closure or module variables reset in `beforeEach`; do not read it back from the query cache, which the app may reset.
+- Each handler is a `vi.fn` spy at `fake.console.<path>` that records the request parts the client sent, such as `{ body }` or `{ params }`. Assert them exactly; reach for `expect.objectContaining` only when the input carries defaulted query fields or declared headers that the test does not care about.
+- Answer errors with `throw apiError({ status, message })`, and offline failures with `networkError()`. Any other exception from a handler fails the test as a broken fixture.
+- Use `hold(spy)` to keep the next request pending: await `arrived` to know it was sent, then `resolve(value)`, `reject(error)`, or `release()` to answer with the handler's regular implementation. Settling before the request arrives is safe. For a loading state that never resolves, return `pendingResponse()` from the handler. Teardown waits for every other request to finish, so a response that breaks the contract after the last assertion still fails the test; a request that is neither held nor aborted fails as still pending. Use `fake.use({ … })` to replace or add handlers mid-test.
+- Endpoints without a contract, such as static files on the page origin, use `routes: [route(method, base, path, handler)]`. For specs that must not reach the network at all, register `onTestFinished(guardUnexpectedFetch())` from `web/test/unexpected-fetch.ts`.
+- The fake also rejects request shapes the Python API would: form bodies sent to JSON endpoints (only bodies with a file field accept forms), bodies Flask would not read as JSON (no `Content-Type`, or a type other than `application/json` or `application/*+json`), paths with a trailing slash, and JSON or form bodies that do not parse.
+- Shared fixtures use UUIDs for IDs that appear in request paths (`web/test/console/ids.ts`), because the contract validates them.
+- Do not mark a spec that uses the fake API with `it.fails` or the `{ fails: true }` option: Vitest also inverts the fake's contract failures. For a known product bug, keep the test normal, invert only the assertion that shows the bug, and link the issue in a `TODO` next to it.
+- Browser specs using `installFakeApi` (or `setupFakeApi`) that render intent-prefetching cards (`AppCard`, `StarredAppCard`, `DatasetCard`, `KnowledgeSpaceCard`) should stub the card's detail `get` handler (and any secondary prefetched queries), because closing a popover or moving focus can leave pointer/focus on a card and trigger the 150ms prefetch.
+
+## Async, Time, and Isolation
+
+- Await user interactions, promises, `findBy*`, and `waitFor`.
+- Wait for observable state changes. Keep side effects outside `waitFor`. For filtering or refresh, await the intended new result before asserting excluded items are absent.
+- When a production debounce, delay, polling interval, or reset is the contract, use fake timers and advance the full window, including before asserting something did not happen. Fake only the timer APIs the owner uses, advance after the owner has scheduled the timer, and restore real timers after the test. When a Web Animations API animation drives the transition, such as autoplay progress, finish that animation instead of waiting for its duration. Otherwise, use real timers and await the visible result; do not lengthen timeouts, use fixed sleeps, or add broad retries to hide incorrect timing.
+- A Browser test that takes seconds is usually waiting on a production timer, a toast, or a timeout rather than doing work. Find and remove that wait instead of accepting the duration.
+- Control time, randomness, network responses, and shared stores so tests are deterministic.
+- `web/vitest.setup.ts` already runs Testing Library cleanup and resets Zustand stores after each test.
+- Vitest 5 clears mock call history before each test. This does not reset mock implementations or external state; set those up explicitly for each case. Do not use `afterEach` to prepare the next test.
+
+## Dify Test Setup
+
+- Following [Vite+ testing configuration], tests under `web/` use two explicit projects; rendered component and feature tests default to `browser`, and non-DOM logic stays in `unit`. Both projects are configured in `web/vite.config.ts`. Supported commands and CI select one project explicitly: `unit` runs in `happy-dom` and loads `web/vitest.setup.ts`, while `browser` runs matching `{app,features}/**/*.browser.spec.{ts,tsx}` files in Playwright Chromium and loads `web/vitest.browser.setup.ts`. Bare `vp test` runs both registered projects.
+- Browser string locators use Vitest 5's exact, case-sensitive matching; use a regular expression or a per-locator `{ exact: false }` only when partial matching protects the intended behavior. Node tests use `@testing-library/jest-dom/vitest`; in Browser Mode, `toHaveTextContent` checks the entire normalized text, while `toMatchTextContent` handles substring or regular-expression checks, including negated partial checks.
+- Browser Mode omits dependency sourcemaps. Application sourcemaps, mapped error stacks, and failure screenshots remain available. Pass `--browser.dependencySourcemaps` when debugging into third-party dependencies.
+- Browser files running in parallel share one system clipboard, so reading it back races other files. Capture clipboard writes at the clipboard API instead, and prefer driving editors by typing over copy and paste.
+- Monaco runs for real in Browser specs: production loads it from `public/vs`. Assert its content through visible text and its `Editor content` textbox; editable Monaco specs may keep a mock, because auto-closing rewrites typed input.
+- Specs mounting transparently lazy-loaded heavy widgets (e.g. `CodeEditor`) should await the rendered UI asynchronously (`findBy*` in RTL, `expect.element` in Browser Mode) instead of asserting synchronously immediately after render.
+- The browser context runs in the `UTC` time zone with the `en-US` locale and `prefers-reduced-motion: reduce`, whatever the host machine uses, so local runs match CI. Assert dates and numbers in that environment instead of reformatting them in the test. When the browser's own time zone is the contract, call `emulateTimezone` from `web/test/browser-media-emulation.ts`. Production motion that honors reduced motion is off; when an animation, transition or autoplay is the contract, call `emulateReducedMotion(false)` in that test, or in `beforeEach` for a suite whose every case depends on motion, so assertions that motion stops cannot pass because it never started. Both helpers restore the default when the test finishes.
+- Tests in one browser file share a page. The default viewport is 414×896, and `web/vitest.browser.setup.ts` restores it and moves the pointer away before each test; set the viewport a test depends on inside that test.
+- A Browser test fails when it logs `console.error`, such as a React warning or a request that reached the real network. A request failure the test produced, through `apiError()`, `networkError()` or another stubbed `fetch`, is exempt wherever production logs it, so failure-path specs need no silencing. Fix any other cause. When a different error is the expected outcome of the scenario, silence it in that test with `vi.spyOn(console, 'error').mockImplementation(() => {})` and assert the visible result. `web/test/console-error-allowlist.ts` lists existing offenders by exact path; delete an entry once its spec is clean and do not add new ones.
+- Keep one behavior domain per Browser spec and split suites near 500 lines. Scope fixtures and mocks to the file that uses them; extract only genuinely shared, side-effect-free presets.
+- Browser failures keep screenshots under `web/.vitest-browser/`; CI uploads that directory only when failure artifacts exist. Playwright traces are disabled locally and in CI because recording one, even with `retain-on-failure`, roughly doubles the browser project's CI time. To debug a failure, rerun the spec locally with `--browser.trace=on` and open the trace from `web/.vitest-browser/traces/`. Browser Mode does not own coverage or report merging.
+- New component and feature specs should generally use a sibling `__tests__/` directory. Existing colocated utility and hook specs may follow their owning module's convention. Cross-feature integration specs belong in `web/__tests__/`.
+- Shared test helpers must have no import-time side effects: no `beforeEach`/`afterEach` registration, global or fetch stubbing, or assertions. Render helpers accept initial store state and injected props and return the real stores and query client. When two or more specs need the same query-cache seed, extract a side-effect-free preset under `web/test/`, distinct from `__mocks__`, that seeds only the client passed in.
+- The shared `react-i18next` mock is loaded globally. Use `createReactI18nextMock` from `web/test/i18n-mock` only when a test needs custom translations.
+- For `nuqs` behavior, use the helpers in `web/test/nuqs-testing.tsx` and assert URL updates. Mock `nuqs` only when URL synchronization is explicitly outside the test contract.
+- Keep `react-router` real in every spec; do not mock the module or its hooks. Render inside the `NavigationProvider` from `createTestNavigation` in `web/test/navigation.tsx`, which runs the real hooks and `<Link>`. Assert navigation through its recorded `router` spies. A navigation within the current pathname updates the URL, because the app keeps that page mounted; one to another pathname is only recorded, because it would replace the page. Use `navigate` for a URL change the component did not start. Pass `params` for `useParams`; each value has to appear in the URL, such as `{ token: 'abc' }` for `/chat/abc`. For a component that only needs a router, use `render` from `web/test/render-with-router.tsx` in Browser specs.
+- In React Testing Library specs, wrap the suite's render helper once with `createRouterTestRenderer` from `web/test/navigation.tsx`, which also covers rerenders. Pass it a `createTestNavigation` when the suite sets the URL or asserts navigation. For hooks, use `createRouterTestWrapper`, or pass `NavigationProvider` as the `wrapper` of `renderHookWithConsoleQuery` from `web/test/console/render.ts`.
+- When the contract includes the destination page, a loader, a redirect, or `useMatches`, use `createMemoryRouter` with `RouterProvider` and assert the final URL or page content. For interactions with browser history, use `createBrowserRouterWrapper` from `web/test/browser-router.tsx`.
+- Do not add another test runner, DOM environment, or network interception library without a demonstrated project-level need.
+
+## Workflow
+
+Use the behavior owner and nearby tests to identify a realistic regression and the assertion that would catch it. For a behavior change or bug fix, establish the failing case first when practical. Remove redundant tests and assertions as readily as adding missing coverage. When an old test reached a race, rollback, or sync scenario by mutating internals, rewrite it through a real entry point (socket event, refetch, user action) before deleting it. Internal mutation alone does not prove the scenario is unreachable.
+
+Run the focused spec and the affected suite when it adds coverage beyond that spec, plus the required [static checks]. Once these pass, broaden or repeat verification only for new changes, failures, or unresolved concerns. Diagnose CI-only failures from the failing job and reproduce them locally when possible; reruns do not replace diagnosis or reporting.
+
+Use `it.skip` only for a case that fails intermittently in CI and cannot be made deterministic. Add a comment immediately above it that states the observed failure, how often it occurred, and the condition for re-enabling it. Keep known product bugs as `it.fails` with a tracking issue link; switch to `it.skip` only when the bug reproduces inconsistently in CI and the expected failure therefore passes intermittently.
+
+## Commands
+
+Run from `web/`:
 
 ```bash
-# Run all tests
-pnpm test
+# happy-dom; omit the path to run the full unit project
+vp test run --project unit path/to/spec-or-directory
 
-# Watch mode
-pnpm test:watch
+# Browser Mode; omit the path to run the full browser project
+vp test run --project browser path/to/spec.browser.spec.tsx
 
-# Generate coverage report
-pnpm test:coverage
+# Watch mode; select browser instead for Browser Mode
+vp test watch --project unit path/to/spec
 
-# Run specific file
-pnpm test path/to/file.spec.tsx
+# Diagnostic coverage report for the unit project; not an acceptance target
+vp test run --project unit --coverage path/to/spec-or-directory
+
+# Only tests affected by this branch and uncommitted changes; repeat for browser
+vp test run --project unit --changed=origin/main
 ```
 
-## Project Test Setup
-
-- **Configuration**: `vite.config.ts` sets the `happy-dom` environment, loads the Testing Library presets, and respects our path aliases (`@/...`). Check this file before adding new transformers or module name mappers.
-- **Global setup**: `vitest.setup.ts` already imports `@testing-library/jest-dom`, runs `cleanup()` after every test, and defines shared mocks (for example `react-i18next`). Add any environment-level mocks (for example `ResizeObserver`, `matchMedia`, `IntersectionObserver`, `TextEncoder`, `crypto`) here so they are shared consistently.
-- **Reusable mocks**: Place shared mock factories inside `web/__mocks__/` and use `vi.mock('module-name')` to point to them rather than redefining mocks in every spec.
-- **Mocking behavior**: Modules are not mocked automatically. Use `vi.mock(...)` in tests, or place global mocks in `vitest.setup.ts`.
-- **Script utilities**: `web/scripts/analyze-component.js` analyzes component complexity and generates test prompts for AI assistants. Commands:
-  - `pnpm analyze-component <path>` - Analyze and generate test prompt
-  - `pnpm analyze-component <path> --json` - Output analysis as JSON
-  - `pnpm analyze-component <path> --review` - Generate test review prompt
-  - `pnpm analyze-component --help` - Show help
-- **Integration suites**: Files in `web/__tests__/` exercise cross-component flows. Prefer adding new end-to-end style specs there rather than mixing them into component directories.
-
-## Test Authoring Principles
-
-- **Single behavior per test**: Each test verifies one user-observable behavior.
-- **Black-box first**: Assert external behavior and observable outputs, avoid internal implementation details. Prefer role-based queries (`getByRole`) and pattern matching (`/text/i`) over hardcoded string assertions.
-- **Semantic naming**: Use `should <behavior> when <condition>` and group related cases with `describe(<subject or scenario>)`.
-- **AAA / Given–When–Then**: Separate Arrange, Act, and Assert clearly with code blocks or comments.
-- **Minimal but sufficient assertions**: Keep only the expectations that express the essence of the behavior.
-- **Reusable test data**: Prefer test data builders or factories over hard-coded masses of data.
-- **De-flake**: Control time, randomness, network, concurrency, and ordering.
-- **Fast & stable**: Keep unit tests running in milliseconds; reserve integration tests for cross-module behavior with isolation.
-- **Structured describe blocks**: Organize tests with `describe` sections and add a brief comment before each block to explain the scenario it covers so readers can quickly understand the scope.
-
-## Component Complexity Guidelines
-
-Use `pnpm analyze-component <path>` to analyze component complexity and adopt different testing strategies based on the results.
-
-### 🔴 Very Complex Components (Complexity > 50)
-
-- **Refactor first**: Break component into smaller pieces
-- **Integration tests**: Test complex workflows end-to-end
-- **Data-driven tests**: Use `test.each()` for multiple scenarios
-- **Performance benchmarks**: Add performance tests for critical paths
-
-### ⚠️ Complex Components (Complexity 30-50)
-
-- **Multiple describe blocks**: Group related test cases
-- **Integration scenarios**: Test feature combinations
-- **Organized structure**: Keep tests maintainable
-
-### 📏 Large Components (500+ lines)
-
-- **Consider refactoring**: Split into smaller components if possible
-- **Section testing**: Test major sections separately
-- **Helper functions**: Reduce test complexity with utilities
-
-## Basic Guidelines
-
-- ✅ AAA pattern: Arrange (setup) → Act (execute) → Assert (verify)
-- ✅ Descriptive test names: `"should [behavior] when [condition]"`
-- ✅ TypeScript: No `any` types
-- ✅ **Cleanup**: `vi.clearAllMocks()` should be in `beforeEach()`, not `afterEach()`. This ensures mock call history is reset before each test, preventing test pollution when using assertions like `toHaveBeenCalledWith()` or `toHaveBeenCalledTimes()`.
-
-**⚠️ Mock components must accurately reflect actual component behavior**, especially conditional rendering based on props or state.
-
-**Rules**:
-
-1. **Match actual conditional rendering**: If the real component returns `null` or doesn't render under certain conditions, the mock must do the same. Always check the actual component implementation before creating mocks.
-1. **Use shared state variables when needed**: When mocking components that depend on shared context or state (e.g., `PortalToFollowElem` with `PortalToFollowElemContent`), use module-level variables to track state and reset them in `beforeEach`.
-1. **Always reset shared mock state in beforeEach**: Module-level variables used in mocks must be reset in `beforeEach` to ensure test isolation, even if you set default values elsewhere.
-1. **Use fake timers only when needed**: Only use `vi.useFakeTimers()` if:
-   - Testing components that use real `setTimeout`/`setInterval` (not mocked)
-   - Testing time-based behavior (delays, animations)
-   - If you mock all time-dependent functions, fake timers are unnecessary
-1. **Prefer importing over mocking project components**: When tests need other components from the project, import them directly instead of mocking them. Only mock external dependencies, APIs, or complex context providers that are difficult to set up.
-1. **DO NOT mock base components**: Never mock components from `@/app/components/base/` (e.g., `Loading`, `Button`, `Tooltip`, `Modal`). Base components will have their own dedicated tests. Use real components to test actual integration behavior.
-
-**Why this matters**: Mocks that don't match actual behavior can lead to:
-
-- **False positives**: Tests pass but code would fail in production
-- **Missed bugs**: Tests don't catch real conditional rendering issues
-- **Maintenance burden**: Tests become misleading documentation
-- **State leakage**: Tests interfere with each other when shared state isn't reset
-
-## Path-Level Testing Strategy
-
-When assigned to test a **directory/path** (not just a single file), follow these guidelines:
-
-### Coverage Scope
-
-- Test **ALL files** in the assigned directory, not just the entry `index` file
-- Include all components, hooks, utilities within the path
-- Goal: 100% coverage of the entire directory contents
-
-### Test Organization
-
-Choose based on directory complexity:
-
-1. **Single spec file (Integration approach)** - Preferred for related components
-   - Minimize mocking - use real project components
-   - Test actual integration between components
-   - Only mock: API calls, complex context providers, third-party libs
-
-1. **Multiple spec files (Unit approach)** - For complex directories
-   - One spec file per component/hook/utility
-   - More isolated testing
-   - Useful when components are independent
-
-### Integration Testing First
-
-When using a single spec file:
-
-- ✅ **Import real project components** directly (including base components and siblings)
-- ✅ **Only mock**: API services (`@/service/*`), `next/navigation`, complex context providers
-- ❌ **DO NOT mock** base components (`@/app/components/base/*`)
-- ❌ **DO NOT mock** sibling/child components in the same directory
-
-> See [Example Structure] for correct import/mock patterns.
-
-## Testing Components with Dedicated Dependencies
-
-When a component has dedicated dependencies (custom hooks, managers, utilities) that are **only used by that component**, use the following strategy to balance integration testing and unit testing.
-
-### Summary Checklist
-
-When testing components with dedicated dependencies:
-
-- **Identify** which dependencies are dedicated vs. reusable
-- **Write integration tests** for component + dedicated dependencies together
-- **Write unit tests** for complex edge cases in dependencies
-- **Avoid mocking** dedicated dependencies in integration tests
-- **Use fake timers** if timing logic is involved
-- **Test user behavior**, not implementation details
-- **Document** the testing strategy in code comments
-- **Ensure** integration tests cover 100% of user-facing scenarios
-- **Reserve** unit tests for edge cases not practical in integration tests
-
-## Test Scenarios
-
-Apply the following test scenarios based on component features:
-
-### 1. Rendering Tests (REQUIRED - All Components)
-
-**Key Points**:
-
-- Verify component renders properly
-- Check key elements exist
-- Use semantic queries (getByRole, getByLabelText)
-
-### 2. Props Testing (REQUIRED - All Components)
-
-Exercise the prop combinations that change observable behavior. Show how required props gate functionality, how optional props fall back to their defaults, and how invalid combinations surface through user-facing safeguards. Let TypeScript catch structural issues; keep runtime assertions focused on what the component renders or triggers.
-
-### 3. State Management
-
-Treat component state as part of the public behavior: confirm the initial render in context, execute the interactions or prop updates that move the state machine, and assert the resulting UI or side effects. Use `waitFor()`/async queries whenever transitions resolve asynchronously, and only check cleanup paths when they change what a user sees or experiences (duplicate events, lingering timers, etc.).
-
-#### Context, Providers, and Stores
-
-- ✅ Wrap components with the actual provider from `web/context` or `app/components/.../context` whenever practical.
-- ✅ When creating lightweight provider stubs, mirror the real default values and surface helper builders (for example `createMockWorkflowContext`).
-- ✅ Reset shared stores (React context, Zustand, TanStack Query cache) between tests to avoid leaking state. Prefer helper factory functions over module-level singletons in specs.
-- ✅ For hooks that read from context, use `renderHook` with a custom wrapper that supplies required providers.
-- ✅ **Use factory functions for mock data**: Import actual types and create factory functions with complete defaults (see [Test Data Builders] section).
-- ✅ If it's need to mock some common context provider used across many components (for example, `ProviderContext`), put it in **mocks**/context(for example, `__mocks__/context/provider-context`). To dynamically control the mock behavior (for example, toggling plan type), use module-level variables to track state and change them(for example, `context/provider-context-mock.spec.tsx`).
-- ✅ Use factory functions to create mock data with TypeScript types. This ensures type safety and makes tests more maintainable.
-
-**Rules**:
-
-1. **Import actual types**: Always import types from the source (`@/models/`, `@/types/`, etc.) instead of defining inline types.
-1. **Provide complete defaults**: Factory functions should return complete objects with all required fields filled with sensible defaults.
-1. **Allow partial overrides**: Accept `Partial<T>` to enable flexible customization for specific test cases.
-1. **Create list factories**: For array data, create a separate factory function that composes item factories.
-1. **Reference**: See `__mocks__/provider-context.ts` for reusable context mock factories used across multiple test files.
-
-### 4. Performance Optimization
-
-Cover memoized callbacks or values only when they influence observable behavior—memoized children, subscription updates, expensive computations. Trigger realistic re-renders and assert the outcomes (avoided rerenders, reused results) instead of inspecting hook internals.
-
-### 5. Event Handlers
-
-Simulate the interactions that matter to users—primary clicks, change events, submits, and relevant keyboard shortcuts—and confirm the resulting behavior. When handlers prevent defaults or rely on bubbling, cover the scenarios where that choice affects the UI or downstream flows.
-
-### 6. API Calls and Async Operations
-
-**Must Test**:
-
-- ✅ Mock all API calls using `vi.mock`
-- ✅ Test retry logic (if applicable)
-- ✅ Verify error handling and user feedback
-- ✅ Use `waitFor()` for async operations
-- ✅ For `@tanstack/react-query`, instantiate a fresh `QueryClient` per spec and wrap with `QueryClientProvider`
-- ✅ Clear timers, intervals, and pending promises between tests when using fake timers
-
-**Guidelines**:
-
-- Prefer spying on `global.fetch`/`axios`/`ky` and returning deterministic responses over reaching out to the network.
-- Use MSW (`msw` is already installed) when you need declarative request handlers across multiple specs.
-- Keep async assertions inside `await waitFor(...)` blocks or the async `findBy*` queries to avoid race conditions.
-
-### 7. Next.js Routing
-
-Mock the specific Next.js navigation hooks your component consumes (`useRouter`, `usePathname`, `useSearchParams`) and drive realistic routing flows—query parameters, redirects, guarded routes, URL updates—while asserting the rendered outcome or navigation side effects.
-
-#### 7.1 `nuqs` Query State Testing
-
-When testing code that uses `useQueryState` or `useQueryStates`, treat `nuqs` as the source of truth for URL synchronization.
-
-- ✅ In runtime, keep `NuqsAdapter` in app layout (already wired in `app/layout.tsx`).
-- ✅ In tests, wrap with `NuqsTestingAdapter` (prefer helper utilities from `@/test/nuqs-testing`).
-- ✅ Assert URL behavior via `onUrlUpdate` events (`searchParams`, `options.history`) instead of only asserting router mocks.
-- ✅ For custom parsers created with `createParser`, keep `parse` and `serialize` bijective (round-trip safe). Add edge-case coverage for values like `%2F`, `%25`, spaces, and legacy encoded URLs.
-- ✅ Assert default-clearing behavior explicitly (`clearOnDefault` semantics remove params when value equals default).
-- ⚠️ Only mock `nuqs` directly when URL behavior is intentionally out of scope for the test. For ESM-safe partial mocks, use async `vi.mock` with `importOriginal`.
-
-Example:
-
-```tsx
-import { renderHookWithNuqs } from '@/test/nuqs-testing'
-
-it('should update query with push history', async () => {
-  const { result, onUrlUpdate } = renderHookWithNuqs(() => useMyQueryState(), {
-    searchParams: '?page=1',
-  })
-
-  act(() => {
-    result.current.setQuery({ page: 2 })
-  })
-
-  await waitFor(() => expect(onUrlUpdate).toHaveBeenCalled())
-  const update = onUrlUpdate.mock.calls.at(-1)![0]
-  expect(update.options.history).toBe('push')
-  expect(update.searchParams.get('page')).toBe('2')
-})
-```
-
-### 8. Edge Cases (REQUIRED - All Components)
-
-**Must Test**:
-
-- ✅ null/undefined/empty values
-- ✅ Boundary conditions
-- ✅ Error states
-- ✅ Loading states
-- ✅ Unexpected inputs
-
-### 9. Test Data Builders (Anti-hardcoding)
-
-For complex inputs/entities, use Builders with solid defaults and chainable overrides.
-
-### 10. Accessibility Testing (Optional)
-
-- Test keyboard navigation
-- Verify ARIA attributes
-- Test focus management
-- Ensure screen reader compatibility
-
-### 11. Snapshot Testing (Use Sparingly)
-
-Reserve snapshots for static, deterministic fragments (icons, badges, layout chrome). Keep them tight, prefer explicit assertions for behavior, and review any snapshot updates deliberately instead of accepting them wholesale.
-
-**Note**: Dify is a desktop application. **No need for** responsive/mobile testing.
-
-## Code Style
-
-### Example Structure
-
-```tsx
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import Component from './index'
-
-// ✅ Import real project components (DO NOT mock these)
-// import Loading from '@/app/components/base/loading'
-// import { ChildComponent } from './child-component'
-
-// ✅ Mock external dependencies only
-vi.mock('@/service/api')
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/test',
-}))
-
-// Shared state for mocks (if needed)
-let mockSharedState = false
-
-describe('ComponentName', () => {
-  beforeEach(() => {
-    vi.clearAllMocks() // ✅ Reset mocks before each test
-    mockSharedState = false // ✅ Reset shared state if used in mocks
-  })
-
-  describe('Rendering', () => {
-    it('should render without crashing', () => {
-      // Arrange
-      const props = { title: 'Test' }
-
-      // Act
-      render(<Component {...props} />)
-
-      // Assert
-      expect(screen.getByText('Test')).toBeInTheDocument()
-    })
-  })
-
-  describe('User Interactions', () => {
-    it('should handle click events', () => {
-      const handleClick = vi.fn()
-      render(<Component onClick={handleClick} />)
-
-      fireEvent.click(screen.getByRole('button'))
-
-      expect(handleClick).toHaveBeenCalledTimes(1)
-    })
-  })
-
-  describe('Edge Cases', () => {
-    it('should handle null data', () => {
-      render(<Component data={null} />)
-      expect(screen.getByText(/no data/i)).toBeInTheDocument()
-    })
-  })
-})
-```
-
-## Dify-Specific Components
-
-### General
-
-1. **i18n**: Uses global mock in `web/vitest.setup.ts` (auto-loaded by Vitest setup)
-
-   The global mock provides:
-   - `useTranslation` - returns translation keys with namespace prefix
-   - `Trans` component - renders i18nKey and components
-   - `useMixedTranslation` (from `@/app/components/plugins/marketplace/hooks`)
-   - `useGetLanguage` (from `@/context/i18n`) - returns `'en-US'`
-
-   **Default behavior**: Most tests should use the global mock (no local override needed).
-
-   **For custom translations**: Use the helper function from `@/test/i18n-mock`:
-
-   ```typescript
-   import { createReactI18nextMock } from '@/test/i18n-mock'
-
-   vi.mock('react-i18next', () => createReactI18nextMock({
-     'my.custom.key': 'Custom translation',
-     'button.save': 'Save',
-   }))
-   ```
-
-   **Avoid**: Manually defining `useTranslation` mocks that just return the key - the global mock already does this.
-
-1. **Forms**: Test validation logic thoroughly
-
-1. **Example - Correct mock with conditional rendering**:
-
-```tsx
-// ✅ CORRECT: Matches actual component behavior
-let mockPortalOpenState = false
-
-vi.mock('@/app/components/base/portal-to-follow-elem', () => ({
-  PortalToFollowElem: ({ children, open, ...props }) => {
-    mockPortalOpenState = open || false // Update shared state
-    return <div data-open={open}>{children}</div>
-  },
-  PortalToFollowElemContent: ({ children }) => {
-    // ✅ Matches actual: returns null when open is false
-    if (!mockPortalOpenState)
-      return null
-    return <div>{children}</div>
-  },
-}))
-
-describe('Component', () => {
-  beforeEach(() => {
-    vi.clearAllMocks() // ✅ Reset mock call history
-    mockPortalOpenState = false // ✅ Reset shared state
-  })
-})
-```
-
-### Workflow Components (`workflow/`)
-
-**Must Test**:
-
-- ⚙️ **Node configuration**: Test all node configuration options
-- ✔️ **Data validation**: Verify input/output validation rules
-- 🔄 **Variable passing**: Test data flow between nodes
-- 🔗 **Edge connections**: Test graph structure and connections
-- ❌ **Error handling**: Verify invalid configuration handling
-- 🧪 **Integration**: Test complete workflow execution paths
-
-### Dataset Components (`dataset/`)
-
-**Must Test**:
-
-- 📤 **File upload**: Test file upload and validation
-- 📄 **File types**: Verify supported format handling
-- 📃 **Pagination**: Test data loading and pagination
-- 🔍 **Search & filtering**: Test query functionality
-- 📊 **Data format handling**: Test various data formats
-- ⚠️ **Error states**: Test upload failures and invalid data
-
-### Configuration Components (`app/configuration`, `config/`)
-
-**Must Test**:
-
-- ✅ **Form validation**: Test all validation rules thoroughly
-- 💾 **Save/reset functionality**: Test data persistence
-- 🔒 **Required vs optional fields**: Verify field validation
-- 📌 **Configuration persistence**: Test state preservation
-- 💬 **Error feedback**: Verify user error messages
-- 🎯 **Default values**: Test initial configuration state
-
-## Testing Strategy Quick Reference
-
-### Required (All Components)
-
-- ✅ Renders without crashing
-- ✅ Props (required, optional, defaults)
-- ✅ Edge cases (null, undefined, empty values)
-
-### Conditional (When Present in Component)
-
-- 🔄 **useState** → State initialization, transitions, cleanup
-- ⚡ **useEffect** → Execution, dependencies, cleanup
-- 🎯 **Event Handlers** → All onClick, onChange, onSubmit, keyboard events
-- 🌐 **API Calls** → Loading, success, error states
-- 🔀 **Routing** → Navigation, params, query strings
-- 🚀 **useCallback/useMemo** → Referential equality, dependencies
-- ⚙️ **Workflow** → Node config, data flow, validation
-- 📚 **Dataset** → Upload, pagination, search
-- 🎛️ **Configuration** → Form validation, persistence
-
-### Complex Components (Complexity 30+)
-
-- Group tests in multiple `describe` blocks
-- Test integration scenarios
-- Consider splitting component before testing
-
-## Coverage Goals
-
-### ⚠️ MANDATORY: Complete Coverage Per File
-
-When generating tests for a **single file**, aim for 100% coverage in that generation:
-
-- ✅ 100% function coverage (every exported function/method tested)
-- ✅ 100% statement coverage (every line executed)
-- ✅ >95% branch coverage (every if/else, switch case, ternary tested)
-- ✅ >95% line coverage
-
-Generate comprehensive tests covering **all** code paths and scenarios.
-
-## Debugging Tips
-
-### View Rendered DOM
-
-```typescript
-import { screen } from '@testing-library/react'
-
-// Print entire DOM
-screen.debug()
-
-// Print specific element
-screen.debug(screen.getByRole('button'))
-```
-
-### Finding Elements
-
-Priority order (recommended top to bottom):
-
-1. `getByRole` - Most recommended, follows accessibility standards
-1. `getByLabelText` - Form fields
-1. `getByPlaceholderText` - Only when no label
-1. `getByText` - Non-interactive elements
-1. `getByDisplayValue` - Current form value
-1. `getByAltText` - Images
-1. `getByTitle` - Last choice
-1. `getByTestId` - Only as last resort
-
-### Async Debugging
-
-```typescript
-// Wait for element to appear
-await waitFor(() => {
-  expect(screen.getByText('Loaded')).toBeInTheDocument()
-})
-
-// Wait for element to disappear
-await waitFor(() => {
-  expect(screen.queryByText('Loading')).not.toBeInTheDocument()
-})
-
-// Find async element
-const element = await screen.findByText('Async Content')
-```
-
-## Reference Examples
-
-Test examples in the project:
-
-- [classnames.spec.ts] - Utility function tests
-- [index.spec.tsx] - Component tests
-
-## Resources
-
-- [Vitest Documentation]
-- [React Testing Library Documentation]
-- [Testing Library Best Practices]
-- [Vitest Mocking Guide]
-
----
-
-**Remember**: Writing tests is not just about coverage, but ensuring code quality and maintainability. Good tests should be clear, concise, and meaningful.
-
-[Example Structure]: #example-structure
-[React Testing Library Documentation]: https://testing-library.com/docs/react-testing-library/intro
-[Test Data Builders]: #9-test-data-builders-anti-hardcoding
-[Testing Library Best Practices]: https://kentcdodds.com/blog/common-mistakes-with-react-testing-library
-[Vitest Documentation]: https://vitest.dev/guide
-[Vitest Mocking Guide]: https://vitest.dev/guide/mocking.html
-[classnames.spec.ts]: ../utils/classnames.spec.ts
-[index.spec.tsx]: ../app/components/base/button/index.spec.tsx
+Always pass `--project unit` or `--project browser`. Bare `vp test` runs both registered projects and is not the standard Web test command.
+
+[`--changed`][Vitest changed] diffs from the merge base with the given ref, includes staged, unstaged, and untracked files, and selects tests that import the changed files. Bare `--changed` checks only uncommitted changes. Changes to setup files, Vite config, `package.json`, or the files in `forceRerunTriggers` in `web/vite.config.ts` run the whole project. When a spec reads a file from disk instead of importing it, add that file to `forceRerunTriggers`; avoid `?raw` imports of source files, which drop them from coverage. Fetch `origin/main` first so the merge base is current. Pull request CI runs the unit and browser projects the same way against the base branch without coverage; the merge queue runs both full projects with coverage.
+
+## References
+
+- [Vitest documentation]
+- [Vitest test projects]
+- [Why Browser Mode]
+- [Vitest Browser Mode documentation]
+- [Vitest Browser Mode locators]
+- [Vitest Browser Mode traces]
+- [Testing Library guiding principles]
+- [React Testing Library documentation]
+- [Testing Library query guidance]
+- [Testing Library user-event guidance]
+- [Testing Library user-event convenience APIs]
+
+[Browser Mode Admission]: #browser-mode-admission
+[Dify UI testing contract]: ../../packages/dify-ui-docs/content/contributing/testing/index.mdx
+[React Testing Library documentation]: https://testing-library.com/docs/react-testing-library/intro
+[Testing Library guiding principles]: https://testing-library.com/docs/guiding-principles
+[Testing Library query guidance]: https://testing-library.com/docs/queries/about
+[Testing Library user-event convenience APIs]: https://testing-library.com/docs/user-event/convenience
+[Testing Library user-event guidance]: https://testing-library.com/docs/user-event/intro
+[Vite+ testing configuration]: https://viteplus.dev/guide/test
+[Vitest Browser Mode documentation]: https://vitest.dev/guide/browser
+[Vitest Browser Mode locators]: https://vitest.dev/api/browser/locators
+[Vitest Browser Mode traces]: https://vitest.dev/guide/browser/trace-view
+[Vitest Interactivity API]: https://vitest.dev/api/browser/interactivity
+[Vitest changed]: https://vitest.dev/config/changed
+[Vitest documentation]: https://vitest.dev/guide
+[Vitest test projects]: https://vitest.dev/guide/projects
+[Why Browser Mode]: https://vitest.dev/guide/browser/why
+[static checks]: lint.md

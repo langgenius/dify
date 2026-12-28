@@ -1,70 +1,46 @@
-import { RiArrowDownSLine } from '@remixicon/react'
-import { capitalize } from 'es-toolkit/string'
-import { useState } from 'react'
-import Button from '@/app/components/base/button'
+import { Button } from '@langgenius/dify-ui/button'
 import {
-  PortalToFollowElem,
-  PortalToFollowElemContent,
-  PortalToFollowElemTrigger,
-} from '@/app/components/base/portal-to-follow-elem'
-import { cn } from '@/utils/classnames'
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
+import { capitalize } from 'es-toolkit/string'
 
 export type ConditionValueMethodProps = {
   valueMethod?: string
   onValueMethodChange: (v: string) => void
 }
-const options = [
-  'variable',
-  'constant',
-]
+const options = ['variable', 'constant']
 const ConditionValueMethod = ({
   valueMethod = 'variable',
   onValueMethodChange,
 }: ConditionValueMethodProps) => {
-  const [open, setOpen] = useState(false)
-
   return (
-    <PortalToFollowElem
-      open={open}
-      onOpenChange={setOpen}
-      placement="bottom-start"
-      offset={{ mainAxis: 4, crossAxis: 0 }}
-    >
-      <PortalToFollowElemTrigger asChild onClick={() => setOpen(v => !v)}>
-        <Button
-          className="shrink-0"
-          variant="ghost"
-          size="small"
+    <Menu>
+      <MenuTrigger render={<Button className="shrink-0" variant="ghost" size="sm" />}>
+        {capitalize(valueMethod)}
+        <span aria-hidden className="i-ri-arrow-down-s-line size-3.5" />
+      </MenuTrigger>
+      <MenuContent align="start" sideOffset={4} className="w-28">
+        <MenuRadioGroup
+          value={valueMethod}
+          onValueChange={(nextValue) => {
+            if (nextValue === valueMethod) return
+            onValueMethodChange(nextValue)
+          }}
         >
-          {capitalize(valueMethod)}
-          <RiArrowDownSLine className="ml-[1px] h-3.5 w-3.5" />
-        </Button>
-      </PortalToFollowElemTrigger>
-      <PortalToFollowElemContent className="z-[1000]">
-        <div className="w-[112px] rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg">
-          {
-            options.map(option => (
-              <div
-                key={option}
-                className={cn(
-                  'flex h-7 cursor-pointer items-center rounded-md px-3 hover:bg-state-base-hover',
-                  'text-[13px] font-medium text-text-secondary',
-                  valueMethod === option && 'bg-state-base-hover',
-                )}
-                onClick={() => {
-                  if (valueMethod === option)
-                    return
-                  onValueMethodChange(option)
-                  setOpen(false)
-                }}
-              >
-                {capitalize(option)}
-              </div>
-            ))
-          }
-        </div>
-      </PortalToFollowElemContent>
-    </PortalToFollowElem>
+          {options.map((option) => (
+            <MenuRadioItem key={option} value={option} closeOnClick>
+              <span className="grow">{capitalize(option)}</span>
+              <MenuRadioItemIndicator />
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   )
 }
 

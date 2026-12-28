@@ -5,10 +5,10 @@ from json import loads as json_loads
 from json.decoder import JSONDecodeError
 from typing import Any, TypedDict
 
-import httpx
-from flask import request
+from flask import has_request_context, request
 from yaml import YAMLError, safe_load
 
+from core.helper import ssrf_proxy
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolParameter
@@ -32,7 +32,7 @@ class OpenAPISpecDict(TypedDict):
 class ApiBasedToolSchemaParser:
     @staticmethod
     def parse_openapi_to_tool_bundle(
-        openapi: Mapping[str, Any], extra_info: dict | None = None, warning: dict | None = None
+        openapi: Mapping[str, Any], extra_info: dict[str, Any] | None = None, warning: dict[str, Any] | None = None
     ) -> list[ApiToolBundle]:
         warning = warning if warning is not None else {}
         extra_info = extra_info if extra_info is not None else {}
@@ -43,11 +43,12 @@ class ApiBasedToolSchemaParser:
         if len(openapi["servers"]) == 0:
             raise ToolProviderNotFoundError("No server found in the openapi yaml.")
 
-        server_url = openapi["servers"][0]["url"]
-        request_env = request.headers.get("X-Request-Env")
+        server = openapi["servers"][0]
+        request_env = request.headers.get("X-Request-Env") if has_request_context() else None
         if request_env:
-            matched_servers = [server["url"] for server in openapi["servers"] if server["env"] == request_env]
-            server_url = matched_servers[0] if matched_servers else server_url
+            matched_servers = [server for server in openapi["servers"] if server.get("env") == request_env]
+            server = matched_servers[0] if matched_servers else server
+        server_url = ApiBasedToolSchemaParser._resolve_server_url(server)
 
         # list all interfaces
         interfaces: list[InterfaceDict] = []
@@ -204,7 +205,7 @@ class ApiBasedToolSchemaParser:
 
             bundles.append(
                 ApiToolBundle(
-                    server_url=server_url + interface["path"],
+                    server_url=server_url.rstrip("/") + interface["path"],
                     method=interface["method"],
                     summary=interface["operation"]["description"]
                     if "description" in interface["operation"]
@@ -218,6 +219,24 @@ class ApiBasedToolSchemaParser:
             )
 
         return bundles
+
+    @staticmethod
+    def _resolve_server_url(server: Mapping[str, Any]) -> str:
+        """
+        Return the server URL with its server variables replaced by their default values.
+
+        OpenAPI 3 server URLs can contain variables, e.g. ``https://{region}.example.com/{version}``.
+        Each variable in ``server["variables"]`` has a required ``default`` that is used when the
+        caller does not supply a value. A variable without a ``default`` is left in the URL.
+        """
+        url = str(server["url"])
+        variables = server.get("variables") or {}
+        if not isinstance(variables, Mapping):
+            return url
+        for name, variable in variables.items():
+            if isinstance(variable, Mapping) and "default" in variable:
+                url = url.replace(f"{{{name}}}", str(variable["default"]))
+        return url
 
     @staticmethod
     def _sanitize_default_value(value):
@@ -236,9 +255,9 @@ class ApiBasedToolSchemaParser:
         return value
 
     @staticmethod
-    def _get_tool_parameter_type(parameter: dict) -> ToolParameter.ToolParameterType | None:
+    def _get_tool_parameter_type(parameter: dict[str, Any]) -> ToolParameter.ToolParameterType | None:
         parameter = parameter or {}
-        typ: str | None = None
+        typ: str | list[str] | None = None
         if parameter.get("format") == "binary":
             return ToolParameter.ToolParameterType.FILE
 
@@ -246,6 +265,11 @@ class ApiBasedToolSchemaParser:
             typ = parameter["type"]
         elif "schema" in parameter and "type" in parameter["schema"]:
             typ = parameter["schema"]["type"]
+
+        if isinstance(typ, list):
+            # OpenAPI 3.1 expresses nullable types as unions, e.g.
+            # ["integer", "null"]. Use the first non-null member.
+            typ = next((item for item in typ if item != "null"), None)
 
         if typ in {"integer", "number"}:
             return ToolParameter.ToolParameterType.NUMBER
@@ -265,7 +289,7 @@ class ApiBasedToolSchemaParser:
 
     @staticmethod
     def parse_openapi_yaml_to_tool_bundle(
-        yaml: str, extra_info: dict | None = None, warning: dict | None = None
+        yaml: str, extra_info: dict[str, Any] | None = None, warning: dict[str, Any] | None = None
     ) -> list[ApiToolBundle]:
         """
         parse openapi yaml to tool bundle
@@ -278,14 +302,14 @@ class ApiBasedToolSchemaParser:
         warning = warning if warning is not None else {}
         extra_info = extra_info if extra_info is not None else {}
 
-        openapi: dict = safe_load(yaml)
+        openapi: dict[str, Any] = safe_load(yaml)
         if openapi is None:
             raise ToolApiSchemaError("Invalid openapi yaml.")
         return ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi, extra_info=extra_info, warning=warning)
 
     @staticmethod
     def parse_swagger_to_openapi(
-        swagger: dict, extra_info: dict | None = None, warning: dict | None = None
+        swagger: dict[str, Any], extra_info: dict[str, Any] | None = None, warning: dict[str, Any] | None = None
     ) -> OpenAPISpecDict:
         warning = warning or {}
         """
@@ -298,6 +322,11 @@ class ApiBasedToolSchemaParser:
         info = swagger.get("info", {"title": "Swagger", "description": "Swagger", "version": "1.0.0"})
 
         servers = swagger.get("servers", [])
+        if not servers and swagger.get("host"):
+            # Swagger 2.0 declares its server as host + basePath + schemes.
+            schemes = swagger.get("schemes") or ["https"]
+            scheme = "https" if "https" in schemes else schemes[0]
+            servers = [{"url": f"{scheme}://{swagger['host']}{swagger.get('basePath', '')}".rstrip("/")}]
 
         if len(servers) == 0:
             raise ToolApiSchemaError("No server found in the swagger yaml.")
@@ -309,7 +338,7 @@ class ApiBasedToolSchemaParser:
                 "description": info.get("description", "Swagger"),
                 "version": info.get("version", "1.0.0"),
             },
-            "servers": swagger["servers"],
+            "servers": servers,
             "paths": {},
             "components": {"schemas": {}},
         }
@@ -319,22 +348,26 @@ class ApiBasedToolSchemaParser:
             raise ToolApiSchemaError("No paths found in the swagger yaml.")
 
         # convert paths
+        http_methods = ("get", "post", "put", "delete", "patch", "head", "options", "trace")
         for path, path_item in swagger["paths"].items():
             converted_openapi["paths"][path] = {}
             for method, operation in path_item.items():
+                # A Path Item Object may carry non-operation keys such as
+                # path-level parameters; only HTTP methods define operations.
+                method = str(method).lower()
+                if method not in http_methods:
+                    continue
                 if "operationId" not in operation:
                     raise ToolApiSchemaError(f"No operationId found in operation {method} {path}.")
 
-                if ("summary" not in operation or len(operation["summary"]) == 0) and (
-                    "description" not in operation or len(operation["description"]) == 0
-                ):
+                if not operation.get("summary") and not operation.get("description"):
                     if warning is not None:
                         warning["missing_summary"] = f"No summary or description found in operation {method} {path}."
 
                 converted_openapi["paths"][path][method] = {
                     "operationId": operation["operationId"],
-                    "summary": operation.get("summary", ""),
-                    "description": operation.get("description", ""),
+                    "summary": operation.get("summary") or "",
+                    "description": operation.get("description") or "",
                     "parameters": operation.get("parameters", []),
                     "responses": operation.get("responses", {}),
                 }
@@ -351,7 +384,7 @@ class ApiBasedToolSchemaParser:
 
     @staticmethod
     def parse_openai_plugin_json_to_tool_bundle(
-        json: str, extra_info: dict | None = None, warning: dict | None = None
+        json: str, extra_info: dict[str, Any] | None = None, warning: dict[str, Any] | None = None
     ) -> list[ApiToolBundle]:
         """
         parse openapi plugin yaml to tool bundle
@@ -369,14 +402,14 @@ class ApiBasedToolSchemaParser:
             api = openai_plugin["api"]
             api_url = api["url"]
             api_type = api["type"]
-        except JSONDecodeError:
-            raise ToolProviderNotFoundError("Invalid openai plugin json.")
+        except JSONDecodeError as caught_error:
+            raise ToolProviderNotFoundError("Invalid openai plugin json.") from caught_error
 
         if api_type != "openapi":
             raise ToolNotSupportedError("Only openapi is supported now.")
 
         # get openapi yaml
-        response = httpx.get(
+        response = ssrf_proxy.get(
             api_url, headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "}, timeout=5
         )
 
@@ -392,7 +425,7 @@ class ApiBasedToolSchemaParser:
 
     @staticmethod
     def auto_parse_to_tool_bundle(
-        content: str, extra_info: dict | None = None, warning: dict | None = None
+        content: str, extra_info: dict[str, Any] | None = None, warning: dict[str, Any] | None = None
     ) -> tuple[list[ApiToolBundle], ApiProviderSchemaType]:
         """
         auto parse to tool bundle
@@ -431,14 +464,17 @@ class ApiBasedToolSchemaParser:
         openapi_plugin_error = None
         schema_type = None
 
-        try:
-            openapi = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(
-                loaded_content, extra_info=extra_info, warning=warning
-            )
-            schema_type = ApiProviderSchemaType.OPENAPI
-            return openapi, schema_type
-        except ToolApiSchemaError as e:
-            openapi_error = e
+        if isinstance(loaded_content, dict) and str(loaded_content.get("swagger", "")).startswith("2"):
+            openapi_error = ToolApiSchemaError("Swagger 2.0 document is not OpenAPI 3.")
+        else:
+            try:
+                openapi = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(
+                    loaded_content, extra_info=extra_info, warning=warning
+                )
+                schema_type = ApiProviderSchemaType.OPENAPI
+                return openapi, schema_type
+            except ToolApiSchemaError as e:
+                openapi_error = e
 
         # openapi parse error, fallback to swagger
         try:
