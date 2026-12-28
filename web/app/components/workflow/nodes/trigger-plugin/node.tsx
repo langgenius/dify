@@ -1,6 +1,5 @@
 import type { PluginTriggerNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import NodeStatus from '@/app/components/base/node-status'
 import { NodeStatusEnum } from '@/app/components/base/node-status/types'
@@ -42,16 +41,15 @@ const Node = ({ id, data }: NodeProps<PluginTriggerNodeType>) => {
 
   const { t } = useTranslation(['pluginTrigger'])
 
-  const isValidSubscription = useMemo(() => {
-    return subscription_id && subscriptions?.some((sub) => sub.id === subscription_id)
-  }, [subscription_id, subscriptions])
+  const isValidSubscription =
+    subscription_id && subscriptions?.some((sub) => sub.id === subscription_id)
 
   return (
     <div className="relative mb-1 px-3 py-1">
       {showInstallButton && (
         <div className="pointer-events-auto absolute inset-e-3 -top-8 z-40">
           <InstallPluginButton
-            size="small"
+            size="sm"
             extraIdentifiers={
               [data.plugin_id, data.provider_id, data.provider_name].filter(Boolean) as string[]
             }
@@ -97,4 +95,4 @@ const Node = ({ id, data }: NodeProps<PluginTriggerNodeType>) => {
   )
 }
 
-export default memo(Node)
+export default Node

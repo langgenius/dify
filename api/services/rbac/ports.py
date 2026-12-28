@@ -43,7 +43,7 @@ class RolesGateway(Protocol):
         tenant_id: str,
         account_id: str | None = None,
         include_owner: int | None = None,
-        biiling_enabled: bool | None = None,
+        billing_enabled: bool | None = None,
         *,
         options: ListOption | None = None,
         language: str | None = None,
@@ -145,7 +145,12 @@ class PolicyBindingsGateway(Protocol):
 
 class CatalogGateway(Protocol):
     def workspace(
-        self, tenant_id: str, account_id: str | None = None, *, language: str | None = None
+        self,
+        tenant_id: str,
+        account_id: str | None = None,
+        *,
+        billing_enabled: bool | None = None,
+        language: str | None = None,
     ) -> PermissionCatalogResponse: ...
 
     def app(

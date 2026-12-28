@@ -1,4 +1,3 @@
-'use client'
 import type { Node, NodeOutPutVar } from '../../../types'
 import type {
   Condition,
@@ -121,7 +120,7 @@ const ConditionWrap = ({
               <Menu disabled={readOnly}>
                 <MenuTrigger
                   render={
-                    <Button size="small" disabled={readOnly}>
+                    <Button size="sm" disabled={readOnly}>
                       <span aria-hidden="true" className="i-ri-add-line size-3.5" />
                       {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
                     </Button>

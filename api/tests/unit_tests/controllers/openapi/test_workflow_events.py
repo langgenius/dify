@@ -21,6 +21,7 @@ from flask import Flask
 from werkzeug.exceptions import NotFound
 
 from controllers.openapi.workflow_events import OpenApiWorkflowEventsApi, WorkflowEventsQuery
+from core.app.entities.task_entities import WorkflowFinishStreamResponse
 from core.db.session_factory import session_factory
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
@@ -221,9 +222,20 @@ class TestOpenApiWorkflowEventsApi:
             ),
         )
 
-        finish_response = SimpleNamespace(
-            event=SimpleNamespace(value="workflow_finished"),
-            model_dump=lambda mode=None: {"task_id": "wf-run-1", "status": "succeeded"},
+        finish_response = WorkflowFinishStreamResponse(
+            task_id="wf-run-1",
+            workflow_run_id="wf-run-1",
+            data=WorkflowFinishStreamResponse.Data(
+                id="wf-run-1",
+                workflow_id="workflow-1",
+                status=WorkflowExecutionStatus.SUCCEEDED,
+                outputs={"answer": "done"},
+                elapsed_time=1.0,
+                total_tokens=7,
+                total_steps=1,
+                created_at=1,
+                finished_at=2,
+            ),
         )
         converter_mock = Mock()
         converter_mock.workflow_run_result_to_finish_response.return_value = finish_response
@@ -246,6 +258,8 @@ class TestOpenApiWorkflowEventsApi:
             body = _sse_body(resp)
 
         assert "workflow_finished" in body
+        assert '"answer": "done"' in body
+        assert "total_tokens" not in body
 
     @pytest.mark.parametrize("include_state_snapshot", [False, True], ids=["events", "snapshot"])
     def test_stream_reads_everything_off_the_context_before_streaming(

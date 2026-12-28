@@ -1,4 +1,4 @@
-import type { TestNavigation } from '@/test/next-navigation'
+import type { TestNavigation } from '@/test/navigation'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
@@ -11,7 +11,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, hold, route, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { basePath } from '@/utils/var'
 import CreateAppModal from '../index'
 
@@ -317,6 +317,10 @@ it('keeps an in-flight create request single-submission until it succeeds', asyn
   await pending.arrived
   expect(fake.console.apps.post).toHaveBeenCalledOnce()
   expect(navigation.router.push).not.toHaveBeenCalled()
+  await expect.element(page.getByRole('button', { name: 'app.newApp.Cancel' })).toBeDisabled()
+  await expect.element(page.getByRole('button', { name: 'app.newApp.noIdeaTip' })).toBeDisabled()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(dialog()).toBeVisible()
   pending.resolve(
     createAppDetailFixture({ id: 'slow-app', mode: 'advanced-chat', maintainer: 'user-1' }),
   )

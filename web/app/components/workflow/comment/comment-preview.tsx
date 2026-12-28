@@ -1,5 +1,3 @@
-'use client'
-
 import type { WorkflowCommentBasic } from '@dify/contracts/api/console/apps/types.gen'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -33,14 +31,14 @@ const CommentPreview = ({ comment, onClick }: CommentPreviewProps) => {
     [mentionUsers],
   )
   const authorName = comment.created_by_account?.name ?? ''
-  const participants = useMemo(() => getCommentParticipants(comment), [comment])
+  const participants = getCommentParticipants(comment)
   const hover = useCommentHover()
 
   return (
     <button
       type="button"
       tabIndex={-1}
-      className="flex w-70 flex-col gap-2 rounded-3xl rounded-es-[3px] border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-4 text-start shadow-lg backdrop-blur-[5px] transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+      className="flex w-70 flex-col gap-2 rounded-3xl rounded-es-[3px] border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-4 text-start shadow-lg outline-offset-0 outline-state-accent-solid backdrop-blur-[5px] transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-solid"
       onClick={onClick}
       {...hover}
     >

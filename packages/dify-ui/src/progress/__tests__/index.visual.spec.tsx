@@ -10,7 +10,7 @@ import {
 import { describeVisual } from '../../../test-utils/visual-test'
 
 const COLORS = ['gray', 'white', 'blue', 'warning', 'error'] as const
-const SIZES = ['small', 'medium', 'large'] as const
+const SIZES = ['sm', 'md', 'lg'] as const
 const PERCENTAGES = [0, 35, 75, 100] as const
 
 describeVisual('progress', {

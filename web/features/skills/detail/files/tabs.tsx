@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillFileResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'

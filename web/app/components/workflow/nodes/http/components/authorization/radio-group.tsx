@@ -1,6 +1,4 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback } from 'react'
 
 type Option = {
   value: string
@@ -37,12 +35,9 @@ type Props = {
 }
 
 const RadioGroup = ({ options, value, onChange }: Props) => {
-  const handleChange = useCallback(
-    (value: string) => {
-      return () => onChange(value)
-    },
-    [onChange],
-  )
+  const handleChange = (value: string) => {
+    return () => onChange(value)
+  }
   return (
     <div className="flex space-x-2">
       {options.map((option) => (
@@ -56,4 +51,4 @@ const RadioGroup = ({ options, value, onChange }: Props) => {
     </div>
   )
 }
-export default memo(RadioGroup)
+export default RadioGroup
