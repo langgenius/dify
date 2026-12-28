@@ -105,7 +105,7 @@ def document_app_token_contract(view_func: Callable[..., object], fetch_user_arg
 _TOKEN_LOOKUP_OWNER = object()
 
 
-@with_session(write=False)
+@with_session(write=False, app_bound=True)
 def _query_token_in_request_scope(_owner: object, session: Session, auth_token: str, scope: str | None) -> ApiToken:
     return query_token_from_db(auth_token, scope, session=session)
 
