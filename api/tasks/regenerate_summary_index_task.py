@@ -8,17 +8,20 @@ import click
 from celery import shared_task
 from sqlalchemy import or_, select
 
+from core.credit_usage import CreditUsageCreatedBy
 from core.db.session_factory import session_factory
+from core.model_context import with_credit_usage_created_by
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from models.dataset import Dataset, DocumentSegment, DocumentSegmentSummary
 from models.dataset import Document as DatasetDocument
 from models.enums import SummaryStatus
-from services.summary_index_service import SummaryIndexService
+from services.knowledge.summaries.adapters import SummaryIndexAdapter
 
 logger = logging.getLogger(__name__)
 
 
 @shared_task(queue="dataset_summary")
+@with_credit_usage_created_by(CreditUsageCreatedBy.KNOWLEDGE_INDEXING)
 def regenerate_summary_index_task(
     dataset_id: str,
     regenerate_reason: str = "summary_model_changed",
@@ -98,7 +101,7 @@ def regenerate_summary_index_task(
                     .where(
                         DocumentSegment.dataset_id == dataset_id,
                         DocumentSegment.status == "completed",  # Segment must be completed
-                        DocumentSegment.enabled == True,
+                        DocumentSegment.enabled.is_(True),
                         DocumentSegmentSummary.dataset_id == dataset_id,
                         DocumentSegmentSummary.summary_content.isnot(None),  # Must have summary content
                         # Include completed summaries or error summaries (with content)
@@ -106,8 +109,8 @@ def regenerate_summary_index_task(
                             DocumentSegmentSummary.status == SummaryStatus.COMPLETED,
                             DocumentSegmentSummary.status == SummaryStatus.ERROR,
                         ),
-                        DatasetDocument.enabled == True,  # Document must be enabled
-                        DatasetDocument.archived == False,  # Document must not be archived
+                        DatasetDocument.enabled.is_(True),  # Document must be enabled
+                        DatasetDocument.archived.is_(False),  # Document must not be archived
                         DatasetDocument.doc_form != IndexStructureType.QA_INDEX,  # Skip qa_model documents
                     )
                     .order_by(DocumentSegment.document_id.asc(), DocumentSegment.position.asc())
@@ -147,22 +150,8 @@ def regenerate_summary_index_task(
 
                     for segment, summary_record in segment_summary_pairs:
                         try:
-                            # Delete old vector
-                            if summary_record.summary_index_node_id:
-                                try:
-                                    from core.rag.datasource.vdb.vector_factory import Vector
-
-                                    vector = Vector(dataset, session=session)
-                                    vector.delete_by_ids([summary_record.summary_index_node_id])
-                                except Exception as e:
-                                    logger.warning(
-                                        "Failed to delete old summary vector for segment %s: %s",
-                                        segment.id,
-                                        str(e),
-                                    )
-
-                            # Re-vectorize with new embedding model
-                            SummaryIndexService.vectorize_summary(summary_record, segment, dataset, session=session)
+                            # The summary use case replaces the old vector after releasing this transaction.
+                            SummaryIndexAdapter.vectorize_summary(summary_record, segment, dataset, session=session)
                             session.commit()
                             total_segments_processed += 1
 
@@ -174,11 +163,9 @@ def regenerate_summary_index_task(
                                 exc_info=True,
                             )
                             total_segments_failed += 1
-                            # Update summary record with error status
-                            summary_record.status = SummaryStatus.ERROR
-                            summary_record.error = f"Re-vectorization failed: {str(e)}"
-                            session.add(summary_record)
-                            session.commit()
+                            # The summary repository conditionally records the
+                            # failure for the exact vectorization attempt.
+                            session.rollback()
                             continue
 
             else:
@@ -188,8 +175,8 @@ def regenerate_summary_index_task(
                     select(DatasetDocument).where(
                         DatasetDocument.dataset_id == dataset_id,
                         DatasetDocument.indexing_status == "completed",
-                        DatasetDocument.enabled == True,
-                        DatasetDocument.archived == False,
+                        DatasetDocument.enabled.is_(True),
+                        DatasetDocument.archived.is_(False),
                     )
                 ).all()
 
@@ -225,7 +212,7 @@ def regenerate_summary_index_task(
                                 DocumentSegment.document_id == dataset_document.id,
                                 DocumentSegment.dataset_id == dataset_id,
                                 DocumentSegment.status == "completed",
-                                DocumentSegment.enabled == True,
+                                DocumentSegment.enabled.is_(True),
                                 DocumentSegmentSummary.dataset_id == dataset_id,
                             )
                             .order_by(DocumentSegment.position.asc())
@@ -241,7 +228,6 @@ def regenerate_summary_index_task(
                         )
 
                         for segment in segments:
-                            existing_summary_record: DocumentSegmentSummary | None = None
                             try:
                                 # Get existing summary record
                                 existing_summary_record = session.scalar(
@@ -258,7 +244,7 @@ def regenerate_summary_index_task(
                                     continue
 
                                 # Regenerate both summary content and vectors (for summary_model change)
-                                SummaryIndexService.generate_and_vectorize_summary(
+                                SummaryIndexAdapter.generate_and_vectorize_summary(
                                     segment, dataset, summary_index_setting, session=session
                                 )
                                 total_segments_processed += 1
@@ -271,12 +257,11 @@ def regenerate_summary_index_task(
                                     exc_info=True,
                                 )
                                 total_segments_failed += 1
-                                # Update summary record with error status
-                                if existing_summary_record is not None:
-                                    existing_summary_record.status = SummaryStatus.ERROR
-                                    existing_summary_record.error = f"Regeneration failed: {str(e)}"
-                                    session.add(existing_summary_record)
-                                    session.commit()
+                                # Generation/vectorization failures are recorded
+                                # through the attempt snapshot owned by the
+                                # summary repository. Do not commit this stale ORM
+                                # instance over a newer manual edit.
+                                session.rollback()
                                 continue
 
                     except Exception as e:

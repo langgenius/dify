@@ -20,8 +20,8 @@ class ProviderTokenNotInitError(ValueError):
 
     description = "Provider Token Not Init"
 
-    def __init__(self, *args, **kwargs):
-        self.description = args[0] if args else self.description
+    def __init__(self, *args: object, **kwargs: object):
+        self.description = str(args[0]) if args else self.description
 
 
 class QuotaExceededError(ValueError):
@@ -32,6 +32,10 @@ class QuotaExceededError(ValueError):
     description = "Quota Exceeded"
 
 
+class InsufficientHostedCreditsError(QuotaExceededError):
+    """Billing declined the full hosted-credit reservation without charging or reserving credits."""
+
+
 class AppInvokeQuotaExceededError(ValueError):
     """
     Custom exception raised when the quota for an app has been exceeded.
@@ -40,12 +44,20 @@ class AppInvokeQuotaExceededError(ValueError):
     description = "App Invoke Quota Exceeded"
 
 
+class AppInvokeQuotaWaitTimeoutError(TimeoutError):
+    """Raised when a caller cannot acquire an app concurrency slot in time."""
+
+
 class ModelCurrentlyNotSupportError(ValueError):
     """
     Custom exception raised when the model not support
     """
 
     description = "Model Currently Not Support"
+
+
+class CredentialActivationConflictError(RuntimeError):
+    """The concurrent initialization did not establish the requested active selection."""
 
 
 class InvokeRateLimitError(ValueError):

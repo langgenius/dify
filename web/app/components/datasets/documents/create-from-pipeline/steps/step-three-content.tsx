@@ -1,15 +1,13 @@
-'use client'
-import type { InitialDocumentDetail } from '@/models/pipeline'
-import { memo } from 'react'
+import type { PipelineDocument } from '@dify/contracts/api/console/rag/types.gen'
 import Processing from '../processing'
 
 type StepThreeContentProps = {
   batchId: string
-  documents: InitialDocumentDetail[]
+  documents: PipelineDocument[]
 }
 
 const StepThreeContent = ({ batchId, documents }: StepThreeContentProps) => {
   return <Processing batchId={batchId} documents={documents} />
 }
 
-export default memo(StepThreeContent)
+export default StepThreeContent

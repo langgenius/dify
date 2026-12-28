@@ -1,67 +1,51 @@
+import type { EndpointProviderDeclarationResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toolCredentialToFormSchemas } from '@/app/components/tools/utils/to-form-schema'
+import { TextLink } from '@/app/components/base/text-link'
+import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
-import {
-  useCreateEndpoint,
-  useEndpointList,
-  useInvalidateEndpointList,
-} from '@/service/use-endpoints'
-import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
+import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import EndpointCard from './endpoint-card'
 import EndpointModal from './endpoint-modal'
-import { NAME_FIELD } from './utils'
 
-type Props = Readonly<{
+type Props = {
   detail: PluginDetail
-}>
+}
 
-type EndpointDeclaration = NonNullable<PluginDetail['declaration']['endpoint']>
-
-type EndpointListContentProps = Readonly<{
-  declaration: EndpointDeclaration
+type EndpointListContentProps = {
+  declaration: EndpointProviderDeclarationResponse
   detail: PluginDetail
-}>
+}
 
 const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'plugin'])
   const docLink = useDocLink()
   const pluginUniqueID = detail.plugin_unique_identifier
   const showTopBorder = detail.declaration.tool
-  const { data } = useEndpointList(detail.plugin_id)
-  const invalidateEndpointList = useInvalidateEndpointList()
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
-
-  const [isShowEndpointModal, { setTrue: showEndpointModal, setFalse: hideEndpointModal }] =
-    useBoolean(false)
-
-  const formSchemas = useMemo(() => {
-    return toolCredentialToFormSchemas([NAME_FIELD, ...declaration.settings])
-  }, [declaration.settings])
-
-  const { mutate: createEndpoint } = useCreateEndpoint({
-    onSuccess: async () => {
-      await invalidateEndpointList(detail.plugin_id)
-      invalidateInstalledPluginList(detail.declaration.category)
-      hideEndpointModal()
-    },
-    onError: () => {
-      toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
-    },
-  })
-
-  const handleCreate = (state: Record<string, any>) =>
-    createEndpoint({
-      pluginUniqueID,
-      state,
-    })
+  const { data } = useQuery(
+    consoleQuery.workspaces.current.endpoints.list.plugin.get.queryOptions({
+      input: { query: { plugin_id: detail.plugin_id, page: 1, page_size: 100 } },
+    }),
+  )
+  const [isShowEndpointModal, setIsShowEndpointModal] = useState(false)
+  const showSaveError = (error: unknown) => {
+    toast.error(
+      getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+    )
+  }
+  const { mutate: createEndpoint, isPending } = useMutation(
+    consoleQuery.workspaces.current.endpoints.post.mutationOptions({
+      meta: { errorToast: false },
+      onSuccess: () => setIsShowEndpointModal(false),
+      onError: showSaveError,
+    }),
+  )
 
   if (!data) return null
 
@@ -77,7 +61,7 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
               render={
                 <button
                   type="button"
-                  className="flex size-4 shrink-0 items-center justify-center rounded-sm p-px outline-hidden hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+                  className="flex size-4 shrink-0 items-center justify-center rounded-sm p-px hover:bg-state-base-hover"
                 >
                   <span
                     aria-hidden
@@ -87,8 +71,8 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
               }
             />
             <PopoverContent
-              placement="right"
-              popupClassName="w-[240px] p-4 rounded-xl bg-components-panel-bg-blur border-[0.5px] border-components-panel-border"
+              side="right"
+              className="w-60 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-4"
             >
               <div className="flex flex-col gap-2">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg border-[0.5px] border-components-panel-border-subtle bg-background-default-subtle">
@@ -97,24 +81,31 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
                 <div className="system-xs-regular text-text-tertiary">
                   {t(($) => $['detailPanel.endpointsTip'], { ns: 'plugin' })}
                 </div>
-                <a
+                <TextLink
                   href={docLink('/develop-plugin/getting-started/getting-started-dify-plugin')}
                   target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex cursor-pointer items-center gap-1 system-xs-regular text-text-accent"
+                  className="w-fit system-xs-regular"
                 >
-                  <span aria-hidden className="i-ri-book-open-line size-3" />
                   {t(($) => $['detailPanel.endpointsDocLink'], { ns: 'plugin' })}
-                </a>
+                </TextLink>
               </div>
             </PopoverContent>
           </Popover>
         </div>
         <IconButton
           aria-label={t(($) => $['detailPanel.endpointModalTitle'], { ns: 'plugin' })}
-          onClick={showEndpointModal}
+          onClick={() => setIsShowEndpointModal(true)}
+          disabled={isPending}
+          focusableWhenDisabled
         >
-          <span aria-hidden className="i-ri-add-line size-4" />
+          <span
+            aria-hidden
+            className={
+              isPending
+                ? 'i-ri-loader-2-line size-4 animate-spin motion-reduce:animate-none'
+                : 'i-ri-add-line size-4'
+            }
+          />
         </IconButton>
       </div>
       {data.endpoints.length === 0 && (
@@ -124,25 +115,19 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
       )}
       <div className="flex flex-col gap-2">
         {data.endpoints.map((item) => (
-          <EndpointCard
-            key={item.id}
-            data={item}
-            handleChange={() => {
-              invalidateEndpointList(detail.plugin_id)
-              invalidateInstalledPluginList(detail.declaration.category)
-            }}
-            pluginDetail={detail}
-          />
+          <EndpointCard key={item.id} data={item} pluginDetail={detail} />
         ))}
       </div>
-      {isShowEndpointModal && (
-        <EndpointModal
-          formSchemas={formSchemas as any}
-          onCancel={hideEndpointModal}
-          onSaved={handleCreate}
-          pluginDetail={detail}
-        />
-      )}
+      <EndpointModal
+        open={isShowEndpointModal}
+        settings={declaration.settings ?? []}
+        onCancel={() => setIsShowEndpointModal(false)}
+        onSaved={(body) =>
+          createEndpoint({ body: { ...body, plugin_unique_identifier: pluginUniqueID } })
+        }
+        isPending={isPending}
+        pluginDetail={detail}
+      />
     </div>
   )
 }

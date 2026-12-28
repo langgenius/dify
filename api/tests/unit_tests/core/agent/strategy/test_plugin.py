@@ -1,288 +1,260 @@
-# File: tests/unit_tests/core/agent/strategy/test_plugin.py
-
-from unittest.mock import MagicMock
+from collections.abc import Generator
 
 import pytest
-from pytest_mock import MockerFixture
 
-from core.agent.plugin_entities import AgentStrategyParameter
+from core.agent.entities import AgentInvokeMessage
+from core.agent.plugin_entities import AgentStrategyEntity, AgentStrategyIdentity, AgentStrategyParameter
 from core.agent.strategy.plugin import PluginAgentStrategy
+from core.plugin.entities.request import InvokeCredentials, PluginInvokeContext
+from core.plugin.impl.agent import PluginAgentClient
 from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_entities import ToolSelector
 
-# ============================================================
-# Fixtures
-# ============================================================
-
-
-@pytest.fixture
-def mock_parameter():
-    def _factory(name="param", return_value="initialized"):
-        param = MagicMock()
-        param.name = name
-        param.init_frontend_parameter = MagicMock(return_value=return_value)
-        return param
-
-    return _factory
+ParameterType = AgentStrategyParameter.AgentStrategyParameterType
+IDENTIFIER = "org/plugin:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+DONE = AgentInvokeMessage(type=AgentInvokeMessage.MessageType.TEXT, message=AgentInvokeMessage.TextMessage(text="done"))
 
 
-@pytest.fixture
-def mock_declaration(mock_parameter):
-    param1 = mock_parameter("param1", "init1")
-    param2 = mock_parameter("param2", "init2")
-
-    identity = MagicMock()
-    identity.provider = "provider_x"
-    identity.name = "strategy_x"
-
-    declaration = MagicMock()
-    declaration.parameters = [param1, param2]
-    declaration.identity = identity
-
-    return declaration
-
-
-@pytest.fixture
-def strategy(mock_declaration):
-    return PluginAgentStrategy(
-        tenant_id="tenant_123",
-        declaration=mock_declaration,
-        meta_version="v1",
+def _parameter(
+    name: str, *, type_: ParameterType = ParameterType.STRING, required: bool = False, default: str | None = None
+) -> AgentStrategyParameter:
+    return AgentStrategyParameter(
+        name=name, label=I18nObject(en_US=name), type=type_, required=required, default=default
     )
 
 
-# ============================================================
-# Initialization Tests
-# ============================================================
+def _declaration(*parameters: AgentStrategyParameter) -> AgentStrategyEntity:
+    return AgentStrategyEntity(
+        identity=AgentStrategyIdentity(
+            author="author", name="strategy_x", label=I18nObject(en_US="Strategy"), provider="provider_x"
+        ),
+        description=I18nObject(en_US="Description"),
+        parameters=list(parameters),
+    )
 
 
-class TestPluginAgentStrategyInitialization:
-    def test_init_sets_attributes(self, mock_declaration) -> None:
-        strategy = PluginAgentStrategy(
-            tenant_id="tenant_test",
-            declaration=mock_declaration,
-            meta_version="meta_v",
-        )
-
-        assert strategy.tenant_id == "tenant_test"
-        assert strategy.declaration == mock_declaration
-        assert strategy.meta_version == "meta_v"
-
-    def test_init_meta_version_none(self, mock_declaration) -> None:
-        strategy = PluginAgentStrategy(
-            tenant_id="tenant_test",
-            declaration=mock_declaration,
-            meta_version=None,
-        )
-
-        assert strategy.meta_version is None
+def _strategy(
+    *parameters: AgentStrategyParameter, tenant_id: str = "tenant_123", meta_version: str | None = "v1"
+) -> PluginAgentStrategy:
+    return PluginAgentStrategy(
+        tenant_id=tenant_id,
+        declaration=_declaration(*parameters),
+        plugin_unique_identifier=IDENTIFIER,
+        meta_version=meta_version,
+    )
 
 
-# ============================================================
-# get_parameters Tests
-# ============================================================
+def _echo(
+    *,
+    identifier: str | None = IDENTIFIER,
+    tenant_id: str = "tenant_123",
+    user_id: str = "user_1",
+    agent_provider: str = "provider_x",
+    agent_strategy: str = "strategy_x",
+    agent_params: dict[str, object],
+    conversation_id: str | None = None,
+    app_id: str | None = None,
+    message_id: str | None = None,
+    context: PluginInvokeContext,
+) -> AgentInvokeMessage:
+    """Return the message with which the stubbed daemon reports the request it received."""
+    request = {
+        "identifier": identifier,
+        "tenant_id": tenant_id,
+        "user_id": user_id,
+        "agent_provider": agent_provider,
+        "agent_strategy": agent_strategy,
+        "agent_params": agent_params,
+        "conversation_id": conversation_id,
+        "app_id": app_id,
+        "message_id": message_id,
+        "context": context,
+    }
+    return AgentInvokeMessage(
+        type=AgentInvokeMessage.MessageType.JSON, message=AgentInvokeMessage.JsonMessage(json_object=request)
+    )
 
 
-class TestGetParameters:
-    def test_get_parameters_returns_parameters(self, strategy: PluginAgentStrategy, mock_declaration) -> None:
-        result = strategy.get_parameters()
-        assert result == mock_declaration.parameters
+@pytest.mark.parametrize("meta_version", ["meta_v", None])
+def test_init_sets_attributes(meta_version: str | None) -> None:
+    parameters = [_parameter("param1"), _parameter("param2")]
+    strategy = _strategy(*parameters, tenant_id="tenant_test", meta_version=meta_version)
 
-
-# ============================================================
-# initialize_parameters Tests
-# ============================================================
+    assert strategy.tenant_id == "tenant_test"
+    assert strategy.declaration == _declaration(*parameters)
+    assert strategy.plugin_unique_identifier == IDENTIFIER
+    assert strategy.meta_version == meta_version
+    assert strategy.get_parameters() == parameters
 
 
 class TestInitializeParameters:
-    def test_initialize_parameters_success(self, strategy: PluginAgentStrategy, mock_declaration) -> None:
-        params = {"param1": "value1"}
+    @pytest.mark.parametrize(
+        ("params", "expected"),
+        [
+            ({"param1": "value1"}, {"param1": "value1", "param2": "fallback"}),
+            ({}, {"param1": "", "param2": "fallback"}),
+            ({"param1": None}, {"param1": "", "param2": "fallback"}),
+            ({"param1": ""}, {"param1": "", "param2": "fallback"}),
+            ({"param1": 0}, {"param1": "0", "param2": "fallback"}),
+            ({"param1": []}, {"param1": "", "param2": "fallback"}),
+            ({"param1": {}, "param2": "value"}, {"param1": "", "param2": "value"}),
+        ],
+    )
+    def test_converts_values_and_fills_missing_parameters(
+        self, params: dict[str, object], expected: dict[str, object]
+    ) -> None:
+        strategy = _strategy(_parameter("param1"), _parameter("param2", default="fallback"))
 
-        result = strategy.initialize_parameters(params.copy())
+        assert strategy.initialize_parameters(params) == expected
 
-        assert result["param1"] == "init1"
-        assert result["param2"] == "init2"
-
-        mock_declaration.parameters[0].init_frontend_parameter.assert_called_once_with("value1")
-        mock_declaration.parameters[1].init_frontend_parameter.assert_called_once_with(None)
-
-    def test_initialize_parameters_allows_empty_tools_selection(self, strategy: PluginAgentStrategy) -> None:
-        tools_parameter = AgentStrategyParameter(
-            name="tools",
-            label=I18nObject(en_US="Tools"),
-            required=True,
-            type=AgentStrategyParameter.AgentStrategyParameterType.TOOLS_SELECTOR,
-        )
-        strategy.declaration.parameters = [tools_parameter]
+    def test_initialize_parameters_allows_empty_tools_selection(self) -> None:
+        strategy = _strategy(_parameter("tools", type_=ParameterType.TOOLS_SELECTOR, required=True))
 
         assert strategy.initialize_parameters({"tools": []}) == {"tools": []}
 
-    @pytest.mark.parametrize(
-        "input_params",
-        [
-            {},
-            {"param1": None},
-            {"param1": ""},
-            {"param1": 0},
-            {"param1": []},
-            {"param1": {}, "param2": "value"},
-        ],
-    )
-    def test_initialize_parameters_edge_cases(self, strategy: PluginAgentStrategy, input_params) -> None:
-        result = strategy.initialize_parameters(input_params.copy())
-
-        for param in strategy.declaration.parameters:
-            assert param.name in result
-
-    def test_initialize_parameters_invalid_input_type(self, strategy: PluginAgentStrategy) -> None:
-        with pytest.raises(AttributeError):
-            strategy.initialize_parameters(None)
-
-
-# ============================================================
-# _invoke Tests
-# ============================================================
-
 
 class TestInvoke:
-    def test_invoke_success_all_arguments(self, strategy: PluginAgentStrategy, mocker: MockerFixture) -> None:
-        mock_manager = MagicMock()
-        mock_manager.invoke = MagicMock(return_value=iter(["msg1", "msg2"]))
+    @pytest.fixture
+    def echo_daemon(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Answer each daemon request with the package identifier and arguments it received, then DONE."""
 
-        mocker.patch(
-            "core.agent.strategy.plugin.PluginAgentClient",
-            return_value=mock_manager,
-        )
-
-        mock_convert = mocker.patch(
-            "core.agent.strategy.plugin.convert_parameters_to_plugin_format",
-            return_value={"converted": True},
-        )
-
-        result = list(
-            strategy._invoke(
-                params={"param1": "value"},
-                user_id="user_1",
-                conversation_id="conv_1",
-                app_id="app_1",
-                message_id="msg_1",
-                credentials=None,
+        def invoke(
+            client: PluginAgentClient,
+            *,
+            tenant_id: str,
+            user_id: str,
+            agent_provider: str,
+            agent_strategy: str,
+            agent_params: dict[str, object],
+            conversation_id: str | None,
+            app_id: str | None,
+            message_id: str | None,
+            context: PluginInvokeContext,
+        ) -> Generator[AgentInvokeMessage]:
+            yield _echo(
+                identifier=client._plugin_unique_identifier,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                agent_provider=agent_provider,
+                agent_strategy=agent_strategy,
+                agent_params=agent_params,
+                conversation_id=conversation_id,
+                app_id=app_id,
+                message_id=message_id,
+                context=context,
             )
+            yield DONE
+
+        monkeypatch.setattr(PluginAgentClient, "invoke", invoke)
+
+    @pytest.fixture
+    def unreachable_daemon(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            PluginAgentClient, "invoke", lambda *_args, **_kwargs: pytest.fail("no daemon request is expected")
         )
 
-        assert result == ["msg1", "msg2"]
-        mock_convert.assert_called_once()
-        mock_manager.invoke.assert_called_once()
-
-        call_kwargs = mock_manager.invoke.call_args.kwargs
-        assert call_kwargs["tenant_id"] == "tenant_123"
-        assert call_kwargs["user_id"] == "user_1"
-        assert call_kwargs["agent_provider"] == "provider_x"
-        assert call_kwargs["agent_strategy"] == "strategy_x"
-        assert call_kwargs["agent_params"] == {"converted": True}
-        assert call_kwargs["conversation_id"] == "conv_1"
-        assert call_kwargs["app_id"] == "app_1"
-        assert call_kwargs["message_id"] == "msg_1"
-        assert call_kwargs["context"] is not None
-
-    def test_invoke_with_credentials(self, strategy: PluginAgentStrategy, mocker: MockerFixture) -> None:
-        mock_manager = MagicMock()
-        mock_manager.invoke = MagicMock(return_value=iter([]))
-
-        mocker.patch(
-            "core.agent.strategy.plugin.PluginAgentClient",
-            return_value=mock_manager,
-        )
-
-        mocker.patch(
-            "core.agent.strategy.plugin.convert_parameters_to_plugin_format",
-            return_value={},
-        )
-
-        # Patch PluginInvokeContext to bypass pydantic validation
-        mock_context = MagicMock()
-        mocker.patch(
-            "core.agent.strategy.plugin.PluginInvokeContext",
-            return_value=mock_context,
-        )
-
-        credentials = MagicMock()
-
-        result = list(
-            strategy._invoke(
-                params={},
-                user_id="user_1",
-                credentials=credentials,
-            )
-        )
-
-        assert result == []
-        mock_manager.invoke.assert_called_once()
-
+    @pytest.mark.usefixtures("echo_daemon")
+    @pytest.mark.parametrize("tenant_id", ["tenant_123", "tenant_456"])
     @pytest.mark.parametrize(
-        ("conversation_id", "app_id", "message_id"),
+        ("conversation_id", "app_id", "message_id", "credentials"),
         [
-            (None, None, None),
-            ("conv", None, None),
-            (None, "app", None),
-            (None, None, "msg"),
+            ("conv_1", "app_1", "msg_1", None),
+            (None, None, None, InvokeCredentials(tool_credentials={"provider": "credential"})),
+            (None, None, None, None),
+            ("conv", None, None, None),
+            (None, "app", None, None),
+            (None, None, "msg", None),
         ],
     )
-    def test_invoke_optional_arguments(
-        self, strategy, mocker: MockerFixture, conversation_id, app_id, message_id
+    def test_invoke_forwards_all_arguments(
+        self,
+        tenant_id: str,
+        conversation_id: str | None,
+        app_id: str | None,
+        message_id: str | None,
+        credentials: InvokeCredentials | None,
     ) -> None:
-        mock_manager = MagicMock()
-        mock_manager.invoke = MagicMock(return_value=iter([]))
-
-        mocker.patch(
-            "core.agent.strategy.plugin.PluginAgentClient",
-            return_value=mock_manager,
-        )
-
-        mocker.patch(
-            "core.agent.strategy.plugin.convert_parameters_to_plugin_format",
-            return_value={},
-        )
+        strategy = _strategy(_parameter("param1"), _parameter("param2", default="fallback"), tenant_id=tenant_id)
 
         result = list(
-            strategy._invoke(
-                params={},
+            strategy.invoke(
+                params={"param1": "value"},
                 user_id="user_1",
                 conversation_id=conversation_id,
                 app_id=app_id,
                 message_id=message_id,
+                credentials=credentials,
             )
         )
 
-        assert result == []
-        mock_manager.invoke.assert_called_once()
+        assert result == [
+            _echo(
+                tenant_id=tenant_id,
+                agent_params={"param1": "value", "param2": "fallback"},
+                conversation_id=conversation_id,
+                app_id=app_id,
+                message_id=message_id,
+                context=PluginInvokeContext(credentials=credentials or InvokeCredentials()),
+            ),
+            DONE,
+        ]
 
-    def test_invoke_convert_raises_exception(self, strategy: PluginAgentStrategy, mocker: MockerFixture) -> None:
-        mocker.patch(
-            "core.agent.strategy.plugin.PluginAgentClient",
-            return_value=MagicMock(),
+    def test_invoke_returns_nothing_when_the_daemon_sends_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(PluginAgentClient, "invoke", lambda *_args, **_kwargs: iter(()))
+        strategy = _strategy(_parameter("param1"))
+
+        assert list(strategy.invoke(params={"param1": "value"}, user_id="user_1")) == []
+
+    @pytest.mark.usefixtures("echo_daemon")
+    def test_invoke_converts_parameters_to_plugin_format(self) -> None:
+        strategy = _strategy(_parameter("tools", type_=ParameterType.TOOLS_SELECTOR))
+        selector = ToolSelector(
+            provider_id="provider",
+            tool_name="search",
+            tool_description="Search",
+            tool_configuration={},
+            tool_parameters={},
         )
+        converted_selector: dict[str, object] = {
+            "dify_model_identity": "__dify__tool_selector__",
+            "provider_id": "provider",
+            "credential_id": None,
+            "tool_name": "search",
+            "tool_description": "Search",
+            "tool_configuration": {},
+            "tool_parameters": {},
+        }
 
-        mocker.patch(
-            "core.agent.strategy.plugin.convert_parameters_to_plugin_format",
-            side_effect=ValueError("conversion failed"),
-        )
+        assert list(strategy.invoke(params={"tools": [selector]}, user_id="user_1")) == [
+            _echo(
+                agent_params={"tools": [converted_selector]},
+                context=PluginInvokeContext(credentials=InvokeCredentials()),
+            ),
+            DONE,
+        ]
 
-        with pytest.raises(ValueError):
-            list(strategy._invoke(params={}, user_id="user_1"))
+    @pytest.mark.usefixtures("unreachable_daemon")
+    def test_invoke_rejects_a_missing_required_parameter_before_the_request(self) -> None:
+        strategy = _strategy(_parameter("param1", required=True))
 
-    def test_invoke_manager_raises_exception(self, strategy: PluginAgentStrategy, mocker: MockerFixture) -> None:
-        mock_manager = MagicMock()
-        mock_manager.invoke.side_effect = RuntimeError("invoke failed")
+        with pytest.raises(ValueError, match="tool parameter param1 not found in tool config"):
+            list(strategy.invoke(params={}, user_id="user_1"))
 
-        mocker.patch(
-            "core.agent.strategy.plugin.PluginAgentClient",
-            return_value=mock_manager,
-        )
+    @pytest.mark.usefixtures("unreachable_daemon")
+    def test_invoke_convert_raises_exception(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def convert(_parameters: dict[str, object]) -> dict[str, object]:
+            raise ValueError("conversion failed")
 
-        mocker.patch(
-            "core.agent.strategy.plugin.convert_parameters_to_plugin_format",
-            return_value={},
-        )
+        monkeypatch.setattr("core.agent.strategy.plugin.convert_parameters_to_plugin_format", convert)
 
-        with pytest.raises(RuntimeError):
-            list(strategy._invoke(params={}, user_id="user_1"))
+        with pytest.raises(ValueError, match="conversion failed"):
+            list(_strategy().invoke(params={}, user_id="user_1"))
+
+    def test_invoke_client_raises_exception(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def invoke(_client: PluginAgentClient, **_kwargs: object) -> Generator[AgentInvokeMessage]:
+            raise RuntimeError("invoke failed")
+
+        monkeypatch.setattr(PluginAgentClient, "invoke", invoke)
+
+        with pytest.raises(RuntimeError, match="invoke failed"):
+            list(_strategy().invoke(params={}, user_id="user_1"))
