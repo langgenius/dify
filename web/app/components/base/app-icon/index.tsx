@@ -4,7 +4,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { cva } from 'class-variance-authority'
 import { AgentFaceArt } from '@/app/components/base/agent-faces/art'
-import { resolveAppIcon } from './resolve'
+import { resolveAppIcon, resolvePlainCssBackground } from './resolve'
 
 export type AppIconProps = {
   icon?: StoredAppIcon | null
@@ -42,11 +42,9 @@ export default function AppIcon({
   className,
 }: AppIconProps) {
   const resolved = resolveAppIcon(icon)
-  const cssBackground = (value?: string | null) =>
-    value && !value.includes('/') ? value : undefined
   const background =
-    (resolved?.type === 'emoji' ? cssBackground(icon?.icon_background) : undefined) ||
-    cssBackground(fallback?.background) ||
+    (resolved?.type === 'emoji' ? resolved.background : undefined) ||
+    resolvePlainCssBackground(fallback?.background) ||
     '#FFEAD5'
 
   return (

@@ -1,8 +1,7 @@
-import type { CSSProperties } from 'react'
 import type { AgentFaceEntry } from './faces'
 import type { AgentFaceDetail } from './layers'
-import { getAgentFaceLayers } from './layers'
-import { resolveFaceStyle } from './palette'
+import { resolveAgentFaceRender } from './layers'
+import { faceSurfaceVars } from './palette'
 
 type AgentFaceArtProps = {
   face: AgentFaceEntry
@@ -20,7 +19,7 @@ export function AgentFaceArt({
   shape = 'circle',
 }: AgentFaceArtProps) {
   const { geometry } = face
-  const { surface } = resolveFaceStyle(face.defaultPalette, background)
+  const { surface, layers } = resolveAgentFaceRender(face, background, detail)
   const viewBox =
     detail === 'tiny'
       ? geometry.tinyViewBox
@@ -32,12 +31,7 @@ export function AgentFaceArt({
     <span
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 block size-full overflow-hidden rounded-[inherit]"
-      style={
-        {
-          '--face-surface-light': surface.light,
-          '--face-surface-dark': surface.dark,
-        } as CSSProperties
-      }
+      style={faceSurfaceVars(surface)}
     >
       <svg viewBox={viewBox} shapeRendering="geometricPrecision" className="block size-full">
         <rect
@@ -47,7 +41,7 @@ export function AgentFaceArt({
           height="28"
           className="fill-(--face-surface-light) dark:fill-(--face-surface-dark)"
         />
-        {getAgentFaceLayers(face, background, detail).map(({ d, fill }) => (
+        {layers.map(({ d, fill }) => (
           <path key={d} d={d} fill={fill} />
         ))}
       </svg>

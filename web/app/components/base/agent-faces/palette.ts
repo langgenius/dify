@@ -1,3 +1,5 @@
+import type { CSSProperties } from 'react'
+
 export const FACE_INK = '#0033FF' as const
 
 export const FACE_PALETTES = [
@@ -89,6 +91,9 @@ export type FaceSurface = (typeof FACE_SURFACES)[number]
 export type FaceSurfaceId = FaceSurface['id']
 export type FaceBackgroundToken = FacePaletteAccent | `${FacePaletteAccent}/${FaceSurface['light']}`
 
+const FACE_BACKGROUND_SEPARATOR = '/'
+const FACE_BACKGROUND_PATTERN = /^#[\da-f]{6}(?:\/#[\da-f]{6})?$/i
+
 function resolveFacePaletteByAccent(accent?: string | null): FacePalettePair | undefined {
   return FACE_PALETTES.find((pair) => pair.accent === accent?.toUpperCase())
 }
@@ -97,6 +102,24 @@ function resolveFaceSurface(surface?: string | null): FaceSurface | undefined {
   if (!surface) return undefined
   const upper = surface.toUpperCase()
   return FACE_SURFACES.find((item) => item.id === surface || item.light === upper)
+}
+
+/** Whether `value` uses the compound `accent/surface` encoding that is not a plain CSS color. */
+export function isCompoundFaceBackground(value: string): boolean {
+  return value.includes(FACE_BACKGROUND_SEPARATOR)
+}
+
+/** Whether `value` is a syntactically valid Agent Face `icon_background` token. */
+export function isAgentFaceBackground(value: string): boolean {
+  return FACE_BACKGROUND_PATTERN.test(value)
+}
+
+/** CSS custom properties driving light/dark surface fill for an Agent Face surface token. */
+export function faceSurfaceVars(surface: FaceSurface): CSSProperties {
+  return {
+    '--face-surface-light': surface.light,
+    '--face-surface-dark': surface.dark,
+  } as CSSProperties
 }
 
 /**
@@ -108,7 +131,9 @@ export function formatFaceBackground(
   surfaceId: FaceSurfaceId = DEFAULT_FACE_SURFACE.id,
 ): FaceBackgroundToken {
   const surface = resolveFaceSurface(surfaceId) ?? DEFAULT_FACE_SURFACE
-  return surface.id === DEFAULT_FACE_SURFACE.id ? accent : `${accent}/${surface.light}`
+  return surface.id === DEFAULT_FACE_SURFACE.id
+    ? accent
+    : `${accent}${FACE_BACKGROUND_SEPARATOR}${surface.light}`
 }
 
 export function parseFaceBackground(background?: string | null): {
@@ -116,7 +141,7 @@ export function parseFaceBackground(background?: string | null): {
   surface?: FaceSurface
 } {
   if (!background) return {}
-  const parts = background.trim().split('/')
+  const parts = background.trim().split(FACE_BACKGROUND_SEPARATOR)
   if (parts.length > 2) return {}
   const [accentPart, surfacePart] = parts
   return {

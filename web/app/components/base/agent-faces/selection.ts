@@ -1,12 +1,13 @@
-import type { AgentFaceEntry, AgentFaceId } from './faces'
+import type { AgentFaceEntry, AgentFaceIcon, AgentFaceId } from './faces'
 import type { FaceBackgroundToken, FacePaletteAccent, FaceSurfaceId } from './palette'
-import { formatAgentFaceIcon, getAgentFaces, parseAgentFaceId } from './faces'
+import { formatAgentFaceIcon, getAgentFaceByIcon, getAgentFaces, parseAgentFaceId } from './faces'
 import {
   DEFAULT_FACE_SURFACE,
   FACE_PALETTES,
   FACE_SURFACES,
   formatFaceBackground,
   parseFaceBackground,
+  resolveFaceStyle,
 } from './palette'
 
 /** One face for each of 20 eye and antenna pairs, in gallery order. */
@@ -17,6 +18,39 @@ const CURATED_FACE_INDEXES = [
 export function getCuratedAgentFaces(): AgentFaceEntry[] {
   const faces = getAgentFaces()
   return CURATED_FACE_INDEXES.map((index) => faces[index]!)
+}
+
+export type FaceIconDraft = {
+  readonly icon: AgentFaceIcon
+  readonly background: FaceBackgroundToken
+}
+
+/**
+ * Resolves the initial face draft for a picker session from an optional committed icon,
+ * or picks an unused anti-collision face when opening from a non-face icon.
+ */
+export function createInitialFaceDraft({
+  icon,
+  background,
+  usedFaceIds,
+}: {
+  icon?: string | null
+  background?: string | null
+  usedFaceIds?: readonly AgentFaceId[]
+}): FaceIconDraft {
+  const existingFace = getAgentFaceByIcon(icon)
+  if (existingFace) {
+    const { palette, surface } = resolveFaceStyle(existingFace.defaultPalette, background)
+    return {
+      icon: formatAgentFaceIcon(existingFace.id),
+      background: formatFaceBackground(palette.accent, surface.id),
+    }
+  }
+  const picked = pickAntiCollisionAgentFace({ usedFaceIds })
+  return {
+    icon: picked.icon,
+    background: picked.background,
+  }
 }
 
 const pickRandom = <T>(items: readonly T[]) => items[Math.floor(Math.random() * items.length)]!

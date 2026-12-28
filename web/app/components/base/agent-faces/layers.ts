@@ -1,17 +1,16 @@
 import type { AgentFaceEntry } from './faces'
+import type { FacePalettePair, FaceSurface } from './palette'
 import { FACE_INK, resolveFaceStyle } from './palette'
 
 export type AgentFaceDetail = 'full' | 'compact' | 'tiny'
 
 type AgentFaceLayer = { readonly d: string; readonly fill: string }
 
-/** The painted shapes of a face, bottom to top. Every renderer draws these on its own paper. */
-export function getAgentFaceLayers(
+function buildAgentFaceLayers(
   face: AgentFaceEntry,
-  background: string | null | undefined,
+  palette: FacePalettePair,
   detail: AgentFaceDetail,
 ): AgentFaceLayer[] {
-  const { palette } = resolveFaceStyle(face.defaultPalette, background)
   const { geometry } = face
   return [
     { d: detail === 'tiny' ? '' : geometry.bodyPath, fill: palette.layer },
@@ -21,12 +20,23 @@ export function getAgentFaceLayers(
   ].filter(({ d }) => d)
 }
 
+/** Resolves the paper surface and bottom-to-top vector layers for a face in one pass. */
+export function resolveAgentFaceRender(
+  face: AgentFaceEntry,
+  background: string | null | undefined,
+  detail: AgentFaceDetail,
+): { surface: FaceSurface; layers: AgentFaceLayer[] } {
+  const { palette, surface } = resolveFaceStyle(face.defaultPalette, background)
+  return {
+    surface,
+    layers: buildAgentFaceLayers(face, palette, detail),
+  }
+}
+
 /** A standalone SVG document, for places that take an image URL instead of React elements. */
 export function renderAgentFaceSvg(face: AgentFaceEntry, background?: string | null) {
-  const { surface } = resolveFaceStyle(face.defaultPalette, background)
+  const { surface, layers } = resolveAgentFaceRender(face, background, 'tiny')
   const [x, y, width, height] = face.geometry.tinyViewBox.split(' ')
-  const layers = getAgentFaceLayers(face, background, 'tiny')
-    .map(({ d, fill }) => `<path d="${d}" fill="${fill}"/>`)
-    .join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${face.geometry.tinyViewBox}"><rect x="${x}" y="${y}" width="${width}" height="${height}" rx="4" fill="${surface.light}"/>${layers}</svg>`
+  const paths = layers.map(({ d, fill }) => `<path d="${d}" fill="${fill}"/>`).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${face.geometry.tinyViewBox}"><rect x="${x}" y="${y}" width="${width}" height="${height}" rx="4" fill="${surface.light}"/>${paths}</svg>`
 }
