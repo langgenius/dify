@@ -1,8 +1,10 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from core.workflow.file_reference import build_file_reference
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
@@ -102,8 +104,10 @@ def test_message_files_with_session_uses_caller_session(
     unbound_session_factory: sessionmaker[Session],
     sqlite_session_factory: sessionmaker[Session],
     sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert unbound_session_factory is not sqlite_session_factory
+    monkeypatch.setattr(dify_config, "FILES_URL", "https://files.example.com")
     app = _create_app(sqlite_session)
     upload = _create_upload_file(sqlite_session, app.tenant_id, "upload.txt")
     message_id = str(uuid4())
@@ -137,7 +141,7 @@ def test_message_files_with_session_uses_caller_session(
                 created_by_role=CreatorUserRole.ACCOUNT,
                 created_by=str(uuid4()),
                 belongs_to=MessageFileBelongsTo.ASSISTANT,
-                upload_file_id=None,
+                upload_file_id=upload.id,
                 url="https://example.com/upload.txt",
             ),
             MessageFile(
