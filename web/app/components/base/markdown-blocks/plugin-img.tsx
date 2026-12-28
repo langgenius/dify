@@ -1,4 +1,4 @@
-import type { SimplePluginInfo } from '../markdown/streamdown-wrapper'
+import type { SimplePluginInfo } from '@/app/components/base/markdown/streamdown-wrapper'
 /**
  * @fileoverview Img component for rendering <img> tags in Markdown.
  * Extracted from the main markdown renderer for modularity.
@@ -27,7 +27,7 @@ export const PluginImg = memo<ImgProps>(({ src, pluginInfo }) => {
     return getMarkdownImageURL(src, pluginId)
   }, [blobUrl, pluginId, src])
 
-  const srcs = useMemo(() => [imageUrl], [imageUrl])
+  const srcs = [imageUrl]
 
   return (
     <div className="markdown-img-wrapper">

@@ -1,5 +1,3 @@
-'use client'
-
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
@@ -152,7 +150,7 @@ export function ServiceApiAccessCard({ agentId }: { agentId: string }) {
             rel="noopener noreferrer"
             className={buttonVariants({
               variant: 'secondary',
-              size: 'medium',
+              size: 'md',
               className: 'flex items-center gap-1 px-3',
             })}
           >

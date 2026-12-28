@@ -22,7 +22,12 @@ from models.workflow import (
 from repositories.file.reference_queries import candidate_batches, payload_reference_predicate
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.entities.upload_file import UploadFileReferenceCandidate
-from services.file_reference_parser import TextLinkedUploadFileId, referenced_candidate_ids, trusted_upload_file_ids
+from services.file_reference_parser import (
+    TextFileReferenceId,
+    TextLinkedUploadFileId,
+    referenced_candidate_ids,
+    trusted_upload_file_ids,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -54,25 +59,38 @@ def lock_new_workflow_upload_file_references(
     tenant_id: str,
     previous_payloads: Iterable[object] = (),
     current_payloads: Iterable[object] = (),
+    previous_result_payloads: Iterable[object] = (),
+    current_result_payloads: Iterable[object] = (),
     direct_upload_file_ids: Iterable[str] = (),
     optional_upload_file_ids: Sequence[str] = (),
 ) -> set[str]:
-    """Fence UploadFiles newly referenced by one workflow-domain mutation.
+    """Fence new file references in one workflow-domain write transaction.
 
     Existing payload references are deliberately excluded so unrelated updates to
     historical workflow rows do not fail merely because one old reference no
-    longer resolves.  Direct relation-table ids are always new associations at
-    the call sites using this helper.
+    longer resolves. Use result payloads for execution outputs and execution data
+    that may contain untyped references to tool artifacts. A new explicit upload
+    reference must still be validated if the previous value was text-only.
+    Direct upload IDs always require validation. Return locked UploadFile IDs;
+    an unresolved required reference raises UploadFileReferenceNotFoundError.
     """
 
-    previous_ids = trusted_upload_file_ids([_decode_payload(payload) for payload in previous_payloads])
-    current_ids = trusted_upload_file_ids([_decode_payload(payload) for payload in current_payloads])
-    previous_required = {file_id for file_id in previous_ids if not isinstance(file_id, TextLinkedUploadFileId)}
-    # A preview link does not authorize attaching that id as a structured file later.
+    previous_ids = trusted_upload_file_ids(
+        [_decode_payload(payload) for payload in previous_payloads],
+        execution_results=[_decode_payload(payload) for payload in previous_result_payloads],
+    )
+    current_ids = trusted_upload_file_ids(
+        [_decode_payload(payload) for payload in current_payloads],
+        execution_results=[_decode_payload(payload) for payload in current_result_payloads],
+    )
+    previous_checked = {file_id for file_id in previous_ids if not isinstance(file_id, TextLinkedUploadFileId)}
+    previous_required = {file_id for file_id in previous_checked if not isinstance(file_id, TextFileReferenceId)}
     new_ids = [
         file_id
         for file_id in current_ids
-        if file_id not in (previous_ids if isinstance(file_id, TextLinkedUploadFileId) else previous_required)
+        if file_id not in previous_required
+        and (not isinstance(file_id, TextFileReferenceId) or file_id not in previous_checked)
+        and (not isinstance(file_id, TextLinkedUploadFileId) or file_id not in previous_ids)
     ]
     new_ids.extend(file_id for file_id in direct_upload_file_ids if file_id)
     if not new_ids and not optional_upload_file_ids:

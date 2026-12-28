@@ -17,7 +17,7 @@ import { FieldValidityDemo } from './demos/validity'
 
 - Use `Field` when one control needs a shared `name`, a label, a description, validation or an error. Group several related controls with [`Fieldset`](/components/fieldset), and submit fields together with a [`Form`](/components/form).
 - A `Field` describes one control. A composite that renders its own controls, such as a picker with controls in its popup, does not go inside one.
-- Name the control with a visible `FieldLabel`: text inputs, `Textarea`, input-based `Combobox` and `Autocomplete`, a single `Checkbox`, `Switch` and `NumberField`. `Select`, `Slider` and the date and time pickers use their own label parts. A `placeholder` or a tooltip is never the only name.
+- Name the control with a visible `FieldLabel`: text inputs, `Textarea`, `Combobox` and `Autocomplete`, a single `Checkbox`, `Switch` and `NumberField`. `Select`, `Slider` and the date and time pickers use their own label parts. A `placeholder` or a tooltip is never the only name.
 - `FieldDescription` and `FieldError` describe the control through `aria-describedby`. Do not add a second label or a competing description to the control.
 - Set `name` on the `Field`. It keys the value in the submitted form values and the server errors that `Form` maps back to the field.
 - Pick one source of validity per rule: native constraint attributes such as `required`, `type` and `minLength`; a `validate` function; or `Form` `errors` from the server. When application code owns validity, set `invalid` on the `Field` and render `FieldError match` only while it is invalid.

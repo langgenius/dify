@@ -10,7 +10,6 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.console.explore.workflow as workflow_module
-import services.app_task_service as app_task_module
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
@@ -137,7 +136,6 @@ def runtime(
         app_tasks=AppTaskControlService(redis_client=stop_redis),
     )
     monkeypatch.setattr(workflow_module, "application_services", lambda: services)
-    monkeypatch.setattr(type(app_task_module.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
     harness.api.add_resource(
         workflow_module.InstalledAppWorkflowRunApi,
         "/installed-apps/<uuid:installed_app_id>/workflows/run",
@@ -229,19 +227,21 @@ def test_workflow_run_preserves_stream_bytes_headers_and_closes_on_completion_or
     runtime.response = chunks()
     response = harness.app.test_client().post(_url(harness), json={"inputs": {}}, buffered=False)
 
-    assert response.status_code == 200
-    assert dict(response.headers) == {"Content-Type": "text/event-stream; charset=utf-8"}
-    if consume_all:
-        assert (
-            response.data
-            == (
-                'data: {"event":"workflow_started"}\n\ndata: {"event":"workflow_finished","answer":"你好"}\n\n'
-            ).encode()
-        )
-    else:
-        assert next(iter(response.response)) == b'data: {"event":"workflow_started"}\n\n'
-        assert closed == []
-    response.close()
+    with response:
+        assert response.status_code == 200
+        assert response.headers["Content-Type"] == "text/event-stream; charset=utf-8"
+        assert response.headers["Cache-Control"] == "no-cache"
+        assert response.headers["X-Accel-Buffering"] == "no"
+        if consume_all:
+            assert (
+                response.data
+                == (
+                    'data: {"event":"workflow_started"}\n\ndata: {"event":"workflow_finished","answer":"你好"}\n\n'
+                ).encode()
+            )
+        else:
+            assert next(iter(response.response)) == b'data: {"event":"workflow_started"}\n\n'
+            assert closed == []
     assert closed == [True]
     assert runtime.calls == [_RuntimeCall(harness.target_app.id, harness.account.id, {"inputs": {}}, True)]
     runtime.assert_usage_unchanged()

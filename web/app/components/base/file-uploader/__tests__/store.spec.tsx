@@ -24,7 +24,9 @@ function FileSelection({ name }: { name: string }) {
       <output aria-label={`${name} files`}>
         {files.map((file) => file.name).join(', ') || 'Empty'}
       </output>
-      <button onClick={() => store.getState().setFiles([])}>Clear {name}</button>
+      <button type="button" onClick={() => store.getState().setFiles([])}>
+        Clear {name}
+      </button>
     </section>
   )
 }

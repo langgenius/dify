@@ -1,5 +1,5 @@
-'use client'
 import type { MeterTone } from '@langgenius/dify-ui/meter'
+import type { ReactNode } from 'react'
 import type { BillingQuota } from '../quota'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
@@ -20,7 +20,10 @@ type Props = {
   iconClassName?: string
   name: string
   tooltip?: string
-  quota: BillingQuota
+  quota: BillingQuota | undefined
+  /** Takes the place of the usage while there is no quota. */
+  fallback?: ReactNode
+  unlimitedText?: string
   unit?: string
   // Props for the 50MB threshold display logic
   storageMode?: boolean
@@ -36,20 +39,55 @@ export function UsageInfo({
   name,
   tooltip,
   quota,
+  fallback,
+  storageTooltip,
+  ...usageProps
+}: Props) {
+  const storageHelp =
+    quota && quota.limit !== 'unlimited' && usageProps.storageMode && !usageProps.usageUnknown
+      ? storageTooltip
+      : undefined
+
+  return (
+    <UsageCard className={className}>
+      {iconClassName ? <UsageCardIcon className={iconClassName} /> : null}
+      <UsageCardHeader>
+        <UsageCardLabel>{name}</UsageCardLabel>
+        {tooltip || storageHelp ? (
+          <UsageCardHelp>
+            {tooltip ? <p>{tooltip}</p> : null}
+            {storageHelp ? <p>{storageHelp}</p> : null}
+          </UsageCardHelp>
+        ) : null}
+      </UsageCardHeader>
+      {quota ? <QuotaUsage quota={quota} {...usageProps} /> : fallback}
+    </UsageCard>
+  )
+}
+
+type QuotaUsageProps = Pick<
+  Props,
+  'unlimitedText' | 'unit' | 'storageMode' | 'storageThreshold' | 'isSandboxPlan' | 'usageUnknown'
+> & {
+  quota: BillingQuota
+}
+
+function QuotaUsage({
+  quota,
+  unlimitedText,
   unit = '',
   storageMode = false,
   storageThreshold = 50,
-  storageTooltip,
   isSandboxPlan = false,
   usageUnknown = false,
-}: Props) {
+}: QuotaUsageProps) {
   const { t } = useTranslation(['billing'])
   const { usage, limit, resetInDays } = quota
 
-  const isBelowThreshold = !usageUnknown && storageMode && usage < storageThreshold
-  const isSandboxFull = !usageUnknown && storageMode && isSandboxPlan && usage >= storageThreshold
-  const storageHelp = !usageUnknown && storageMode ? storageTooltip : undefined
   const isUnlimited = limit === 'unlimited'
+  const isStorageThresholdShown = !usageUnknown && !isUnlimited && storageMode
+  const isBelowThreshold = isStorageThresholdShown && usage < storageThreshold
+  const isSandboxFull = isStorageThresholdShown && isSandboxPlan && usage >= storageThreshold
 
   const shownUsage = isSandboxFull ? storageThreshold : usage
   const shownTotal = isUnlimited
@@ -70,20 +108,12 @@ export function UsageInfo({
   const tone: MeterTone = ratio >= 1 ? 'error' : ratio >= 0.8 ? 'warning' : 'neutral'
 
   return (
-    <UsageCard className={className}>
-      {iconClassName ? <UsageCardIcon className={iconClassName} /> : null}
-      <UsageCardHeader>
-        <UsageCardLabel>{name}</UsageCardLabel>
-        {tooltip || storageHelp ? (
-          <UsageCardHelp>
-            {tooltip ? <p>{tooltip}</p> : null}
-            {storageHelp ? <p>{storageHelp}</p> : null}
-          </UsageCardHelp>
-        ) : null}
-      </UsageCardHeader>
+    <>
       <UsageCardValue>
         {usageUnknown ? (
           <span>--</span>
+        ) : isUnlimited ? (
+          <span>{unlimitedText ?? shownTotal}</span>
         ) : (
           <div className="flex items-center gap-1">
             <span>{isBelowThreshold ? `< ${storageThreshold}` : shownUsage}</span>
@@ -118,6 +148,6 @@ export function UsageInfo({
           aria-valuetext={`${shownUsage} / ${shownTotal}`}
         />
       )}
-    </UsageCard>
+    </>
   )
 }

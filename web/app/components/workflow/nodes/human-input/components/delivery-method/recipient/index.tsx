@@ -4,7 +4,7 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { currentWorkspaceAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -55,13 +55,17 @@ const Recipient = ({ data, onChange }: Props) => {
     )
   }
 
-  const handleDelete = (recipient: RecipientItem) => {
+  const handleDelete = (recipients: RecipientItem[]) => {
     onChange(
       produce(data, (draft) => {
-        if (recipient.type === 'member')
-          draft.items = draft.items.filter((item) => item.user_id !== recipient.user_id)
-        else if (recipient.type === 'external')
-          draft.items = draft.items.filter((item) => item.email !== recipient.email)
+        draft.items = draft.items.filter(
+          (item) =>
+            !recipients.some((recipient) =>
+              recipient.type === 'member'
+                ? item.user_id === recipient.user_id
+                : item.email === recipient.email,
+            ),
+        )
       }),
     )
   }
@@ -83,6 +87,7 @@ const Recipient = ({ data, onChange }: Props) => {
               value={data.items}
               email={userProfileEmail}
               list={accounts}
+              labelId={titleId}
               onSelect={handleMemberSelect}
             />
           </div>
@@ -122,4 +127,4 @@ const Recipient = ({ data, onChange }: Props) => {
   )
 }
 
-export default memo(Recipient)
+export default Recipient

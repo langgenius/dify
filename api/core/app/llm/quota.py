@@ -11,7 +11,6 @@ from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
 from core.credit_usage import (
@@ -22,13 +21,14 @@ from core.credit_usage import (
     normalize_credit_usage_app_type,
     normalize_credit_usage_created_by,
 )
+from core.db.session_factory import session_factory
 from core.entities.model_entities import ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration, configuration_for_model
-from core.entities.provider_entities import ProviderQuotaType, QuotaUnit
+from core.entities.provider_entities import QuotaUnit
 from core.errors.error import QuotaExceededError
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
-from extensions.ext_database import db
+from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
@@ -322,7 +322,7 @@ def _deduct_free_model_quota(
 ) -> None:
     """Deduct FREE provider quota, capping at the limit before reporting exhaustion."""
     quota_exceeded = False
-    with sessionmaker(bind=db.engine).begin() as session:
+    with session_factory.create_session() as session, session.begin():
         provider_record = session.scalar(
             select(Provider)
             .where(

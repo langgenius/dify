@@ -1,5 +1,3 @@
-'use client'
-
 import { Tabs, TabsPanel } from '@langgenius/dify-ui/tabs'
 import { parseAsString, parseAsStringLiteral, useQueryState } from 'nuqs'
 import { useState } from 'react'

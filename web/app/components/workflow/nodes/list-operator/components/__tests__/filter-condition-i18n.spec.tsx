@@ -1,14 +1,15 @@
 import { act, render, screen } from '@testing-library/react'
 import { Suspense } from 'react'
-import { I18nClientProvider } from '@/app/components/provider/i18n'
 import { changeLanguage } from '@/i18n/client'
 import english from '@/i18n/locales/en-US/workflow-integrations.json'
 import chinese from '@/i18n/locales/zh-Hans/workflow-integrations.json'
+import { I18nClientProvider } from '@/test/i18n-provider'
 import { VarType } from '../../../../types'
 import { ComparisonOperator } from '../../../if-else/types'
 import FilterCondition from '../filter-condition'
 
 vi.unmock('react-i18next')
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 
 vi.mock('@/app/components/workflow/nodes/_base/hooks/use-available-var-list', () => ({
   default: () => ({ availableVars: [], availableNodesWithParent: [] }),
