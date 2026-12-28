@@ -53,6 +53,8 @@ def enable_annotation_reply_task(
 
         if not app:
             logger.info(click.style(f"App not found: {app_id}", fg="red"))
+            # Release the SQL connection before writing the result to Redis.
+            session.close()
             redis_client.setex(f"enable_app_annotation_job_{job_id}", 600, "error")
             redis_client.expire(annotation_reply_job_owner_key(action="enable", job_id=job_id), 600)
             redis_client.setex(f"enable_app_annotation_error_{job_id}", 600, f"App not found: {app_id}")
