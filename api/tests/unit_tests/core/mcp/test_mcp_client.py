@@ -11,7 +11,7 @@ import httpx
 import pytest
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.entities.mcp_provider import MCPProviderEntity
 from core.mcp.auth_client import MCPClientWithAuthRetry
@@ -601,12 +601,15 @@ class TestMCPClientWithAuthRetry:
         )
 
     @pytest.fixture
-    def auth_client(self, provider: MCPProviderEntity) -> MCPClientWithAuthRetry:
+    def auth_client(
+        self, provider: MCPProviderEntity, sqlite_session_factory: sessionmaker[Session]
+    ) -> MCPClientWithAuthRetry:
         client = MCPClientWithAuthRetry(
             server_url="http://test.example.com",
             headers={"Authorization": "Bearer old-token"},
             provider_entity=provider,
             authorization_code="test-code",
+            session_factory=sqlite_session_factory,
         )
         return client
 

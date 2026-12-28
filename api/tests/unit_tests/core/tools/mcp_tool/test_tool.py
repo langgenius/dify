@@ -2,19 +2,26 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import shutil
 from collections.abc import Callable, Iterator
 from decimal import Decimal
-from typing import Any
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import TracebackType
+from typing import Any, Self
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
+from flask import Flask
+from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom
-from core.entities.mcp_provider import IdentityMode
+from core.entities.mcp_provider import IdentityMode, MCPProviderEntity
 from core.helper import encrypter
+from core.mcp.mcp_client import MCPToolArguments
 from core.mcp.types import (
     AudioContent,
     BlobResourceContents,
@@ -31,9 +38,13 @@ from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvo
 from core.tools.errors import ToolInvokeError
 from core.tools.mcp_tool.tool import MCPTool
 from enums import DeploymentEdition
+from extensions.ext_key_provider import key_provider_manager
+from extensions.ext_storage import storage
 from graphon.model_runtime.entities.llm_entities import LLMUsage
+from models.account import Tenant
 from models.tools import MCPToolProvider
 from services.tools.tools_transform_service import ToolTransformService
+from tests.helpers.unit.config_override import config_overrides_context
 
 """MCP tool tests using real SQLite sessions for the ORM invocation contract."""
 
@@ -101,6 +112,59 @@ def _build_forwarding_tool(*, mode: IdentityMode = IdentityMode.IDP_TOKEN) -> MC
         server_identifier="mcp_server",
         identity_mode=mode,
     )
+
+
+class _FakeMCPClient:
+    def __init__(self, server_url: str, factory: _FakeMCPClientFactory) -> None:
+        self.server_url = server_url
+        self.factory = factory
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        return None
+
+    def invoke_tool(self, tool_name: str, tool_args: MCPToolArguments) -> CallToolResult:
+        self.factory.invoked_tool_names.append(tool_name)
+        self.factory.invoked_tool_args.append(tool_args)
+        if self.factory.observed_session is not None:
+            self.factory.transaction_active_at_io.append(self.factory.observed_session.in_transaction())
+        return CallToolResult(content=[TextContent(type="text", text="ok")])
+
+
+class _FakeMCPClientFactory:
+    def __init__(self, observed_session: Session | None = None) -> None:
+        self.observed_session = observed_session
+        self.server_urls: list[str] = []
+        self.invoked_tool_names: list[str] = []
+        self.invoked_tool_args: list[MCPToolArguments] = []
+        self.transaction_active_at_io: list[bool] = []
+        self.configurations: list[
+            tuple[dict[str, str], float | None, float | None, MCPProviderEntity, bool, sessionmaker[Session]]
+        ] = []
+
+    def __call__(
+        self,
+        *,
+        server_url: str,
+        headers: dict[str, str],
+        timeout: float | None,
+        sse_read_timeout: float | None,
+        provider_entity: MCPProviderEntity,
+        forward_identity_active: bool,
+        session_factory: sessionmaker[Session],
+    ) -> _FakeMCPClient:
+        self.server_urls.append(server_url)
+        self.configurations.append(
+            (headers, timeout, sse_read_timeout, provider_entity, forward_identity_active, session_factory)
+        )
+        return _FakeMCPClient(server_url, self)
 
 
 class TestMcpToolCases:
@@ -347,46 +411,98 @@ class TestMcpToolCases:
 
     @staticmethod
     def test_invoke_remote_mcp_tool_reads_provider_through_caller_session(
-        sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+        sqlite_engine: Engine,
+        sqlite_session_factory: sessionmaker[Session],
+        tmp_path: Path,
     ) -> None:
-        """The provider lookup uses the caller-owned session and its bind."""
+        """Invocation reads the provider from the caller's bind, not the global factory."""
         tenant_id = str(uuid4())
-        server_url = "https://mcp.example.com/mcp"
-        sqlite_session.add(
-            MCPToolProvider(
-                name="Docs MCP",
-                server_identifier="mcp_server",
-                server_url=server_url,
-                server_url_hash=hashlib.sha256(server_url.encode()).hexdigest(),
-                tenant_id=tenant_id,
-                user_id=str(uuid4()),
-                icon=None,
-            )
-        )
-        sqlite_session.commit()
-        monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant_id, token: token)
-        tool = MCPTool(
-            entity=ToolEntity(
-                identity=ToolIdentity(
-                    author="author",
-                    name="remote-tool",
-                    label=I18nObject(en_US="remote-tool"),
-                    provider="provider-id",
+        caller_server_url = "https://caller.example.com/mcp"
+        global_server_url = "https://global.example.com/mcp"
+        database_path = sqlite_engine.url.database
+        assert isinstance(database_path, str)
+        caller_database_path = tmp_path / "caller.db"
+        shutil.copyfile(database_path, caller_database_path)
+        caller_engine = create_engine(f"sqlite:///{caller_database_path.as_posix()}")
+        caller_session_factory = sessionmaker(bind=caller_engine, expire_on_commit=False)
+        previous_storage = storage.__dict__.copy()
+        previous_key_provider = key_provider_manager._provider
+        try:
+            with (
+                TemporaryDirectory(prefix="mcp-tool-keys-") as storage_path,
+                config_overrides_context(
+                    KEY_PROVIDER_TYPE="local",
+                    STORAGE_TYPE="local",
+                    STORAGE_LOCAL_PATH=storage_path,
                 ),
-                parameters=[],
-                output_schema={},
-            ),
-            runtime=ToolRuntime(tenant_id=tenant_id, invoke_from=InvokeFrom.DEBUGGER),
-            tenant_id=tenant_id,
-            icon="icon.svg",
-            server_url=server_url,
-            server_identifier="mcp_server",
-        )
-        result = CallToolResult(content=[TextContent(type="text", text="ok")])
+            ):
+                test_app = Flask(__name__)
+                storage.init_app(test_app)
+                key_provider_manager.init_app(test_app)
+                with sqlite_session_factory.begin() as tenant_seed_session:
+                    tenant = Tenant(name="MCP Tool Workspace")
+                    tenant.id = tenant_id
+                    tenant_seed_session.add(tenant)
+                    tenant_seed_session.flush()
+                    tenant.encrypt_public_key = key_provider_manager.provider.generate_key_pair(tenant.id)
+                tenant_public_key = tenant.encrypt_public_key
+                with caller_session_factory.begin() as caller_seed_session:
+                    caller_tenant = Tenant(name="MCP Tool Workspace", encrypt_public_key=tenant_public_key)
+                    caller_tenant.id = tenant_id
+                    caller_seed_session.add(caller_tenant)
+                    caller_seed_session.add(
+                        MCPToolProvider(
+                            name="Caller Docs MCP",
+                            server_identifier="mcp_server",
+                            server_url=encrypter.encrypt_token(tenant_id, caller_server_url),
+                            server_url_hash=hashlib.sha256(caller_server_url.encode()).hexdigest(),
+                            tenant_id=tenant_id,
+                            user_id=str(uuid4()),
+                            icon=None,
+                        )
+                    )
+                with sqlite_session_factory.begin() as global_seed_session:
+                    global_seed_session.add(
+                        MCPToolProvider(
+                            name="Global Docs MCP",
+                            server_identifier="mcp_server",
+                            server_url=encrypter.encrypt_token(tenant_id, global_server_url),
+                            server_url_hash=hashlib.sha256(global_server_url.encode()).hexdigest(),
+                            tenant_id=tenant_id,
+                            user_id=str(uuid4()),
+                            icon=None,
+                        )
+                    )
+                with caller_session_factory() as caller_session:
+                    fake_client_factory = _FakeMCPClientFactory(observed_session=caller_session)
+                    tool = MCPTool(
+                        entity=ToolEntity(
+                            identity=ToolIdentity(
+                                author="author",
+                                name="remote-tool",
+                                label=I18nObject(en_US="remote-tool"),
+                                provider="provider-id",
+                            ),
+                            parameters=[],
+                            output_schema={},
+                        ),
+                        runtime=ToolRuntime(tenant_id=tenant_id, invoke_from=InvokeFrom.DEBUGGER),
+                        tenant_id=tenant_id,
+                        icon="icon.svg",
+                        server_url=caller_server_url,
+                        server_identifier="mcp_server",
+                        mcp_client_factory=fake_client_factory,
+                    )
+                    result = tool.invoke_remote_mcp_tool({}, session=caller_session)
 
-        with patch("core.tools.mcp_tool.tool.MCPClientWithAuthRetry") as client_cls:
-            client_cls.return_value.__enter__.return_value.invoke_tool.return_value = result
-            assert tool.invoke_remote_mcp_tool({}, session=sqlite_session) is result
+                assert result.content == [TextContent(type="text", text="ok")]
+                assert fake_client_factory.server_urls == [caller_server_url]
+                assert fake_client_factory.transaction_active_at_io == [False]
+        finally:
+            caller_engine.dispose()
+            storage.__dict__.clear()
+            storage.__dict__.update(previous_storage)
+            key_provider_manager._provider = previous_key_provider
 
 
 def _make_mcp_tool(output_schema: dict[str, Any] | None = None) -> MCPTool:

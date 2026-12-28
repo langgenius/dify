@@ -5,14 +5,17 @@ import json
 import logging
 from collections.abc import Generator, Mapping
 from copy import deepcopy
-from typing import Any, cast, override
+from types import TracebackType
+from typing import Any, Protocol, Self, cast, override
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.entities.mcp_provider import IdentityMode
+from core.db.session_factory import sessionmaker_for
+from core.entities.mcp_provider import IdentityMode, MCPProviderEntity
 from core.mcp.auth_client import MCPClientWithAuthRetry
 from core.mcp.error import MCPConnectionError
+from core.mcp.mcp_client import MCPToolArguments
 from core.mcp.types import (
     AudioContent,
     BlobResourceContents,
@@ -54,6 +57,54 @@ def schema_accepts_multiple_types(schema: Mapping[str, Any]) -> bool:
     return len(type_names) > 1
 
 
+class _MCPClientHandle(Protocol):
+    def __enter__(self) -> Self: ...
+
+    def __exit__(
+        self,
+        exc_type: type | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None: ...
+
+    def invoke_tool(self, tool_name: str, tool_args: MCPToolArguments) -> CallToolResult: ...
+
+
+class _MCPClientFactory(Protocol):
+    def __call__(
+        self,
+        *,
+        server_url: str,
+        headers: dict[str, str],
+        timeout: float | None,
+        sse_read_timeout: float | None,
+        provider_entity: MCPProviderEntity,
+        forward_identity_active: bool,
+        session_factory: sessionmaker[Session],
+    ) -> _MCPClientHandle: ...
+
+
+def _default_mcp_client_factory(
+    *,
+    server_url: str,
+    headers: dict[str, str],
+    timeout: float | None,
+    sse_read_timeout: float | None,
+    provider_entity: MCPProviderEntity,
+    forward_identity_active: bool,
+    session_factory: sessionmaker[Session],
+) -> MCPClientWithAuthRetry:
+    return MCPClientWithAuthRetry(
+        server_url=server_url,
+        headers=headers,
+        timeout=timeout,
+        sse_read_timeout=sse_read_timeout,
+        provider_entity=provider_entity,
+        forward_identity_active=forward_identity_active,
+        session_factory=session_factory,
+    )
+
+
 class MCPTool(Tool):
     def __init__(
         self,
@@ -67,6 +118,7 @@ class MCPTool(Tool):
         timeout: float | None = None,
         sse_read_timeout: float | None = None,
         identity_mode: IdentityMode = IdentityMode.OFF,
+        mcp_client_factory: _MCPClientFactory | None = None,
     ):
         super().__init__(entity, runtime)
         self.tenant_id = tenant_id
@@ -77,6 +129,9 @@ class MCPTool(Tool):
         self.timeout = timeout
         self.sse_read_timeout = sse_read_timeout
         self.identity_mode: IdentityMode = identity_mode
+        self._mcp_client_factory: _MCPClientFactory = (
+            mcp_client_factory if mcp_client_factory is not None else _default_mcp_client_factory
+        )
         self._latest_usage = LLMUsage.empty_usage()
 
     @override
@@ -324,22 +379,26 @@ class MCPTool(Tool):
 
         headers = self.headers.copy() if self.headers else {}
         tool_parameters = self._handle_none_parameter(tool_parameters)
+        session_factory = sessionmaker_for(session)
 
         from services.tools.mcp_tools_manage_service import MCPToolManageService
 
-        # Step 1: Load provider entity and credentials through the caller-owned session.
-        mcp_service = MCPToolManageService(session=session)
-        provider_entity = mcp_service.get_provider_entity_by_server_identifier(
-            server_identifier=self.server_identifier, tenant_id=self.tenant_id
-        )
-        server_url = provider_entity.decrypt_server_url()
-        headers = provider_entity.decrypt_headers()
+        # Step 1: Prepare the provider entity and credentials in a short-lived
+        # session on the caller-selected bind, then finish that database scope
+        # before any remote I/O.
+        with session_factory() as lookup_session, lookup_session.begin():
+            mcp_service = MCPToolManageService(session=lookup_session)
+            provider_entity = mcp_service.get_provider_entity_by_server_identifier(
+                server_identifier=self.server_identifier, tenant_id=self.tenant_id
+            )
+            server_url = provider_entity.decrypt_server_url()
+            headers = provider_entity.decrypt_headers()
 
-        # Try to get existing token and add to headers
-        if not headers:
-            tokens = provider_entity.retrieve_tokens()
-            if tokens and tokens.access_token:
-                headers["Authorization"] = f"{tokens.token_type.capitalize()} {tokens.access_token}"
+            # Try to get existing token and add to headers
+            if not headers:
+                tokens = provider_entity.retrieve_tokens()
+                if tokens and tokens.access_token:
+                    headers["Authorization"] = f"{tokens.token_type.capitalize()} {tokens.access_token}"
 
         # Forwarded identity rides in a custom header so workspace-scoped
         # provider credentials (Authorization / custom Headers) keep working
@@ -350,16 +409,17 @@ class MCPTool(Tool):
             self._inject_forwarded_identity(headers, user_id=user_id, app_id=app_id, audience=server_url)
             forward_identity_active = True
 
-        # Step 2: Session is now closed, perform network operations without holding database connection
-        # MCPClientWithAuthRetry will create a new session lazily only if auth retry is needed
+        # Step 2: All database work is finished. The auth retry path uses the
+        # same caller-derived maker only if it needs another short transaction.
         try:
-            with MCPClientWithAuthRetry(
+            with self._mcp_client_factory(
                 server_url=server_url,
                 headers=headers,
                 timeout=self.timeout,
                 sse_read_timeout=self.sse_read_timeout,
                 provider_entity=provider_entity,
                 forward_identity_active=forward_identity_active,
+                session_factory=session_factory,
             ) as mcp_client:
                 return mcp_client.invoke_tool(tool_name=self.entity.identity.name, tool_args=tool_parameters)
         except MCPConnectionError as e:

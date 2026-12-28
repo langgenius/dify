@@ -13,6 +13,7 @@ from sqlalchemy import Select, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from core.db.session_factory import sessionmaker_for
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration, MCPProviderEntity
 from core.helper import encrypter
 from core.helper.provider_cache import NoOpProviderCredentialCache
@@ -575,6 +576,7 @@ class MCPToolManageService:
             timeout=provider_entity.timeout,
             sse_read_timeout=provider_entity.sse_read_timeout,
             provider_entity=provider_entity,
+            session_factory=sessionmaker_for(self._session),
         ) as mcp_client:
             return mcp_client.list_tools()
 

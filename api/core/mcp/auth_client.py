@@ -9,7 +9,8 @@ import logging
 from collections.abc import Callable
 from typing import Any, override
 
-from core.db.session_factory import session_factory
+from sqlalchemy.orm import Session, sessionmaker
+
 from core.entities.mcp_provider import MCPProviderEntity
 from core.mcp.error import MCPAuthError
 from core.mcp.mcp_client import MCPClient
@@ -38,6 +39,7 @@ class MCPClientWithAuthRetry(MCPClient):
         provider_entity: MCPProviderEntity | None = None,
         authorization_code: str | None = None,
         forward_identity_active: bool = False,
+        session_factory: sessionmaker[Session] | None = None,
     ):
         """
         Initialize the MCP client with auth retry capability.
@@ -51,12 +53,15 @@ class MCPClientWithAuthRetry(MCPClient):
             authorization_code: Optional authorization code for initial auth
             forward_identity_active: If True, suppress the static-OAuth retry
                 on 401 — the forwarded identity must propagate as-is.
+            session_factory: Caller-derived session factory used only when an
+                authentication retry needs a short-lived database transaction.
         """
         super().__init__(server_url, headers, timeout, sse_read_timeout)
 
         self.provider_entity = provider_entity
         self.authorization_code = authorization_code
         self.forward_identity_active = forward_identity_active
+        self._db_session_factory = session_factory
         self._has_retried = False
 
     def _handle_auth_error(self, error: MCPAuthError) -> None:
@@ -78,6 +83,8 @@ class MCPClientWithAuthRetry(MCPClient):
             raise error
         if self._has_retried:
             raise error
+        if self._db_session_factory is None:
+            raise MCPAuthError("session_factory is required for authentication retry")
 
         self._has_retried = True
 
@@ -87,7 +94,7 @@ class MCPClientWithAuthRetry(MCPClient):
 
             from services.tools.mcp_tools_manage_service import MCPToolManageService
 
-            with session_factory.create_session() as session, session.begin():
+            with self._db_session_factory() as session, session.begin():
                 mcp_service = MCPToolManageService(session=session)
 
                 # Perform authentication using the service's auth method
