@@ -9,6 +9,7 @@ import {
   documentsQueryIsFetchingNextPageAtom,
   documentsQueryIsFetchNextPageErrorAtom,
   documentsQueryIsPendingAtom,
+  documentsQueryIsPlaceholderDataAtom,
   documentsQueryIsRefetchingAtom,
   documentsQueryPageCountAtom,
   documentsQueryRefetchAtom,
@@ -50,6 +51,7 @@ export const documentCollectionFactsAtom = atom((get) => ({
   hasData: get(documentsQueryHasDataAtom),
   isFetching: get(documentsQueryIsFetchingAtom),
   isPending: get(documentsQueryIsPendingAtom),
+  isPlaceholderData: get(documentsQueryIsPlaceholderDataAtom),
 }))
 
 export const dependencyRecoveryFactsAtom = atom((get) => {
@@ -102,8 +104,9 @@ export const resultsAutoPaginationFactsAtom = atom((get) => {
 
   return {
     shouldFetchDocuments: Boolean(
-      (get(filterActiveAtom) ||
-        (get(documentTasksOpenAtom) && get(unresolvedTaskDocumentIdsAtom).size > 0)) &&
+      !get(filterActiveAtom) &&
+      get(documentTasksOpenAtom) &&
+      get(unresolvedTaskDocumentIdsAtom).size > 0 &&
       get(documentsQueryHasNextPageAtom) &&
       get(documentsQueryPageCountAtom) < MAX_AUTO_CURSOR_PAGES &&
       !get(documentsQueryIsFetchingNextPageAtom) &&

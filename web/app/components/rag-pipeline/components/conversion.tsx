@@ -9,52 +9,33 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { useParams } from '@/next/navigation'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import PipelineScreenShot from './screenshot'
 
 const Conversion = () => {
   const { t } = useTranslation(['common', 'datasetPipeline'])
   const { datasetId } = useParams<{ datasetId: string }>()
-  const dataset = useDatasetDetailContextWithSelector((state) => state.dataset)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const { dataset } = useDatasetDetailContext()
+  const permissionContext = useAtomValue(permissionContextAtom)
   const [showConfirmModal, setShowConfirmModal] = useState(false)
   const { mutate: convert, isPending } = useMutation(
-    consoleQuery.rag.pipelines.transform.datasets.byDatasetId.post.mutationOptions(),
+    consoleQuery.rag.pipelines.transform.datasets.byDatasetId.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
-  const queryClient = useQueryClient()
-  const invalidDatasetDetail = React.useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.get.queryKey({
-        input: { params: { dataset_id: datasetId } },
-      }),
-    })
-  }, [queryClient, datasetId])
-  const datasetACLCapabilities = React.useMemo(
-    () =>
-      getDatasetACLCapabilities(dataset?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: dataset?.maintainer,
-        workspacePermissionKeys,
-      }),
-    [currentUserId, dataset?.maintainer, dataset?.permission_keys, workspacePermissionKeys],
-  )
+  const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
   const canConvertDataset = datasetACLCapabilities.canEdit
-  const handleConvert = useCallback(() => {
+  const handleConvert = () => {
     if (!canConvertDataset || !datasetId) return
 
     convert(
@@ -64,25 +45,27 @@ const Conversion = () => {
           if (res.status === 'success') {
             toast.success(t(($) => $['conversion.successMessage'], { ns: 'datasetPipeline' }))
             setShowConfirmModal(false)
-            invalidDatasetDetail()
           } else if (res.status === 'failed') {
             toast.error(t(($) => $['conversion.errorMessage'], { ns: 'datasetPipeline' }))
           }
         },
-        onError: () => {
-          toast.error(t(($) => $['conversion.errorMessage'], { ns: 'datasetPipeline' }))
+        onError: (error) => {
+          toast.error(
+            getErrorMessage(error) ??
+              t(($) => $['conversion.errorMessage'], { ns: 'datasetPipeline' }),
+          )
         },
       },
     )
-  }, [canConvertDataset, convert, datasetId, invalidDatasetDetail, t])
-  const handleShowConfirmModal = useCallback(() => {
+  }
+  const handleShowConfirmModal = () => {
     if (!canConvertDataset) return
 
     setShowConfirmModal(true)
-  }, [canConvertDataset])
-  const handleCancelConversion = useCallback(() => {
+  }
+  const handleCancelConversion = () => {
     setShowConfirmModal(false)
-  }, [])
+  }
   const confirmTitle = t(($) => $['conversion.confirm.title'], { ns: 'datasetPipeline' })
   const confirmContent = t(($) => $['conversion.confirm.content'], { ns: 'datasetPipeline' })
   return (
@@ -116,9 +99,9 @@ const Conversion = () => {
             </span>
           </div>
         </div>
-        <div className="pt-6 pr-0 pb-8 pl-6.25">
-          <div className="rounded-l-xl border border-effects-highlight bg-background-default p-1 shadow-md shadow-shadow-shadow-5 backdrop-blur-[5px]">
-            <div className="overflow-hidden rounded-l-lg">
+        <div className="ps-6.25 pe-0 pt-6 pb-8">
+          <div className="rounded-s-xl border border-effects-highlight bg-background-default p-1 shadow-md shadow-shadow-shadow-5 backdrop-blur-[5px]">
+            <div className="overflow-hidden rounded-s-lg">
               <PipelineScreenShot />
             </div>
           </div>
@@ -150,4 +133,4 @@ const Conversion = () => {
     </div>
   )
 }
-export default React.memo(Conversion)
+export default Conversion

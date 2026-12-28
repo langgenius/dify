@@ -1,27 +1,35 @@
 import type { Viewport } from 'reactflow'
 import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { act, screen } from '@testing-library/react'
+import { useAtomValue } from 'jotai'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { WorkflowInitializationProbe } from '@/app/components/workflow/__tests__/workflow-initialization-probe'
+import { editorCollaborationEnabledAtom } from '@/app/components/workflow/editor-resource/state'
 import knowledgeBaseDefault from '@/app/components/workflow/nodes/knowledge-base/default'
 import { BlockEnum } from '@/app/components/workflow/types'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import RagPipelineWrapper from '../index'
 
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const requests = vi.hoisted(() => ({
-  draft: vi.fn<typeof import('@/service/workflow').fetchWorkflowDraft>(),
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'dataset-1' }),
+  draft: vi.fn<typeof import('@/service/workflow').fetchPipelineWorkflowDraft>(),
 }))
 vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
-  fetchWorkflowDraft: requests.draft,
+  fetchPipelineWorkflowDraft: requests.draft,
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -37,11 +45,17 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
+function CollaborationModeProbe() {
+  const enabled = useAtomValue(editorCollaborationEnabledAtom)
+  return <output aria-label="Collaboration mode">{enabled ? 'enabled' : 'disabled'}</output>
+}
+
 // Full pipeline editing has its own suite; retain the real initialization/provider boundary.
 vi.mock('../components/rag-pipeline-main', () => ({
   default: ({ viewport }: { viewport: Viewport }) => (
     <>
       <WorkflowInitializationProbe />
+      <CollaborationModeProbe />
       <output aria-label="Initial viewport">{JSON.stringify(viewport)}</output>
     </>
   ),
@@ -88,12 +102,15 @@ const draft = (): FetchWorkflowDraftResponse => ({
   marked_comment: '',
 })
 
-const renderPipeline = (pipelineId: string | null = 'pipeline-1') => {
-  const DatasetProvider = DatasetDetailContext.Provider
+const renderPipeline = (
+  pipelineId: string | null = 'pipeline-1',
+  options?: Parameters<typeof renderWithConsoleQuery>[1],
+) => {
   return renderWithConsoleQuery(
-    <DatasetProvider value={{ dataset: createDatasetFixture({ pipeline_id: pipelineId }) }}>
+    <DatasetDetailContext value={{ dataset: createDatasetFixture({ pipeline_id: pipelineId }) }}>
       <RagPipelineWrapper />
-    </DatasetProvider>,
+    </DatasetDetailContext>,
+    options,
   )
 }
 
@@ -120,6 +137,17 @@ describe('RagPipeline', () => {
     ).toBeInTheDocument()
     expect(requests.draft).not.toHaveBeenCalled()
   })
+  it('disables collaboration even when enabled for the workspace', async () => {
+    renderPipeline('pipeline-1', {
+      systemFeatures: { deployment_edition: 'CLOUD' },
+      features: { workflow_collaboration_enabled: true },
+    })
+    expect(await screen.findByLabelText('Collaboration mode')).toHaveTextContent('disabled')
+  })
+  it('does not need deployment features or the workspace subscription to open the editor', async () => {
+    renderPipeline('pipeline-1', { systemFeatures: null })
+    expect(await screen.findByLabelText('Collaboration mode')).toHaveTextContent('disabled')
+  })
   it('keeps the editor gated until the pipeline draft arrives', async () => {
     const pending = createDeferred<FetchWorkflowDraftResponse>()
     requests.draft.mockReturnValue(pending.promise)
@@ -132,8 +160,6 @@ describe('RagPipeline', () => {
   it('loads the dataset pipeline into the real workflow provider', async () => {
     renderPipeline()
     await expectGraph()
-    expect(requests.draft).toHaveBeenCalledExactlyOnceWith(
-      '/rag/pipelines/pipeline-1/workflows/draft',
-    )
+    expect(requests.draft).toHaveBeenCalledExactlyOnceWith('pipeline-1')
   })
 })

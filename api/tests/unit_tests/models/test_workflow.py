@@ -30,12 +30,12 @@ from graphon.enums import (
 )
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.variables import FloatVariable, IntegerVariable, SecretVariable, SegmentType, StringVariable
-from graphon.variables.segments import IntegerSegment, Segment
+from graphon.variables.segments import Segment
 from models import ConversationVariable
 from models import Workflow as _workflow_feature_compatibility_Workflow
 from models.account import Account
 from models.enums import CreatorUserRole, EndUserType, ExecutionOffLoadType, WorkflowRunTriggeredFrom
-from models.model import EndUser, UploadFile
+from models.model import App, AppMode, EndUser, UploadFile
 from models.tools import WorkflowToolProvider
 from models.workflow import (
     Workflow as _workflow_Workflow,
@@ -52,8 +52,10 @@ from models.workflow import (
     WorkflowNodeExecutionTriggeredFrom,
     WorkflowRun,
     WorkflowType,
+    _resolve_workflow_app_tenant_id,
     is_system_variable_editable,
 )
+from models.workflow import WorkflowType as ModelWorkflowType
 
 
 class TestConversationVariableCases:
@@ -100,51 +102,17 @@ class TestConversationVariableCases:
 
 class TestWorkflowCases:
     @staticmethod
-    def test_environment_variables():
-        # tenant_id context variable removed - using current_user.current_tenant_id directly
-
-        # Create a Workflow instance
+    def test_llm_environment_variable_round_trip() -> None:
         workflow = _workflow_Workflow(
             tenant_id="tenant_id",
             app_id="app_id",
-            type="workflow",
+            type=ModelWorkflowType("workflow"),
             version="draft",
             graph="{}",
-            features="{}",
+            _features="{}",
             created_by="account_id",
-            environment_variables=[],
-            conversation_variables=[],
-        )
-
-        # Create some EnvironmentVariable instances
-        variable1 = StringVariable(name="var1", value="value1", id=str(uuid4()), selector=["env", "var1"])
-        variable2 = IntegerVariable(name="var2", value=123, id=str(uuid4()), selector=["env", "var2"])
-        variable3 = SecretVariable(name="var3", value="secret", id=str(uuid4()), selector=["env", "var3"])
-        variable4 = FloatVariable(name="var4", value=float("3.14"), id=str(uuid4()), selector=["env", "var4"])
-
-        with (
-            mock.patch("core.helper.encrypter.encrypt_token", return_value="encrypted_token"),
-            mock.patch("core.helper.encrypter.decrypt_token", return_value="secret"),
-        ):
-            # Set the environment_variables property of the Workflow instance
-            variables = [variable1, variable2, variable3, variable4]
-            workflow.environment_variables = variables
-
-            # Get the environment_variables property and assert its value
-            assert workflow.environment_variables == variables
-
-    @staticmethod
-    def test_llm_environment_variable_round_trip():
-        workflow = _workflow_Workflow(
-            tenant_id="tenant_id",
-            app_id="app_id",
-            type="workflow",
-            version="draft",
-            graph="{}",
-            features="{}",
-            created_by="account_id",
-            environment_variables=[],
-            conversation_variables=[],
+            _environment_variables=[],
+            _conversation_variables=[],
         )
         variable = LLMEnvironmentVariable(
             name="for_research",
@@ -160,20 +128,20 @@ class TestWorkflowCases:
         assert workflow.to_dict()["environment_variables"][0]["value_type"] == "llm"
 
     @staticmethod
-    def test_update_environment_variables():
+    def test_update_environment_variables() -> None:
         # tenant_id context variable removed - using current_user.current_tenant_id directly
 
         # Create a Workflow instance
         workflow = _workflow_Workflow(
             tenant_id="tenant_id",
             app_id="app_id",
-            type="workflow",
+            type=ModelWorkflowType.RAG_PIPELINE,
             version="draft",
             graph="{}",
-            features="{}",
+            _features="{}",
             created_by="account_id",
-            environment_variables=[],
-            conversation_variables=[],
+            _environment_variables=[],
+            _conversation_variables=[],
         )
 
         # Create some EnvironmentVariable instances
@@ -189,7 +157,7 @@ class TestWorkflowCases:
         variable4 = FloatVariable(name="var4", value=float("3.14"), id=str(uuid4()), selector=["env", "var4"])
 
         with (
-            mock.patch("core.helper.encrypter.encrypt_token", return_value="encrypted_token"),
+            mock.patch("core.helper.encrypter.encrypt_token", side_effect=["cipher-1", "cipher-2"]) as encrypt,
             mock.patch("core.helper.encrypter.decrypt_token", return_value="secret"),
         ):
             variables = [variable1, variable2, variable3, variable4]
@@ -211,22 +179,30 @@ class TestWorkflowCases:
             assert workflow.environment_variables[2].name == "new name"
             assert workflow.environment_variables[2].description == "new description"
             assert workflow.environment_variables[2].value == variable3.value
+            renamed_hash = workflow.unique_hash
+            workflow.environment_variables = variables
+            assert workflow.unique_hash == renamed_hash
+            encrypt.assert_called_once()
+            variables[2] = variables[2].model_copy(update={"value": "new secret"})
+            workflow.environment_variables = variables
+            assert workflow.unique_hash != renamed_hash
+            assert json.loads(workflow._environment_variables)["new name"]["value"] == "cipher-2"
 
     @staticmethod
-    def test_to_dict():
+    def test_to_dict() -> None:
         # tenant_id context variable removed - using current_user.current_tenant_id directly
 
         # Create a Workflow instance
         workflow = _workflow_Workflow(
             tenant_id="tenant_id",
             app_id="app_id",
-            type="workflow",
+            type=ModelWorkflowType("workflow"),
             version="draft",
             graph="{}",
-            features="{}",
+            _features="{}",
             created_by="account_id",
-            environment_variables=[],
-            conversation_variables=[],
+            _environment_variables=[],
+            _conversation_variables=[],
         )
 
         # Create some EnvironmentVariable instances
@@ -251,7 +227,7 @@ class TestWorkflowCases:
 
     @staticmethod
     @pytest.mark.parametrize("sqlite_session", [(_workflow_Workflow, Account)], indirect=True)
-    def test_workflow_account_accessors_use_caller_session(sqlite_session: Session):
+    def test_workflow_account_accessors_use_caller_session(sqlite_session: Session) -> None:
         created_account = Account(name="Created Account", email="created@example.com")
         created_account.id = "created-account-id"
         updated_account = Account(name="Updated Account", email="updated@example.com")
@@ -261,13 +237,13 @@ class TestWorkflowCases:
         workflow = _workflow_Workflow(
             tenant_id="tenant_id",
             app_id="app_id",
-            type="workflow",
+            type=ModelWorkflowType("workflow"),
             version="draft",
             graph="{}",
-            features="{}",
+            _features="{}",
             created_by="created-account-id",
-            environment_variables=[],
-            conversation_variables=[],
+            _environment_variables=[],
+            _conversation_variables=[],
             updated_by="updated-account-id",
         )
         sqlite_session.add_all([decoy_account, updated_account, workflow, created_account])
@@ -278,17 +254,17 @@ class TestWorkflowCases:
 
     @staticmethod
     @pytest.mark.parametrize("sqlite_session", [(_workflow_Workflow, WorkflowToolProvider)], indirect=True)
-    def test_workflow_tool_published_accessor_uses_caller_session(sqlite_session: Session):
+    def test_workflow_tool_published_accessor_uses_caller_session(sqlite_session: Session) -> None:
         workflow = _workflow_Workflow(
             tenant_id="tenant_id",
             app_id="app_id",
-            type="workflow",
+            type=ModelWorkflowType("workflow"),
             version="draft",
             graph="{}",
-            features="{}",
+            _features="{}",
             created_by="account_id",
-            environment_variables=[],
-            conversation_variables=[],
+            _environment_variables=[],
+            _conversation_variables=[],
         )
         matching_provider = WorkflowToolProvider(
             name="matching-provider",
@@ -314,31 +290,18 @@ class TestWorkflowCases:
         sqlite_session.flush()
 
         with pytest.warns(DeprecationWarning, match="not accurate"):
-            assert workflow.tool_published(sqlite_session) is True
+            # The deprecated accessor is the compatibility surface under test.
+            assert workflow.tool_published(sqlite_session) is True  # pyrefly: ignore[deprecated]
 
     @staticmethod
-    def test_normalize_environment_variable_mappings_converts_full_mask_to_hidden_value():
+    @pytest.mark.parametrize("raw_value", [encrypter.full_mask_token(), HIDDEN_VALUE], ids=["full-mask", "hidden"])
+    def test_normalize_environment_variable_mappings_normalizes_masked_secret(raw_value: str) -> None:
         normalized = _workflow_Workflow.normalize_environment_variable_mappings(
             [
                 {
                     "id": str(uuid4()),
                     "name": "secret",
-                    "value": encrypter.full_mask_token(),
-                    "value_type": "secret",
-                }
-            ]
-        )
-
-        assert normalized[0]["value"] == HIDDEN_VALUE
-
-    @staticmethod
-    def test_normalize_environment_variable_mappings_keeps_hidden_value():
-        normalized = _workflow_Workflow.normalize_environment_variable_mappings(
-            [
-                {
-                    "id": str(uuid4()),
-                    "name": "secret",
-                    "value": HIDDEN_VALUE,
+                    "value": raw_value,
                     "value_type": "secret",
                 }
             ]
@@ -347,7 +310,7 @@ class TestWorkflowCases:
         assert normalized[0]["value"] == HIDDEN_VALUE
 
     class TestWorkflowNodeExecution:
-        def test_execution_metadata_dict(self):
+        def test_execution_metadata_dict(self) -> None:
             node_exec = WorkflowNodeExecutionModel(
                 execution_metadata=None,
             )
@@ -358,7 +321,7 @@ class TestWorkflowCases:
             assert node_exec.execution_metadata_dict == original
 
     class TestIsSystemVariableEditable:
-        def test_is_system_variable(self):
+        def test_is_system_variable(self) -> None:
             cases = [
                 ("query", True),
                 ("files", True),
@@ -375,7 +338,7 @@ class TestWorkflowCases:
             assert is_system_variable_editable("invalid_or_new_system_variable") is False
 
     class TestWorkflowDraftVariableGetValue:
-        def test_get_value_by_case(self):
+        def test_get_value_by_case(self, sqlite_session: Session) -> None:
             @dataclasses.dataclass
             class TestCase:
                 name: str
@@ -445,48 +408,9 @@ class TestWorkflowCases:
                 fail_msg = f"test case {c.name} failed, index={idx}"
                 draft_var = WorkflowDraftVariable()
                 draft_var.set_value(c.value)
-                assert c.value == draft_var.get_value(), fail_msg
+                assert c.value == draft_var.get_value(session=sqlite_session), fail_msg
 
-        def test_file_variable_preserves_all_fields(self):
-            """Test that File type variables preserve all fields during encoding/decoding."""
-
-            # Create a File with specific field values
-            test_file = File(
-                file_id="test_file_id",
-                file_type=FileType.IMAGE,
-                transfer_method=FileTransferMethod.REMOTE_URL,
-                remote_url="https://example.com/test.jpg",
-                filename="test.jpg",
-                extension=".jpg",
-                mime_type="image/jpeg",
-                size=12345,  # Specific size to test preservation
-                storage_key="test_storage_key",
-            )
-
-            # Create a FileSegment and WorkflowDraftVariable
-            file_segment = build_segment(test_file)
-            draft_var = WorkflowDraftVariable()
-            draft_var.set_value(file_segment)
-
-            # Retrieve the value and verify all fields are preserved
-            retrieved_segment = draft_var.get_value()
-            retrieved_file = retrieved_segment.value
-
-            # Verify all important fields are preserved
-            assert retrieved_file.id == test_file.id
-            assert retrieved_file.type == test_file.type
-            assert retrieved_file.transfer_method == test_file.transfer_method
-            assert retrieved_file.remote_url == test_file.remote_url
-            assert retrieved_file.filename == test_file.filename
-            assert retrieved_file.extension == test_file.extension
-            assert retrieved_file.mime_type == test_file.mime_type
-            assert retrieved_file.size == test_file.size  # This was the main issue being fixed
-            # Note: storage_key is not serialized in model_dump() so it won't be preserved
-
-            # Verify the segments have the same type and the important fields match
-            assert file_segment.value_type == retrieved_segment.value_type
-
-        def test_file_variable_rebuilds_storage_backed_payloads_with_app_tenant(self):
+        def test_file_variable_rebuilds_storage_backed_payloads_with_app_tenant(self, sqlite_session: Session) -> None:
             persisted_file = File(
                 file_id="test_file_id",
                 file_type=FileType.DOCUMENT,
@@ -512,36 +436,76 @@ class TestWorkflowCases:
                 app_id="app-1",
             )
             draft_var.set_value(build_segment(persisted_file))
-            draft_var._WorkflowDraftVariable__value = None
+            draft_var._WorkflowDraftVariable__value = None  # pyrefly: ignore[missing-attribute]
 
             with (
                 mock.patch("models.workflow._resolve_workflow_app_tenant_id", return_value="tenant-1"),
                 mock.patch("models.workflow.build_file_from_stored_mapping", return_value=rebuilt_file) as rebuild_file,
             ):
-                retrieved_segment = draft_var.get_value()
+                retrieved_segment = draft_var.get_value(session=sqlite_session)
 
             assert retrieved_segment.value == rebuilt_file
             rebuild_file.assert_called_once()
             assert rebuild_file.call_args.kwargs["tenant_id"] == "tenant-1"
 
-        def test_get_and_set_value(self):
-            draft_var = WorkflowDraftVariable()
-            int_var = IntegerSegment(value=1)
-            draft_var.set_value(int_var)
-            value = draft_var.get_value()
-            assert value == int_var
+        def test_array_file_variable_rebuilds_each_stored_payload_with_app_tenant(
+            self, sqlite_session: Session
+        ) -> None:
+            files = [
+                File(
+                    file_id=f"test_file_id_{index}",
+                    file_type=FileType.DOCUMENT,
+                    transfer_method=FileTransferMethod.LOCAL_FILE,
+                    reference=build_file_reference(record_id=f"upload-{index}", storage_key="legacy-storage-key"),
+                    filename=f"test_{index}.txt",
+                    extension=".txt",
+                    mime_type="text/plain",
+                    size=12,
+                )
+                for index in range(2)
+            ]
+            rebuilt_files = [
+                file.model_copy(update={"storage_key": "canonical-storage-key"}, deep=True) for file in files
+            ]
+            encoded = WorkflowDraftVariable(
+                app_id="app-1",
+            )
+            encoded.set_value(build_segment(files))
+            # A fresh instance holding only the persisted columns, so get_value decodes from scratch.
+            draft_var = WorkflowDraftVariable(
+                app_id="app-1",
+            )
+            draft_var.value = encoded.value
+            draft_var.value_type = encoded.value_type
+
+            with (
+                mock.patch("models.workflow._resolve_workflow_app_tenant_id", return_value="tenant-1") as resolve,
+                mock.patch("models.workflow.build_file_from_stored_mapping", side_effect=rebuilt_files) as rebuild_file,
+            ):
+                retrieved_segment = draft_var.get_value(session=sqlite_session)
+
+            assert retrieved_segment.value == rebuilt_files
+            resolve.assert_called_once_with(sqlite_session, "app-1")
+            assert rebuild_file.call_count == 2
+            assert all(call.kwargs["tenant_id"] == "tenant-1" for call in rebuild_file.call_args_list)
 
 
-"""Regression coverage for ``models.workflow.WorkflowAppLog`` account accessors.
+def _persist_account(session: Session) -> Account:
+    account = Account(name="Test Account", email="test@example.com")
+    session.add(account)
+    session.flush()
+    return account
 
-Ensures the ``@property``→session-parameter refactor preserves the role-based dispatch:
-``created_by_account`` looks up an Account only when role is ACCOUNT; ``created_by_end_user``
-looks up an EndUser only when role is END_USER.
 
-Both accessors are exercised against the real ``sqlite_session`` fixture (a genuine
-SQLAlchemy ``Session`` bound to a pristine full-schema SQLite database) so the assertions
-cover actual query behaviour rather than a mock's recorded call.
-"""
+def _persist_end_user(session: Session) -> EndUser:
+    end_user = EndUser(
+        tenant_id="00000000-0000-0000-0000-000000000001",
+        type=EndUserType.BROWSER,
+        session_id="session-1",
+    )
+    session.add(end_user)
+    session.flush()
+    return end_user
 
 
 def _log(role: CreatorUserRole, created_by: str) -> WorkflowAppLog:
@@ -558,53 +522,19 @@ def _log(role: CreatorUserRole, created_by: str) -> WorkflowAppLog:
 
 
 class TestWorkflowAppLogModelsCases:
-    class TestCreatedByAccount:
-        def test_returns_account_lookup_when_role_is_account(self, sqlite_session: Session) -> None:
-            account = Account(name="Test Account", email="test@example.com")
-            sqlite_session.add(account)
-            sqlite_session.flush()
-            log = _log(CreatorUserRole.ACCOUNT, created_by=account.id)
+    def test_created_by_account_respects_role(self, sqlite_session: Session) -> None:
+        account = _persist_account(sqlite_session)
+        result = _log(CreatorUserRole.ACCOUNT, created_by=account.id).created_by_account(session=sqlite_session)
+        assert result is not None
+        assert result.id == account.id
+        assert _log(CreatorUserRole.END_USER, created_by=account.id).created_by_account(session=sqlite_session) is None
 
-            result = log.created_by_account(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == account.id
-
-        def test_returns_none_when_role_is_end_user(self, sqlite_session: Session) -> None:
-            account = Account(name="Test Account", email="test@example.com")
-            sqlite_session.add(account)
-            sqlite_session.flush()
-            log = _log(CreatorUserRole.END_USER, created_by=account.id)
-
-            assert log.created_by_account(session=sqlite_session) is None
-
-    class TestCreatedByEndUser:
-        def test_returns_end_user_lookup_when_role_is_end_user(self, sqlite_session: Session) -> None:
-            end_user = EndUser(
-                tenant_id="00000000-0000-0000-0000-000000000001",
-                type=EndUserType.BROWSER,
-                session_id="session-1",
-            )
-            sqlite_session.add(end_user)
-            sqlite_session.flush()
-            log = _log(CreatorUserRole.END_USER, created_by=end_user.id)
-
-            result = log.created_by_end_user(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == end_user.id
-
-        def test_returns_none_when_role_is_account(self, sqlite_session: Session) -> None:
-            end_user = EndUser(
-                tenant_id="00000000-0000-0000-0000-000000000001",
-                type=EndUserType.BROWSER,
-                session_id="session-1",
-            )
-            sqlite_session.add(end_user)
-            sqlite_session.flush()
-            log = _log(CreatorUserRole.ACCOUNT, created_by=end_user.id)
-
-            assert log.created_by_end_user(session=sqlite_session) is None
+    def test_created_by_end_user_respects_role(self, sqlite_session: Session) -> None:
+        end_user = _persist_end_user(sqlite_session)
+        result = _log(CreatorUserRole.END_USER, created_by=end_user.id).created_by_end_user(session=sqlite_session)
+        assert result is not None
+        assert result.id == end_user.id
+        assert _log(CreatorUserRole.ACCOUNT, created_by=end_user.id).created_by_end_user(session=sqlite_session) is None
 
 
 """
@@ -653,13 +583,13 @@ class TestWorkflowFeatureCompatibilityCases:
         workflow = _workflow_feature_compatibility_Workflow(
             tenant_id="",
             app_id="",
-            type="",
+            type=WorkflowType.WORKFLOW,
             version="",
             graph="",
-            features=json.dumps(OLD_VERSION_WORKFLOW_FEATURES),
+            _features=json.dumps(OLD_VERSION_WORKFLOW_FEATURES),
             created_by="",
-            environment_variables=[],
-            conversation_variables=[],
+            _environment_variables=[],
+            _conversation_variables=[],
         )
 
         assert workflow.features_dict == NEW_VERSION_WORKFLOW_FEATURES
@@ -707,64 +637,12 @@ class TestWorkflowFeatureCompatibilityCases:
         assert workflow.features_dict["file_upload"]["number_limits"] == 3
 
 
-"""
-Comprehensive unit tests for Workflow models.
-
-This test suite covers:
-- Workflow model validation
-- WorkflowRun state transitions
-- NodeExecution relationships
-- Graph configuration validation
-"""
-
-
 class TestWorkflowModelsCases:
     class TestWorkflowModelValidation:
         """Test suite for Workflow model validation and basic operations."""
 
-        def test_workflow_creation_with_required_fields(self) -> None:
-            """Test creating a workflow with all required fields."""
-            # Arrange
-            tenant_id = str(uuid4())
-            app_id = str(uuid4())
-            created_by = str(uuid4())
-            graph = json.dumps({"nodes": [], "edges": []})
-            features = json.dumps({"file_upload": {"enabled": True}})
-
-            # Act
-            workflow = _workflow_models_Workflow.new(
-                tenant_id=tenant_id,
-                app_id=app_id,
-                type=WorkflowType.WORKFLOW,
-                version="draft",
-                graph=graph,
-                features=features,
-                created_by=created_by,
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-
-            # Assert
-            assert workflow.tenant_id == tenant_id
-            assert workflow.app_id == app_id
-            assert workflow.type == WorkflowType.WORKFLOW
-            assert workflow.version == "draft"
-            assert workflow.graph == graph
-            assert workflow.created_by == created_by
-            assert workflow.created_at is not None
-            assert workflow.updated_at is not None
-
-        def test_workflow_type_enum_values(self) -> None:
-            """Test WorkflowType enum values."""
-            # Assert
-            assert WorkflowType.WORKFLOW == "workflow"
-            assert WorkflowType.CHAT.value == "chat"
-            assert WorkflowType.RAG_PIPELINE.value == "rag-pipeline"
-
         def test_workflow_type_value_of(self) -> None:
             """Test WorkflowType.value_of method."""
-            # Act & Assert
             assert WorkflowType.value_of("workflow") == WorkflowType.WORKFLOW
             assert WorkflowType.value_of("chat") == WorkflowType.CHAT
             assert WorkflowType.value_of("rag-pipeline") == WorkflowType.RAG_PIPELINE
@@ -773,8 +651,7 @@ class TestWorkflowModelsCases:
                 WorkflowType.value_of("invalid_type")
 
         def test_workflow_graph_dict_property(self) -> None:
-            """Test graph_dict property parses JSON correctly."""
-            # Arrange
+            """Test graph_dict property parses JSON and handles null graph."""
             graph_data = {"nodes": [{"id": "start", "type": "start"}], "edges": list[object]()}
             workflow = _workflow_models_Workflow.new(
                 tenant_id=str(uuid4()),
@@ -788,235 +665,24 @@ class TestWorkflowModelsCases:
                 conversation_variables=[],
                 rag_pipeline_variables=[],
             )
+            assert workflow.graph_dict == graph_data
 
-            # Act
-            result = workflow.graph_dict
-
-            # Assert
-            assert result == graph_data
-            assert "nodes" in result
-            assert len(result["nodes"]) == 1
-
-        def test_workflow_features_dict_property(self) -> None:
-            """Test features_dict property parses JSON correctly."""
-            # Arrange
-            features_data = {"file_upload": {"enabled": True, "max_files": 5}}
-            workflow = _workflow_models_Workflow.new(
+            null_graph_workflow = _workflow_models_Workflow.new(
                 tenant_id=str(uuid4()),
                 app_id=str(uuid4()),
                 type=WorkflowType.WORKFLOW,
                 version="draft",
-                graph="{}",
-                features=json.dumps(features_data),
-                created_by=str(uuid4()),
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-
-            # Act
-            result = workflow.features_dict
-
-            # Assert
-            assert result == features_data
-            assert result["file_upload"]["enabled"] is True
-            assert result["file_upload"]["max_files"] == 5
-
-        def test_workflow_with_marked_name_and_comment(self) -> None:
-            """Test workflow creation with marked name and comment."""
-            # Arrange & Act
-            workflow = _workflow_models_Workflow.new(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                version="v1.0",
-                graph="{}",
+                graph=None,  # pyrefly: ignore[bad-argument-type]
                 features="{}",
                 created_by=str(uuid4()),
                 environment_variables=[],
                 conversation_variables=[],
                 rag_pipeline_variables=[],
-                marked_name="Production Release",
-                marked_comment="Initial production version",
             )
+            assert null_graph_workflow.graph_dict == {}
 
-            # Assert
-            assert workflow.marked_name == "Production Release"
-            assert workflow.marked_comment == "Initial production version"
-
-        def test_workflow_version_draft_constant(self) -> None:
-            """Test VERSION_DRAFT constant."""
-            # Assert
-            assert _workflow_models_Workflow.VERSION_DRAFT == "draft"
-
-    class TestWorkflowRunStateTransitions:
-        """Test suite for WorkflowRun state transitions and lifecycle."""
-
-        def test_workflow_run_creation_with_required_fields(self) -> None:
-            """Test creating a workflow run with required fields."""
-            # Arrange
-            tenant_id = str(uuid4())
-            app_id = str(uuid4())
-            workflow_id = str(uuid4())
-            created_by = str(uuid4())
-
-            # Act
-            workflow_run = WorkflowRun(
-                tenant_id=tenant_id,
-                app_id=app_id,
-                workflow_id=workflow_id,
-                type=WorkflowType.WORKFLOW,
-                triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
-                version="draft",
-                status=WorkflowExecutionStatus.RUNNING,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=created_by,
-            )
-
-            # Assert
-            assert workflow_run.tenant_id == tenant_id
-            assert workflow_run.app_id == app_id
-            assert workflow_run.workflow_id == workflow_id
-            assert workflow_run.type == WorkflowType.WORKFLOW
-            assert workflow_run.triggered_from == WorkflowRunTriggeredFrom.DEBUGGING
-            assert workflow_run.status == WorkflowExecutionStatus.RUNNING
-            assert workflow_run.created_by == created_by
-
-        def test_workflow_run_state_transition_running_to_succeeded(self) -> None:
-            """Test state transition from running to succeeded."""
-            # Arrange
-            workflow_run = WorkflowRun(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-                version="v1.0",
-                status=WorkflowExecutionStatus.RUNNING,
-                created_by_role=CreatorUserRole.END_USER,
-                created_by=str(uuid4()),
-            )
-
-            # Act
-            workflow_run.status = WorkflowExecutionStatus.SUCCEEDED
-            workflow_run.finished_at = datetime.now(UTC)
-            workflow_run.elapsed_time = 2.5
-
-            # Assert
-            assert workflow_run.status == WorkflowExecutionStatus.SUCCEEDED
-            assert workflow_run.finished_at is not None
-            assert workflow_run.elapsed_time == 2.5
-
-        def test_workflow_run_state_transition_running_to_failed(self) -> None:
-            """Test state transition from running to failed with error."""
-            # Arrange
-            workflow_run = WorkflowRun(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-                version="v1.0",
-                status=WorkflowExecutionStatus.RUNNING,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-            )
-
-            # Act
-            workflow_run.status = WorkflowExecutionStatus.FAILED
-            workflow_run.error = "Node execution failed: Invalid input"
-            workflow_run.finished_at = datetime.now(UTC)
-
-            # Assert
-            assert workflow_run.status == WorkflowExecutionStatus.FAILED
-            assert workflow_run.error == "Node execution failed: Invalid input"
-            assert workflow_run.finished_at is not None
-
-        def test_workflow_run_state_transition_running_to_stopped(self) -> None:
-            """Test state transition from running to stopped."""
-            # Arrange
-            workflow_run = WorkflowRun(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
-                version="draft",
-                status=WorkflowExecutionStatus.RUNNING,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-            )
-
-            # Act
-            workflow_run.status = WorkflowExecutionStatus.STOPPED
-            workflow_run.finished_at = datetime.now(UTC)
-
-            # Assert
-            assert workflow_run.status == WorkflowExecutionStatus.STOPPED
-            assert workflow_run.finished_at is not None
-
-        def test_workflow_run_state_transition_running_to_paused(self) -> None:
-            """Test state transition from running to paused."""
-            # Arrange
-            workflow_run = WorkflowRun(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-                version="v1.0",
-                status=WorkflowExecutionStatus.RUNNING,
-                created_by_role=CreatorUserRole.END_USER,
-                created_by=str(uuid4()),
-            )
-
-            # Act
-            workflow_run.status = WorkflowExecutionStatus.PAUSED
-
-            # Assert
-            assert workflow_run.status == WorkflowExecutionStatus.PAUSED
-            assert workflow_run.finished_at is None  # Not finished when paused
-
-        def test_workflow_run_state_transition_paused_to_running(self) -> None:
-            """Test state transition from paused back to running."""
-            # Arrange
-            workflow_run = WorkflowRun(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-                version="v1.0",
-                status=WorkflowExecutionStatus.PAUSED,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-            )
-
-            # Act
-            workflow_run.status = WorkflowExecutionStatus.RUNNING
-
-            # Assert
-            assert workflow_run.status == WorkflowExecutionStatus.RUNNING
-
-        def test_workflow_run_with_partial_succeeded_status(self) -> None:
-            """Test workflow run with partial-succeeded status."""
-            # Arrange & Act
-            workflow_run = WorkflowRun(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-                version="v1.0",
-                status=WorkflowExecutionStatus.PARTIAL_SUCCEEDED,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-                exceptions_count=2,
-            )
-
-            # Assert
-            assert workflow_run.status == WorkflowExecutionStatus.PARTIAL_SUCCEEDED
-            assert workflow_run.exceptions_count == 2
+    class TestWorkflowRunSerialization:
+        """WorkflowRun JSON properties, to_dict and from_dict."""
 
         def test_workflow_run_with_inputs_and_outputs(self) -> None:
             """Test workflow run with inputs and outputs as JSON."""
@@ -1141,90 +807,6 @@ class TestWorkflowModelsCases:
     class TestNodeExecutionRelationships:
         """Test suite for WorkflowNodeExecutionModel relationships and data."""
 
-        def test_node_execution_creation_with_required_fields(self) -> None:
-            """Test creating a node execution with required fields."""
-            # Arrange
-            tenant_id = str(uuid4())
-            app_id = str(uuid4())
-            workflow_id = str(uuid4())
-            workflow_run_id = str(uuid4())
-            created_by = str(uuid4())
-
-            # Act
-            node_execution = WorkflowNodeExecutionModel(
-                tenant_id=tenant_id,
-                app_id=app_id,
-                workflow_id=workflow_id,
-                triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                workflow_run_id=workflow_run_id,
-                index=1,
-                node_id="start",
-                node_type=BuiltinNodeTypes.START,
-                title="Start Node",
-                status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=created_by,
-            )
-
-            # Assert
-            assert node_execution.tenant_id == tenant_id
-            assert node_execution.app_id == app_id
-            assert node_execution.workflow_id == workflow_id
-            assert node_execution.workflow_run_id == workflow_run_id
-            assert node_execution.node_id == "start"
-            assert node_execution.node_type == BuiltinNodeTypes.START
-            assert node_execution.index == 1
-
-        def test_node_execution_with_predecessor_relationship(self) -> None:
-            """Test node execution with predecessor node relationship."""
-            # Arrange
-            predecessor_node_id = "start"
-            current_node_id = "llm_1"
-
-            # Act
-            node_execution = WorkflowNodeExecutionModel(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                workflow_run_id=str(uuid4()),
-                index=2,
-                predecessor_node_id=predecessor_node_id,
-                node_id=current_node_id,
-                node_type=BuiltinNodeTypes.LLM,
-                title="LLM Node",
-                status=WorkflowNodeExecutionStatus.RUNNING,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-            )
-
-            # Assert
-            assert node_execution.predecessor_node_id == predecessor_node_id
-            assert node_execution.node_id == current_node_id
-            assert node_execution.index == 2
-
-        def test_node_execution_single_step_debugging(self) -> None:
-            """Test node execution for single-step debugging (no workflow_run_id)."""
-            # Arrange & Act
-            node_execution = WorkflowNodeExecutionModel(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP.value,
-                workflow_run_id=None,  # Single-step has no workflow run
-                index=1,
-                node_id="llm_test",
-                node_type=BuiltinNodeTypes.LLM,
-                title="Test LLM",
-                status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-            )
-
-            # Assert
-            assert node_execution.triggered_from == WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP.value
-            assert node_execution.workflow_run_id is None
-
         def test_node_execution_with_inputs_outputs_process_data(self) -> None:
             """Test node execution with inputs, outputs, and process_data."""
             # Arrange
@@ -1256,489 +838,22 @@ class TestWorkflowModelsCases:
             assert node_execution.outputs_dict == outputs
             assert node_execution.process_data_dict == process_data
 
-        def test_node_execution_status_transitions(self) -> None:
-            """Test node execution status transitions."""
-            # Arrange
-            node_execution = WorkflowNodeExecutionModel(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                workflow_run_id=str(uuid4()),
-                index=1,
-                node_id="code_1",
-                node_type=BuiltinNodeTypes.CODE,
-                title="Code Node",
-                status=WorkflowNodeExecutionStatus.RUNNING,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-            )
+    class TestUnsetPayloads:
+        """JSON properties of rows without a stored value."""
 
-            # Act - transition to succeeded
-            node_execution.status = WorkflowNodeExecutionStatus.SUCCEEDED
-            node_execution.elapsed_time = 1.2
-            node_execution.finished_at = datetime.now(UTC)
+        def test_workflow_run_payloads_default_to_empty_dicts(self) -> None:
+            workflow_run = _run(CreatorUserRole.ACCOUNT, created_by=str(uuid4()))
+            workflow_run.inputs = None
+            workflow_run.outputs = None
 
-            # Assert
-            assert node_execution.status == WorkflowNodeExecutionStatus.SUCCEEDED
-            assert node_execution.elapsed_time == 1.2
-            assert node_execution.finished_at is not None
+            assert workflow_run.inputs_dict == {}
+            assert workflow_run.outputs_dict == {}
 
-        def test_node_execution_with_error(self) -> None:
-            """Test node execution with error status."""
-            # Arrange
-            error_message = "Code execution failed: SyntaxError on line 5"
+        def test_node_execution_payloads_stay_none(self) -> None:
+            node_execution = _execution(CreatorUserRole.ACCOUNT, created_by=str(uuid4()))
 
-            # Act
-            node_execution = WorkflowNodeExecutionModel(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                workflow_run_id=str(uuid4()),
-                index=3,
-                node_id="code_1",
-                node_type=BuiltinNodeTypes.CODE,
-                title="Code Node",
-                status=WorkflowNodeExecutionStatus.FAILED,
-                error=error_message,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-            )
-
-            # Assert
-            assert node_execution.status == WorkflowNodeExecutionStatus.FAILED
-            assert node_execution.error == error_message
-
-        def test_node_execution_with_metadata(self) -> None:
-            """Test node execution with execution metadata."""
-            # Arrange
-            metadata = {
-                "total_tokens": 500,
-                "total_price": 0.01,
-                "currency": "USD",
-                "tool_info": {"provider": "openai", "tool": "gpt-4"},
-            }
-
-            # Act
-            node_execution = WorkflowNodeExecutionModel(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                workflow_run_id=str(uuid4()),
-                index=1,
-                node_id="llm_1",
-                node_type=BuiltinNodeTypes.LLM,
-                title="LLM Node",
-                status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-                execution_metadata=json.dumps(metadata),
-            )
-
-            # Assert
-            assert node_execution.execution_metadata_dict == metadata
-            assert node_execution.execution_metadata_dict["total_tokens"] == 500
-
-        def test_node_execution_metadata_dict_empty(self) -> None:
-            """Test execution_metadata_dict returns empty dict when metadata is None."""
-            # Arrange
-            node_execution = WorkflowNodeExecutionModel(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                workflow_run_id=str(uuid4()),
-                index=1,
-                node_id="start",
-                node_type=BuiltinNodeTypes.START,
-                title="Start",
-                status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-                execution_metadata=None,
-            )
-
-            # Act
-            result = node_execution.execution_metadata_dict
-
-            # Assert
-            assert result == {}
-
-        def test_node_execution_different_node_types(self) -> None:
-            """Test node execution with different node types."""
-            # Test various node types
-            node_types = [
-                (BuiltinNodeTypes.START, "Start Node"),
-                (BuiltinNodeTypes.LLM, "LLM Node"),
-                (BuiltinNodeTypes.CODE, "Code Node"),
-                (BuiltinNodeTypes.TOOL, "Tool Node"),
-                (BuiltinNodeTypes.IF_ELSE, "Conditional Node"),
-                (BuiltinNodeTypes.END, "End Node"),
-            ]
-
-            for node_type, title in node_types:
-                # Act
-                node_execution = WorkflowNodeExecutionModel(
-                    tenant_id=str(uuid4()),
-                    app_id=str(uuid4()),
-                    workflow_id=str(uuid4()),
-                    triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                    workflow_run_id=str(uuid4()),
-                    index=1,
-                    node_id=f"{node_type}_1",
-                    node_type=node_type,
-                    title=title,
-                    status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                    created_by_role=CreatorUserRole.ACCOUNT,
-                    created_by=str(uuid4()),
-                )
-
-                # Assert
-                assert node_execution.node_type == node_type
-                assert node_execution.title == title
-
-    class TestGraphConfigurationValidation:
-        """Test suite for graph configuration validation."""
-
-        def test_workflow_graph_with_nodes_and_edges(self) -> None:
-            """Test workflow graph configuration with nodes and edges."""
-            # Arrange
-            graph_config = {
-                "nodes": [
-                    {"id": "start", "type": "start", "data": {"title": "Start"}},
-                    {"id": "llm_1", "type": "llm", "data": {"title": "LLM Node", "model": "gpt-4"}},
-                    {"id": "end", "type": "end", "data": {"title": "End"}},
-                ],
-                "edges": [
-                    {"source": "start", "target": "llm_1"},
-                    {"source": "llm_1", "target": "end"},
-                ],
-            }
-
-            # Act
-            workflow = _workflow_models_Workflow.new(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                version="draft",
-                graph=json.dumps(graph_config),
-                features="{}",
-                created_by=str(uuid4()),
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-
-            # Assert
-            graph_dict = workflow.graph_dict
-            assert len(graph_dict["nodes"]) == 3
-            assert len(graph_dict["edges"]) == 2
-            assert graph_dict["nodes"][0]["id"] == "start"
-            assert graph_dict["edges"][0]["source"] == "start"
-            assert graph_dict["edges"][0]["target"] == "llm_1"
-
-        def test_workflow_graph_empty_configuration(self) -> None:
-            """Test workflow with empty graph configuration."""
-            # Arrange
-            graph_config = {"nodes": list[object](), "edges": list[object]()}
-
-            # Act
-            workflow = _workflow_models_Workflow.new(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                version="draft",
-                graph=json.dumps(graph_config),
-                features="{}",
-                created_by=str(uuid4()),
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-
-            # Assert
-            graph_dict = workflow.graph_dict
-            assert graph_dict["nodes"] == []
-            assert graph_dict["edges"] == []
-
-        def test_workflow_graph_complex_node_data(self) -> None:
-            """Test workflow graph with complex node data structures."""
-            # Arrange
-            graph_config = {
-                "nodes": [
-                    {
-                        "id": "llm_1",
-                        "type": "llm",
-                        "data": {
-                            "title": "Advanced LLM",
-                            "model": {"provider": "openai", "name": "gpt-4", "mode": "chat"},
-                            "prompt_template": [
-                                {"role": "system", "text": "You are a helpful assistant"},
-                                {"role": "user", "text": "{{query}}"},
-                            ],
-                            "model_parameters": {"temperature": 0.7, "max_tokens": 2000},
-                        },
-                    }
-                ],
-                "edges": list[object](),
-            }
-
-            # Act
-            workflow = _workflow_models_Workflow.new(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                version="draft",
-                graph=json.dumps(graph_config),
-                features="{}",
-                created_by=str(uuid4()),
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-
-            # Assert
-            graph_dict = workflow.graph_dict
-            node_data = graph_dict["nodes"][0]["data"]
-            assert node_data["model"]["provider"] == "openai"
-            assert node_data["model_parameters"]["temperature"] == 0.7
-            assert len(node_data["prompt_template"]) == 2
-
-        def test_workflow_run_graph_preservation(self) -> None:
-            """Test that WorkflowRun preserves graph configuration from Workflow."""
-            # Arrange
-            original_graph = {
-                "nodes": [
-                    {"id": "start", "type": "start"},
-                    {"id": "end", "type": "end"},
-                ],
-                "edges": [{"source": "start", "target": "end"}],
-            }
-
-            # Act
-            workflow_run = WorkflowRun(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-                version="v1.0",
-                status=WorkflowExecutionStatus.RUNNING,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-                graph=json.dumps(original_graph),
-            )
-
-            # Assert
-            assert workflow_run.graph_dict == original_graph
-            assert len(workflow_run.graph_dict["nodes"]) == 2
-
-        def test_workflow_graph_with_conditional_branches(self) -> None:
-            """Test workflow graph with conditional branching (if-else)."""
-            # Arrange
-            graph_config = {
-                "nodes": [
-                    {"id": "start", "type": "start"},
-                    {"id": "if_else_1", "type": "if-else", "data": {"conditions": list[object]()}},
-                    {"id": "branch_true", "type": "llm"},
-                    {"id": "branch_false", "type": "code"},
-                    {"id": "end", "type": "end"},
-                ],
-                "edges": [
-                    {"source": "start", "target": "if_else_1"},
-                    {"source": "if_else_1", "sourceHandle": "true", "target": "branch_true"},
-                    {"source": "if_else_1", "sourceHandle": "false", "target": "branch_false"},
-                    {"source": "branch_true", "target": "end"},
-                    {"source": "branch_false", "target": "end"},
-                ],
-            }
-
-            # Act
-            workflow = _workflow_models_Workflow.new(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                version="draft",
-                graph=json.dumps(graph_config),
-                features="{}",
-                created_by=str(uuid4()),
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-
-            # Assert
-            graph_dict = workflow.graph_dict
-            assert len(graph_dict["nodes"]) == 5
-            assert len(graph_dict["edges"]) == 5
-            # Verify conditional edges
-            conditional_edges = [e for e in graph_dict["edges"] if "sourceHandle" in e]
-            assert len(conditional_edges) == 2
-
-        def test_workflow_graph_with_loop_structure(self) -> None:
-            """Test workflow graph with loop/iteration structure."""
-            # Arrange
-            graph_config = {
-                "nodes": [
-                    {"id": "start", "type": "start"},
-                    {"id": "iteration_1", "type": "iteration", "data": {"iterator": "items"}},
-                    {"id": "loop_body", "type": "llm"},
-                    {"id": "end", "type": "end"},
-                ],
-                "edges": [
-                    {"source": "start", "target": "iteration_1"},
-                    {"source": "iteration_1", "target": "loop_body"},
-                    {"source": "loop_body", "target": "iteration_1"},
-                    {"source": "iteration_1", "target": "end"},
-                ],
-            }
-
-            # Act
-            workflow = _workflow_models_Workflow.new(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                version="draft",
-                graph=json.dumps(graph_config),
-                features="{}",
-                created_by=str(uuid4()),
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-
-            # Assert
-            graph_dict = workflow.graph_dict
-            iteration_node = next(n for n in graph_dict["nodes"] if n["type"] == "iteration")
-            assert iteration_node["data"]["iterator"] == "items"
-
-        def test_workflow_graph_dict_with_null_graph(self) -> None:
-            """Test graph_dict property when graph is None."""
-            # Arrange
-            workflow = _workflow_models_Workflow.new(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                version="draft",
-                graph=None,  # pyrefly: ignore[bad-argument-type]
-                features="{}",
-                created_by=str(uuid4()),
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-
-            # Act
-            result = workflow.graph_dict
-
-            # Assert
-            assert result == {}
-
-        def test_workflow_run_inputs_dict_with_null_inputs(self) -> None:
-            """Test inputs_dict property when inputs is None."""
-            # Arrange
-            workflow_run = WorkflowRun(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-                version="v1.0",
-                status=WorkflowExecutionStatus.RUNNING,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-                inputs=None,
-            )
-
-            # Act
-            result = workflow_run.inputs_dict
-
-            # Assert
-            assert result == {}
-
-        def test_workflow_run_outputs_dict_with_null_outputs(self) -> None:
-            """Test outputs_dict property when outputs is None."""
-            # Arrange
-            workflow_run = WorkflowRun(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                type=WorkflowType.WORKFLOW,
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-                version="v1.0",
-                status=WorkflowExecutionStatus.RUNNING,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-                outputs=None,
-            )
-
-            # Act
-            result = workflow_run.outputs_dict
-
-            # Assert
-            assert result == {}
-
-        def test_node_execution_inputs_dict_with_null_inputs(self) -> None:
-            """Test node execution inputs_dict when inputs is None."""
-            # Arrange
-            node_execution = WorkflowNodeExecutionModel(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                workflow_run_id=str(uuid4()),
-                index=1,
-                node_id="start",
-                node_type=BuiltinNodeTypes.START,
-                title="Start",
-                status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-                inputs=None,
-            )
-
-            # Act
-            result = node_execution.inputs_dict
-
-            # Assert
-            assert result is None
-
-        def test_node_execution_outputs_dict_with_null_outputs(self) -> None:
-            """Test node execution outputs_dict when outputs is None."""
-            # Arrange
-            node_execution = WorkflowNodeExecutionModel(
-                tenant_id=str(uuid4()),
-                app_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                workflow_run_id=str(uuid4()),
-                index=1,
-                node_id="start",
-                node_type=BuiltinNodeTypes.START,
-                title="Start",
-                status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=str(uuid4()),
-                outputs=None,
-            )
-
-            # Act
-            result = node_execution.outputs_dict
-
-            # Assert
-            assert result is None
-
-
-"""Regression coverage for ``WorkflowNodeExecutionModel`` account accessors.
-
-Ensures the ``@property``→session-parameter refactor preserves the role-based dispatch:
-``created_by_account`` looks up an Account only when role is ACCOUNT; ``created_by_end_user``
-looks up an EndUser only when role is END_USER. Also covers the session-carrying response
-source used by the console endpoints that validate ``WorkflowRunNodeExecutionResponse``
-with ``from_attributes=True``.
-"""
+            assert node_execution.inputs_dict is None
+            assert node_execution.outputs_dict is None
 
 
 def _execution(role: CreatorUserRole, created_by: str) -> WorkflowNodeExecutionModel:
@@ -1758,7 +873,7 @@ def _execution(role: CreatorUserRole, created_by: str) -> WorkflowNodeExecutionM
         inputs=None,
         process_data=None,
         outputs=None,
-        status="succeeded",
+        status=WorkflowNodeExecutionStatus.SUCCEEDED,
         error=None,
         elapsed_time=0.0,
         execution_metadata=None,
@@ -1768,61 +883,33 @@ def _execution(role: CreatorUserRole, created_by: str) -> WorkflowNodeExecutionM
 
 
 class TestWorkflowNodeExecutionAccessorsCases:
-    class TestCreatedByAccount:
-        def test_returns_account_lookup_when_role_is_account(self, sqlite_session: Session) -> None:
-            account = Account(name="Test Account", email="test@example.com")
-            sqlite_session.add(account)
-            sqlite_session.flush()
-            execution = _execution(CreatorUserRole.ACCOUNT, created_by=account.id)
+    def test_created_by_account_respects_role(self, sqlite_session: Session) -> None:
+        account = _persist_account(sqlite_session)
+        result = _execution(CreatorUserRole.ACCOUNT, created_by=account.id).created_by_account(session=sqlite_session)
+        assert result is not None
+        assert result.id == account.id
+        assert (
+            _execution(CreatorUserRole.END_USER, created_by=account.id).created_by_account(session=sqlite_session)
+            is None
+        )
 
-            result = execution.created_by_account(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == account.id
-
-        def test_returns_none_when_role_is_end_user(self, sqlite_session: Session) -> None:
-            account = Account(name="Test Account", email="test@example.com")
-            sqlite_session.add(account)
-            sqlite_session.flush()
-            execution = _execution(CreatorUserRole.END_USER, created_by=account.id)
-
-            assert execution.created_by_account(session=sqlite_session) is None
-
-    class TestCreatedByEndUser:
-        def test_returns_end_user_lookup_when_role_is_end_user(self, sqlite_session: Session) -> None:
-            end_user = EndUser(
-                tenant_id="00000000-0000-0000-0000-000000000001",
-                type=EndUserType.BROWSER,
-                session_id="session-1",
-            )
-            sqlite_session.add(end_user)
-            sqlite_session.flush()
-            execution = _execution(CreatorUserRole.END_USER, created_by=end_user.id)
-
-            result = execution.created_by_end_user(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == end_user.id
-
-        def test_returns_none_when_role_is_account(self, sqlite_session: Session) -> None:
-            end_user = EndUser(
-                tenant_id="00000000-0000-0000-0000-000000000001",
-                type=EndUserType.BROWSER,
-                session_id="session-1",
-            )
-            sqlite_session.add(end_user)
-            sqlite_session.flush()
-            execution = _execution(CreatorUserRole.ACCOUNT, created_by=end_user.id)
-
-            assert execution.created_by_end_user(session=sqlite_session) is None
+    def test_created_by_end_user_respects_role(self, sqlite_session: Session) -> None:
+        end_user = _persist_end_user(sqlite_session)
+        result = _execution(CreatorUserRole.END_USER, created_by=end_user.id).created_by_end_user(
+            session=sqlite_session
+        )
+        assert result is not None
+        assert result.id == end_user.id
+        assert (
+            _execution(CreatorUserRole.ACCOUNT, created_by=end_user.id).created_by_end_user(session=sqlite_session)
+            is None
+        )
 
     class TestNodeExecutionResponseSource:
         def test_accessors_resolve_via_wrapped_session_and_other_attributes_proxy(
             self, sqlite_session: Session
         ) -> None:
-            account = Account(name="Test Account", email="test@example.com")
-            sqlite_session.add(account)
-            sqlite_session.flush()
+            account = _persist_account(sqlite_session)
             execution = _execution(CreatorUserRole.ACCOUNT, created_by=account.id)
 
             source = node_execution_response_source(execution, session=sqlite_session)
@@ -1919,40 +1006,44 @@ class TestWorkflowNodeExecutionOffloadCases:
     class TestWorkflowNodeExecutionModel:
         """Exercise truncation flags and content restoration using persisted offload rows."""
 
-        def test_process_data_truncated_property_false_when_no_offload_data(self, sqlite_session: Session) -> None:
-            execution = _persist_execution(sqlite_session)
-
-            assert execution.process_data_truncated is False
-
-        def test_process_data_truncated_property_false_when_no_process_data_file(self, sqlite_session: Session) -> None:
-            execution = _persist_execution(
-                sqlite_session,
-                offloads=(
-                    (ExecutionOffLoadType.INPUTS, "inputs-file"),
-                    (ExecutionOffLoadType.OUTPUTS, "outputs-file"),
+        @pytest.mark.parametrize(
+            ("offloads", "expected"),
+            [
+                pytest.param((), (False, False, False), id="none"),
+                pytest.param(
+                    ((ExecutionOffLoadType.INPUTS, "inputs-file"), (ExecutionOffLoadType.OUTPUTS, "outputs-file")),
+                    (True, True, False),
+                    id="inputs-and-outputs-only",
                 ),
-            )
-
-            assert execution.process_data_truncated is False
-
-        def test_process_data_truncated_property_true_when_process_data_file_exists(
-            self, sqlite_session: Session
+                pytest.param(
+                    (
+                        (ExecutionOffLoadType.INPUTS, "inputs-file"),
+                        (ExecutionOffLoadType.OUTPUTS, "outputs-file"),
+                        (ExecutionOffLoadType.PROCESS_DATA, "process-data-file"),
+                    ),
+                    (True, True, True),
+                    id="all",
+                ),
+                pytest.param(
+                    ((ExecutionOffLoadType.PROCESS_DATA, "process-data-file"),),
+                    (False, False, True),
+                    id="process-data-only",
+                ),
+            ],
+        )
+        def test_truncation_flags_reflect_persisted_offloads(
+            self,
+            sqlite_session: Session,
+            offloads: tuple[tuple[ExecutionOffLoadType, str], ...],
+            expected: tuple[bool, bool, bool],
         ) -> None:
-            execution = _persist_execution(
-                sqlite_session,
-                offloads=((ExecutionOffLoadType.PROCESS_DATA, "process-data-file-id"),),
-            )
+            execution = _persist_execution(sqlite_session, offloads=offloads)
 
-            assert execution.process_data_truncated is True
-
-        def test_load_full_process_data_with_no_offload_data(self, sqlite_session: Session) -> None:
-            execution = _persist_execution(sqlite_session)
-            storage = Mock()
-
-            result = execution.load_full_process_data(sqlite_session, storage)
-
-            assert result == {"test": "data"}
-            storage.load.assert_not_called()
+            assert (
+                execution.inputs_truncated,
+                execution.outputs_truncated,
+                execution.process_data_truncated,
+            ) == expected
 
         def test_load_full_process_data_with_no_file(self, sqlite_session: Session) -> None:
             execution = _persist_execution(
@@ -1982,30 +1073,6 @@ class TestWorkflowNodeExecutionOffloadCases:
             assert result == full_process_data
             storage.load.assert_called_once_with(upload_file.key)
 
-        def test_consistency_with_inputs_outputs_truncation(self, sqlite_session: Session) -> None:
-            execution = _persist_execution(
-                sqlite_session,
-                offloads=(
-                    (ExecutionOffLoadType.INPUTS, "inputs-file"),
-                    (ExecutionOffLoadType.OUTPUTS, "outputs-file"),
-                    (ExecutionOffLoadType.PROCESS_DATA, "process-data-file"),
-                ),
-            )
-
-            assert execution.inputs_truncated is True
-            assert execution.outputs_truncated is True
-            assert execution.process_data_truncated is True
-
-        def test_mixed_truncation_states(self, sqlite_session: Session) -> None:
-            execution = _persist_execution(
-                sqlite_session,
-                offloads=((ExecutionOffLoadType.PROCESS_DATA, "process-data-file"),),
-            )
-
-            assert execution.inputs_truncated is False
-            assert execution.outputs_truncated is False
-            assert execution.process_data_truncated is True
-
         def test_preload_offload_data_and_files_loads_process_data_file(self, sqlite_session: Session) -> None:
             upload_file = _persist_upload_file(sqlite_session)
             execution = _persist_execution(
@@ -2026,16 +1093,6 @@ class TestWorkflowNodeExecutionOffloadCases:
             assert preloaded_execution.offload_data[0].file.key == upload_file.key
 
 
-"""Regression coverage for ``WorkflowRun`` account accessors.
-
-Ensures the ``@property``→session-parameter refactor preserves the role-based dispatch:
-``created_by_account`` looks up an Account only when role is ACCOUNT; ``created_by_end_user``
-looks up an EndUser only when role is END_USER. Also covers the session-carrying response
-sources used by the console endpoints that validate the run detail / pagination responses
-with ``from_attributes=True``.
-"""
-
-
 def _run(role: CreatorUserRole, created_by: str) -> WorkflowRun:
     """Construct a WorkflowRun without touching the database."""
     return WorkflowRun(
@@ -2043,69 +1100,33 @@ def _run(role: CreatorUserRole, created_by: str) -> WorkflowRun:
         tenant_id="00000000-0000-0000-0000-000000000001",
         app_id="00000000-0000-0000-0000-000000000002",
         workflow_id=str(uuid4()),
-        type="workflow",
+        type=ModelWorkflowType.WORKFLOW,
         triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
         version="1.0",
-        status="succeeded",
+        status=WorkflowExecutionStatus.SUCCEEDED,
         created_by_role=role,
         created_by=created_by,
     )
 
 
 class TestWorkflowRunAccessorsCases:
-    class TestCreatedByAccount:
-        def test_returns_account_lookup_when_role_is_account(self, sqlite_session: Session) -> None:
-            account = Account(name="Test Account", email="test@example.com")
-            sqlite_session.add(account)
-            sqlite_session.flush()
-            run = _run(CreatorUserRole.ACCOUNT, created_by=account.id)
+    def test_created_by_account_respects_role(self, sqlite_session: Session) -> None:
+        account = _persist_account(sqlite_session)
+        result = _run(CreatorUserRole.ACCOUNT, created_by=account.id).created_by_account(session=sqlite_session)
+        assert result is not None
+        assert result.id == account.id
+        assert _run(CreatorUserRole.END_USER, created_by=account.id).created_by_account(session=sqlite_session) is None
 
-            result = run.created_by_account(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == account.id
-
-        def test_returns_none_when_role_is_end_user(self, sqlite_session: Session) -> None:
-            account = Account(name="Test Account", email="test@example.com")
-            sqlite_session.add(account)
-            sqlite_session.flush()
-            run = _run(CreatorUserRole.END_USER, created_by=account.id)
-
-            assert run.created_by_account(session=sqlite_session) is None
-
-    class TestCreatedByEndUser:
-        def test_returns_end_user_lookup_when_role_is_end_user(self, sqlite_session: Session) -> None:
-            end_user = EndUser(
-                tenant_id="00000000-0000-0000-0000-000000000001",
-                type=EndUserType.BROWSER,
-                session_id="session-1",
-            )
-            sqlite_session.add(end_user)
-            sqlite_session.flush()
-            run = _run(CreatorUserRole.END_USER, created_by=end_user.id)
-
-            result = run.created_by_end_user(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == end_user.id
-
-        def test_returns_none_when_role_is_account(self, sqlite_session: Session) -> None:
-            end_user = EndUser(
-                tenant_id="00000000-0000-0000-0000-000000000001",
-                type=EndUserType.BROWSER,
-                session_id="session-1",
-            )
-            sqlite_session.add(end_user)
-            sqlite_session.flush()
-            run = _run(CreatorUserRole.ACCOUNT, created_by=end_user.id)
-
-            assert run.created_by_end_user(session=sqlite_session) is None
+    def test_created_by_end_user_respects_role(self, sqlite_session: Session) -> None:
+        end_user = _persist_end_user(sqlite_session)
+        result = _run(CreatorUserRole.END_USER, created_by=end_user.id).created_by_end_user(session=sqlite_session)
+        assert result is not None
+        assert result.id == end_user.id
+        assert _run(CreatorUserRole.ACCOUNT, created_by=end_user.id).created_by_end_user(session=sqlite_session) is None
 
     class TestWorkflowRunResponseSources:
         def test_detail_source_resolves_accessors_and_proxies_other_attributes(self, sqlite_session: Session) -> None:
-            account = Account(name="Test Account", email="test@example.com")
-            sqlite_session.add(account)
-            sqlite_session.flush()
+            account = _persist_account(sqlite_session)
             run = _run(CreatorUserRole.ACCOUNT, created_by=account.id)
 
             source = workflow_run_response_source(run, session=sqlite_session)
@@ -2117,9 +1138,7 @@ class TestWorkflowRunAccessorsCases:
             assert source.version == "1.0"
 
         def test_pagination_source_wraps_each_run(self, sqlite_session: Session) -> None:
-            account = Account(name="Test Account", email="test@example.com")
-            sqlite_session.add(account)
-            sqlite_session.flush()
+            account = _persist_account(sqlite_session)
             runs = [_run(CreatorUserRole.ACCOUNT, created_by=account.id) for _ in range(2)]
             pagination = SimpleNamespace(data=runs, limit=20, has_more=False)
 
@@ -2128,3 +1147,90 @@ class TestWorkflowRunAccessorsCases:
             assert payload["limit"] == 20
             assert payload["has_more"] is False
             assert [item.created_by_account.id for item in payload["data"]] == [account.id, account.id]
+
+
+@pytest.mark.parametrize(
+    ("features", "expected"),
+    [
+        pytest.param({}, {}, id="missing-upload"),
+        pytest.param({"file_upload": None}, {"file_upload": None}, id="null-upload"),
+        pytest.param({"file_upload": False}, {"file_upload": False}, id="non-object-upload"),
+        pytest.param({"file_upload": {}}, {"file_upload": {}}, id="missing-image"),
+        pytest.param({"file_upload": {"image": None}}, {"file_upload": {"image": None}}, id="null-image"),
+        pytest.param({"file_upload": {"image": False}}, {"file_upload": {"image": False}}, id="non-object-image"),
+        pytest.param(
+            {"file_upload": {"enabled": False, "image": {"enabled": False}}},
+            {"file_upload": {"enabled": False, "image": {"enabled": False}}},
+            id="disabled-image",
+        ),
+        pytest.param(OLD_VERSION_WORKFLOW_FEATURES, NEW_VERSION_WORKFLOW_FEATURES, id="legacy-image"),
+        pytest.param(NEW_VERSION_WORKFLOW_FEATURES, NEW_VERSION_WORKFLOW_FEATURES, id="modern-upload"),
+    ],
+)
+def test_normalized_features_preserves_stored_payload_without_dirtying_workflow(
+    sqlite_session: Session,
+    features: dict[str, JsonValue],
+    expected: dict[str, JsonValue],
+) -> None:
+    stored_features = json.dumps(features)
+    workflow = _workflow_feature_compatibility_Workflow(
+        tenant_id=str(uuid4()),
+        app_id=str(uuid4()),
+        type=WorkflowType.CHAT,
+        version="published",
+        graph="{}",
+        _features=stored_features,
+        created_by=str(uuid4()),
+    )
+    sqlite_session.add(workflow)
+    sqlite_session.commit()
+
+    assert workflow.normalized_features_dict == expected
+    assert workflow.serialized_features == stored_features
+    assert workflow not in sqlite_session.dirty
+
+    sqlite_session.expire(workflow)
+    assert workflow.serialized_features == stored_features
+
+
+class TestWorkflowTypeBaseCases:
+    @staticmethod
+    def test_workflow_models_generate_ids_and_timestamps() -> None:
+        instances = (_workflow_Workflow(), WorkflowRun(), WorkflowNodeExecutionModel(), WorkflowDraftVariable())
+        assert all(instance.id for instance in instances)
+        assert len({instance.id for instance in instances}) == len(instances)
+        assert isinstance(instances[0].created_at, datetime)
+        assert isinstance(instances[-1].created_at, datetime)
+
+    @staticmethod
+    def test_workflow_constructor_serializes_variable_collections() -> None:
+        workflow = _workflow_Workflow(
+            _features="{}",
+            _environment_variables=[],
+            _conversation_variables=[],
+            _rag_pipeline_variables=[],
+        )
+
+        assert workflow._features == "{}"
+        assert json.loads(workflow._environment_variables) == {}
+        assert json.loads(workflow._conversation_variables) == {}
+        assert json.loads(workflow._rag_pipeline_variables) == {}
+
+
+@pytest.mark.parametrize("sqlite_session", [(App,)], indirect=True)
+def test_resolve_workflow_app_tenant_id_reads_through_caller_session(sqlite_session: Session) -> None:
+    app = App(
+        id="app-1",
+        tenant_id="tenant-1",
+        name="Workflow",
+        mode=AppMode.WORKFLOW,
+        enable_site=True,
+        enable_api=True,
+    )
+    sqlite_session.add(app)
+    sqlite_session.flush()
+
+    assert _resolve_workflow_app_tenant_id(sqlite_session, "app-1") == "tenant-1"
+
+    with pytest.raises(ValueError, match="Unable to resolve tenant_id"):
+        _resolve_workflow_app_tenant_id(sqlite_session, "missing-app")

@@ -99,3 +99,13 @@ it.each([
   renderSwitch({ credentials: [selected], customModelCredential: selected })
   expect(screen.getByText(text)).toBeInTheDocument()
 })
+it('does not open an empty menu for users who cannot add the first credential', async () => {
+  const user = userEvent.setup()
+  renderSwitch({ credentials: [] }, ['credential.use'])
+  const button = screen.getByRole('button', { name: /credentialUnavailableInButton/ })
+  expect(button).toHaveAttribute('aria-disabled', 'true')
+  await user.tab()
+  expect(button).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})

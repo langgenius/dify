@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { TransferMethod } from '@/types/app'

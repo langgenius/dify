@@ -14,10 +14,17 @@ import {
   documentTasksInfiniteOptions,
   logicalDocumentsInfiniteOptions,
 } from '../queries'
-import { documentsKnowledgeSpaceIdAtom } from './inputs'
+import {
+  documentFilterAtom,
+  documentRequestSearchAtom,
+  documentsKnowledgeSpaceIdAtom,
+} from './inputs'
 
 const documentsQueryAtom = atomWithInfiniteQuery((get) =>
-  logicalDocumentsInfiniteOptions(get(documentsKnowledgeSpaceIdAtom)),
+  logicalDocumentsInfiniteOptions(get(documentsKnowledgeSpaceIdAtom), {
+    search: get(documentRequestSearchAtom),
+    filter: get(documentFilterAtom),
+  }),
 )
 
 const documentsQueryDataAtom = selectAtom(documentsQueryAtom, (query) => query.data)
@@ -65,6 +72,10 @@ export const documentsQueryIsFetchingNextPageAtom = selectAtom(
 export const documentsQueryIsPendingAtom = selectAtom(
   documentsQueryAtom,
   (query) => query.isPending,
+)
+export const documentsQueryIsPlaceholderDataAtom = selectAtom(
+  documentsQueryAtom,
+  (query) => query.isPlaceholderData,
 )
 export const documentsQueryIsRefetchingAtom = selectAtom(
   documentsQueryAtom,
