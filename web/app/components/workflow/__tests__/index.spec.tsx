@@ -1,14 +1,37 @@
 import type { Edge, Node } from '../types'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { useStoreApi } from 'reactflow'
+import { ReactFlowProvider, useStoreApi } from 'reactflow'
+import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { consoleQuery } from '@/service/console'
+import { TEST_APP_ID } from '@/test/console/ids'
+import { seedModelProviderQueries } from '@/test/console/model-provider'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { seedToolProviders } from '@/test/console/tool-providers'
+import { setupFakeApi } from '@/test/fake-api'
+import { createTestNavigation } from '@/test/navigation'
 import { WorkflowContextProvider } from '../context'
+import DatasetsDetailProvider from '../datasets-detail-store/provider'
 import { useDatasetsDetailStore } from '../datasets-detail-store/store'
-import WorkflowWithDefaultContext from '../index'
-import { useStore } from '../store'
+import { fullWorkflowAccessControl } from '../hooks-store/store'
+import WorkflowWithDefaultContext, { Workflow } from '../index'
+import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import { useWorkflowHistoryStore } from '../workflow-history-store'
+import { renderWorkflowComponent } from './workflow-test-env'
+
+const fake = setupFakeApi({
+  console: {
+    apps: {
+      byAppId: {
+        workflows: {
+          draft: { variables: { get: () => ({ items: [], total: 0 }) } },
+        },
+      },
+    },
+  },
+})
 
 const nodes: Node[] = [
   {
@@ -64,6 +87,10 @@ const ContextConsumer = () => {
         {` datasets:${datasetCount}`}
         {` reactflow:${String(!!reactFlowStore)}`}
       </div>
+      <label>
+        Local draft
+        <input aria-label="Local draft" />
+      </label>
       <button onClick={advanceWorkflowHistory}>Advance workflow history</button>
     </>
   )
@@ -109,18 +136,6 @@ const WorkflowRemountHarness = () => {
 }
 
 describe('WorkflowWithDefaultContext', () => {
-  it('wires the ReactFlow, workflow history, and datasets detail providers around its children', () => {
-    render(
-      <WorkflowContextProvider>
-        <WorkflowWithDefaultContext nodes={nodes} edges={edges}>
-          <ContextConsumer />
-        </WorkflowWithDefaultContext>
-      </WorkflowContextProvider>,
-    )
-
-    expect(screen.getByText('history:1 datasets:0 reactflow:true')).toBeInTheDocument()
-  })
-
   it('keeps its children mounted when workflow history advances after initialization', async () => {
     const user = userEvent.setup()
 
@@ -132,9 +147,12 @@ describe('WorkflowWithDefaultContext', () => {
       </WorkflowContextProvider>,
     )
 
+    const draft = screen.getByRole('textbox', { name: 'Local draft' })
+    await user.type(draft, 'Unsaved work')
     await user.click(screen.getByRole('button', { name: 'Advance workflow history' }))
 
     expect(screen.getByText('history:2 datasets:0 reactflow:true')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('Unsaved work')
   })
 
   it('initializes new history before mounting children again in the same workflow store', async () => {
@@ -152,4 +170,77 @@ describe('WorkflowWithDefaultContext', () => {
 
     expect(screen.getByText('history-at-mount:node-replacement')).toBeInTheDocument()
   })
+
+  const renderWorkflowToolbar = (
+    mode: 'workflow' | 'advanced-chat',
+    pointAndTalkEnabled?: boolean,
+  ) => {
+    const { queryClient } = createConsoleQueryWrapper({
+      appDslVersion: '0.6.0',
+      features:
+        pointAndTalkEnabled === undefined
+          ? undefined
+          : { workflow_point_and_talk_enabled: pointAndTalkEnabled },
+    })
+    seedModelProviderQueries(queryClient)
+    queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
+    seedToolProviders(queryClient, {
+      builtInTools: [],
+      customTools: [],
+      workflowTools: [],
+      mcpTools: [],
+    })
+    const { NavigationProvider } = createTestNavigation({ url: `/app/${TEST_APP_ID}/workflow` })
+
+    return renderWorkflowComponent(
+      <NavigationProvider>
+        <EventEmitterContextProvider>
+          <DatasetsDetailProvider nodes={[]}>
+            <ReactFlowProvider>
+              <div style={{ width: 800, height: 600 }}>
+                <Workflow nodes={[]} edges={[]} />
+              </div>
+            </ReactFlowProvider>
+          </DatasetsDetailProvider>
+        </EventEmitterContextProvider>
+      </NavigationProvider>,
+      {
+        queryClient,
+        historyStore: { nodes: [], edges: [] },
+        hooksStoreProps: { accessControl: fullWorkflowAccessControl },
+        resource: { kind: 'app', appId: TEST_APP_ID, mode },
+      },
+    )
+  }
+
+  it.each(['workflow', 'advanced-chat'] as const)(
+    'renders the Point and Talk toolbar entry by default for an editable %s app',
+    async (mode) => {
+      fake.console.apps.byAppId.workflows.draft.variables.get.mockClear()
+      renderWorkflowToolbar(mode)
+
+      expect(
+        screen.getByRole('button', { name: 'workflow.pointAndTalk.label' }),
+      ).toBeInTheDocument()
+      await waitFor(() =>
+        expect(fake.console.apps.byAppId.workflows.draft.variables.get).toHaveBeenCalled(),
+      )
+    },
+  )
+
+  // spec: workflow-point-and-talk/disable-point-and-talk-for-a-deployment
+  it.each(['workflow', 'advanced-chat'] as const)(
+    'hides the Point and Talk toolbar entry on %s when workflow_point_and_talk_enabled is false',
+    async (mode) => {
+      fake.console.apps.byAppId.workflows.draft.variables.get.mockClear()
+      renderWorkflowToolbar(mode, false)
+
+      expect(
+        screen.queryByRole('button', { name: 'workflow.pointAndTalk.label' }),
+      ).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(fake.console.apps.byAppId.workflows.draft.variables.get).toHaveBeenCalled(),
+      )
+    },
+  )
 })

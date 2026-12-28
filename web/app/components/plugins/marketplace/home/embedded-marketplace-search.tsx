@@ -1,16 +1,16 @@
-'use client'
-
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { MarketplaceSearchSelection } from './marketplace-search-autocomplete'
 import type { Plugin } from '@/app/components/plugins/types'
-import { useCallback, useState } from 'react'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
+import { useState } from 'react'
+import { useNavigate } from 'react-router'
 import { useLocale, useTranslation } from '#i18n'
-import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
-import { useRouter } from '@/next/navigation'
 import { useSearchPluginText } from '../atoms'
-import MarketplaceDetailDialog from '../detail-dialog'
-import TemplateDetailDialog from '../templates/template-detail-dialog'
-import { getFormattedPlugin } from '../utils'
+import { PluginDetailDialogContent } from '../detail-dialog'
+import { toPluginCard } from '../plugin-card-adapter'
+import { TemplateDetailDialogContent } from '../templates/template-detail-dialog'
+import { useOptionalTemplateDetailRoute } from '../templates/template-detail-route-context'
+import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
 import { MarketplaceSearchAutocomplete } from './marketplace-search-autocomplete'
 
 const normalizePlugin = (plugin: Plugin): Plugin => ({
@@ -24,9 +24,10 @@ const normalizePlugin = (plugin: Plugin): Plugin => ({
 })
 
 export default function EmbeddedMarketplaceSearch() {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['plugin'])
   const locale = useLocale()
-  const router = useRouter()
+  const navigate = useNavigate()
+  const navigation = useMarketplaceDetailNavigation()
   const [query, setQuery] = useSearchPluginText()
   const [value, setValue] = useState(query ?? '')
   const [valueQuery, setValueQuery] = useState(query)
@@ -34,23 +35,24 @@ export default function EmbeddedMarketplaceSearch() {
     setValueQuery(query)
     setValue(query ?? '')
   }
-  const [selectedPlugin, setSelectedPlugin] = useState<Plugin | null>(null)
-  const [selectedTemplate, setSelectedTemplate] = useState<MarketplaceTemplate | null>(null)
-  const { installedInfo } = useCheckInstalled({
-    pluginIds: selectedPlugin ? [selectedPlugin.plugin_id] : [],
-    enabled: Boolean(selectedPlugin),
-  })
+  const templateDetailRoute = useOptionalTemplateDetailRoute()
+  const [pluginHandle] = useState(() => createDialogHandle<Plugin>())
+  const [templateHandle] = useState(() => createDialogHandle<MarketplaceTemplate>())
 
-  const handleSuggestionSelect = useCallback((selection: MarketplaceSearchSelection) => {
+  const handleSuggestionSelect = (selection: MarketplaceSearchSelection) => {
     if (selection.kind === 'plugin') {
-      setSelectedTemplate(null)
-      setSelectedPlugin(normalizePlugin(getFormattedPlugin(selection.plugin)))
+      if (navigation.openPlugin(selection.plugin)) return { preserveQuery: true }
+      pluginHandle.openWithPayload(normalizePlugin(toPluginCard(selection.plugin)))
       return
     }
 
-    setSelectedPlugin(null)
-    setSelectedTemplate(selection.template)
-  }, [])
+    if (navigation.openTemplate(selection.template)) return { preserveQuery: true }
+    if (templateDetailRoute) {
+      templateDetailRoute.open(selection.template)
+      return
+    }
+    templateHandle.openWithPayload(selection.template)
+  }
 
   return (
     <>
@@ -58,7 +60,8 @@ export default function EmbeddedMarketplaceSearch() {
         className="relative w-full shrink-0"
         onSubmit={(event) => {
           event.preventDefault()
-          void setQuery(value.trim() || null)
+          // The templates page reads the query from the router.
+          void setQuery(value.trim() || null, { shallow: false })
         }}
       >
         <MarketplaceSearchAutocomplete
@@ -72,30 +75,22 @@ export default function EmbeddedMarketplaceSearch() {
           value={value}
         />
       </form>
-      {selectedPlugin && (
-        <MarketplaceDetailDialog
-          isInstalled={Boolean(installedInfo?.[selectedPlugin.plugin_id])}
-          open
-          plugin={selectedPlugin}
-          onOpenChange={(open) => {
-            if (!open) setSelectedPlugin(null)
-          }}
-        />
-      )}
-      {selectedTemplate && (
-        <TemplateDetailDialog
-          open
-          template={selectedTemplate}
-          onInstall={() => {
-            const templateId = selectedTemplate.id
-            setSelectedTemplate(null)
-            router.push(`/apps?template-id=${encodeURIComponent(templateId)}`)
-          }}
-          onOpenChange={(open) => {
-            if (!open) setSelectedTemplate(null)
-          }}
-        />
-      )}
+      <Dialog handle={pluginHandle}>
+        {({ payload: plugin }) => plugin && <PluginDetailDialogContent plugin={plugin} />}
+      </Dialog>
+      <Dialog handle={templateHandle}>
+        {({ payload: template }) =>
+          template && (
+            <TemplateDetailDialogContent
+              template={template}
+              onInstall={() => {
+                templateHandle.close()
+                void navigate(`/apps?template-id=${encodeURIComponent(template.id)}`)
+              }}
+            />
+          )
+        }
+      </Dialog>
     </>
   )
 }

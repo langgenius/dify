@@ -1,16 +1,16 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 
 type AgentDetailSectionSurfaceProps = {
+  busy?: boolean
   children: ReactNode
   className?: string
-  label: string
+  label?: string
   panelClassName?: string
 }
 
 export function AgentDetailSectionSurface({
+  busy,
   children,
   className,
   label,
@@ -19,7 +19,8 @@ export function AgentDetailSectionSurface({
   return (
     <section
       aria-label={label}
-      className={cn('flex h-full min-w-0 flex-1 overflow-hidden py-1 pr-1 pl-0', className)}
+      aria-busy={busy || undefined}
+      className={cn('flex h-full min-w-0 flex-1 overflow-hidden py-1 ps-0 pe-1', className)}
     >
       <div
         className={cn(

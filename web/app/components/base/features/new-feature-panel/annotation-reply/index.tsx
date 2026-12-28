@@ -2,33 +2,33 @@ import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import type { AnnotationReplyConfig } from '@/models/debug'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiEqualizer2Line, RiExternalLinkLine } from '@remixicon/react'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { produce } from 'immer'
-import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useLocation } from 'react-router'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
-import ConfigParamModal from '@/app/components/base/features/new-feature-panel/annotation-reply/config-param-modal'
-import useAnnotationConfig from '@/app/components/base/features/new-feature-panel/annotation-reply/use-annotation-config'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
-import { MessageFast } from '@/app/components/base/icons/src/vender/features'
-import AnnotationFullModal from '@/app/components/billing/annotation-full/modal'
+import AnnotationFullContent from '@/app/components/billing/annotation-full/modal'
+import { toast } from '@/app/notifications'
 import { ANNOTATION_DEFAULT } from '@/config'
-import Link from '@/next/link'
-import { usePathname } from '@/next/navigation'
+import { getErrorMessage } from '@/utils/error-message'
+import ConfigParamModal from './config-param-modal'
+import useAnnotationConfig from './use-annotation-config'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   onChange?: OnFeaturesChange
-}>
+}
 
 const AnnotationReply = ({ disabled, onChange }: Props) => {
-  const { t } = useTranslation()
-  const pathname = usePathname()
+  const { t } = useTranslation(['appDebug', 'common', 'modelProvider'])
+  const { pathname } = useLocation()
   const matched = /\/app\/([^/]+)/.exec(pathname)
   const appId = matched?.length && matched[1] ? matched[1] : ''
   const featuresStore = useFeaturesStore()
   const annotationReply = useFeatures((s) => s.features.annotationReply)
+  const [isDisabling, setIsDisabling] = useState(false)
 
   const updateAnnotationReply = useCallback(
     (newConfig: AnnotationReplyConfig) => {
@@ -43,6 +43,7 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
   )
 
   const {
+    isAnnotationQuotaUnavailable,
     handleEnableAnnotation,
     handleDisableAnnotation,
     isShowAnnotationConfigInit,
@@ -63,12 +64,23 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
     setAnnotationConfig: updateAnnotationReply,
   })
 
+  const embeddingModel = annotationReply?.embedding_model
   const handleSwitch = useCallback(
-    (enabled: boolean) => {
+    async (enabled: boolean) => {
+      if (isDisabling) return
       if (enabled) setIsShowAnnotationConfigInit(true)
-      else handleDisableAnnotation(annotationReply?.embedding_model as any)
+      else {
+        setIsDisabling(true)
+        try {
+          await handleDisableAnnotation(embeddingModel as any)
+        } catch (error) {
+          toast.error(getErrorMessage(error) || t(($) => $['api.actionFailed'], { ns: 'common' }))
+        } finally {
+          setIsDisabling(false)
+        }
+      }
     },
-    [annotationReply?.embedding_model, handleDisableAnnotation, setIsShowAnnotationConfigInit],
+    [embeddingModel, handleDisableAnnotation, isDisabling, setIsShowAnnotationConfigInit, t],
   )
 
   const [isHovering, setIsHovering] = useState(false)
@@ -78,7 +90,10 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
       <FeatureCard
         icon={
           <div className="shrink-0 rounded-lg border-[0.5px] border-divider-subtle bg-util-colors-indigo-indigo-600 p-1 shadow-xs">
-            <MessageFast className="size-4 text-text-primary-on-surface" />
+            <span
+              aria-hidden
+              className="i-custom-vender-features-message-fast size-4 text-text-primary-on-surface"
+            />
           </div>
         }
         title={t(($) => $['feature.annotation.title'], { ns: 'appDebug' })}
@@ -86,7 +101,8 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
         onChange={(state) => handleSwitch(state)}
         onMouseEnter={() => setIsHovering(true)}
         onMouseLeave={() => setIsHovering(false)}
-        disabled={disabled}
+        disabled={disabled || (!annotationReply?.enabled && isAnnotationQuotaUnavailable)}
+        loading={isDisabling}
       >
         <>
           {!annotationReply?.enabled && (
@@ -96,7 +112,7 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
           )}
           {!!annotationReply?.enabled && (
             <>
-              {!isHovering && (
+              {(!isHovering || isDisabling) && (
                 <div className="flex items-center gap-4 pt-0.5">
                   <div className="">
                     <div className="mb-0.5 system-2xs-medium-uppercase text-text-tertiary">
@@ -109,7 +125,7 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
                   <div className="h-6.75 w-px rotate-12 bg-divider-subtle"></div>
                   <div className="">
                     <div className="mb-0.5 system-2xs-medium-uppercase text-text-tertiary">
-                      {t(($) => $['modelProvider.embeddingModel.key'], { ns: 'common' })}
+                      {t(($) => $['modelProvider.embeddingModel.key'], { ns: 'modelProvider' })}
                     </div>
                     <div className="system-xs-regular text-text-secondary">
                       {annotationReply.embedding_model?.embedding_model_name}
@@ -117,21 +133,18 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
                   </div>
                 </div>
               )}
-              {isHovering && (
+              {isHovering && !isDisabling && (
                 <div className="flex items-center justify-between">
                   <Button
                     className="w-44.5"
                     onClick={() => setIsShowAnnotationConfigInit(true)}
                     disabled={disabled}
                   >
-                    <RiEqualizer2Line className="size-4" />
+                    <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
                     {t(($) => $['operation.params'], { ns: 'common' })}
                   </Button>
-                  <Link
-                    href={`/app/${appId}/annotations`}
-                    className={cn(buttonVariants(), 'w-44.5')}
-                  >
-                    <RiExternalLinkLine className="size-4" />
+                  <Link to={`/app/${appId}/annotations`} className={cn(buttonVariants(), 'w-44.5')}>
+                    <span aria-hidden="true" className="i-ri-external-link-line size-4" />
                     {t(($) => $['feature.annotation.cacheManagement'], { ns: 'appDebug' })}
                   </Link>
                 </div>
@@ -140,26 +153,25 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
           )}
         </>
       </FeatureCard>
-      <ConfigParamModal
-        appId={appId}
-        isInit
-        isShow={isShowAnnotationConfigInit}
-        onHide={() => {
-          setIsShowAnnotationConfigInit(false)
-          // showChooseFeatureTrue()
-        }}
-        onSave={async (embeddingModel, score) => {
-          await handleEnableAnnotation(embeddingModel, score)
-          setIsShowAnnotationConfigInit(false)
-        }}
-        annotationConfig={annotationReply as any}
-      />
-      {isShowAnnotationFullModal && (
-        <AnnotationFullModal
-          show={isShowAnnotationFullModal}
-          onHide={() => setIsShowAnnotationFullModal(false)}
+      {isShowAnnotationConfigInit && (
+        <ConfigParamModal
+          appId={appId}
+          isInit
+          isShow={isShowAnnotationConfigInit}
+          onHide={() => {
+            setIsShowAnnotationConfigInit(false)
+            // showChooseFeatureTrue()
+          }}
+          onSave={async (embeddingModel, score) => {
+            await handleEnableAnnotation(embeddingModel, score)
+            setIsShowAnnotationConfigInit(false)
+          }}
+          annotationConfig={annotationReply as any}
         />
       )}
+      <Dialog open={isShowAnnotationFullModal} onOpenChange={setIsShowAnnotationFullModal}>
+        <AnnotationFullContent />
+      </Dialog>
     </>
   )
 }

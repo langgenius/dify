@@ -1,0 +1,59 @@
+---
+title: mergeProps
+description: Merges React prop objects, chaining event handlers and joining classes and styles.
+---
+
+`mergeProps` merges several sets of React props into one. It is Base UI's [`mergeProps`](https://base-ui.com/react/utils/merge-props) re-exported through a Dify UI subpath, for composing a part's own props with the props a caller passes.
+
+```tsx
+import { mergeProps } from '@langgenius/dify-ui/merge-props'
+```
+
+## Usage guidelines
+
+- **Use it when a part adds its own props to the caller's**: event handlers from both sides keep running, and `className` and `style` combine instead of one replacing the other.
+- **Pass the caller's props last**: for plain props, the rightmost object wins, so the caller can override a default such as `rel` or `type`.
+- **Resolve Tailwind conflicts with `cn`**: `mergeProps` concatenates class strings without resolving conflicting utilities. Merge default and caller classes with [`cn`](/utilities/cn) first, as in the example below.
+- **Merge refs separately**: `ref` is not merged. Combine refs with [`useMergedRefs`](/utilities/use-merged-refs).
+- **Do not use it for a `render` element**: Base UI already merges a part's props into the element passed to `render`. [`useRender`](/utilities/use-render) also merges its `props` with the `render` element.
+
+Each argument accepts React props, a function receiving the previously merged props, or `undefined`.
+
+The merge rules:
+
+- Plain props follow `Object.assign`: the rightmost value overwrites the others.
+- Event handlers are chained and run right to left, so the rightmost handler runs first. For a React synthetic event, it can call `event.preventBaseUIHandler()` to stop the handlers to its left.
+- `className` strings are concatenated right to left. `style` objects are merged with the rightmost values winning.
+- A function argument receives the props merged so far and returns new props. It does not run the merge logic, so it chains handlers itself.
+- `ref` is not merged.
+
+## Examples
+
+### Link with default attributes
+
+The part's defaults come first and the caller's props last, so a caller-supplied `rel` or `onClick` still applies.
+
+```tsx
+import { cn } from '@langgenius/dify-ui/cn'
+import { mergeProps } from '@langgenius/dify-ui/merge-props'
+import { useRender } from '@langgenius/dify-ui/use-render'
+
+function ExternalLink({ className, render, ...props }: useRender.ComponentProps<'a'>) {
+  return useRender({
+    defaultTagName: 'a',
+    render,
+    props: mergeProps<'a'>(
+      {
+        className: cn('text-text-accent hover:underline', className),
+        rel: 'noopener noreferrer',
+        target: '_blank',
+      },
+      props,
+    ),
+  })
+}
+```
+
+## API reference
+
+<ApiReference module="merge-props" />
