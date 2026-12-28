@@ -33,21 +33,23 @@ class SQLAlchemySavedMessageRepository(SavedMessageStore):
         last_id: str | None,
         limit: int,
     ) -> SavedMessagePage:
+        """Return saved messages for the app and actor without modifying the saved set.
+
+        A cursor must identify an accessible saved message unless the actor has
+        no saved rows in the app, in which case the page is empty.
+        """
         with self._session_factory() as session:
-            message_ids = session.scalars(
-                select(SavedMessage.message_id)
-                .where(
-                    SavedMessage.app_id == app_id,
-                    SavedMessage.created_by_role == actor.role,
-                    SavedMessage.created_by == actor.id,
-                )
-                .order_by(SavedMessage.created_at.desc())
-            ).all()
-            if not message_ids:
+            saved_messages = select(SavedMessage.message_id).where(
+                SavedMessage.app_id == app_id,
+                SavedMessage.created_by_role == actor.role,
+                SavedMessage.created_by == actor.id,
+            )
+            # An empty saved set ignores a supplied cursor, even before it is bound.
+            if last_id and not session.scalar(select(saved_messages.exists())):
                 return SavedMessagePage(limit=limit, has_more=False, data=())
 
             stmt = select(Message).where(
-                Message.id.in_(message_ids),
+                saved_messages.where(SavedMessage.message_id == Message.id).exists(),
                 Message.app_id == app_id,
                 message_actor_scope(
                     app_id,
