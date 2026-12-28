@@ -138,14 +138,18 @@ class _DifyTask(Task):
 
 @task_prerun.connect(weak=False)
 def _start_task_logging(sender: object, **_: object) -> None:
-    """Bind one delivery's context before the task and its terminal log records."""
+    """Bind delivery correlation, inheriting the caller's ID only for headerless eager tasks."""
     if isinstance(sender, _DifyTask):
         request = sender.request
         correlation = _CeleryCorrelation.model_validate(request.headers or {})
+        request_id = correlation.request_id or correlation.legacy_request_id
+        if request.is_eager and correlation.model_fields_set.isdisjoint({"request_id", "legacy_request_id"}):
+            # Eager delivery bypasses the broker's publish signal.
+            request_id = get_request_id()
         scope = ExitStack()
         scope.enter_context(
             task_logging_context(
-                correlation.request_id or correlation.legacy_request_id,
+                request_id,
                 suppress_trace_correlation=correlation.suppress_trace
                 or (request.is_eager and is_trace_correlation_suppressed()),
             )

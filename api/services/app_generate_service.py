@@ -110,12 +110,12 @@ class AppGenerateService:
             with lock:
                 if started:
                     return True
-                try:
-                    with task_logging_context(request_id, suppress_trace_correlation=suppress_trace):
+                with task_logging_context(request_id, suppress_trace_correlation=suppress_trace):
+                    try:
                         start_task()
-                except Exception:
-                    logger.exception("Failed to enqueue streaming task")
-                    return False
+                    except Exception:
+                        logger.exception("Failed to enqueue streaming task")
+                        return False
                 started = True
                 return True
 

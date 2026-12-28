@@ -110,6 +110,31 @@ def test_task_correlation_and_worker_reuse_after_failure_and_success() -> None:
         assert get_logging_context() == LoggingContext()
 
 
+@pytest.mark.parametrize("use_delay", [False, True])
+def test_eager_task_without_headers_inherits_only_caller_correlation(use_delay: bool) -> None:
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://", CELERY_BACKEND="disabled", DISABLE_TELEMETRY=True, ENABLE_OTEL=True
+        ),
+        init_app(DifyApp(__name__)) as app,
+    ):
+        app.conf.task_always_eager = True
+
+        @app.task(name="test.eager_request_correlation", shared=False)
+        def execute() -> None:
+            assert get_logging_context() == LoggingContext(request_id="caller-id")
+            assert is_trace_correlation_suppressed()
+            set_identity_context(tenant_id="task-tenant")
+
+        with task_logging_context("caller-id", suppress_trace_correlation=True):
+            set_identity_context(tenant_id="caller-tenant")
+            previous = get_logging_context()
+            result = execute.delay() if use_delay else execute.apply()
+            assert result.get() is None
+            assert get_logging_context() == previous
+
+
 @pytest.mark.parametrize("transport", ["pubsub", "streams"])
 def test_deferred_publish_and_non_eager_failure_preserve_delivery_correlation(
     caplog: pytest.LogCaptureFixture, transport: str
