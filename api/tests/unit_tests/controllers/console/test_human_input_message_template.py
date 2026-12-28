@@ -96,8 +96,8 @@ def channel_client(
     monkeypatch.setattr(
         channel_controller,
         "build_message_template_test_service",
-        lambda tenant_id, account_id, account_email: _build_template_service(
-            sqlite_session_factory, tenant_id=tenant_id, account_id=account_id, account_email=account_email
+        lambda tenant_id, account_id, account_email, session_maker: _build_template_service(
+            session_maker, tenant_id=tenant_id, account_id=account_id, account_email=account_email
         ),
     )
     return template_console_app.test_client(), account
@@ -336,7 +336,10 @@ def test_template_test_dispatches_for_current_editor(
     builder_calls: list[tuple[str, str, str]] = []
     sends: list[tuple[str, str, DebugChannel, dict[str, JsonValue]]] = []
 
-    def build(*, tenant_id: str, account_id: str, account_email: str) -> MessageTemplateTestService:
+    def build(
+        *, tenant_id: str, account_id: str, account_email: str, session_maker: sessionmaker[Session]
+    ) -> MessageTemplateTestService:
+        _ = session_maker
         builder_calls.append((tenant_id, account_id, account_email))
         return template_service
 
