@@ -98,7 +98,7 @@ dependencies = [
     "readabilipy==0.3.0",
     "resend>=2.27.0,<3.0.0",
     "sentry-sdk>=2.57.0,<3.0.0",
-    "tiktoken>=0.12.0,<1.0.0",
+    "tiktoken>=0.14.0,<1.0.0",
     "transformers>=5.25.0,<6.0.0",
     "tzdata>=2025.2",
     "unstructured>=0.27.38,<1.0.0",
