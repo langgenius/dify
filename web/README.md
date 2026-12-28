@@ -1,12 +1,12 @@
 # Dify Frontend
 
-This is a [Next.js] application with [vinext] as the default local development server.
+This is a pure [Vite] + [React Router] SPA served in production by a lightweight [Hono] server (`web/server/`).
 
 ## Getting Started
 
 ### Run by source code
 
-The required Node.js and pnpm versions are pinned by the repository root `devEngines.runtime` and `packageManager` fields. [Vite+] is also available for repository checks and tests; use its official documentation as the installation reference.
+The required Node.js range is declared by the repository root `engines.node` field (enforced via `engineStrict`), and the pnpm version is pinned by `packageManager`. [Vite+] is also available for repository checks and tests; use its official documentation as the installation reference.
 
 - [Node.js]
 - [pnpm]
@@ -19,10 +19,6 @@ First, install the dependencies:
 pnpm install
 ```
 
-> [!NOTE]
-> JavaScript dependencies are managed by the workspace files at the repository root: `package.json`, `pnpm-lock.yaml`, and `pnpm-workspace.yaml`.
-> Install dependencies and run the commands below from the repository root.
-
 Then, configure the environment variables.
 Create `web/.env.local` and copy the contents from `web/.env.example`.
 Modify the values of these environment variables according to your requirements:
@@ -33,33 +29,55 @@ cp web/.env.example web/.env.local
 
 > [!IMPORTANT]
 >
-> 1. When the frontend and backend run on different subdomains, set NEXT_PUBLIC_COOKIE_DOMAIN=1. The frontend and backend must be under the same top-level domain in order to share authentication cookies.
-> 1. It's necessary to set NEXT_PUBLIC_API_PREFIX and NEXT_PUBLIC_PUBLIC_API_PREFIX to the correct backend API URL.
+> 1. When the frontend and backend run on different subdomains, set `NEXT_PUBLIC_COOKIE_DOMAIN=1`. The frontend and backend must be under the same top-level domain in order to share authentication cookies.
+> 1. Set `NEXT_PUBLIC_API_PREFIX` and `NEXT_PUBLIC_PUBLIC_API_PREFIX` to the correct backend API URL.
 
-Finally, start the default development stack from the repository root. This runs vinext and the local API proxy together:
+Finally, choose how to connect to the backend.
+
+#### Local backend
+
+Follow the [backend setup guide] to start middleware and the API separately. Then start only the frontend:
+
+```bash
+pnpm -C web dev
+```
+
+`./dev/start-web` installs workspace dependencies and starts the same frontend. The Dev Container `start-web` alias also starts only the frontend and pairs with `start-api`.
+
+#### Remote backend through the proxy
+
+Configure `DEV_PROXY_TARGET` and the other proxy targets in `web/.env.local`, then run this command from the repository root to start the Vite dev server and the API proxy together:
 
 ```bash
 pnpm dev
 ```
 
-Use `pnpm -C web dev` only when you specifically need the Next.js development server without the default vinext process. Proxy environment variables are documented in `web/.env.example`; route ownership remains in `web/dev-proxy.config.ts`.
+This mode connects to a remote backend and does not start the local API. The local API and proxy both default to port `5001`; run only one on that port. Proxy environment variables are documented in `web/.env.example`; route ownership remains in `web/dev-proxy.config.ts`.
+
+#### Open the frontend
 
 Open <http://localhost:3000> with your browser to see the result.
 
-You can start editing the files under `web/app`.
-The page auto-updates as you edit the file.
+You can start editing the files under `web/app` and `web/features`.
+The page hot-updates as you edit files.
 
 ## Deploy
 
-### Deploy on server
+### Deploy on Node.js / Docker
 
-First, build the app for production:
+First, build the client SPA (`web/dist/client`) and Hono server bundle (`web/dist/server/index.mjs`):
 
 ```bash
 pnpm -C web run build
 ```
 
-Then, start the server:
+Optionally, compress the static files once instead of on every request. The Docker image build does this:
+
+```bash
+pnpm -C web run precompress
+```
+
+Then, start the production Hono server:
 
 ```bash
 pnpm -C web run start
@@ -71,51 +89,36 @@ If you build the Docker image manually, use the repository root as the build con
 docker build -f web/Dockerfile -t dify-web .
 ```
 
-If you want to customize the host and port:
+To customize the bind host and port:
 
 ```bash
-pnpm -C web run start --port=3001 --host=0.0.0.0
+PORT=3001 HOSTNAME=0.0.0.0 pnpm -C web run start
 ```
 
-## Storybook
+### Deploy on Cloudflare Workers
 
-This project uses [Storybook] for UI component development.
-
-To start the storybook server, run:
+Build the Cloudflare Worker bundle and static assets (`web/.cloudflare`):
 
 ```bash
-pnpm -C web storybook
+pnpm -C web run build:cloudflare
 ```
-
-Open <http://localhost:6006> with your browser to see the result.
 
 ## Lint Code
 
-If your IDE is VSCode, rename `.vscode/settings.example.json` to `.vscode/settings.json` for lint code setting.
+For VS Code, copy `.vscode/settings.example.json` to `.vscode/settings.json`, or merge it into your existing settings.
 
 Then follow the [Lint Documentation] to lint the code.
 
 ## Test
 
-We use [Vitest] and [React Testing Library] for Unit Testing.
-
-**📖 Frontend Testing Guide**: See the [Frontend Testing Guide] for the canonical testing policy and workflow.
-
-> [!IMPORTANT]
-> As we are using Vite+, the `vitest` command is not available.
-> Please make sure to run tests with `vp` commands.
-> For example, use `vp test` instead of `vitest`.
-
-Run test:
+We use [Vitest] and [React Testing Library] through Vite+. Run unit tests in `happy-dom` with:
 
 ```bash
 cd web
 vp test run --project unit
 ```
 
-The standard unit command runs in `happy-dom`. Browser Mode is reserved for behavior that depends on a real browser; see the [Frontend Testing Guide] for its admission criteria and commands. Always select a project explicitly: bare `vp test` runs every registered project, including Browser Mode.
-
-If a test fails only in CI, inspect the failing job and reproduce it locally when possible. A rerun can help identify a flaky test, but it does not replace diagnosing or reporting the failure.
+Select a project explicitly; bare `vp test` also runs Browser Mode. Use `vp` instead of the standalone `vitest` command. The [Frontend Testing Guide] owns test policy, Browser Mode admission, and diagnostic commands.
 
 ## Documentation
 
@@ -127,12 +130,13 @@ The Dify community can be found on [Discord community], where you can ask questi
 
 [Discord community]: https://discord.gg/5AEfbxcd9k
 [Frontend Testing Guide]: ./docs/test.md
+[Hono]: https://hono.dev
 [Lint Documentation]: ./docs/lint.md
-[Next.js]: https://nextjs.org
 [Node.js]: https://nodejs.org
+[React Router]: https://reactrouter.com
 [React Testing Library]: https://testing-library.com/docs/react-testing-library/intro
-[Storybook]: https://storybook.js.org
 [Vite+]: https://viteplus.dev
+[Vite]: https://vite.dev
 [Vitest]: https://vitest.dev
+[backend setup guide]: ../api/README.md
 [pnpm]: https://pnpm.io
-[vinext]: https://github.com/cloudflare/vinext

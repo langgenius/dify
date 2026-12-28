@@ -1,6 +1,6 @@
+import type { ToastType } from '@langgenius/dify-ui/toast'
 import type { GitHubRepoReleaseResponse } from '../types'
-import { toast } from '@langgenius/dify-ui/toast'
-import { uploadGitHub } from '@/service/plugins'
+import { consoleClient } from '@/service/console'
 import { compareVersion, getLatestVersion } from '@/utils/semver'
 
 const normalizeAssetName = (downloadUrl: string) => {
@@ -19,20 +19,12 @@ const formatReleases = (releases: any) => {
 }
 
 export const fetchReleases = async (owner: string, repo: string) => {
-  try {
-    // Fetch releases without authentication from client
-    const res = await fetch(`https://ungh.cc/repos/${owner}/${repo}/releases`)
-    if (!res.ok) throw new Error('Failed to fetch repository releases')
-    const data = await res.json()
-    return formatReleases(data.releases)
-  } catch (error) {
-    if (error instanceof Error) {
-      toast.error(error.message)
-    } else {
-      toast.error('Failed to fetch repository releases')
-    }
-    return []
-  }
+  // Fetch releases without authentication from client.
+  // oxlint-disable-next-line no-restricted-globals -- Public third-party ungh.cc releases endpoint is outside Dify backend contracts.
+  const res = await fetch(`https://ungh.cc/repos/${owner}/${repo}/releases`)
+  if (!res.ok) throw new Error('Failed to fetch repository releases')
+  const data = await res.json()
+  return formatReleases(data.releases)
 }
 
 export const checkForUpdates = (
@@ -40,7 +32,7 @@ export const checkForUpdates = (
   currentVersion: string,
 ) => {
   let needUpdate = false
-  const toastProps: { type?: 'success' | 'error' | 'info' | 'warning'; message: string } = {
+  const toastProps: { type: ToastType; message: string } = {
     type: 'info',
     message: 'No new version available',
   }
@@ -68,16 +60,17 @@ export const handleUpload = async (
   selectedPackage: string,
   onSuccess?: (GitHubPackage: { manifest: any; unique_identifier: string }) => void,
 ) => {
-  try {
-    const response = await uploadGitHub(repoUrl, selectedVersion, selectedPackage)
-    const GitHubPackage = {
-      manifest: response.manifest,
-      unique_identifier: response.unique_identifier,
-    }
-    if (onSuccess) onSuccess(GitHubPackage)
-    return GitHubPackage
-  } catch (error) {
-    toast.error('Error uploading package')
-    throw error
+  const response = await consoleClient.workspaces.current.plugin.upload.github.post({
+    body: {
+      repo: repoUrl,
+      version: selectedVersion,
+      package: selectedPackage,
+    },
+  })
+  const GitHubPackage = {
+    manifest: response.manifest,
+    unique_identifier: response.unique_identifier,
   }
+  onSuccess?.(GitHubPackage)
+  return GitHubPackage
 }

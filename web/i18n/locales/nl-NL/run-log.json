@@ -1,0 +1,21 @@
+{
+  "circularInvocationTip": "Er is een circulaire aanroep van tools/knooppunten in de huidige workflow.",
+  "detail": "DETAILS",
+  "input": "INVOER",
+  "meta.executor": "Uitvoerder",
+  "meta.startTime": "Starttijd",
+  "meta.status": "Status",
+  "meta.steps": "Uitgevoerde stappen",
+  "meta.time": "Verstreken tijd",
+  "meta.title": "METADATA",
+  "meta.tokens": "Totaal aantal tokens",
+  "result": "RESULTAAT",
+  "resultEmpty.link": "detailpaneel",
+  "resultEmpty.tipLeft": "ga naar het ",
+  "resultEmpty.tipRight": " om deze te bekijken.",
+  "resultEmpty.title": "Deze uitvoering heeft alleen uitvoer in JSON-indeling,",
+  "resultPanel.status": "STATUS",
+  "resultPanel.time": "VERSTREKEN TIJD",
+  "resultPanel.tokens": "TOTAAL AANTAL TOKENS",
+  "tracing": "TRACERING"
+}
