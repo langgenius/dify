@@ -10,6 +10,7 @@ import pypdfium2.raw as pdfium_c
 
 from core.rag.extractor.blob.blob import Blob
 from core.rag.extractor.extractor_base import BaseExtractor
+from core.rag.extractor.pdf_rtl import read_text
 from core.rag.models.document import Document
 from services.extraction.contracts import ExtractedImage, ImageWriter
 
@@ -75,7 +76,7 @@ class PdfExtractor(BaseExtractor):
                     try:
                         text_page = page.get_textpage()
                         try:
-                            content = text_page.get_text_range()
+                            content = read_text(text_page)
                         finally:
                             text_page.close()
 
