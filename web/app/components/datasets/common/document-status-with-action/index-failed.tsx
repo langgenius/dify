@@ -1,4 +1,3 @@
-'use client'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useEffect, useReducer } from 'react'

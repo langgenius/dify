@@ -19,6 +19,7 @@ from models.agent import (
 from models.model import App
 from models.workflow import Workflow
 from repositories.agent.agent_app_queries import find_roster_package_source
+from repositories.agent.agent_app_references import load_calling_apps
 from repositories.agent.agent_package_resources import (
     read_agent_package_configuration,
     read_agent_package_source,
@@ -199,7 +200,12 @@ def list_invite_options_in_session(
         session, [agent.active_config_snapshot_id for agent in agents if agent.active_config_snapshot_id]
     )
     references = load_published_references_by_agent_id(session, tenant_id=tenant_id, agent_ids=agent_ids)
-    counts = load_reference_counts_by_agent_id(session, tenant_id=tenant_id, agent_ids=agent_ids)
+    calling_apps = load_calling_apps(
+        session, tenant_id=tenant_id, agent_ids=agent_ids, accessible_agent_ids=accessible_agent_ids
+    )
+    counts = load_reference_counts_by_agent_id(
+        session, tenant_id=tenant_id, agent_ids=agent_ids, calling_apps=calling_apps
+    )
     published = load_active_config_is_published_by_agent_id(tenant_id=tenant_id, agents=agents)
     usage_by_agent_id: dict[str, list[str]] = {}
     if app_id and agent_ids:

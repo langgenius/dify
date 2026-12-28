@@ -2,16 +2,11 @@ import type { ElementNode, TextNode } from 'lexical'
 import type { AgentOutputBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import {
-  $applyNodeReplacement,
-  $getRoot,
-  $insertNodes,
-  $isElementNode,
-  COMMAND_PRIORITY_EDITOR,
-} from 'lexical'
+import { $applyNodeReplacement, $getRoot, $isElementNode, COMMAND_PRIORITY_EDITOR } from 'lexical'
 import { memo, useCallback, useEffect } from 'react'
 import { decoratorTransform } from '../../utils'
 import { CustomTextNode } from '../custom-text/node'
+import { $insertInlineBlockNode } from '../inline-trigger-menu/match'
 import { INSERT_AGENT_OUTPUT_BLOCK_COMMAND } from './commands'
 import { $createAgentOutputBlockNode, AgentOutputBlockNode } from './node'
 import {
@@ -52,7 +47,7 @@ const AgentOutputBlock = memo(({ outputs = [], onChange }: AgentOutputBlockType)
             onChange,
           )
 
-          $insertNodes([agentOutputBlockNode])
+          $insertInlineBlockNode(agentOutputBlockNode)
           const nextPrompt = $getRoot()
             .getChildren()
             .map((node) => node.getTextContent())

@@ -2,6 +2,8 @@
   "title": "Utilities",
   "pages": [
     "cn",
+    "csp-provider",
+    "direction-provider",
     "merge-props",
     "use-media-query",
     "use-merged-refs",

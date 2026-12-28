@@ -21,10 +21,7 @@ export function DiagramPreview({ source }: { source: string }) {
       <DialogBackdrop forceRender className="bg-background-overlay-fullscreen" />
       <DialogPopup
         aria-label="Mermaid"
-        className={cn(
-          diagramTheme,
-          'fixed inset-0 flex w-full min-w-0 flex-col wrap-anywhere transition-opacity data-closed:pointer-events-none data-ending-style:scale-100 data-starting-style:scale-100',
-        )}
+        className={cn(diagramTheme, 'fixed inset-0 flex w-full min-w-0 flex-col wrap-anywhere')}
       >
         <div ref={diagram.stageRef} className="flex min-h-0 flex-1 items-center">
           <div

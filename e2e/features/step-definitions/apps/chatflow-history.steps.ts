@@ -4,6 +4,7 @@ import { expect } from '@playwright/test'
 import { createTestApp } from '../../../support/api/apps.ts'
 import { getAppSiteURL } from '../../../support/api/web-apps.ts'
 import { syncRunnableWorkflowDraft } from '../../../support/api/workflows.ts'
+import { getHiddenContent, recordHiddenContent } from '../../../support/hidden-content.ts'
 import { createE2EResourceName } from '../../../support/naming.ts'
 
 Given('a model-free echo Chatflow has been published via API', async function (this: DifyWorld) {
@@ -27,6 +28,16 @@ Given('a model-free echo Chatflow has been published via API', async function (t
 })
 
 When(
+  'I open the shared app URL while watching for hidden content',
+  async function (this: DifyWorld) {
+    if (!this.shareURL) throw new Error('No share URL available. Publish an app first.')
+    const page = this.getPage()
+    await recordHiddenContent(page)
+    await page.goto(this.shareURL)
+  },
+)
+
+When(
   'I send {string} to the published Chatflow',
   async function (this: DifyWorld, message: string) {
     const page = this.getPage()
@@ -48,3 +59,7 @@ Then(
     ).toBeEnabled()
   },
 )
+
+Then('no shown content should have been hidden', async function (this: DifyWorld) {
+  expect(await getHiddenContent(this.getPage())).toEqual([])
+})
