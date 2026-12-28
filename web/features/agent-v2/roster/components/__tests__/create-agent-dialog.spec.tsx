@@ -1,8 +1,15 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { getAgentFaces, parseAgentFaceId } from '@/app/components/base/agent-faces/faces'
-import { FACE_PALETTES } from '@/app/components/base/agent-faces/palette'
+import {
+  formatAgentFaceIcon,
+  getAgentFaces,
+  parseAgentFaceIcon,
+} from '@/app/components/base/agent-faces/faces'
+import {
+  formatFaceSurfaceBackground,
+  resolveFaceSurface,
+} from '@/app/components/base/agent-faces/palette'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { AgentScope } from '@/features/agent-v2/analytics'
 import { consoleQuery } from '@/service/console'
@@ -100,8 +107,16 @@ describe('CreateAgentDialog', () => {
       role: 'Research Assistant',
       icon_type: 'emoji',
     })
-    expect(parseAgentFaceId(String(submittedBody.icon))).toBeDefined()
-    expect(FACE_PALETTES.map((pair) => pair.accent)).toContain(submittedBody.icon_background)
+    const parsedIcon = parseAgentFaceIcon(String(submittedBody.icon))
+    expect(parsedIcon).toBeDefined()
+    expect(formatAgentFaceIcon(parsedIcon!.face.id, parsedIcon!.palette?.id)).toBe(
+      submittedBody.icon,
+    )
+    const background = String(submittedBody.icon_background)
+    const surface = resolveFaceSurface(background)
+    expect(surface).toBeDefined()
+    expect(formatFaceSurfaceBackground(surface!.id)).toBe(background)
+    expect(background).toMatch(/^#[0-9A-F]{6}$/)
 
     await waitFor(() =>
       expect(navigation.router.push).toHaveBeenCalledWith('/agents/agent-1/configure'),
@@ -138,8 +153,8 @@ describe('CreateAgentDialog', () => {
 
     await waitFor(() => expect(mutateRequest).toHaveBeenCalledOnce())
     expect(mutateRequest.mock.calls[0]?.[0]?.body).toMatchObject({
-      icon: 'face:f001',
-      icon_background: '#E59B00',
+      icon: formatAgentFaceIcon('f001', 'yellow'),
+      icon_background: '#F4F1EA',
     })
   })
 
@@ -177,7 +192,9 @@ describe('CreateAgentDialog', () => {
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.create' }))
 
     await waitFor(() => expect(mutateRequest).toHaveBeenCalledOnce())
-    expect(mutateRequest.mock.calls[0]?.[0]?.body).toMatchObject({ icon: `face:${free!.id}` })
+    const submitted = mutateRequest.mock.calls[0]?.[0]?.body as Record<string, unknown>
+    expect(parseAgentFaceIcon(String(submitted.icon))?.face.id).toBe(free!.id)
+    expect(String(submitted.icon_background)).toMatch(/^#[0-9A-F]{6}$/)
   })
 
   it('shows a field error when creating with an empty name', async () => {
@@ -264,8 +281,16 @@ describe('CreateAgentDialog', () => {
       role: '',
       icon_type: 'emoji',
     })
-    expect(parseAgentFaceId(String(submittedBody.icon))).toBeDefined()
-    expect(FACE_PALETTES.map((pair) => pair.accent)).toContain(submittedBody.icon_background)
+    const parsedIcon = parseAgentFaceIcon(String(submittedBody.icon))
+    expect(parsedIcon).toBeDefined()
+    expect(formatAgentFaceIcon(parsedIcon!.face.id, parsedIcon!.palette?.id)).toBe(
+      submittedBody.icon,
+    )
+    const background = String(submittedBody.icon_background)
+    const surface = resolveFaceSurface(background)
+    expect(surface).toBeDefined()
+    expect(formatFaceSurfaceBackground(surface!.id)).toBe(background)
+    expect(background).toMatch(/^#[0-9A-F]{6}$/)
   })
 
   it('stays open while the agent is being created', async () => {

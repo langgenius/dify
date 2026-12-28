@@ -1,6 +1,6 @@
 import type { WorkflowGenerateResponse } from '@dify/contracts/api/console/workflow-generate/types.gen'
 import { useStorageValue } from '@/utils/storage'
-import { generatedVersionIndexStorage, generatedVersionsStorage } from './storage'
+import { generatedWorkflowHistoryStorage } from './storage'
 
 // Upper bound on retained generations. Each version embeds a full graph
 // (tens of KB for a large refine), and sessionStorage offers ~5MB for the
@@ -20,24 +20,30 @@ type Params = {
  * version selector) matches the existing Prompt Generator.
  */
 const useGenGraph = ({ storageKey }: Params) => {
-  const versionsItem = generatedVersionsStorage(storageKey)
-  const versionIndexItem = generatedVersionIndexStorage(storageKey)
-  const versions = useStorageValue(versionsItem)
-  const storedVersionIndex = useStorageValue(versionIndexItem)
+  const historyItem = generatedWorkflowHistoryStorage(storageKey)
+  const { versions, index } = useStorageValue(historyItem)
 
-  // The stored index can come from a longer history that has since been capped or cleared.
-  const currentVersionIndex = Math.min(storedVersionIndex, Math.max(versions.length - 1, 0))
+  const currentVersionIndex = Math.min(index, Math.max(versions.length - 1, 0))
 
   const addVersion = (version: WorkflowGenerateResponse) => {
-    versionsItem.set((current) => [...current, version].slice(-MAX_VERSIONS))
-    versionIndexItem.set(versionsItem.get().length - 1)
+    historyItem.set((current) => {
+      const nextVersions = [...current.versions, version].slice(-MAX_VERSIONS)
+      return { versions: nextVersions, index: nextVersions.length - 1 }
+    })
+  }
+
+  const setCurrentVersionIndex = (next: number | ((current: number) => number)) => {
+    historyItem.set((current) => ({
+      ...current,
+      index: typeof next === 'function' ? next(current.index) : next,
+    }))
   }
 
   return {
     versions,
     addVersion,
     currentVersionIndex,
-    setCurrentVersionIndex: versionIndexItem.set,
+    setCurrentVersionIndex,
     current: versions[currentVersionIndex],
   }
 }
