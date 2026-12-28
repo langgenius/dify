@@ -5,30 +5,50 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./routes": "./src/routes.ts",
     "./*": "./src/*.ts"
   },
   "dependencies": {
+    "dayjs": "catalog:",
+    "es-toolkit": "catalog:",
+    "uuid": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
     "@dify/contracts": "workspace:*",
+    "@dify/web-sdk": "workspace:*",
     "@langgenius/dify-ui": "workspace:*",
     "@orpc/client": "catalog:",
     "@orpc/tanstack-query": "catalog:",
     "@tanstack/react-query": "catalog:",
-    "dayjs": "catalog:",
-    "es-toolkit": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
     "i18next": "catalog:",
     "jotai": "catalog:",
     "nuqs": "catalog:",
     "react": "catalog:",
     "react-i18next": "catalog:",
     "react-router": "catalog:",
-    "uuid": "catalog:",
-    "zod": "catalog:"
-  },
-  "devDependencies": {
-    "@testing-library/react": "catalog:",
-    "@testing-library/user-event": "catalog:",
-    "@types/react": "catalog:",
-    "@types/react-dom": "catalog:",
     "vitest-browser-react": "catalog:"
+  },
+  "peerDependencies": {
+    "@dify/contracts": "workspace:*",
+    "@dify/web-sdk": "workspace:*",
+    "@langgenius/dify-ui": "workspace:*",
+    "@orpc/client": "catalog:",
+    "@orpc/tanstack-query": "catalog:",
+    "@tanstack/react-query": "catalog:",
+    "i18next": "catalog:",
+    "jotai": "catalog:",
+    "nuqs": "catalog:",
+    "react": "catalog:",
+    "react-i18next": "catalog:",
+    "react-router": "catalog:"
+  },
+  "difyExtension": {
+    "id": "log-export",
+    "routesFile": "src/routes.ts"
   }
 }

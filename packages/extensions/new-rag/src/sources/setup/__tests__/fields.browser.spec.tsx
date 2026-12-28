@@ -1,8 +1,7 @@
+import { createConsoleQueryWrapper, guardUnexpectedFetch } from '@dify/web-sdk/testing'
 import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { SourceProviderIcon } from '../fields'
 
 const validIcon =

@@ -1,18 +1,20 @@
 import type { NetworkAccessGroupCurrentIpCheckResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AccessControlDraft, AccessControlPolicy } from '../draft'
+import { ACCESS_POINT_ORDER } from '@dify/web-sdk/models'
+import { renderConsole as render } from '@dify/web-sdk/testing'
+import {
+  appOverviewEnMessages as appOverviewTranslations,
+  commonEnMessages as commonTranslations,
+  deploymentsEnMessages as deploymentTranslations,
+  navigationEnMessages as navigationTranslations,
+  toolsEnMessages as toolsTranslations,
+} from '@dify/web-sdk/testing-browser'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { useState } from 'react'
 import { initReactI18next } from 'react-i18next'
-import appOverviewTranslations from '@/i18n/locales/en-US/app-overview.json'
-import commonTranslations from '@/i18n/locales/en-US/common.json'
-import deploymentTranslations from '@/i18n/locales/en-US/deployments.json'
-import navigationTranslations from '@/i18n/locales/en-US/navigation.json'
-import toolsTranslations from '@/i18n/locales/en-US/tools.json'
-import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
-import { render } from '@/test/console/render'
 import { AccessControlConfigPanel } from '../config-panel'
 import { createDefaultAccessControlDraft } from '../draft'
 

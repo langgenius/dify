@@ -1,8 +1,8 @@
 import type { KnowledgeFsBackgroundTaskListResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import { createHttpError } from '@dify/web-sdk/testing'
 import { QueryClient } from '@tanstack/react-query'
 import { createStore } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
-import { createHttpError } from '@/service/http-error'
 import { documentDetailKnowledgeSpaceIdAtom } from '../state/inputs'
 import { documentBackgroundTasksAtom, documentTaskDrawerOpenAtom } from '../state/workflow'
 

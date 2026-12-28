@@ -5,11 +5,27 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./locales/*": "./locales/*",
     "./*": "./src/*.ts"
   },
-  "dependencies": {
+  "devDependencies": {
     "@dify/contracts": "workspace:*",
+    "@dify/web-sdk": "workspace:*",
+    "@langgenius/dify-ui": "workspace:*",
+    "@tanstack/react-query": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "i18next": "catalog:",
+    "jotai": "catalog:",
+    "nuqs": "catalog:",
+    "react": "catalog:",
+    "react-i18next": "catalog:",
+    "vitest-browser-react": "catalog:"
+  },
+  "peerDependencies": {
+    "@dify/contracts": "workspace:*",
+    "@dify/web-sdk": "workspace:*",
     "@langgenius/dify-ui": "workspace:*",
     "@tanstack/react-query": "catalog:",
     "i18next": "catalog:",
@@ -18,11 +34,7 @@
     "react": "catalog:",
     "react-i18next": "catalog:"
   },
-  "devDependencies": {
-    "@testing-library/react": "catalog:",
-    "@testing-library/user-event": "catalog:",
-    "@types/react": "catalog:",
-    "@types/react-dom": "catalog:",
-    "vitest-browser-react": "catalog:"
+  "difyExtension": {
+    "id": "custom-branding"
   }
 }

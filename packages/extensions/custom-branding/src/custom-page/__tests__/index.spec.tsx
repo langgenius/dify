@@ -1,14 +1,16 @@
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
 import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
 import type { ReactElement } from 'react'
+import { contactSalesUrl } from '@dify/web-sdk/billing'
+import { consoleQuery } from '@dify/web-sdk/console'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithoutPricing,
+} from '@dify/web-sdk/testing'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { contactSalesUrl } from '@/app/components/billing/config'
-import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient } from '@/test/console/query-data'
-import { renderWithConsoleQuery as renderWithoutPricing } from '@/test/console/render'
 import CustomPage from '../index'
 
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())

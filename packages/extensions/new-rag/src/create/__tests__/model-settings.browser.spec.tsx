@@ -1,22 +1,24 @@
 import knowledgeCreate from '@dify-ext/new-rag/locales/en-US/knowledge-create.json'
 import knowledgeSettings from '@dify-ext/new-rag/locales/en-US/knowledge-settings.json'
+import { consoleQuery } from '@dify/web-sdk/console'
+import {
+  createCatalogModelFixture,
+  createConsoleQueryWrapper,
+  createDefaultModelFixture,
+  createModelCatalogFixture,
+  createTestNavigation,
+  QueryTestingAdapter,
+  seedModelProviderQueries,
+} from '@dify/web-sdk/testing'
+import {
+  commonEnMessages as common,
+  knowledgeSpaceEnMessages as knowledgeSpace,
+  modelProviderEnMessages as modelProvider,
+} from '@dify/web-sdk/testing-browser'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import common from '@/i18n/locales/en-US/common.json'
-import knowledgeSpace from '@/i18n/locales/en-US/knowledge-space.json'
-import modelProvider from '@/i18n/locales/en-US/model-provider.json'
-import { consoleQuery } from '@/service/console'
-import {
-  createCatalogModelFixture,
-  createDefaultModelFixture,
-  createModelCatalogFixture,
-  seedModelProviderQueries,
-} from '@/test/console/model-provider'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createTestNavigation } from '@/test/navigation'
-import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { CreateKnowledgePage } from '../page'
 
 vi.unmock('react-i18next')

@@ -1,12 +1,15 @@
 import type { KnowledgeFsUpgradeJobResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { KnowledgeUpgrade } from '../knowledge-upgrade-context-value'
+import {
+  createConsoleQueryWrapper,
+  createDeferred,
+  setupFakeApi,
+  upgradeDataset,
+  upgradeJob,
+} from '@dify/web-sdk/testing'
+import { renderWithRouter as render } from '@dify/web-sdk/testing-browser'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createDeferred } from '@/test/deferred'
-import { setupFakeApi } from '@/test/fake-api'
-import { upgradeDataset, upgradeJob } from '@/test/new-rag-upgrade'
-import { render } from '@/test/render-with-router'
 import { KnowledgeUpgradeCard } from '../knowledge-upgrade-card'
 import { KnowledgeUpgradeProvider } from '../knowledge-upgrade-context'
 import { useKnowledgeUpgrade } from '../knowledge-upgrade-context-value'

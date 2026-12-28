@@ -1,8 +1,8 @@
 import type { DocumentMetadataField } from '../editor-model'
+import { createHttpError } from '@dify/web-sdk/testing'
 import { expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { createHttpError } from '@/service/http-error'
 import { DocumentMetadataPicker } from '../picker'
 
 const fields: DocumentMetadataField[] = [

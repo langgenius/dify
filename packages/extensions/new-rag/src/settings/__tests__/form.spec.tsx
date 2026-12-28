@@ -17,22 +17,23 @@ import {
   zKnowledgeFsSettingsResponse,
   zKnowledgeFsSpaceDetailResponse,
 } from '@dify/contracts/api/console/knowledge-fs/zod.gen'
+import { consoleQuery } from '@dify/web-sdk/console'
+import {
+  createCatalogModelFixture,
+  createConsoleQueryClient,
+  createHttpError,
+  createModelCatalogFixture,
+  createNuqsTestRenderer,
+  createRouterTestRenderer,
+  createTestNavigation,
+  emojiCatalogOptions,
+  renderWithConsoleQuery as renderConsoleWithoutRouter,
+  seedModelProviderQueries,
+  validateDefinedErrors,
+} from '@dify/web-sdk/testing'
 import { useQuery } from '@tanstack/react-query'
 import { act, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
-import { consoleQuery } from '@/service/console'
-import { validateDefinedErrors } from '@/service/console/defined-errors'
-import { createHttpError } from '@/service/http-error'
-import {
-  createCatalogModelFixture,
-  createModelCatalogFixture,
-  seedModelProviderQueries,
-} from '@/test/console/model-provider'
-import { createConsoleQueryClient } from '@/test/console/query-data'
-import { renderWithConsoleQuery as renderConsoleWithoutRouter } from '@/test/console/render'
-import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
-import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { KnowledgeSettingsPage } from '../page'
 
 vi.mock('@tanstack/react-virtual')

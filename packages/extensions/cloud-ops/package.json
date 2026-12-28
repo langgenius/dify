@@ -8,22 +8,37 @@
     "./*": "./src/*.ts"
   },
   "dependencies": {
-    "@dify/contracts": "workspace:*",
-    "@langgenius/dify-ui": "workspace:*",
-    "@tanstack/react-query": "catalog:",
-    "i18next": "catalog:",
-    "jotai": "catalog:",
-    "js-cookie": "catalog:",
-    "react": "catalog:",
-    "react-i18next": "catalog:",
-    "react-router": "catalog:"
+    "js-cookie": "catalog:"
   },
   "devDependencies": {
+    "@dify/contracts": "workspace:*",
+    "@dify/web-sdk": "workspace:*",
+    "@langgenius/dify-ui": "workspace:*",
+    "@tanstack/react-query": "catalog:",
     "@testing-library/react": "catalog:",
     "@testing-library/user-event": "catalog:",
     "@types/js-cookie": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "i18next": "catalog:",
+    "jotai": "catalog:",
+    "react": "catalog:",
+    "react-i18next": "catalog:",
+    "react-router": "catalog:",
     "vitest-browser-react": "catalog:"
+  },
+  "peerDependencies": {
+    "@dify/contracts": "workspace:*",
+    "@dify/web-sdk": "workspace:*",
+    "@langgenius/dify-ui": "workspace:*",
+    "@tanstack/react-query": "catalog:",
+    "i18next": "catalog:",
+    "jotai": "catalog:",
+    "react": "catalog:",
+    "react-i18next": "catalog:",
+    "react-router": "catalog:"
+  },
+  "difyExtension": {
+    "id": "cloud-ops"
   }
 }

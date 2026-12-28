@@ -1,4 +1,4 @@
-import type { ResolvedTheme } from '@/features/theme/theme'
+export type ResolvedTheme = 'light' | 'dark'
 
 export function getAppliedTheme(): ResolvedTheme {
   return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'

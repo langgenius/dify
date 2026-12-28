@@ -1,11 +1,13 @@
+import { toast } from '@dify/web-sdk/notifications'
+import {
+  createHttpError,
+  KnowledgeSpaceTestProvider,
+  renderWithConsoleQuery,
+} from '@dify/web-sdk/testing'
 import { QueryClient } from '@tanstack/react-query'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { toast } from '@/app/notifications'
-import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/render'
-import { KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
 import { EvaluationReport, QualityEvaluationPanel } from '../quality-evaluation-panel'
 
 const serviceMock = vi.hoisted(() => ({

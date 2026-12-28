@@ -1,7 +1,6 @@
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import type { ZendeskLocale } from './locale'
-import type { ZendeskTheme } from './theme'
-import type { ResolvedTheme } from '@/features/theme/theme'
+import type { ResolvedTheme, ZendeskTheme } from './theme'
 import { zendeskThemes } from './theme'
 
 export type ZendeskConversationField = {

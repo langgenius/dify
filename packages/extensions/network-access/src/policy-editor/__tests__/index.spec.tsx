@@ -1,9 +1,8 @@
+import { createDeferred, renderWithConsoleQuery as render } from '@dify/web-sdk/testing'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { renderWithConsoleQuery as render } from '@/test/console/render'
-import { createDeferred } from '@/test/deferred'
 import { IpPolicyDialogContent, IpPolicyForm } from '..'
 
 const translations = vi.hoisted(() => ({

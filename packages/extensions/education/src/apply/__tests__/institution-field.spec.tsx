@@ -1,12 +1,14 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
+import {
+  createHttpError,
+  createQueryClientWrapper,
+  createTestQueryClient,
+} from '@dify/web-sdk/testing'
 import { ORPCError } from '@orpc/client'
 import { act, render as RTLRender, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { createHttpError } from '@/service/http-error'
-import { createQueryClientWrapper } from '@/test/console/query-client'
-import { createTestQueryClient } from '@/test/query-client'
 import InstitutionField from '../institution-field'
 
 const mockAutocomplete = vi.hoisted(() => vi.fn())

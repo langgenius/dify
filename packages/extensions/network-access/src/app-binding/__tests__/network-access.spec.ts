@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
+import { ACCESS_POINT_ORDER } from '@dify/web-sdk/models'
 import {
   accessPointsFromScopes,
   draftFromBinding,

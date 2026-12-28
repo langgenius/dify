@@ -1,12 +1,11 @@
+import { toast } from '@dify/web-sdk/notifications'
+import { apiError, createErrorToastCaches, hold, setupFakeApi } from '@dify/web-sdk/testing'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { toast } from '@/app/notifications'
-import { createErrorToastCaches } from '@/app/query-error-toast'
-import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { Component as LogExportDownloadPage } from '../log-exports.route'
 
 const ids = {

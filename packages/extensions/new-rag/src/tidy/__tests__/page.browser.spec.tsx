@@ -2,13 +2,16 @@ import type {
   KnowledgeFsTidyFindingResponse,
   KnowledgeFsTidySettingsResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import {
+  createConsoleQueryWrapper,
+  createKnowledgeSpaceFixture,
+  KnowledgeSpaceTestProvider,
+  QueryClientTestProvider,
+  setupFakeApi,
+} from '@dify/web-sdk/testing'
+import { renderWithRouter as render } from '@dify/web-sdk/testing-browser'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { setupFakeApi } from '@/test/fake-api'
-import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
-import { render } from '@/test/render-with-router'
 import { TidyPage } from '../page'
 
 const space = createKnowledgeSpaceFixture({

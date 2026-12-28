@@ -1,14 +1,18 @@
 import type { KnowledgeFsProductPermission } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import { consoleQuery } from '@dify/web-sdk/console'
+import {
+  apiError,
+  createConsoleQueryWrapper,
+  createDeferred,
+  createKnowledgeSpaceFixture,
+  createOverviewData,
+  createTestNavigation,
+  installFakeApi,
+  KnowledgeSpaceTestProvider,
+  QueryTestingAdapter,
+} from '@dify/web-sdk/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { consoleQuery } from '@/service/console'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createDeferred } from '@/test/deferred'
-import { apiError, installFakeApi } from '@/test/fake-api'
-import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
-import { createTestNavigation } from '@/test/navigation'
-import { createOverviewData } from '@/test/new-rag-overview'
-import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { KnowledgeOverviewPage } from '../page'
 
 type OverviewResource =

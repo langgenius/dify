@@ -1,14 +1,17 @@
 import type { ReactElement } from 'react'
 import type { Source } from '../source-models'
+import { consoleQuery } from '@dify/web-sdk/console'
+import {
+  AppToaster,
+  createConsoleQueryWrapper,
+  createKnowledgeSpaceFixture,
+  createTestNavigation,
+  KnowledgeSpaceTestProvider,
+  QueryClientTestProvider,
+} from '@dify/web-sdk/testing'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
-import { AppToaster } from '@/app/notifications/app-toaster'
-import { consoleQuery } from '@/service/console'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
-import { createTestNavigation } from '@/test/navigation'
 import { permissionState, routeState, server, sourceResponses } from './source-server'
 
 const clients = new Set<ReturnType<typeof createConsoleQueryWrapper>['queryClient']>()

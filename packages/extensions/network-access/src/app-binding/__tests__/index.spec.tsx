@@ -8,28 +8,31 @@ import type {
   NetworkAccessGroupResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
+import { trackEvent } from '@dify/web-sdk/analytics'
+import { consoleQuery } from '@dify/web-sdk/console'
+import { toast } from '@dify/web-sdk/notifications'
+import {
+  createConsoleQueryClient,
+  createErrorToastCaches,
+  createNetworkAccessGroupFixture,
+  createNuqsTestWrapper,
+  renderWithConsoleQuery,
+  seedAppNetworkAccessGroup,
+  seedNetworkAccessGroups,
+  TEST_NETWORK_ACCESS_GROUP_ID,
+  TEST_WORKSPACE_ID,
+} from '@dify/web-sdk/testing'
+import {
+  appOverviewEnMessages as appOverviewTranslations,
+  commonEnMessages as commonTranslations,
+  deploymentsEnMessages as deploymentTranslations,
+  navigationEnMessages as navigationTranslations,
+  toolsEnMessages as toolsTranslations,
+} from '@dify/web-sdk/testing-browser'
 import { act, configure, getConfig, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { initReactI18next } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude/utils'
-import { toast } from '@/app/notifications'
-import { createErrorToastCaches } from '@/app/query-error-toast'
-import appOverviewTranslations from '@/i18n/locales/en-US/app-overview.json'
-import commonTranslations from '@/i18n/locales/en-US/common.json'
-import deploymentTranslations from '@/i18n/locales/en-US/deployments.json'
-import navigationTranslations from '@/i18n/locales/en-US/navigation.json'
-import toolsTranslations from '@/i18n/locales/en-US/tools.json'
-import { consoleQuery } from '@/service/console'
-import { TEST_NETWORK_ACCESS_GROUP_ID, TEST_WORKSPACE_ID } from '@/test/console/ids'
-import {
-  createNetworkAccessGroupFixture,
-  seedAppNetworkAccessGroup,
-  seedNetworkAccessGroups,
-} from '@/test/console/network-access'
-import { createConsoleQueryClient } from '@/test/console/query-data'
-import { renderWithConsoleQuery } from '@/test/console/render'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AccessControlEntry } from '..'
 
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))

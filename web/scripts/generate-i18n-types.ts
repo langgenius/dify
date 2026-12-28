@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { mergeResourcesAsInterface } from 'i18next-resources-for-ts'
 import { kebabCase } from 'string-ts'
 import { format } from 'vite-plus/fmt'
-import { EXTENSION_PACKAGES } from '../extensions/catalog.ts'
+import { discoverExtensionPackages } from '../extensions/catalog.ts'
 import { namespaces } from '../i18n/resources.ts'
 
 type Translation = string | string[]
@@ -15,10 +15,9 @@ const webRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
 const repoRoot = path.resolve(webRoot, '..')
 const allLocalesDirs = [
   path.join(webRoot, 'i18n/locales'),
-  ...Object.values(EXTENSION_PACKAGES)
+  ...Object.values(discoverExtensionPackages(repoRoot))
     .map((pkg) => pkg.localesDir)
-    .filter((dir): dir is string => Boolean(dir))
-    .map((dir) => path.join(repoRoot, dir)),
+    .filter((dir): dir is string => Boolean(dir)),
 ]
 
 function resolveNamespaceFile(namespace: string): string {

@@ -1,11 +1,16 @@
 import InSiteMessageNotification from '@dify-ext/cloud-ops/in-site-message/notification'
+import {
+  AppToaster,
+  createAppDetailFixture,
+  ConversationLogs as Logs,
+  MAIN_CONTENT_ID,
+  SkipLink,
+} from '@dify/web-sdk/testing'
+import {
+  logExportFixtureAppId as appId,
+  commonEnMessages as common,
+} from '@dify/web-sdk/testing-browser'
 import { useState } from 'react'
-import Logs from '@/app/components/app/log'
-import { appId } from '@/app/components/app/log/__tests__/log-export-fixtures'
-import { MAIN_CONTENT_ID, SkipLink } from '@/app/components/main-nav/skip-link'
-import { AppToaster } from '@/app/notifications/app-toaster'
-import common from '@/i18n/locales/en-US/common.json'
-import { createAppDetailFixture } from '@/test/fixtures/app'
 import LogExportNotifications from '../result-notifications'
 
 export function ConsolePage({ withLogs }: { withLogs: boolean }) {

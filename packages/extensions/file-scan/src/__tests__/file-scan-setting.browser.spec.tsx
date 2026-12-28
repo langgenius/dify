@@ -1,10 +1,9 @@
 import type { FileScanPolicyResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { FileScanProviderResponse } from '@dify/contracts/api/console/file-scan/types.gen'
+import { apiError, createConsoleQueryWrapper, installFakeApi } from '@dify/web-sdk/testing'
+import { renderWithRouter as render } from '@dify/web-sdk/testing-browser'
 import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { apiError, installFakeApi } from '@/test/fake-api'
-import { render } from '@/test/render-with-router'
 import { FileScanSetting } from '../file-scan-setting'
 import { useFileScanPolicyController } from '../use-file-scan-policy'
 

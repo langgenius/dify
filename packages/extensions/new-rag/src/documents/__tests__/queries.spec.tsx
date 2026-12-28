@@ -1,11 +1,10 @@
 import type { KnowledgeFsLogicalDocumentListResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type { consoleClient } from '@dify/web-sdk/console'
 import type { DocumentFilter } from '../query-state'
-import type { consoleClient } from '@/service/console'
 import { zKnowledgeFsLogicalDocumentListResponse } from '@dify/contracts/api/console/knowledge-fs/zod.gen'
+import { createConsoleQueryWrapper, createDeferred } from '@dify/web-sdk/testing'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createDeferred } from '@/test/deferred'
 import { logicalDocumentsInfiniteOptions } from '../queries'
 
 const getLogicalDocuments = vi.hoisted(() =>

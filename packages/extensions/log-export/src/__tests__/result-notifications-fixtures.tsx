@@ -3,26 +3,29 @@ import type {
   ConversationLogExportStatusResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { LogExportResultResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FakeApi } from '@/test/fake-api'
+import type { FakeApi } from '@dify/web-sdk/testing'
+import {
+  createConsoleQueryClient,
+  createConsoleQueryWrapper,
+  createErrorToastCaches,
+  createMutationInvalidation,
+  createNuqsTestWrapper,
+  createTestNavigation,
+  TEST_WORKSPACE_ID,
+} from '@dify/web-sdk/testing'
+import {
+  logExportFixtureAppId as appId,
+  appLogEnMessages as appLog,
+  commonEnMessages as common,
+  requestErrorsEnMessages as requestErrors,
+  logExportSampleConversation as sampleConversation,
+  logExportFixtureTaskId as taskId,
+  timeEnMessages as time,
+} from '@dify/web-sdk/testing-browser'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import {
-  appId,
-  sampleConversation,
-  taskId,
-} from '@/app/components/app/log/__tests__/log-export-fixtures'
-import { createErrorToastCaches } from '@/app/query-error-toast'
-import appLog from '@/i18n/locales/en-US/app-log.json'
-import common from '@/i18n/locales/en-US/common.json'
-import requestErrors from '@/i18n/locales/en-US/request-errors.json'
-import time from '@/i18n/locales/en-US/time.json'
-import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
-import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createTestNavigation } from '@/test/navigation'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { LOG_EXPORT_RESULTS_CHANGED } from '../result-state'
 import { ConsolePage } from './result-notifications-test-page'
 import { logExportAccountId, mockLogExportDownloadUrlResponse } from './test-helpers'

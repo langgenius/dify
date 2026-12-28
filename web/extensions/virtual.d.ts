@@ -7,10 +7,9 @@ declare module 'virtual:dify-extensions' {
     DatasetSettingsSectionController,
     DatasetSettingsSectionExtension,
     DatasetSettingsSectionParams,
-    DifyWebExtension,
-    IntegrationSectionNavEntry,
     UploadScanFeedback,
-  } from '@/extensions/types'
+  } from '@dify/web-sdk/contracts'
+  import type { DifyWebExtension, IntegrationSectionNavEntry } from '@/extensions/types'
   export const activeExtensions: readonly DifyWebExtension[]
   export function useIntegrationSectionEnabledMap(): Record<string, boolean>
   export function useIntegrationSectionNavEntries(): Array<{
@@ -42,8 +41,8 @@ declare module 'virtual:dify-extensions' {
 }
 
 declare module 'virtual:dify-extension-routes' {
+  import type { RouteMountPoint } from '@dify/web-sdk/contracts'
   import type { RouteObject } from 'react-router'
-  import type { RouteMountPoint } from '@/extensions/types'
   export const extensionRoutesByMount: Partial<Record<RouteMountPoint, readonly RouteObject[]>>
 }
 

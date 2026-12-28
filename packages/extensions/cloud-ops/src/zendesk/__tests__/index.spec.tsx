@@ -1,8 +1,8 @@
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
+import { systemFeaturesQueryOptions } from '@dify/web-sdk/state'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { Zendesk } from '../index'
 
 let mockZendeskWidgetKey: string | undefined = 'test-key'

@@ -1,19 +1,22 @@
+import { trackEvent } from '@dify/web-sdk/analytics'
+import {
+  createConsoleQueryClient,
+  createNetworkAccessGroupFixture,
+  renderWithConsoleQuery,
+  seedCurrentWorkspaceQuery,
+  seedNetworkAccessGroups,
+  TEST_NETWORK_ACCESS_GROUP_ID,
+  TEST_WORKSPACE_ID,
+} from '@dify/web-sdk/testing'
+import {
+  commonEnMessages as commonTranslations,
+  deploymentsEnMessages as deploymentTranslations,
+} from '@dify/web-sdk/testing-browser'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { initReactI18next } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude/utils'
-import commonTranslations from '@/i18n/locales/en-US/common.json'
-import deploymentTranslations from '@/i18n/locales/en-US/deployments.json'
-import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
-import { TEST_NETWORK_ACCESS_GROUP_ID, TEST_WORKSPACE_ID } from '@/test/console/ids'
-import {
-  createNetworkAccessGroupFixture,
-  seedNetworkAccessGroups,
-} from '@/test/console/network-access'
-import { createConsoleQueryClient } from '@/test/console/query-data'
-import { renderWithConsoleQuery } from '@/test/console/render'
 import IpPoliciesPage from '..'
 
 vi.unmock('react-i18next')

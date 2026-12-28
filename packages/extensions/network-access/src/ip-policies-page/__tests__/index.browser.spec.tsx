@@ -1,21 +1,23 @@
+import {
+  ACCOUNT_SETTING_TAB,
+  AccountSetting,
+  createConsoleQueryWrapper,
+  createNetworkAccessGroupFixture,
+  installFakeApi,
+  QueryClientTestProvider,
+  seedNetworkAccessGroups,
+} from '@dify/web-sdk/testing'
+import {
+  accountSettingsEnMessages as accountSettings,
+  commonEnMessages as common,
+  deploymentsEnMessages as deployments,
+  navigationEnMessages as navigation,
+} from '@dify/web-sdk/testing-browser'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import AccountSetting from '@/app/components/header/account-setting'
-import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/constants'
-import accountSettings from '@/i18n/locales/en-US/account-settings.json'
-import common from '@/i18n/locales/en-US/common.json'
-import deployments from '@/i18n/locales/en-US/deployments.json'
-import navigation from '@/i18n/locales/en-US/navigation.json'
-import {
-  createNetworkAccessGroupFixture,
-  seedNetworkAccessGroups,
-} from '@/test/console/network-access'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { installFakeApi } from '@/test/fake-api'
 
 vi.unmock('react-i18next')
 

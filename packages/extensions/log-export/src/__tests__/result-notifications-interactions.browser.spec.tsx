@@ -1,10 +1,9 @@
+import { toast } from '@dify/web-sdk/notifications'
+import { apiError, hold, logsStateCache, setupFakeApi } from '@dify/web-sdk/testing'
+import { emulateReducedMotion } from '@dify/web-sdk/testing-browser'
 import { focusManager } from '@tanstack/react-query'
 import { v4 } from 'uuid'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { logsStateCache } from '@/app/components/app/log/list-query'
-import { toast } from '@/app/notifications'
-import { emulateReducedMotion } from '@/test/browser-media-emulation'
-import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import {
   createResult,
   createResultNotificationFixture,

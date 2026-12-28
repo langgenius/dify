@@ -2,11 +2,10 @@ import type {
   FileScanProviderResponse,
   FileScanProviderTypeResponse,
 } from '@dify/contracts/api/console/file-scan/types.gen'
+import { apiError, createConsoleQueryWrapper, hold, setupFakeApi } from '@dify/web-sdk/testing'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { FileScanProviderDialogContent } from '../scanner-dialog'
 
 // Provider ids are UUIDs in the contract.

@@ -1,7 +1,7 @@
 // @vitest-environment node
 
+import { trackEvent } from '@dify/web-sdk/analytics'
 import { ORPCError } from '@orpc/client'
-import { trackEvent } from '@/app/components/base/amplitude/utils'
 import {
   getAccessControlFailReason,
   getIpPolicyFailReason,

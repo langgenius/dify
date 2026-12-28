@@ -1,11 +1,14 @@
 import type { KnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { Source, SourceWorkflowRun } from '../../source-models'
+import {
+  createHttpError,
+  createRouterTestRenderer,
+  createTestNavigation,
+  renderWithConsoleQuery as renderWithoutRouter,
+} from '@dify/web-sdk/testing'
 import { act, waitFor as rtlWaitFor, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
-import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
-import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { WebsiteCrawlPreview } from '../website-crawl-preview'
 
 const navigation = createTestNavigation({ url: '/datasets/new/space-1/sources/new/website' })

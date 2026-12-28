@@ -1,9 +1,9 @@
+import { toast } from '@dify/web-sdk/notifications'
+import { apiError, setupFakeApi } from '@dify/web-sdk/testing'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { toast } from '@/app/notifications'
-import { apiError, setupFakeApi } from '@/test/fake-api'
 import {
   logExportDownloadErrorCode,
   logExportLogsPagePath,

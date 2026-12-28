@@ -4,11 +4,14 @@
     "allowImportingTsExtensions": true,
     "paths": {
       "@/*": ["../../../web/*"],
+      "#i18n": ["../../../web/i18n/lib.client.ts"],
+      "@dify/web-sdk/contracts": ["../../web-sdk/src/contracts.ts"],
+      "@dify/web-sdk/testing": ["../../../web/test/sdk-testing.ts"],
+      "@dify/web-sdk/testing-browser": ["../../../web/test/sdk-testing-browser.ts"],
       "@dify/web-sdk/*": ["../../../web/sdk/*"],
-      "@dify-ext/log-export": ["./src/index.ts"],
-      "@dify-ext/log-export/*": ["./src/*"],
       "@dify-ext/cloud-ops/*": ["../cloud-ops/src/*"],
-      "#i18n": ["../../../web/i18n/lib.client.ts"]
+      "@dify-ext/log-export": ["./src/index.ts"],
+      "@dify-ext/log-export/*": ["./src/*"]
     },
     "resolveJsonModule": true,
     "types": ["vite/client", "vite-plus/test/globals", "vite-plus/test/matchers", "node"]

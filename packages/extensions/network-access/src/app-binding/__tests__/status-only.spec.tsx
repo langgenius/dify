@@ -1,14 +1,16 @@
 import type { AppNetworkAccessGroupStatusResponse } from '@dify/contracts/api/console/apps/types.gen'
+import { consoleQuery } from '@dify/web-sdk/console'
+import { toast } from '@dify/web-sdk/notifications'
+import {
+  createConsoleQueryClient,
+  createErrorToastCaches,
+  renderWithConsoleQuery,
+} from '@dify/web-sdk/testing'
+import { deploymentsEnMessages as deploymentTranslations } from '@dify/web-sdk/testing-browser'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { initReactI18next } from 'react-i18next'
-import { toast } from '@/app/notifications'
-import { createErrorToastCaches } from '@/app/query-error-toast'
-import deploymentTranslations from '@/i18n/locales/en-US/deployments.json'
-import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient } from '@/test/console/query-data'
-import { renderWithConsoleQuery } from '@/test/console/render'
 import { AccessControlEntry } from '..'
 
 vi.unmock('react-i18next')

@@ -1,19 +1,21 @@
+import { consoleQuery } from '@dify/web-sdk/console'
+import { toast } from '@dify/web-sdk/notifications'
+import {
+  consoleQueryKey,
+  createCatalogModelFixture,
+  createConsoleQueryClient,
+  createDefaultModelFixture,
+  createHttpError,
+  createModelCatalogFixture,
+  createRouterTestRenderer,
+  createTestNavigation,
+  QueryTestingAdapter,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+  seedFeatures,
+  seedModelProviderQueries,
+} from '@dify/web-sdk/testing'
 import { act, fireEvent, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { toast } from '@/app/notifications'
-import { consoleQuery } from '@/service/console'
-import { createHttpError } from '@/service/http-error'
-import {
-  createCatalogModelFixture,
-  createDefaultModelFixture,
-  createModelCatalogFixture,
-  seedModelProviderQueries,
-} from '@/test/console/model-provider'
-import { consoleQueryKey } from '@/test/console/operation-hooks'
-import { createConsoleQueryClient, seedFeatures } from '@/test/console/query-data'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
-import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
-import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { CreateKnowledgePage } from '../page'
 
 const navigation = createTestNavigation()

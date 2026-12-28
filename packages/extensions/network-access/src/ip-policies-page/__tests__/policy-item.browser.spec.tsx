@@ -1,4 +1,9 @@
 import type { DeletePolicyPayload, PolicyDialogPayload } from '../policy-dialog-payload'
+import {
+  createConsoleQueryWrapper,
+  createNetworkAccessGroupFixture,
+  guardUnexpectedFetch,
+} from '@dify/web-sdk/testing'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import {
   createDialogHandle,
@@ -9,9 +14,6 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { createNetworkAccessGroupFixture } from '@/test/console/network-access'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { DeletePolicyDialog } from '../delete-policy-dialog'
 import { PolicyItem } from '../policy-item'
 

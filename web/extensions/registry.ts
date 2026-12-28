@@ -1,9 +1,6 @@
+import type { DatasetSettingsSectionParams } from '@dify/web-sdk/contracts'
 import type { ComponentType } from 'react'
-import type {
-  DatasetSettingsSectionParams,
-  ExtensionSlotMap,
-  IntegrationSectionExtension,
-} from './types'
+import type { ExtensionSlotMap, IntegrationSectionExtension } from './types'
 import {
   activeExtensions,
   useAccountSettingTabEntries as useActiveAccountSettingTabEntries,

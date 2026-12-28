@@ -1,13 +1,15 @@
-import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
-import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
-import { apiError, installFakeApi } from '@/test/fake-api'
 import {
   createOverviewActivity as activity,
+  apiError,
+  createConsoleQueryClient,
+  createConsoleQueryWrapper,
   createOverviewData,
+  installFakeApi,
+  QueryTestingAdapter,
   createOverviewTask as task,
-} from '@/test/new-rag-overview'
-import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
+} from '@dify/web-sdk/testing'
+import { page, userEvent } from 'vite-plus/test/browser'
+import { render } from 'vitest-browser-react'
 import { OverviewActivity } from '../overview-activity'
 import { OverviewTaskSync } from '../overview-task-sync'
 import { OverviewStateBoundary } from '../state-boundary'

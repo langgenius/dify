@@ -1,13 +1,20 @@
+import { toast } from '@dify/web-sdk/notifications'
+import {
+  apiError,
+  hold,
+  logsStateCache,
+  seedAccountProfileQuery,
+  seedCurrentWorkspaceQuery,
+  setupFakeApi,
+  TEST_WORKSPACE_ID,
+} from '@dify/web-sdk/testing'
+import {
+  logExportFixtureAppId as appId,
+  logExportFixtureTaskId as taskId,
+} from '@dify/web-sdk/testing-browser'
 import { focusManager } from '@tanstack/react-query'
 import { v4 } from 'uuid'
 import { page } from 'vite-plus/test/browser'
-import { appId, taskId } from '@/app/components/app/log/__tests__/log-export-fixtures'
-import { logsStateCache } from '@/app/components/app/log/list-query'
-import { toast } from '@/app/notifications'
-import { seedAccountProfileQuery } from '@/test/console/account-profile'
-import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
-import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import {
   announceOtherTab,
   createResult,

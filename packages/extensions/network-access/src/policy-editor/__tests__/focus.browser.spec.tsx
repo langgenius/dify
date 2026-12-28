@@ -1,14 +1,17 @@
 import type { ComponentProps } from 'react'
 import { IpPolicyDialogContent, IpPolicyForm } from '@dify-ext/network-access/policy-editor'
+import {
+  apiError,
+  createConsoleQueryWrapper,
+  createDeferred,
+  setupFakeApi,
+} from '@dify/web-sdk/testing'
+import { commonEnMessages as common } from '@dify/web-sdk/testing-browser'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import common from '@/i18n/locales/en-US/common.json'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createDeferred } from '@/test/deferred'
-import { apiError, setupFakeApi } from '@/test/fake-api'
 
 vi.unmock('react-i18next')
 

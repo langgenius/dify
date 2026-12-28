@@ -1,13 +1,17 @@
-import type { consoleClient } from '@/service/console'
+import type { consoleClient } from '@dify/web-sdk/console'
+import {
+  createConsoleQueryWrapper,
+  createTestNavigation,
+  setupFakeApi,
+} from '@dify/web-sdk/testing'
+import {
+  commonEnMessages as commonEn,
+  commonZhHansMessages as commonZh,
+} from '@dify/web-sdk/testing-browser'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import commonEn from '@/i18n/locales/en-US/common.json'
-import commonZh from '@/i18n/locales/zh-Hans/common.json'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/navigation'
 import InSiteMessageNotification from '../notification'
 
 vi.unmock('react-i18next')

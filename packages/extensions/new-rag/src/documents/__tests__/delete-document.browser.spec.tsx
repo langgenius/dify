@@ -2,17 +2,22 @@ import {
   zKnowledgeFsDurableDeletionAcceptedResponse,
   zKnowledgeFsLogicalDocumentListResponse,
 } from '@dify/contracts/api/console/knowledge-fs/zod.gen'
+import { consoleQuery } from '@dify/web-sdk/console'
+import {
+  apiError,
+  AppToaster,
+  createConsoleQueryClient,
+  createConsoleQueryWrapper,
+  createMutationInvalidation,
+  createTestNavigation,
+  hold,
+  installFakeApi,
+  KnowledgeSpaceTestProvider,
+  QueryClientTestProvider,
+  QueryTestingAdapter,
+} from '@dify/web-sdk/testing'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { AppToaster } from '@/app/notifications/app-toaster'
-import { consoleQuery } from '@/service/console'
-import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
-import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
-import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { apiError, hold, installFakeApi } from '@/test/fake-api'
-import { KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
-import { createTestNavigation } from '@/test/navigation'
-import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { DocumentResultsSurface } from '../results/surface'
 import { DocumentsStateBoundary } from '../state/boundary'
 

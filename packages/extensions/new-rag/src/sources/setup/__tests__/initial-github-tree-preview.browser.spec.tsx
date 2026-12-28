@@ -1,16 +1,18 @@
 import knowledgeSourcesEn from '@dify-ext/new-rag/locales/en-US/knowledge-sources.json'
 import knowledgeSourcesZh from '@dify-ext/new-rag/locales/zh-Hans/knowledge-sources.json'
+import { apiError, setupFakeApi } from '@dify/web-sdk/testing'
+import {
+  commonEnMessages as commonEn,
+  commonZhHansMessages as commonZh,
+  knowledgeSpaceEnMessages as knowledgeSpaceEn,
+  knowledgeSpaceZhHansMessages as knowledgeSpaceZh,
+  requestErrorsEnMessages as requestErrorsEn,
+  requestErrorsZhHansMessages as requestErrorsZh,
+} from '@dify/web-sdk/testing-browser'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import commonEn from '@/i18n/locales/en-US/common.json'
-import knowledgeSpaceEn from '@/i18n/locales/en-US/knowledge-space.json'
-import requestErrorsEn from '@/i18n/locales/en-US/request-errors.json'
-import commonZh from '@/i18n/locales/zh-Hans/common.json'
-import knowledgeSpaceZh from '@/i18n/locales/zh-Hans/knowledge-space.json'
-import requestErrorsZh from '@/i18n/locales/zh-Hans/request-errors.json'
-import { apiError, setupFakeApi } from '@/test/fake-api'
 import { InitialGitHubTreePreview } from '../initial-github-tree-preview'
 
 vi.unmock('react-i18next')

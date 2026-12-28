@@ -1,14 +1,16 @@
 import type { WorkspaceCustomConfigPayload } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { ConsoleClient } from '@/service/console'
+import type { ConsoleClient } from '@dify/web-sdk/console'
+import { consoleQuery } from '@dify/web-sdk/console'
+import { toast } from '@dify/web-sdk/notifications'
+import {
+  AppToaster,
+  createConsoleQueryClient,
+  createDeferred,
+  createHttpError,
+  renderWithConsoleQuery,
+} from '@dify/web-sdk/testing'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { toast } from '@/app/notifications'
-import { AppToaster } from '@/app/notifications/app-toaster'
-import { consoleQuery } from '@/service/console'
-import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient } from '@/test/console/query-data'
-import { renderWithConsoleQuery } from '@/test/console/render'
-import { createDeferred } from '@/test/deferred'
 import CustomWebAppBrand from '../index'
 
 const upload = vi.hoisted(() =>

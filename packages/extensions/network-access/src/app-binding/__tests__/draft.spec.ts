@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { splitPolicySummary } from '@dify-ext/network-access/ip-policy'
-import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
+import { ACCESS_POINT_ORDER } from '@dify/web-sdk/models'
 import {
   canSaveAccessControl,
   createDefaultAccessControlDraft,

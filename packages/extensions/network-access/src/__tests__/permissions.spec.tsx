@@ -1,7 +1,6 @@
+import { renderHookWithConsoleQuery, seedCurrentWorkspaceQuery } from '@dify/web-sdk/testing'
 import { act, waitFor } from '@testing-library/react'
 import { useAtomValue } from 'jotai'
-import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
-import { renderHookWithConsoleQuery } from '@/test/console/render'
 import {
   canManageNetworkAccessPoliciesAtom,
   canReadNetworkAccessAtom,

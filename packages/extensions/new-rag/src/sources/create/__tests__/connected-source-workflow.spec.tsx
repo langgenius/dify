@@ -16,16 +16,18 @@ import type {
   NewKnowledgeOnlineDocumentsSourceDraft,
   NewKnowledgeOnlineDriveSourceDraft,
 } from '../../setup/source-draft'
+import { toast } from '@dify/web-sdk/notifications'
+import {
+  createErrorToastCaches,
+  createHttpError,
+  createRouterTestRenderer,
+  createTestQueryClient,
+  QueryClientTestProvider,
+  renderConsole as renderWithoutRouter,
+} from '@dify/web-sdk/testing'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { toast } from '@/app/notifications'
-import { createErrorToastCaches } from '@/app/query-error-toast'
-import { createHttpError } from '@/service/http-error'
-import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { render as renderWithoutRouter } from '@/test/console/render'
-import { createRouterTestRenderer } from '@/test/navigation'
-import { createTestQueryClient } from '@/test/query-client'
 import { ConnectedSourceWorkflow } from '../connected-source-workflow'
 
 const render = createRouterTestRenderer(renderWithoutRouter)

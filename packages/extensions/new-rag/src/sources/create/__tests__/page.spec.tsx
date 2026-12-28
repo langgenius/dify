@@ -3,17 +3,21 @@ import type { KnowledgeFsProductPermission } from '@dify/contracts/api/console/k
 import type { RagPipelineDatasourceProviderResponse as DataSourceItem } from '@dify/contracts/api/console/rag/types.gen'
 import type { ReactElement } from 'react'
 import type { SourceConnection, SourceProvider } from '../../source-models'
+import { consoleQuery } from '@dify/web-sdk/console'
+import {
+  createConsoleQueryClient,
+  createErrorToastCaches,
+  createHttpError,
+  createKnowledgeSpaceFixture,
+  createMutationInvalidation,
+  createRouterTestRenderer,
+  createTestNavigation,
+  KnowledgeSpaceTestProvider,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@dify/web-sdk/testing'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
-import { createErrorToastCaches } from '@/app/query-error-toast'
-import { consoleQuery } from '@/service/console'
-import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
-import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient } from '@/test/console/query-data'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
-import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
-import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { newKnowledgeSourceDraftStorageKey } from '../../setup/source-draft'
 import { AddSourcePage } from '../page'
 

@@ -1,9 +1,12 @@
+import {
+  createConsoleQueryWrapper,
+  createNuqsTestWrapper,
+  guardUnexpectedFetch,
+  seedAppNetworkAccessGroup,
+  seedNetworkAccessGroups,
+} from '@dify/web-sdk/testing'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { seedAppNetworkAccessGroup, seedNetworkAccessGroups } from '@/test/console/network-access'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { AccessControlEntry } from '..'
 
 async function renderEntry() {
