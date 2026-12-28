@@ -35,6 +35,7 @@ from controllers.console.error import (
     EmailDomainSuspendedError,
     EmailSendIpLimitError,
     SeatsLimitExceeded,
+    WorkspacesLimitExceeded,
 )
 from enums import DeploymentEdition
 from extensions.ext_application_services import build_application_services
@@ -50,6 +51,7 @@ from services.account_errors import (
     EmailRegistrationSendIPLimitedError,
     EmailRegistrationSendRateLimitError,
     EmailRegistrationVerificationLimitError,
+    EmailRegistrationWorkspaceLimitError,
     InvalidEmailRegistrationAddressError,
     InvalidEmailRegistrationCodeError,
     InvalidEmailRegistrationTokenError,
@@ -265,6 +267,11 @@ def test_register_delegates_and_serializes_tokens(app: Flask, service: AccountEm
         ),
         pytest.param(AccountEmailAlreadyInUseError(), EmailAlreadyInUseError, id="email-in-use"),
         pytest.param(EmailRegistrationSeatsLimitError(), SeatsLimitExceeded, id="seat-limit"),
+        pytest.param(
+            EmailRegistrationWorkspaceLimitError(),
+            WorkspacesLimitExceeded,
+            id="workspace-limit",
+        ),
         pytest.param(AccountEmailFrozenError(), AccountInFreezeError, id="frozen"),
         pytest.param(AccountEmailDomainSuspendedError(), EmailDomainSuspendedError, id="suspended-domain"),
     ],
@@ -305,10 +312,17 @@ def test_reset_payload_rejects_invalid_timezone() -> None:
         )
 
 
-def test_invalid_password_is_sanitized_by_real_error_handler(caplog: pytest.LogCaptureFixture) -> None:
+@pytest.fixture(scope="module")
+def console_email_register_app() -> Flask:
     app = Flask(__name__)
     app.config["TESTING"] = True
     app.register_blueprint(console_bp)
+    return app
+
+
+def test_invalid_password_is_sanitized_by_real_error_handler(
+    console_email_register_app: Flask, caplog: pytest.LogCaptureFixture
+) -> None:
     password_marker = "SecretMarker"
 
     with (
@@ -321,7 +335,7 @@ def test_invalid_password_is_sanitized_by_real_error_handler(caplog: pytest.LogC
             return_value=True,
         ),
     ):
-        response = app.test_client().post(
+        response = console_email_register_app.test_client().post(
             "/console/api/email-register",
             json={
                 "token": "verified-token",

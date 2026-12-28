@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { TFunction } from 'i18next'
 import type { InputVar } from '@/app/components/workflow/types'
 import { BlockEnum, InputVarType } from '@/app/components/workflow/types'
@@ -23,13 +25,12 @@ describe('before-run-form helpers', () => {
     required: false,
     ...input,
   })
-  const createForm = (form: Partial<FormArg>): FormArg =>
-    ({
-      inputs: [],
-      values: createValues({}),
-      onChange: vi.fn(),
-      ...form,
-    }) as FormArg
+  const createForm = (form: Partial<FormArg>): FormArg => ({
+    inputs: [],
+    values: createValues({}),
+    onChange: vi.fn(),
+    ...form,
+  })
 
   it('should format values by input type', () => {
     expect(formatValue('12.5', InputVarType.number)).toBe(12.5)
@@ -77,7 +78,8 @@ describe('before-run-form helpers', () => {
 
   it('should report required and uploading file errors', () => {
     const t = withSelectorKey(
-      (key: string, options?: Record<string, unknown>) => `${key}:${options?.field ?? ''}`,
+      (key: string, options?: Record<string, unknown>) =>
+        `${key}:${typeof options?.field === 'string' || typeof options?.field === 'number' ? options.field : ''}`,
     ) as TFunction<['appDebug', 'workflow']>
 
     expect(

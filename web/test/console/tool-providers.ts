@@ -1,6 +1,7 @@
 import type { ToolProviderListResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
-import { consoleQuery } from '@/service/console'
+import { zToolProviderListResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
+import { consoleQueryKey } from './operation-hooks'
 
 /** Cached provider metadata for tests whose subject is its consumer, not fetching. */
 export function seedToolProviders(
@@ -12,14 +13,24 @@ export function seedToolProviders(
     mcpTools?: ToolProviderListResponse
   },
 ) {
-  const tools = consoleQuery.workspaces.current.tools
-  const entries = [
-    [tools.builtin.get.queryKey(), providers.builtInTools],
-    [tools.api.get.queryKey(), providers.customTools],
-    [tools.workflow.get.queryKey(), providers.workflowTools],
-    [tools.mcp.get.queryKey(), providers.mcpTools],
-  ] as const
-  for (const [key, data] of entries) {
-    if (data !== undefined) queryClient.setQueryData<ToolProviderListResponse>(key, data)
-  }
+  if (providers.builtInTools !== undefined)
+    queryClient.setQueryData(
+      consoleQueryKey('workspaces.current.tools.builtin.get'),
+      zToolProviderListResponse.parse(providers.builtInTools),
+    )
+  if (providers.customTools !== undefined)
+    queryClient.setQueryData(
+      consoleQueryKey('workspaces.current.tools.api.get'),
+      zToolProviderListResponse.parse(providers.customTools),
+    )
+  if (providers.workflowTools !== undefined)
+    queryClient.setQueryData(
+      consoleQueryKey('workspaces.current.tools.workflow.get'),
+      zToolProviderListResponse.parse(providers.workflowTools),
+    )
+  if (providers.mcpTools !== undefined)
+    queryClient.setQueryData(
+      consoleQueryKey('workspaces.current.tools.mcp.get'),
+      zToolProviderListResponse.parse(providers.mcpTools),
+    )
 }

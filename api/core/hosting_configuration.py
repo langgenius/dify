@@ -5,8 +5,9 @@ from pydantic import BaseModel
 
 from configs import dify_config
 from core.entities import DEFAULT_PLUGIN_ID
-from core.entities.provider_entities import ProviderQuotaType, QuotaUnit, RestrictModel
+from core.entities.provider_entities import QuotaUnit, RestrictModel
 from enums import DeploymentEdition
+from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.model_entities import ModelType
 
 
@@ -34,6 +35,24 @@ class HostingProvider(BaseModel):
     credentials: dict[str, Any] | None = None
     quota_unit: QuotaUnit | None = None
     quotas: list[HostingQuota] = []
+
+    def select_quota_type(
+        self, credit_pool_type: ProviderQuotaType | None, *, has_free_quota: bool
+    ) -> ProviderQuotaType | None:
+        """Select an offered bucket for a Cloud workspace, or None if hosting is unavailable.
+
+        The workspace plan supplies its trial or paid pool (None outside Cloud). Only a valid
+        workspace provider row grants third-party free quota. Selection does not check balances:
+        an exhausted pool is configured and must still report its own exhaustion.
+        """
+        if not self.enabled or credit_pool_type not in (ProviderQuotaType.TRIAL, ProviderQuotaType.PAID):
+            return None
+        offered = {quota.quota_type for quota in self.quotas}
+        if credit_pool_type in offered:
+            return credit_pool_type
+        if has_free_quota and ProviderQuotaType.FREE in offered:
+            return ProviderQuotaType.FREE
+        return None
 
 
 class HostingConfiguration:
@@ -190,8 +209,8 @@ class HostingConfiguration:
 
         if dify_config.HOSTED_ANTHROPIC_TRIAL_ENABLED:
             hosted_quota_limit = 0
-            trail_models = self.parse_restrict_models_from_env("HOSTED_ANTHROPIC_TRIAL_MODELS")
-            trial_quota = TrialHostingQuota(quota_limit=hosted_quota_limit, restrict_models=trail_models)
+            trial_models = self.parse_restrict_models_from_env("HOSTED_ANTHROPIC_TRIAL_MODELS")
+            trial_quota = TrialHostingQuota(quota_limit=hosted_quota_limit, restrict_models=trial_models)
             quotas.append(trial_quota)
 
         if dify_config.HOSTED_ANTHROPIC_PAID_ENABLED:
@@ -220,8 +239,8 @@ class HostingConfiguration:
 
         if dify_config.HOSTED_TONGYI_TRIAL_ENABLED:
             hosted_quota_limit = 0
-            trail_models = self.parse_restrict_models_from_env("HOSTED_TONGYI_TRIAL_MODELS")
-            trial_quota = TrialHostingQuota(quota_limit=hosted_quota_limit, restrict_models=trail_models)
+            trial_models = self.parse_restrict_models_from_env("HOSTED_TONGYI_TRIAL_MODELS")
+            trial_quota = TrialHostingQuota(quota_limit=hosted_quota_limit, restrict_models=trial_models)
             quotas.append(trial_quota)
 
         if dify_config.HOSTED_TONGYI_PAID_ENABLED:
@@ -249,8 +268,8 @@ class HostingConfiguration:
 
         if dify_config.HOSTED_XAI_TRIAL_ENABLED:
             hosted_quota_limit = 0
-            trail_models = self.parse_restrict_models_from_env("HOSTED_XAI_TRIAL_MODELS")
-            trial_quota = TrialHostingQuota(quota_limit=hosted_quota_limit, restrict_models=trail_models)
+            trial_models = self.parse_restrict_models_from_env("HOSTED_XAI_TRIAL_MODELS")
+            trial_quota = TrialHostingQuota(quota_limit=hosted_quota_limit, restrict_models=trial_models)
             quotas.append(trial_quota)
 
         if dify_config.HOSTED_XAI_PAID_ENABLED:
@@ -279,8 +298,8 @@ class HostingConfiguration:
 
         if dify_config.HOSTED_DEEPSEEK_TRIAL_ENABLED:
             hosted_quota_limit = 0
-            trail_models = self.parse_restrict_models_from_env("HOSTED_DEEPSEEK_TRIAL_MODELS")
-            trial_quota = TrialHostingQuota(quota_limit=hosted_quota_limit, restrict_models=trail_models)
+            trial_models = self.parse_restrict_models_from_env("HOSTED_DEEPSEEK_TRIAL_MODELS")
+            trial_quota = TrialHostingQuota(quota_limit=hosted_quota_limit, restrict_models=trial_models)
             quotas.append(trial_quota)
 
         if dify_config.HOSTED_DEEPSEEK_PAID_ENABLED:

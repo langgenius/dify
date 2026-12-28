@@ -1,33 +1,41 @@
-'use client'
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { RoleAssignmentMode } from './role-assignment'
 import type { Role } from '@/models/access-control'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
-import { memo, useMemo, useRef, useState } from 'react'
+import { useQueryState } from 'nuqs'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  pricingQueryParamName,
+  pricingQueryParser,
+} from '@/app/components/billing/pricing/query-params'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { createSelectedRolePlaceholder } from '../workspace-role-list-query'
-import AssignRolesContent from './assign-roles-content'
-import TransferOwnershipContent from './transfer-ownership-content'
+import { AssignRolesContent } from './assign-roles-content'
+import { TransferOwnershipContent } from './transfer-ownership-content'
 
 type MemberMenuProps = {
   member: AccountWithRoleResponse
   onRemove: () => void
   isCurrentUser: boolean
   canTransferOwnership?: boolean
-  allowMultipleRoles?: boolean
+  roleAssignment?: RoleAssignmentMode
 }
 
-const MemberMenu = ({
+export const MemberMenu = ({
   member,
   onRemove,
   isCurrentUser,
   canTransferOwnership = false,
-  allowMultipleRoles = true,
+  roleAssignment = 'multiple',
 }: MemberMenuProps) => {
   const { t } = useTranslation(['common', 'workspaceMembers'])
+  const describeRequestError = useRequestErrorDescriber()
+  const [pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const [transferOpen, setTransferOpen] = useState(false)
   const [assignModalOpen, setAssignModalOpen] = useState(false)
@@ -36,11 +44,9 @@ const MemberMenu = ({
   const canAssignRoles = !isOwner && !isCurrentUser
   const canRemove = !isOwner && !isCurrentUser
   const showTransferOwnership = isOwner && canTransferOwnership
+  const allowMultipleRoles = roleAssignment === 'multiple'
 
-  const selectedRoles = useMemo(
-    () => (member.roles ?? []).map(createSelectedRolePlaceholder),
-    [member.roles],
-  )
+  const selectedRoles = (member.roles ?? []).map(createSelectedRolePlaceholder)
   const memberName = member.name || member.email
   const assignRolesLabel = allowMultipleRoles
     ? t(($) => $['members.assignRoles'], { ns: 'workspaceMembers', defaultValue: 'Assign Roles' })
@@ -50,14 +56,26 @@ const MemberMenu = ({
     mutate: updateRolesOfMember,
     isPending: isSavingRoles,
     isError: roleSaveFailed,
+    error: roleSaveError,
     reset: resetRoleSave,
   } = useMutation(
     consoleQuery.workspaces.current.rbac.members.byMemberId.rbacRoles.put.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
 
+  const roleSaveErrorMessage = roleSaveFailed
+    ? describeRequestError(
+        roleSaveError,
+        t(($) => $['api.actionFailed'], { ns: 'common' }),
+      )
+    : undefined
+
   const handleOpenAssignRoles = () => {
+    if (roleAssignment === 'upgrade') {
+      if (pricing !== 'open') void setPricing('open')
+      return
+    }
     resetRoleSave()
     setAssignModalOpen(true)
   }
@@ -90,7 +108,7 @@ const MemberMenu = ({
             </IconButton>
           }
         />
-        <MenuContent align="end" className="min-w-45 rounded-xl">
+        <MenuContent align="end" className="min-w-45">
           {canAssignRoles && (
             <MenuItem
               className="system-sm-medium text-text-secondary"
@@ -118,32 +136,28 @@ const MemberMenu = ({
       </Menu>
       {roleSaveFailed && !assignModalOpen && (
         <p role="alert" className="mt-1 system-xs-regular text-text-destructive">
-          {t(($) => $['api.actionFailed'], { ns: 'common' })}
+          {roleSaveErrorMessage}
         </p>
       )}
-      <Dialog open={assignModalOpen} onOpenChange={setAssignModalOpen}>
-        <DialogContent
-          className="h-121"
-          initialFocus={searchInputRef}
-          backdropProps={{ forceRender: true }}
-        >
-          <AssignRolesContent
-            searchInputRef={searchInputRef}
-            selectedRoles={selectedRoles}
-            allowMultipleRoles={allowMultipleRoles}
-            isSubmitting={isSavingRoles}
-            hasSubmitError={roleSaveFailed}
-            onSubmit={handleAssignRolesSubmit}
-          />
-        </DialogContent>
-      </Dialog>
+      {roleAssignment !== 'upgrade' && (
+        <Dialog open={assignModalOpen} onOpenChange={setAssignModalOpen}>
+          <DialogContent className="h-121" initialFocus={searchInputRef}>
+            <AssignRolesContent
+              searchInputRef={searchInputRef}
+              selectedRoles={selectedRoles}
+              allowMultipleRoles={allowMultipleRoles}
+              isSubmitting={isSavingRoles}
+              submitError={roleSaveErrorMessage}
+              onSubmit={handleAssignRolesSubmit}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
       <Dialog open={transferOpen} onOpenChange={setTransferOpen} disablePointerDismissal>
-        <DialogContent className="w-105" backdropProps={{ forceRender: true }}>
+        <DialogContent className="w-105">
           <TransferOwnershipContent />
         </DialogContent>
       </Dialog>
     </div>
   )
 }
-
-export default memo(MemberMenu)

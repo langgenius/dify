@@ -15,15 +15,13 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import ConfirmAddVar from '@/app/components/app/configuration/config-prompt/confirm-add-var'
-import { getInputKeys } from '@/app/components/base/block-input'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import PromptEditor from '@/app/components/base/prompt-editor'
-import { checkKeys, getNewVar } from '@/utils/var'
+import { checkKeys, getInputKeys, getNewVar } from '@/utils/var'
 
 type OpeningSettingModalProps = {
   data: OpeningStatement
@@ -42,7 +40,7 @@ const OpeningSettingModal = ({
   workflowVariables = [],
   onAutoAddPromptVariable,
 }: OpeningSettingModalProps) => {
-  const questionsLabelId = React.useId()
+  const questionsLabelId = useId()
 
   const { t } = useTranslation(['appDebug', 'common'])
   const [tempValue, setTempValue] = useState(data?.opening_statement || '')
@@ -52,66 +50,60 @@ const OpeningSettingModal = ({
   const [notIncludeKeys, setNotIncludeKeys] = useState<string[]>([])
   const isSaveDisabled = !tempValue.trim()
 
-  const handleSave = useCallback(
-    (ignoreVariablesCheck?: boolean) => {
-      // Prevent saving if opening statement is empty
-      if (isSaveDisabled) return
+  const handleSave = (ignoreVariablesCheck?: boolean) => {
+    // Prevent saving if opening statement is empty
+    if (isSaveDisabled) return
 
-      if (!ignoreVariablesCheck) {
-        const keys = getInputKeys(tempValue)?.filter((key) => {
-          const { isValid } = checkKeys([key], true)
-          return isValid
-        })
-        const promptKeys = promptVariables.map((item) => item.key)
-        const workflowVariableKeys = workflowVariables.map((item) => item.variable)
-        let notIncludeKeys: string[] = []
-
-        if (promptKeys.length === 0 && workflowVariables.length === 0) {
-          if (keys.length > 0) notIncludeKeys = keys
-        } else {
-          if (workflowVariables.length > 0)
-            notIncludeKeys = keys.filter((key) => !workflowVariableKeys.includes(key))
-          else notIncludeKeys = keys.filter((key) => !promptKeys.includes(key))
-        }
-
-        if (notIncludeKeys.length > 0) {
-          setNotIncludeKeys(notIncludeKeys)
-          return
-        }
-      }
-      const newOpening = produce(data, (draft) => {
-        if (draft) {
-          draft.opening_statement = tempValue
-          draft.suggested_questions = tempSuggestedQuestions
-        }
+    if (!ignoreVariablesCheck) {
+      const keys = getInputKeys(tempValue)?.filter((key) => {
+        const { isValid } = checkKeys([key], true)
+        return isValid
       })
-      onSave(newOpening)
-    },
-    [
-      data,
-      onSave,
-      promptVariables,
-      workflowVariables,
-      tempSuggestedQuestions,
-      tempValue,
-      isSaveDisabled,
-    ],
-  )
+      const promptKeys = promptVariables.map((item) => item.key)
+      const workflowVariableKeys = workflowVariables.map((item) => item.variable)
+      let notIncludeKeys: string[] = []
 
-  const cancelAutoAddVar = useCallback(() => {
+      if (promptKeys.length === 0 && workflowVariables.length === 0) {
+        if (keys.length > 0) notIncludeKeys = keys
+      } else {
+        if (workflowVariables.length > 0)
+          notIncludeKeys = keys.filter((key) => !workflowVariableKeys.includes(key))
+        else notIncludeKeys = keys.filter((key) => !promptKeys.includes(key))
+      }
+
+      if (notIncludeKeys.length > 0) {
+        setNotIncludeKeys(notIncludeKeys)
+        return
+      }
+    }
+    const newOpening = produce(data, (draft) => {
+      if (draft) {
+        draft.opening_statement = tempValue
+        draft.suggested_questions = tempSuggestedQuestions
+      }
+    })
+    onSave(newOpening)
+  }
+
+  const cancelAutoAddVar = () => {
     setNotIncludeKeys([])
     handleSave(true)
-  }, [handleSave])
+  }
 
-  const autoAddVar = useCallback(() => {
+  const autoAddVar = () => {
     onAutoAddPromptVariable?.(notIncludeKeys.map((key) => getNewVar(key, 'string')))
     setNotIncludeKeys([])
     handleSave(true)
-  }, [handleSave, notIncludeKeys, onAutoAddPromptVariable])
+  }
 
   const [focusID, setFocusID] = useState<number | null>(null)
   const [deletingID, setDeletingID] = useState<number | null>(null)
   const [autoFocusQuestionID, setAutoFocusQuestionID] = useState<number | null>(null)
+  const questionInputRefs = useRef<Array<HTMLInputElement | null>>([])
+
+  useEffect(() => {
+    if (autoFocusQuestionID !== null) questionInputRefs.current[autoFocusQuestionID]?.focus()
+  }, [autoFocusQuestionID])
   const openerPlaceholder = (
     <span className="block wrap-break-word whitespace-pre-wrap">
       {t(($) => $['openingStatement.placeholderLine1'], { ns: 'appDebug' })}
@@ -134,10 +126,7 @@ const OpeningSettingModal = ({
     onChange: setTempSuggestedQuestions,
     getItemLabel: (item) => item,
   })
-  const questionList = useMemo(
-    () => questions.map((name, index) => ({ id: index, name })),
-    [questions],
-  )
+  const questionList = questions.map((name, index) => ({ id: index, name }))
 
   const renderQuestions = () => {
     return (
@@ -148,7 +137,7 @@ const OpeningSettingModal = ({
               {t(($) => $['openingStatement.openingQuestion'], { ns: 'appDebug' })}
             </div>
             <Infotip>
-              <InfotipTrigger aria-labelledby={questionsLabelId} className="size-3.5" />
+              <InfotipTrigger aria-labelledby={questionsLabelId} />
               <InfotipContent aria-labelledby={questionsLabelId} className="max-w-55">
                 {t(($) => $['openingStatement.openingQuestionDescription'], { ns: 'appDebug' })}
               </InfotipContent>
@@ -194,6 +183,9 @@ const OpeningSettingModal = ({
                   <span aria-hidden="true" className="i-ri-draggable size-4 text-text-quaternary" />
                 </IconButton>
                 <input
+                  ref={(el) => {
+                    questionInputRefs.current[index] = el
+                  }}
                   type="input"
                   value={question || ''}
                   placeholder={
@@ -211,7 +203,6 @@ const OpeningSettingModal = ({
                       }),
                     )
                   }}
-                  autoFocus={autoFocusQuestionID === index}
                   className="h-9 w-full grow cursor-pointer overflow-x-auto rounded-lg border-0 bg-transparent ps-1.5 pe-8 text-sm/9 text-text-secondary focus:outline-hidden"
                   onFocus={() => {
                     setFocusID(index)
@@ -220,8 +211,10 @@ const OpeningSettingModal = ({
                   onBlur={() => setFocusID(null)}
                 />
 
-                <div
-                  className="absolute inset-e-1.5 top-1/2 block translate-y-[-50%] cursor-pointer rounded-md p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive"
+                <button
+                  type="button"
+                  aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                  className="absolute inset-e-1.5 top-1/2 block translate-y-[-50%] rounded-md p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={() => {
                     setTempSuggestedQuestions(
                       tempSuggestedQuestions.filter((_, i) => getItemKey(index) !== i),
@@ -234,26 +227,27 @@ const OpeningSettingModal = ({
                     className="i-ri-delete-bin-line size-3.5"
                     data-testid={`delete-question-${question}`}
                   />
-                </div>
+                </button>
               </div>
             )
           })}
         </ReactSortable>
         {tempSuggestedQuestions.length < MAX_QUESTION_NUM && (
-          <div
+          <button
+            type="button"
             onClick={() => {
               const nextIndex = tempSuggestedQuestions.length
               setDeletingID(null)
               setAutoFocusQuestionID(nextIndex)
               setTempSuggestedQuestions([...tempSuggestedQuestions, ''])
             }}
-            className="mt-1 flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-components-button-tertiary-bg px-3 text-components-button-tertiary-text hover:bg-components-button-tertiary-bg-hover"
+            className="mt-1 flex h-9 w-full items-center gap-2 rounded-lg bg-components-button-tertiary-bg px-3 text-start text-components-button-tertiary-text hover:bg-components-button-tertiary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <span className="i-ri-add-line size-4" />
             <div className="system-sm-medium text-[13px]">
               {t(($) => $['variableConfig.addOption'], { ns: 'appDebug' })}
             </div>
-          </div>
+          </button>
         )}
       </div>
     )
@@ -277,7 +271,7 @@ const OpeningSettingModal = ({
               value={tempValue}
               onChange={setTempValue}
               placeholder={openerPlaceholder}
-              placeholderClassName="break-words whitespace-pre-wrap pr-8"
+              placeholderClassName="wrap-break-word whitespace-pre-wrap pe-8"
               variableBlock={{
                 show: true,
                 variables: [

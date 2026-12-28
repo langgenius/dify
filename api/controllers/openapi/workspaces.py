@@ -22,9 +22,11 @@ from werkzeug.exceptions import BadRequest, NotFound
 from configs import dify_config
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
-from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
+from controllers.common.errors import PaidPlanRequiredError
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace, enforce_cloud_paid_plan
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint
+from controllers.openapi._errors import MemberLicenseExceeded, MemberLimitExceeded
 from controllers.openapi._models import (
     MemberActionResponse,
     MemberInvitePayload,
@@ -50,6 +52,7 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.subjects import AccountSubject, ResourceAccessSubject
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
+from libs.external_api import error_responses
 from machinery.scope import scope_admits
 from services.account_errors import AccountNotFoundError, AccountRegisterError, SeatsLimitExceededError
 from services.errors.base import NoPermissionError
@@ -59,6 +62,8 @@ from services.errors.workspace import (
     InvalidWorkspaceMemberRoleError,
     MemberNotInTenantError,
     RoleAlreadyAssignedError,
+    WorkspaceInvitationQuotaError,
+    WorkspaceMemberLicenseQuotaError,
     WorkspaceNotLinkedError,
 )
 from services.workspace.contracts import WorkspaceInvitation, WorkspaceMemberRecord, WorkspaceSnapshot
@@ -102,6 +107,7 @@ class WorkspacesApi(Resource):
 class WorkspaceByIdApi(Resource):
     @endpoint(
         op="describe.workspace",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Workspace detail",
         examples=(
@@ -218,6 +224,12 @@ class WorkspaceMembersApi(Resource):
             raise BadRequest(str(exc)) from exc
         except SeatsLimitExceededError as caught_error:
             raise BadRequest("licensed seats limit exceeded") from caught_error
+        except WorkspaceMemberLicenseQuotaError as caught_error:
+            raise MemberLicenseExceeded() from caught_error
+        except WorkspaceInvitationQuotaError as caught_error:
+            if caught_error.seats:
+                raise BadRequest("licensed seats limit exceeded") from caught_error
+            raise MemberLimitExceeded() from caught_error
         except AccountRegisterError as exc:
             raise BadRequest(str(exc)) from exc
 
@@ -263,6 +275,7 @@ class WorkspaceMemberApi(Resource):
 
         return MemberActionResponse()
 
+    @error_responses(PaidPlanRequiredError)
     @endpoint(
         op="set.workspace.member_role",
         kind=Kind.OBJECT,
@@ -283,6 +296,8 @@ class WorkspaceMemberApi(Resource):
     )
     def patch(self, ctx: Context, workspace_id: str, member_id: str, *, body: MemberRoleUpdatePayload):
         member_id = _parse_member_id(member_id)
+        if dify_config.RBAC_ENABLED:
+            enforce_cloud_paid_plan(workspace_id)
         try:
             application_services().workspaces.members.update_role(
                 workspace_id, member_id, body.role, str(ctx.subject.account_id)
@@ -312,12 +327,15 @@ def _parse_member_id(member_id: str) -> str:
 
 
 def _invitation_response(invitation: WorkspaceInvitation) -> MemberInviteResponse:
-    encoded_email = parse.quote(invitation.email)
+    invite_url = None
+    if invitation.token is not None:
+        email = parse.quote(invitation.email)
+        invite_url = f"{dify_config.CONSOLE_WEB_URL}/activate?email={email}&token={invitation.token}"
     return MemberInviteResponse(
         email=invitation.email,
         role=invitation.role,
         member_id=invitation.account_id,
-        invite_url=f"{dify_config.CONSOLE_WEB_URL}/activate?email={encoded_email}&token={invitation.token}",
+        invite_url=invite_url,
         tenant_id=invitation.workspace_id,
     )
 

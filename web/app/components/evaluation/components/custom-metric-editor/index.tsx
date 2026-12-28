@@ -1,5 +1,3 @@
-'use client'
-
 import type { EvaluationMetric, EvaluationResourceProps } from '../../types'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { EndNodeType } from '@/app/components/workflow/nodes/end/types'
@@ -15,11 +13,11 @@ import { skipToken, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isWorkflowAppMode } from '@/app/components/apps/app-type'
-import { inputVarTypeToVarType } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { inputVarTypeToVarType } from '@/app/components/workflow/nodes/_base/components/variable/var-type'
 import { BlockEnum, InputVarType } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
-import { useSnippetPublishedWorkflow } from '@/service/use-snippet-workflows'
-import { useAppWorkflow } from '@/service/use-workflow'
+import { snippetPublishedWorkflowQueryOptions } from '@/service/snippet-queries'
+import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { isCustomMetricConfigured, useEvaluationStore } from '../../store'
 import MappingRow from './mapping-row'
 import WorkflowSelector from './workflow-selector'
@@ -94,8 +92,9 @@ const CustomMetricEditorCard = ({
   const updateCustomMetricMapping = useEvaluationStore((state) => state.updateCustomMetricMapping)
   const selectedWorkflowAppId =
     metric.customConfig?.workflowAppId ?? metric.customConfig?.workflowId ?? ''
-  const { data: selectedWorkflow, isPending: isSelectedWorkflowPending } =
-    useAppWorkflow(selectedWorkflowAppId)
+  const { data: selectedWorkflow, isPending: isSelectedWorkflowPending } = useQuery(
+    appWorkflowQueryOptions(selectedWorkflowAppId),
+  )
   const { data: selectedEvaluatorApp, isPending: isSelectedEvaluatorAppPending } = useQuery(
     consoleQuery.apps.byAppId.get.queryOptions({
       input: selectedWorkflowAppId ? { params: { app_id: selectedWorkflowAppId } } : skipToken,
@@ -106,20 +105,17 @@ const CustomMetricEditorCard = ({
       input: resourceType === 'apps' ? { params: { app_id: resourceId } } : skipToken,
     }),
   )
-  const { data: currentAppWorkflow } = useAppWorkflow(resourceType === 'apps' ? resourceId : '')
-  const { data: currentSnippetWorkflow } = useSnippetPublishedWorkflow(
-    resourceType === 'snippets' ? resourceId : '',
+  const { data: currentAppWorkflow } = useQuery(
+    appWorkflowQueryOptions(resourceType === 'apps' ? resourceId : ''),
   )
-  const selectedWorkflowNodes = useMemo(
-    () => getGraphNodes(selectedWorkflow?.graph),
-    [selectedWorkflow?.graph],
+  const { data: currentSnippetWorkflow } = useQuery(
+    snippetPublishedWorkflowQueryOptions(resourceType === 'snippets' ? resourceId : ''),
   )
+  const selectedWorkflowNodes = getGraphNodes(selectedWorkflow?.graph)
   const inputVariables = useMemo(() => {
     return getWorkflowInputVariables(selectedWorkflowNodes)
   }, [selectedWorkflowNodes])
-  const workflowOutputs = useMemo(() => {
-    return getWorkflowOutputs(selectedWorkflowNodes)
-  }, [selectedWorkflowNodes])
+  const workflowOutputs = getWorkflowOutputs(selectedWorkflowNodes)
   const publishedGraph = useMemo(() => {
     if (resourceType === 'apps') {
       return {
@@ -145,10 +141,7 @@ const CustomMetricEditorCard = ({
     currentSnippetWorkflow?.graph,
     resourceType,
   ])
-  const inputVariableIds = useMemo(
-    () => inputVariables.map((variable) => variable.id),
-    [inputVariables],
-  )
+  const inputVariableIds = inputVariables.map((variable) => variable.id)
   const isConfigured = isCustomMetricConfigured(metric)
   const isSelectedWorkflowLoaded = !!selectedWorkflow
   const pickerResource: EditorResource | null =

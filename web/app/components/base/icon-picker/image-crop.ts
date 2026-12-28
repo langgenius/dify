@@ -2,7 +2,7 @@ export const createImage = (url: string) =>
   new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image()
     image.addEventListener('load', () => resolve(image))
-    image.addEventListener('error', (error) => reject(error))
+    image.addEventListener('error', () => reject(new Error('Failed to load image')))
     image.setAttribute('crossOrigin', 'anonymous') // needed to avoid cross-origin issues on CodeSandbox
     image.src = url
   })
@@ -127,8 +127,8 @@ export function checkIsAnimatedImage(file: File): Promise<boolean> {
       }
     }
 
-    fileReader.onerror = function (err) {
-      reject(err) // Reject the promise on error
+    fileReader.onerror = () => {
+      reject(fileReader.error ?? new Error('Failed to read image file'))
     }
 
     // Read the file as an array buffer

@@ -21,7 +21,7 @@ import { useWorkflowTextReplace } from './use-workflow-text-replace'
 
 export const useWorkflowRunEvent = () => {
   const { handleWorkflowStarted } = useWorkflowStarted()
-  const { handleWorkflowFinished } = useWorkflowFinished()
+  const { handleWorkflowFinished, handleWorkflowStopped } = useWorkflowFinished()
   const { handleWorkflowFailed } = useWorkflowFailed()
   const { handleWorkflowNodeStarted } = useWorkflowNodeStarted()
   const { handleWorkflowNodeFinished } = useWorkflowNodeFinished()
@@ -44,6 +44,7 @@ export const useWorkflowRunEvent = () => {
   return {
     handleWorkflowStarted,
     handleWorkflowFinished,
+    handleWorkflowStopped,
     handleWorkflowFailed,
     handleWorkflowNodeStarted,
     handleWorkflowNodeFinished,

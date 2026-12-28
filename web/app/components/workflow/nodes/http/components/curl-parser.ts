@@ -118,7 +118,8 @@ const applyFormArg = (
     node.headers += `${node.headers ? '\n' : ''}Content-Type: ${mimeType}`
   }
 
-  node.body.data += `${node.body.data ? '\n' : ''}${key}:${value}`
+  const existingData = typeof node.body.data === 'string' ? node.body.data : ''
+  node.body.data = `${existingData}${existingData ? '\n' : ''}${key}:${value}`
   return { error: null, nextIndex: index + 1 }
 }
 

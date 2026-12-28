@@ -243,7 +243,7 @@ export async function main(args = process.argv.slice(2), root = ROOT) {
 
 if (import.meta.main) {
   try {
-    // oxlint-disable-next-line antfu/no-top-level-await -- Wait for CLI completion before setting its exit status.
+    // oxlint-disable-next-line node/no-top-level-await -- Wait for CLI completion before setting its exit status.
     process.exitCode = await main()
   } catch (error) {
     console.error(errorMessage(error))
