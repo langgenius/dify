@@ -127,7 +127,7 @@ export const ValueSection = ({
         {toggleLabelKey && (
           <Button
             variant="ghost"
-            size="small"
+            size="sm"
             className="text-text-tertiary"
             onClick={() => onEditorChange(!editInJSON)}
           >

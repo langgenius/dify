@@ -5,7 +5,7 @@ import {
   createExternalAgentCapabilities,
 } from '@/test/console/external-agents'
 import { installFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createRosterFixture } from './external-roster-fixture'
 
 vi.unmock('react-i18next')

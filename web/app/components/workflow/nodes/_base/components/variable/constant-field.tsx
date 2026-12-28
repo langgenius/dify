@@ -1,4 +1,4 @@
-'use client'
+import type { SelectProps } from '@langgenius/dify-ui/select'
 import type { ChangeEvent } from 'react'
 import type {
   CredentialFormSchema,
@@ -16,17 +16,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { memo, useCallback, useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 
-type Props = {
+type Props = Pick<SelectProps<string>, 'onOpenChange'> & {
   schema: Partial<CredentialFormSchema>
   readonly: boolean
   value: string
   onChange: (value: string | number, varKindType: VarKindType, varInfo?: Var) => void
-  onOpenChange?: (open: boolean) => void
   isLoading?: boolean
 }
 
@@ -50,23 +49,15 @@ const ConstantField = ({
       name: option.label[language] || option.label.en_US,
     }))
   }, [language, schema])
-  const selectedOption = useMemo(() => {
-    return selectOptions.find((option) => option.value === String(value)) ?? null
-  }, [selectOptions, value])
-  const handleStaticChange = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => {
-      const value = e.target.value === '' ? '' : Number.parseFloat(e.target.value)
-      onChange(value, VarKindType.constant)
-    },
-    [onChange],
-  )
-  const handleSelectChange = useCallback(
-    (value: string | number) => {
-      value = value === null ? '' : value
-      onChange(value, VarKindType.constant)
-    },
-    [onChange],
-  )
+  const selectedOption = selectOptions.find((option) => option.value === String(value)) ?? null
+  const handleStaticChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value === '' ? '' : Number.parseFloat(e.target.value)
+    onChange(value, VarKindType.constant)
+  }
+  const handleSelectChange = (value: string | number) => {
+    value = value === null ? '' : value
+    onChange(value, VarKindType.constant)
+  }
 
   return (
     <>

@@ -28,382 +28,90 @@ The editor SHALL preserve changes made after a publication begins as draft edits
 - **THEN** the editor reports the failure instead of showing publication success
 - **AND** the newer edits remain in the editor and are eligible for autosave
 
-#### Executable Scenarios
+### Requirement: Configure Call agents within a Workflow node
 
-```gherkin
-@agent-v2 @authenticated @infra
-Feature: Agent v2 configure entry
-  Scenario: Open the configure page for an Agent v2 test agent
-    Given I am signed in as the default E2E admin
-    And an Agent v2 test agent has been created via API
-    And a minimal Agent v2 composer draft has been synced
-    When I open the Agent v2 configure page
-    Then I should be on the Agent v2 configure page
-    And I should see the Agent v2 configure workspace
-```
+The Workflow editor SHALL show the published Call agents of a linked Agent read-only. A new inline Agent or a copy SHALL own its callable Agents and temporary Agent setting independently of the source.
 
-```gherkin
-@agent-v2 @authenticated @core
-Feature: Agent v2 configure persistence
-  @prepared @configure-persistence
-  Scenario: A new Agent shows the workspace default model in Configure
-    Given I am signed in as the default E2E admin
-    And the workspace default chat model is configured
-    And an Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    Then I should see the workspace default chat model in the Agent v2 model selector
+#### Scenario: Inspect a linked Agent
 
-  @prepared @configure-persistence @agent-decision-model
-  Scenario: Selecting a compatible model in Configure persists after refresh
-    Given I am signed in as the default E2E admin
-    And the Agent Builder agent-decision chat model is available
-    And an Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I select the agent-decision E2E model in the Agent v2 model selector
-    Then I should see the agent-decision E2E model in the Agent v2 model selector
-    And the Agent v2 configuration should be saved automatically
-    When I refresh the current page
-    Then I should see the agent-decision E2E model in the Agent v2 model selector
+- **GIVEN** a linked Agent has unpublished changes
+- **WHEN** the editor opens the Agent from the node
+- **THEN** the editor shows the published configuration and its callable Agents without controls to change them
 
-  @prepared @configure-persistence @stable-model
-  Scenario: Persisted Agent v2 instructions remain visible after refresh
-    Given I am signed in as the default E2E admin
-    And the Agent Builder stable chat model is available
-    And a runnable Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I fill the Agent v2 prompt editor with the normal E2E prompt
-    Then the normal Agent v2 draft should use the normal E2E prompt
-    And the Agent v2 draft should use the stable E2E model
-    And the Agent v2 configuration should be saved automatically
-    When I refresh the current page
-    Then I should see the normal E2E prompt in the Agent v2 prompt editor
-    And I should see the stable E2E model in the Agent v2 model selector
-    And the Agent v2 draft should use the stable E2E model
+#### Scenario: Edit a copy without changing its source
 
-  @configure-persistence
-  Scenario: Leaving Configure immediately after editing preserves prompt changes
-    Given I am signed in as the default E2E admin
-    And a basic configured Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I fill the Agent v2 prompt editor with the updated E2E prompt
-    And I leave the Agent v2 configure page immediately after editing
-    When I open the Agent v2 configure page from the Agent Roster
-    Then I should see the updated E2E prompt in the Agent v2 prompt editor
-    And the normal Agent v2 draft should use the updated E2E prompt
+- **WHEN** an editor removes a callable Agent and changes the temporary Agent setting on a copy
+- **THEN** reopening the node shows the saved settings and preserves existing prompt mentions
+- **AND** the source Agent remains unchanged
 
-  @configure-persistence
-  Scenario: Concurrent Agent v2 edits converge to one clear saved draft after refresh
-    Given I am signed in as the default E2E admin
-    And a basic configured Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I open the same Agent v2 configure page in another tab
-    And I save the Agent v2 prompt from the first configure tab
-    And I save the Agent v2 prompt from the second configure tab
-    When I refresh both Agent v2 configure tabs
-    Then both Agent v2 configure tabs and the Agent v2 draft should show one saved concurrent prompt
-```
+#### Scenario: Mention a callable Agent in a Workflow
 
-```gherkin
-@agent-v2 @authenticated @agent-edit
-Feature: Agent v2 Agent Edit page
-  @core @prepared @stable-model @full-config-agent
-  Scenario: Saved orchestration sections are visible on the Agent Edit page
-    Given I am signed in as the default E2E admin
-    And the Agent Builder stable chat model is available
-    And the Agent Builder preseeded Agent "E2E New Agent Builder Full Config" is available
-    And the Agent Builder preseeded Agent "E2E New Agent Builder Full Config" includes the core fixture configuration
-    When I open the preseeded Agent v2 configure page for "E2E New Agent Builder Full Config" from the Agent Roster
-    Then I should see the Agent v2 full-config fixture sections
+- **WHEN** the editor selects an Agent from the node's prompt suggestions
+- **THEN** the prompt contains the mention and the node includes the callable Agent once
 
-  @core @prepared @stable-model @full-config-agent
-  Scenario: Duplicated Agent inherits configuration without changing the original Agent
-    Given I am signed in as the default E2E admin
-    And the Agent Builder stable chat model is available
-    And the Agent Builder preseeded Agent "E2E New Agent Builder Full Config" is available
-    And the Agent Builder preseeded Agent "E2E New Agent Builder Full Config" includes the core fixture configuration
-    And the preseeded Agent v2 "E2E New Agent Builder Full Config" has been published via API
-    When I duplicate the preseeded Agent v2 "E2E New Agent Builder Full Config" from the Agent Roster
-    Then the duplicated Agent v2 should inherit the full-config fixture from "E2E New Agent Builder Full Config" without inheriting its publication state
-    When I open the Agent v2 configure page
-    And I fill the Agent v2 prompt editor with the updated E2E prompt
-    Then the Agent v2 configuration should be saved automatically
-    And the normal Agent v2 draft should use the updated E2E prompt
-    And the preseeded Agent v2 "E2E New Agent Builder Full Config" should still use the normal E2E prompt
+### Requirement: Recover from a failed Agent detail request
 
-  @core @prepared @tool-states-agent
-  Scenario: Tool states are visible on the Agent Edit page
-    Given I am signed in as the default E2E admin
-    And the Agent Builder preseeded Agent "E2E New Agent Builder Tool States" is available
-    And the Agent Builder preseeded Agent "E2E New Agent Builder Tool States" includes the tool state fixture configuration
-    When I open the preseeded Agent v2 configure page for "E2E New Agent Builder Tool States" from the Agent Roster
-    Then I should see the Agent v2 tool state fixture tools
+The editor SHALL distinguish a transient detail request failure from an unavailable Agent or an explicit access denial.
 
-  @core @prepared @dual-retrieval-fixture
-  Scenario: Dual Knowledge Retrieval settings are visible on the Agent Edit page
-    Given I am signed in as the default E2E admin
-    And the Agent Builder preseeded Agent "E2E Agent With Dual Retrieval" is available
-    And the Agent Builder preseeded Agent "E2E Agent With Dual Retrieval" includes the dual retrieval fixture configuration
-    When I open the preseeded Agent v2 configure page for "E2E Agent With Dual Retrieval" from the Agent Roster
-    Then I should see the Agent v2 dual retrieval fixture settings
+#### Scenario: Retry loading a configured Agent
 
-  @core @prepared @stable-model
-  Scenario: Agent Edit opens the same Agent in Agents
-    Given I am signed in as the default E2E admin
-    And the Agent Builder stable chat model is available
-    And a workflow app with an Agent v2 node has been created via API
-    When I open the app from the app list
-    And I open the Agent v2 workflow node panel
-    And I open the Agent v2 workflow Agent details
-    Then I should see the Agent v2 workflow Agent details for the created Agent
-    When I open the Agent v2 workflow Agent in Agents
-    Then the Agent v2 Agents page should open for the same workflow Agent
-```
+- **GIVEN** loading a configured Dify or external Agent fails temporarily
+- **WHEN** the user retries after service recovers
+- **THEN** the same dialog shows the published Agent Card without changing the configuration
 
-```gherkin
-@agent-v2 @authenticated @advanced-settings
-Feature: Agent v2 advanced settings
-  @core
-  Scenario: Advanced Settings exposes supported configuration entries
-    Given I am signed in as the default E2E admin
-    And a basic configured Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    Then Agent v2 Advanced Settings should describe supported entries while collapsed
-    When I expand Agent v2 Advanced Settings
-    Then I should see the supported Agent v2 Advanced Settings entries
-    When I collapse Agent v2 Advanced Settings
-    Then Agent v2 Advanced Settings should describe supported entries while collapsed
+#### Scenario: Access to an Agent Card is denied
 
-  @core
-  Scenario: Plain environment variables are saved and restored
-    Given I am signed in as the default E2E admin
-    And a basic configured Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I add the plain Agent v2 environment variable from Advanced Settings
-    Then the plain Agent v2 environment variable should be saved in the Agent v2 draft
-    And the Agent v2 configuration should be saved automatically
-    When I refresh the current page
-    Then I should see the plain Agent v2 environment variable in Advanced Settings
+- **WHEN** the editor receives an explicit access denial for a configured Agent Card
+- **THEN** the dialog indicates the lack of access without offering a network retry
 
-  @core
-  Scenario: Valid environment imports are saved and restored
-    Given I am signed in as the default E2E admin
-    And a basic configured Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I import the valid Agent v2 environment file from Advanced Settings
-    Then the valid Agent v2 environment import should be saved in the Agent v2 draft
-    And the Agent v2 configuration should be saved automatically
-    When I refresh the current page
-    Then I should see the Agent v2 environment variables from the valid import in Advanced Settings
+### Requirement: Warn about disabled Agents in the prompt
 
-  @core
-  Scenario: Deleted environment variables are removed after refresh
-    Given I am signed in as the default E2E admin
-    And a basic configured Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I add the plain Agent v2 environment variable from Advanced Settings
-    And I add the secondary plain Agent v2 environment variable from Advanced Settings
-    Then the Agent v2 environment variables for deletion should be saved in the Agent v2 draft
-    When I delete the plain Agent v2 environment variable from Advanced Settings
-    Then the plain Agent v2 environment variable should be removed from the Agent v2 draft
-    And the Agent v2 configuration should be saved automatically
-    When I refresh the current page
-    Then I should not see the deleted Agent v2 environment variable in Advanced Settings
+The prompt editor SHALL give a disabled external Agent reference the same warning appearance as a reference missing from Call agents, with an explanation specific to its disabled state.
 
-  @core
-  Scenario: Invalid environment imports report skipped lines and keep existing variables
-    Given I am signed in as the default E2E admin
-    And a basic configured Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I add the plain Agent v2 environment variable from Advanced Settings
-    Then the plain Agent v2 environment variable should be saved in the Agent v2 draft
-    When I import the invalid Agent v2 environment file from Advanced Settings
-    Then the invalid Agent v2 environment import should report skipped lines
-    And the Agent v2 environment variables from the invalid import should be saved in the Agent v2 draft
-    And the Agent v2 configuration should be saved automatically
-    When I refresh the current page
-    Then I should see the Agent v2 environment variables from the invalid import in Advanced Settings
-```
+#### Scenario: Warn about a disabled external Agent in the prompt
 
-```gherkin
-@agent-v2 @authenticated @files
-Feature: Agent v2 files
-  @core
-  Scenario: Uploading a small file keeps it in the Agent configuration
-    Given I am signed in as the default E2E admin
-    And a basic configured Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I upload the small Agent v2 file from the Files section
-    Then I should see the small Agent v2 file in the Files section
-    And the small Agent v2 file should be saved in the Agent v2 draft
-    And the Agent v2 configuration should be saved automatically
-    When I refresh the current page
-    Then I should see the small Agent v2 file in the Files section
+- **GIVEN** the prompt references an external Agent that remains in Call agents
+- **WHEN** the editor learns that the Agent is disabled
+- **THEN** the reference shows a warning and hovering over it explains that the Agent is disabled
+- **AND** the warning clears when the Agent becomes available again without changing the prompt
 
-  @core
-  Scenario: Uploading an empty file keeps a zero-byte file in the Agent configuration
-    Given I am signed in as the default E2E admin
-    And a basic configured Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I upload the empty Agent v2 file from the Files section
-    Then I should see the empty Agent v2 file in the Files section
-    And the empty Agent v2 file should be saved as a zero-byte file in the Agent v2 draft
-    And the Agent v2 configuration should be saved automatically
-    When I refresh the current page
-    Then I should see the empty Agent v2 file in the Files section
+### Requirement: Identify invalid Agent references on publication
 
-  @core
-  Scenario: Uploading a special-name file keeps the filename readable
-    Given I am signed in as the default E2E admin
-    And a basic configured Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I upload the special-name Agent v2 file from the Files section
-    Then I should see the special-name Agent v2 file in the Files section
-    And the special-name Agent v2 file should be saved in the Agent v2 draft
-    And the Agent v2 configuration should be saved automatically
-    When I refresh the current page
-    Then I should see the special-name Agent v2 file in the Files section
+The editor SHALL check prompt references before submitting a publication. If an Agent is missing from Call agents or an external Agent is disabled, the editor SHALL stop publication and show one notice with each affected Agent’s available name and reason. When the editor cannot confirm the current state, it SHALL allow the publication check to proceed and report the same failures if publication is rejected.
 
-  @core @files-limits
-  Scenario: Dropping multiple Agent v2 files uploads and preserves every file
-    Given I am signed in as the default E2E admin
-    And a basic configured Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I drop multiple Agent v2 files into the Files upload dialog
-    Then the Agent v2 Files upload dialog should queue every dropped file
-    When I upload the dropped Agent v2 files
-    Then I should see the small Agent v2 file in the Files section
-    And I should see the empty Agent v2 file in the Files section
-    And the small Agent v2 file should be saved in the Agent v2 draft
-    And the empty Agent v2 file should be saved as a zero-byte file in the Agent v2 draft
-    And the Agent v2 configuration should be saved automatically
-    When I refresh the current page
-    Then I should see the small Agent v2 file in the Files section
-    And I should see the empty Agent v2 file in the Files section
-```
+#### Scenario: Publish with a prompt reference removed from Call agents
 
-```gherkin
-@agent-v2 @authenticated @knowledge @knowledge-fixture
-Feature: Agent v2 Knowledge Retrieval
-  @core @prepared
-  Scenario: Agent decide Knowledge Retrieval settings are saved and restored
-    Given I am signed in as the default E2E admin
-    And the Agent Builder preseeded dataset "E2E Agent Knowledge Base" is indexed and ready
-    And a basic configured Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I add the Agent Builder knowledge base as an Agent decide Knowledge Retrieval
-    Then the Agent v2 Agent decide Knowledge Retrieval should be saved in the Agent v2 draft
-    And the Agent v2 configuration should be saved automatically
-    When I refresh the current page
-    Then I should see the Agent v2 Agent decide Knowledge Retrieval settings
+- **GIVEN** a prompt still mentions an Agent removed from Call agents
+- **WHEN** the editor tries to publish
+- **THEN** the failure notice identifies the Agent by its prompt label and says it is missing from Call agents
 
-  @core @prepared
-  Scenario: Custom query Knowledge Retrieval settings are saved and restored
-    Given I am signed in as the default E2E admin
-    And the Agent Builder preseeded dataset "E2E Agent Knowledge Base" is indexed and ready
-    And a basic configured Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I add the Agent Builder knowledge base as a Custom query Knowledge Retrieval
-    Then the Agent v2 Custom query Knowledge Retrieval should be saved in the Agent v2 draft
-    And the Agent v2 configuration should be saved automatically
-    When I refresh the current page
-    Then I should see the Agent v2 Custom query Knowledge Retrieval settings
+#### Scenario: Publish with a disabled external Agent
 
-  @service-api-runtime @external-model @agent-backend-runtime @agent-decision-model @backend-api-access
-  Scenario: Agent decide Knowledge Retrieval answers through Backend service API
-    Given I am signed in as the default E2E admin
-    And the Agent Builder agent-decision chat model is available
-    And the Agent v2 runtime backend is available
-    And the Agent Builder preseeded dataset "E2E Agent Knowledge Base" is indexed and ready
-    And a runnable Agent v2 test agent using the agent-decision model has been created via API
-    When I open the Agent v2 configure page
-    And I add the Agent Builder knowledge base as an Agent decide Knowledge Retrieval
-    Then the Agent v2 Agent decide Knowledge Retrieval should be saved in the Agent v2 draft
-    And the Agent v2 configuration should be saved automatically
-    When I publish the Agent v2 draft
-    Then the Agent v2 first publication should succeed
-    Given an Agent v2 Backend service API key has been created via API
-    When I send the Agent v2 Backend service API knowledge request
-    Then the Agent v2 Backend service API response should include the knowledge E2E marker
+- **GIVEN** an external Agent referenced by the prompt has been disabled
+- **WHEN** the editor tries to publish
+- **THEN** the failure notice identifies the external Agent and says it is disabled
 
-  @service-api-runtime @external-model @agent-backend-runtime @stable-model @backend-api-access
-  Scenario: Custom query Knowledge Retrieval answers through Backend service API
-    Given I am signed in as the default E2E admin
-    And the Agent Builder stable chat model is available
-    And the Agent v2 runtime backend is available
-    And the Agent Builder preseeded dataset "E2E Agent Knowledge Base" is indexed and ready
-    And a runnable Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I add the Agent Builder knowledge base as a Custom query Knowledge Retrieval
-    Then the Agent v2 Custom query Knowledge Retrieval should be saved in the Agent v2 draft
-    And the Agent v2 configuration should be saved automatically
-    When I publish the Agent v2 draft
-    Then the Agent v2 first publication should succeed
-    Given an Agent v2 Backend service API key has been created via API
-    When I send the Agent v2 Backend service API knowledge request
-    Then the Agent v2 Backend service API response should include the knowledge E2E marker
+### Requirement: Authorize Agent speech input before accessing runtime state
 
-  @core @prepared
-  Scenario: Removing Knowledge Retrieval clears the saved dataset reference
-    Given I am signed in as the default E2E admin
-    And the Agent Builder preseeded dataset "E2E Agent Knowledge Base" is indexed and ready
-    And a knowledge-backed Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    Then I should see the Agent v2 Knowledge Retrieval "Retrieval 1"
-    When I remove the Agent v2 Knowledge Retrieval "Retrieval 1"
-    Then the Agent v2 configuration should be saved automatically
-    And the Agent v2 draft should no longer reference the Agent Builder knowledge base
-    And I should not see the Agent v2 Knowledge Retrieval "Retrieval 1"
-    When I refresh the current page
-    Then I should not see the Agent v2 Knowledge Retrieval "Retrieval 1"
-    And the Agent v2 draft should no longer reference the Agent Builder knowledge base
-```
+Agent speech input SHALL use an existing runtime application and SHALL NOT create or rebind one. When resource permissions apply, running audio requires the Agent's run permission.
 
-```gherkin
-@agent-v2 @authenticated @tools
-Feature: Agent v2 tools
-  @core @prepared @tool-fixture
-  Scenario: JSON Replace tool is saved after adding it from the Tools selector
-    Given I am signed in as the default E2E admin
-    And the Agent Builder preseeded tool "JSON Process / JSON Replace" is available
-    And a basic configured Agent v2 test agent has been created via API
-    When I open the Agent v2 configure page
-    And I add the Agent Builder JSON Replace tool from the Tools selector
-    Then the Agent v2 JSON Replace tool should be saved in the Agent v2 draft
-    And the Agent v2 configuration should be saved automatically
-    When I refresh the current page
-    Then I should see the Agent v2 JSON Replace tool in the Tools section
+#### Scenario: EE - Agent speech input rejects unauthorized callers without provisioning
 
-  @service-api-runtime @external-model @agent-backend-runtime @stable-model @tool-fixture
-  Scenario: JSON Replace tool runtime returns the replacement marker
-    Given I am signed in as the default E2E admin
-    And the Agent v2 runtime backend is available
-    And the Agent Builder stable chat model is available
-    And the Agent Builder preseeded tool "JSON Process / JSON Replace" is available
-    And a runnable Agent v2 test agent with the JSON Replace tool has been created via API
-    When I open the Agent v2 configure page
-    Then the Agent v2 JSON Replace tool should be saved in the Agent v2 draft
-    When I publish the Agent v2 draft
-    Then the Agent v2 first publication should succeed
-    Given an Agent v2 Backend service API key has been created via API
-    When I send the Agent v2 Backend service API JSON Replace request
-    Then the Agent v2 Backend service API response should include the JSON Replace E2E marker
-```
+- **GIVEN** a workflow Agent without a runtime application and an editor without Agent run permission
+- **WHEN** the editor requests transcription
+- **THEN** access is denied without creating an application or invoking the model
 
-```gherkin
-@agent-v2 @authenticated
-Feature: Agent v2 speech-to-text
-  @build @speech-to-text @microphone @external-model @speech-to-text-model
-  Scenario: Recorded speech is transcribed into the current Agent input
-    Given I am signed in as the default E2E admin
-    And the workspace default speech-to-text model is active
-    And an Agent v2 test agent with speech-to-text enabled has been created via API
-    When I open the Agent v2 configure page
-    And I start Agent v2 voice input
-    And I stop Agent v2 voice input after the fixture speech has played
-    Then the Agent v2 speech-to-text request should succeed
-    And the transcribed fixture phrase "Purple elephant seven" should appear in the Agent v2 input
-    And the Agent v2 input should regain focus after transcription
-```
+#### Scenario: EE - Revoked run permission blocks Agent audio
+
+- **GIVEN** an editor has started a transcription or speech preview
+- **WHEN** the editor loses Agent run permission before execution
+- **THEN** the model is not invoked
+
+#### Scenario: Invalid Agent speech data stays private
+
+- **WHEN** a caller submits an invalid draft type or the stored Agent configuration cannot be decoded
+- **THEN** the response identifies the invalid request field or reports an unavailable application
+- **AND** the response excludes submitted values and stored configuration details
 
 ## Verification References
 

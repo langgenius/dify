@@ -1,4 +1,4 @@
-import type { Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
+import type { Edge, Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,7 +12,7 @@ import {
   filterSnippetSystemVars,
 } from '@/app/components/workflow/nodes/_base/hooks/snippet-input-field-vars'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { useWorkflow } from './use-workflow'
+import { useWorkflow, useWorkflowGraphQueries } from './use-workflow'
 import { useWorkflowVariables } from './use-workflow-variables'
 
 type Params = {
@@ -39,8 +39,10 @@ const getNodeInfo = (nodeId: string, nodes: Node[]) => {
 }
 
 // TODO: loop type?
+/** Available variables for every node of the graph that `nodes` and `connections` describe. */
 const useNodesAvailableVarList = (
   nodes: Node[],
+  connections: readonly Pick<Edge, 'source' | 'target'>[],
   {
     onlyLeafNodeVar,
     filterVar,
@@ -54,7 +56,10 @@ const useNodesAvailableVarList = (
 ) => {
   const { t } = useTranslation(['snippet'])
   const snippetInputFields = useSnippetDraftStore((s) => s.inputFields)
-  const { getTreeLeafNodes, getBeforeNodesInSameBranchIncludeParent } = useWorkflow()
+  const { getTreeLeafNodes, getBeforeNodesInSameBranchIncludeParent } = useWorkflowGraphQueries(
+    nodes,
+    connections,
+  )
   const { getNodeAvailableVars } = useWorkflowVariables()
   const isChatflow = useAtomValue(isChatflowAtom)
   const isSnippetFlow = useAtomValue(editorResourceKindAtom) === 'snippet'

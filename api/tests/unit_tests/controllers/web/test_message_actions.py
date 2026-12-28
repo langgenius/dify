@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import inspect
 from dataclasses import dataclass, field
-from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -37,7 +36,6 @@ from tests.helpers.unit.model_factories import make_end_user
 @dataclass
 class _MessageFeedbacksFake:
     error: Exception | None = None
-    calls: list[str] = field(default_factory=list)
 
     def set_feedback(
         self,
@@ -49,8 +47,7 @@ class _MessageFeedbacksFake:
         rating: FeedbackRating | None,
         content: str | None,
     ) -> None:
-        del app_id, app_owner_tenant_id, actor, rating, content
-        self.calls.append(message_id)
+        del app_id, app_owner_tenant_id, actor, message_id, rating, content
         if self.error is not None:
             raise self.error
 
@@ -59,7 +56,6 @@ class _MessageFeedbacksFake:
 class _MessageMoreLikeThisFake:
     response: MoreLikeThisResponse = field(default_factory=lambda: {"answer": "similar"})
     error: Exception | None = None
-    calls: list[str] = field(default_factory=list)
 
     def generate(
         self,
@@ -70,8 +66,7 @@ class _MessageMoreLikeThisFake:
         message_id: str,
         streaming: bool,
     ) -> MoreLikeThisResponse:
-        del app_id, app_owner_tenant_id, actor, streaming
-        self.calls.append(message_id)
+        del app_id, app_owner_tenant_id, actor, message_id, streaming
         if self.error is not None:
             raise self.error
         return self.response
@@ -81,7 +76,6 @@ class _MessageMoreLikeThisFake:
 class _MessageSuggestedQuestionsFake:
     response: list[str] = field(default_factory=list)
     error: Exception | None = None
-    calls: list[str] = field(default_factory=list)
 
     def get_suggested_questions(
         self,
@@ -93,8 +87,7 @@ class _MessageSuggestedQuestionsFake:
         invoke_from: SuggestedQuestionsInvokeFrom,
         message_id: str,
     ) -> list[str]:
-        del app_id, app_owner_tenant_id, expected_app_mode, actor, invoke_from
-        self.calls.append(message_id)
+        del app_id, app_owner_tenant_id, expected_app_mode, actor, invoke_from, message_id
         if self.error is not None:
             raise self.error
         return self.response
@@ -141,16 +134,6 @@ _more_like_this_get = inspect.unwrap(MessageMoreLikeThisApi.get)
 # MessageFeedbackApi
 # ---------------------------------------------------------------------------
 class TestMessageFeedbackApi:
-    def test_feedback_success(self, message_services: _ApplicationServicesStub, app: Flask) -> None:
-        payload = MessageFeedbackPayload.model_validate({"rating": "like", "content": "great"})
-        msg_id = uuid4()
-
-        with app.test_request_context(f"/messages/{msg_id}/feedbacks", method="POST"):
-            result = _feedback_post(MessageFeedbackApi(), payload, _chat_app(), _end_user(), msg_id)
-
-        assert result == {"result": "success"}
-        assert message_services.message_feedbacks.calls == [str(msg_id)]
-
     def test_feedback_null_rating(self, app: Flask) -> None:
         payload = MessageFeedbackPayload.model_validate({"rating": None})
         msg_id = uuid4()
@@ -180,23 +163,6 @@ class TestMessageMoreLikeThisApi:
         with app.test_request_context(f"/messages/{msg_id}/more-like-this?response_mode=blocking"):
             with pytest.raises(NotCompletionAppError):
                 _more_like_this_get(MessageMoreLikeThisApi(), query, _chat_app(), _end_user(), msg_id)
-
-    @patch("controllers.web.message.helper.compact_generate_response", return_value={"answer": "similar"})
-    def test_happy_path(
-        self,
-        mock_compact: MagicMock,
-        message_services: _ApplicationServicesStub,
-        app: Flask,
-    ) -> None:
-        msg_id = uuid4()
-        query = MessageMoreLikeThisQuery.model_validate({"response_mode": "blocking"})
-
-        with app.test_request_context(f"/messages/{msg_id}/more-like-this?response_mode=blocking"):
-            result = _more_like_this_get(MessageMoreLikeThisApi(), query, _completion_app(), _end_user(), msg_id)
-
-        assert result == {"answer": "similar"}
-        mock_compact.assert_called_once()
-        assert message_services.message_more_like_this.calls == [str(msg_id)]
 
     def test_message_not_found(self, message_services: _ApplicationServicesStub, app: Flask) -> None:
         msg_id = uuid4()

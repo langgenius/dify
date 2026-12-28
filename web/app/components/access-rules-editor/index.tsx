@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AccessPolicy,
   ResourceUserAccessPolicies,
@@ -9,7 +7,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
@@ -94,18 +92,16 @@ function AccessRulesEditor({
   const isLoading = isLoadingRules || isLoadingUserAccessSettings
   const shouldCenterTableBody = isLoading || userAccessSettings.length === 0
   const areMembershipChangesDisabled = automaticIncludeWorkspaceMembers === true
-  const policyOptions = useMemo(() => {
-    return rules.flatMap((rule) =>
-      rule.policy
-        ? [
-            {
-              id: rule.policy.id,
-              name: rule.policy.name,
-            },
-          ]
-        : [],
-    )
-  }, [rules])
+  const policyOptions = rules.flatMap((rule) =>
+    rule.policy
+      ? [
+          {
+            id: rule.policy.id,
+            name: rule.policy.name,
+          },
+        ]
+      : [],
+  )
   const protectedAccountIds = useMemo(() => {
     const accountIds = new Set<string>()
 
@@ -124,13 +120,9 @@ function AccessRulesEditor({
 
     return Array.from(new Set([...existingAccountIds, ...protectedAccountIds]))
   }, [existingAccountIds, protectedAccountIds])
-  const selectableAccountIds = useMemo(
-    () =>
-      userAccessSettings
-        .map((setting) => setting.account.account_id)
-        .filter((accountId) => !protectedAccountIds.has(accountId)),
-    [protectedAccountIds, userAccessSettings],
-  )
+  const selectableAccountIds = userAccessSettings
+    .map((setting) => setting.account.account_id)
+    .filter((accountId) => !protectedAccountIds.has(accountId))
   const selectedAccountIds = useMemo(
     () => accountSelection.filter((accountId) => selectableAccountIds.includes(accountId)),
     [accountSelection, selectableAccountIds],
@@ -155,40 +147,28 @@ function AccessRulesEditor({
     }))
   }, [selectedAccountIds, userAccessSettings])
 
-  const handleRemoveAccessPolicyMemberBinding = useCallback(
-    (accountId: string, accessPolicyId: string) => {
-      setAccountSelection((current) => current.filter((id) => id !== accountId))
-      onRemoveAccessPolicyMemberBinding?.(accountId, accessPolicyId)
-    },
-    [onRemoveAccessPolicyMemberBinding],
-  )
+  const handleRemoveAccessPolicyMemberBinding = (accountId: string, accessPolicyId: string) => {
+    setAccountSelection((current) => current.filter((id) => id !== accountId))
+    onRemoveAccessPolicyMemberBinding?.(accountId, accessPolicyId)
+  }
 
-  const handleAutomaticIncludeWorkspaceMembersChange = useCallback(
-    (checked: boolean) => {
-      if (checked) setAccountSelection([])
+  const handleAutomaticIncludeWorkspaceMembersChange = (checked: boolean) => {
+    if (checked) setAccountSelection([])
 
-      onAutomaticIncludeWorkspaceMembersChange?.(checked)
-    },
-    [onAutomaticIncludeWorkspaceMembersChange],
-  )
+    onAutomaticIncludeWorkspaceMembersChange?.(checked)
+  }
 
-  const handlePageChange = useCallback(
-    (page: number) => {
-      setAccountSelection([])
-      onPageChange?.(page)
-    },
-    [onPageChange],
-  )
+  const handlePageChange = (page: number) => {
+    setAccountSelection([])
+    onPageChange?.(page)
+  }
 
-  const handlePageSizeChange = useCallback(
-    (nextPageSize: number) => {
-      setAccountSelection([])
-      onPageSizeChange?.(nextPageSize)
-    },
-    [onPageSizeChange],
-  )
+  const handlePageSizeChange = (nextPageSize: number) => {
+    setAccountSelection([])
+    onPageSizeChange?.(nextPageSize)
+  }
 
-  const handleBatchRemoveAccessPolicyMemberBindings = useCallback(async () => {
+  const handleBatchRemoveAccessPolicyMemberBindings = async () => {
     if (
       areMembershipChangesDisabled ||
       !onBatchRemoveAccessPolicyMemberBindings ||
@@ -198,11 +178,7 @@ function AccessRulesEditor({
 
     await onBatchRemoveAccessPolicyMemberBindings(selectedBindingRemovals)
     setAccountSelection([])
-  }, [
-    areMembershipChangesDisabled,
-    onBatchRemoveAccessPolicyMemberBindings,
-    selectedBindingRemovals,
-  ])
+  }
 
   return (
     <div className={cn('flex min-h-0 flex-col gap-4 overflow-hidden', className)}>
@@ -211,7 +187,7 @@ function AccessRulesEditor({
           <h2 className="system-sm-semibold text-text-secondary">
             {t(($) => $['accessRule.allowedMembers'], { ns: 'permission' })}
           </h2>
-          <Badge>{totalCount ?? 0}</Badge>
+          {totalCount !== undefined && <Badge>{totalCount}</Badge>}
         </div>
         {onAddAccessSubject ? (
           <AddAccessSubjectMenu
@@ -221,7 +197,7 @@ function AccessRulesEditor({
             onAddAccessSubject={onAddAccessSubject}
           />
         ) : (
-          <Button variant="primary" size="medium" disabled>
+          <Button variant="primary" size="md" disabled>
             <span className="i-ri-add-line size-3.5" aria-hidden />
             <span>{t(($) => $['operation.add'], { ns: 'common' })}</span>
           </Button>
@@ -359,4 +335,4 @@ function AccessRulesEditor({
   )
 }
 
-export default memo(AccessRulesEditor)
+export default AccessRulesEditor

@@ -2,7 +2,6 @@ import type { SelectorParam } from 'i18next'
 import type { HttpMethod, WebhookHeader, WebhookParameter, WebhookTriggerNodeType } from './types'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
@@ -40,116 +39,89 @@ export const useConfig = (id: string, payload: WebhookTriggerNodeType) => {
   const queryClient = useQueryClient()
   const { isVarUsedInNodes, removeUsedVarInNodes } = useWorkflow()
 
-  const notifyVarError = useCallback(
-    (key: string) => {
-      const fieldLabel =
-        key === 'variableConfig.varName'
-          ? t(($) => $['variableConfig.varName'], { ns: 'appDebug' })
-          : key
-      const message = isVarKeyErrorKey(key)
-        ? t(varKeyErrorSelectors[key], { ns: 'appDebug', key: fieldLabel })
-        : t(($) => $['varKeyError.keyAlreadyExists'], { ns: 'appDebug', key: fieldLabel })
+  const notifyVarError = (key: string) => {
+    const fieldLabel =
+      key === 'variableConfig.varName'
+        ? t(($) => $['variableConfig.varName'], { ns: 'appDebug' })
+        : key
+    const message = isVarKeyErrorKey(key)
+      ? t(varKeyErrorSelectors[key], { ns: 'appDebug', key: fieldLabel })
+      : t(($) => $['varKeyError.keyAlreadyExists'], { ns: 'appDebug', key: fieldLabel })
 
-      toast.error(message)
-    },
-    [t],
-  )
+    toast.error(message)
+  }
 
-  const handleMethodChange = useCallback(
-    (method: HttpMethod) => {
-      setInputs(updateMethod(inputs, method))
-    },
-    [inputs, setInputs],
-  )
+  const handleMethodChange = (method: HttpMethod) => {
+    setInputs(updateMethod(inputs, method))
+  }
 
-  const handleContentTypeChange = useCallback(
-    (contentType: string) => {
-      setInputs(
-        updateContentType({
-          inputs,
-          id,
-          contentType,
-          isVarUsedInNodes,
-          removeUsedVarInNodes,
-        }),
-      )
-    },
-    [inputs, setInputs, id, isVarUsedInNodes, removeUsedVarInNodes],
-  )
+  const handleContentTypeChange = (contentType: string) => {
+    setInputs(
+      updateContentType({
+        inputs,
+        id,
+        contentType,
+        isVarUsedInNodes,
+        removeUsedVarInNodes,
+      }),
+    )
+  }
 
-  const handleParamsChange = useCallback(
-    (params: WebhookParameter[]) => {
-      setInputs(
-        updateSourceFields({
-          inputs,
-          id,
-          sourceType: 'param',
-          nextData: params,
-          notifyError: notifyVarError,
-          isVarUsedInNodes,
-          removeUsedVarInNodes,
-        }),
-      )
-    },
-    [id, inputs, isVarUsedInNodes, notifyVarError, removeUsedVarInNodes, setInputs],
-  )
+  const handleParamsChange = (params: WebhookParameter[]) => {
+    setInputs(
+      updateSourceFields({
+        inputs,
+        id,
+        sourceType: 'param',
+        nextData: params,
+        notifyError: notifyVarError,
+        isVarUsedInNodes,
+        removeUsedVarInNodes,
+      }),
+    )
+  }
 
-  const handleHeadersChange = useCallback(
-    (headers: WebhookHeader[]) => {
-      setInputs(
-        updateSourceFields({
-          inputs,
-          id,
-          sourceType: 'header',
-          nextData: headers,
-          notifyError: notifyVarError,
-          isVarUsedInNodes,
-          removeUsedVarInNodes,
-        }),
-      )
-    },
-    [id, inputs, isVarUsedInNodes, notifyVarError, removeUsedVarInNodes, setInputs],
-  )
+  const handleHeadersChange = (headers: WebhookHeader[]) => {
+    setInputs(
+      updateSourceFields({
+        inputs,
+        id,
+        sourceType: 'header',
+        nextData: headers,
+        notifyError: notifyVarError,
+        isVarUsedInNodes,
+        removeUsedVarInNodes,
+      }),
+    )
+  }
 
-  const handleBodyChange = useCallback(
-    (body: WebhookParameter[]) => {
-      setInputs(
-        updateSourceFields({
-          inputs,
-          id,
-          sourceType: 'body',
-          nextData: body,
-          notifyError: notifyVarError,
-          isVarUsedInNodes,
-          removeUsedVarInNodes,
-        }),
-      )
-    },
-    [id, inputs, isVarUsedInNodes, notifyVarError, removeUsedVarInNodes, setInputs],
-  )
+  const handleBodyChange = (body: WebhookParameter[]) => {
+    setInputs(
+      updateSourceFields({
+        inputs,
+        id,
+        sourceType: 'body',
+        nextData: body,
+        notifyError: notifyVarError,
+        isVarUsedInNodes,
+        removeUsedVarInNodes,
+      }),
+    )
+  }
 
-  const handleAsyncModeChange = useCallback(
-    (asyncMode: boolean) => {
-      setInputs(updateSimpleField(inputs, 'async_mode', asyncMode))
-    },
-    [inputs, setInputs],
-  )
+  const handleAsyncModeChange = (asyncMode: boolean) => {
+    setInputs(updateSimpleField(inputs, 'async_mode', asyncMode))
+  }
 
-  const handleStatusCodeChange = useCallback(
-    (statusCode: number) => {
-      setInputs(updateSimpleField(inputs, 'status_code', statusCode))
-    },
-    [inputs, setInputs],
-  )
+  const handleStatusCodeChange = (statusCode: number) => {
+    setInputs(updateSimpleField(inputs, 'status_code', statusCode))
+  }
 
-  const handleResponseBodyChange = useCallback(
-    (responseBody: string) => {
-      setInputs(updateSimpleField(inputs, 'response_body', responseBody))
-    },
-    [inputs, setInputs],
-  )
+  const handleResponseBodyChange = (responseBody: string) => {
+    setInputs(updateSimpleField(inputs, 'response_body', responseBody))
+  }
 
-  const generateWebhookUrl = useCallback(async () => {
+  const generateWebhookUrl = async () => {
     // Idempotency: if we already have a URL, just return it.
     if (inputs.webhook_url && inputs.webhook_url.length > 0) return
 
@@ -167,7 +139,7 @@ export const useConfig = (id: string, payload: WebhookTriggerNodeType) => {
       console.error('Failed to generate webhook URL:', error)
       setInputs(updateWebhookUrls(inputs, ''))
     }
-  }, [appId, id, inputs, setInputs, queryClient])
+  }
 
   return {
     readOnly,

@@ -1,6 +1,6 @@
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type SummaryStatusProps = {
@@ -37,4 +37,4 @@ const SummaryStatus = ({ status }: SummaryStatusProps) => {
   )
 }
 
-export default memo(SummaryStatus)
+export default SummaryStatus
