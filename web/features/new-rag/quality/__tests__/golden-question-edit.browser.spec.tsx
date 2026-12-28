@@ -33,6 +33,8 @@ const fake = setupFakeApi({
 })
 const goldenQuestions = () => fake.console.knowledgeFs.spaces.byControlSpaceId.goldenQuestions
 
+// spec: knowledge-quality/edit-a-golden-question
+// spec: knowledge-quality/the-save-is-rejected
 it('closes after saving and reopens with the saved value while the list refreshes', async () => {
   const savedQuestion = { ...question, annotation: 'Updated annotation' }
   const { get: listQuestions, byQuestionId } = goldenQuestions()

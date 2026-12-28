@@ -1,15 +1,12 @@
-'use client'
-import type { FC } from 'react'
 import type { Dependency, InstallStatusResponse } from '../../../types'
 import type { InstallBundleCompleteCallback } from '../index'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
-import { RiLoader2Line } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useCanInstallPluginFromMarketplace } from '@/app/components/plugins/plugin-page/use-reference-setting'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
+import { useMarketplace } from '@/features/marketplace/client'
 import { useInstallOrUpdate, usePluginTaskList } from '@/service/use-plugins'
 import { TaskStatus } from '../../../types'
 import checkTaskStatus from '../../base/check-task-status'
@@ -19,23 +16,23 @@ import InstallMulti from './install-multi'
 
 const i18nPrefix = 'installModal'
 
-type Props = Readonly<{
+type Props = {
   allPlugins: Dependency[]
   onStartToInstall?: () => void
   onInstalled: InstallBundleCompleteCallback
   onCancel: () => void
   isFromMarketPlace?: boolean
   isHideButton?: boolean
-}>
+}
 
-const Install: FC<Props> = ({
+const Install = ({
   allPlugins,
   onStartToInstall,
   onInstalled,
   onCancel,
   isFromMarketPlace,
   isHideButton,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const summaryId = useId()
   const { refreshPluginList } = useRefreshPluginList()
@@ -47,6 +44,7 @@ const Install: FC<Props> = ({
     getVersionInfo,
     installableIndexes,
     installedInfo,
+    isLoadedAllData,
   } = useInstallMultiState({ allPlugins, isFromMarketPlace })
   const canInstall = installedInfo !== undefined
   const installableKeys = installableIndexes.map(String)
@@ -60,13 +58,13 @@ const Install: FC<Props> = ({
 
   const { check, stop } = checkTaskStatus()
 
-  const handleCancel = useCallback(() => {
+  const handleCancel = () => {
     stop()
     onCancel()
-  }, [onCancel, stop])
+  }
 
   const { invalidatePluginTasks } = usePluginTaskList()
-  const getSelectedVersionInfo = useCallback(() => {
+  const getSelectedVersionInfo = () => {
     return selectedPlugins.map((plugin) => {
       const pluginDetail = installedInfo?.[getPluginKey(plugin)]
       return {
@@ -75,7 +73,7 @@ const Install: FC<Props> = ({
         toInstallVersion: plugin.version,
       }
     })
-  }, [installedInfo, selectedPlugins])
+  }
 
   // Install from marketplace and github
   const { mutate: installOrUpdate, isPending: isInstalling } = useInstallOrUpdate({
@@ -133,10 +131,12 @@ const Install: FC<Props> = ({
       installedInfo,
     })
   }
-  const { canInstallPluginFromMarketplace } = useCanInstallPluginFromMarketplace()
+  const { canInstall: mayInstall } = usePluginAccess()
+  const marketplace = useMarketplace()
   return (
     <CheckboxGroup
       aria-labelledby={summaryId}
+      aria-busy={!isLoadedAllData}
       className="flex min-h-0 flex-1 flex-col self-stretch overflow-hidden"
       value={selectedKeys}
       onValueChange={setSelection}
@@ -199,11 +199,14 @@ const Install: FC<Props> = ({
                 !canInstall ||
                 isInstalling ||
                 selectedPlugins.length === 0 ||
-                !canInstallPluginFromMarketplace
+                !marketplace ||
+                !mayInstall
               }
               onClick={handleInstall}
             >
-              {isInstalling && <RiLoader2Line className="size-4 animate-spin-slow" />}
+              {isInstalling && (
+                <span aria-hidden="true" className="i-ri-loader-2-line size-4 animate-spin-slow" />
+              )}
               <span>
                 {t(($) => $[`${i18nPrefix}.${isInstalling ? 'installing' : 'install'}`], {
                   ns: 'plugin',
@@ -216,4 +219,4 @@ const Install: FC<Props> = ({
     </CheckboxGroup>
   )
 }
-export default React.memo(Install)
+export default Install

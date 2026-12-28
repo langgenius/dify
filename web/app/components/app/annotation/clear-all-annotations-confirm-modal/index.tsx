@@ -1,5 +1,3 @@
-'use client'
-
 import {
   AlertDialogCancelButton,
   AlertDialogConfirmButton,
@@ -10,10 +8,10 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   isPending: boolean
   onConfirm: () => void
-}>
+}
 
 export function ClearAllAnnotationsConfirmContent({ isPending, onConfirm }: Props) {
   const { t } = useTranslation(['appAnnotation', 'common'])

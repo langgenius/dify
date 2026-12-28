@@ -1,6 +1,6 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Meter as BaseMeter } from '@base-ui/react/meter'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -50,9 +50,13 @@ const meterIndicatorVariants = cva(
   },
 )
 
-type MeterTone = NonNullable<VariantProps<typeof meterIndicatorVariants>['tone']>
+type MeterTone = NonNullable<NonNullableVariantProps<typeof meterIndicatorVariants>['tone']>
 
 type MeterIndicatorProps = BaseMeter.Indicator.Props & {
+  /**
+   * The color of the indicator, conveying how critical the measured value is.
+   * @default 'neutral'
+   */
   tone?: MeterTone
 }
 

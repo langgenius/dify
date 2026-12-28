@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   SkillDetailResponse,
   SkillFileResponse,
@@ -10,10 +8,18 @@ import type { SkillDraftMutationCoordinator } from '../mutations'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
@@ -87,14 +93,13 @@ import { SkillFileTabs } from './tabs'
 import { findFileByPath, getPathBaseName, getPathDirName } from './tree-model'
 
 const metadataKeyInputClassName =
-  '[field-sizing:content] max-w-[calc(100%-28px)] min-w-0 rounded-[5px] border-0 bg-transparent px-1 py-0.5 system-sm-medium text-text-tertiary outline-hidden placeholder:text-text-quaternary hover:bg-state-base-hover focus:bg-components-input-bg-active focus:text-text-placeholder focus:shadow-xs focus:inset-ring-1 focus:inset-ring-components-input-border-active'
+  'field-sizing-content max-w-[calc(100%-28px)] min-w-0 rounded-[5px] border-0 bg-transparent px-1 py-0.5 system-sm-medium text-text-tertiary outline-hidden placeholder:text-text-quaternary hover:bg-state-base-hover focus:bg-components-input-bg-active focus:text-text-placeholder focus:shadow-xs focus:outline-1 focus:-outline-offset-1 focus:outline-components-input-border-active focus:outline-solid'
 
 const metadataValueInputClassName =
-  'h-6 w-full rounded-md border-0 bg-transparent px-1 py-0.5 text-[14px]/5 text-text-primary outline-hidden placeholder:text-text-quaternary hover:bg-state-base-hover focus:bg-components-input-bg-active focus:shadow-xs focus:inset-ring-1 focus:inset-ring-components-input-border-active'
+  'h-6 w-full rounded-md border-0 bg-transparent px-1 py-0.5 text-[14px]/5 text-text-primary outline-hidden placeholder:text-text-quaternary hover:bg-state-base-hover focus:bg-components-input-bg-active focus:shadow-xs focus:outline-1 focus:-outline-offset-1 focus:outline-components-input-border-active focus:outline-solid'
 
-const SkillPdfPreview = dynamic(
-  () => import('./pdf-preview').then((module) => module.SkillPdfPreview),
-  { ssr: false },
+const SkillPdfPreview = lazy(() =>
+  import('./pdf-preview').then((module) => ({ default: module.SkillPdfPreview })),
 )
 
 type SkillFileEditorProps = {
@@ -128,7 +133,10 @@ export function SkillFileEditor(props: SkillFileEditorProps) {
   const editorInstanceKey = `${props.selectedVersionId ?? 'draft'}:${props.file?.path ?? props.selectedPath ?? 'empty'}:${props.readonly ? 'readonly' : 'draft'}`
   const [markdownMode, setMarkdownMode] = useState<'live' | 'source'>('live')
   const latestDetailRef = useRef(props.detail)
-  latestDetailRef.current = props.detail
+  // Updated before the previous editor's cleanup saves its pending draft.
+  useLayoutEffect(() => {
+    latestDetailRef.current = props.detail
+  }, [props.detail])
 
   return (
     <SkillFileEditorContent
@@ -456,7 +464,7 @@ function SkillFileEditorContent({
               ...currentDetail,
               updated_at: latestUpdatedAt,
             }
-            draftMutationCoordinator.latestDetail = recoveredDetail
+            draftMutationCoordinator.updateLatestDetail(recoveredDetail)
 
             const latestContent =
               latestFile?.content != null
@@ -547,7 +555,7 @@ function SkillFileEditorContent({
         ),
       }
       detailRef.current = detailToApply
-      draftMutationCoordinator.latestDetail = detailToApply
+      draftMutationCoordinator.updateLatestDetail(detailToApply)
       const appliedFile = findFileByPath(detailToApply.files ?? [], filePath)
       if (appliedFile) fileRef.current = appliedFile
       setSkillDetailCache(queryClient, skillId, detailToApply)
@@ -578,9 +586,11 @@ function SkillFileEditorContent({
   const canEditRef = useRef(canEdit)
   const saveDraftContentRef = useRef(saveDraftContent)
 
-  detailRef.current = detail
-  fileRef.current = file
-  canEditRef.current = canEdit
+  useLayoutEffect(() => {
+    detailRef.current = detail
+    fileRef.current = file
+    canEditRef.current = canEdit
+  })
 
   useEffect(() => {
     if (!file || !isTextFile(file) || file.content == null) return
@@ -596,7 +606,7 @@ function SkillFileEditorContent({
     setSavedAt(detail?.updated_at ? detail.updated_at * 1000 : undefined)
     setSaveStatus('saved')
     setExternalContentRevision((revision) => revision + 1)
-  }, [detail?.updated_at, file, fileHash])
+  }, [detail?.updated_at, file])
 
   useEffect(() => {
     if (!shouldFetchTextFileContent || textContentQuery.data == null) return
@@ -646,11 +656,7 @@ function SkillFileEditorContent({
 
       void saveDraftContentRef.current(draftContentRef.current)
     }
-    draftMutationCoordinator.flushPendingDraft = flushPendingDraft
-    return () => {
-      if (draftMutationCoordinator.flushPendingDraft === flushPendingDraft)
-        draftMutationCoordinator.flushPendingDraft = undefined
-    }
+    return draftMutationCoordinator.registerPendingDraftFlush(flushPendingDraft)
   }, [draftMutationCoordinator])
 
   const updateDraftContent = useCallback(
@@ -1117,7 +1123,7 @@ function SkillFileEditorContent({
             <button
               type="button"
               aria-label={t(($) => $['skillManagement.detail.builder.open'])}
-              className="flex h-8 w-33.25 items-center justify-center gap-0.5 rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 py-2 system-xs-semibold-uppercase text-text-accent shadow-xs outline-hidden backdrop-blur-[5px] hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+              className="flex h-8 w-33.25 items-center justify-center gap-0.5 rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 py-2 system-xs-semibold-uppercase text-text-accent shadow-xs outline-hidden backdrop-blur-[5px] hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={onOpenBuilder}
             >
               <span aria-hidden className="i-ri-box-3-line size-4" />
@@ -1253,7 +1259,7 @@ function SkillFileEditorContent({
                           <button
                             type="button"
                             aria-label={t(($) => $['skillManagement.detail.cancelAddMetadata'])}
-                            className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-quaternary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                            className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-quaternary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                             onClick={handleCancelAddMetadata}
                           >
                             <span aria-hidden className="i-ri-delete-bin-line size-3.5" />
@@ -1299,7 +1305,7 @@ function SkillFileEditorContent({
                       <div className="flex flex-col items-start px-1">
                         <button
                           type="button"
-                          className="flex h-6 shrink-0 items-center justify-center gap-px overflow-hidden rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1.5 system-xs-medium text-components-button-secondary-text shadow-xs outline-hidden backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                          className="flex h-6 shrink-0 items-center justify-center gap-px overflow-hidden rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1.5 system-xs-medium text-components-button-secondary-text shadow-xs outline-hidden backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                           onClick={() => {
                             setMetadataAdding(true)
                             window.requestAnimationFrame(() => metadataKeyInputRef.current?.focus())
@@ -1462,9 +1468,7 @@ function SkillFileEditorContent({
             )}
           </div>
         ) : canPreviewBinaryFile && binaryPreviewQuery.isPending ? (
-          <div className="flex h-full items-center justify-center bg-background-default">
-            <SkeletonRectangle className="h-full w-full" />
-          </div>
+          <LoadingPlaceholder className="bg-background-default" />
         ) : canPreviewBinaryFile && binaryPreviewQuery.isError ? (
           <div className="flex h-full items-center justify-center bg-background-default">
             <p className="system-sm-regular text-text-tertiary">
@@ -1482,7 +1486,9 @@ function SkillFileEditorContent({
           </div>
         ) : isSkillPdfFile(file) && fileObjectUrl ? (
           <div className="h-full overflow-hidden bg-background-default ps-3 pt-1">
-            <SkillPdfPreview fileName={file.path} url={fileObjectUrl} />
+            <Suspense fallback={null}>
+              <SkillPdfPreview fileName={file.path} url={fileObjectUrl} />
+            </Suspense>
           </div>
         ) : (
           <div className="flex h-full items-center justify-center bg-background-default">

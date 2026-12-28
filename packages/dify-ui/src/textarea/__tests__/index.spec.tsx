@@ -2,9 +2,9 @@ import type * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Field, FieldDescription, FieldError, FieldLabel } from '../../field'
 import { Form } from '../../form'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { Textarea } from '../index'
 
 const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElement
@@ -13,14 +13,14 @@ describe('Textarea', () => {
   it('should show keyboard focus when read-only', async () => {
     const screen = await render(<Textarea aria-label="Notes" defaultValue="Saved notes" readOnly />)
     const textarea = screen.getByRole('textbox', { name: 'Notes' })
-    const restingBoxShadow = getComputedStyle(textarea.element()).boxShadow
+    const restingOutlineStyle = getComputedStyle(textarea.element()).outlineStyle
 
     await userEvent.keyboard('{Tab}')
 
     await expect.element(textarea).toHaveFocus()
     await expect
-      .poll(() => getComputedStyle(textarea.element()).boxShadow)
-      .not.toBe(restingBoxShadow)
+      .poll(() => getComputedStyle(textarea.element()).outlineStyle)
+      .not.toBe(restingOutlineStyle)
   })
 
   it('should render a labelled textarea through Base UI Field.Control', async () => {
@@ -44,7 +44,7 @@ describe('Textarea', () => {
       <Field>
         <FieldLabel>Prompt</FieldLabel>
         <Textarea
-          size="large"
+          size="lg"
           // Exercise Dify's callback merging across the Field.Control textarea adapter.
           className={(state) => (state.filled ? 'resize-none' : undefined)}
           style={(state) => ({ opacity: state.filled ? 0.5 : 1 })}

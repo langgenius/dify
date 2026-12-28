@@ -1,22 +1,25 @@
 'use client'
 
 import type * as React from 'react'
+import type { AccessibleName } from '../internal/accessible-name'
 import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
 import { mergeProps } from '../merge-props'
 import { useRender } from '../use-render'
 
-type BreadcrumbName =
-  | { 'aria-label': string; 'aria-labelledby'?: never }
-  | { 'aria-label'?: never; 'aria-labelledby': string }
-
 type BreadcrumbProps = Omit<React.ComponentProps<'nav'>, 'aria-label' | 'aria-labelledby'> &
-  BreadcrumbName
+  AccessibleName
 type BreadcrumbListProps = React.ComponentProps<'ol'>
 type BreadcrumbItemProps = React.ComponentProps<'li'>
 type BreadcrumbLinkProps = useRender.ComponentProps<'a'>
 type BreadcrumbPageProps = React.ComponentProps<'span'>
-type BreadcrumbSeparatorProps = React.ComponentProps<'li'>
+type BreadcrumbSeparatorProps = React.ComponentProps<'li'> & {
+  /**
+   * The separator content.
+   * @default '/'
+   */
+  children?: React.ReactNode
+}
 
 /**
  * A navigation landmark displaying the current page's location within a hierarchy.
@@ -29,6 +32,10 @@ function Breadcrumb({ className, ...props }: BreadcrumbProps) {
   return <nav className={cn('min-w-0', className)} {...props} />
 }
 
+/**
+ * The ordered list of breadcrumb items.
+ * Renders an `<ol>` element.
+ */
 function BreadcrumbList({ className, ...props }: BreadcrumbListProps) {
   return (
     <ol
@@ -41,6 +48,10 @@ function BreadcrumbList({ className, ...props }: BreadcrumbListProps) {
   )
 }
 
+/**
+ * A single entry in the breadcrumb trail that holds a link or the current page.
+ * Renders an `<li>` element.
+ */
 function BreadcrumbItem({ className, ...props }: BreadcrumbItemProps) {
   return <li className={cn('flex min-w-0 items-center gap-1.5', className)} {...props} />
 }
@@ -80,6 +91,10 @@ function BreadcrumbPage({ className, ...props }: BreadcrumbPageProps) {
   )
 }
 
+/**
+ * A decorative divider between breadcrumb items, hidden from assistive technology.
+ * Renders an `<li>` element.
+ */
 function BreadcrumbSeparator({ children = '/', className, ...props }: BreadcrumbSeparatorProps) {
   return (
     <li

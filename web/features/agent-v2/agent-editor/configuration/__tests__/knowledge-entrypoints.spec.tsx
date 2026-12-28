@@ -4,11 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { defaultAgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { AgentComposerProvider } from '@/features/agent-v2/agent-composer/provider'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as render,
-  seedKnowledgeFsFeatures,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedKnowledgeFsFeatures } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { AgentConfigurationPanel } from '..'
 
@@ -26,6 +23,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'agent.byAgentId.difyctlPat.get': async () => ({ enabled: false }),
       'workspaces.current.tools.api.get': emptyToolList,
       'datasets.get': async () => ({
         data: [createDatasetFixture()],
@@ -43,8 +41,10 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 vi.mock('@/features/theme/hooks', () => ({ useResolvedTheme: () => 'light' }))
-vi.mock('@/context/i18n', () => ({
+vi.mock('@/context/language', () => ({
   useGetLanguage: () => 'en_US',
+}))
+vi.mock('@/context/i18n', () => ({
   useDocLink: () => () => 'https://docs.example.com',
 }))
 
@@ -131,8 +131,8 @@ function setup({
 
 async function confirmSpace(user: ReturnType<typeof userEvent.setup>) {
   const dialog = await screen.findByRole('dialog', { name: /knowledgeRetrieval.dialog.title/ })
-  await user.click(within(dialog).getByRole('option', { name: /Product manual/ }))
-  await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+  await user.click(within(dialog).getByRole('checkbox', { name: /Product manual/ }))
+  await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
   await waitFor(() => expect(dialog).not.toBeInTheDocument())
 }
 
@@ -152,10 +152,9 @@ describe('KnowledgeFS entry points in the real Agent configuration panel', () =>
       expect(screen.getByText('Product manual')).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: /knowledgeRetrieval.add/ }))
       const dialog = await screen.findByRole('dialog', { name: /knowledgeRetrieval.dialog.title/ })
-      expect(within(dialog).getByRole('option', { name: /Product manual/ })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      )
+      const checkbox = within(dialog).getByRole('checkbox', { name: /Product manual/ })
+      expect(checkbox).toBeChecked()
+      expect(checkbox).toHaveAttribute('aria-disabled', 'true')
     },
   )
 
@@ -192,12 +191,17 @@ describe('KnowledgeFS entry points in the real Agent configuration panel', () =>
     await user.click(within(menu).getByRole('button', { name: /knowledgeRetrieval.label/ }))
     await user.click(within(menu).getByRole('button', { name: /knowledgeRetrieval.add/ }))
     const dialog = await screen.findByRole('dialog', { name: /knowledgeRetrieval.dialog.title/ })
-    await user.click(await within(dialog).findByRole('option', { name: /^Test Dataset/ }))
-    await user.click(within(dialog).getByRole('button', { name: /advancedSettings.label/ }))
-    const name = within(dialog).getByRole('textbox', { name: /dialog.nameLabel/ })
+    await user.click(await within(dialog).findByRole('checkbox', { name: /^Test Dataset/ }))
+    await user.click(
+      within(dialog).getByRole('button', { name: /operation.settings.*Test Dataset/ }),
+    )
+    const settingsDialog = await screen.findByRole('dialog', { name: 'Test Dataset' })
+    const name = within(settingsDialog).getByRole('textbox', { name: /dialog.nameLabel/ })
     await user.clear(name)
     await user.type(name, 'Classic search')
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(settingsDialog).getByRole('button', { name: /operation.save/ }))
+    await waitFor(() => expect(settingsDialog).not.toBeInTheDocument())
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
     expect(
       within(screen.getByRole('textbox', { name: /prompt.label/ })).getByText('Classic search'),

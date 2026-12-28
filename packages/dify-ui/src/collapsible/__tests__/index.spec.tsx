@@ -2,9 +2,9 @@ import * as React from 'react'
 import { describe, expect, it } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 import { IconButton } from '../../icon-button'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '../index'
 
 function ControlledCollapsible() {
@@ -102,6 +102,7 @@ describe('Collapsible', () => {
         color: style.color,
         backgroundColor: style.backgroundColor,
         boxShadow: style.boxShadow,
+        outline: style.outline,
       }
     }
 
@@ -119,7 +120,7 @@ describe('Collapsible', () => {
     await trigger.hover()
     await userEvent.tab()
     await expect.element(trigger).toHaveFocus()
-    expect(getComputedStyle(trigger.element()).boxShadow).not.toBe('none')
+    expect(getComputedStyle(trigger.element()).outlineStyle).toBe('solid')
     expect(appearance(trigger.element())).toEqual(focused)
     await userEvent.keyboard('{Enter}')
     await expect.element(screen.getByText('Build details')).toBeVisible()

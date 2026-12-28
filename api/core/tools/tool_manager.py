@@ -16,6 +16,7 @@ import contexts
 from configs import dify_config
 from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
+from core.db.session_factory import session_factory
 from core.helper.module_import_helper import load_single_subclass_from_source
 from core.helper.position_helper import is_filtered
 from core.plugin.entities.plugin_daemon import CredentialType
@@ -31,6 +32,7 @@ from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.custom_tool.tool import ApiTool
 from core.tools.entities.api_entities import ToolProviderApiEntity, ToolProviderTypeApiLiteral
 from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import (
     ApiProviderAuthType,
     ApiProviderSchemaType,
@@ -40,7 +42,7 @@ from core.tools.entities.tool_entities import (
     ToolProviderType,
     emoji_icon_adapter,
 )
-from core.tools.errors import ToolProviderNotFoundError
+from core.tools.errors import BuiltinToolNotFoundError, ToolNotFoundError, ToolProviderNotFoundError
 from core.tools.mcp_tool.provider import MCPToolProviderController
 from core.tools.mcp_tool.tool import MCPTool
 from core.tools.plugin_tool.provider import PluginToolProviderController
@@ -56,6 +58,7 @@ from graphon.runtime import VariablePool
 from graphon.variables.template_resolution import convert_template
 from models.provider_ids import ToolProviderID
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
+from services.agent.tool_parameters import AgentToolParameterError, ToolProblem, resolve_settings
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.tools_transform_service import ToolTransformService
 
@@ -69,6 +72,25 @@ logger = logging.getLogger(__name__)
 class ApiProviderControllerItem(TypedDict):
     provider: ApiToolProvider
     controller: ApiToolProviderController
+
+
+class ApiToolProviderDetail(TypedDict):
+    """A custom API tool provider as ``ToolManager.user_get_api_provider`` returns it.
+
+    ``credentials`` are decrypted, and masked unless the caller asked otherwise.
+    ``privacy_policy`` is ``None`` when the provider has none. ``tools`` holds the
+    provider's parsed tool bundles.
+    """
+
+    schema_type: str
+    schema: str
+    tools: list[ApiToolBundle]
+    icon: EmojiIconDict
+    description: str
+    credentials: Mapping[str, Any]
+    privacy_policy: str | None
+    custom_disclaimer: str
+    labels: list[str]
 
 
 _credentials_adapter: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
@@ -233,7 +255,7 @@ class ToolManager:
 
                 builtin_tool = provider_controller.get_tool(tool_name)
                 if not builtin_tool:
-                    raise ToolProviderNotFoundError(f"builtin tool {tool_name} not found")
+                    raise BuiltinToolNotFoundError(f"builtin tool {tool_name} not found")
 
                 if not provider_controller.need_credentials:
                     return builtin_tool.fork_tool_runtime(
@@ -273,7 +295,8 @@ class ToolManager:
                 )
 
             case ToolProviderType.API:
-                api_provider, credentials = cls.get_api_provider_controller(tenant_id, provider_id)
+                with session_factory.create_session() as session:
+                    api_provider, credentials = cls.get_api_provider_controller(tenant_id, provider_id, session=session)
                 encrypter, _ = create_tool_provider_encrypter(
                     tenant_id=tenant_id,
                     controller=api_provider,
@@ -371,7 +394,12 @@ class ToolManager:
             execution_driver=execution_driver,
             knowledge_retrieval=knowledge_retrieval,
         )
-        runtime_parameters: dict[str, Any] = {}
+        if (
+            use_default_for_missing_form_parameters
+            and agent_tool.provider_type == ToolProviderType.WORKFLOW
+            and tool_entity.entity.identity.name != agent_tool.tool_name
+        ):
+            raise ToolNotFoundError("The workflow tool was renamed.")
         parameters = tool_entity.get_merged_runtime_parameters()
         runtime_parameters = cls._convert_tool_parameters_type(
             parameters,
@@ -545,13 +573,12 @@ class ToolManager:
             yield from cls._list_hardcoded_providers()
 
     @classmethod
-    def list_plugin_providers(cls, tenant_id: str) -> list[PluginToolProviderController]:
-        """
-        list all the plugin providers
-        """
+    def list_plugin_providers(cls, tenant_id: str, *, complete: bool = False) -> list[PluginToolProviderController]:
+        """Read the Console provider page or verify the complete installed inventory."""
 
         manager = PluginToolManager()
-        provider_entities = manager.fetch_tool_providers(tenant_id)
+        fetch = manager.fetch_complete_tool_providers if complete else manager.fetch_tool_providers
+        provider_entities = fetch(tenant_id)
         return [
             PluginToolProviderController(
                 entity=provider.declaration,
@@ -764,7 +791,7 @@ class ToolManager:
                             db_provider=db_provider,
                             decrypt_credentials=False,
                             labels=provider_labels,
-                            session=db.session(),
+                            session=session,
                         )
                         result_providers[f"api_provider.{user_provider.name}"] = user_provider
 
@@ -810,17 +837,25 @@ class ToolManager:
 
     @classmethod
     def get_api_provider_controller(
-        cls, tenant_id: str, provider_id: str
+        cls, tenant_id: str, provider_id: str, *, session: Session
     ) -> tuple[ApiToolProviderController, dict[str, Any]]:
         """
         get the api provider
 
         :param tenant_id: the id of the tenant
         :param provider_id: the id of the provider
+        :param session: an open session bound to the application database
 
         :return: the provider controller, the credentials
+
+        Preconditions: ``session`` is open. The caller owns it and its transaction.
+        Postconditions: the provider row and its author are read through ``session``;
+        nothing is written, committed or closed. The controller reloads tools through a
+        session maker on the same bind, so it stays usable after ``session`` closes.
+        Raises ``ToolProviderNotFoundError`` when ``tenant_id`` has no provider
+        ``provider_id``.
         """
-        provider: ApiToolProvider | None = db.session.scalar(
+        provider: ApiToolProvider | None = session.scalar(
             select(ApiToolProvider)
             .where(
                 ApiToolProvider.id == provider_id,
@@ -842,7 +877,7 @@ class ToolManager:
         controller = ApiToolProviderController.from_db(
             provider,
             auth_type,
-            session=db.session(),
+            session=session,
         )
         controller.load_bundled_tools(provider.tools)
 
@@ -874,12 +909,20 @@ class ToolManager:
         return controller
 
     @classmethod
-    def user_get_api_provider(cls, provider: str, tenant_id: str, mask: bool = True):
+    def user_get_api_provider(
+        cls, provider: str, tenant_id: str, mask: bool = True, *, session: Session
+    ) -> ApiToolProviderDetail:
         """
         get api provider
+
+        Preconditions: ``session`` is open and bound to the application database. The
+        caller owns it and its transaction.
+        Postconditions: the provider row and its author are read through ``session``;
+        nothing is written, committed or closed. Raises ``ValueError`` when
+        ``tenant_id`` has no provider named ``provider``.
         """
         provider_name = provider
-        provider_obj: ApiToolProvider | None = db.session.scalar(
+        provider_obj: ApiToolProvider | None = session.scalar(
             select(ApiToolProvider)
             .where(
                 ApiToolProvider.tenant_id == tenant_id,
@@ -907,7 +950,7 @@ class ToolManager:
         controller = ApiToolProviderController.from_db(
             provider_obj,
             auth_type,
-            session=db.session(),
+            session=session,
         )
         # init tool configuration
         encrypter, _ = create_tool_provider_encrypter(
@@ -919,6 +962,7 @@ class ToolManager:
         else:
             masked_credentials = encrypter.decrypt(credentials)
 
+        icon: EmojiIconDict
         try:
             icon = emoji_icon_adapter.validate_json(provider_obj.icon)
         except Exception:
@@ -929,17 +973,17 @@ class ToolManager:
         schema_type = provider_obj.schema_type
         schema_type_value = schema_type.value if isinstance(schema_type, ApiProviderSchemaType) else schema_type
 
-        return {
-            "schema_type": schema_type_value,
-            "schema": provider_obj.schema,
-            "tools": [tool.model_dump(mode="json") for tool in provider_obj.tools],
-            "icon": icon,
-            "description": provider_obj.description,
-            "credentials": masked_credentials,
-            "privacy_policy": provider_obj.privacy_policy,
-            "custom_disclaimer": provider_obj.custom_disclaimer,
-            "labels": labels,
-        }
+        return ApiToolProviderDetail(
+            schema_type=schema_type_value,
+            schema=provider_obj.schema,
+            tools=provider_obj.tools,
+            icon=icon,
+            description=provider_obj.description,
+            credentials=masked_credentials,
+            privacy_policy=provider_obj.privacy_policy,
+            custom_disclaimer=provider_obj.custom_disclaimer,
+            labels=labels,
+        )
 
     @classmethod
     def generate_builtin_tool_icon_url(cls, provider_id: str) -> str:
@@ -1080,6 +1124,21 @@ class ToolManager:
         """
         from graphon.nodes.tool.entities import ToolNodeData
         from graphon.nodes.tool.exc import ToolParameterError
+
+        if (
+            typ == "agent"
+            and use_default_for_missing_form_parameters
+            and variable_pool is None
+            and allow_file_parameters
+        ):
+            values, issues = resolve_settings(parameters, tool_configurations)
+            for issue in issues:
+                # Providers can prepopulate hidden values. The builder checks the final merged runtime.
+                if issue.code == ToolProblem.MISSING and tool_configurations.get(issue.parameter) is None:
+                    continue
+                if issue.code != ToolProblem.DYNAMIC:
+                    raise AgentToolParameterError(issue)
+            return values
 
         runtime_parameters: dict[str, Any] = {}
         for parameter in parameters:

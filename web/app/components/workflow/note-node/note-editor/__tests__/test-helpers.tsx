@@ -36,9 +36,9 @@ export async function renderNoteHook<T>(useHook: () => T) {
     namespace: 'note-hooks',
     nodes: [LinkNode, ListNode, ListItemNode],
     children: (
-      <NoteEditorContext.Provider value={store}>
+      <NoteEditorContext value={store}>
         <Probe />
-      </NoteEditorContext.Provider>
+      </NoteEditorContext>
     ),
   })
   const editor = await waitForEditorReady(view.getEditor)

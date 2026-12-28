@@ -127,7 +127,7 @@ def bind_app(
     return app_id
 
 
-def test_list_reference_count_deduplicates_readable_apps_and_uses_one_grouped_query(control: ControlPlane) -> None:
+def test_list_reference_count_deduplicates_readable_apps_and_batches_each_source(control: ControlPlane) -> None:
     first, second = control.database[3], control.create(metadata={"name": "Second"}).resource_id
     visible = bind_app(control, (first, first, second))
     hidden = bind_app(control, (first,))
@@ -150,7 +150,8 @@ def test_list_reference_count_deduplicates_readable_apps_and_uses_one_grouped_qu
     assert {asset.id: asset.reference_count for asset in result.items} == {first: 1, second: 1}
     binding_reads = [sql for sql in statements if "workflow_agent_node_bindings" in sql]
     assert len(binding_reads) == 1
-    assert "count(distinct" in binding_reads[0].lower()
+    assert "select distinct" in binding_reads[0].lower()
+    assert len([sql for sql in statements if "agent_config_drafts" in sql]) == 1
     assert len(control.assets.references(control.context, first).apps) == 1
     assert control.assets.references(control.context, first).apps[0].app_id == visible
     assert hidden != visible

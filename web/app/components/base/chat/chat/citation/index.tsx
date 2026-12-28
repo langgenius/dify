@@ -1,6 +1,5 @@
-import type { FC } from 'react'
 import type { CitationItem } from '../type'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Popup from './popup'
 
@@ -16,11 +15,11 @@ type CitationProps = {
   showHitInfo?: boolean
   containerClassName?: string
 }
-const Citation: FC<CitationProps> = ({
+const Citation = ({
   data,
   showHitInfo,
   containerClassName = 'chat-answer-container',
-}) => {
+}: CitationProps) => {
   const { t } = useTranslation(['common', 'share'])
   const elesRef = useRef<HTMLDivElement[]>([])
   const [measuredLimit, setMeasuredLimit] = useState<{
@@ -29,35 +28,31 @@ const Citation: FC<CitationProps> = ({
     limit: number
   } | null>(null)
   const [showMore, setShowMore] = useState(false)
-  const resources = useMemo(
-    () =>
-      data.reduce((prev: Resources[], next) => {
-        const documentId = next.document_id
-        const documentName = next.document_name
-        const dataSourceType = next.data_source_type
-        const documentIndex = prev.findIndex(
-          (i) =>
-            i.documentId === documentId &&
-            (dataSourceType !== 'knowledge_fs' ||
-              (i.sources[0]?.dataset_id === next.dataset_id &&
-                i.sources[0]?.document_version === next.document_version)),
-        )
+  const resources = data.reduce((prev: Resources[], next) => {
+    const documentId = next.document_id
+    const documentName = next.document_name
+    const dataSourceType = next.data_source_type
+    const documentIndex = prev.findIndex(
+      (i) =>
+        i.documentId === documentId &&
+        (dataSourceType !== 'knowledge_fs' ||
+          (i.sources[0]?.dataset_id === next.dataset_id &&
+            i.sources[0]?.document_version === next.document_version)),
+    )
 
-        if (documentIndex > -1) {
-          prev[documentIndex]!.sources.push(next)
-        } else {
-          prev.push({
-            documentId,
-            documentName,
-            dataSourceType,
-            sources: [next],
-          })
-        }
+    if (documentIndex > -1) {
+      prev[documentIndex]!.sources.push(next)
+    } else {
+      prev.push({
+        documentId,
+        documentName,
+        dataSourceType,
+        sources: [next],
+      })
+    }
 
-        return prev
-      }, []),
-    [data],
-  )
+    return prev
+  }, [])
 
   useEffect(() => {
     const container = document.querySelector(`.${containerClassName}`)
@@ -142,7 +137,7 @@ const Citation: FC<CitationProps> = ({
             type="button"
             aria-expanded={showMore}
             aria-label={citationToggleLabel}
-            className="flex h-7 appearance-none items-center rounded-lg bg-components-panel-bg px-2 system-xs-medium text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="flex h-7 appearance-none items-center rounded-lg bg-components-panel-bg px-2 system-xs-medium text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => setShowMore((v) => !v)}
           >
             {!showMore ? (

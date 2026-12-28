@@ -134,7 +134,7 @@ describe('ResultPanel', () => {
     )
 
     await user.click(
-      screen.getByRole('button', { name: /workflowLogic.nodes.iteration.iteration/ }),
+      screen.getByRole('button', { name: /workflowLogic.nodes.iteration.iterations/ }),
     )
     expect(handleShowIterationResultList).toHaveBeenCalledWith(details, { 0: 3 })
 
@@ -150,7 +150,7 @@ describe('ResultPanel', () => {
       />,
     )
 
-    await user.click(screen.getByRole('button', { name: /workflowLogic.nodes.loop.loop/ }))
+    await user.click(screen.getByRole('button', { name: /workflowLogic.nodes.loop.loops/ }))
     expect(handleShowLoopResultList).toHaveBeenCalledWith(details, { 0: 5 }, {})
   })
 
@@ -172,7 +172,9 @@ describe('ResultPanel', () => {
       />,
     )
 
-    await user.click(screen.getByRole('button', { name: /workflow.nodes.common.retry.retries/ }))
+    await user.click(
+      screen.getByRole('button', { name: /workflow.nodes.common.retry.retriesLabel/ }),
+    )
     expect(onShowRetryDetail).toHaveBeenCalledWith(retryDetail)
 
     rerender(

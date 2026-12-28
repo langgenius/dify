@@ -1,23 +1,22 @@
-'use client'
 import type { BuiltInMetadataItem } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { noop } from 'es-toolkit/function'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DataType } from '../types'
 import Field from './field'
 
 const i18nPrefix = 'metadata.createMetadata'
 
-export type Props = Readonly<{
+export type Props = {
   onClose?: () => void
   onSave: (data: BuiltInMetadataItem) => void
   hasBack?: boolean
   onBack?: () => void
-}>
+}
 
 export function CreateContent({ onClose = noop, hasBack, onBack, onSave }: Props) {
   const { t } = useTranslation(['common', 'dataset'])
@@ -25,12 +24,12 @@ export function CreateContent({ onClose = noop, hasBack, onBack, onSave }: Props
 
   const [name, setName] = useState('')
 
-  const handleSave = useCallback(() => {
+  const handleSave = () => {
     onSave({
       type,
       name,
     })
-  }, [onSave, type, name])
+  }
 
   return (
     <div className="px-3 pt-3.5 pb-4">
@@ -81,7 +80,7 @@ export function CreateContent({ onClose = noop, hasBack, onBack, onSave }: Props
                   value={option.value}
                   nativeButton
                   render={<button type="button" />}
-                  className="flex h-8 items-center justify-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:system-sm-medium"
+                  className="flex h-8 items-center justify-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:system-sm-medium"
                 >
                   {option.label}
                 </RadioItem>

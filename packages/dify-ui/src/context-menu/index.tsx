@@ -41,14 +41,7 @@ type ContextMenuSubmenuChangeEventDetails = BaseContextMenu.SubmenuRoot.ChangeEv
 type ContextMenuGroupProps = BaseContextMenu.Group.Props
 type ContextMenuRadioGroupChangeEventReason = BaseContextMenu.RadioGroup.ChangeEventReason
 type ContextMenuRadioGroupChangeEventDetails = BaseContextMenu.RadioGroup.ChangeEventDetails
-type ContextMenuRadioGroupProps<Value = unknown> = Omit<
-  BaseContextMenu.RadioGroup.Props,
-  'defaultValue' | 'onValueChange' | 'value'
-> & {
-  defaultValue?: Value
-  onValueChange?: (value: Value, eventDetails: ContextMenuRadioGroupChangeEventDetails) => void
-  value?: Value
-}
+type ContextMenuRadioGroupProps<Value = unknown> = BaseContextMenu.RadioGroup.Props<Value>
 type ContextMenuItemVariant = MenuItemVariant
 // Intentionally no public Backdrop export; Base UI handles context-menu modal dismissal internally.
 
@@ -88,6 +81,9 @@ function ContextMenuPopup({ className, ...props }: ContextMenuPopupProps) {
 
 type ContextMenuContentProps = Omit<ContextMenuPopupProps, 'children'> &
   Pick<ContextMenuPositionerProps, 'side' | 'align' | 'sideOffset' | 'alignOffset'> & {
+    /**
+     * The menu items, rendered inside the popup.
+     */
     children: React.ReactNode
   }
 
@@ -99,8 +95,8 @@ function ContextMenuContent({
   children,
   side,
   align,
-  sideOffset = 4,
-  alignOffset = 0,
+  sideOffset,
+  alignOffset,
   className,
   ...props
 }: ContextMenuContentProps) {
@@ -124,6 +120,10 @@ function ContextMenuContent({
 }
 
 type ContextMenuItemProps = BaseContextMenu.Item.Props & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
   variant?: ContextMenuItemVariant
 }
 
@@ -139,8 +139,17 @@ function ContextMenuItem({ className, variant = 'default', ...props }: ContextMe
   )
 }
 
-type ContextMenuLinkItemProps = BaseContextMenu.LinkItem.Props & {
+type ContextMenuLinkItemProps = Omit<BaseContextMenu.LinkItem.Props, 'closeOnClick'> & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
   variant?: ContextMenuItemVariant
+  /**
+   * Whether to close the menu when the item is clicked.
+   * @default true
+   */
+  closeOnClick?: BaseContextMenu.LinkItem.Props['closeOnClick']
 }
 
 function ContextMenuLinkItem({
@@ -162,6 +171,9 @@ function ContextMenuLinkItem({
 }
 
 type ContextMenuRadioItemProps<Value = unknown> = Omit<BaseContextMenu.RadioItem.Props, 'value'> & {
+  /**
+   * The value set on the surrounding radio group when this item is selected.
+   */
   value: Value
 }
 
@@ -199,7 +211,7 @@ function ContextMenuCheckboxItemIndicator({
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      <span aria-hidden className="i-ri-check-line h-4 w-4" />
+      <span aria-hidden className="i-dify-ui-ri-check-line h-4 w-4" />
     </BaseContextMenu.CheckboxItemIndicator>
   )
 }
@@ -218,7 +230,7 @@ function ContextMenuRadioItemIndicator({
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      <span aria-hidden className="i-ri-check-line h-4 w-4" />
+      <span aria-hidden className="i-dify-ui-ri-check-line h-4 w-4" />
     </BaseContextMenu.RadioItemIndicator>
   )
 }
@@ -226,6 +238,10 @@ function ContextMenuRadioItemIndicator({
 type ContextMenuRadioItemIndicatorProps = Omit<BaseContextMenu.RadioItemIndicator.Props, 'children'>
 
 type ContextMenuSubmenuTriggerProps = BaseContextMenu.SubmenuTrigger.Props & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
   variant?: ContextMenuItemVariant
 }
 
@@ -246,7 +262,7 @@ function ContextMenuSubmenuTrigger({
       {children}
       <span
         aria-hidden
-        className="ms-auto i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary [&:dir(rtl)]:-scale-x-100"
+        className="ms-auto i-dify-ui-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary [&:dir(rtl)]:-scale-x-100"
       />
     </BaseContextMenu.SubmenuTrigger>
   )

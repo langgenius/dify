@@ -262,6 +262,28 @@ rejections from their text.
 Platform rejections emit warning logs containing tenant, app, and phase.
 Moderated content and API keys are not included.
 
+## Tracing
+
+Moderation emits OpenTelemetry spans under the `dify.moderation` tracer (no-op
+when OpenTelemetry is disabled):
+
+- `moderation.hosted.check`: wraps `BatchedHostedModerationService.check_segments`,
+  recording `dify.tenant_id`, `dify.moderation.phase`, `segment_count`,
+  `cache_hit_count`, `batch_count`, `outcome`, and on rejection
+  `rejection_source` (`cache` or `live`) plus `dify.moderation.flagged_segments`.
+- `moderation.hosted.batch`: wraps each `OpenAIHostedModerationClient.moderate`
+  batch (including parallel worker threads), recording `model`, `batch_item_count`,
+  `rpm_wait_ms`, `http_status_code`, `flagged_count`, `flagged_categories`, and
+  `dify.moderation.flagged_segments` (with OpenAI `categories` and `category_scores`).
+  Cache read/write failures attach `moderation.cache.error` events to the current span.
+- `moderation.evaluate`: wraps enabled `ModerationService.evaluate` calls for
+  app-level and explicit tenant rules, recording `rule_type`, `phase`, `flagged`,
+  `action`, and `dify.moderation.flagged_segments` when flagged.
+
+Spans never record credentials or unsanitized third-party gateway exceptions.
+Flagged segment `text` is bounded in count/length and respects
+`ENTERPRISE_INCLUDE_CONTENT`.
+
 ## App errors
 
 Model-bound guards adapt moderation failures to the existing `AppGenerateError`

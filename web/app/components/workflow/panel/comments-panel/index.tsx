@@ -20,7 +20,7 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CollaboratorAvatarStack } from '@/app/components/workflow/collaboration/components/collaborator-avatar'
 import { prefetchCommentThread } from '@/app/components/workflow/comment/comment-prefetch'
@@ -185,7 +185,7 @@ const CommentsPanel = () => {
             >
               <button
                 type="button"
-                className="flex flex-col gap-2 rounded-lg border-0 bg-transparent p-0 text-start after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="flex flex-col gap-2 rounded-lg border-0 bg-transparent p-0 text-start after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={() => revealComment(c)}
               >
                 <CollaboratorAvatarStack collaborators={getCommentParticipants(c)} />
@@ -211,7 +211,7 @@ const CommentsPanel = () => {
                   )}
                 </span>
               </button>
-              <div className="absolute end-3 top-3 z-1 flex items-center gap-1">
+              <div className="absolute inset-e-3 top-3 z-1 flex items-center gap-1">
                 {c.resolved ? (
                   <span aria-hidden className="flex size-6 items-center justify-center">
                     <span className="i-ri-checkbox-circle-fill size-4 text-text-tertiary" />
@@ -239,4 +239,4 @@ const CommentsPanel = () => {
   )
 }
 
-export default memo(CommentsPanel)
+export default CommentsPanel

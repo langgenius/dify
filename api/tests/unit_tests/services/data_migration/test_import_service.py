@@ -4,7 +4,7 @@ from typing import override
 
 import pytest
 import yaml
-from sqlalchemy import Engine, Executable, Select, event
+from sqlalchemy import Executable, Select, event
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
@@ -14,7 +14,7 @@ from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
-from services.app_dsl_service import Import
+from services.app_dsl_service import AppDslService, Import
 from services.data_migration import import_service
 from services.data_migration.entities import (
     ConflictStrategy,
@@ -28,23 +28,22 @@ from services.data_migration.entities import (
     ResourceType,
 )
 from services.data_migration.import_service import ImportRequest, ImportTargetResolver, MigrationImportService
+from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.dsl_entities import ImportStatus
+from services.system_feature_service import SystemFeatureService
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
 @dataclass(frozen=True)
 class Database:
-    """Typed database binding used by import code that still reads ``db.engine``."""
+    """Typed session binding shared by the import service tests."""
 
-    engine: Engine
     session: Session
 
 
 @pytest.fixture
-def database(sqlite_engine: Engine, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Database:
-    database = Database(engine=sqlite_engine, session=sqlite_session)
-    monkeypatch.setattr(import_service, "db", database)
-    return database
+def database(sqlite_session: Session) -> Database:
+    return Database(session=sqlite_session)
 
 
 def _persist_tenant_account(
@@ -397,6 +396,34 @@ def test_workflow_app_import_closes_read_transaction_before_dsl_overwrite(
     assert imported_app_id == "imported-app-id"
 
 
+@pytest.mark.parametrize("created", [False, True])
+def test_only_a_newly_created_workflow_app_is_made_private(
+    monkeypatch: pytest.MonkeyPatch, database: Database, created: bool
+) -> None:
+    result = Import(id="import-id", status=ImportStatus.COMPLETED, app_id="imported-app-id", app_created=created)
+    access_updates: list[tuple[str, str]] = []
+    monkeypatch.setattr(AppDslService, "import_app", lambda *_args, **_kwargs: result)
+    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: True)
+    monkeypatch.setattr(
+        EnterpriseService.WebAppAuth,
+        "update_app_access_mode",
+        lambda app_id, access_mode: access_updates.append((app_id, access_mode)),
+    )
+    _, account = _persist_tenant_account(database.session)
+
+    MigrationImportService()._import_workflow_app(
+        account=account,
+        workflow_data={"name": "main_chatflow"},
+        dsl_content="app:\n  mode: workflow\n",
+        app_id=None,
+        existing_app=None,
+        options=ImportOptions(),
+        session=database.session,
+    )
+
+    assert access_updates == ([("imported-app-id", "private")] if created else [])
+
+
 def test_rewrite_workflow_dsl_replaces_tool_provider_ids() -> None:
     dsl_content = yaml.safe_dump(
         {
@@ -445,6 +472,25 @@ def test_rewrite_workflow_dsl_replaces_tool_provider_ids() -> None:
     assert (
         graph["nodes"][1]["data"]["agent_parameters"]["tools"]["value"][0]["provider_id"] == "target-agent-provider-id"
     )
+
+
+def test_rewrite_agent_tool_ids_only_updates_selected_list() -> None:
+    dsl = """
+    graph:
+      nodes:
+        - data:
+            type: agent
+            tools: [null, {provider_id: old}]
+            agent_parameters:
+              tools:
+                value: [{provider_id: old}]
+    """
+
+    rewritten = MigrationImportService()._rewrite_workflow_dsl_provider_ids(dsl, {"old": "new"})
+
+    # Compare the entire graph, including the invalid entry omitted from the parsed tool list.
+    expected = dsl.replace("provider_id: old", "provider_id: new", 1)
+    assert yaml.safe_load(rewritten) == yaml.safe_load(expected)
 
 
 def test_source_api_provider_ids_are_discovered_from_workflow_dsl() -> None:
@@ -582,6 +628,50 @@ def test_ensure_workflow_app_is_published_updates_current_workflow(
     assert published_workflow is not None
     assert published_workflow.version != Workflow.VERSION_DRAFT
     assert published_workflow.marked_name == "Migration import"
+
+
+def test_ensure_workflow_app_is_published_defaults_to_the_shared_session_factory(database: Database) -> None:
+    _, account = _persist_tenant_account(database.session)
+    app_id = "00000000-0000-0000-0000-000000000002"
+    _persist_app(database.session, app_id=app_id)
+    draft_workflow = Workflow.new(
+        tenant_id="tenant-1",
+        app_id=app_id,
+        type=WorkflowType.WORKFLOW.value,
+        version=Workflow.VERSION_DRAFT,
+        graph=json.dumps(
+            {
+                "nodes": [
+                    {"id": "start", "data": {"type": "start", "title": "Start"}},
+                    {"id": "end", "data": {"type": "end", "title": "End", "outputs": []}},
+                ],
+                "edges": [{"source": "start", "target": "end"}],
+            }
+        ),
+        features=json.dumps({}),
+        created_by=account.id,
+        environment_variables=[],
+        conversation_variables=[],
+        rag_pipeline_variables=[],
+    )
+    database.session.add(draft_workflow)
+    database.session.commit()
+
+    with app_published_workflow_was_updated.muted():
+        MigrationImportService()._ensure_workflow_app_is_published(
+            ImportTarget("tenant-1", "target", "account-1", "owner@example.com"),
+            account,
+            app_id,
+            session=database.session,
+        )
+
+    database.session.expire_all()
+    updated_app = database.session.get(App, app_id)
+    assert updated_app is not None
+    assert updated_app.workflow_id is not None
+    published_workflow = database.session.get(Workflow, updated_app.workflow_id)
+    assert published_workflow is not None
+    assert published_workflow.version != Workflow.VERSION_DRAFT
 
 
 @pytest.mark.parametrize("id_strategy", [IdStrategy.PRESERVE_ID, IdStrategy.GENERATE_NEW_ID])

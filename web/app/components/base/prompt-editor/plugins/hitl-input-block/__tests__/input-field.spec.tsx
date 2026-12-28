@@ -142,7 +142,7 @@ describe('InputField', () => {
   })
 
   it('should focus the field type from its visible label and save the selected type', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
     render(
       <InputField
@@ -179,7 +179,7 @@ describe('InputField', () => {
   it.each(['invalid name', '1name', 'user-name', 'a'.repeat(31)])(
     'should reject invalid variable name %s',
     async (name) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const onChange = vi.fn()
 
       render(
@@ -214,7 +214,7 @@ describe('InputField', () => {
   ])(
     'should reject surrounding whitespace until the field name is corrected in $mode mode',
     async ({ isEdit }) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const onChange = vi.fn()
       render(
         <InputField
@@ -254,7 +254,7 @@ describe('InputField', () => {
     { mode: 'insert', isEdit: false },
     { mode: 'edit', isEdit: true },
   ])('should accept uppercase-start names and preserve case in $mode mode', async ({ isEdit }) => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
 
     render(
@@ -287,7 +287,7 @@ describe('InputField', () => {
   })
 
   it('should disable save and show validation error when variable name already exists', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
 
     render(
@@ -320,7 +320,7 @@ describe('InputField', () => {
   })
 
   it('should call onCancel when cancel button is clicked', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onCancel = vi.fn()
 
     render(
@@ -339,7 +339,7 @@ describe('InputField', () => {
   })
 
   it('should use default payload when payload is not provided', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
 
     render(<InputField nodeId="human" isEdit={false} onChange={onChange} onCancel={vi.fn()} />)
@@ -365,7 +365,7 @@ describe('InputField', () => {
   })
 
   it('should save in create mode on Ctrl+Enter and include updated default constant value', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
 
     render(
@@ -398,7 +398,7 @@ describe('InputField', () => {
   })
 
   it('should switch to constant mode when variable mode type switch is clicked', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
 
     render(
@@ -437,7 +437,7 @@ describe('InputField', () => {
   })
 
   it('should update default selector when variable picker is used', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
 
     render(
@@ -473,7 +473,7 @@ describe('InputField', () => {
   })
 
   it('should block insertion of a select field without options', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
 
     render(
@@ -509,7 +509,7 @@ describe('InputField', () => {
   })
 
   it('should reject blank and duplicate select options until they are corrected', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
     render(
       <InputField
@@ -552,7 +552,7 @@ describe('InputField', () => {
   })
 
   it('should keep paragraph pre-populate editor available after switching back to paragraph', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
 
     render(
@@ -607,7 +607,7 @@ describe('InputField', () => {
   })
 
   it('should save constant select options', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
 
     render(
@@ -657,7 +657,7 @@ describe('InputField', () => {
   })
 
   it('should preserve constant and variable select sources when toggling', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
 
     render(
@@ -717,7 +717,7 @@ describe('InputField', () => {
   })
 
   it('should save a select using an array[string] variable without constant options', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
 
     render(
@@ -757,7 +757,7 @@ describe('InputField', () => {
   })
 
   it('should save single file upload settings', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
 
     render(
@@ -796,7 +796,7 @@ describe('InputField', () => {
   })
 
   it('should save file-list upload settings and max upload count', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
 
     render(
@@ -843,7 +843,7 @@ describe('InputField', () => {
   })
 
   it('should normalize empty file-list upload limit on save', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = vi.fn()
 
     render(

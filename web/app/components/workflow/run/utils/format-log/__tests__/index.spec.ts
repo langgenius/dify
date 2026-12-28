@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { WorkflowTranslate } from '../parallel'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { BlockEnum } from '@/app/components/workflow/types'

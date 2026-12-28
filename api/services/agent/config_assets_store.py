@@ -93,3 +93,72 @@ class AgentConfigFileReader(Protocol):
     def get_workspace_content_record(self, *, tenant_id: str, file_id: str, kind: FileKind) -> FileContentRecord | None:
         """Return detached metadata for the specified workspace file, or None if unavailable."""
         ...
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WorkspaceSkillSelection:
+    """The Agent and binding version to read. Only published reads without an ID use the active snapshot."""
+
+    tenant_id: str
+    agent_id: str
+    include_draft: bool
+    config_snapshot_id: str | None
+
+    @classmethod
+    def for_config(cls, target: AgentConfigTarget) -> "WorkspaceSkillSelection":
+        """Both shared and personal drafts follow draft bindings. A snapshot always pins its own bindings."""
+        published = target.kind == AgentConfigVersionKind.SNAPSHOT
+        return cls(
+            tenant_id=target.tenant_id,
+            agent_id=target.agent_id,
+            include_draft=not published,
+            config_snapshot_id=target.version_id if published else None,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SkillIdentity:
+    """The public identity used for a Skill in both its manifest and SKILL.md."""
+
+    name: str
+    display_name: str
+    description: str
+
+    @classmethod
+    def from_manifest(
+        cls, *, name: str | None, display_name: str | None, description: str | None
+    ) -> "SkillIdentity | None":
+        """Use only the published metadata. A missing name selects legacy archive resolution."""
+        if name is None:
+            return None
+        return cls(name, display_name or " ".join(part.capitalize() for part in name.split("-")), description or "")
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceSkillSource:
+    """One published version and its tenant-owned archive, detached from the binding query.
+
+    A legacy manifest has no published name. Only then may the archive be
+    consulted and the current Skill identity used as a last resort.
+    """
+
+    skill_id: str
+    version_id: str
+    tool_file_id: str
+    archive: FileContentRecord
+    priority: int
+    archive_size: int
+    hash: str
+    published: SkillIdentity | None
+    current: SkillIdentity
+
+
+class WorkspaceSkillStore(Protocol):
+    def read_workspace_skills(self, selection: WorkspaceSkillSelection) -> tuple[WorkspaceSkillSource, ...]:
+        """Read the Agent's draft bindings or the requested snapshot's bindings in its tenant.
+
+        Without an explicit snapshot, published reads use the active snapshot.
+        Return each bound Skill's latest published version in Skill name order.
+        Exclude missing or foreign archives and close the session before returning.
+        """
+        ...

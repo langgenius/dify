@@ -1,17 +1,16 @@
-'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
-import StatusContainer from '@/app/components/workflow/run/status-container'
 import { ENABLE_HITL_IM } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { resolveConsoleHumanInputFormURL } from '@/features/human-input/console/links'
 import { consoleQuery } from '@/service/console'
 import { basePath } from '@/utils/var'
+import StatusContainer from './status-container'
 import { getRunStatusPresentation } from './status-presentation'
 import { RunTokenCount } from './token-count'
 
@@ -30,7 +29,7 @@ type ResultProps = {
   preserveUnknownTokens?: boolean
 }
 
-const StatusPanel: FC<ResultProps> = ({
+const StatusPanel = ({
   status,
   time,
   tokens,
@@ -43,7 +42,7 @@ const StatusPanel: FC<ResultProps> = ({
   humanInputWait = false,
   liveExternalWait = true,
   preserveUnknownTokens = false,
-}) => {
+}: ResultProps) => {
   const { t } = useTranslation([
     'runLog',
     'workflow',
@@ -51,6 +50,7 @@ const StatusPanel: FC<ResultProps> = ({
     'workflowHumanInput',
     'share',
     'agentRoster',
+    'agentV2',
   ])
   const { displayStatus, staticExternalWait, showPendingMetrics } = getRunStatusPresentation({
     status,
@@ -59,7 +59,7 @@ const StatusPanel: FC<ResultProps> = ({
     liveExternalWait,
   })
   const docLink = useDocLink()
-  const { data: pausedDetails } = useQuery(
+  const { data: pausedDetails, isLoading: isLoadingPausedDetails } = useQuery(
     consoleQuery.workflow.byWorkflowRunId.pauseDetails.get.queryOptions({
       input:
         status === 'paused' && workflowRunId && (!externalWait || humanInputWait)
@@ -115,7 +115,7 @@ const StatusPanel: FC<ResultProps> = ({
         tracingLink: onOpenTracingTab ? (
           <button
             type="button"
-            className="rounded-sm text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="rounded-sm text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={onOpenTracingTab}
           >
             {t(($) => $.tracing, { ns: 'runLog' })}
@@ -192,6 +192,12 @@ const StatusPanel: FC<ResultProps> = ({
                 <span>{t(($) => $['status.stopped'], { ns: 'appLog' })}</span>
               </>
             )}
+            {displayStatus === 'stop_unconfirmed' && (
+              <>
+                <StatusDot status="warning" />
+                <span>{t(($) => $['toolCalls.stopUnconfirmed'], { ns: 'agentV2' })}</span>
+              </>
+            )}
             {displayStatus === 'paused' && (
               <>
                 <StatusDot status="warning" />
@@ -206,9 +212,13 @@ const StatusPanel: FC<ResultProps> = ({
           </div>
           <div className="flex items-center gap-1 system-sm-medium text-text-secondary">
             {showPendingMetrics ? (
-              <div className="h-2 w-16 animate-pulse rounded-xs bg-text-quaternary" />
+              <SkeletonText className="w-16" />
             ) : (
-              <span>{time ? `${time.toFixed(3)}s` : '-'}</span>
+              <span>
+                {time && (displayStatus !== 'paused' || staticExternalWait)
+                  ? `${time.toFixed(3)}s`
+                  : '-'}
+              </span>
             )}
           </div>
         </div>
@@ -218,8 +228,8 @@ const StatusPanel: FC<ResultProps> = ({
           </div>
           <div className="flex items-center gap-1 system-sm-medium text-text-secondary">
             {showPendingMetrics ? (
-              <div className="h-2 w-20 animate-pulse rounded-xs bg-text-quaternary" />
-            ) : staticExternalWait ? (
+              <SkeletonText className="w-20" />
+            ) : displayStatus === 'paused' ? (
               <span>-</span>
             ) : (
               <RunTokenCount tokens={tokens} preserveUnknownTokens={preserveUnknownTokens} />
@@ -269,14 +279,16 @@ const StatusPanel: FC<ResultProps> = ({
               <div className="system-2xs-medium-uppercase text-text-tertiary">
                 {t(($) => $['nodes.humanInput.log.reason'], { ns: 'workflowHumanInput' })}
               </div>
-              {pausedReasons.length > 0 ? (
+              {isLoadingPausedDetails ? (
+                <SkeletonText className="w-20" />
+              ) : pausedReasons.length > 0 ? (
                 pausedReasons.map((reason) => (
                   <div className="truncate system-xs-medium text-text-secondary" key={reason}>
                     {reason}
                   </div>
                 ))
               ) : (
-                <div className="h-2 w-20 animate-pulse rounded-xs bg-text-quaternary" />
+                <div className="system-xs-medium text-text-secondary">-</div>
               )}
             </div>
             {hasUnavailableV2Form && (

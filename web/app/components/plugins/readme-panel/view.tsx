@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { MarkdownProps } from '@/app/components/base/markdown'
 import { useTranslation } from 'react-i18next'

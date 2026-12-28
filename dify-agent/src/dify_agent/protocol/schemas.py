@@ -27,12 +27,13 @@ from pydantic import (
 from pydantic_ai.messages import AgentStreamEvent
 
 from dify_agent.protocol.snapshot import SessionSnapshot
-from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot, tool_call_digest
 
 
 DIFY_AGENT_MODEL_LAYER_ID: Final[str] = "llm"
 DIFY_AGENT_HISTORY_LAYER_ID: Final[str] = "history"
 DIFY_AGENT_OUTPUT_LAYER_ID: Final[str] = "output"
+AgentCallInputGapReason = Literal["parent_input_timeout", "parent_input_unavailable", "parent_input_unconfirmed"]
 RunStatus = Literal["running", "succeeded", "failed", "cancelled"]
 RunEventType = Literal[
     "run_started",
@@ -80,6 +81,8 @@ class CreateRunRequest(BaseModel):
     The model slot is named llm; history and output are optional reserved slots.
     Product binding/workspace lifecycle and state storage are owned by the API caller.
     Native capabilities always release operation resources at run exit.
+    Explicit initial tool reservations continue a caller-owned execution quota;
+    ordinary runs restoring only session state start with fresh reservations.
 
     An optional nonblank idempotency key is preserved verbatim. Within run
     retention, the same key and normalized request (excluding the key) replay
@@ -90,7 +93,25 @@ class CreateRunRequest(BaseModel):
     idempotency_key: str | None = None
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
     session_snapshot: SessionSnapshot | None = None
+    initial_tool_call_limits: dict[str, ToolCallLimitSnapshot] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    @field_validator("initial_tool_call_limits")
+    @classmethod
+    def validate_initial_tool_call_limits(
+        cls, value: dict[str, ToolCallLimitSnapshot]
+    ) -> dict[str, ToolCallLimitSnapshot]:
+        """Require one detached, valid snapshot per inherited tool identity."""
+        validated: dict[str, ToolCallLimitSnapshot] = {}
+        for digest, snapshot in value.items():
+            if digest != tool_call_digest(snapshot.tool_identity):
+                raise ValueError("initial tool call limit key must match the tool identity digest")
+            # A frozen snapshot still contains a mutable call_ids mapping.
+            # Revalidate instances supplied by in-process callers as well as JSON.
+            validated[digest] = ToolCallLimitSnapshot.model_validate(snapshot.model_dump())
+        return validated
 
     @field_validator("idempotency_key")
     @classmethod
@@ -189,6 +210,9 @@ class RunSucceededEventData(BaseModel):
     output: JsonValue
     session_snapshot: SessionSnapshot
     usage: AgentRunUsage | None = None
+    agent_call_input_gap_reason: AgentCallInputGapReason | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
 
@@ -289,6 +313,7 @@ class RunEventsResponse(BaseModel):
 
 __all__ = [
     "BaseRunEvent",
+    "AgentCallInputGapReason",
     "AgentRunUsage",
     "CancelRunRequest",
     "CancelRunResponse",

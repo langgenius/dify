@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { consoleQuery } from '@/service/console'
 import {
   buildDifyRosterQueryInput,

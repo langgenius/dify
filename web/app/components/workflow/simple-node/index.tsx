@@ -1,12 +1,5 @@
-import type { FC } from 'react'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  RiAlertFill,
-  RiCheckboxCircleFill,
-  RiErrorWarningFill,
-  RiLoader2Line,
-} from '@remixicon/react'
 import { memo, useMemo } from 'react'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import NodeControl from '@/app/components/workflow/nodes/_base/components/node-control'
@@ -14,7 +7,7 @@ import { NodeTargetHandle } from '@/app/components/workflow/nodes/_base/componen
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 
-const SimpleNode: FC<NodeProps> = ({ id, data }) => {
+const SimpleNode = ({ id, data }: NodeProps) => {
   const { nodesReadOnly } = useNodesReadOnly()
 
   const showSelectedBorder = data.selected || data._isBundled || data._isEntering
@@ -78,16 +71,28 @@ const SimpleNode: FC<NodeProps> = ({ id, data }) => {
           </div>
           {(data._runningStatus === NodeRunningStatus.Running ||
             data._singleRunningStatus === NodeRunningStatus.Running) && (
-            <RiLoader2Line className="size-3.5 animate-spin text-text-accent" />
+            <span
+              aria-hidden="true"
+              className="i-ri-loader-2-line size-3.5 animate-spin text-text-accent"
+            />
           )}
           {data._runningStatus === NodeRunningStatus.Succeeded && (
-            <RiCheckboxCircleFill className="size-3.5 text-text-success" />
+            <span
+              aria-hidden="true"
+              className="i-ri-checkbox-circle-fill size-3.5 text-text-success"
+            />
           )}
           {data._runningStatus === NodeRunningStatus.Failed && (
-            <RiErrorWarningFill className="size-3.5 text-text-destructive" />
+            <span
+              aria-hidden="true"
+              className="i-ri-error-warning-fill size-3.5 text-text-destructive"
+            />
           )}
           {data._runningStatus === NodeRunningStatus.Exception && (
-            <RiAlertFill className="size-3.5 text-text-warning-secondary" />
+            <span
+              aria-hidden="true"
+              className="i-ri-alert-fill size-3.5 text-text-warning-secondary"
+            />
           )}
         </div>
       </div>

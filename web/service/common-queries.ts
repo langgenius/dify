@@ -4,8 +4,12 @@ import { clearPageLeaveGuards, confirmPageLeave } from '@/utils/page-leave-guard
 import { basePath } from '@/utils/var'
 import { consoleQuery } from './console'
 
-export function logoutMutationOptions({ redirectTo = '/signin' }: { redirectTo?: string } = {}) {
+export function logoutMutationOptions({
+  redirectTo = '/signin',
+  meta,
+}: { redirectTo?: string; meta?: { errorToast: false } } = {}) {
   return consoleQuery.logout.post.mutationOptions({
+    ...(meta && { meta }),
     onMutate: () => {
       // A cancelled native beforeunload prompt would otherwise leave this document
       // alive after the server has logged out. Obtain consent before ending the session.

@@ -10,9 +10,9 @@ function renderConfig(allowedTypes: SupportUploadFileTypes[], isVisible = true) 
     features: { file: { allowed_file_types: allowedTypes, enabled: allowedTypes.length > 0 } },
   })
   renderWithDebugConfiguration(
-    <FeaturesContext.Provider value={store}>
+    <FeaturesContext value={store}>
       <ConfigDocument />
-    </FeaturesContext.Provider>,
+    </FeaturesContext>,
     { isShowDocumentConfig: isVisible },
   )
   return store
