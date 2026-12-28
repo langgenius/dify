@@ -1,9 +1,9 @@
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { camelCase } from 'es-toolkit/string'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { Trans } from 'react-i18next'
+import { Link } from 'react-router'
 import { useTranslation } from '#i18n'
-import Link from '@/next/link'
 
 type DeprecationNoticeProps = {
   status: 'deleted' | 'active'
@@ -58,7 +58,7 @@ const DeprecationNotice = ({
             components={{
               CustomLink: (
                 <Link
-                  href={alternativePluginURL}
+                  to={alternativePluginURL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="underline"
@@ -91,4 +91,4 @@ const DeprecationNotice = ({
   )
 }
 
-export default memo(DeprecationNotice)
+export default DeprecationNotice

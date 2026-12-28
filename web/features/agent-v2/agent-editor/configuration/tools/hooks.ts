@@ -1,10 +1,9 @@
-'use client'
-
 import type { ToolSettingTarget } from './types'
 import type { ToolValue } from '@/app/components/workflow/block-selector/types'
 import type { AgentCliTool, AgentTool } from '@/features/agent-v2/agent-composer/form-state'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   agentComposerToolsAtom,
   removeCliToolAtom,
@@ -35,34 +34,28 @@ export function useProviderToolSettingsSurface() {
   const removeProviderToolAction = useSetAtom(removeProviderToolActionAtom)
   const [settingTarget, setSettingTarget] = useState<ToolSettingTarget | null>(null)
 
-  const closeSettingTargetIfRemoved = useCallback((toolId: string, actionId?: string) => {
+  const closeSettingTargetIfRemoved = (toolId: string, actionId?: string) => {
     setSettingTarget((target) => {
       if (!target || target.toolId !== toolId) return target
       if (actionId && target.actionId !== actionId) return target
 
       return null
     })
-  }, [])
+  }
 
-  const deleteProviderTool = useCallback(
-    (toolId: string) => {
-      closeSettingTargetIfRemoved(toolId)
-      removeProviderTool(toolId)
-    },
-    [closeSettingTargetIfRemoved, removeProviderTool],
-  )
+  const deleteProviderTool = (toolId: string) => {
+    closeSettingTargetIfRemoved(toolId)
+    removeProviderTool(toolId)
+  }
 
-  const deleteProviderToolAction = useCallback(
-    (toolId: string, actionId: string) => {
-      closeSettingTargetIfRemoved(toolId, actionId)
-      removeProviderToolAction({ toolId, actionId })
-    },
-    [closeSettingTargetIfRemoved, removeProviderToolAction],
-  )
+  const deleteProviderToolAction = (toolId: string, actionId: string) => {
+    closeSettingTargetIfRemoved(toolId, actionId)
+    removeProviderToolAction({ toolId, actionId })
+  }
 
-  const closeProviderSettingsDialog = useCallback(() => {
+  const closeProviderSettingsDialog = () => {
     setSettingTarget(null)
-  }, [])
+  }
 
   return {
     settingTarget,
@@ -76,40 +69,26 @@ export function useProviderToolSettingsSurface() {
 export function useCliToolDialogSurface() {
   const saveCliTool = useSetAtom(saveCliToolAtom)
   const removeCliTool = useSetAtom(removeCliToolAtom)
-  const [isCliToolDialogOpen, setIsCliToolDialogOpen] = useState(false)
-  const [editingCliTool, setEditingCliTool] = useState<AgentCliTool | null>(null)
+  const [cliToolDialog] = useState(() => createDialogHandle<AgentCliTool | null>())
 
-  const openCliToolDialog = useCallback(() => {
-    setEditingCliTool(null)
-    setIsCliToolDialogOpen(true)
-  }, [])
+  const openCliToolDialog = () => {
+    cliToolDialog.openWithPayload(null)
+  }
 
-  const editCliTool = useCallback((tool: AgentCliTool) => {
-    setEditingCliTool(tool)
-    setIsCliToolDialogOpen(true)
-  }, [])
+  const editCliTool = (tool: AgentCliTool) => {
+    cliToolDialog.openWithPayload(tool)
+  }
 
-  const handleCliDialogSave = useCallback(
-    (tool: AgentCliTool) => {
-      saveCliTool(tool)
-      setEditingCliTool(null)
-    },
-    [saveCliTool],
-  )
-
-  const handleCliDialogOpenChange = useCallback((open: boolean) => {
-    if (!open) setEditingCliTool(null)
-
-    setIsCliToolDialogOpen(open)
-  }, [])
+  const handleCliDialogSave = (tool: AgentCliTool) => {
+    saveCliTool(tool)
+    cliToolDialog.close()
+  }
 
   return {
-    isCliToolDialogOpen,
-    editingCliTool,
+    cliToolDialog,
     deleteCliTool: removeCliTool,
     openCliToolDialog,
     editCliTool,
     handleCliDialogSave,
-    handleCliDialogOpenChange,
   }
 }

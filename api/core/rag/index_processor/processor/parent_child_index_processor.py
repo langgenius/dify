@@ -153,12 +153,14 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
         child_documents: list[Document] = []
         for document in documents:
             if document.children:
-                child_documents.extend(
-                    Document.model_validate(child_document.model_dump()) for child_document in document.children
-                )
+                child_documents.extend(child_document.to_document() for child_document in document.children)
 
         if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-            vector = Vector(dataset, session=session)
+            vector = (
+                self._load_vector_factory(dataset, session)
+                if self._load_vector_factory is not None
+                else Vector(dataset, session=session)
+            )
             if child_documents:
                 vector.create(child_documents)
             if multimodal_documents and dataset.is_multimodal:

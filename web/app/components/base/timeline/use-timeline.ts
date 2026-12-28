@@ -16,7 +16,7 @@ export function useTimeline<T extends TimelineValue>(
 ): T {
   const timeline = useTimelineApi(own)
   const getSelection = () => select(timeline.getState())
-  return useSyncExternalStore(timeline.subscribe, getSelection, getSelection)
+  return useSyncExternalStore(timeline.subscribe, getSelection)
 }
 
 /**

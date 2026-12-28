@@ -1,5 +1,3 @@
-'use client'
-
 import type { RangeSelection } from 'lexical'
 import type { AriaAttributes } from 'react'
 import type { Node, NodeOutPutVar, ValueSelector } from '@/app/components/workflow/types'
@@ -22,7 +20,7 @@ import {
   KEY_ENTER_COMMAND,
   PASTE_COMMAND,
 } from 'lexical'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '@/app/components/base/prompt-editor/plugins/workflow-variable-block/commands'
@@ -115,15 +113,18 @@ const SubjectEditorControls = ({
   return (
     <Popover
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (nextOpen && disabled) return
+      onOpenChange={(nextOpen, details) => {
+        if (nextOpen && disabled) {
+          details.cancel()
+          return
+        }
         setOpen(nextOpen)
       }}
     >
       <PopoverTrigger
         render={
           <IconButton
-            className="absolute end-1 top-1/2 -translate-y-1/2"
+            className="absolute inset-e-1 top-1/2 -translate-y-1/2"
             type="button"
             size="xs"
             aria-label={insertVariableLabel}
@@ -179,21 +180,17 @@ const MessageTemplateSubject = ({
   ...props
 }: MessageTemplateSubjectProps) => {
   const { t } = useTranslation(['workflow'])
-  const workflowNodesMap = useMemo(
-    () =>
-      availableNodes.reduce(
-        (acc, node) => {
-          acc[node.id] = { title: node.data.title, type: node.data.type }
-          if (node.data.type === BlockEnum.Start)
-            acc.sys = {
-              title: t(($) => $['blocks.start'], { ns: 'workflow' }),
-              type: BlockEnum.Start,
-            }
-          return acc
-        },
-        {} as Record<string, Pick<Node['data'], 'title' | 'type'>>,
-      ),
-    [availableNodes, t],
+  const workflowNodesMap = availableNodes.reduce(
+    (acc, node) => {
+      acc[node.id] = { title: node.data.title, type: node.data.type }
+      if (node.data.type === BlockEnum.Start)
+        acc.sys = {
+          title: t(($) => $['blocks.start'], { ns: 'workflow' }),
+          type: BlockEnum.Start,
+        }
+      return acc
+    },
+    {} as Record<string, Pick<Node['data'], 'title' | 'type'>>,
   )
 
   return (
@@ -205,7 +202,7 @@ const MessageTemplateSubject = ({
         'focus-within:border-components-input-border-active focus-within:bg-components-input-bg-active focus-within:shadow-xs',
         disabled && 'cursor-not-allowed opacity-50',
       )}
-      className="min-h-6 break-words [&_[data-lexical-decorator]]:h-lh [&_[data-lexical-decorator]]:align-top"
+      className="min-h-6 wrap-break-word **:data-lexical-decorator:h-lh **:data-lexical-decorator:align-top"
       placeholderClassName="truncate px-2 py-1 pe-8"
       placeholder={placeholder}
       editable={!disabled}

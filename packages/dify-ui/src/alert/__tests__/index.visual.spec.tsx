@@ -35,10 +35,10 @@ describeVisual('alert', {
             <AlertTitle>{title}</AlertTitle>
             <AlertDescription>{description}</AlertDescription>
             <AlertActions>
-              <Button size="small" variant="primary">
+              <Button size="sm" variant="primary">
                 Confirm
               </Button>
-              <Button size="small">Details</Button>
+              <Button size="sm">Details</Button>
             </AlertActions>
             <AlertClose aria-label={`Dismiss ${type} alert`} />
           </Alert>

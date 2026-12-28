@@ -1,7 +1,6 @@
 from collections.abc import Callable, Generator
-from dataclasses import replace
-from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from dataclasses import dataclass, field, replace
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -10,6 +9,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, Unauthorized
 
+from constants.oauth_bearer import Scope, TokenType
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import CheckScope, CheckSubject
@@ -22,7 +22,6 @@ from enums.creator import CreatorUserRole
 from extensions.application_services.app import AppServices
 from extensions.application_services.resource_access_token import build_resource_access_token_service
 from extensions.ext_application_services import ApplicationServices
-from libs.oauth_bearer import Scope, TokenType
 from models.account import Tenant, TenantStatus
 from models.enums import EndUserType
 from models.model import App, AppMode, AppStar, EndUser
@@ -31,6 +30,7 @@ from models.resource_access_token import (
     ResourceAccessTokenRelation,
     ResourceAccessTokenResourceType,
 )
+from services.resource_access_token_service import ResourceAccessTokenService
 
 pytestmark = pytest.mark.parametrize(
     "sqlite_session",
@@ -38,7 +38,65 @@ pytestmark = pytest.mark.parametrize(
     indirect=True,
 )
 
-ResourceFixture = tuple[Flask, str, str, str, MagicMock]
+
+class _WorkspaceLookup:
+    """The workspace reads admission and the app list make, over the test database."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def get_workspace(self, workspace_id: str) -> Tenant | None:
+        return self._session.get(Tenant, workspace_id)
+
+    def get(self, workspace_id: str) -> Tenant | None:
+        return self._session.get(Tenant, workspace_id)
+
+
+@dataclass(frozen=True)
+class _Workspaces:
+    identity: _WorkspaceLookup
+    management: _WorkspaceLookup
+
+
+@dataclass(frozen=True)
+class _AdmissionServices:
+    resource_access_tokens: ResourceAccessTokenService
+    workspaces: _Workspaces
+
+
+@dataclass(frozen=True)
+class _AppListServices:
+    apps: AppServices
+    workspaces: _Workspaces
+
+
+@dataclass
+class _EndUsers:
+    """Hands out one machine end user and records what each request asked for."""
+
+    end_user: EndUser
+    calls: list[dict[str, object]] = field(default_factory=list)
+
+    def get_or_create_end_user_by_type(self, end_user_type: EndUserType, **kwargs: object) -> EndUser:
+        self.calls.append({"type": end_user_type, **kwargs})
+        return self.end_user
+
+
+@dataclass(frozen=True)
+class _EndUserCommands:
+    commands: _EndUsers
+
+
+@dataclass(frozen=True)
+class _CallerServices:
+    app_scoped_end_users: _EndUserCommands
+
+
+def _skipped(*_args: object, **_kwargs: object) -> None:
+    return None
+
+
+ResourceFixture = tuple[Flask, str, str, str, _EndUsers]
 
 
 @pytest.fixture
@@ -62,34 +120,28 @@ def resource_fixture(
     sqlite_session.add_all([tenant, app, token, relation])
     sqlite_session.commit()
     flask_app = Flask(__name__)
-    flask_app.login_manager = MagicMock()  # type: ignore[attr-defined]
-    workspaces = SimpleNamespace(
-        identity=SimpleNamespace(get_workspace=lambda workspace_id: sqlite_session.get(Tenant, workspace_id)),
-        management=SimpleNamespace(get=lambda workspace_id: sqlite_session.get(Tenant, workspace_id)),
+    lookup = _WorkspaceLookup(sqlite_session)
+    workspaces = _Workspaces(identity=lookup, management=lookup)
+    end_users = _EndUsers(EndUser(id="machine-user", tenant_id=tenant.id, app_id=app.id, type=EndUserType.OPENAPI))
+    admission = _AdmissionServices(
+        resource_access_tokens=build_resource_access_token_service(database_client=get_session_maker()),
+        workspaces=workspaces,
     )
     with (
-        patch(
-            "controllers.openapi.auth.resource_access.application_services",
-            return_value=SimpleNamespace(
-                resource_access_tokens=build_resource_access_token_service(database_client=get_session_maker()),
-                workspaces=workspaces,
-            ),
-        ),
-        patch("controllers.openapi.auth.resource_access.enforce_bearer_rate_limit"),
+        patch("controllers.openapi.auth.resource_access.application_services", lambda: admission),
+        patch("controllers.openapi.auth.router.enforce_bearer_rate_limit", _skipped),
         patch(
             "controllers.openapi.auth.subjects.application_services",
-            return_value=MagicMock(),
-        ) as end_user,
-        patch("controllers.openapi.auth.pipelines._mount_flask_login"),
-        patch("controllers.openapi.auth.requirements.emit_wrong_surface"),
+            lambda: _CallerServices(app_scoped_end_users=_EndUserCommands(commands=end_users)),
+        ),
+        patch("controllers.openapi.auth.pipelines._mount_flask_login", _skipped),
+        patch("controllers.openapi.auth.requirements.emit_wrong_surface", _skipped),
         patch(
             "controllers.openapi.apps.application_services",
-            return_value=SimpleNamespace(apps=app_services, workspaces=workspaces),
+            lambda: _AppListServices(apps=app_services, workspaces=workspaces),
         ),
     ):
-        end_user = end_user.return_value.app_scoped_end_users.commands.get_or_create_end_user_by_type
-        end_user.return_value = EndUser(id="machine-user", tenant_id=tenant.id, app_id=app.id, type=EndUserType.OPENAPI)
-        yield flask_app, app.id, token.id, tenant.id, end_user
+        yield flask_app, app.id, token.id, tenant.id, end_users
 
 
 def call(
@@ -125,21 +177,22 @@ def call(
 
 
 def test_bound_app_uses_machine_end_user_without_account(resource_fixture: ResourceFixture) -> None:
-    flask_app, app_id, token_id, tenant_id, end_user = resource_fixture
+    flask_app, app_id, token_id, tenant_id, end_users = resource_fixture
     data = call(flask_app, app_id)
     assert data.subject.caller_role == CreatorUserRole.END_USER
     assert data.subject.account_id is None
     assert data.app.id == app_id
-    end_user.assert_called_once()
-    assert end_user.call_args.kwargs["user_id"] == f"resource-token:{token_id}"
-    assert end_user.call_args.kwargs["tenant_id"] == tenant_id
+    [asked] = end_users.calls
+    assert asked["type"] is EndUserType.OPENAPI
+    assert asked["user_id"] == f"resource-token:{token_id}"
+    assert asked["tenant_id"] == tenant_id
 
 
 def test_rejects_unbound_app_before_creating_caller(resource_fixture: ResourceFixture) -> None:
-    flask_app, _, _, _, end_user = resource_fixture
+    flask_app, _, _, _, end_users = resource_fixture
     with pytest.raises(Forbidden, match="resource_not_authorized"):
         call(flask_app, str(uuid4()))
-    end_user.assert_not_called()
+    assert end_users.calls == []
 
 
 def test_rejects_other_workspace(resource_fixture: ResourceFixture) -> None:
@@ -264,17 +317,14 @@ def test_stop_task_rejects_other_token_owner(
 
     from controllers.openapi.app_run import AppTaskStopApi
 
-    flask_app, app_id, _, _, end_user = resource_fixture
+    flask_app, app_id, _, _, _ = resource_fixture
     data = call(flask_app, app_id)
-    end_user.return_value.id = "machine-user"
     from services.app_task_service import AppTaskControlService
     from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
 
     redis = _StopRedis(values={"generate_task_belong:task": b"end-user-other-user"})
-    with patch(
-        "controllers.openapi.app_run.application_services",
-        return_value=replace(account_application_services, app_tasks=AppTaskControlService(redis_client=redis)),
-    ):
+    services = replace(account_application_services, app_tasks=AppTaskControlService(redis_client=redis))
+    with patch("controllers.openapi.app_run.application_services", lambda: services):
         with pytest.raises(NotFound):
             inspect.unwrap(AppTaskStopApi.post)(AppTaskStopApi(), data, app_id, "task")
         assert redis.operations == []

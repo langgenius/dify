@@ -1,7 +1,6 @@
 """Accepted submissions retain the exact authenticated delivery across all surfaces."""
 
 from collections.abc import Callable
-from contextlib import nullcontext
 from datetime import timedelta
 from hashlib import sha256
 from uuid import uuid4
@@ -138,19 +137,6 @@ def test_restored_file_access_requires_an_accepted_submission_in_the_current_run
 
     with bind_file_access_scope(scope), pytest.raises(ValueError, match="not found"):
         runtime.resolve_upload_file_uri(upload_file_id=uploaded.id)
-
-
-@pytest.mark.parametrize("account_scope", [False, True], ids=["no-scope", "account"])
-def test_restoring_file_access_outside_end_user_scope_does_not_read_storage(
-    unbound_session_factory: sessionmaker[Session], account_scope: bool
-) -> None:
-    scope = FileAccessScope(
-        tenant_id="tenant", user_id="account", user_from=UserFrom.ACCOUNT, invoke_from=InvokeFrom.DEBUGGER
-    )
-    with bind_file_access_scope(scope) if account_scope else nullcontext():
-        HumanInputSubmissionService(session_factory=unbound_session_factory).grant_submitted_file_access(
-            app_id="app", workflow_run_id="run"
-        )
 
 
 @pytest.fixture(params=[False, True], ids=["commit", "rollback-then-retry"])

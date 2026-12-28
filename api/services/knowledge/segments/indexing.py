@@ -197,7 +197,7 @@ class SegmentIndexingGateway:
             self._document(snapshot), Rule.model_validate(rule.to_dict()["rules"]), rule.mode, model
         )
         previous = self._segments.get_children(segment_ref) or ()
-        documents = [Document.model_validate(child.model_dump()) for child in children]
+        documents = [child.to_document() for child in children]
         if high_quality:
             vector = self._vector(snapshot)
             if replace_existing and previous:

@@ -1,18 +1,17 @@
-import { createLocalStorageState } from 'foxact/create-local-storage-state'
+import { isBoolean } from 'es-toolkit/predicate'
+import { createLocalStorageItem } from '@/utils/storage'
 
-const [useFeaturedToolsCollapsed, _useFeaturedToolsCollapsedValue, _useSetFeaturedToolsCollapsed] =
-  createLocalStorageState<boolean>('workflow_tools_featured_collapsed', false)
+export const featuredToolsCollapsedStorage = createLocalStorageItem(
+  'workflow_tools_featured_collapsed',
+  { is: isBoolean, defaultValue: false },
+)
 
-const [
-  useFeaturedTriggersCollapsed,
-  _useFeaturedTriggersCollapsedValue,
-  _useSetFeaturedTriggersCollapsed,
-] = createLocalStorageState<boolean>('workflow_triggers_featured_collapsed', false)
+export const featuredTriggersCollapsedStorage = createLocalStorageItem(
+  'workflow_triggers_featured_collapsed',
+  { is: isBoolean, defaultValue: false },
+)
 
-const [
-  useRAGRecommendationsCollapsed,
-  _useRAGRecommendationsCollapsedValue,
-  _useSetRAGRecommendationsCollapsed,
-] = createLocalStorageState<boolean>('workflow_rag_recommendations_collapsed', false)
-
-export { useFeaturedToolsCollapsed, useFeaturedTriggersCollapsed, useRAGRecommendationsCollapsed }
+export const ragRecommendationsCollapsedStorage = createLocalStorageItem(
+  'workflow_rag_recommendations_collapsed',
+  { is: isBoolean, defaultValue: false },
+)
