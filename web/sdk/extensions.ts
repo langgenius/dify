@@ -1,5 +1,7 @@
 export { useDatasetSettingsSectionControllers, useUploadScanFeedback } from '@/extensions/registry'
 export type {
+  AccountSettingTabEntry,
+  AccountSettingTabExtension,
   BillingPlanCardOffer,
   BillingPricingOfferEligibility,
   BillingPricingOfferExtension,

@@ -17,14 +17,9 @@ import BillingPage from '@/app/components/billing/billing-page'
 import { canViewBillingAtom } from '@/app/components/billing/permissions'
 import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import {
-  currentWorkspaceAtom,
-  currentWorkspaceLoadingAtom,
-  isCurrentWorkspaceOwnerAtom,
-} from '@/context/workspace-state'
+import { currentWorkspaceAtom, isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
 import { env } from '@/env'
-import { hasExtensionSlot } from '@/extensions/registry'
-import { ExtensionSlot } from '@/extensions/slot'
+import { useAccountSettingTabEntries } from '@/extensions/registry'
 import { selectIMCentrallyManaged } from '@/features/contacts/im-capability'
 import { isContactsImPlatformEnabled } from '@/features/contacts/im-platform/feature-flag'
 import {
@@ -96,18 +91,15 @@ function AccountSettingContent({
     'appLog',
     'billing',
     'common',
-    'custom',
     'navigation',
     'accountSettings',
     'contacts',
   ])
   const featuresQuery = useQuery(consoleQuery.features.get.queryOptions())
-  const enableReplaceWebAppLogo = featuresQuery.data?.can_replace_logo
   const docLink = useDocLink()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
-  const currentWorkspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const canViewBilling = useAtomValue(canViewBillingAtom)
   const canViewWorkflowLogArchives = useAtomValue(canViewWorkflowLogArchivesAtom)
@@ -121,18 +113,23 @@ function AccountSettingContent({
     canManageChannels &&
     featuresQuery.isSuccess &&
     isContactsImPlatformEnabled(selectIMCentrallyManaged(featuresQuery.data))
-  const canViewIpPolicies =
-    hasExtensionSlot('settings.ip-policies') &&
-    !currentWorkspaceLoading &&
-    systemFeatures.deployment_edition === 'CLOUD' &&
-    Boolean(currentWorkspace.id) &&
-    (currentWorkspace.role === 'owner' ||
-      currentWorkspace.role === 'admin' ||
-      currentWorkspace.role === 'editor')
-  const hasCustomBrandingExtension = hasExtensionSlot('settings.custom-branding')
+  const extensionTabs = useAccountSettingTabEntries()
+  const extensionTabById = new Map(extensionTabs.map((item) => [item.ext.id, item]))
+  const coreTabs = new Set<AccountSettingTab>([
+    ACCOUNT_SETTING_TAB.MEMBERS,
+    ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS,
+    ACCOUNT_SETTING_TAB.PERMISSION_SET,
+    ACCOUNT_SETTING_TAB.IM_PLATFORM,
+    ACCOUNT_SETTING_TAB.ACCESS_TOKEN,
+    ACCOUNT_SETTING_TAB.BILLING,
+    ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES,
+    ACCOUNT_SETTING_TAB.PREFERENCES,
+  ])
   const activeMenu = (() => {
-    if (activeTab === ACCOUNT_SETTING_TAB.IP_POLICIES && !canViewIpPolicies)
-      return ACCOUNT_SETTING_TAB.MEMBERS
+    if (!coreTabs.has(activeTab)) {
+      const extTab = extensionTabById.get(activeTab)
+      return extTab?.entry.visible ? activeTab : ACCOUNT_SETTING_TAB.MEMBERS
+    }
     if (activeTab === ACCOUNT_SETTING_TAB.BILLING && !canViewBilling)
       return ACCOUNT_SETTING_TAB.PREFERENCES
     if (activeTab === ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES && !canViewWorkflowLogArchives)
@@ -179,12 +176,6 @@ function AccountSettingContent({
       activeIcon: <span className={cn('i-ri-chat-ai-fill', iconClassName)} />,
     },
     {
-      key: ACCOUNT_SETTING_TAB.IP_POLICIES,
-      name: t(($) => $['settings.ipPolicies'], { ns: 'common' }),
-      icon: <span className={cn('i-ri-shield-keyhole-line', iconClassName)} />,
-      activeIcon: <span className={cn('i-ri-shield-keyhole-fill', iconClassName)} />,
-    },
-    {
       key: ACCOUNT_SETTING_TAB.ACCESS_TOKEN,
       name: t(($) => $['settings.accessToken'], { ns: 'navigation' }),
       description: t(($) => $['settings.accessTokenDescription'], { ns: 'navigation' }),
@@ -206,18 +197,20 @@ function AccountSettingContent({
       activeIcon: <span className={cn('i-ri-archive-drawer-fill', iconClassName)} />,
     },
     {
-      key: ACCOUNT_SETTING_TAB.CUSTOM,
-      name: t(($) => $.custom, { ns: 'custom' }),
-      icon: <span className={cn('i-ri-color-filter-line', iconClassName)} />,
-      activeIcon: <span className={cn('i-ri-color-filter-fill', iconClassName)} />,
-    },
-    {
       key: ACCOUNT_SETTING_TAB.PREFERENCES,
       name: t(($) => $['settings.preferences'], { ns: 'navigation' }),
       title: t(($) => $['account.general'], { ns: 'accountSettings' }),
       icon: <span className={cn('i-ri-equalizer-2-line', iconClassName)} />,
       activeIcon: <span className={cn('i-ri-equalizer-2-fill', iconClassName)} />,
     },
+    ...extensionTabs.map(({ entry, ext }) => ({
+      key: ext.id,
+      name: entry.name,
+      title: entry.title,
+      description: entry.description,
+      icon: <span className={cn(entry.iconClassName, iconClassName)} />,
+      activeIcon: <span className={cn(entry.activeIconClassName, iconClassName)} />,
+    })),
   ]
   // Permission sets are a tab of the roles page with a link of their own.
   const activeItemKey =
@@ -228,30 +221,35 @@ function AccountSettingContent({
 
   const visibleSettingItems: GroupItem[] = (() => {
     const visibleTabs: AccountSettingTab[] = []
+    const pushWithExtensionsAfter = (anchor: AccountSettingTab) => {
+      for (const { entry, ext } of extensionTabs) {
+        if (entry.visible && ext.afterTab === anchor) visibleTabs.push(ext.id)
+      }
+    }
 
     visibleTabs.push(ACCOUNT_SETTING_TAB.MEMBERS)
-    if (canManageWorkspaceRoles) visibleTabs.push(ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS)
+    pushWithExtensionsAfter(ACCOUNT_SETTING_TAB.MEMBERS)
 
-    if (canViewIpPolicies) visibleTabs.push(ACCOUNT_SETTING_TAB.IP_POLICIES)
+    if (canManageWorkspaceRoles) visibleTabs.push(ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS)
+    pushWithExtensionsAfter(ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS)
 
     if (canViewContactsImPlatform) visibleTabs.push(ACCOUNT_SETTING_TAB.IM_PLATFORM)
+    pushWithExtensionsAfter(ACCOUNT_SETTING_TAB.IM_PLATFORM)
 
     if (canViewAccessTokens) visibleTabs.push(ACCOUNT_SETTING_TAB.ACCESS_TOKEN)
+    pushWithExtensionsAfter(ACCOUNT_SETTING_TAB.ACCESS_TOKEN)
 
     if (canViewBilling) visibleTabs.push(ACCOUNT_SETTING_TAB.BILLING)
-
-    if (
-      hasCustomBrandingExtension &&
-      (enableReplaceWebAppLogo || systemFeatures.deployment_edition === 'CLOUD')
-    )
-      visibleTabs.push(ACCOUNT_SETTING_TAB.CUSTOM)
+    pushWithExtensionsAfter(ACCOUNT_SETTING_TAB.BILLING)
 
     if (canViewWorkflowLogArchives) visibleTabs.push(ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES)
+    pushWithExtensionsAfter(ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES)
 
     return visibleTabs
       .map((tab) => settingItems.find((item) => item.key === tab))
       .filter((item): item is GroupItem => Boolean(item))
   })()
+  const activeExtensionTab = extensionTabById.get(deferredMenu)
 
   const preferenceItem = settingItems.find((item) => item.key === ACCOUNT_SETTING_TAB.PREFERENCES)
 
@@ -379,9 +377,6 @@ function AccountSettingContent({
                             organizationId={currentWorkspace.id}
                           />
                         )}
-                      {deferredMenu === ACCOUNT_SETTING_TAB.IP_POLICIES && (
-                        <ExtensionSlot name="settings.ip-policies" />
-                      )}
                       {deferredMenu === ACCOUNT_SETTING_TAB.ACCESS_TOKEN && (
                         <ResourceAccessTokenPage />
                       )}
@@ -389,9 +384,7 @@ function AccountSettingContent({
                       {deferredMenu === ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES && (
                         <WorkflowLogArchivesPage />
                       )}
-                      {deferredMenu === ACCOUNT_SETTING_TAB.CUSTOM && (
-                        <ExtensionSlot name="settings.custom-branding" />
-                      )}
+                      {activeExtensionTab && <activeExtensionTab.ext.Component />}
                       {deferredMenu === ACCOUNT_SETTING_TAB.PREFERENCES && <PreferencePage />}
                     </div>
                   </ScrollAreaContent>

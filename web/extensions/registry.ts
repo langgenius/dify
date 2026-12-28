@@ -1,4 +1,3 @@
-import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import type { ComponentType } from 'react'
 import type {
   DatasetSettingsSectionParams,
@@ -7,6 +6,7 @@ import type {
 } from './types'
 import {
   activeExtensions,
+  useAccountSettingTabEntries as useActiveAccountSettingTabEntries,
   useBillingPlanCardOffer as useActiveBillingPlanCardOffer,
   useBillingPricingOfferEligibility as useActiveBillingPricingOfferEligibility,
   useDatasetSettingsSectionControllers as useActiveDatasetSettingsSectionControllers,
@@ -24,25 +24,6 @@ export function getExtensionSlotComponents<K extends keyof ExtensionSlotMap>(
     if (Component) entries.push({ id: extension.id, Component })
   }
   return entries
-}
-
-export function hasExtensionSlot<K extends keyof ExtensionSlotMap>(slot: K): boolean {
-  return activeExtensions.some((extension) => Boolean(extension.slots?.[slot]))
-}
-
-export function hasExtensionSupportChat(): boolean {
-  return activeExtensions.some((extension) => Boolean(extension.openSupportChat))
-}
-
-export async function openExtensionSupportChat(
-  deploymentEdition: DeploymentEdition,
-): Promise<void> {
-  for (const extension of activeExtensions) {
-    if (extension.openSupportChat) {
-      await extension.openSupportChat(deploymentEdition)
-      return
-    }
-  }
 }
 
 export function getIntegrationSectionExtension(
@@ -90,4 +71,8 @@ export function useBillingPlanCardOffer(params: {
 
 export function useUploadScanFeedback() {
   return useActiveUploadScanFeedback()
+}
+
+export function useAccountSettingTabEntries() {
+  return useActiveAccountSettingTabEntries()
 }

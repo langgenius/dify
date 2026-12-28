@@ -8,7 +8,6 @@ import type {
   KnowledgeBasesConsentAnswer,
   McpAuthorizationResponse,
 } from '@dify/contracts/api/console/mcp/types.gen'
-import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import type { ComponentType, ReactNode, RefObject } from 'react'
 import type { RouteObject } from 'react-router'
 import type { DifyExtensionId } from './catalog'
@@ -23,6 +22,7 @@ import type {
 import type { AppIconProps } from '@/app/components/base/app-icon'
 import type { Resources } from '@/app/components/base/chat/chat/citation'
 import type { DatasetCardItem } from '@/app/components/datasets/list/dataset-card/types'
+import type { AccountSettingTab } from '@/app/components/header/account-setting/constants'
 import type { IntegrationSidebarNavItemData } from '@/app/components/integrations/sidebar-nav-item'
 import type { AgentLogSourcePickerProps } from '@/features/agent-v2/agent-detail/logs/components/source-picker'
 import type { AgentLogFilters } from '@/features/agent-v2/agent-detail/logs/log-filters'
@@ -42,10 +42,11 @@ export type ExtensionSlotMap = {
   'console.global.mounts': Record<never, never>
   /** External service sync hooks mounted inside ExternalServiceSync. */
   'console.external-service-sync': Record<never, never>
-  /** Custom branding settings tab content. */
-  'settings.custom-branding': Record<never, never>
-  /** IP policies / network access settings tab content. */
-  'settings.ip-policies': Record<never, never>
+  /** Optional support trigger rendered in the main navigation sidebar. */
+  'main-nav.support-trigger': {
+    compact: boolean
+    showDivider: boolean
+  }
   /** Network access control entry button on app/agent access pages. */
   'access-point.network-access': {
     appId: string
@@ -213,17 +214,34 @@ export type UploadScanFeedbackExtension = {
   useFeedback: () => UploadScanFeedback
 }
 
+export type AccountSettingTabEntry = {
+  visible: boolean
+  name: string
+  title?: string
+  description?: string
+  iconClassName: string
+  activeIconClassName: string
+}
+
+export type AccountSettingTabExtension = {
+  id: AccountSettingTab
+  /** Tab ID to insert after in the workspace settings group. */
+  afterTab: AccountSettingTab
+  useEntry: () => AccountSettingTabEntry
+  Component: ComponentType
+}
+
 export type DifyWebExtension = {
   id: DifyExtensionId
   routes?: Partial<Record<RouteMountPoint, readonly RouteObject[]>>
   slots?: {
     [K in keyof ExtensionSlotMap]?: ComponentType<ExtensionSlotMap[K]>
   }
+  accountSettingTabs?: readonly AccountSettingTabExtension[]
   integrationSections?: readonly IntegrationSectionExtension[]
   datasetSettingsSections?: readonly DatasetSettingsSectionExtension[]
   billingPricingOffer?: BillingPricingOfferExtension
   uploadScanFeedback?: UploadScanFeedbackExtension
   explainsMcpAuthorizeError?: (error: unknown) => boolean
-  openSupportChat?: (deploymentEdition: DeploymentEdition) => Promise<void>
   queryPolicies?: (query: ConsoleQuery) => Partial<ConsolePolicies>
 }

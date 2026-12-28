@@ -1,5 +1,7 @@
 declare module 'virtual:dify-extensions' {
   import type {
+    AccountSettingTabEntry,
+    AccountSettingTabExtension,
     BillingPlanCardOffer,
     BillingPricingOfferEligibility,
     DatasetSettingsSectionController,
@@ -33,6 +35,10 @@ declare module 'virtual:dify-extensions' {
     billingCycleLabel: string
   }): BillingPlanCardOffer | null
   export function useUploadScanFeedback(): UploadScanFeedback | null
+  export function useAccountSettingTabEntries(): Array<{
+    ext: AccountSettingTabExtension
+    entry: AccountSettingTabEntry
+  }>
 }
 
 declare module 'virtual:dify-extension-routes' {

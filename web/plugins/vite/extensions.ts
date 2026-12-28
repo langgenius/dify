@@ -83,6 +83,7 @@ export function extensionsPlugin(
             'export function useBillingPricingOfferEligibility() { return NOOP_OFFER_ELIGIBILITY }',
             'export function useBillingPlanCardOffer() { return null }',
             'export function useUploadScanFeedback() { return null }',
+            'export function useAccountSettingTabEntries() { return [] }',
             '',
           ].join('\n')
         }
@@ -140,6 +141,14 @@ export function extensionsPlugin(
           .map((_, index) => `scan_${index}`)
           .concat('null')
           .join(' ?? ')
+        const settingsTabCalls = names.map(
+          (name, index) =>
+            `  const tab_${index} = ${name}.accountSettingTabs?.[0]?.useEntry() ?? null`,
+        )
+        const settingsTabEntries = names.map(
+          (name, index) =>
+            `  if (${name}.accountSettingTabs?.[0] && tab_${index}) result.push({ ext: ${name}.accountSettingTabs[0], entry: tab_${index} })`,
+        )
         return [
           ...imports,
           'const NOOP_OFFER_ELIGIBILITY = { eligible: false, isError: false, refetch: () => {} }',
@@ -173,6 +182,12 @@ export function extensionsPlugin(
           'export function useUploadScanFeedback() {',
           ...uploadScanCalls,
           `  return ${uploadScanResult}`,
+          '}',
+          'export function useAccountSettingTabEntries() {',
+          ...settingsTabCalls,
+          '  const result = []',
+          ...settingsTabEntries,
+          '  return result',
           '}',
           '',
         ].join('\n')
