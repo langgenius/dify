@@ -2,42 +2,55 @@
 
 from __future__ import annotations
 
-from typing import Self
+from collections.abc import Mapping
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from graphon.nodes.base.entities import OutputVariableEntity
+from graphon.variables.input_entities import VariableEntity
 
 
 class WorkflowToolGraphNodeData(BaseModel):
+    """Stored payload for node types without a typed workflow-tool projection."""
+
     model_config = ConfigDict(extra="allow")
 
     type: str | None = None
-    variables: list[dict[str, JsonValue]] | dict[str, JsonValue] = Field(default_factory=list)
-    outputs: list[dict[str, JsonValue]] | dict[str, JsonValue] = Field(default_factory=list)
 
-    @property
-    def start_variables(self) -> list[dict[str, JsonValue]]:
-        if not isinstance(self.variables, list):
-            raise ValueError("Start node variables must be a list")
-        return self.variables
 
-    @property
-    def end_outputs(self) -> list[dict[str, JsonValue]]:
-        if not isinstance(self.outputs, list):
-            raise ValueError("End node outputs must be a list")
-        return self.outputs
+class WorkflowToolStartNodeData(WorkflowToolGraphNodeData):
+    type: Literal["start"] = "start"
+    variables: list[VariableEntity] = Field(default_factory=list)
 
-    @model_validator(mode="after")
-    def _require_node_collections(self) -> Self:
-        if self.type == "start":
-            _ = self.start_variables
-        if self.type == "end":
-            _ = self.end_outputs
-        return self
+
+class WorkflowToolEndNodeData(WorkflowToolGraphNodeData):
+    type: Literal["end"] = "end"
+    outputs: list[OutputVariableEntity] = Field(default_factory=list)
+
+
+type WorkflowToolGraphNodeDataValue = WorkflowToolStartNodeData | WorkflowToolEndNodeData | WorkflowToolGraphNodeData
 
 
 class WorkflowToolGraphNode(BaseModel):
     id: str = ""
-    data: WorkflowToolGraphNodeData = Field(default_factory=WorkflowToolGraphNodeData)
+    data: WorkflowToolGraphNodeDataValue = Field(default_factory=WorkflowToolGraphNodeData)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _parse_node_data(cls, value: Any) -> Any:
+        if isinstance(value, Mapping):
+            raw_data = value.get("data")
+            if isinstance(raw_data, Mapping):
+                match raw_data.get("type"):
+                    case "start":
+                        data: WorkflowToolGraphNodeDataValue = WorkflowToolStartNodeData.model_validate(raw_data)
+                    case "end":
+                        data = WorkflowToolEndNodeData.model_validate(raw_data)
+                    case _:
+                        data = WorkflowToolGraphNodeData.model_validate(raw_data)
+                return {**value, "data": data}
+        return value
 
 
 class WorkflowToolGraph(BaseModel):
