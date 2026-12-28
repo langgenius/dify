@@ -1,12 +1,13 @@
 from collections.abc import Callable
-from unittest.mock import MagicMock, Mock, call, patch
+from unittest.mock import MagicMock, call, create_autospec, patch
 
 import pytest
 from redis import RedisError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from extensions.ext_redis import RedisClientWrapper
-from models.account import Account
+from models.account import Account, AccountStatus, Tenant
 from services.account.email_registration_adapters import (
     AccountLifecycleRegistrationGateway,
     BillingAccountRegistrationPolicyGateway,
@@ -20,6 +21,7 @@ from services.account_errors import (
     AccountEmailDomainSuspendedError,
     AccountNormalizedEmailAlreadyInUseError,
     EmailRegistrationSeatsLimitError,
+    EmailRegistrationWorkspaceLimitError,
     SeatsLimitExceededError,
 )
 from services.entities.account_entities import (
@@ -27,11 +29,14 @@ from services.entities.account_entities import (
     AccountEmailRegistrationToken,
     AccountSessionTokens,
 )
-from tests.unit_tests.account_domain import AccountDomain
+from services.errors.workspace import WorkspacesLimitExceededError
+from tests.helpers.unit.account_domain import AccountDomain
 
 
-def test_token_gateway_rejects_malformed_payload() -> None:
-    gateway = TokenManagerEmailRegistrationTokenGateway()
+def test_token_gateway_rejects_malformed_payload(
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+) -> None:
+    gateway = TokenManagerEmailRegistrationTokenGateway(redis=redis_transport[0])
 
     with patch(
         "services.account.email_registration_adapters.TokenManager.get_token_data",
@@ -40,8 +45,10 @@ def test_token_gateway_rejects_malformed_payload() -> None:
         assert gateway.get("token") is None
 
 
-def test_token_gateway_issues_verified_registration_state() -> None:
-    gateway = TokenManagerEmailRegistrationTokenGateway()
+def test_token_gateway_issues_verified_registration_state(
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+) -> None:
+    gateway = TokenManagerEmailRegistrationTokenGateway(redis=redis_transport[0])
     token_data = AccountEmailRegistrationToken(
         email="user@example.com",
         code="123456",
@@ -61,6 +68,35 @@ def test_token_gateway_issues_verified_registration_state() -> None:
     )
 
 
+def test_token_gateway_claims_and_consumes_with_owner_fence(
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+) -> None:
+    redis, commands = redis_transport
+    commands.side_effect = lambda command, *_args, **_kwargs: (
+        b"claim-1" if command == "GET" else 1200 if command == "PTTL" else 1
+    )
+    gateway = TokenManagerEmailRegistrationTokenGateway(redis=redis)
+    payload = {
+        "email": "user@example.com",
+        "code": "123456",
+        "phase": "register",
+    }
+
+    with (
+        patch("services.account.email_registration_adapters.uuid.uuid4", return_value="claim-1"),
+        patch("services.account.email_registration_adapters.TokenManager.get_token_data", return_value=payload),
+    ):
+        claim = gateway.claim("token-1")
+
+    assert claim is not None
+    assert claim.claim_id == "claim-1"
+    assert claim.token_data.email == "user@example.com"
+    gateway.consume("token-1", claim.claim_id)
+    flattened_args = tuple(str(value) for call_args in commands.call_args_list for value in call_args.args)
+    assert "email_register:token:token-1" in flattened_args
+    assert "email_register:token:token-1:registration_claim" in flattened_args
+
+
 @pytest.mark.parametrize(("count", "limited"), [(0, False), (1, False), (2, True)])
 def test_security_gateway_preserves_shared_ip_limit(
     redis_transport: tuple[RedisClientWrapper, MagicMock],
@@ -73,7 +109,7 @@ def test_security_gateway_preserves_shared_ip_limit(
     commands.side_effect = [None, str(count), None, True] if limited else [None, str(count), True, True]
     gateway = RedisEmailRegistrationSecurityGateway(
         redis=redis,
-        login_security=Mock(spec=ConsoleAuthSecurityGateway),
+        login_security=create_autospec(ConsoleAuthSecurityGateway, instance=True),
         verification_failure_limit=5,
         verification_lockout_duration=600,
     )
@@ -128,11 +164,11 @@ def test_security_gateway_uses_registration_and_login_keys(
 
 @pytest.mark.parametrize(("count", "limited"), [(5, False), (6, True)])
 def test_registration_verification_limit_preserves_threshold(count: int, limited: bool) -> None:
-    redis = Mock(spec=RedisClientWrapper)
+    redis = create_autospec(RedisClientWrapper, instance=True)
     redis.get.return_value = str(count)
     gateway = RedisEmailRegistrationSecurityGateway(
         redis=redis,
-        login_security=Mock(spec=ConsoleAuthSecurityGateway),
+        login_security=create_autospec(ConsoleAuthSecurityGateway, instance=True),
         verification_failure_limit=5,
         verification_lockout_duration=600,
     )
@@ -141,7 +177,7 @@ def test_registration_verification_limit_preserves_threshold(count: int, limited
 
 
 def test_registration_security_preserves_behavior_when_redis_is_unavailable() -> None:
-    redis = Mock(spec=RedisClientWrapper)
+    redis = create_autospec(RedisClientWrapper, instance=True)
     redis.get.side_effect = RedisError("offline")
     redis.delete.side_effect = RedisError("offline")
     gateway = RedisEmailRegistrationSecurityGateway(
@@ -170,6 +206,11 @@ def test_billing_policy_is_disabled_outside_cloud() -> None:
     ("service_error", "application_error"),
     [
         pytest.param(SeatsLimitExceededError(), EmailRegistrationSeatsLimitError, id="seat-limit"),
+        pytest.param(
+            WorkspacesLimitExceededError(),
+            EmailRegistrationWorkspaceLimitError,
+            id="workspace-limit",
+        ),
         pytest.param(AccountEmailDomainSuspendedError(), AccountEmailDomainSuspendedError, id="suspended-domain"),
         pytest.param(
             AccountNormalizedEmailAlreadyInUseError(),
@@ -178,11 +219,11 @@ def test_billing_policy_is_disabled_outside_cloud() -> None:
         ),
     ],
 )
-def test_registration_gateway_preserves_domain_errors_and_translates_seat_limit(
+def test_registration_gateway_preserves_domain_errors_and_translates_capacity_limits(
     service_error: Exception,
     application_error: type[Exception],
 ) -> None:
-    gateway = AccountLifecycleRegistrationGateway(accounts=Mock(spec=AccountService))
+    gateway = AccountLifecycleRegistrationGateway(accounts=create_autospec(AccountService, instance=True))
 
     with patch.object(gateway._accounts, "create_account_and_tenant", side_effect=service_error):
         with pytest.raises(application_error) as raised:
@@ -212,3 +253,22 @@ def test_registration_gateway_uses_account_lifecycle(account_domain: AccountDoma
     tokens = AccountSessionTokens("access", "refresh", "csrf")
     account_domain.sessions.issue.return_value = tokens
     assert gateway.login(account_id, ip_address="127.0.0.1") == tokens
+
+
+def test_cloud_registration_creates_a_login_capable_account_without_a_workspace(
+    account_domain: AccountDomain, sqlite_session: Session
+) -> None:
+    gateway = AccountLifecycleRegistrationGateway(accounts=account_domain.accounts, defer_workspace_creation=True)
+    account_id = gateway.create(
+        email="consumer@example.com",
+        password="ValidPass123!",
+        interface_language="en-US",
+        timezone="UTC",
+        ip_address="127.0.0.1",
+    )
+    account = sqlite_session.get(Account, account_id)
+    assert account is not None
+    assert account.status == AccountStatus.UNINITIALIZED
+    assert account.initialized_at is None
+    assert account.first_workspace_created_at is None
+    assert sqlite_session.scalar(select(Tenant.id)) is None

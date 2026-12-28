@@ -1,339 +1,210 @@
-"""
-Unit tests for Service API Audio controller.
-
-Tests coverage for:
-- TextToAudioPayload Pydantic model validation
-- Error mapping patterns between service and API errors
-- AudioService method interfaces
-"""
+"""Service API audio through admission, SQLite and the provider boundary."""
 
 import io
-import uuid
-from inspect import unwrap
-from unittest.mock import Mock, patch
+import traceback
+from collections.abc import Iterator
 
 import pytest
-from flask import Flask, request
+from flask import Flask, Response
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from werkzeug.datastructures import FileStorage
-from werkzeug.exceptions import InternalServerError
 
-from controllers.service_api.app.audio import AudioApi, TextApi, TextToAudioPayload
+from controllers.common.errors import InternalServerError
+from controllers.service_api import flask_admission
+from controllers.service_api.app.audio import AudioApi, TextApi
 from controllers.service_api.app.error import (
-    AppUnavailableError,
-    AudioTooLargeError,
+    AppNotFoundError,
     CompletionRequestError,
-    NoAudioUploadedError,
     ProviderModelCurrentlyNotSupportError,
     ProviderNotInitializeError,
-    ProviderNotSupportSpeechToTextError,
     ProviderQuotaExceededError,
-    SpeechToTextDisabledError,
-    UnsupportedAudioTypeError,
 )
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
-from graphon.model_runtime.errors.invoke import InvokeError
-from models.enums import EndUserType
-from models.model import App, EndUser
-from services.app_ref_service import AppRef, MessageRef
-from services.audio_service import AudioService
-from services.errors.app_model_config import AppModelConfigBrokenError
-from services.errors.audio import (
-    AudioTooLargeServiceError,
-    NoAudioUploadedServiceError,
-    ProviderNotSupportSpeechToTextServiceError,
-    SpeechToTextDisabledServiceError,
-    UnsupportedAudioTypeServiceError,
+from core.logging.context import get_request_id
+from core.plugin.entities.plugin_daemon import PluginDaemonInnerError, TTSAudioChunk
+from extensions.ext_application_services import ApplicationServices
+from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError
+from models.account import Tenant
+from models.enums import ApiTokenType, EndUserType
+from models.model import ApiToken, App, AppMode, AppModelConfig, EndUser
+from services.auth.api_key_contracts import ServiceApiCredential
+from services.errors.audio import AudioProviderError
+from tests.helpers.unit.audio_runtime_fixtures import AudioRuntimeObservations, checked_audio_stream
+from tests.helpers.unit.model_factories import make_app, make_end_user
+
+
+@pytest.fixture
+def admitted(
+    app: Flask, sqlite_session: Session, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> AppModelConfig:
+    app.extensions["application_services"] = application_service_graph
+    config = AppModelConfig(
+        app_id="app-1", speech_to_text='{"enabled":true}', text_to_speech='{"enabled":true,"voice":"configured"}'
+    )
+    sqlite_session.add(config)
+    sqlite_session.flush()
+    model = make_app(app_id="app-1", tenant_id="owner", mode=AppMode.CHAT)
+    model.app_model_config_id = config.id
+    tenant = Tenant(name="Owner")
+    tenant.id = model.tenant_id
+    token = ApiToken(tenant_id=tenant.id, app_id=model.id, type=ApiTokenType.APP, token="app-test")
+    sqlite_session.add_all([model, tenant, token])
+    sqlite_session.commit()
+
+    def scope() -> tuple[str, str, ServiceApiCredential]:
+        return "owner", "app-1", ServiceApiCredential(token_id=token.id, is_resource_token=False)
+
+    def resolve(*, tenant_id: str, app_id: str, user_id: str | None) -> EndUser:
+        assert (tenant_id, app_id) == ("owner", "app-1")
+        assert user_id is None
+        return make_end_user(
+            end_user_id="internal", app_id=app_id, external_user_id="external", end_user_type=EndUserType.SERVICE_API
+        )
+
+    monkeypatch.setattr(flask_admission, "resolve_service_api_app_token", scope)
+    monkeypatch.setattr("controllers.service_api.wraps.provision_service_api_end_user", resolve)
+    return config
+
+
+@pytest.mark.usefixtures("admitted")
+def test_asr_provider_identity(app: Flask, audio_runtime: AudioRuntimeObservations) -> None:
+    with app.test_request_context(
+        "/audio-to-text", method="POST", data={"file": (io.BytesIO(b"audio"), "test.mp3", "audio/mp3")}
+    ):
+        assert AudioApi().post() == {"text": audio_runtime.speech_to_text_result}
+    assert audio_runtime.speech_to_text_calls == [b"audio"]
+    assert audio_runtime.manager_requests[0]["user_id"] == "internal"
+
+
+@pytest.mark.usefixtures("admitted")
+@pytest.mark.parametrize("voice", [None, "", "override"])
+def test_tts_voice_and_identity(
+    app: Flask, audio_runtime: AudioRuntimeObservations, voice: str | None, sqlite_engine: Engine
+) -> None:
+    audio_runtime.tts_result = checked_audio_stream(sqlite_engine)
+    with app.test_request_context("/text-to-audio", method="POST", json={"text": "hello", "voice": voice}):
+        result = TextApi().post()
+        assert isinstance(result, Response)
+        with result:
+            assert result.get_data() == b"ID3" + b"x" * 64 + b"tail"
+            assert result.mimetype == "audio/mpeg"
+    assert audio_runtime.tts_calls == [{"content_text": "hello", "voice": voice or "configured"}]
+    assert audio_runtime.manager_requests[0]["user_id"] == "external"
+
+
+@pytest.mark.parametrize("voice", [None, "", "override"])
+def test_disabled_tts_rejects_voice_override(
+    app: Flask,
+    admitted: AppModelConfig,
+    sqlite_session: Session,
+    audio_runtime: AudioRuntimeObservations,
+    voice: str | None,
+) -> None:
+    admitted.text_to_speech = '{"enabled":false}'
+    sqlite_session.commit()
+    with app.test_request_context("/text-to-audio", method="POST", json={"text": "hello", "voice": voice}):
+        with pytest.raises(ValueError, match="TTS is not enabled"):
+            TextApi().post()
+    assert not audio_runtime.resolutions
+
+
+@pytest.mark.usefixtures("admitted")
+@pytest.mark.parametrize("speech_input", [True, False])
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [
+        (RuntimeError("private"), InternalServerError),
+        (QuotaExceededError(), ProviderQuotaExceededError),
+        (ProviderTokenNotInitError("missing"), ProviderNotInitializeError),
+        (ModelCurrentlyNotSupportError(), ProviderModelCurrentlyNotSupportError),
+        (InvokeError(description="error"), CompletionRequestError),
+        (ValueError("private plugin details"), InternalServerError),
+    ],
 )
-from tests.unit_tests.model_factories import make_app, make_end_user
-
-
-def _file_data():
-    return FileStorage(stream=io.BytesIO(b"audio"), filename="audio.wav", content_type="audio/wav")
-
-
-def _app(*, app_id: str = "a1", tenant_id: str = "tenant-1") -> App:
-    return make_app(app_id=app_id, tenant_id=tenant_id, name="Audio app", icon_type=None, max_active_requests=0)
-
-
-def _end_user(*, end_user_id: str = "u1", external_user_id: str | None = None) -> EndUser:
-    return make_end_user(
-        end_user_id=end_user_id,
-        app_id="a1",
-        end_user_type=EndUserType.SERVICE_API,
-        external_user_id=external_user_id,
-        name="Audio user",
-        session_id=f"session-{end_user_id}",
-    )
-
-
-# ---------------------------------------------------------------------------
-# Pydantic Model Tests
-# ---------------------------------------------------------------------------
-
-
-class TestTextToAudioPayload:
-    """Test suite for TextToAudioPayload Pydantic model."""
-
-    def test_payload_with_all_fields(self):
-        """Test payload with all fields populated."""
-        payload = TextToAudioPayload(
-            message_id="msg_123",
-            voice="nova",
-            text="Hello, this is a test.",
-            streaming=False,
-        )
-        assert payload.message_id == "msg_123"
-        assert payload.voice == "nova"
-        assert payload.text == "Hello, this is a test."
-        assert payload.streaming is False
-
-    def test_payload_with_defaults(self):
-        """Test payload with default values."""
-        payload = TextToAudioPayload()
-        assert payload.message_id is None
-        assert payload.voice is None
-        assert payload.text is None
-        assert payload.streaming is None
-
-    def test_payload_with_only_text(self):
-        """Test payload with only text field."""
-        payload = TextToAudioPayload(text="Simple text to speech")
-        assert payload.text == "Simple text to speech"
-        assert payload.voice is None
-        assert payload.message_id is None
-
-    def test_payload_with_streaming_true(self):
-        """Test payload with streaming enabled."""
-        payload = TextToAudioPayload(
-            text="Streaming test",
-            streaming=True,
-        )
-        assert payload.streaming is True
-
-
-class TestAudioServiceInterface:
-    """Test suite for AudioService interface methods."""
-
-    def test_transcript_asr_method_exists(self):
-        """Test that AudioService.transcript_asr exists."""
-        assert hasattr(AudioService, "transcript_asr")
-        assert callable(AudioService.transcript_asr)
-
-    def test_transcript_tts_method_exists(self):
-        """Test that AudioService.transcript_tts exists."""
-        assert hasattr(AudioService, "transcript_tts")
-        assert callable(AudioService.transcript_tts)
-
-
-class TestServiceErrorTypes:
-    """Test service error types used by audio controller."""
-
-    def test_no_audio_uploaded_service_error(self):
-        """Test NoAudioUploadedServiceError exists."""
-        error = NoAudioUploadedServiceError()
-        assert error is not None
-
-    def test_audio_too_large_service_error(self):
-        """Test AudioTooLargeServiceError with message."""
-        error = AudioTooLargeServiceError("File too large")
-        assert "File too large" in str(error)
-
-    def test_unsupported_audio_type_service_error(self):
-        """Test UnsupportedAudioTypeServiceError exists."""
-        error = UnsupportedAudioTypeServiceError()
-        assert error is not None
-
-    def test_provider_not_support_speech_to_text_service_error(self):
-        """Test ProviderNotSupportSpeechToTextServiceError exists."""
-        error = ProviderNotSupportSpeechToTextServiceError()
-        assert error is not None
-
-
-# ---------------------------------------------------------------------------
-# Mocked Behavior Tests
-# ---------------------------------------------------------------------------
-
-
-class TestAudioServiceMockedBehavior:
-    """Test AudioService behavior with mocked methods."""
-
-    @pytest.fixture
-    def mock_app(self):
-        """Create an app model."""
-        from models.model import App
-
-        app = App(
-            id=str(uuid.uuid4()),
-        )
-        return app
-
-    @pytest.fixture
-    def mock_file(self):
-        """Create mock file upload."""
-        mock = Mock()
-        mock.filename = "test_audio.mp3"
-        mock.content_type = "audio/mpeg"
-        return mock
-
-    @patch.object(AudioService, "transcript_asr")
-    def test_transcript_asr_returns_response(self, mock_asr, mock_app, mock_file, sqlite_session: Session):
-        """Test ASR transcription returns response dict."""
-        mock_response = {"text": "Transcribed text"}
-        mock_asr.return_value = mock_response
-
-        result = AudioService.transcript_asr(
-            app_model=mock_app,
-            file=mock_file,
-            session=sqlite_session,
-            end_user="user_123",
-        )
-
-        assert result["text"] == "Transcribed text"
-
-    @patch.object(AudioService, "transcript_tts")
-    def test_transcript_tts_returns_response(self, mock_tts, mock_app, sqlite_session: Session):
-        """Test TTS transcription returns response."""
-        mock_response = {"audio": "base64_audio_data"}
-        mock_tts.return_value = mock_response
-
-        result = AudioService.transcript_tts(
-            app_model=mock_app,
-            session=sqlite_session,
-            text="Hello world",
-            voice="nova",
-            end_user="user_123",
-        )
-
-        assert result["audio"] == "base64_audio_data"
-        assert mock_tts.call_args.kwargs["session"] is sqlite_session
-
-
-class TestAudioApi:
-    def test_success(self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
-        calls: dict[str, object] = {}
-
-        def fake_transcript_asr(**kwargs: object) -> dict[str, str]:
-            calls.update(kwargs)
-            return {"text": "ok"}
-
-        monkeypatch.setattr(AudioService, "transcript_asr", fake_transcript_asr)
-        api = AudioApi()
-        handler = unwrap(api.post)
-        app_model = _app()
-        end_user = _end_user()
-
-        with app.test_request_context("/audio-to-text", method="POST", data={"file": _file_data()}):
-            response = handler(api, sqlite_session, app_model=app_model, end_user=end_user)
-
-        assert response == {"text": "ok"}
-        assert calls["session"] is sqlite_session
-
-    @pytest.mark.parametrize(
-        ("exc", "expected"),
-        [
-            (AppModelConfigBrokenError(), AppUnavailableError),
-            (NoAudioUploadedServiceError(), NoAudioUploadedError),
-            (AudioTooLargeServiceError("too big"), AudioTooLargeError),
-            (UnsupportedAudioTypeServiceError(), UnsupportedAudioTypeError),
-            (ProviderNotSupportSpeechToTextServiceError(), ProviderNotSupportSpeechToTextError),
-            (SpeechToTextDisabledServiceError(), SpeechToTextDisabledError),
-            (ProviderTokenNotInitError("token"), ProviderNotInitializeError),
-            (QuotaExceededError(), ProviderQuotaExceededError),
-            (ModelCurrentlyNotSupportError(), ProviderModelCurrentlyNotSupportError),
-            (InvokeError("invoke"), CompletionRequestError),
-        ],
-    )
-    def test_error_mapping(
-        self,
-        app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
-        exc: Exception,
-        expected: type[Exception],
-    ) -> None:
-        monkeypatch.setattr(AudioService, "transcript_asr", lambda **_kwargs: (_ for _ in ()).throw(exc))
-        api = AudioApi()
-        handler = unwrap(api.post)
-        app_model = _app()
-        end_user = _end_user()
-
-        with app.test_request_context("/audio-to-text", method="POST", data={"file": _file_data()}):
-            with pytest.raises(expected):
-                handler(api, sqlite_session, app_model=app_model, end_user=end_user)
-
-    def test_unhandled_error(self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
-        monkeypatch.setattr(
-            AudioService, "transcript_asr", lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("boom"))
-        )
-        api = AudioApi()
-        handler = unwrap(api.post)
-        app_model = _app()
-        end_user = _end_user()
-
-        with app.test_request_context("/audio-to-text", method="POST", data={"file": _file_data()}):
-            with pytest.raises(InternalServerError):
-                handler(api, sqlite_session, app_model=app_model, end_user=end_user)
-
-
-class TestTextApi:
-    def test_success(self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
-        monkeypatch.setattr(AudioService, "transcript_tts", lambda **_kwargs: {"audio": "ok"})
-
-        api = TextApi()
-        handler = unwrap(api.post)
-        app_model = _app()
-        end_user = _end_user(end_user_id="end-user-1", external_user_id="ext")
-
-        with app.test_request_context(
-            "/text-to-audio",
-            method="POST",
-            json={"text": "hello", "voice": "v"},
+def test_audio_failure_mapping(
+    app: Flask,
+    audio_runtime: AudioRuntimeObservations,
+    speech_input: bool,
+    failure: Exception,
+    expected: type[Exception],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    audio_runtime.lookup_error = failure
+    if speech_input:
+        with (
+            app.test_request_context(
+                "/audio-to-text", method="POST", data={"file": (io.BytesIO(b"audio"), "test.mp3", "audio/mp3")}
+            ),
+            pytest.raises(expected),
         ):
-            payload = TextToAudioPayload.model_validate(request.get_json() or {})
-            response = handler(api, payload, sqlite_session, app_model=app_model, end_user=end_user)
+            AudioApi().post()
+    else:
+        with app.test_request_context("/text-to-audio", method="POST", json={"text": "hello"}), pytest.raises(expected):
+            TextApi().post()
+    if expected in (InternalServerError, ProviderNotInitializeError, CompletionRequestError):
+        [record] = [r for r in caplog.records if r.name == "services.app.audio.provider_gateway"]
+        assert record.__dict__["attributes"] == {
+            "stage": "speech_to_text" if speech_input else "text_to_speech",
+            "error_type": type(failure).__name__,
+            "tenant_id": "owner",
+            "app_id": "app-1",
+            "request_id": get_request_id(),
+        }
+        assert record.exc_info is None
+        assert "private" not in caplog.text
 
-        assert response == {"audio": "ok"}
 
-    def test_success_with_message_ref(
-        self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ) -> None:
-        calls = {}
+@pytest.mark.usefixtures("admitted")
+def test_tts_changed_owner_is_unavailable_before_provider(
+    app: Flask, sqlite_session: Session, audio_runtime: AudioRuntimeObservations
+) -> None:
+    sqlite_session.get_one(App, "app-1").tenant_id = "other"
+    sqlite_session.commit()
+    with (
+        app.test_request_context("/text-to-audio", method="POST", json={"text": "hello"}),
+        pytest.raises(AppNotFoundError),
+    ):
+        TextApi().post()
+    assert not audio_runtime.resolutions
 
-        def fake_transcript_tts(**kwargs):
-            calls.update(kwargs)
-            return {"audio": "ok"}
 
-        monkeypatch.setattr(AudioService, "transcript_tts", fake_transcript_tts)
+@pytest.mark.usefixtures("admitted")
+@pytest.mark.parametrize("kind", ["authorization", "plugin", "mime"])
+def test_tts_late_plugin_failure_does_not_expose_detail(
+    app: Flask, audio_runtime: AudioRuntimeObservations, kind: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    closed = False
 
-        api = TextApi()
-        handler = unwrap(api.post)
-        app_model = _app()
-        end_user = _end_user(end_user_id="end-user-1", external_user_id="ext")
+    def stream() -> Iterator[bytes]:
+        nonlocal closed
+        try:
+            yield b"ID3" + b"x" * 64
+            if kind == "mime":
+                yield TTSAudioChunk(b"tail", "private_marker")
+                return
+            if kind == "authorization":
+                raise InvokeAuthorizationError("private_marker")
+            raise PluginDaemonInnerError(code=852, message="private_marker")
+        finally:
+            closed = True
 
-        with app.test_request_context(
-            "/text-to-audio",
-            method="POST",
-            json={"text": "hello", "message_id": "message-1"},
-        ):
-            payload = TextToAudioPayload.model_validate(request.get_json() or {})
-            response = handler(api, payload, sqlite_session, app_model=app_model, end_user=end_user)
-
-        assert response == {"audio": "ok"}
-        assert calls["message_ref"] == MessageRef(AppRef("tenant-1", "a1"), "message-1", end_user_id="end-user-1")
-        assert calls["session"] is sqlite_session
-
-    def test_error_mapping(self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
-        monkeypatch.setattr(
-            AudioService, "transcript_tts", lambda **_kwargs: (_ for _ in ()).throw(QuotaExceededError())
-        )
-
-        api = TextApi()
-        handler = unwrap(api.post)
-        app_model = _app()
-        end_user = _end_user(end_user_id="end-user-1", external_user_id="ext")
-
-        with app.test_request_context("/text-to-audio", method="POST", json={"text": "hello"}):
-            payload = TextToAudioPayload.model_validate(request.get_json() or {})
-            with pytest.raises(ProviderQuotaExceededError):
-                handler(api, payload, sqlite_session, app_model=app_model, end_user=end_user)
+    audio_runtime.tts_result = stream()
+    with app.test_request_context("/text-to-audio", method="POST", json={"text": "hello"}):
+        result = TextApi().post()
+        assert isinstance(result, Response)
+        with result, pytest.raises((AudioProviderError, InvokeError)) as failure:
+            result.get_data()
+        assert "private_marker" not in "".join(traceback.format_exception(failure.value))
+        assert closed
+    assert "private_marker" not in caplog.text
+    if kind != "mime":
+        [record] = [r for r in caplog.records if r.name == "services.app.audio.provider_gateway"]
+        attributes = record.__dict__["attributes"]
+        assert attributes["stage"] == "tts_stream"
+        assert attributes["app_id"] == "app-1"
+        if kind == "authorization":
+            assert attributes["error_type"] == "InvokeAuthorizationError"
+        else:
+            assert attributes["error_type"] == "ValueError"
+            assert attributes["cause_type"] == "PluginDaemonInnerError"
+        assert record.exc_info is None

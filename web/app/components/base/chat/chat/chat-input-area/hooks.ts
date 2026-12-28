@@ -24,9 +24,9 @@ export const useTextAreaHeight = () => {
     }
   }, [])
 
-  const handleTextareaResize = useCallback(() => {
+  const handleTextareaResize = () => {
     handleComputeHeight()
-  }, [handleComputeHeight])
+  }
 
   return {
     wrapperRef,

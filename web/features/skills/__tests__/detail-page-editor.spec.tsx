@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   createSkillDetail,
   getFileTreeButton,
@@ -13,8 +13,10 @@ const mocks = getMocks()
 
 describe('SkillDetailPage editor', () => {
   beforeEach(resetDetailPageFixture)
+  afterEach(() => vi.restoreAllMocks())
 
   it('does not render the markdown editor before external file content loads', async () => {
+    const user = userEvent.setup()
     mocks.fetchSkillFileBlob.mockImplementation(() => new Promise<Blob>(() => undefined))
     mocks.skillDetail = createSkillDetail({
       files: [
@@ -34,8 +36,10 @@ describe('SkillDetailPage editor', () => {
     })
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
-    fireEvent.click(getFileTreeButton('references/guide.md'))
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
+    await user.click(getFileTreeButton('references/guide.md'))
 
     await waitFor(() => {
       expect(mocks.fetchSkillFileBlob).toHaveBeenCalledOnce()
@@ -66,7 +70,9 @@ describe('SkillDetailPage editor', () => {
 
     renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     await user.click(getFileTreeButton('references/guide.md'))
 
     expect(await screen.findByText('# Loaded guide')).toBeInTheDocument()
@@ -90,33 +96,41 @@ describe('SkillDetailPage editor', () => {
     expect(mocks.saveDraftFileMutationFn).not.toHaveBeenCalled()
   })
 
-  it('does not render the code editor when external file content fails to load', async () => {
-    mocks.fetchSkillFileBlob.mockRejectedValue(new Error('content unavailable'))
-    mocks.skillDetail = createSkillDetail({
-      files: [
-        ...createSkillDetail().files!,
-        {
-          id: 'file-2',
-          path: 'scripts/action.ts',
-          kind: 'file',
-          storage: 'tool_file',
-          mime_type: 'text/typescript',
-          content: null,
-          tool_file_id: 'tool-file-action',
-          size: 128,
-          hash: 'hash-2',
-        },
-      ],
-    })
-    renderSkillDetailPage()
+  it.each(['content unavailable', ''])(
+    'shows the text load error %j without opening the code editor',
+    async (message) => {
+      const user = userEvent.setup()
+      mocks.fetchSkillFileBlob.mockRejectedValue(new Error(message))
+      mocks.skillDetail = createSkillDetail({
+        files: [
+          ...createSkillDetail().files!,
+          {
+            id: 'file-2',
+            path: 'scripts/action.ts',
+            kind: 'file',
+            storage: 'tool_file',
+            mime_type: 'text/typescript',
+            content: null,
+            tool_file_id: 'tool-file-action',
+            size: 128,
+            hash: 'hash-2',
+          },
+        ],
+      })
+      renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
-    fireEvent.click(getFileTreeButton('scripts/action.ts'))
+      await screen.findByRole('button', {
+        name: 'skill.skillManagement.detail.builder.close',
+      })
+      await user.click(getFileTreeButton('scripts/action.ts'))
 
-    expect(await screen.findByText('skill.skillManagement.detail.loadFailed')).toBeInTheDocument()
-    expect(screen.queryByLabelText('code-editor')).not.toBeInTheDocument()
-    expect(mocks.saveDraftFileMutationFn).not.toHaveBeenCalled()
-  })
+      expect(
+        await screen.findByText(message || 'skill.skillManagement.detail.loadFailed'),
+      ).toBeInTheDocument()
+      expect(screen.queryByLabelText('code-editor')).not.toBeInTheDocument()
+      expect(mocks.saveDraftFileMutationFn).not.toHaveBeenCalled()
+    },
+  )
 
   it('renders CSV files as a table preview', async () => {
     const user = userEvent.setup()
@@ -139,7 +153,9 @@ describe('SkillDetailPage editor', () => {
 
     renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     await user.click(getFileTreeButton('references/refunds.csv'))
 
     expect(screen.getByRole('columnheader', { name: 'Policy' })).toBeInTheDocument()
@@ -170,7 +186,9 @@ describe('SkillDetailPage editor', () => {
 
     renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     await user.click(getFileTreeButton('assets/archive.bin'))
 
     expect(screen.getByText('skill.skillManagement.detail.previewUnsupported')).toBeInTheDocument()
@@ -205,7 +223,9 @@ describe('SkillDetailPage editor', () => {
 
     renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     await user.click(getFileTreeButton('assets/archive.bin'))
     await user.click(
       screen.getByRole('button', { name: /skill\.skillManagement\.detail\.downloadFile/ }),
@@ -221,9 +241,9 @@ describe('SkillDetailPage editor', () => {
     })
   })
 
-  it('shows a toast when downloading a binary file fails', async () => {
+  it.each(['download failed', ''])('reports the binary download error %j once', async (message) => {
     const user = userEvent.setup()
-    mocks.fetchSkillFileBlob.mockRejectedValue(new Error('download failed'))
+    mocks.fetchSkillFileBlob.mockRejectedValue(new Error(message))
     mocks.skillDetail = createSkillDetail({
       files: [
         ...createSkillDetail().files!,
@@ -243,14 +263,18 @@ describe('SkillDetailPage editor', () => {
 
     renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     await user.click(getFileTreeButton('assets/archive.bin'))
     await user.click(
       screen.getByRole('button', { name: /skill\.skillManagement\.detail\.downloadFile/ }),
     )
 
     await waitFor(() => {
-      expect(mocks.toastError).toHaveBeenCalledWith('skill.skillManagement.detail.loadFailed')
+      expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith(
+        message || 'skill.skillManagement.detail.loadFailed',
+      )
     })
   })
 
@@ -282,12 +306,13 @@ describe('SkillDetailPage editor', () => {
 
     const { unmount } = renderSkillDetailPage({ strict: true })
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     await user.click(getFileTreeButton('assets/logo.png'))
 
     const preview = await screen.findByAltText('assets/logo.png')
     const activePreviewUrl = createObjectURL.mock.results.at(-1)?.value
-    expect(preview).toBeInTheDocument()
     expect(preview).toHaveAttribute('src', activePreviewUrl)
     expect(revokeObjectURL).not.toHaveBeenCalledWith(activePreviewUrl)
     expect(mocks.fetchSkillFileBlob).toHaveBeenCalledWith({
@@ -302,33 +327,40 @@ describe('SkillDetailPage editor', () => {
     revokeObjectURL.mockRestore()
   })
 
-  it('shows an image preview error when the tool file blob cannot be loaded', async () => {
-    const user = userEvent.setup()
-    mocks.fetchSkillFileBlob.mockRejectedValue(new Error('preview unavailable'))
-    mocks.skillDetail = createSkillDetail({
-      files: [
-        ...createSkillDetail().files!,
-        {
-          id: 'file-image',
-          path: 'assets/logo.png',
-          kind: 'file',
-          storage: 'tool_file',
-          mime_type: 'image/png',
-          content: null,
-          tool_file_id: 'tool-file-image',
-          size: 128,
-          hash: 'hash-image',
-        },
-      ],
-    })
+  it.each(['preview unavailable', ''])(
+    'shows the image preview error %j inline',
+    async (message) => {
+      const user = userEvent.setup()
+      mocks.fetchSkillFileBlob.mockRejectedValue(new Error(message))
+      mocks.skillDetail = createSkillDetail({
+        files: [
+          ...createSkillDetail().files!,
+          {
+            id: 'file-image',
+            path: 'assets/logo.png',
+            kind: 'file',
+            storage: 'tool_file',
+            mime_type: 'image/png',
+            content: null,
+            tool_file_id: 'tool-file-image',
+            size: 128,
+            hash: 'hash-image',
+          },
+        ],
+      })
 
-    renderSkillDetailPage()
+      renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
-    await user.click(getFileTreeButton('assets/logo.png'))
+      await screen.findByRole('button', {
+        name: 'skill.skillManagement.detail.builder.close',
+      })
+      await user.click(getFileTreeButton('assets/logo.png'))
 
-    expect(await screen.findByText('skill.skillManagement.detail.loadFailed')).toBeInTheDocument()
-  })
+      expect(
+        await screen.findByText(message || 'skill.skillManagement.detail.loadFailed'),
+      ).toBeInTheDocument()
+    },
+  )
 
   it('keeps line breaks typed in the live markdown editor', async () => {
     const user = userEvent.setup()
@@ -360,7 +392,7 @@ describe('SkillDetailPage editor', () => {
 
     await user.click(liveEditor)
     expect(fireEvent.keyDown(liveEditor, { key: 'Enter', isComposing: true })).toBe(true)
-    expect(liveEditor).toHaveTextContent('')
+    expect(liveEditor.textContent).toBe('')
     await user.type(liveEditor, 'First line{Enter}Second line')
     await user.click(
       screen.getByRole('button', { name: 'skill.skillManagement.detail.publishUpdate' }),
@@ -377,4 +409,47 @@ describe('SkillDetailPage editor', () => {
       )
     })
   }, 15000)
+
+  it('preserves the selected markdown mode across file switches', async () => {
+    const user = userEvent.setup()
+    mocks.skillDetail = createSkillDetail({
+      files: [
+        ...createSkillDetail().files!,
+        {
+          id: 'file-2',
+          path: 'references/guide.md',
+          kind: 'file',
+          storage: 'text',
+          mime_type: 'text/markdown',
+          content: '# Guide content',
+          tool_file_id: null,
+          size: 15,
+          hash: 'hash-2',
+        },
+      ],
+    })
+
+    renderSkillDetailPage()
+
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
+    await user.click(
+      screen.getByRole('radio', { name: 'skill.skillManagement.detail.markdownSourceMode' }),
+    )
+    expect(
+      screen.getByRole('radio', { name: 'skill.skillManagement.detail.markdownSourceMode' }),
+    ).toBeChecked()
+
+    await user.click(getFileTreeButton('references/guide.md'))
+    expect(
+      await screen.findByRole('radio', { name: 'skill.skillManagement.detail.markdownSourceMode' }),
+    ).toBeChecked()
+    expect(screen.getByDisplayValue('# Guide content')).toBeInTheDocument()
+
+    await user.click(getFileTreeButton('SKILL.md'))
+    expect(
+      await screen.findByRole('radio', { name: 'skill.skillManagement.detail.markdownSourceMode' }),
+    ).toBeChecked()
+  })
 })
