@@ -10,6 +10,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { npmPackage, packageVersion } from '../../site/links'
 import { findNavigationEntry } from '../../site/navigation'
 import { DocsMain, DocsShell } from '../layout'
 import { PageActions } from '../page-chrome'
@@ -94,6 +95,11 @@ describe('DocsShell layout', () => {
       0,
     )
     expect(textRect(sideActive).left).toBeCloseTo(logo.getBoundingClientRect().left, 0)
+
+    const npmLink = page.getByRole('link', { name: `npm ${packageVersion} package` })
+    await expect.element(npmLink).toBeVisible()
+    await expect.element(npmLink).toHaveAttribute('href', npmPackage)
+    expect(npmLink.element().textContent).toContain(packageVersion)
   })
 
   it('keeps SideNav item pills and long TOC labels clear of their scrollbars', async () => {

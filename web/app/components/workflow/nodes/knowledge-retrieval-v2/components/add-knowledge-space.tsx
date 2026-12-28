@@ -1,7 +1,6 @@
-'use client'
-
-import type { FC } from 'react'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { KnowledgeRetrievalV2SpaceSummary } from '../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -15,6 +14,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -26,13 +26,12 @@ import { canBindControlSpace, toControlSpaceSummary } from '../config-helpers'
 const SPACE_PAGE_SIZE = 50
 const MAX_CONTROL_SPACES = 10
 
-type Props = Readonly<{
-  modal?: boolean
+type Props = Pick<DialogProps, 'modal'> & {
   onChange: (spaces: KnowledgeRetrievalV2SpaceSummary[]) => void
   selectedSpaces: KnowledgeRetrievalV2SpaceSummary[]
-}>
+}
 
-const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
+const AddKnowledgeSpace = ({ modal, onChange, selectedSpaces }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const [isOpen, setIsOpen] = useState(false)
   const selectedIds = useMemo(
@@ -65,30 +64,26 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
       ]),
     [selectedSpaces, spaces],
   )
-  const selectedDraftSpaces = useMemo(
-    () =>
-      draftIds.map(
-        (controlSpaceId) =>
-          summaryMap.get(controlSpaceId) ?? {
-            control_space_id: controlSpaceId,
-            name: controlSpaceId,
-          },
-      ),
-    [draftIds, summaryMap],
+  const selectedDraftSpaces = draftIds.map(
+    (controlSpaceId) =>
+      summaryMap.get(controlSpaceId) ?? {
+        control_space_id: controlSpaceId,
+        name: controlSpaceId,
+      },
   )
 
-  const close = useCallback(() => {
+  const close = () => {
     setDraftIds(selectedIds)
     setIsOpen(false)
-  }, [selectedIds])
+  }
 
-  const toggleSpace = useCallback((controlSpaceId: string) => {
+  const toggleSpace = (controlSpaceId: string) => {
     setDraftIds((current) => {
       if (current.includes(controlSpaceId)) return current.filter((id) => id !== controlSpaceId)
       if (current.length >= MAX_CONTROL_SPACES) return current
       return [...current, controlSpaceId]
     })
-  }, [])
+  }
 
   const confirm = useCallback(() => {
     onChange(selectedDraftSpaces)
@@ -115,7 +110,7 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
           if (!open) close()
         }}
       >
-        <DialogContent backdropProps={{ forceRender: true }} className="w-100">
+        <DialogContent className="w-100">
           <DialogHeader>
             <DialogTitle>
               {t(($) => $['nodes.knowledgeRetrievalV2.selectTitle'], { ns: 'workflow' })}
@@ -147,7 +142,7 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
                     {t(($) => $['nodes.knowledgeRetrievalV2.loadSpacesError'], { ns: 'workflow' })}
                   </p>
                   <Button
-                    size="small"
+                    size="sm"
                     loading={spacesQuery.isFetching}
                     onClick={() => void spacesQuery.refetch()}
                   >
@@ -197,14 +192,11 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
                             {summary.name}
                           </span>
                           {unavailable && (
-                            <span
-                              id={`${rowId}-status`}
-                              className="ms-1 shrink-0 rounded-md border border-divider-deep px-1 text-xs leading-4.5 text-text-tertiary"
-                            >
+                            <Badge id={`${rowId}-status`} size="md" className="ms-1">
                               {t(($) => $['nodes.knowledgeRetrievalV2.unavailable'], {
                                 ns: 'workflow',
                               })}
-                            </span>
+                            </Badge>
                           )}
                           <Checkbox
                             id={rowId}
@@ -219,7 +211,11 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
                       )
                     })}
                   </Fieldset>
-                  {spacesQuery.isFetchingNextPage && <LoadingPlaceholder />}
+                  {spacesQuery.isFetchingNextPage && (
+                    <div className="flex w-full items-center justify-center">
+                      <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
+                    </div>
+                  )}
                   {spacesQuery.isFetchNextPageError && !spacesQuery.isFetchingNextPage && (
                     <div
                       role="alert"
@@ -230,7 +226,7 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
                           ns: 'workflow',
                         })}
                       </p>
-                      <Button size="small" onClick={() => void spacesQuery.fetchNextPage()}>
+                      <Button size="sm" onClick={() => void spacesQuery.fetchNextPage()}>
                         {t(($) => $['operation.retry'], { ns: 'common' })}
                       </Button>
                     </div>

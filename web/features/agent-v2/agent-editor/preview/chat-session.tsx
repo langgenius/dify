@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { ReactNode, Ref } from 'react'
 import type {
@@ -12,6 +10,7 @@ import type { ChatItem, ChatItemInTree, OnSend } from '@/app/components/base/cha
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { SpeechToTextTarget } from '@/app/components/base/voice-input/types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -20,11 +19,12 @@ import { agentComposerDraftAtom } from '@/features/agent-v2/agent-composer/store
 import { agentComposerModelAtom } from '@/features/agent-v2/agent-composer/store-modules/model'
 import { agentComposerPromptAtom } from '@/features/agent-v2/agent-composer/store-modules/prompt'
 import { deploymentEditionAtom } from '@/features/system-features/state'
+import { consoleQuery } from '@/service/console'
 import { buildChatConfig, getAgentSoulInputs, getAgentSoulInputsForm } from './chat-config'
 import { AgentPreviewChatConversation } from './chat-conversation'
 import styles from './chat-layout.module.css'
 
-const chatContentClassName = 'w-full max-w-150 min-[1920px]:max-w-200 min-[2560px]:max-w-240'
+const chatContentClassName = 'w-full max-w-150 min-[1920px]:max-w-200 2k:max-w-240'
 
 export function AgentPreviewChatSession({
   conversationSessionKey,
@@ -32,6 +32,7 @@ export function AgentPreviewChatSession({
   answerActionPosition,
   agentName,
   agentSoulConfig,
+  canReadCallAgentReferences,
   clearChatList,
   controllerRef,
   conversationId,
@@ -57,6 +58,7 @@ export function AgentPreviewChatSession({
   answerActionPosition?: AgentChatRuntimeProps['answerActionPosition']
   agentName?: AgentChatRuntimeProps['agentName']
   agentSoulConfig?: AgentSoulConfig
+  canReadCallAgentReferences?: boolean
   clearChatList: boolean
   controllerRef?: Ref<AgentPreviewChatController>
   conversationId?: string | null
@@ -81,16 +83,18 @@ export function AgentPreviewChatSession({
   const prompt = useAtomValue(agentComposerPromptAtom)
   const currentModel = useAtomValue(agentComposerModelAtom)
   const composerDraft = useAtomValue(agentComposerDraftAtom)
-  const config = useMemo(
-    () =>
-      buildChatConfig({
-        agentSoulConfig,
-        currentModel,
-        prompt,
-      }),
-    [agentSoulConfig, currentModel, prompt],
+  const { data: fileUploadConfig, isPending: isFileUploadConfigPending } = useQuery(
+    consoleQuery.files.upload.get.queryOptions({
+      enabled: !!agentSoulConfig?.app_features?.file_upload?.enabled,
+    }),
   )
-  const inputsForm = useMemo(() => getAgentSoulInputsForm(agentSoulConfig), [agentSoulConfig])
+  const config = buildChatConfig({
+    agentSoulConfig,
+    currentModel,
+    fileUploadConfig,
+    prompt,
+  })
+  const inputsForm = getAgentSoulInputsForm(agentSoulConfig)
   const inputs = useMemo(() => getAgentSoulInputs(inputsForm), [inputsForm])
   const conversationRef = useRef<AgentPreviewChatController>(null)
   const [runtimeState, setRuntimeState] = useState<AgentPreviewChatRuntimeState>(() => ({
@@ -98,7 +102,7 @@ export function AgentPreviewChatSession({
     isResponding: false,
     isSendPending: false,
   }))
-  const handleRuntimeStateChange = useCallback((nextState: AgentPreviewChatRuntimeState) => {
+  const handleRuntimeStateChange = (nextState: AgentPreviewChatRuntimeState) => {
     setRuntimeState((currentState) => {
       if (
         currentState.isEmptyChat === nextState.isEmptyChat &&
@@ -109,7 +113,7 @@ export function AgentPreviewChatSession({
 
       return nextState
     })
-  }, [])
+  }
   const handleInputSend: OnSend = useCallback(
     (
       message: string,
@@ -161,7 +165,7 @@ export function AgentPreviewChatSession({
       autoFocus={isEmptyChat ? inputAutoFocus : undefined}
       sendButtonLoading={sendButtonLoading}
       showFileUpload={false}
-      visionConfig={config.file_upload}
+      visionConfig={isFileUploadConfigPending ? undefined : config.file_upload}
       speechToTextConfig={config.speech_to_text}
       speechToTextTarget={speechToTextTarget}
       onBeforeSpeechToText={onBeforeSpeechToText}
@@ -189,6 +193,7 @@ export function AgentPreviewChatSession({
           answerActionPosition={answerActionPosition}
           agentSoulConfig={agentSoulConfig}
           chatContentClassName={chatContentClassName}
+          canReadCallAgentReferences={canReadCallAgentReferences}
           clearChatList={clearChatList}
           config={config}
           conversationId={conversationId}

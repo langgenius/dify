@@ -1,11 +1,8 @@
-'use client'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
-import { PlusIcon } from '@heroicons/react/20/solid'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiInformation2Line } from '@remixicon/react'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useCallback, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppTypeIcon, AppTypeLabel } from '@/app/components/app/type-selector'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -31,7 +28,7 @@ const AppCard = ({ app, canCreate, onCreate, onPreview }: AppCardProps) => {
   const appMode = appBasicInfo?.mode ?? ''
 
   const canViewApp = deploymentEdition === 'CLOUD'
-  const handleShowTryAppPanel = useCallback(() => {
+  const handleShowTryAppPanel = () => {
     trackEvent('preview_template', {
       template_id: app.app_id,
       template_name: appName,
@@ -40,13 +37,9 @@ const AppCard = ({ app, canCreate, onCreate, onPreview }: AppCardProps) => {
       page: 'studio',
     })
     onPreview()
-  }, [onPreview, app, appName, appMode])
+  }
   return (
-    <div
-      className={cn(
-        'group relative flex h-33 flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-4 shadow-xs hover:shadow-lg',
-      )}
-    >
+    <div className="group relative flex h-33 flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-4 shadow-xs hover:shadow-lg">
       <div className="flex shrink-0 grow-0 items-center gap-3 pb-2">
         <div className="relative shrink-0">
           <AppIcon size="large" icon={appBasicInfo} />
@@ -73,20 +66,16 @@ const AppCard = ({ app, canCreate, onCreate, onPreview }: AppCardProps) => {
         <div className="line-clamp-3">{app.description}</div>
       </div>
       {(canCreate || canViewApp) && (
-        <div
-          className={cn(
-            'pointer-events-none absolute inset-s-0 inset-e-0 bottom-0 flex bg-linear-to-t from-components-panel-gradient-2 from-[60.27%] to-transparent p-4 pt-8 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100',
-          )}
-        >
+        <div className="pointer-events-none absolute inset-s-0 inset-e-0 bottom-0 flex bg-linear-to-t from-components-panel-gradient-2 from-[60.27%] to-transparent p-4 pt-8 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
           <div
             className={cn(
-              'grid h-8 w-full grid-cols-1 items-center space-x-2',
+              'grid h-8 w-full grid-cols-1 items-center gap-2',
               canCreate && canViewApp && 'grid-cols-2',
             )}
           >
             {canCreate && (
               <Button variant="primary" aria-labelledby={`${id}-use ${id}-name`} onClick={onCreate}>
-                <PlusIcon aria-hidden="true" className="size-4" />
+                <span aria-hidden="true" className="i-ri-add-line size-4" />
                 <span id={`${id}-use`} className="text-xs">
                   {t(($) => $['newApp.useTemplate'], { ns: 'app' })}
                 </span>
@@ -94,7 +83,7 @@ const AppCard = ({ app, canCreate, onCreate, onPreview }: AppCardProps) => {
             )}
             {canViewApp && (
               <Button aria-labelledby={`${id}-details ${id}-name`} onClick={handleShowTryAppPanel}>
-                <RiInformation2Line aria-hidden="true" className="size-4" />
+                <span aria-hidden="true" className="i-ri-information-2-line size-4" />
                 <span id={`${id}-details`}>{t(($) => $['appCard.try'], { ns: 'explore' })}</span>
               </Button>
             )}

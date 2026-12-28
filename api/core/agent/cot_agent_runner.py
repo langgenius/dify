@@ -41,6 +41,14 @@ class ActionDict(TypedDict):
     action_input: dict[str, Any] | str
 
 
+class CotAgentRequestMetadata(TypedDict):
+    """Credit-usage metadata attached to a CoT agent model request."""
+
+    app_id: str
+    app_type: CreditUsageAppType
+    created_by: CreditUsageCreatedBy
+
+
 class CotAgentRunner(BaseAgentRunner, ABC):
     _is_first_iteration = True
     _ignore_observation_providers = ["wenxin"]
@@ -139,7 +147,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
             session.close()
 
             # invoke model
-            request_metadata: dict[str, object] = {
+            request_metadata: CotAgentRequestMetadata = {
                 "app_id": self.app_config.app_id,
                 "app_type": CreditUsageAppType.AGENT,
                 "created_by": CreditUsageCreatedBy.APP,

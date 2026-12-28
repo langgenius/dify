@@ -16,6 +16,7 @@ from core.tools.entities.tool_entities import (
     ToolProviderIdentity,
     ToolProviderType,
 )
+from core.tools.errors import ToolNotFoundError
 from core.tools.mcp_tool.tool import MCPTool
 from models.tools import MCPToolProvider
 from services.tools.tools_transform_service import ToolTransformService
@@ -169,7 +170,7 @@ class MCPToolProviderController(ToolProviderController[ToolProviderEntityWithPlu
         )
 
         if not tool_entity:
-            raise ValueError(f"Tool with name {tool_name} not found")
+            raise ToolNotFoundError(f"Tool with name {tool_name} not found")
 
         return MCPTool(
             entity=tool_entity,

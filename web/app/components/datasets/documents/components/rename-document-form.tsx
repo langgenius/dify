@@ -1,4 +1,3 @@
-'use client'
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { Ref } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
@@ -16,9 +15,10 @@ import { Input } from '@langgenius/dify-ui/input'
 import { useIsMutating, useMutation } from '@tanstack/react-query'
 import { useImperativeHandle } from 'react'
 import { useTranslation } from 'react-i18next'
+import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { documentRenameFilter } from '@/service/datasets'
+import { getErrorMessage } from '@/utils/error-message'
 
 export type DocumentToRename = Pick<DocumentWithSegmentsResponse, 'id' | 'name'>
 
@@ -57,8 +57,7 @@ export function RenameDocumentForm({
             },
             {
               onSuccess: onRenamed,
-              onError: (error) =>
-                toast.error(error instanceof Error ? error.message : String(error)),
+              onError: (error) => toast.error(getErrorMessage(error) ?? String(error)),
             },
           )
         }}
@@ -70,7 +69,7 @@ export function RenameDocumentForm({
                 {t(($) => $['list.table.name'], { ns: 'datasetDocuments' })}
               </FieldLabel>
               <Input
-                className="h-10"
+                size="lg"
                 defaultValue={document.name}
                 placeholder={t(($) => $['placeholder.input'], { ns: 'common' })}
               />

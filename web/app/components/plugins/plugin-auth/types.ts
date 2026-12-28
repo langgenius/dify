@@ -1,5 +1,5 @@
-import type { CollectionProviderType } from '../../tools/types'
 import type { PluginDetail } from '../types'
+import type { CollectionProviderType } from '@/app/components/tools/types'
 
 export const AuthCategory = {
   tool: 'tool',

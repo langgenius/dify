@@ -1,17 +1,14 @@
-'use client'
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
-import type { FC } from 'react'
 import type { ToolWithProvider } from '../../types'
 import type { ToolDefaultValue } from '../types'
 import type { Tool } from '@/app/components/tools/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { PreviewCardTrigger } from '@langgenius/dify-ui/preview-card'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { getProviderReference } from '@/utils/provider-reference'
 import { basePath } from '@/utils/var'
 import BlockIcon from '../../block-icon'
@@ -40,31 +37,23 @@ export type ToolActionPreviewPayload = {
 
 export type ToolActionPreviewCardHandle = PreviewCardHandle<ToolActionPreviewPayload>
 
-type Props = Readonly<{
+type Props = {
   provider: ToolWithProvider
   payload: Tool
   previewCardHandle: ToolActionPreviewCardHandle
   disabled?: boolean
   isAdded?: boolean
   onSelect: (type: BlockEnum, tool: ToolDefaultValue) => void
-}>
+}
 
-const ToolItem: FC<Props> = ({
-  provider,
-  payload,
-  previewCardHandle,
-  onSelect,
-  disabled,
-  isAdded,
-}) => {
+const ToolItem = ({ provider, payload, previewCardHandle, onSelect, disabled, isAdded }: Props) => {
   const { t } = useTranslation(['tools'])
 
   const language = useGetLanguage()
-  const previewDescriptionId = React.useId()
+  const previewDescriptionId = useId()
   const previewDescription = payload.description[language]
-  const normalizedIcon = useMemo<ToolWithProvider['icon']>(() => {
-    return normalizeProviderIcon(provider.icon) ?? provider.icon
-  }, [provider.icon])
+  const normalizedIcon: ToolWithProvider['icon'] =
+    normalizeProviderIcon(provider.icon) ?? provider.icon
   const normalizedIconDark = useMemo(() => {
     if (!provider.icon_dark) return undefined
     return normalizeProviderIcon(provider.icon_dark) ?? provider.icon_dark
@@ -72,7 +61,7 @@ const ToolItem: FC<Props> = ({
   const row = (
     <Button
       variant="ghost"
-      size="medium"
+      size="md"
       aria-describedby={previewDescription ? previewDescriptionId : undefined}
       disabled={disabled}
       className="w-full justify-between ps-5.25 pe-1 text-start focus-visible:-outline-offset-2 disabled:cursor-default"
@@ -170,4 +159,4 @@ export function ToolActionPreviewCard({ payload }: ToolActionPreviewCardProps) {
   )
 }
 
-export default React.memo(ToolItem)
+export default memo(ToolItem)

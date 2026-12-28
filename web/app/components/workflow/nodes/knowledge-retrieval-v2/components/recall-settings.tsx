@@ -1,20 +1,18 @@
-'use client'
-
-import type { FC } from 'react'
 import type { KnowledgeRetrievalV2Mode, KnowledgeRetrievalV2RerankingModel } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ScoreThresholdItem from '@/app/components/base/param-item/score-threshold-item'
 import TopKItem from '@/app/components/base/param-item/top-k-item'
@@ -26,7 +24,7 @@ import { KNOWLEDGE_RETRIEVAL_V2_TOP_N_MAX } from '../constants'
 const i18nPrefix = 'nodes.knowledgeRetrievalV2'
 const DEFAULT_SCORE_THRESHOLD = 0.5
 
-type Props = Readonly<{
+type Props = {
   mode?: KnowledgeRetrievalV2Mode
   onModeChange: (mode?: KnowledgeRetrievalV2Mode) => void
   onRerankingModelChange: (model?: KnowledgeRetrievalV2RerankingModel) => void
@@ -36,9 +34,9 @@ type Props = Readonly<{
   rerankingModel?: KnowledgeRetrievalV2RerankingModel
   scoreThreshold?: number | null
   topK: number
-}>
+}
 
-const RecallSettings: FC<Props> = ({
+const RecallSettings = ({
   mode,
   onModeChange,
   onRerankingModelChange,
@@ -48,17 +46,14 @@ const RecallSettings: FC<Props> = ({
   rerankingModel,
   scoreThreshold,
   topK,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow', 'dataset', 'common', 'modelProvider'])
   const { currentModel, currentProvider, modelList } =
     useModelListAndDefaultModelAndCurrentProviderAndModel(ModelTypeEnum.rerank)
-  const systemModel = useMemo(
-    () =>
-      currentProvider && currentModel
-        ? { provider: currentProvider.provider, model: currentModel.model }
-        : undefined,
-    [currentModel, currentProvider],
-  )
+  const systemModel =
+    currentProvider && currentModel
+      ? { provider: currentProvider.provider, model: currentModel.model }
+      : undefined
   const selectedModel = rerankingModel ?? systemModel
   const modes: Array<{ label: string; value: KnowledgeRetrievalV2Mode | 'space-default' }> = [
     {
@@ -79,7 +74,7 @@ const RecallSettings: FC<Props> = ({
         render={
           <Button
             variant="ghost"
-            size="small"
+            size="sm"
             className="data-popup-open:bg-components-button-ghost-bg-hover"
           >
             <span aria-hidden className="i-ri-equalizer-2-line size-3.5" />
@@ -120,7 +115,7 @@ const RecallSettings: FC<Props> = ({
                   </span>
                 ) : (
                   <Button
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={() => onRerankingModelChange(undefined)}
                   >
@@ -158,7 +153,10 @@ const RecallSettings: FC<Props> = ({
                 <SelectLabel className="mb-1 block py-0 system-sm-semibold">
                   {t(($) => $[`${i18nPrefix}.mode.title`], { ns: 'workflow' })}
                 </SelectLabel>
-                <SelectTrigger className="w-full">{selectedMode.label}</SelectTrigger>
+                <SelectTrigger>
+                  <SelectValue>{selectedMode.label}</SelectValue>
+                  <SelectIcon />
+                </SelectTrigger>
                 <SelectContent>
                   {modes.map((item) => (
                     <SelectItem key={item.value} value={item.value}>

@@ -20,6 +20,7 @@ async function renderNotice(plan: 'sandbox' | 'professional') {
   return onUrlUpdate
 }
 
+// spec: knowledge-documents/sandbox-workspace-selects-two-files
 it('shows the free upload constraints and opens the existing pricing flow from the keyboard', async () => {
   const onUrlUpdate = await renderNotice('sandbox')
   await expect.element(page.getByText('billing.upgrade.uploadMultiplePages.title')).toBeVisible()

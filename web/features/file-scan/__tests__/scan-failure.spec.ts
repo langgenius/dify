@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { TFunction } from 'i18next'
 import type { FileScanFailure } from '../scan-failure'
 import { ORPCError } from '@orpc/client'
@@ -36,6 +38,7 @@ function failure(overrides: Partial<FileScanFailure>): FileScanFailure {
 }
 
 describe('fileScanFailureFromError', () => {
+  // spec: knowledge-documents/file-cannot-be-scanned
   it('reads the structured reason of a scan rejection', () => {
     expect(
       fileScanFailureFromError(
@@ -118,11 +121,11 @@ describe('fileScanFailureMessage', () => {
     ],
     [
       { code: 'file_scan_provider_auth_failed' },
-      'The credentials for the scanner “Office scanner” are invalid, so report.pdf was not processed. Ask a workspace admin to update them.',
+      'The credentials for “Office scanner” are invalid, so report.pdf was not processed. Ask the person who manages this scanner to update the credentials, then retry.',
     ],
     [
       { code: 'file_scan_provider_quota_exceeded' },
-      'The scanner “Office scanner” has used up its quota, so report.pdf was not processed. Contact a workspace admin.',
+      'The scanner “Office scanner” has run out of quota, so report.pdf was not processed. Ask the person who manages this scanner to check the quota.',
     ],
     [
       { code: 'file_scan_provider_missing', providerName: undefined },

@@ -17,5 +17,5 @@ export const FileContextProvider = ({ children, value, onChange }: FileProviderP
     }
   }, [store])
 
-  return <FileContext.Provider value={store}>{children}</FileContext.Provider>
+  return <FileContext value={store}>{children}</FileContext>
 }
