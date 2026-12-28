@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import app
 from configs import dify_config
-from extensions.ext_database import db
+from core.db.session_factory import get_session_maker
 from models.model import (
     AppAnnotationHitHistory,
     Conversation,
@@ -49,7 +49,7 @@ def clean_workflow_runlogs_precise() -> None:
 
     retention_days = dify_config.WORKFLOW_LOG_RETENTION_DAYS
     cutoff_date = datetime.datetime.now() - datetime.timedelta(days=retention_days)
-    session_factory = sessionmaker(db.engine, expire_on_commit=False)
+    session_factory = get_session_maker()
     workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_factory)
     workflow_ids = _get_specific_workflow_ids()
     workflow_ids_filter = workflow_ids or None
