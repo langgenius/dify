@@ -1,6 +1,5 @@
-import type { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import type { ComponentProps } from 'react'
-import type { EventEmitterValue } from '@/context/event-emitter'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
@@ -13,23 +12,37 @@ import { PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER } from '@/app/components/ba
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 
-type Captures = {
-  eventEmitter: EventEmitter<EventEmitterValue> | null
-  events: EventEmitterValue[]
+const createCaptures = () => ({
+  onEmitter: vi.fn<(eventEmitter: EventEmitter<EventEmitterValue> | null) => void>(),
+  onEvent: vi.fn<(event: EventEmitterValue) => void>(),
+})
+
+type Captures = ReturnType<typeof createCaptures>
+
+const EventSubscription = ({
+  eventEmitter,
+  onEvent,
+}: {
+  eventEmitter: EventEmitter<EventEmitterValue>
+  onEvent: Captures['onEvent']
+}) => {
+  eventEmitter.useSubscription(onEvent)
+  return null
 }
 
-const EventProbe = ({ captures }: { captures: Captures }) => {
+const EventProbe = ({ onEmitter, onEvent }: Captures) => {
   const { eventEmitter } = useEventEmitterContextContext()
 
   useEffect(() => {
-    captures.eventEmitter = eventEmitter
-  }, [captures, eventEmitter])
+    onEmitter(eventEmitter)
+  }, [eventEmitter, onEmitter])
 
-  eventEmitter?.useSubscription((value) => {
-    captures.events.push(value)
-  })
-
-  return <button type="button">outside</button>
+  return (
+    <>
+      {eventEmitter && <EventSubscription eventEmitter={eventEmitter} onEvent={onEvent} />}
+      <button type="button">outside</button>
+    </>
+  )
 }
 
 const PromptEditorHarness = ({
@@ -37,7 +50,7 @@ const PromptEditorHarness = ({
   ...props
 }: ComponentProps<typeof PromptEditor> & { captures: Captures }) => (
   <EventEmitterContextProvider>
-    <EventProbe captures={captures} />
+    <EventProbe {...captures} />
     <PromptEditor {...props} />
   </EventEmitterContextProvider>
 )
@@ -50,7 +63,7 @@ describe('Base Prompt Editor Flow', () => {
   // Real prompt editor integration should emit block updates and transform editor updates into text output.
   describe('Editor Shell', () => {
     it('should render with the real editor, emit dataset/history events, and convert update events into text changes', async () => {
-      const captures: Captures = { eventEmitter: null, events: [] }
+      const captures = createCaptures()
       const onChange = vi.fn()
       const onFocus = vi.fn()
       const onBlur = vi.fn()
@@ -80,7 +93,7 @@ describe('Base Prompt Editor Flow', () => {
       expect(screen.getByText('Type prompt')).toBeInTheDocument()
 
       await waitFor(() => {
-        expect(captures.eventEmitter).not.toBeNull()
+        expect(captures.onEmitter.mock.lastCall?.[0]).toBeTruthy()
       })
 
       const editable = container.querySelector('[contenteditable="true"]') as HTMLElement
@@ -97,7 +110,7 @@ describe('Base Prompt Editor Flow', () => {
       })
 
       act(() => {
-        captures.eventEmitter?.emit({
+        captures.onEmitter.mock.lastCall?.[0]?.emit({
           type: PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER,
           instanceId: 'editor-1',
           payload: 'first line\nsecond line',
@@ -108,11 +121,11 @@ describe('Base Prompt Editor Flow', () => {
         expect(onChange).toHaveBeenCalledWith('first line\nsecond line')
       })
 
-      expect(captures.events).toContainEqual({
+      expect(captures.onEvent).toHaveBeenCalledWith({
         type: UPDATE_DATASETS_EVENT_EMITTER,
         payload: [{ id: 'ds-1', name: 'Dataset One', type: 'dataset' }],
       })
-      expect(captures.events).toContainEqual({
+      expect(captures.onEvent).toHaveBeenCalledWith({
         type: UPDATE_HISTORY_EVENT_EMITTER,
         payload: { user: 'user-role', assistant: 'assistant-role' },
       })
@@ -133,19 +146,19 @@ describe('Base Prompt Editor Flow', () => {
       )
 
       await waitFor(() => {
-        expect(captures.events).toContainEqual({
+        expect(captures.onEvent).toHaveBeenCalledWith({
           type: UPDATE_DATASETS_EVENT_EMITTER,
           payload: [{ id: 'ds-2', name: 'Dataset Two', type: 'dataset' }],
         })
       })
-      expect(captures.events).toContainEqual({
+      expect(captures.onEvent).toHaveBeenCalledWith({
         type: UPDATE_HISTORY_EVENT_EMITTER,
         payload: { user: 'user-next', assistant: 'assistant-next' },
       })
     })
 
     it('should display external updates while read-only', async () => {
-      const captures: Captures = { eventEmitter: null, events: [] }
+      const captures = createCaptures()
 
       render(
         <PromptEditorHarness
@@ -157,11 +170,11 @@ describe('Base Prompt Editor Flow', () => {
       )
 
       await waitFor(() => {
-        expect(captures.eventEmitter).not.toBeNull()
+        expect(captures.onEmitter.mock.lastCall?.[0]).toBeTruthy()
       })
 
       act(() => {
-        captures.eventEmitter?.emit({
+        captures.onEmitter.mock.lastCall?.[0]?.emit({
           type: PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER,
           instanceId: 'editor-2',
           payload: 'silent update',

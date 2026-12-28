@@ -1,5 +1,4 @@
-import type { TestNavigation } from '@/test/next-navigation'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
+import type { TestNavigation } from '@/test/navigation'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
@@ -7,11 +6,12 @@ import { render } from 'vitest-browser-react'
 import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, hold, route, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { basePath } from '@/utils/var'
 import CreateAppModal from '../index'
 
@@ -52,7 +52,7 @@ const fake = setupFakeApi(() => ({
     route('GET', 'origin', `${emojiCatalog}/messages.json`, () => emojiMessages),
   ],
   console: {
-    features: { get: () => zGetFeaturesResponse.parse({}) },
+    features: { get: () => createFeaturesFixture() },
     apps: {
       post: () =>
         createAppDetailFixture({
@@ -64,24 +64,24 @@ const fake = setupFakeApi(() => ({
   },
 }))
 
-async function renderModal({ quota = { size: 0, limit: 1 }, show = true } = {}) {
-  fake.console.features.get.mockReturnValue(zGetFeaturesResponse.parse({ apps: quota }))
+async function renderModal({ quota = { size: 0, limit: 1 }, open: initialOpen = true } = {}) {
+  fake.console.features.get.mockReturnValue(createFeaturesFixture({ apps: quota }))
   const { wrapper: Wrapper } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: 'CLOUD' },
     features: { apps: quota },
     accountProfile: { id: 'user-1' },
     workspacePermissionKeys: ['app.create_and_management'],
   })
-  function Owner({ forcedShow }: { forcedShow?: boolean }) {
-    const [open, setOpen] = useState(show)
+  function Owner({ forcedOpen }: { forcedOpen?: boolean }) {
+    const [open, setOpen] = useState(initialOpen)
     const [templates, setTemplates] = useState(false)
     return (
       <>
         <button onClick={() => setOpen(true)}>Open create app</button>
         {templates && <h1>App templates</h1>}
         <CreateAppModal
-          show={forcedShow ?? open}
-          onClose={() => setOpen(false)}
+          open={forcedOpen ?? open}
+          onOpenChange={setOpen}
           onCreateFromTemplate={() => {
             setOpen(false)
             setTemplates(true)
@@ -94,17 +94,17 @@ async function renderModal({ quota = { size: 0, limit: 1 }, show = true } = {}) 
   }
   navigation = createTestNavigation({ url: '/apps' })
   const { NavigationProvider } = navigation
-  const ui = (forcedShow?: boolean) => (
+  const ui = (forcedOpen?: boolean) => (
     <NavigationProvider>
       <Wrapper>
         <NuqsTestingAdapter>
-          <Owner forcedShow={forcedShow} />
+          <Owner forcedOpen={forcedOpen} />
         </NuqsTestingAdapter>
       </Wrapper>
     </NavigationProvider>
   )
   const view = await render(ui())
-  return { ...view, setShow: (value: boolean) => view.rerender(ui(value)) }
+  return { ...view, setOpen: (value: boolean) => view.rerender(ui(value)) }
 }
 const nameInput = () => page.getByRole('textbox', { name: 'app.newApp.name' })
 const createButton = () => page.getByRole('button', { name: /app\.newApp\.Create/ })
@@ -257,10 +257,10 @@ it('creates a beginner chat app with the selected icon color through the scoped 
 it('restores keyboard creation after closing and reopening the outer dialog with the icon picker open', async () => {
   const view = await renderModal()
   await page.getByRole('button', { name: 'app.iconPicker.title' }).click()
-  // The public show prop can hide the outer dialog while a nested overlay is open.
-  await view.setShow(false)
+  // The public open prop can hide the outer dialog while a nested overlay is open.
+  await view.setOpen(false)
   await expect.element(page.getByPlaceholder('app.iconPicker.search')).not.toBeInTheDocument()
-  await view.setShow(true)
+  await view.setOpen(true)
   await nameInput().fill('Reopened App')
   await submitShortcut()
   await expect
@@ -317,6 +317,10 @@ it('keeps an in-flight create request single-submission until it succeeds', asyn
   await pending.arrived
   expect(fake.console.apps.post).toHaveBeenCalledOnce()
   expect(navigation.router.push).not.toHaveBeenCalled()
+  await expect.element(page.getByRole('button', { name: 'app.newApp.Cancel' })).toBeDisabled()
+  await expect.element(page.getByRole('button', { name: 'app.newApp.noIdeaTip' })).toBeDisabled()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(dialog()).toBeVisible()
   pending.resolve(
     createAppDetailFixture({ id: 'slow-app', mode: 'advanced-chat', maintainer: 'user-1' }),
   )

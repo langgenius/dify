@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
-import time
 from dataclasses import dataclass
 from hashlib import sha256
+from time import sleep
 
 from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from clients.agent_backend.factory import allocate_execution_binding
+from core.agent.workspace import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from core.db.session_factory import session_factory
 from core.workflow.node_execution_process_data import (
     AGENT_SESSION_BRANCH_KEY,
@@ -26,11 +28,9 @@ from models.agent import (
     AgentWorkspaceOwnerType,
 )
 from models.workflow import WorkflowNodeExecutionModel
-from services.agent.workspace_service import (
-    AgentWorkspaceNotFoundError,
-    AgentWorkspaceService,
-    WorkspaceOwnerScope,
-)
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
+from services.agent.workspace_binding_store import CreatedWorkspaceBinding
+from services.agent.workspace_service import AgentWorkspaceService
 
 _CALLER_VISIBILITY_ATTEMPTS = 60
 _CALLER_VISIBILITY_INTERVAL_SECONDS = 0.05
@@ -55,15 +55,16 @@ def resolve_workflow_agent_workspace_owner_scope(
     Pre: caller identity and session policy have been validated. Missing run ID
     denotes a single-node preview, owned by its node execution instead.
     Post: enabled Chatflow nodes share their generation within one conversation;
-    disabled nodes share only the current run. Different generations cannot
-    share history or working files. Legacy keys and Workflow Tool scopes are
-    unchanged. This function performs no I/O.
+    disabled nodes share only the current run. Workflow Iteration paths
+    isolate history and files within the run. Empty paths retain legacy
+    Workflow keys. Workflow Tool scopes are unchanged. Performs no I/O.
     """
 
     owner_scope_key = f"{node_id}:{workflow_agent_binding_id}"
-    if conversation_id and workflow_tool_invocation_id is None and (session_generation or session_branch):
+    generation = session_generation if conversation_id else ""
+    if workflow_tool_invocation_id is None and (generation or session_branch):
         # Hash the whole generation key so even long node IDs fit the 255-byte ledger key.
-        generation_key = f"{owner_scope_key}:{session_generation}"
+        generation_key = f"{owner_scope_key}:{generation}"
         if session_branch:
             generation_key = f"{generation_key}:branch:{session_branch}"
         owner_scope_key = f"session:{sha256(generation_key.encode()).hexdigest()}"
@@ -140,10 +141,9 @@ class WorkflowAgentWorkspaceStore:
         scope: WorkspaceOwnerScope,
         agent_id: str,
     ) -> AgentWorkspaceBinding | None:
-        """Look up the participant that pins a Chatflow node's generation."""
+        """Return the active participant for this Agent and exact owner scope, if any."""
 
-        return AgentWorkspaceService.resolve_active_binding_for_scope(
-            session=session,
+        return AgentWorkspaceRepository(session=session).resolve_active_binding_for_scope(
             scope=scope,
             agent_id=agent_id,
         )
@@ -207,8 +207,7 @@ class WorkflowAgentWorkspaceStore:
                 session_generation=session_generation,
                 session_branch=session_branch,
             )
-            binding = AgentWorkspaceService.get_active_binding(
-                session=session,
+            binding = AgentWorkspaceRepository(session=session).get_active_binding(
                 tenant_id=tenant_id,
                 binding_id=binding_id,
                 expected_owner_scope=owner_scope,
@@ -238,8 +237,8 @@ class WorkflowAgentWorkspaceStore:
         """Allocate or recover the participant for a validated frozen scope.
 
         Pre: the node-start caller row exists and scope belongs to this run.
-        Post: the caller pins policy and participant atomically; repeated
-        sequential Chatflow executions reuse only the permitted owner scope.
+        Post: the caller pins policy and participant atomically. Sequential
+        executions reuse only the permitted owner scope outside Workflow Tools.
         Identity or policy conflicts fail without changing the caller row.
         """
         with session_factory.create_session() as session:
@@ -290,8 +289,7 @@ class WorkflowAgentWorkspaceStore:
             else:
                 if stored_workflow_binding_id is None:
                     raise AgentWorkspaceNotFoundError("Workflow node execution caller identity is missing")
-                resolved_binding = AgentWorkspaceService.get_active_binding(
-                    session=session,
+                resolved_binding = AgentWorkspaceRepository(session=session).get_active_binding(
                     tenant_id=scope.tenant_id,
                     binding_id=binding_id,
                     expected_owner_scope=scope.workspace_owner,
@@ -299,7 +297,7 @@ class WorkflowAgentWorkspaceStore:
                 if resolved_binding is None or resolved_binding.agent_id != scope.agent_id:
                     raise AgentWorkspaceNotFoundError("Workflow node participant Binding is unavailable")
                 binding = resolved_binding
-                AgentWorkspaceService.validate_binding_generation(
+                validate_binding_generation(
                     binding,
                     base_home_snapshot_id=home_snapshot_id,
                     agent_config_version_id=scope.agent_config_snapshot_id,
@@ -314,23 +312,21 @@ class WorkflowAgentWorkspaceStore:
         binding_id: str,
         snapshot: SessionSnapshot | None,
     ) -> None:
+        """Persist a supplied snapshot on the active tenant binding in its own transaction."""
         if snapshot is None:
             return
-        AgentWorkspaceService.save_binding_session_snapshot(
-            tenant_id=scope.tenant_id,
-            binding_id=binding_id,
-            session_snapshot=snapshot.model_dump_json(),
-        )
+        with AgentWorkspaceRepository.begin(session_factory.get_session_maker()) as workspaces:
+            workspaces.save_binding_session_snapshot(
+                tenant_id=scope.tenant_id,
+                binding_id=binding_id,
+                session_snapshot=snapshot.model_dump_json(),
+            )
 
     def retire_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> list[str]:
         """Retire active Workspaces, commit, and return active or already-retired IDs for collection."""
 
-        with session_factory.create_session() as session:
-            retired = AgentWorkspaceService.retire_workflow_run(
-                session=session, tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id
-            )
-            session.commit()
-        return retired
+        with AgentWorkspaceRepository.begin(session_factory.get_session_maker()) as workspaces:
+            return workspaces.retire_workflow_run(tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id)
 
     def retire_standalone_node_execution(self, *, tenant_id: str, app_id: str, node_execution_id: str) -> list[str]:
         """Retire a run-less node execution's Workspaces, commit, and return IDs for collection.
@@ -364,7 +360,11 @@ class WorkflowAgentWorkspaceStore:
         node_id: str,
         node_execution_id: str,
     ) -> WorkflowNodeExecutionModel:
-        """Wait briefly for the already-emitted node-start event to persist its caller row."""
+        """Return the caller row after the node-start event persists it.
+
+        The caller must have emitted the node-start event before this lookup.
+        Raise AgentWorkspaceNotFoundError if the row stays absent through the retry window.
+        """
 
         stmt = select(WorkflowNodeExecutionModel).where(
             WorkflowNodeExecutionModel.id == node_execution_id,
@@ -379,7 +379,7 @@ class WorkflowAgentWorkspaceStore:
             if execution is not None:
                 return execution
             if attempt < _CALLER_VISIBILITY_ATTEMPTS - 1:
-                time.sleep(_CALLER_VISIBILITY_INTERVAL_SECONDS)
+                sleep(_CALLER_VISIBILITY_INTERVAL_SECONDS)
 
         raise AgentWorkspaceNotFoundError("Workflow node execution caller is unavailable")
 
@@ -389,27 +389,23 @@ class WorkflowAgentWorkspaceStore:
         session: Session,
         scope: WorkflowAgentSessionScope,
         home_snapshot_id: str | None,
-    ) -> AgentWorkspaceBinding:
-        """Resolve the current Chatflow participant or allocate its initial state.
+    ) -> AgentWorkspaceBinding | CreatedWorkspaceBinding:
+        """Reuse an active participant or allocate the initial binding.
 
-        Pre: scope contains the run-frozen policy. Post: sequential executions
-        of a Chatflow node share its allowed conversation/run participant.
-        Workflow and Workflow Tool participants retain their existing behavior.
+        Pre: scope contains the run-frozen policy and the caller has no pointer.
+        Post: repeated visits retain the same Agent, config and Home or fail
+        before allocation on mismatch. Workflow Tools allocate per execution.
         """
 
-        is_chatflow_run_session = (
-            scope.conversation_id is not None
-            and scope.workflow_tool_invocation_id is None
-            and not scope.continue_agent_session
-        )
-        if scope.workspace_owner.owner_type == AgentWorkspaceOwnerType.CONVERSATION or is_chatflow_run_session:
+        owner = scope.workspace_owner
+        if scope.workflow_tool_invocation_id is None and (scope.conversation_id or scope.workflow_run_id):
             existing_binding = WorkflowAgentWorkspaceStore.load_active_participant(
                 session=session,
-                scope=scope.workspace_owner,
+                scope=owner,
                 agent_id=scope.agent_id,
             )
             if existing_binding is not None:
-                AgentWorkspaceService.validate_binding_generation(
+                validate_binding_generation(
                     existing_binding,
                     base_home_snapshot_id=home_snapshot_id,
                     agent_config_version_id=scope.agent_config_snapshot_id,
@@ -418,8 +414,9 @@ class WorkflowAgentWorkspaceStore:
                 return existing_binding
 
         return AgentWorkspaceService.create_binding(
-            session=session,
-            scope=scope.workspace_owner,
+            store=AgentWorkspaceRepository(session=session),
+            allocate=allocate_execution_binding,
+            scope=owner,
             agent_id=scope.agent_id,
             base_home_snapshot_id=home_snapshot_id,
             agent_config_version_id=scope.agent_config_snapshot_id,
@@ -430,7 +427,7 @@ class WorkflowAgentWorkspaceStore:
     def _stored(
         session: Session,
         scope: WorkflowAgentSessionScope,
-        binding: AgentWorkspaceBinding,
+        binding: AgentWorkspaceBinding | CreatedWorkspaceBinding,
     ) -> StoredWorkflowAgentSession:
         snapshot = SessionSnapshot.model_validate_json(binding.session_snapshot) if binding.session_snapshot else None
         return StoredWorkflowAgentSession(

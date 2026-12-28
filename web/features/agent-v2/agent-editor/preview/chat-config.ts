@@ -3,6 +3,7 @@ import type {
   AgentSoulConfig,
   AgentSoulDifyToolConfig,
 } from '@dify/contracts/api/console/agent/types.gen'
+import type { UploadConfig } from '@dify/contracts/api/console/files/types.gen'
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { ChatConfig } from '@/app/components/base/chat/types'
 import type { FileUpload } from '@/app/components/base/features/types'
@@ -31,35 +32,26 @@ export type AgentPreviewChatConfig = ChatConfig & {
   }
 }
 
-const defaultSystemParameters: ChatConfig['system_parameters'] = {
-  audio_file_size_limit: 0,
-  file_size_limit: 0,
-  image_file_size_limit: 0,
-  video_file_size_limit: 0,
-  workflow_file_upload_limit: 0,
-}
-
 const disabledFileUploadConfig = {
   enabled: false,
   allowed_file_upload_methods: [TransferMethod.local_file, TransferMethod.remote_url],
   allowed_file_types: [],
-  fileUploadConfig: defaultSystemParameters,
   image: {
     enabled: false,
     transfer_methods: [],
     number_limits: 0,
-    image_file_size_limit: 0,
     detail: 'low',
   },
   max_length: 0,
   number_limits: 0,
-} as ChatConfig['file_upload'] & {
-  fileUploadConfig: ChatConfig['system_parameters']
-}
+} satisfies NonNullable<ChatConfig['file_upload']>
 
 const defaultFileUploadMethods = [TransferMethod.local_file, TransferMethod.remote_url]
 
-const toPreviewFileUploadConfig = (fileUpload: FileUpload | undefined) => {
+const toPreviewFileUploadConfig = (
+  fileUpload: FileUpload | undefined,
+  fileUploadConfig: UploadConfig | undefined,
+) => {
   if (!fileUpload?.enabled) return disabledFileUploadConfig
 
   const allowedFileUploadMethods = fileUpload.allowed_file_upload_methods?.length
@@ -76,7 +68,7 @@ const toPreviewFileUploadConfig = (fileUpload: FileUpload | undefined) => {
       : [SupportUploadFileTypes.image],
     allowed_file_upload_methods: allowedFileUploadMethods,
     number_limits: numberLimits,
-    fileUploadConfig: fileUpload.fileUploadConfig ?? defaultSystemParameters,
+    fileUploadConfig,
     image: {
       ...disabledFileUploadConfig.image,
       ...fileUpload.image,
@@ -187,10 +179,12 @@ const toLegacyPreviewDatasetConfigs = (
 export const buildChatConfig = ({
   agentSoulConfig,
   currentModel,
+  fileUploadConfig,
   prompt,
 }: {
   agentSoulConfig?: AgentSoulConfig
   currentModel?: AgentComposerModel
+  fileUploadConfig?: UploadConfig
   prompt: string
 }): AgentPreviewChatConfig => {
   const modelSettings = currentModel?.model_settings ?? getModelSettings(agentSoulConfig)
@@ -205,7 +199,12 @@ export const buildChatConfig = ({
     completion_prompt_config: DEFAULT_COMPLETION_PROMPT_CONFIG,
     user_input_form: (agentSoulConfig?.app_variables ?? []).map((variable) => ({
       'text-input': {
-        default: String(variable.default ?? ''),
+        default:
+          typeof variable.default === 'string' ||
+          typeof variable.default === 'number' ||
+          typeof variable.default === 'boolean'
+            ? String(variable.default)
+            : '',
         label: variable.name,
         variable: variable.name,
         required: variable.required ?? true,
@@ -216,11 +215,9 @@ export const buildChatConfig = ({
     dataset_query_variable: '',
     opening_statement: appFeatures.opening_statement ?? '',
     suggested_questions: appFeatures.suggested_questions ?? [],
-    suggested_questions_after_answer: toEnabledConfig(
-      appFeatures.suggested_questions_after_answer,
-    ) as ChatConfig['suggested_questions_after_answer'],
+    suggested_questions_after_answer: toEnabledConfig(appFeatures.suggested_questions_after_answer),
     more_like_this: { enabled: false },
-    text_to_speech: toEnabledConfig(appFeatures.text_to_speech) as ChatConfig['text_to_speech'],
+    text_to_speech: toEnabledConfig(appFeatures.text_to_speech),
     speech_to_text: toEnabledConfig(appFeatures.speech_to_text),
     show_thoughts: toEnabledConfig(appFeatures.show_thoughts),
     retriever_resource: toEnabledConfig(appFeatures.retriever_resource),
@@ -257,8 +254,8 @@ export const buildChatConfig = ({
       },
     },
     dataset_configs: toLegacyPreviewDatasetConfigs(agentSoulConfig?.knowledge),
-    file_upload: toPreviewFileUploadConfig(appFeatures.file_upload),
-    system_parameters: defaultSystemParameters,
+    file_upload: toPreviewFileUploadConfig(appFeatures.file_upload, fileUploadConfig),
+    system_parameters: fileUploadConfig,
     supportCitationHitInfo: true,
   }
 }

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
 
@@ -6,7 +5,7 @@ type ProgressTooltipProps = {
   data: number
 }
 
-const ProgressTooltip: FC<ProgressTooltipProps> = ({ data }) => {
+const ProgressTooltip = ({ data }: ProgressTooltipProps) => {
   const { t } = useTranslation(['common'])
 
   return (

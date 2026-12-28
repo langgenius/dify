@@ -1,10 +1,13 @@
 import type { QueryClient } from '@tanstack/react-query'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import { act, waitFor } from '@testing-library/react'
 import { useNodes } from 'reactflow'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
+import {
+  createEdge,
+  createNode,
+  createNodeTracing,
+} from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { lastRunQueryOptions, workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
@@ -55,11 +58,34 @@ const mockStopWorkflowRun = vi
   .fn()
   .mockImplementation(async () => Response.json({ result: 'success' }))
 
-const mockSsePost = vi.fn()
 vi.mock('@/service/base', () => ({
-  ssePost: (...args: unknown[]) => mockSsePost(...args),
   request: (...args: unknown[]) => mockStopWorkflowRun(...args),
 }))
+
+const mockStreamEvents = vi.hoisted(() =>
+  vi.fn<typeof import('@/service/event-stream').streamEvents>(),
+)
+vi.mock('@/service/event-stream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/event-stream')>()),
+  streamEvents: mockStreamEvents,
+}))
+
+const mockRunPipelineDraft = vi.hoisted(() => vi.fn())
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'rag.pipelines.byPipelineId.workflows.draft.run.post': mockRunPipelineDraft,
+    }),
+  }
+})
+
+const streamRequestOptions = {
+  signal: new AbortController().signal,
+  context: { stream: true },
+} as const
 
 type PipelineRun = ReturnType<typeof usePipelineRunByCanEdit>
 type IOtherOptions = NonNullable<Parameters<PipelineRun['handleRun']>[1]>
@@ -76,8 +102,11 @@ let queryClient: QueryClient
 
 const seedRunQueries = () => {
   queryClient.setQueryData(runHistoryKey, { data: [], has_more: false, limit: 20 })
-  queryClient.setQueryData(lastRunKey, { id: 'execution-1', node_id: 'kb' })
-  queryClient.setQueryData(otherPipelineLastRunKey, { id: 'execution-2', node_id: 'kb' })
+  queryClient.setQueryData(lastRunKey, createNodeTracing({ id: 'execution-1', node_id: 'kb' }))
+  queryClient.setQueryData(
+    otherPipelineLastRunKey,
+    createNodeTracing({ id: 'execution-2', node_id: 'kb' }),
+  )
 }
 
 const isInvalidated = (queryKey: readonly unknown[]) =>
@@ -95,7 +124,7 @@ const renderPipelineRun = (initialStoreState: Record<string, unknown> = {}) =>
   renderWorkflowCanvasHook(() => ({ run: usePipelineRunByCanEdit(true), nodes: useNodes() }), {
     resource,
     queryClient,
-    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
     nodes: [
       createNode({
         id: 'source',
@@ -116,7 +145,7 @@ const startRun = async (run: PipelineRun, callback?: IOtherOptions) => {
   await act(async () => {
     await run.handleRun({ inputs: { query: 'test' } }, callback)
   })
-  return mockSsePost.mock.calls.at(-1)![2] as Required<IOtherOptions>
+  return mockStreamEvents.mock.calls.at(-1)![1] as Required<IOtherOptions>
 }
 
 describe('usePipelineRunByCanEdit', () => {
@@ -276,7 +305,7 @@ describe('usePipelineRunByCanEdit', () => {
         selected: false,
         _runningStatus: undefined,
       })
-      expect(mockSsePost).not.toHaveBeenCalled()
+      expect(mockStreamEvents).not.toHaveBeenCalled()
 
       await act(async () => {
         pending.resolve()
@@ -291,10 +320,14 @@ describe('usePipelineRunByCanEdit', () => {
           resultText: '',
         },
       })
-      expect(mockSsePost).toHaveBeenCalledExactlyOnceWith(
-        '/rag/pipelines/test-pipeline-id/workflows/draft/run',
-        { body: { inputs: { query: 'test' } } },
+      expect(mockStreamEvents).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Function),
         expect.any(Object),
+      )
+      await mockStreamEvents.mock.calls[0]![0](streamRequestOptions)
+      expect(mockRunPipelineDraft).toHaveBeenCalledExactlyOnceWith(
+        { params: { pipeline_id: 'test-pipeline-id' }, body: { inputs: { query: 'test' } } },
+        streamRequestOptions,
       )
     })
 
@@ -379,7 +412,7 @@ describe('usePipelineRunByCanEdit', () => {
       const onData = vi.fn()
       const { result } = renderPipelineRun()
 
-      const stream = await startRun(result.current.run, { onData } as IOtherOptions)
+      const stream = await startRun(result.current.run, { onData })
 
       expect(stream.onData).toBe(onData)
     })

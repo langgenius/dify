@@ -39,7 +39,7 @@ describe('KnowledgeFS upload quota preflight', () => {
     vi.restoreAllMocks()
   })
 
-  it('allows uploads with remaining capacity and makes both requests silent', async () => {
+  it('allows uploads with remaining capacity and keeps both reads out of the error toast', async () => {
     await expect(getKnowledgeFsUploadQuotaFailure(queryClient)).resolves.toBeUndefined()
 
     expect(request).toHaveBeenCalledTimes(2)
@@ -47,7 +47,9 @@ describe('KnowledgeFS upload quota preflight', () => {
       '/console/api/features',
       '/console/api/features/vector-space',
     ])
-    for (const call of request.mock.calls) expect(call[2]).toMatchObject({ silent: true })
+    const queries = queryClient.getQueryCache().getAll()
+    expect(queries).toHaveLength(2)
+    for (const query of queries) expect(query.meta).toMatchObject({ errorToast: false })
   })
 
   it.each([
@@ -84,6 +86,7 @@ describe('KnowledgeFS upload quota preflight', () => {
     await expect(getKnowledgeFsUploadQuotaFailure(queryClient)).resolves.toBeUndefined()
   })
 
+  // spec: knowledge-documents/quota-cannot-be-verified
   it('does not interpret unknown vector usage as available capacity', async () => {
     vectorSpace = { size: 0, limit: 10, usage_unknown: true }
 
@@ -92,6 +95,7 @@ describe('KnowledgeFS upload quota preflight', () => {
     )
   })
 
+  // spec: knowledge-documents/quota-cannot-be-verified
   it('reports document quota lookup failure without retrying or querying vector usage', async () => {
     request.mockRejectedValue(new Error('Service unavailable'))
 

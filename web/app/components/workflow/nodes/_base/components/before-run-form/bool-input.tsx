@@ -1,26 +1,20 @@
-'use client'
-import type { FC } from 'react'
+import type { ReactNode } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import * as React from 'react'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
-  name: string
+type Props = {
+  name: ReactNode
   value: boolean
   required?: boolean
   onChange: (value: boolean) => void
   readonly?: boolean
-}>
+}
 
-const BoolInput: FC<Props> = ({ value, onChange, name, required, readonly }) => {
+const BoolInput = ({ value, onChange, name, required, readonly }: Props) => {
   const { t } = useTranslation(['workflow'])
-  const handleChange = useCallback(
-    (checked: boolean) => {
-      onChange(checked)
-    },
-    [onChange],
-  )
+  const handleChange = (checked: boolean) => {
+    onChange(checked)
+  }
   return (
     <label className="flex h-6 cursor-pointer items-center gap-2 has-data-disabled:cursor-not-allowed">
       <Checkbox
@@ -40,4 +34,4 @@ const BoolInput: FC<Props> = ({ value, onChange, name, required, readonly }) => 
     </label>
   )
 }
-export default React.memo(BoolInput)
+export default BoolInput

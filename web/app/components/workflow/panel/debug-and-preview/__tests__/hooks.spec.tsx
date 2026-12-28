@@ -11,9 +11,11 @@ import {
   renderWorkflowCanvasHook,
   renderWorkflowComponent,
 } from '../../../__tests__/workflow-test-env'
-import { fullWorkflowAccessControl } from '../../../hooks-store'
+import { fullWorkflowAccessControl } from '../../../hooks-store/store'
 import { BlockEnum, WorkflowRunningStatus } from '../../../types'
 import { useChat } from '../hooks'
+// `WorkflowProcessItem` loads this panel on demand. Its first import can take longer than `findBy*` waits.
+import '../../../run/tracing-panel'
 
 type HandleRun = ReturnType<typeof useWorkflowRun>['handleRun']
 type RunCallbacks = NonNullable<Parameters<HandleRun>[1]>
@@ -21,13 +23,22 @@ type RunCallbacks = NonNullable<Parameters<HandleRun>[1]>
 const mockHandleRun = vi.hoisted(() => vi.fn<HandleRun>())
 const mockFetchInspectVars = vi.hoisted(() => vi.fn())
 const mockSubmitHumanInputForm = vi.hoisted(() => vi.fn())
-const mockSseGet = vi.hoisted(() => vi.fn())
+const mockStreamEvents = vi.hoisted(() => vi.fn())
 const mockRequest = vi.hoisted(() => vi.fn())
 
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
-  sseGet: (...args: unknown[]) => mockSseGet(...args),
   request: mockRequest,
+}))
+
+vi.mock('@/service/event-stream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/event-stream')>()),
+  streamEvents: (...args: unknown[]) => mockStreamEvents(...args),
+}))
+
+// Tags each resume request with its run id; workflow-events.spec covers the request itself.
+vi.mock('@/service/workflow-events', () => ({
+  workflowRunEventsRequest: (workflowRunId: string) => ({ workflowRunId }),
 }))
 
 vi.mock('@/service/workflow', async (importOriginal) => ({
@@ -150,12 +161,11 @@ describe('useChat', () => {
       result.current.handleSwitchSibling('message-1', {})
     })
 
-    expect(mockSseGet).toHaveBeenCalledWith(
-      '/workflow/workflow-run-1/events?include_state_snapshot=true&continue_on_pause=true',
-      {},
+    expect(mockStreamEvents).toHaveBeenCalledWith(
+      { workflowRunId: 'workflow-run-1' },
       expect.objectContaining({ onCompleted: expect.any(Function), onData: expect.any(Function) }),
     )
-    const resumeCallbacks = mockSseGet.mock.lastCall![2] as RunCallbacks
+    const resumeCallbacks = mockStreamEvents.mock.lastCall![1] as RunCallbacks
 
     act(() => {
       resumeCallbacks.onWorkflowStarted?.({
@@ -189,7 +199,7 @@ describe('useChat', () => {
     mockHandleRun.mockImplementation((_params, callbacks) => {
       sendCallbacks = callbacks
     })
-    mockSseGet.mockImplementation((_url: unknown, _options: unknown, callbacks: RunCallbacks) => {
+    mockStreamEvents.mockImplementation((_request: unknown, callbacks: RunCallbacks) => {
       resumeCallbacks = callbacks
     })
     mockRequest.mockImplementation(() => Promise.resolve(Response.json({ data: [] })))
@@ -262,9 +272,8 @@ describe('useChat', () => {
       result.current.handleSwitchSibling('message-1', {})
     })
 
-    expect(mockSseGet).toHaveBeenCalledWith(
-      '/workflow/workflow-run-1/events?include_state_snapshot=true&continue_on_pause=true',
-      {},
+    expect(mockStreamEvents).toHaveBeenCalledWith(
+      { workflowRunId: 'workflow-run-1' },
       expect.objectContaining({ onCompleted: expect.any(Function), onData: expect.any(Function) }),
     )
     act(() => {
@@ -322,7 +331,7 @@ describe('useChat', () => {
     expect(
       screen.getByRole('img', { name: 'workflow.common.workflowProcessSucceeded' }),
     ).toBeVisible()
-    await user.click(screen.getByRole('button', { name: /Downstream workflow tool/ }))
+    await user.click(await screen.findByRole('button', { name: /Downstream workflow tool/ }))
     await user.click(screen.getByRole('button', { name: 'runLog.tracing' }))
     expect(await screen.findByText('common.noData')).toBeVisible()
     expect(mockRequest).toHaveBeenCalledWith(
