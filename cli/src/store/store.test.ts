@@ -63,15 +63,15 @@ describe('loadYaml', () => {
   })
 
   it('rejects multiple YAML documents', async () => {
-    await expect(parsed('name: alice\n---\nname: bob\n')).rejects.toThrowError(/single document/)
+    await expect(parsed('name: alice\n---\nname: bob\n')).rejects.toThrow(/single document/)
   })
 
   it('rejects duplicate mapping keys', async () => {
-    await expect(parsed('name: alice\nname: bob\n')).rejects.toThrowError(/duplicated mapping key/)
+    await expect(parsed('name: alice\nname: bob\n')).rejects.toThrow(/duplicated mapping key/)
   })
 
   it('rejects complex mapping keys', async () => {
-    await expect(parsed('? [name, region]\n: deployment\n')).rejects.toThrowError(
+    await expect(parsed('? [name, region]\n: deployment\n')).rejects.toThrow(
       /does not support complex keys/,
     )
   })

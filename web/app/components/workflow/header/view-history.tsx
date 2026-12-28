@@ -28,6 +28,7 @@ export type ViewHistoryProps = {
 const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) => {
   const { t } = useTranslation(['common', 'workflow'])
   const resource = useAtomValue(editorResourceAtom)
+  const isApp = resource.kind === 'app'
   const isChatflow = useAtomValue(isChatflowAtom)
   const [open, setOpen] = useState(false)
   const { formatTimeFromNow } = useFormatTimeFromNow()
@@ -137,7 +138,7 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
                     type="button"
                     key={item.id}
                     className={cn(
-                      'mb-0.5 flex w-full rounded-lg px-2 py-1.75 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                      'mb-0.5 flex w-full rounded-lg px-2 py-1.75 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                       item.id === historyWorkflowData?.id &&
                         'bg-state-accent-hover hover:bg-state-accent-hover',
                     )}
@@ -153,10 +154,12 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
                         showEnvPanel: false,
                       })
                       closeAllInputFieldPanels()
+                      // Exclude the active app run's node and edge status from the draft snapshot.
+                      if (isApp) handleCancelDebugAndPreviewPanel()
                       handleBackupDraft()
                       setOpen(false)
                       handleNodesCancelSelected()
-                      handleCancelDebugAndPreviewPanel()
+                      if (!isApp) handleCancelDebugAndPreviewPanel()
                       setControlMode(ControlMode.Hand)
                     }}
                   >

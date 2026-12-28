@@ -4,9 +4,9 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
@@ -14,14 +14,14 @@ import { getErrorMessage } from '@/utils/error-message'
 import EndpointCard from './endpoint-card'
 import EndpointModal from './endpoint-modal'
 
-type Props = Readonly<{
+type Props = {
   detail: PluginDetail
-}>
+}
 
-type EndpointListContentProps = Readonly<{
+type EndpointListContentProps = {
   declaration: EndpointProviderDeclarationResponse
   detail: PluginDetail
-}>
+}
 
 const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) => {
   const { t } = useTranslation(['common', 'plugin'])
@@ -33,8 +33,7 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
       input: { query: { plugin_id: detail.plugin_id, page: 1, page_size: 100 } },
     }),
   )
-  const [isShowEndpointModal, { setTrue: showEndpointModal, setFalse: hideEndpointModal }] =
-    useBoolean(false)
+  const [isShowEndpointModal, setIsShowEndpointModal] = useState(false)
   const showSaveError = (error: unknown) => {
     toast.error(
       getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
@@ -43,7 +42,7 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
   const { mutate: createEndpoint, isPending } = useMutation(
     consoleQuery.workspaces.current.endpoints.post.mutationOptions({
       meta: { errorToast: false },
-      onSuccess: hideEndpointModal,
+      onSuccess: () => setIsShowEndpointModal(false),
       onError: showSaveError,
     }),
   )
@@ -82,22 +81,20 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
                 <div className="system-xs-regular text-text-tertiary">
                   {t(($) => $['detailPanel.endpointsTip'], { ns: 'plugin' })}
                 </div>
-                <a
+                <TextLink
                   href={docLink('/develop-plugin/getting-started/getting-started-dify-plugin')}
                   target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 system-xs-regular text-text-accent"
+                  className="w-fit system-xs-regular"
                 >
-                  <span aria-hidden className="i-ri-book-open-line size-3" />
                   {t(($) => $['detailPanel.endpointsDocLink'], { ns: 'plugin' })}
-                </a>
+                </TextLink>
               </div>
             </PopoverContent>
           </Popover>
         </div>
         <IconButton
           aria-label={t(($) => $['detailPanel.endpointModalTitle'], { ns: 'plugin' })}
-          onClick={showEndpointModal}
+          onClick={() => setIsShowEndpointModal(true)}
           disabled={isPending}
           focusableWhenDisabled
         >
@@ -124,7 +121,7 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
       <EndpointModal
         open={isShowEndpointModal}
         settings={declaration.settings ?? []}
-        onCancel={hideEndpointModal}
+        onCancel={() => setIsShowEndpointModal(false)}
         onSaved={(body) =>
           createEndpoint({ body: { ...body, plugin_unique_identifier: pluginUniqueID } })
         }

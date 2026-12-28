@@ -568,13 +568,42 @@ def test_get_tool_runtime_builtin_maps_oauth_refresh_failure_to_credential_error
             )
 
 
+def _plugin_controller_for_credential_test(plugin_name: str, tool_name: str) -> PluginToolProviderController:
+    """Build a credential-requiring plugin controller containing the named tool."""
+    tenant_id = "00000000-0000-0000-0000-000000000001"
+    return PluginToolProviderController(
+        entity=ToolProviderEntityWithPlugin.model_validate(
+            {
+                "identity": {
+                    "author": "langgenius",
+                    "name": plugin_name,
+                    "description": {"en_US": plugin_name},
+                    "icon": "icon.svg",
+                    "label": {"en_US": plugin_name},
+                },
+                "credentials_schema": [{"name": "api_key", "type": "secret-input", "label": {"en_US": "API key"}}],
+                "tools": [
+                    {
+                        "identity": {
+                            "author": "langgenius",
+                            "name": tool_name,
+                            "label": {"en_US": tool_name},
+                            "provider": plugin_name,
+                        }
+                    }
+                ],
+            }
+        ),
+        plugin_id=f"langgenius/{plugin_name}",
+        plugin_unique_identifier=f"langgenius/{plugin_name}:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        tenant_id=tenant_id,
+    )
+
+
 def test_get_tool_runtime_builtin_plugin_credential_deleted_raises(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
 ):
-    plugin_controller = object.__new__(PluginToolProviderController)
-    plugin_controller.entity = SimpleNamespace(credentials_schema=[{"name": "k"}], oauth_schema=None)
-    plugin_controller.get_tool = Mock(return_value=Mock())
-    plugin_controller.get_credentials_schema_by_type = Mock(return_value=[])
+    plugin_controller = _plugin_controller_for_credential_test("time", "weekday")
 
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     with patch.object(ToolManager, "get_builtin_provider", return_value=plugin_controller):
@@ -591,10 +620,7 @@ def test_get_tool_runtime_builtin_plugin_credential_deleted_raises(
 def test_get_tool_runtime_builtin_plugin_without_workspace_credential_raises(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
 ):
-    plugin_controller = object.__new__(PluginToolProviderController)
-    plugin_controller.entity = SimpleNamespace(credentials_schema=[{"name": "k"}], oauth_schema=None)
-    plugin_controller.get_tool = Mock(return_value=Mock())
-    plugin_controller.get_credentials_schema_by_type = Mock(return_value=[])
+    plugin_controller = _plugin_controller_for_credential_test("dify-gmail", "send_draft")
 
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     with patch.object(ToolManager, "get_builtin_provider", return_value=plugin_controller):
@@ -1163,15 +1189,14 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
     assert {"hardcoded", "plugin-provider", "api-provider", "workflow-provider", "mcp-provider"} <= names
 
 
-def test_get_api_provider_controller_returns_controller_and_credentials(
-    monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
-):
+@pytest.mark.usefixtures("unbound_session_factory")
+def test_get_api_provider_controller_returns_controller_and_credentials(tool_database: _ToolDatabase):
     tenant_id = "00000000-0000-0000-0000-000000000001"
     provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
     tool_database.session.add(provider)
     tool_database.session.commit()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
-    built_controller, credentials = ToolManager.get_api_provider_controller(tenant_id, provider.id)
+    with Session(tool_database.engine) as session:
+        built_controller, credentials = ToolManager.get_api_provider_controller(tenant_id, provider.id, session=session)
 
     assert built_controller.provider_id == provider.id
     assert built_controller.tenant_id == tenant_id
@@ -1179,14 +1204,12 @@ def test_get_api_provider_controller_returns_controller_and_credentials(
     assert credentials == provider.credentials
 
 
-def test_user_get_api_provider_masks_credentials_and_adds_labels(
-    monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
-):
+@pytest.mark.usefixtures("unbound_session_factory")
+def test_user_get_api_provider_masks_credentials_and_adds_labels(tool_database: _ToolDatabase):
     tenant_id = "00000000-0000-0000-0000-000000000001"
     provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
     tool_database.session.add(provider)
     tool_database.session.commit()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     cache = NoOpProviderCredentialCache()
     encrypter = ProviderConfigEncrypter(
         tenant_id=tenant_id,
@@ -1196,14 +1219,16 @@ def test_user_get_api_provider_masks_credentials_and_adds_labels(
     with (
         patch("core.tools.tool_manager.create_tool_provider_encrypter", return_value=(encrypter, cache)),
         patch("core.tools.tool_manager.ToolLabelManager.get_tool_labels", return_value=["search"]),
+        Session(tool_database.engine) as session,
     ):
-        user_payload = ToolManager.user_get_api_provider(provider.name, tenant_id)
+        user_payload = ToolManager.user_get_api_provider(provider.name, tenant_id, session=session)
 
     assert user_payload["credentials"]["api_key_value"] == "******"
     assert user_payload["labels"] == ["search"]
 
 
-def test_get_api_provider_controller_not_found_raises(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):
+@pytest.mark.usefixtures("unbound_session_factory")
+def test_get_api_provider_controller_not_found_raises(tool_database: _ToolDatabase):
     provider_id = "00000000-0000-0000-0000-000000000002"
     tool_database.session.add(
         _api_provider(
@@ -1212,10 +1237,28 @@ def test_get_api_provider_controller_not_found_raises(monkeypatch: pytest.Monkey
         )
     )
     tool_database.session.commit()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
 
-    with pytest.raises(ToolProviderNotFoundError, match=f"api provider {provider_id} not found"):
-        ToolManager.get_api_provider_controller("00000000-0000-0000-0000-000000000001", provider_id)
+    with (
+        Session(tool_database.engine) as session,
+        pytest.raises(ToolProviderNotFoundError, match=f"api provider {provider_id} not found"),
+    ):
+        ToolManager.get_api_provider_controller("00000000-0000-0000-0000-000000000001", provider_id, session=session)
+
+
+@pytest.mark.usefixtures("unbound_session_factory")
+def test_user_get_api_provider_rejects_another_tenants_provider(tool_database: _ToolDatabase):
+    provider = _api_provider(
+        provider_id="00000000-0000-0000-0000-000000000002",
+        tenant_id="00000000-0000-0000-0000-000000000099",
+    )
+    tool_database.session.add(provider)
+    tool_database.session.commit()
+
+    with (
+        Session(tool_database.engine) as session,
+        pytest.raises(ValueError, match=f"you have not added provider {provider.name}"),
+    ):
+        ToolManager.user_get_api_provider(provider.name, "00000000-0000-0000-0000-000000000001", session=session)
 
 
 def test_get_mcp_provider_controller_returns_controller(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):

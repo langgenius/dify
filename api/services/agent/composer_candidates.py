@@ -1,9 +1,8 @@
 """Slash-menu candidates assembly (ENG-615).
 
 Pure assembly over injected loaders so the upstream-graph computation and the
-per-source mapping are unit-testable without a database. IO wiring (draft
-workflow / bindings / draft variables / datasets / workspace tools) lives in
-``AgentComposerService.get_*_candidates``.
+per-source mapping can use detached workflow, binding, variable, and dataset
+metadata together with workspace tools.
 
 ``previous_node_outputs`` entries are emitted in the stored
 ``WorkflowPreviousNodeOutputRef`` shape (``selector``/``node_id``/``output``/

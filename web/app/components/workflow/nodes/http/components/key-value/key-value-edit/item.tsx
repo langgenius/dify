@@ -1,10 +1,9 @@
-'use client'
-import type { FC } from 'react'
 import type { KeyValue } from '../../../types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -16,8 +15,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '@/app/components/workflow/types'
 import VarReferencePicker from '../../../../_base/components/variable/var-reference-picker'
@@ -25,7 +23,7 @@ import InputItem from './input-item'
 
 const i18nPrefix = 'nodes.http'
 
-type Props = Readonly<{
+type Props = {
   instanceId: string
   className?: string
   nodeId: string
@@ -39,9 +37,9 @@ type Props = Readonly<{
   isSupportFile?: boolean
   keyNotSupportVar?: boolean
   insertVarTipToLeft?: boolean
-}>
+}
 
-const KeyValueItem: FC<Props> = ({
+const KeyValueItem = ({
   instanceId,
   className,
   nodeId,
@@ -55,31 +53,28 @@ const KeyValueItem: FC<Props> = ({
   isSupportFile,
   keyNotSupportVar,
   insertVarTipToLeft,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflowIntegrations'])
   const hasValuePayload = payload.type === 'file' ? !!payload.file?.length : !!payload.value
 
-  const handleChange = useCallback(
-    (key: string) => {
-      return (value: string | ValueSelector) => {
-        const shouldAddNextItem =
-          isLastItem &&
-          ((key === 'value' && !payload.value && !!value) ||
-            (key === 'file' &&
-              (!payload.file || payload.file.length === 0) &&
-              Array.isArray(value) &&
-              value.length > 0))
+  const handleChange = (key: string) => {
+    return (value: string | ValueSelector) => {
+      const shouldAddNextItem =
+        isLastItem &&
+        ((key === 'value' && !payload.value && !!value) ||
+          (key === 'file' &&
+            (!payload.file || payload.file.length === 0) &&
+            Array.isArray(value) &&
+            value.length > 0))
 
-        const newPayload = produce(payload, (draft: any) => {
-          draft[key] = value
-        })
-        onChange(newPayload)
+      const newPayload = produce(payload, (draft: any) => {
+        draft[key] = value
+      })
+      onChange(newPayload)
 
-        if (shouldAddNextItem) onAdd()
-      }
-    },
-    [isLastItem, onAdd, onChange, payload],
-  )
+      if (shouldAddNextItem) onAdd()
+    }
+  }
 
   const filterOnlyFileVariable = (varPayload: Var) => {
     const fileVariableTypes: readonly VarType[] = [VarType.file, VarType.arrayFile]
@@ -87,9 +82,9 @@ const KeyValueItem: FC<Props> = ({
     return fileVariableTypes.includes(varPayload.type)
   }
 
-  const handleValueContainerFocus = useCallback(() => {
+  const handleValueContainerFocus = () => {
     if (!readonly && isLastItem && hasValuePayload) onAdd()
-  }, [hasValuePayload, isLastItem, onAdd, readonly])
+  }
 
   return (
     // group class name is for hover row show remove button
@@ -110,7 +105,7 @@ const KeyValueItem: FC<Props> = ({
           />
         ) : (
           <input
-            className="appearance-none rounded-none border-none bg-transparent system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus:bg-components-input-bg-active! focus:ring-0"
+            className="appearance-none rounded-none border-none bg-transparent system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus:bg-components-input-bg-active!"
             value={payload.key}
             onChange={(e) => handleChange('key')(e.target.value)}
           />
@@ -128,6 +123,7 @@ const KeyValueItem: FC<Props> = ({
               className="h-7 rounded-none bg-transparent text-text-primary hover:bg-state-base-hover focus-visible:bg-state-base-hover data-popup-open:bg-state-base-hover"
             >
               <SelectValue />
+              <SelectIcon />
             </SelectTrigger>
             <SelectPortal>
               <SelectPositioner>
@@ -177,4 +173,4 @@ const KeyValueItem: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(KeyValueItem)
+export default memo(KeyValueItem)

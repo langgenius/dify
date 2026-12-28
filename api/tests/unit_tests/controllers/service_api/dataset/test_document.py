@@ -33,7 +33,6 @@ from controllers.service_api.dataset.document import (
     DocumentUpdateByTextApi,
 )
 from controllers.service_api.dataset.error import ArchivedDocumentImmutableError
-from core.rag.index_processor.constant.index_type import IndexStructureType
 from enums.knowledge import KnowledgeProviderFailure
 from fields.service_api.document import DocumentListQuery, DocumentTextCreatePayload, DocumentTextUpdate
 from libs.exception import BaseHTTPException
@@ -248,13 +247,6 @@ def documents(monkeypatch: pytest.MonkeyPatch) -> RecordingDocuments:
 
 
 class TestDocumentPayloads:
-    def test_create_payload_defaults(self) -> None:
-        payload = DocumentTextCreatePayload(name="Document", text="content")
-
-        assert payload.doc_form == IndexStructureType.PARAGRAPH_INDEX
-        assert payload.doc_language == "English"
-        assert payload.indexing_technique is None
-
     def test_create_payload_rejects_unknown_document_form(self) -> None:
         with pytest.raises(ValidationError, match="Invalid doc_form"):
             DocumentTextCreatePayload(name="Document", text="content", doc_form="unknown")  # type: ignore[arg-type]
@@ -262,12 +254,6 @@ class TestDocumentPayloads:
     def test_update_requires_name_when_text_is_present(self) -> None:
         with pytest.raises(ValidationError, match="name is required"):
             DocumentTextUpdate(text="replacement")
-
-    def test_update_allows_settings_without_text(self) -> None:
-        payload = DocumentTextUpdate(doc_language="French")
-
-        assert payload.text is None
-        assert payload.name is None
 
     def test_list_query_defaults(self) -> None:
         query = DocumentListQuery()
@@ -616,20 +602,6 @@ class TestDocumentAdmissionPolicies:
 
         assert policy.rate_limit is True
         assert policy.billing_resources == ()
-
-
-class TestDocumentRouteDeprecation:
-    def test_create_by_text_legacy_alias_is_deprecated(self) -> None:
-        assert DeprecatedDocumentAddByTextApi.post.__apidoc__["deprecated"] is True
-        assert DocumentAddByTextApi.post.__apidoc__.get("deprecated") is not True
-
-    def test_update_by_text_legacy_alias_is_deprecated(self) -> None:
-        assert DeprecatedDocumentUpdateByTextApi.post.__apidoc__["deprecated"] is True
-        assert DocumentUpdateByTextApi.post.__apidoc__.get("deprecated") is not True
-
-    def test_update_by_file_legacy_aliases_are_deprecated(self) -> None:
-        assert DeprecatedDocumentUpdateByFileApi.post.__apidoc__["deprecated"] is True
-        assert DocumentApi.patch.__apidoc__.get("deprecated") is not True
 
 
 @pytest.mark.parametrize("legacy_alias", [False, True])

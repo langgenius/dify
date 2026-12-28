@@ -3,7 +3,7 @@ import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { PluginCategoryEnum, TaskStatus } from '@/app/components/plugins/types'
 import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
-import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { useSilentMarketplaceInstall } from '../use-silent-install'
 

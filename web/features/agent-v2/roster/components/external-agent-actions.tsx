@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   ExternalAgentAssetResponse,
   ExternalAgentInfoPayload,
@@ -53,8 +51,23 @@ export type ExternalAgentConfirmationRequest = ExternalAgentEditRequest & {
   kind: 'toggle' | 'delete'
 }
 
-type AgentInfo = Pick<ExternalAgentAssetResponse, 'name' | 'role' | 'description'> &
-  Pick<ExternalAgentListItem, 'icon'>
+type AgentInfoFields = Pick<ExternalAgentAssetResponse, 'name' | 'role' | 'description'>
+type AgentInfoChanges = ExternalAgentInfoPayload['changes']
+
+function normalizeLineEndings(value: string): string {
+  return value.replace(/\r\n?/g, '\n')
+}
+
+function getAgentInfoTextChanges(base: AgentInfoFields, fields: AgentInfoFields): AgentInfoChanges {
+  const changes: AgentInfoChanges = {}
+  const name = fields.name.trim()
+  const role = fields.role.trim()
+  const description = normalizeLineEndings(fields.description)
+  if (name !== base.name.trim()) changes.name = name
+  if (role !== base.role.trim()) changes.role = role
+  if (description !== normalizeLineEndings(base.description)) changes.description = description
+  return changes
+}
 
 function getPickerIcon(icon: ExternalAgentListItem['icon']): IconPickerInputValue | undefined {
   if (!icon) return undefined
@@ -80,23 +93,45 @@ function EditAgentInfo({
   asset: ExternalAgentAssetResponse
   pending: boolean
   error: unknown
-  onSubmit: (base: ExternalAgentAssetResponse, fields: AgentInfo) => void
+  onSubmit: (base: ExternalAgentAssetResponse, changes: AgentInfoChanges) => void
   onReload: () => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
   const [base] = useState(asset)
-  const [icon, setIcon] = useState(() => toExternalAgentListItem(base).icon)
+  const [selectedIcon, setSelectedIcon] = useState<ExternalAgentListItem['icon']>()
+  const [hasTextChanges, setHasTextChanges] = useState(false)
+  const icon = selectedIcon ?? toExternalAgentListItem(base).icon
+  const iconChanges: AgentInfoChanges = {}
+  if (selectedIcon) {
+    for (const key of ['icon_type', 'icon', 'icon_background'] as const) {
+      const value = selectedIcon[key] ?? null
+      if (value !== base[key]) iconChanges[key] = value
+    }
+  }
+  const hasChanges = hasTextChanges || Object.keys(iconChanges).length > 0
+
   return (
-    <Form<Pick<AgentInfo, 'name' | 'role' | 'description'>>
+    <Form<AgentInfoFields>
       className="contents"
+      onChange={(event) => {
+        if (!event.currentTarget.contains(event.target)) return
+
+        const fields = new FormData(event.currentTarget)
+        const readField = (key: keyof AgentInfoFields) => {
+          const value = fields.get(key)
+          return typeof value === 'string' ? value : ''
+        }
+        const changes = getAgentInfoTextChanges(base, {
+          name: readField('name'),
+          role: readField('role'),
+          description: readField('description'),
+        })
+        setHasTextChanges(Object.keys(changes).length > 0)
+      }}
       onFormSubmit={(fields) => {
-        if (!pending)
-          onSubmit(base, {
-            name: fields.name.trim(),
-            role: fields.role.trim(),
-            description: fields.description,
-            icon,
-          })
+        if (pending) return
+        const changes = { ...getAgentInfoTextChanges(base, fields), ...iconChanges }
+        if (Object.keys(changes).length > 0) onSubmit(base, changes)
       }}
     >
       <DialogBody className="space-y-4">
@@ -104,7 +139,7 @@ function EditAgentInfo({
           <IconPicker
             value={getPickerIcon(icon)}
             onValueChange={(selection) =>
-              setIcon(
+              setSelectedIcon(
                 selection.type === 'emoji'
                   ? {
                       icon_type: 'emoji',
@@ -116,9 +151,10 @@ function EditAgentInfo({
             }
           >
             <IconPickerTrigger
+              size="3xl"
+              shape="circle"
               disabled={pending}
               aria-label={t(($) => $['roster.createForm.changeIcon'])}
-              className="group/icon relative size-16 shrink-0 cursor-pointer overflow-hidden rounded-full"
             >
               <AppIcon
                 icon={icon}
@@ -130,12 +166,6 @@ function EditAgentInfo({
                   background: 'var(--color-components-icon-bg-midnight-soft)',
                 }}
               />
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background-overlay-alt opacity-0 transition-opacity group-hover/icon:opacity-100 group-focus-visible/icon:opacity-100 motion-reduce:transition-none"
-              >
-                <span className="i-ri-edit-line size-5 text-text-primary-on-surface" />
-              </span>
             </IconPickerTrigger>
             <IconPickerContent />
           </IconPicker>
@@ -182,7 +212,7 @@ function EditAgentInfo({
                   )}
             </AlertTitle>
             {getHttpErrorStatus(error) === 409 && (
-              <Button variant="secondary" size="small" onClick={onReload}>
+              <Button variant="secondary" size="sm" onClick={onReload}>
                 {t(($) => $['external.api.loadLatest'])}
               </Button>
             )}
@@ -193,7 +223,7 @@ function EditAgentInfo({
         <DialogClose disabled={pending} render={<Button variant="secondary" />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </DialogClose>
-        <Button type="submit" variant="primary" loading={pending}>
+        <Button type="submit" variant="primary" disabled={!hasChanges} loading={pending}>
           {t(($) => $['operation.save'], { ns: 'common' })}
         </Button>
       </DialogFooter>
@@ -211,16 +241,16 @@ function EditAgentInfoLoader({
   agentId: string
   pending: boolean
   error: unknown
-  onSubmit: (base: ExternalAgentAssetResponse, fields: AgentInfo) => void
+  onSubmit: (base: ExternalAgentAssetResponse, changes: AgentInfoChanges) => void
   onReset: () => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const detail = useQuery(
-    consoleQuery.externalAgents.byAgentId.get.queryOptions({
+  const detail = useQuery({
+    ...consoleQuery.externalAgents.byAgentId.get.queryOptions({
       input: { params: { agent_id: agentId } },
     }),
-  )
-  const [reload, setReload] = useState(0)
+    refetchOnWindowFocus: false,
+  })
   const activeRef = useRef(false)
   useEffect(() => {
     activeRef.current = true
@@ -237,7 +267,7 @@ function EditAgentInfoLoader({
             <AlertActions>
               <Button
                 variant="secondary"
-                size="small"
+                size="sm"
                 loading={detail.isFetching}
                 onClick={() => void detail.refetch()}
               >
@@ -253,17 +283,14 @@ function EditAgentInfoLoader({
   }
   return (
     <EditAgentInfo
-      key={reload}
+      key={detail.data.asset.metadata_revision}
       asset={detail.data.asset}
       pending={pending}
       error={error}
       onSubmit={onSubmit}
       onReload={() => {
         void detail.refetch().then((result) => {
-          if (activeRef.current && result.data && !result.error) {
-            onReset()
-            setReload((current) => current + 1)
-          }
+          if (activeRef.current && result.data && !result.error) onReset()
         })
       }}
     />
@@ -301,14 +328,7 @@ export function ExternalAgentEditDialogContent({
         pending={pending}
         error={error}
         onReset={onReset}
-        onSubmit={(base, fields) => {
-          const changes: ExternalAgentInfoPayload['changes'] = {}
-          for (const key of ['name', 'role', 'description'] as const)
-            if (fields[key] !== base[key]) changes[key] = fields[key]
-          for (const key of ['icon_type', 'icon', 'icon_background'] as const) {
-            const value = fields.icon?.[key] ?? null
-            if (value !== base[key]) changes[key] = value
-          }
+        onSubmit={(base, changes) => {
           onSubmit({
             params: { agent_id: base.id },
             body: { expected_revision: base.metadata_revision, changes },
@@ -371,12 +391,16 @@ function ExternalAgentConfirmationSession({
   const { t } = useTranslation(['agentRoster', 'common'])
   const { agent, kind } = request
   const deleting = kind === 'delete'
+  const needsImpact = deleting || agent.enabled
   const references = useQuery(
     consoleQuery.externalAgents.byAgentId.references.get.queryOptions({
-      input: deleting ? { params: { agent_id: agent.key } } : skipToken,
+      input: needsImpact ? { params: { agent_id: agent.key } } : skipToken,
+      refetchOnMount: 'always',
       retry: false,
     }),
   )
+  const hasAgentCallers = references.data?.apps.some((app) => app.agent_id)
+  const confirmLoading = pending || (needsImpact && references.isRefetching)
   const title = deleting
     ? t(($) => $['external.deleteDialog.title'])
     : agent.enabled
@@ -394,15 +418,19 @@ function ExternalAgentConfirmationSession({
         {deleting && <p className="system-xs-regular text-text-tertiary">{agent.name}</p>}
       </AlertDialogHeader>
       <AlertDialogBody>
-        {deleting ? (
+        {needsImpact ? (
           <>
             {references.isError ? (
               <Alert type="error">
-                <AlertTitle>{t(($) => $['external.deleteDialog.impactLoadFailed'])}</AlertTitle>
+                <AlertTitle>
+                  {deleting
+                    ? t(($) => $['external.deleteDialog.impactLoadFailed'])
+                    : t(($) => $['errorBoundary.title'], { ns: 'common' })}
+                </AlertTitle>
                 <AlertActions>
                   <Button
                     variant="secondary"
-                    size="small"
+                    size="sm"
                     loading={references.isFetching}
                     onClick={() => void references.refetch()}
                   >
@@ -413,19 +441,35 @@ function ExternalAgentConfirmationSession({
             ) : references.data ? (
               <AlertDialogDescription render={<div />}>
                 <p>
-                  <Trans
-                    i18nKey={($) => $['external.deleteDialog.usage']}
-                    ns="agentRoster"
-                    count={references.data.apps.length}
-                    values={{ count: references.data.apps.length }}
-                    components={{ apps: <span className="system-md-semibold" /> }}
-                  />
+                  {deleting && !hasAgentCallers ? (
+                    <Trans
+                      i18nKey={($) => $['external.deleteDialog.usage']}
+                      ns="agentRoster"
+                      count={references.data.apps.length}
+                      values={{ count: references.data.apps.length }}
+                      components={{ apps: <span className="system-md-semibold" /> }}
+                    />
+                  ) : (
+                    t(($) => $['external.connection.affectedApps'], {
+                      count: references.data.apps.length,
+                    })
+                  )}
                   {references.data.may_have_in_flight && (
                     <> {t(($) => $['external.api.inFlight'])}</>
                   )}
                 </p>
+                {hasAgentCallers && (
+                  <p className="mt-1">{t(($) => $['roster.references.agentImpact'])}</p>
+                )}
+                {references.data.apps.length > 0 && (
+                  <p className="mt-1 wrap-anywhere text-text-tertiary">
+                    {references.data.apps.map((app) => app.name).join(', ')}
+                  </p>
+                )}
                 <p className="mt-2 text-text-tertiary">
-                  {t(($) => $['external.deleteDialog.retention'])}
+                  {deleting
+                    ? t(($) => $['external.deleteDialog.retention'])
+                    : t(($) => $['external.disableDialog.description'])}
                 </p>
               </AlertDialogDescription>
             ) : (
@@ -434,9 +478,7 @@ function ExternalAgentConfirmationSession({
           </>
         ) : (
           <AlertDialogDescription>
-            {agent.enabled
-              ? t(($) => $['external.disableDialog.description'])
-              : t(($) => $['external.enableDialog.description'])}
+            {t(($) => $['external.enableDialog.description'])}
           </AlertDialogDescription>
         )}
         {Boolean(error) && (
@@ -451,17 +493,17 @@ function ExternalAgentConfirmationSession({
         )}
       </AlertDialogBody>
       <AlertDialogFooter spacing={deleting ? 'compact' : 'default'}>
-        <AlertDialogCancelButton disabled={pending} variant="secondary" size="large">
+        <AlertDialogCancelButton disabled={pending} variant="secondary" size="lg">
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </AlertDialogCancelButton>
         <Button
           variant="primary"
-          size="large"
+          size="lg"
           tone={deleting ? 'destructive' : undefined}
-          loading={pending}
-          disabled={deleting && (!references.data || references.isFetching || references.isError)}
+          loading={confirmLoading}
+          disabled={needsImpact && (!references.data || references.isError)}
           onClick={() => {
-            if (pending) return
+            if (confirmLoading) return
             onConfirm()
           }}
         >
@@ -473,7 +515,7 @@ function ExternalAgentConfirmationSession({
           <span>{t(($) => $['external.deleteDialog.pauseInstead'])}</span>
           <Button
             variant="ghost"
-            size="small"
+            size="sm"
             disabled={pending}
             className="h-auto p-0 system-xs-regular text-text-accent"
             onClick={() => onPauseInstead()}

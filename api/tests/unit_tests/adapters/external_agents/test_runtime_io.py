@@ -8,6 +8,7 @@ import pytest
 
 from adapters.external_agents.runtime_io import ExternalOutputNormalizer, ExternalRequestPartsBuilder, file_scope
 from services.external_agents.contracts import ConnectionRevision, ConnectionSaver, ExternalOrigin
+from services.external_agents.file_profile import DEFAULT_FILE_LIMITS
 from services.external_agents.io_contracts import (
     ExternalIOError,
     FileBlob,
@@ -18,8 +19,10 @@ from services.external_agents.io_contracts import (
     OutputFieldKind,
     StoredFile,
 )
+from services.external_agents.output_mapping import DEFAULT_OVERVIEW_TEST_OUTPUTS
 from services.external_agents.protocol import TRACEABILITY_URI, GatewayReceipt, GatewayReceiptKind
 from services.external_agents.runtime_contracts import (
+    OVERVIEW_TEST_FILE_RESULTS,
     CancelState,
     ExecutionIdentity,
     Invocation,
@@ -294,6 +297,92 @@ def test_normalizer_excludes_exact_trace_carrier_then_publishes_only_durable_fil
     assert observations.traces == {("tenant", "invocation", "trace:part:0"): {"trace_id": "t", "steps": []}}
     assert observations.usages == {}
     assert events == ["trace", "enqueue", "stored"]
+
+
+def test_default_overview_collects_completed_task_files_without_text() -> None:
+    files = InMemoryFiles([])
+    normalizer = ExternalOutputNormalizer(files=files, now=lambda: NOW)
+    source = invocation(
+        declared_outputs=DEFAULT_OVERVIEW_TEST_OUTPUTS,
+        job={OVERVIEW_TEST_FILE_RESULTS: True},
+    )
+
+    outputs = normalizer.normalize(source, completed_receipt())
+
+    assert outputs == {"files": [{"upload_file_id": "durable-file"}]}
+    assert files.outputs == {(source.id, "business", 0): b"report"}
+
+
+def test_default_overview_preserves_text_and_order_of_multiple_message_files() -> None:
+    files = InMemoryFiles([])
+    normalizer = ExternalOutputNormalizer(files=files, now=lambda: NOW)
+    source = invocation(
+        declared_outputs=DEFAULT_OVERVIEW_TEST_OUTPUTS,
+        job={OVERVIEW_TEST_FILE_RESULTS: True},
+    )
+    receipt = GatewayReceipt(
+        kind=GatewayReceiptKind.MESSAGE,
+        payload={
+            "parts": [
+                {"raw": "b25l", "mediaType": "text/plain", "filename": "one.txt"},
+                {"text": "Summary"},
+                {"raw": "dHdv", "mediaType": "text/plain", "filename": "two.txt"},
+            ],
+        },
+    )
+
+    outputs = normalizer.normalize(source, receipt)
+
+    assert outputs == {"text": "Summary", "files": [{"upload_file_id": "durable-file"}] * 2}
+    assert list(files.outputs.items()) == [((source.id, "message", 0), b"one"), ((source.id, "message", 2), b"two")]
+    limited = ExternalOutputNormalizer(files=files, limits=replace(DEFAULT_FILE_LIMITS, max_files=1), now=lambda: NOW)
+    files.events.clear()
+    with pytest.raises(ExternalIOError) as error:
+        limited.normalize(source, receipt)
+    assert error.value.code == "too_many_files"
+    assert files.events == []
+
+
+@pytest.mark.parametrize(
+    ("origin", "option"),
+    [
+        (ExternalOrigin.OVERVIEW_TEST, {}),
+        (ExternalOrigin.OVERVIEW_TEST, {OVERVIEW_TEST_FILE_RESULTS: False}),
+        (ExternalOrigin.WORKFLOW_DEBUG, {OVERVIEW_TEST_FILE_RESULTS: True}),
+        (ExternalOrigin.PRODUCTION, {OVERVIEW_TEST_FILE_RESULTS: True}),
+    ],
+)
+def test_file_results_option_requires_default_overview_test_scope(origin: ExternalOrigin, option: JsonObject) -> None:
+    files = InMemoryFiles([])
+    normalizer = ExternalOutputNormalizer(files=files, now=lambda: NOW)
+    source = invocation(declared_outputs=DEFAULT_OVERVIEW_TEST_OUTPUTS, job=option)
+    source = replace(source, scope=replace(source.scope, origin=origin))
+
+    with pytest.raises(ExternalIOError) as error:
+        normalizer.normalize(source, completed_receipt())
+
+    assert error.value.code == "ambiguous_output"
+    assert files.outputs == {}
+
+
+def test_default_overview_ignores_structured_fields_falsely_claiming_to_be_files() -> None:
+    files = InMemoryFiles([])
+    normalizer = ExternalOutputNormalizer(files=files, now=lambda: NOW)
+    source = invocation(
+        declared_outputs=DEFAULT_OVERVIEW_TEST_OUTPUTS,
+        job={OVERVIEW_TEST_FILE_RESULTS: True},
+    )
+    receipt = GatewayReceipt(
+        kind=GatewayReceiptKind.MESSAGE,
+        payload={
+            "parts": [
+                {"data": {"text": "Summary", "files": [{"upload_file_id": "untrusted"}]}},
+            ],
+        },
+    )
+
+    assert normalizer.normalize(source, receipt) == {"text": "Summary"}
+    assert files.outputs == {}
 
 
 def test_expired_observation_owner_cannot_fail_business_outputs() -> None:

@@ -1,5 +1,3 @@
-'use client'
-
 import { useTranslation } from 'react-i18next'
 import { CollaboratorAvatar } from '@/app/components/workflow/collaboration/components/collaborator-avatar'
 import { CollaboratorPill } from '@/app/components/workflow/collaboration/components/collaborator-pill'

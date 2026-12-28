@@ -10,7 +10,8 @@ import { ChunkingMode, DataSourceType, IndexingType, RerankingModeEnum } from '@
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { withSelectorKey } from '@/test/i18n-mock'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
@@ -203,7 +204,7 @@ describe('RetrievalSection', () => {
 
     expect(screen.getByText('dataset.retrieval.semantic_search.title')).toBeInTheDocument()
     const learnMoreLink = screen.getByRole('link', {
-      name: 'datasetSettings.form.retrievalSetting.learnMore',
+      name: 'datasetSettings.form.retrievalSetting.learnMore common.operation.opensInNewTab',
     })
     expect(learnMoreLink).toHaveAttribute(
       'href',

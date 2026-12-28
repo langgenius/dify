@@ -1,6 +1,5 @@
 import type { DataSourceNotionPage } from '@/models/common'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiFileTextLine } from '@remixicon/react'
 
 type IconTypes = 'workspace' | 'page'
 type NotionIconProps = {
@@ -71,9 +70,9 @@ const NotionIcon = ({
   }
 
   return (
-    <RiFileTextLine
-      aria-hidden={decorative || undefined}
-      className={cn('size-5 text-text-tertiary', className)}
+    <span
+      aria-hidden="true"
+      className={cn('i-ri-file-text-line size-5 text-text-tertiary', className)}
     />
   )
 }

@@ -145,6 +145,29 @@ describe('RunPanel', () => {
     })
   })
 
+  it('does not offer Fix from any tab of a failed historical run', async () => {
+    const user = userEvent.setup()
+    mockFetchRunDetail.mockResolvedValue(
+      createRunDetail({
+        id: 'failed-run-1',
+        status: 'failed',
+        error: 'Workflow failed',
+      }),
+    )
+
+    renderWorkflowComponent(
+      <RunPanel runOwner={{ kind: 'app', appId: 'app-1' }} runId="failed-run-1" />,
+    )
+
+    await screen.findByText('Workflow failed')
+
+    await user.click(screen.getByRole('tab', { name: 'runLog.detail' }))
+    expect(screen.getByRole('status')).toHaveTextContent('appLog.status.failed')
+
+    await user.click(screen.getByRole('tab', { name: 'runLog.tracing' }))
+    await screen.findByText('Trace Node')
+  })
+
   it('shows a static external wait in the history detail instead of a running state', async () => {
     mockFetchRunDetail.mockResolvedValue(createRunDetail({ status: 'paused', outputs: undefined }))
     mockFetchTracingList.mockResolvedValue({
@@ -163,7 +186,7 @@ describe('RunPanel', () => {
     expect(status).toHaveTextContent('appLog.status.paused')
     expect(status).toHaveTextContent('agentRoster.external.workflow.waiting')
     expect(within(panel).queryByText('appLog.status.running')).not.toBeInTheDocument()
-    expect(panel.querySelector('.animate-pulse')).toBeNull()
+    expect(panel.querySelector('[data-dify-skeleton]')).toBeNull()
   })
 
   it('switches between detail, tracing, and result tabs with real child panels', async () => {
@@ -474,5 +497,22 @@ describe('RunPanel', () => {
       'Refreshed result',
     )
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
+  it('does not refetch detail or tracing when rerendered with a new inline runOwner object for the same run', async () => {
+    const { rerender } = renderWorkflowComponent(
+      <RunPanel runOwner={{ kind: 'app', appId: 'app-1' }} runId="run-1" />,
+    )
+
+    await screen.findByTestId('monaco-editor')
+    expect(mockFetchRunDetail).toHaveBeenCalledTimes(1)
+    expect(mockFetchTracingList).toHaveBeenCalledTimes(1)
+
+    rerender(<RunPanel runOwner={{ kind: 'app', appId: 'app-1' }} runId="run-1" />)
+
+    await waitFor(() => {
+      expect(mockFetchRunDetail).toHaveBeenCalledTimes(1)
+      expect(mockFetchTracingList).toHaveBeenCalledTimes(1)
+    })
   })
 })

@@ -1,5 +1,3 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import { useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
@@ -24,22 +22,13 @@ function SkillTagFilter({ onOpenTagManagement }: { onOpenTagManagement: () => vo
       },
     }),
   )
-  const skillTags = useMemo(
-    () => (tagsQuery.data ?? []).filter((tag) => tag.type === 'skill'),
-    [tagsQuery.data],
-  )
+  const skillTags = (tagsQuery.data ?? []).filter((tag) => tag.type === 'skill')
   const tagIdByName = useMemo(
     () => new Map(skillTags.map((tag) => [tag.name, tag.id])),
     [skillTags],
   )
-  const tagNameById = useMemo(
-    () => new Map(skillTags.map((tag) => [tag.id, tag.name])),
-    [skillTags],
-  )
-  const validSelectedTags = useMemo(
-    () => selectedTags.filter((tagName) => tagIdByName.has(tagName)),
-    [selectedTags, tagIdByName],
-  )
+  const tagNameById = new Map(skillTags.map((tag) => [tag.id, tag.name]))
+  const validSelectedTags = selectedTags.filter((tagName) => tagIdByName.has(tagName))
   const selectedTagIds = selectedTags.flatMap((tagName) => {
     const tagId = tagIdByName.get(tagName)
     return tagId ? [tagId] : []
@@ -48,7 +37,6 @@ function SkillTagFilter({ onOpenTagManagement }: { onOpenTagManagement: () => vo
   useEffect(() => {
     if (!tagsQuery.isSuccess || validSelectedTags.length === selectedTags.length) return
 
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- The loaded tag list is authoritative, so remove stale names from the external URL query state.
     void setSelectedTags(validSelectedTags)
   }, [selectedTags, setSelectedTags, tagsQuery.isSuccess, validSelectedTags])
 
@@ -93,7 +81,7 @@ export function SkillsToolbar({
       <SkillTagFilter onOpenTagManagement={onOpenTagManagement} />
       <SearchInput
         aria-label={t(($) => $['skillManagement.searchLabel'])}
-        className="h-8 w-50 min-w-0 shrink"
+        className="w-50 min-w-0 shrink"
         placeholder={t(($) => $['skillManagement.searchPlaceholder'])}
         value={keyword}
         onValueChange={(value) => {

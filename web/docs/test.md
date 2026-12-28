@@ -21,7 +21,7 @@ Decide whether a regression needs lasting automated coverage before choosing its
 
 Coverage is a diagnostic signal, not a quality target. This guide defines no required percentage and reviewers should not request tests solely to increase coverage. Use a report to find suspicious gaps, then decide whether each gap represents a product risk worth protecting.
 
-The unit coverage report includes authored JavaScript and TypeScript throughout `web/`, including runtime entry points, scripts, plugins, and files that no test imports. It excludes test infrastructure, stories, declarations, generated sources, tool configuration, build output, and vendored static code. TypeScript modules containing only erased types have no executable statements and are not meaningful zero-coverage findings. Local coverage runs also produce an HTML report at `coverage/index.html`.
+The unit coverage report includes authored JavaScript and TypeScript throughout `web/`, including runtime entry points, scripts, plugins, and files that no test imports. It excludes test infrastructure, declarations, generated sources, tool configuration, build output, and vendored static code. TypeScript modules containing only erased types have no executable statements and are not meaningful zero-coverage findings. Local coverage runs also produce an HTML report at `coverage/index.html`.
 
 Run the full `unit` project before using coverage to identify untested modules. A focused run measures only the selected tests. CI collects Browser Mode coverage separately and combines it with unit coverage under the same Codecov `web` flag. Zero unit coverage does not imply that Browser Mode or E2E never exercises the file; E2E does not contribute to the coverage report. Anonymous VM scripts and subprocesses can also execute code without attributing coverage to its source file. Check existing tests and separate product modules from development tooling when prioritizing the findings.
 
@@ -36,7 +36,7 @@ Use the smallest boundary that includes the behavior owner and proves the produc
 - Exercise component and feature behavior through rendered DOM or external side effects.
 - Use integration tests for behavior that crosses meaningful module boundaries.
 - Default rendered component and feature tests to the `browser` project under [Browser Mode Admission]. Keep non-DOM logic in `unit`.
-- Follow the [Dify UI testing contract] for the Storybook and Vitest boundary of Dify UI primitives.
+- Follow the [Dify UI testing contract] for the Vitest Browser unit and visual testing boundary of Dify UI primitives.
 
 Test the behavior owner. Barrel exports, pass-through wrappers, and purely presentational children do not need separate tests when the owning feature already proves their contract. Do not repeat generic behavior already owned by Base UI, React Aria, or the browser; test Dify's integration, overrides, and known regressions.
 
@@ -97,7 +97,7 @@ If an interactive control cannot be found semantically, first check whether the 
 Keep the production code that owns or transforms the asserted behavior real. Mock only dependencies outside the target contract, where isolation improves the signal:
 
 - Service and network boundaries.
-- Next.js navigation or browser APIs not provided by the test environment.
+- Browser APIs not provided by the test environment.
 - External SDKs and expensive providers.
 - Independently tested child boundaries that do not own or transform the asserted behavior and whose setup would otherwise dominate the owner test.
 
@@ -153,7 +153,9 @@ Browser specs serve API data from the fake API in `web/test/fake-api.ts`, never 
 - Shared test helpers must have no import-time side effects: no `beforeEach`/`afterEach` registration, global or fetch stubbing, or assertions. Render helpers accept initial store state and injected props and return the real stores and query client. When two or more specs need the same query-cache seed, extract a side-effect-free preset under `web/test/`, distinct from `__mocks__`, that seeds only the client passed in.
 - The shared `react-i18next` mock is loaded globally. Use `createReactI18nextMock` from `web/test/i18n-mock` only when a test needs custom translations.
 - For `nuqs` behavior, use the helpers in `web/test/nuqs-testing.tsx` and assert URL updates. Mock `nuqs` only when URL synchronization is explicitly outside the test contract.
-- In Browser specs, keep `@/next/navigation` real: render inside the `NavigationProvider` from `createTestNavigation` in `web/test/next-navigation.tsx`, which supplies Next's router, pathname, search-param and route-param contexts. Assert navigation through its recorded `router` spies. A navigation within the current pathname updates the URL, because Next keeps that page mounted; one to another pathname is only recorded, because it would replace the page. Use `navigate` for a URL change the component did not start. Pass `segments` for `useSelectedLayoutSegment(s)`.
+- Keep `react-router` real in every spec; do not mock the module or its hooks. Render inside the `NavigationProvider` from `createTestNavigation` in `web/test/navigation.tsx`, which runs the real hooks and `<Link>`. Assert navigation through its recorded `router` spies. A navigation within the current pathname updates the URL, because the app keeps that page mounted; one to another pathname is only recorded, because it would replace the page. Use `navigate` for a URL change the component did not start. Pass `params` for `useParams`; each value has to appear in the URL, such as `{ token: 'abc' }` for `/chat/abc`. For a component that only needs a router, use `render` from `web/test/render-with-router.tsx` in Browser specs.
+- In React Testing Library specs, wrap the suite's render helper once with `createRouterTestRenderer` from `web/test/navigation.tsx`, which also covers rerenders. Pass it a `createTestNavigation` when the suite sets the URL or asserts navigation. For hooks, use `createRouterTestWrapper`, or pass `NavigationProvider` as the `wrapper` of `renderHookWithConsoleQuery` from `web/test/console/render.ts`.
+- When the contract includes the destination page, a loader, a redirect, or `useMatches`, use `createMemoryRouter` with `RouterProvider` and assert the final URL or page content. For interactions with browser history, use `createBrowserRouterWrapper` from `web/test/browser-router.tsx`.
 - Do not add another test runner, DOM environment, or network interception library without a demonstrated project-level need.
 
 ## Workflow
@@ -197,7 +199,6 @@ Always pass `--project unit` or `--project browser`. Bare `vp test` runs both re
 - [Vitest Browser Mode documentation]
 - [Vitest Browser Mode locators]
 - [Vitest Browser Mode traces]
-- [Storybook Vitest addon]
 - [Testing Library guiding principles]
 - [React Testing Library documentation]
 - [Testing Library query guidance]
@@ -205,9 +206,8 @@ Always pass `--project unit` or `--project browser`. Bare `vp test` runs both re
 - [Testing Library user-event convenience APIs]
 
 [Browser Mode Admission]: #browser-mode-admission
-[Dify UI testing contract]: ../../packages/dify-ui/docs/testing.md
+[Dify UI testing contract]: ../../packages/dify-ui-docs/content/contributing/testing/index.mdx
 [React Testing Library documentation]: https://testing-library.com/docs/react-testing-library/intro
-[Storybook Vitest addon]: https://storybook.js.org/docs/writing-tests/integrations/vitest-addon
 [Testing Library guiding principles]: https://testing-library.com/docs/guiding-principles
 [Testing Library query guidance]: https://testing-library.com/docs/queries/about
 [Testing Library user-event convenience APIs]: https://testing-library.com/docs/user-event/convenience

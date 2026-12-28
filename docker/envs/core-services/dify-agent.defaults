@@ -64,7 +64,7 @@ DIFY_AGENT_RUNTIME_BACKEND=${DIFY_AGENT_RUNTIME_BACKEND:-local}
 DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT=${DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT:-${DIFY_AGENT_SHELLCTL_ENTRYPOINT:-http://local_sandbox:5004}}
 # Set DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN only in docker/.env; Compose supplies it to both services.
 # Dify's public E2B template is dify-public-template-space/dify-agent-sandbox.
-# To use the template, use an API key from your own E2B project in us-east-1. 
+# To use the template, use an API key from your own E2B project in us-east-1.
 # Choose a template tag that matches your Dify release.
 # E2B_API_KEY and E2B_API_TOKEN remain accepted as deployment-level fallbacks.
 DIFY_AGENT_E2B_API_KEY=${DIFY_AGENT_E2B_API_KEY:-${E2B_API_KEY:-${E2B_API_TOKEN:-}}}
@@ -101,7 +101,7 @@ DIFY_AGENT_E2B_TEMPLATE=${DIFY_AGENT_E2B_TEMPLATE:-difys-default-team/dify-agent
 # DIFY_AGENT_OPENSHELL_INSECURE=false
 # Required: build the runtime image yourself from this checkout; do not rely on a published latest tag.
 # From the repository root (the directory containing dify-agent-runtime/):
-#   docker build -f dify-agent-runtime/docker/Dockerfile -t dify-agent-runtime:latest dify-agent-runtime
+#   docker build -f dify-agent-runtime/docker/Dockerfile -t dify-agent-runtime:latest .
 # The image must include shellctl and iproute2. This value must match the built image tag.
 # Build into the gateway's Docker daemon, or push to a registry it can pull from and use that image reference.
 # DIFY_AGENT_OPENSHELL_SANDBOX_IMAGE=docker.io/library/dify-agent-runtime:latest

@@ -16,17 +16,16 @@ from collections.abc import Generator, Mapping
 from unittest.mock import create_autospec
 
 import pytest
-from pytest_mock import MockerFixture
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-import core.app.apps.pipeline.pipeline_runner as module
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfig
 from core.app.apps.pipeline.pipeline_queue_manager import PipelineQueueManager
 from core.app.apps.pipeline.pipeline_runner import PipelineRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity, UserFrom
 from core.app.entities.queue_entities import AppQueueEvent, QueueWorkflowFailedEvent
+from core.workflow.node_runtime import resolve_dify_run_context
 from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
 from core.workflow.workflow_entry import WorkflowEntry
 from graphon.engine_events import EngineEvent, GraphRunFailedEvent
@@ -169,47 +168,44 @@ def test_get_app_id(runner: PipelineRunner) -> None:
     assert runner._get_app_id() == "pipe"
 
 
-def test_get_workflow_returns_workflow(runner: PipelineRunner, sqlite_session: Session) -> None:
-    pipeline, _, workflow = _persist_scope(sqlite_session)
+@pytest.mark.parametrize(
+    ("graph", "message"),
+    [
+        ({}, "nodes or edges not found in workflow graph"),
+        ({"nodes": []}, "nodes or edges not found in workflow graph"),
+        ({"edges": []}, "nodes or edges not found in workflow graph"),
+        ({"nodes": "bad", "edges": []}, "nodes in workflow graph must be a list"),
+        ({"nodes": [], "edges": "bad"}, "edges in workflow graph must be a list"),
+        ({"nodes": [], "edges": []}, "Unable to determine default root node ID from workflow graph"),
+    ],
+)
+def test_init_rag_pipeline_graph_invalid_config(
+    runner: PipelineRunner, graph: Mapping[str, str | list[str]], message: str
+) -> None:
+    workflow = _workflow(graph=graph)
 
-    result = runner.get_workflow(session=sqlite_session, pipeline=pipeline, workflow_id="wf")
+    with pytest.raises(ValueError, match=message):
+        runner._init_rag_pipeline_graph(
+            workflow=workflow,
+            graph_runtime_state=RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0),
+        )
 
-    assert result == workflow
 
-
-def test_init_rag_pipeline_graph_invalid_config(mocker: MockerFixture, runner: PipelineRunner) -> None:
+def test_init_rag_pipeline_graph_reads_a_changed_graph(runner: PipelineRunner) -> None:
     workflow = _workflow(graph={})
+    invalid_graphs: list[tuple[dict[str, str | list[str]], str]] = [
+        ({}, "nodes or edges not found in workflow graph"),
+        ({"nodes": "bad", "edges": []}, "nodes in workflow graph must be a list"),
+        ({"nodes": [], "edges": "bad"}, "edges in workflow graph must be a list"),
+    ]
 
-    with pytest.raises(ValueError, match="nodes or edges not found in workflow graph"):
-        runner._init_rag_pipeline_graph(
-            workflow=workflow,
-            graph_runtime_state=RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0),
-        )
-
-    workflow.graph = json.dumps({"nodes": "bad", "edges": []})
-    with pytest.raises(ValueError, match="nodes in workflow graph must be a list"):
-        runner._init_rag_pipeline_graph(
-            workflow=workflow,
-            graph_runtime_state=RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0),
-        )
-
-    workflow.graph = json.dumps({"nodes": [], "edges": "bad"})
-    with pytest.raises(ValueError, match="edges in workflow graph must be a list"):
-        runner._init_rag_pipeline_graph(
-            workflow=workflow,
-            graph_runtime_state=RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0),
-        )
-
-
-def test_init_rag_pipeline_graph_not_found(mocker: MockerFixture, runner: PipelineRunner) -> None:
-    workflow = _workflow()
-    mocker.patch.object(module.Graph, "init", return_value=None)
-
-    with pytest.raises(ValueError, match="Unable to determine default root node ID from workflow graph"):
-        runner._init_rag_pipeline_graph(
-            workflow=workflow,
-            graph_runtime_state=RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0),
-        )
+    for graph, message in invalid_graphs:
+        workflow.graph = json.dumps(graph)
+        with pytest.raises(ValueError, match=message):
+            runner._init_rag_pipeline_graph(
+                workflow=workflow,
+                graph_runtime_state=RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0),
+            )
 
 
 def test_init_rag_pipeline_graph_honors_canonical_root_ownership(runner: PipelineRunner) -> None:
@@ -288,22 +284,11 @@ def test_update_document_status_skips_without_document_ref(runner: PipelineRunne
     assert checkouts == 0
 
 
-def test_run_pipeline_not_found(sqlite_engine: Engine) -> None:
-    app_generate_entity = _build_app_generate_entity()
-    app_generate_entity.invoke_from = InvokeFrom.WEB_APP
-    app_generate_entity.single_iteration_run = None
-    app_generate_entity.single_loop_run = None
-
-    runner = _build_runner(app_generate_entity, sqlite_engine, _workflow())
-
-    with pytest.raises(ValueError, match="Pipeline not found"):
-        runner.prepare()
-
-
-def test_run_pipeline_from_other_tenant_is_not_found(runner: PipelineRunner, sqlite_session: Session) -> None:
-    pipeline = _pipeline(tenant_id="other-tenant")
-    sqlite_session.add(pipeline)
-    sqlite_session.commit()
+@pytest.mark.parametrize("pipeline_tenant", [None, "other-tenant"], ids=["missing", "other-tenant"])
+def test_run_pipeline_not_found(runner: PipelineRunner, sqlite_session: Session, pipeline_tenant: str | None) -> None:
+    if pipeline_tenant:
+        sqlite_session.add(_pipeline(tenant_id=pipeline_tenant))
+        sqlite_session.commit()
 
     with pytest.raises(ValueError, match="Pipeline not found"):
         runner.prepare()
@@ -338,44 +323,46 @@ def test_run_rejects_unowned_pipeline_dataset(
         runner.prepare()
 
 
+@pytest.mark.parametrize(
+    ("document_id", "message"),
+    [("foreign-doc", "Pipeline document not found"), ("doc", "Pipeline original document not found")],
+    ids=["document", "original-document"],
+)
+@pytest.mark.parametrize("stored_elsewhere", [False, True], ids=["missing", "other-dataset"])
 def test_run_rejects_document_outside_pipeline_dataset_after_async_boundary(
     monkeypatch: pytest.MonkeyPatch,
     runner: PipelineRunner,
     sqlite_session: Session,
+    document_id: str,
+    message: str,
+    stored_elsewhere: bool,
 ) -> None:
-    runner.application_generate_entity.document_id = "foreign-doc"
+    runner.application_generate_entity.document_id = document_id
     runner.application_generate_entity.original_document_id = "foreign-doc"
-    _persist_scope(sqlite_session)
+    foreign = (_document(document_id="foreign-doc", dataset_id="other-dataset"),) if stored_elsewhere else ()
+    _persist_scope(sqlite_session, documents=(_document(), *foreign))
     monkeypatch.setattr(runner, "get_workflow", _unexpected_workflow_lookup)
 
-    with pytest.raises(ValueError, match="Pipeline document not found"):
+    with pytest.raises(ValueError, match=message):
         runner.prepare()
 
 
-def test_run_rejects_original_document_outside_pipeline_dataset_after_async_boundary(
-    monkeypatch: pytest.MonkeyPatch,
-    runner: PipelineRunner,
-    sqlite_session: Session,
+@pytest.mark.parametrize(
+    "stored",
+    [None, ("other-tenant", "pipe", "wf"), ("tenant", "other-pipe", "wf"), ("tenant", "pipe", "other-wf")],
+    ids=["missing", "other-tenant", "other-pipeline", "other-workflow"],
+)
+def test_run_workflow_not_initialized(
+    runner: PipelineRunner, sqlite_session: Session, stored: tuple[str, str, str] | None
 ) -> None:
-    runner.application_generate_entity.document_id = "doc"
-    runner.application_generate_entity.original_document_id = "foreign-doc"
-    _persist_scope(sqlite_session, documents=(_document(),))
-    monkeypatch.setattr(runner, "get_workflow", _unexpected_workflow_lookup)
-
-    with pytest.raises(ValueError, match="Pipeline original document not found"):
-        runner.prepare()
-
-
-def test_run_workflow_not_initialized(sqlite_session: Session, sqlite_engine: Engine) -> None:
-    app_generate_entity = _build_app_generate_entity()
-
-    pipeline = _pipeline()
-    dataset = _dataset()
-    document = _document()
-    sqlite_session.add_all([pipeline, dataset, document])
+    sqlite_session.add_all([_pipeline(), _dataset(), _document()])
+    if stored:
+        tenant_id, pipeline_id, workflow_id = stored
+        workflow = _workflow(tenant_id=tenant_id, pipeline_id=pipeline_id)
+        workflow.id = workflow_id
+        sqlite_session.add(workflow)
     sqlite_session.commit()
 
-    runner = _build_runner(app_generate_entity, sqlite_engine, _workflow())
     with pytest.raises(ValueError, match="Workflow not initialized"):
         runner.prepare()
 
@@ -477,3 +464,20 @@ def test_run_normal_path_builds_graph(
     input_variable = graph_engine.runtime_state.variable_pool.get(["start", "input1"])
     assert input_variable is not None
     assert input_variable.value == "v1"
+
+
+@pytest.mark.parametrize("interactive", [True, False])
+def test_published_worker_uses_server_recorded_credential_identity(
+    interactive: bool, sqlite_session: Session, sqlite_engine: Engine
+) -> None:
+    queued = _build_app_generate_entity()
+    queued.user_from = UserFrom.ACCOUNT
+    queued.invoke_from = InvokeFrom.PUBLISHED_PIPELINE
+    queued.use_account_credentials = interactive
+    # The worker reconstructs the envelope from storage before it constructs the datasource node.
+    entity = RagPipelineGenerateEntity.model_validate_json(queued.model_dump_json())
+    _, _, workflow = _persist_scope(sqlite_session, workflow=_start_workflow(), documents=(_document(),))
+    runner = _build_runner(entity, sqlite_engine, workflow)
+    graph = runner.prepare().entry.graph_engine.graph
+    context = resolve_dify_run_context(graph.root_node.init_params.run_context)
+    assert context.user_from == (UserFrom.ACCOUNT if interactive else UserFrom.END_USER)

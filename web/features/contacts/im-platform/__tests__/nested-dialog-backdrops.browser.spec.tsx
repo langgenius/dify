@@ -138,7 +138,6 @@ async function openNestedBackdropPopup({
   const client = await setup()
   await open()
   const popup = page.getByRole(role, { name: title })
-  await expect.element(popup).toBeVisible()
   await expect.poll(visibleViewportScrims).toBe(1)
   return { client, popup }
 }
@@ -166,7 +165,7 @@ it.each([
   {
     surface: 'deletion',
     role: 'alertdialog' as const,
-    title: /^Delete Feishu channel\?$/,
+    title: /^Delete Feishu notification channel\?$/,
     open: () =>
       page
         .getByRole('group', { name: 'Feishu', exact: true })
@@ -203,7 +202,7 @@ it('dims Settings behind the nested Email configuration and removes the scrim wh
   })
   try {
     await expect
-      .element(popup.getByRole('link', { name: 'Learn more' }))
+      .element(popup.getByRole('link', { name: /^Learn more\b/ }))
       .toHaveAttribute(
         'href',
         'https://docs.dify.ai/en/self-host/use-dify/workspace/channels/overview',

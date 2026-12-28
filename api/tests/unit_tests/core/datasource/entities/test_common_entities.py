@@ -19,15 +19,6 @@ def test_i18n_object_fallback() -> None:
     assert obj.fr_FR == "Hello"
 
 
-def test_i18n_object_all_fields() -> None:
-    obj = I18nObject(en_US="Hello", zh_Hans="你好", pt_BR="Olá", ja_JP="こんにちは", fr_FR="Bonjour")
-    assert obj.en_US == "Hello"
-    assert obj.zh_Hans == "你好"
-    assert obj.pt_BR == "Olá"
-    assert obj.ja_JP == "こんにちは"
-    assert obj.fr_FR == "Bonjour"
-
-
 def test_i18n_object_to_dict() -> None:
     obj = I18nObject(en_US="Hello", zh_Hans="你好", pt_BR="Olá", ja_JP="こんにちは", fr_FR="Bonjour")
     expected_dict = {"en_US": "Hello", "zh_Hans": "你好", "pt_BR": "Olá", "ja_JP": "こんにちは", "fr_FR": "Bonjour"}

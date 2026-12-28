@@ -21,7 +21,7 @@
   "nodes.humanInput.deliveryMethod.emailConfigure.subjectPlaceholder": "輸入郵件主題",
   "nodes.humanInput.deliveryMethod.emailConfigure.subjectRequired": "主旨為必填項",
   "nodes.humanInput.deliveryMethod.emailConfigure.title": "郵件配置",
-  "nodes.humanInput.deliveryMethod.emailSender.debugDone": "測試郵件已發送至<email>{{email}}</email>。請檢查您的收件箱。",
+  "nodes.humanInput.deliveryMethod.emailSender.debugDone": "測試郵件已發送至<email>{{email}}</email>。請檢查您的收件匣。",
   "nodes.humanInput.deliveryMethod.emailSender.debugModeTip": "已啟用偵錯模式。",
   "nodes.humanInput.deliveryMethod.emailSender.debugModeTip2": "郵件將發送至<email>{{email}}</email>。",
   "nodes.humanInput.deliveryMethod.emailSender.done": "郵件已發送",

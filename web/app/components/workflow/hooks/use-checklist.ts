@@ -7,26 +7,22 @@ import type { KnowledgeRetrievalNodeType } from '../nodes/knowledge-retrieval/ty
 import type { LLMNodeType } from '../nodes/llm/types'
 import type { ToolNodeType } from '../nodes/tool/types'
 import type { PluginTriggerNodeType } from '../nodes/trigger-plugin/types'
-import type {
-  CommonEdgeType,
-  CommonNodeType,
-  Edge,
-  EnvironmentVariable,
-  Node,
-  ValueSelector,
-} from '../types'
-import type { ToolIconSources } from './use-tool-icon'
+import type { CommonNodeType, Edge, EnvironmentVariable, Node, ValueSelector } from '../types'
+import type { ToolIconSources } from '../utils/tool-icon-sources'
 import type { ModelItem } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { AppUserAuthDraft } from '@/app/components/plugins/plugin-auth/app-user-auth/draft'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { AgentToolPublishIssue } from '@/features/agent-v2/agent-editor/tool-provider-catalog'
+import { safe } from '@orpc/client'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import isDeepEqual from 'fast-deep-equal'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useEdges, useStoreApi } from 'reactflow'
+import { useStore as useReactFlowStore, useStoreApi } from 'reactflow'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { normalizeModelProviderModelsResponse } from '@/app/components/header/account-setting/model-provider-page/utils'
+import { useToolIssueMessage } from '@/app/components/tools/utils/agent-settings'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import {
   editorResourceAtom,
@@ -36,7 +32,7 @@ import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { ENABLE_HITL_IM, MAX_TREE_DEPTH } from '@/config'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { agentSoulConfigToFormState } from '@/features/agent-v2/agent-composer/conversions'
 import {
@@ -47,13 +43,16 @@ import {
 import { toExternalAgentOverview } from '@/features/agent-v2/external-agent/model'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { getExternalAgentNodeIssues } from '@/features/agent-v2/external-agent/workflow-preview/validation'
+import { deploymentEditionAtom } from '@/features/system-features/state'
 import { IndexingType as IndexMethodEnum } from '@/models/datasets'
-import { consoleQuery } from '@/service/console'
-import { fetchDatasets } from '@/service/datasets'
+import { consoleClient, consoleQuery } from '@/service/console'
+import { isNotFoundError } from '@/service/http-error'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
+import { matchesProviderReference } from '@/utils/provider-reference'
 import { CUSTOM_NODE } from '../constants'
 import { useDatasetsDetailStore } from '../datasets-detail-store/store'
-import { getNodeUsedVars, isSpecialVar } from '../nodes/_base/components/variable/utils'
+import { getNodeUsedVars } from '../nodes/_base/components/variable/node-used-vars'
+import { isSpecialVar } from '../nodes/_base/components/variable/var-prefix'
 import { hasValidInlineAgentBinding, isAgentV2NodeData } from '../nodes/agent-v2/types'
 import AgentDefault from '../nodes/agent/default'
 import { getContactRecipientQueryOptions } from '../nodes/human-input-v2/contact-queries'
@@ -75,7 +74,7 @@ import { isNodePluginMissing } from '../utils/plugin-install-check'
 import { getToolCheckParams } from '../utils/tool'
 import { getTriggerCheckParams } from '../utils/trigger'
 import { normalizeWorkflowOutputName } from '../utils/variable'
-import { getValidTreeNodes } from '../utils/workflow'
+import { getValidTreeNodes, getWorkflowPathDepthIssue } from '../utils/workflow'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import useNodesAvailableVarList, {
   useGetNodesAvailableVarList,
@@ -96,7 +95,12 @@ export type ChecklistItem = ToolIconSources & {
   isPluginMissing?: boolean
   pluginUniqueIdentifier?: string
   openInlineAgentPanel?: boolean
+  editAgentId?: string
+  missingTestConnection?: boolean
 }
+
+export const hasWorkflowError = (item: ChecklistItem) =>
+  item.errorMessages.length > 0 || !!item.unConnected
 
 type CheckValidExtraData = Record<string, unknown> | undefined
 type NodeValidator = NonNullable<
@@ -128,7 +132,7 @@ const withResourceKind = (
   resourceKind: EditorResource['kind'],
 ) => {
   return {
-    ...(moreDataForCheckValid ?? {}),
+    ...moreDataForCheckValid,
     resourceKind,
   }
 }
@@ -224,7 +228,29 @@ const getDuplicateEndOutputMessages = (
   return nodeMessages
 }
 
-export const useChecklist = (nodes: Node[], edges: Edge[]) => {
+// Hover and selection update edge objects without changing which nodes are connected.
+export const useWorkflowConnections = () =>
+  useReactFlowStore(
+    (state): readonly Pick<Edge, 'source' | 'target'>[] => state.edges,
+    (previous, current) =>
+      previous === current ||
+      (previous.length === current.length &&
+        previous.every(
+          (edge, index) =>
+            edge.source === current[index]!.source && edge.target === current[index]!.target,
+        )),
+  )
+
+export const useChecklist = (
+  nodes: Node[],
+  connections: ReturnType<typeof useWorkflowConnections>,
+) => {
+  const getToolMessage = useToolIssueMessage()
+  const filteredNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
+  const { validNodeIds, maxDepth } = useMemo(() => {
+    const { validNodes, maxDepth } = getValidTreeNodes(filteredNodes, connections)
+    return { validNodeIds: new Set(validNodes.map((node) => node.id)), maxDepth }
+  }, [filteredNodes, connections])
   const { t } = useTranslation([
     'agentV2',
     'common',
@@ -248,26 +274,32 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     [contactQuery.data, contactQuery.isError, contactQuery.isSuccess],
   )
   const { nodesMap: nodesExtraData } = useNodesMetaData()
-  const { data: buildInTools } = useQuery(
+  const { data: buildInTools, isError: buildInToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
       select: selectToolsWithProvider,
     }),
   )
-  const { data: customTools } = useQuery(
+  const { data: customTools, isError: customToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
   )
-  const { data: workflowTools } = useQuery(
+  const { data: workflowTools, isError: workflowToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
       select: selectToolsWithProvider,
     }),
   )
-  const { data: mcpTools } = useQuery(
+  const { data: mcpTools, isError: mcpToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
   )
-  const inlineAgentToolProviderCatalog = useMemo(
-    () => createAgentToolProviderCatalog({ buildInTools, customTools, mcpTools, workflowTools }),
-    [buildInTools, customTools, mcpTools, workflowTools],
-  )
+  const inlineAgentToolProviderCatalog = createAgentToolProviderCatalog({
+    buildInTools,
+    customTools,
+    mcpTools,
+    workflowTools,
+    buildInToolsError,
+    customToolsError,
+    mcpToolsError,
+    workflowToolsError,
+  })
   const dataSourceList = useStore((s) => s.dataSourceList)
   const environmentVariables =
     useStore((s) => s.environmentVariables) ?? EMPTY_ENVIRONMENT_VARIABLES
@@ -287,7 +319,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
   const workflowStore = useWorkflowStore()
   const resource = useAtomValue(editorResourceAtom)
 
-  const map = useNodesAvailableVarList(nodes)
+  const map = useNodesAvailableVarList(nodes, connections)
   const externalAgentIds = useMemo(
     () => [
       ...new Set(
@@ -300,26 +332,21 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     ],
     [nodes],
   )
-  const externalAgentQueries = useMemo(
-    () =>
-      externalAgentIds.map((agent_id) =>
-        consoleQuery.externalAgents.byAgentId.get.queryOptions({
-          input: { params: { agent_id } },
-          select: toExternalAgentOverview,
-        }),
-      ),
-    [externalAgentIds],
+  const externalAgentQueries = externalAgentIds.map((agent_id) =>
+    consoleQuery.externalAgents.byAgentId.get.queryOptions({
+      input: { params: { agent_id } },
+      select: toExternalAgentOverview,
+    }),
   )
-  const combineExternalAgents = useCallback(
-    (queries: { data?: ReturnType<typeof toExternalAgentOverview>; isError: boolean }[]) =>
-      Object.fromEntries(
-        queries.map((query, index) => [
-          externalAgentIds[index]!,
-          { overview: query.data, detailFailed: !query.data && query.isError },
-        ]),
-      ),
-    [externalAgentIds],
-  )
+  const combineExternalAgents = (
+    queries: { data?: ReturnType<typeof toExternalAgentOverview>; error: unknown }[],
+  ) =>
+    Object.fromEntries(
+      queries.map((query, index) => [
+        externalAgentIds[index]!,
+        { overview: query.data, error: query.error },
+      ]),
+    )
   const externalAgents = useQueries({
     queries: externalAgentQueries,
     combine: combineExternalAgents,
@@ -389,7 +416,8 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
         const toolIssues = getAgentToolPublishIssues(
           agentSoulFormState.tools,
           inlineAgentToolProviderCatalog,
-        )
+          agentSoulFormState,
+        ).filter((issue) => !issue.warning)
         if (!hasMissingModel && !hasMissingFiles && !hasMissingSkills && toolIssues.length === 0)
           return
 
@@ -404,12 +432,8 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
       return issuesByNodeId
     },
   })
-  const inlineAgentIssueTools = useMemo(
-    () =>
-      Object.values(inlineAgentConfigurationIssues).flatMap((issues) =>
-        issues.toolIssues.map((issue) => issue.tool),
-      ),
-    [inlineAgentConfigurationIssues],
+  const inlineAgentIssueTools = Object.values(inlineAgentConfigurationIssues).flatMap((issues) =>
+    issues.toolIssues.map((issue) => issue.tool),
   )
   const inlineAgentToolPresentation = useAgentToolPresentation(
     inlineAgentIssueTools,
@@ -494,12 +518,11 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     [datasetsDetail, embeddingModelList, knowledgeBaseProviderModelMap, rerankModelList],
   )
 
-  const needWarningNodes = useMemo<ChecklistItem[]>(() => {
+  const { displayItems, testConnections } = useMemo(() => {
     const list: ChecklistItem[] = []
-    const filteredNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
+    const testConnections = new Map<string, { provider?: string; draft: AppUserAuthDraft }>()
     const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
     const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
-    const { validNodes } = getValidTreeNodes(filteredNodes, edges)
     const installedPluginIds = new Set(modelProviders.map((p) => extractPluginId(p.provider)))
 
     for (let i = 0; i < filteredNodes.length; i++) {
@@ -512,10 +535,10 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
           externalCapabilities.data?.enabled ?? (externalCapabilities.isError ? false : undefined),
           map[node.id]!.availableVars,
           externalCapabilities.data?.input_file_modes,
-          agent?.detailFailed,
+          agent?.error,
         )
         const errorMessages = getExternalAgentValidationMessages({ issues, variableIssues }, t)
-        const unConnected = shouldCheckStartNode && !validNodes.some((item) => item.id === node.id)
+        const unConnected = shouldCheckStartNode && !validNodeIds.has(node.id)
         if (errorMessages.length || unConnected)
           list.push({
             id: node.id,
@@ -589,7 +612,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
 
       if (node!.data.type === BlockEnum.LLM) {
         moreDataForCheckValid = {
-          ...(moreDataForCheckValid ?? {}),
+          ...moreDataForCheckValid,
           environmentVariables,
         }
       }
@@ -667,6 +690,14 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
             const toolName =
               inlineAgentToolPresentation.toolDisplayNameById.get(toolIssue.tool.id) ??
               toolIssue.tool.name
+            if (toolIssue.type !== 'uninstalled' && toolIssue.type !== 'unauthorized') {
+              errorMessages.push(
+                [toolName, toolIssue.actionName, getToolMessage(toolIssue)]
+                  .filter(Boolean)
+                  .join(' · '),
+              )
+              continue
+            }
             errorMessages.push(
               toolIssue.type === 'uninstalled'
                 ? t(($) => $['nodes.agent.toolNotInstallTooltip'], {
@@ -701,11 +732,16 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
           ? isStartNodeMeta || isStartPlaceholderNode
           : true
 
-        const isUnconnected = !validNodes.some((n) => n.id === node!.id)
+        const isUnconnected = !validNodeIds.has(node!.id)
         const shouldShowError =
           errorMessages.length > 0 || (isUnconnected && !canSkipConnectionCheck)
 
-        if (shouldShowError) {
+        if (!isPluginMissing && appUserAuthDraft) {
+          const { provider_id } = node!.data as ToolNodeType
+          const provider = buildInTools?.find((tool) => matchesProviderReference(tool, provider_id))
+          testConnections.set(node!.id, { provider: provider?.name, draft: appUserAuthDraft.draft })
+        }
+        if (shouldShowError || testConnections.has(node!.id)) {
           list.push({
             id: node!.id,
             type: node!.data.type,
@@ -767,10 +803,11 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
       }
     })
 
-    return list
+    return { displayItems: list, testConnections }
   }, [
     nodes,
-    edges,
+    filteredNodes,
+    validNodeIds,
     shouldCheckStartNode,
     nodesExtraData,
     buildInTools,
@@ -792,9 +829,13 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     externalCapabilities.data,
     externalCapabilities.isError,
     inlineAgentToolPresentation.toolDisplayNameById,
+    getToolMessage,
     resourceKind,
     contactLookup,
   ])
+
+  // Test connections belong to Studio. Only workflow errors should block publishing or preview.
+  const needWarningNodes = displayItems.filter(hasWorkflowError)
 
   useEffect(() => {
     const currentChecklistItems = workflowStore.getState().checklistItems
@@ -803,10 +844,18 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     workflowStore.setState({ checklistItems: needWarningNodes })
   }, [needWarningNodes, workflowStore])
 
-  return needWarningNodes
+  return { needWarningNodes, displayItems, testConnections, maxDepth }
 }
 
-export const useChecklistBeforePublish = () => {
+type PublishChecklistOptions = {
+  hasUnresolvedItems?: boolean
+  onCloudDepthLimitExceeded?: () => void
+}
+
+export const useChecklistBeforePublish = ({
+  hasUnresolvedItems,
+  onCloudDepthLimitExceeded,
+}: PublishChecklistOptions = {}) => {
   const { t } = useTranslation([
     'common',
     'workflow',
@@ -817,6 +866,7 @@ export const useChecklistBeforePublish = () => {
   const language = useGetLanguage()
   const queryClient = useQueryClient()
   const workspaceId = useAtomValue(currentWorkspaceIdAtom)
+  const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const store = useStoreApi()
   const { setNodes } = useCollaborativeWorkflow()
   const { nodesMap: nodesExtraData } = useNodesMetaData()
@@ -904,19 +954,42 @@ export const useChecklistBeforePublish = () => {
   )
 
   const handleCheckBeforePublish = useCallback(async () => {
+    let depthLimit = MAX_TREE_DEPTH
+    const usesCloudDepthLimit = resourceKind === 'app' && deploymentEdition === 'CLOUD'
+    if (usesCloudDepthLimit) {
+      try {
+        const features = await queryClient.query(
+          consoleQuery.features.get.queryOptions({ staleTime: 0 }),
+        )
+        if (features.workflow_max_tree_depth == null)
+          throw new Error('Missing Cloud workflow depth limit')
+        depthLimit = features.workflow_max_tree_depth
+      } catch (error) {
+        reportRequestError(error)
+        return false
+      }
+    }
     const { getNodes, edges } = store.getState()
-    const { dataSourceList, environmentVariables = [] } = workflowStore.getState()
     const nodes = getNodes()
     const filteredNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
-    const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
-    const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
     const { validNodes, maxDepth } = getValidTreeNodes(filteredNodes, edges)
-
-    if (maxDepth > MAX_TREE_DEPTH) {
-      toast.error(t(($) => $['common.maxTreeDepth'], { ns: 'workflow', depth: MAX_TREE_DEPTH }))
+    const depthIssue = getWorkflowPathDepthIssue(maxDepth, depthLimit)
+    if (usesCloudDepthLimit && depthIssue && onCloudDepthLimitExceeded) {
+      onCloudDepthLimitExceeded()
+      return false
+    }
+    if (hasUnresolvedItems) {
+      toast.error(t(($) => $['panel.checklistTip'], { ns: 'workflow' }))
+      return false
+    }
+    if (depthIssue) {
+      toast.error(t(($) => $['common.maxTreeDepth'], { ns: 'workflow', depth: depthLimit }))
       return false
     }
 
+    const { dataSourceList, environmentVariables = [] } = workflowStore.getState()
+    const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
+    const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
     const knowledgeBaseEmbeddingProviders = [
       ...new Set(
         filteredNodes
@@ -963,8 +1036,8 @@ export const useChecklistBeforePublish = () => {
       const currUpdateTime = updateTimeRef.current
       let datasetsDetail: DatasetDetailWithPartialMembersResponse[] | undefined
       try {
-        ;({ data: datasetsDetail } = await fetchDatasets({
-          params: { page: 1, ids: [...allDatasetIds] },
+        ;({ data: datasetsDetail } = await consoleClient.datasets.get({
+          query: { page: 1, ids: [...allDatasetIds] },
         }))
       } catch (error) {
         // A failed lookup blocks the publish; the callers treat `null` as not publishable.
@@ -1010,20 +1083,24 @@ export const useChecklistBeforePublish = () => {
             consoleQuery.externalAgents.capabilities.get.queryOptions(),
           )
           const agentId = node.data.agent_binding?.agent_id
-          const overview = agentId
-            ? await queryClient.query(
-                consoleQuery.externalAgents.byAgentId.get.queryOptions({
-                  input: { params: { agent_id: agentId } },
-                  select: toExternalAgentOverview,
-                }),
+          const agent = agentId
+            ? await safe(
+                queryClient.query(
+                  consoleQuery.externalAgents.byAgentId.get.queryOptions({
+                    input: { params: { agent_id: agentId } },
+                    select: toExternalAgentOverview,
+                  }),
+                ),
               )
             : undefined
+          if (agent?.error && !isNotFoundError(agent.error)) throw agent.error
           const validation = getExternalAgentNodeIssues(
             node.data,
-            overview,
+            agent?.data,
             capabilities.enabled,
             map[node.id]!.availableVars,
             capabilities.input_file_modes,
+            agent?.error,
           )
           errorMessage = getExternalAgentValidationMessages(validation, t)[0]
         } catch {
@@ -1111,7 +1188,7 @@ export const useChecklistBeforePublish = () => {
 
       if (node!.data.type === BlockEnum.LLM) {
         moreDataForCheckValid = {
-          ...(moreDataForCheckValid ?? {}),
+          ...moreDataForCheckValid,
           environmentVariables,
         }
       }
@@ -1242,6 +1319,9 @@ export const useChecklistBeforePublish = () => {
     modelProviders,
     resourceKind,
     workspaceId,
+    deploymentEdition,
+    hasUnresolvedItems,
+    onCloudDepthLimitExceeded,
   ])
 
   return {
@@ -1252,16 +1332,16 @@ export const useChecklistBeforePublish = () => {
 export const useWorkflowRunValidation = () => {
   const { t } = useTranslation(['workflow'] as const)
   const nodes = useNodes()
-  const edges = useEdges<CommonEdgeType>()
-  const needWarningNodes = useChecklist(nodes, edges)
+  const connections = useWorkflowConnections()
+  const { needWarningNodes } = useChecklist(nodes, connections)
 
-  const validateBeforeRun = useCallback(() => {
+  const validateBeforeRun = () => {
     if (needWarningNodes.length > 0) {
       toast.error(t(($) => $['panel.checklistTip'], { ns: 'workflow' }))
       return false
     }
     return true
-  }, [needWarningNodes, t])
+  }
 
   return {
     validateBeforeRun,

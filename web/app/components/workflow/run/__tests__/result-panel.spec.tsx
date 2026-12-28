@@ -109,7 +109,9 @@ describe('ResultPanel', () => {
       screen.getAllByText('agentRoster.external.overview.testRun.tokens:{"value":"40619"}'),
     ).toHaveLength(2)
     expect(
-      screen.getByRole('link', { name: 'workflowDebug.debug.variableInspect.export' }),
+      screen.getByRole('link', {
+        name: 'workflowDebug.debug.variableInspect.export common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute('href', 'https://example.com/output.json')
   })
 
@@ -132,7 +134,7 @@ describe('ResultPanel', () => {
     )
 
     await user.click(
-      screen.getByRole('button', { name: /workflowLogic.nodes.iteration.iteration/ }),
+      screen.getByRole('button', { name: /workflowLogic.nodes.iteration.iterations/ }),
     )
     expect(handleShowIterationResultList).toHaveBeenCalledWith(details, { 0: 3 })
 
@@ -148,7 +150,7 @@ describe('ResultPanel', () => {
       />,
     )
 
-    await user.click(screen.getByRole('button', { name: /workflowLogic.nodes.loop.loop/ }))
+    await user.click(screen.getByRole('button', { name: /workflowLogic.nodes.loop.loops/ }))
     expect(handleShowLoopResultList).toHaveBeenCalledWith(details, { 0: 5 }, {})
   })
 
@@ -170,7 +172,9 @@ describe('ResultPanel', () => {
       />,
     )
 
-    await user.click(screen.getByRole('button', { name: /workflow.nodes.common.retry.retries/ }))
+    await user.click(
+      screen.getByRole('button', { name: /workflow.nodes.common.retry.retriesLabel/ }),
+    )
     expect(onShowRetryDetail).toHaveBeenCalledWith(retryDetail)
 
     rerender(

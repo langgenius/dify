@@ -1,4 +1,5 @@
 import type { ExternalAgentOverview, ExternalAgentSkill } from '../model'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -36,7 +37,7 @@ function AgentSkill({ skill }: { skill: ExternalAgentSkill }) {
           <span className="min-w-0 wrap-break-word">{skill.name}</span>
           <span
             aria-hidden
-            className="i-ri-arrow-down-s-line size-4 shrink-0 text-text-tertiary group-data-panel-open:rotate-180"
+            className="i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary transition-transform duration-150 ease-out group-data-panel-open:rotate-90 motion-reduce:transition-none [&:dir(rtl)]:-scale-x-100 [&:dir(rtl)]:group-data-panel-open:-rotate-90"
           />
         </CollapsibleTrigger>
       </h3>
@@ -48,12 +49,9 @@ function AgentSkill({ skill }: { skill: ExternalAgentSkill }) {
             </p>
             <ul className="flex flex-wrap gap-1">
               {[...new Set(skill.tags)].map((tag) => (
-                <li
-                  key={tag}
-                  className="rounded-[5px] border border-divider-deep px-1.25 py-0.75 system-2xs-medium text-text-tertiary"
-                >
+                <Badge key={tag} render={<li />}>
                   {tag}
-                </li>
+                </Badge>
               ))}
             </ul>
           </div>
@@ -82,7 +80,7 @@ function AgentSkill({ skill }: { skill: ExternalAgentSkill }) {
               {t(($) => $['external.overview.examples'])}
               <span
                 aria-hidden
-                className="i-ri-arrow-right-s-fill size-4 text-text-quaternary group-data-panel-open:rotate-90 rtl:-scale-x-100"
+                className="i-ri-arrow-right-s-fill size-4 shrink-0 text-text-quaternary transition-transform duration-150 ease-out group-data-panel-open:rotate-90 motion-reduce:transition-none [&:dir(rtl)]:-scale-x-100 [&:dir(rtl)]:group-data-panel-open:-rotate-90"
               />
             </CollapsibleTrigger>
             <CollapsiblePanel>

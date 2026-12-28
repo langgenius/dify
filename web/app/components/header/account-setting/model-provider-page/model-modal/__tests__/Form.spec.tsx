@@ -208,8 +208,6 @@ const createSelectSchema = (overrides: Partial<CredentialFormSchemaSelect>) => (
 
 type Props = React.ComponentProps<typeof Form>
 const defaults = {
-  validating: false,
-  showOnVariableMap: {},
   isEditMode: false,
   nodeId: 'node-current',
 }
@@ -295,40 +293,72 @@ describe('Form', () => {
       />,
     )
     expect(screen.getByLabelText('Secret')).toHaveAttribute('type', 'password')
+    expect(screen.getByLabelText('Secret')).toHaveAttribute('autocomplete', 'new-password')
     expect(screen.getByLabelText('Secret')).toHaveValue('private')
-    expect(screen.getByRole('spinbutton', { name: 'Limit' })).toHaveValue(0)
-    expect(screen.getByRole('spinbutton', { name: 'Limit' })).toHaveAttribute('min', '0')
-    expect(screen.getByRole('spinbutton', { name: 'Limit' })).toHaveAttribute('max', '9')
+    expect(screen.getByRole('textbox', { name: 'Limit' })).toHaveValue('0')
   })
 
-  it('resets dependent fields while preserving unrelated edits', async () => {
+  it('clamps an out-of-range number to the schema range when the field loses focus', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
     render(
       <Harness
         {...defaults}
         onChange={onChange}
-        initialValue={{ key: 'old', dependent: 'keep', missing: 'stale', other: 'untouched' }}
-        showOnVariableMap={{ key: ['dependent', 'missing'] }}
         formSchemas={[
-          createTextSchema({ variable: 'key', label: createI18n('Key') }),
-          createTextSchema({
-            variable: 'dependent',
-            label: createI18n('Dependent'),
-            default: 'reset',
-          }),
+          createNumberSchema({ variable: 'limit', label: createI18n('Limit'), min: 2, max: 6 }),
         ]}
+      />,
+    )
+    const input = screen.getByRole('textbox', { name: 'Limit' })
+
+    await user.type(input, '1')
+    await user.tab()
+    expect(onChange).toHaveBeenLastCalledWith({ limit: '2' })
+    expect(input).toHaveValue('2')
+
+    await user.clear(input)
+    await user.type(input, '8')
+    await user.tab()
+    expect(onChange).toHaveBeenLastCalledWith({ limit: '6' })
+    expect(input).toHaveValue('6')
+  })
+
+  it('disables text, secret and number fields when read-only', () => {
+    render(
+      <Harness
+        {...defaults}
+        readonly
+        formSchemas={[
+          createTextSchema({ variable: 'name', label: createI18n('Model name') }),
+          createTextSchema({
+            variable: 'api_key',
+            label: createI18n('Key'),
+            type: FormTypeEnum.secretInput,
+          }),
+          createNumberSchema({ variable: 'limit', label: createI18n('Limit') }),
+        ]}
+      />,
+    )
+    expect(screen.getByLabelText('Model name')).toBeDisabled()
+    expect(screen.getByLabelText('Key')).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Limit' })).toBeDisabled()
+  })
+
+  it('keeps the other values when one field changes', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(
+      <Harness
+        {...defaults}
+        onChange={onChange}
+        initialValue={{ key: 'old', other: 'untouched' }}
+        formSchemas={[createTextSchema({ variable: 'key', label: createI18n('Key') })]}
       />,
     )
     await user.clear(screen.getByRole('textbox', { name: 'Key' }))
     await user.type(screen.getByRole('textbox', { name: 'Key' }), 'new')
-    expect(onChange).toHaveBeenLastCalledWith({
-      key: 'new',
-      dependent: 'reset',
-      missing: undefined,
-      other: 'untouched',
-    })
-    expect(screen.getByRole('textbox', { name: 'Dependent' })).toHaveValue('reset')
+    expect(onChange).toHaveBeenLastCalledWith({ key: 'new', other: 'untouched' })
   })
 
   it.each([FormTypeEnum.textInput, FormTypeEnum.radio, FormTypeEnum.select, FormTypeEnum.checkbox])(
@@ -573,53 +603,41 @@ describe('Form', () => {
         user.click(await screen.findByText('text')),
       expected: ['source', 'text'],
     },
-  ])(
-    'accepts $type selection and resets dependent values',
-    async ({ type, button, select, expected }) => {
-      const user = userEvent.setup()
-      const onChange = vi.fn()
-      render(
-        <Harness
-          {...defaults}
-          onChange={onChange}
-          initialValue={{ selected: null, dependent: 'stale' }}
-          showOnVariableMap={{ selected: ['dependent'] }}
-          formSchemas={[
-            createTextSchema({ variable: 'selected', type }),
-            createTextSchema({ variable: 'dependent', default: 'reset' }),
-          ]}
-        />,
-      )
-      await user.click(screen.getByRole('button', { name: button }))
-      await select(user)
-      expect(onChange).toHaveBeenLastCalledWith({ selected: expected, dependent: 'reset' })
-    },
-  )
-
-  it('clears a selected toolSelector value and resets dependent values', async () => {
+  ])('accepts $type selection', async ({ type, button, select, expected }) => {
     const user = userEvent.setup()
     const onChange = vi.fn()
     render(
       <Harness
         {...defaults}
         onChange={onChange}
-        initialValue={{ selected: null, dependent: 'stale' }}
-        showOnVariableMap={{ selected: ['dependent'] }}
-        formSchemas={[
-          createTextSchema({ variable: 'selected', type: FormTypeEnum.toolSelector }),
-          createTextSchema({ variable: 'dependent', default: 'reset' }),
-        ]}
+        initialValue={{ selected: null }}
+        formSchemas={[createTextSchema({ variable: 'selected', type })]}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: button }))
+    await select(user)
+    expect(onChange).toHaveBeenLastCalledWith({ selected: expected })
+  })
+
+  it('clears a selected toolSelector value', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(
+      <Harness
+        {...defaults}
+        onChange={onChange}
+        initialValue={{ selected: null }}
+        formSchemas={[createTextSchema({ variable: 'selected', type: FormTypeEnum.toolSelector })]}
       />,
     )
     await user.click(screen.getByRole('button', { name: 'plugin.detailPanel.configureTool' }))
     await chooseTool(user, false)
     expect(onChange).toHaveBeenLastCalledWith({
       selected: expect.objectContaining({ provider_name: 'search-provider', tool_name: 'search' }),
-      dependent: 'reset',
     })
     await user.keyboard('{Escape}')
     await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
-    expect(onChange).toHaveBeenLastCalledWith({ selected: null, dependent: 'reset' })
+    expect(onChange).toHaveBeenLastCalledWith({ selected: null })
   })
 
   it('keeps existing model parameters when selecting another model', async () => {
@@ -748,49 +766,5 @@ describe('Form', () => {
     expect(screen.getByText('Custom custom')).toBeInTheDocument()
     expect(screen.getByText('Extra fallback')).toBeInTheDocument()
     expect(screen.getByText('Extra secret')).toBeInTheDocument()
-  })
-  it.each([
-    [FormTypeEnum.textInput, undefined],
-    [FormTypeEnum.radio, 'Option B'],
-    [FormTypeEnum.select, undefined],
-    [FormTypeEnum.modelSelector, 'plugin.detailPanel.configureModel'],
-    [FormTypeEnum.toolSelector, 'plugin.detailPanel.configureTool'],
-    [FormTypeEnum.multiToolSelector, 'plugin.detailPanel.toolSelector.title'],
-    [FormTypeEnum.appSelector, 'app.appSelector.placeholder'],
-    [FormTypeEnum.any, 'workflow.common.setVarValuePlaceholder'],
-  ] as const)('shows validation feedback after a %s field changes', async (type, control) => {
-    const user = userEvent.setup()
-    const schema =
-      type === FormTypeEnum.radio
-        ? createRadioSchema({})
-        : type === FormTypeEnum.select
-          ? createSelectSchema({})
-          : createTextSchema({ type })
-    render(<Harness {...defaults} validating formSchemas={[schema]} />)
-    expect(screen.queryByText('common.provider.validating')).not.toBeInTheDocument()
-    if (type === FormTypeEnum.textInput) await user.type(screen.getByRole('textbox'), 'key')
-    else if (type === FormTypeEnum.select) {
-      await user.click(screen.getByRole('combobox'))
-      await user.click(screen.getByRole('option', { name: 'Select B' }))
-    } else
-      await user.click(
-        screen.getByRole(type === FormTypeEnum.radio ? 'radio' : 'button', {
-          name: type === FormTypeEnum.any ? /workflow.common.setVarValuePlaceholder/ : control,
-        }),
-      )
-    if (type === FormTypeEnum.modelSelector)
-      await user.click(
-        within(
-          await screen.findByRole('dialog', { name: 'plugin.detailPanel.configureModel' }),
-        ).getByRole('button', { name: /^gpt-1/ }),
-      )
-    if (type === FormTypeEnum.toolSelector || type === FormTypeEnum.multiToolSelector)
-      await chooseTool(user, type === FormTypeEnum.multiToolSelector)
-    if (type === FormTypeEnum.any) await user.click(await screen.findByText('text'))
-    if (type === FormTypeEnum.appSelector) {
-      await user.click(screen.getAllByRole('button', { name: 'app.appSelector.placeholder' })[1]!)
-      await user.click(await screen.findByRole('option', { name: /Support Bot/ }))
-    }
-    expect(screen.getByText('common.provider.validating')).toBeInTheDocument()
   })
 })

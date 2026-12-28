@@ -7,7 +7,7 @@ import type { FileResponse } from '@/types/workflow'
 import { gzipSync } from 'node:zlib'
 import { zParameters } from '@dify/contracts/api/console/trial-apps/zod.gen'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor as rtlWaitFor } from '@testing-library/react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { useWebAppStore } from '@/context/web-app-context'
 import { consoleQuery } from '@/service/console'
@@ -108,6 +108,9 @@ const seedTryApp = (client: QueryClient, id: string) => {
 const mockFetchConversations = vi.mocked(fetchConversations)
 const mockFetchChatList = vi.mocked(fetchChatList)
 const mockGenerationConversationName = vi.mocked(generationConversationName)
+
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, { interval: 1, ...options })
 
 const createWrapper = (queryClient: QueryClient) => {
   return ({ children }: { children: ReactNode }) => (

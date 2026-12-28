@@ -35,10 +35,10 @@ function fixture(options?: { includeRestrictedDisable?: boolean }) {
   writeFileSync(
     join(directory, '.oxlintrc.json'),
     JSON.stringify({
-      categories: { correctness: 'off' },
+      categories: lintConfig.categories,
       plugins: ['vitest'],
       ...(jsPlugins ? { jsPlugins } : {}),
-      rules: selectedRules(lintConfig.rules, predicate),
+      rules: { ...selectedRules(lintConfig.rules, predicate), 'no-unused-vars': 'off' },
       overrides: lintConfig.overrides
         .map((override) => ({
           ...override,
@@ -69,7 +69,7 @@ function fixture(options?: { includeRestrictedDisable?: boolean }) {
   }
 }
 
-it('forbids toHaveClass in packages/dify-ui test files while preserving default restricted properties', () => {
+it('forbids toHaveClass in Dify UI and docs test files while preserving default restricted properties', () => {
   const test = fixture()
   try {
     const classSource = [
@@ -85,6 +85,9 @@ it('forbids toHaveClass in packages/dify-ui test files while preserving default 
       'packages/dify-ui/src/button/__tests__/index.spec.tsx',
       'packages/dify-ui/src/button/button.spec.tsx',
       'packages/dify-ui/src/button/__tests__/helper.ts',
+      'packages/dify-ui/test-utils/helper.tsx',
+      'packages/dify-ui-docs/src/ui/__tests__/index.spec.tsx',
+      'packages/dify-ui-docs/src/ui/button.test.tsx',
     ]) {
       expect(
         test.lint(classSource, file).diagnostics.map((d) => [d.code, d.labels[0]!.span.line]),
@@ -190,34 +193,12 @@ it('enforces native Vitest correctness rules while allowing helper assertions, t
     )
     expect(valid.diagnostics).toEqual([])
 
-    // Keep sdks/nodejs-client exempted from vitest rules.
-    expect(
-      test.lint("it('no assertions', () => {})", 'sdks/nodejs-client/src/client.test.ts')
-        .diagnostics,
-    ).toEqual([])
-  } finally {
-    test.close()
-  }
-})
-
-it('allows node:test imports in openapi-content-mapper mjs suites while enforcing vitest/no-import-node-test elsewhere', () => {
-  const test = fixture()
-  try {
-    const source = "import { test } from 'node:test'\ntest('ok', () => {})\n"
-    expect(test.lint(source, 'web/app/node-test.spec.ts').diagnostics.map((d) => d.code)).toEqual([
-      'vitest(no-import-node-test)',
-    ])
+    // Enforce vitest rules in sdks/nodejs-client as well.
     expect(
       test
-        .lint(source, 'packages/openapi-content-mapper/src/node-test.test.mjs')
+        .lint("it('no assertions', () => {})", 'sdks/nodejs-client/src/client.test.ts')
         .diagnostics.map((d) => d.code),
-    ).toEqual(['vitest(no-import-node-test)'])
-    for (const file of [
-      'packages/openapi-content-mapper/test/example.test.mjs',
-      'packages/openapi-content-mapper/integration/example.test.mjs',
-    ]) {
-      expect(test.lint(source, file).diagnostics).toEqual([])
-    }
+    ).toEqual(['vitest(expect-expect)'])
   } finally {
     test.close()
   }

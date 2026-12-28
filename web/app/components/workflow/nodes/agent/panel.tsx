@@ -1,7 +1,5 @@
-import type { FC } from 'react'
 import type { NodePanelProps } from '../../types'
 import type { AgentNodeType } from './types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isSupportMCP } from '@/utils/plugin-version-feature'
 import { useStore } from '../../store/workflow'
@@ -15,7 +13,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.agent'
 
-const AgentPanel: FC<NodePanelProps<AgentNodeType>> = (props) => {
+const AgentPanel = (props: NodePanelProps<AgentNodeType>) => {
   const {
     inputs,
     setInputs,
@@ -125,4 +123,4 @@ const AgentPanel: FC<NodePanelProps<AgentNodeType>> = (props) => {
 
 AgentPanel.displayName = 'AgentPanel'
 
-export default memo(AgentPanel)
+export default AgentPanel

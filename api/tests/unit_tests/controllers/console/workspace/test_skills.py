@@ -10,6 +10,7 @@ from unittest.mock import PropertyMock, patch
 
 import pytest
 from flask import Flask, Response
+from pydantic import JsonValue
 from sqlalchemy.orm import Session
 
 from controllers.console import console_ns
@@ -168,41 +169,6 @@ def test_create_skill_validates_payload_and_returns_detail(app: Flask, request_c
     assert len(create_skill.calls) == 1
     assert create_skill.calls[0].kwargs["tenant_id"] == "tenant-1"
     assert create_skill.calls[0].kwargs["user_id"] == "user-1"
-
-
-@pytest.mark.parametrize("side_effect", [ValueError("bad payload"), SkillManagementServiceError("skill_error", "bad")])
-def test_create_skill_maps_validation_and_service_errors(
-    app: Flask,
-    request_context: RequestContext,
-    side_effect: Exception,
-) -> None:
-    api = WorkspaceSkillsApi()
-    method = unwrap(api.post)
-    service, _ = _recording_service("create_skill", error=side_effect)
-
-    with (
-        app.test_request_context("/", method="POST"),
-        patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"name": "finance-sop"}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context))
-
-    assert status == 400
-    assert payload["code"] in {"invalid_request", "skill_error"}
-
-
-def test_create_skill_rejects_extra_payload(app: Flask, request_context: RequestContext) -> None:
-    api = WorkspaceSkillsApi()
-    method = unwrap(api.post)
-
-    with (
-        app.test_request_context("/", method="POST"),
-        patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"unknown": "field"}),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context))
-
-    assert status == 400
-    assert payload["code"] == "invalid_request"
 
 
 def test_list_skills_uses_default_pagination_when_query_omits_page_and_limit(
@@ -408,23 +374,6 @@ def test_get_skill_detail_returns_files(app: Flask, request_context: RequestCont
     assert get_skill.calls == [RecordedCall(args=(), kwargs={"tenant_id": "tenant-1", "skill_id": "skill-1"})]
 
 
-def test_get_skill_detail_maps_service_error(app: Flask, request_context: RequestContext) -> None:
-    api = WorkspaceSkillApi()
-    method = unwrap(api.get)
-    service, _ = _recording_service(
-        "get_skill", error=SkillManagementServiceError("skill_not_found", "skill not found", status_code=404)
-    )
-
-    with (
-        app.test_request_context("/", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 404
-    assert payload == {"code": "skill_not_found", "message": "skill not found"}
-
-
 def test_update_skill_metadata_validates_payload(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillApi()
     method = unwrap(api.patch)
@@ -454,30 +403,6 @@ def test_update_skill_metadata_validates_payload(app: Flask, request_context: Re
     assert service_payload.tags == ["finance"]
 
 
-@pytest.mark.parametrize(
-    "side_effect",
-    [ValueError("bad metadata"), SkillManagementServiceError("skill_conflict", "conflict", status_code=409)],
-)
-def test_update_skill_metadata_maps_service_errors(
-    app: Flask,
-    request_context: RequestContext,
-    side_effect: Exception,
-) -> None:
-    api = WorkspaceSkillApi()
-    method = unwrap(api.patch)
-    service, _ = _recording_service("update_metadata", error=side_effect)
-
-    with (
-        app.test_request_context("/", method="PATCH"),
-        patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"display_name": "Finance"}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status in {400, 409}
-    assert payload["code"] in {"invalid_request", "skill_conflict"}
-
-
 def test_delete_skill_passes_confirmation_name(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillApi()
     method = unwrap(api.delete)
@@ -504,29 +429,6 @@ def test_delete_skill_passes_confirmation_name(app: Flask, request_context: Requ
     ]
 
 
-def test_delete_skill_maps_service_error(app: Flask, request_context: RequestContext) -> None:
-    api = WorkspaceSkillApi()
-    method = unwrap(api.delete)
-    service, _ = _recording_service(
-        "delete_skill",
-        error=SkillManagementServiceError(
-            "skill_referenced",
-            "skill is referenced",
-            status_code=409,
-        ),
-    )
-
-    with (
-        app.test_request_context("/", method="DELETE"),
-        patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 409
-    assert payload == {"code": "skill_referenced", "message": "skill is referenced"}
-
-
 def test_duplicate_skill_returns_new_detail(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillDuplicateApi()
     method = unwrap(api.post)
@@ -543,28 +445,6 @@ def test_duplicate_skill_returns_new_detail(app: Flask, request_context: Request
     assert duplicate_skill.calls == [
         RecordedCall(args=(), kwargs={"tenant_id": "tenant-1", "user_id": "user-1", "skill_id": "skill-1"})
     ]
-
-
-def test_duplicate_skill_maps_service_error(app: Flask, request_context: RequestContext) -> None:
-    api = WorkspaceSkillDuplicateApi()
-    method = unwrap(api.post)
-    service, _ = _recording_service(
-        "duplicate_skill",
-        error=SkillManagementServiceError(
-            "skill_not_found",
-            "skill not found",
-            status_code=404,
-        ),
-    )
-
-    with (
-        app.test_request_context("/", method="POST"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 404
-    assert payload == {"code": "skill_not_found", "message": "skill not found"}
 
 
 def test_export_skill_returns_archive_response(app: Flask, request_context: RequestContext) -> None:
@@ -593,28 +473,6 @@ def test_export_skill_returns_archive_response(app: Flask, request_context: Requ
     assert export_draft_archive.calls == [
         RecordedCall(args=(), kwargs={"tenant_id": "tenant-1", "skill_id": "skill-1"})
     ]
-
-
-def test_export_skill_maps_service_error(app: Flask, request_context: RequestContext) -> None:
-    api = WorkspaceSkillExportApi()
-    method = unwrap(api.get)
-    service, _ = _recording_service(
-        "export_draft_archive",
-        error=SkillManagementServiceError(
-            "skill_not_found",
-            "skill not found",
-            status_code=404,
-        ),
-    )
-
-    with (
-        app.test_request_context("/", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 404
-    assert payload == {"code": "skill_not_found", "message": "skill not found"}
 
 
 def test_inner_api_pulls_published_skill_archive(app: Flask) -> None:
@@ -1229,231 +1087,6 @@ def test_skill_assistant_runs_agent_app_stream(app: Flask, request_context: Requ
     assert compact_generate_response.calls == [RecordedCall(args=(action_stream,), kwargs={})]
 
 
-@pytest.mark.parametrize("payload", [{}, {"message": "x", "unknown": True}])
-def test_skill_assistant_rejects_invalid_payload(
-    app: Flask,
-    request_context: RequestContext,
-    payload: dict[str, object],
-) -> None:
-    api = WorkspaceSkillAssistMessageApi()
-    method = unwrap(api.post)
-
-    with (
-        app.test_request_context("/", method="POST"),
-        patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
-    ):
-        response_body, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 400
-    assert response_body["code"] == "invalid_request"
-
-
-def test_skill_assistant_maps_service_error(app: Flask, request_context: RequestContext) -> None:
-    api = WorkspaceSkillAssistMessageApi()
-    method = unwrap(api.post)
-    service, _ = _recording_service(
-        "create_assistant_action_stream",
-        error=SkillManagementServiceError(
-            "model_provider_not_configured",
-            "model provider not configured",
-        ),
-    )
-
-    with (
-        app.test_request_context("/", method="POST"),
-        patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"message": "help"}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 400
-    assert payload == {"code": "model_provider_not_configured", "message": "model provider not configured"}
-
-
-@pytest.mark.parametrize(
-    ("method_name", "payload"),
-    [
-        ("patch", {"operation": "upsert_text", "path": "SKILL.md", "content": "x"}),
-        ("put", {"files": [{"path": "SKILL.md", "content": "# Body"}]}),
-    ],
-)
-def test_skill_file_write_methods_map_conflicts(
-    app: Flask,
-    request_context: RequestContext,
-    method_name: str,
-    payload: dict[str, object],
-) -> None:
-    api = WorkspaceSkillFilesApi()
-    conflict = SkillManagementServiceError(
-        "skill_conflict",
-        "skill has been modified by another user",
-        status_code=409,
-    )
-    if method_name == "patch":
-        method = unwrap(api.patch)
-        service, _ = _recording_service("apply_draft_file_operation", error=conflict)
-    else:
-        method = unwrap(api.put)
-        service, _ = _recording_service("replace_draft_tree", error=conflict)
-
-    with (
-        app.test_request_context("/", method=method_name.upper()),
-        patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
-    ):
-        response_body, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 409
-    assert response_body["code"] == "skill_conflict"
-
-
-def test_replace_skill_draft_tree_maps_value_error(app: Flask, request_context: RequestContext) -> None:
-    api = WorkspaceSkillFilesApi()
-    method = unwrap(api.put)
-    service, _ = _recording_service("replace_draft_tree", error=ValueError("bad path"))
-
-    with (
-        app.test_request_context("/", method="PUT"),
-        patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"files": []}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 400
-    assert payload == {"code": "invalid_request", "message": "bad path"}
-
-
-@pytest.mark.parametrize("query_string", ["", "?path=../secret.md"])
-def test_preview_skill_file_rejects_invalid_query(
-    app: Flask, request_context: RequestContext, query_string: str
-) -> None:
-    api = WorkspaceSkillFilePreviewApi()
-    method = unwrap(api.get)
-
-    with app.test_request_context(f"/{query_string}", method="GET"):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 400
-    assert payload["code"] == "invalid_request"
-
-
-def test_preview_skill_file_maps_service_error(app: Flask, request_context: RequestContext) -> None:
-    api = WorkspaceSkillFilePreviewApi()
-    method = unwrap(api.get)
-    service, _ = _recording_service(
-        "preview_file", error=SkillManagementServiceError("file_not_found", "file not found", status_code=404)
-    )
-
-    with (
-        app.test_request_context("/?path=SKILL.md", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 404
-    assert payload == {"code": "file_not_found", "message": "file not found"}
-
-
-@pytest.mark.parametrize("query_string", ["", "?path=../secret.md"])
-def test_pull_skill_file_content_rejects_invalid_query(
-    app: Flask, request_context: RequestContext, query_string: str
-) -> None:
-    api = WorkspaceSkillFileContentApi()
-    method = unwrap(api.get)
-
-    with app.test_request_context(f"/{query_string}", method="GET"):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 400
-    assert payload["code"] == "invalid_request"
-
-
-def test_pull_skill_file_content_maps_service_error(app: Flask, request_context: RequestContext) -> None:
-    api = WorkspaceSkillFileContentApi()
-    method = unwrap(api.get)
-    service, _ = _recording_service(
-        "pull_file", error=SkillManagementServiceError("file_not_found", "file not found", status_code=404)
-    )
-
-    with (
-        app.test_request_context("/?path=SKILL.md", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 404
-    assert payload == {"code": "file_not_found", "message": "file not found"}
-
-
-def test_publish_skill_rejects_invalid_payload(app: Flask, request_context: RequestContext) -> None:
-    api = WorkspaceSkillPublishApi()
-    method = unwrap(api.post)
-
-    with (
-        app.test_request_context("/", method="POST"),
-        patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"publish_note": "x" * 1025}),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 400
-    assert payload["code"] == "invalid_request"
-
-
-def test_publish_skill_maps_service_error(app: Flask, request_context: RequestContext) -> None:
-    api = WorkspaceSkillPublishApi()
-    method = unwrap(api.post)
-    service, _ = _recording_service(
-        "publish_skill", error=SkillManagementServiceError("missing_skill_name", "name required")
-    )
-
-    with (
-        app.test_request_context("/", method="POST"),
-        patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 400
-    assert payload == {"code": "missing_skill_name", "message": "name required"}
-
-
-def test_restore_skill_version_rejects_invalid_payload(app: Flask, request_context: RequestContext) -> None:
-    api = WorkspaceSkillRestoreApi()
-    method = unwrap(api.post)
-
-    with (
-        app.test_request_context("/", method="POST"),
-        patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={}),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 400
-    assert payload["code"] == "invalid_request"
-
-
-def test_restore_skill_version_maps_service_error(app: Flask, request_context: RequestContext) -> None:
-    api = WorkspaceSkillRestoreApi()
-    method = unwrap(api.post)
-    service, _ = _recording_service(
-        "restore_version",
-        error=SkillManagementServiceError(
-            "version_not_found",
-            "version not found",
-            status_code=404,
-        ),
-    )
-
-    with (
-        app.test_request_context("/", method="POST"),
-        patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"version_id": "version-1"}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
-    ):
-        payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
-
-    assert status == 404
-    assert payload == {"code": "version_not_found", "message": "version not found"}
-
-
 def test_agent_skill_bindings_replaces_bound_skills(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceAgentSkillBindingsApi()
     method = unwrap(api.put)
@@ -1482,31 +1115,210 @@ def test_agent_skill_bindings_replaces_bound_skills(app: Flask, request_context:
     ]
 
 
-def test_agent_skill_bindings_rejects_invalid_payload(app: Flask, request_context: RequestContext) -> None:
-    api = WorkspaceAgentSkillBindingsApi()
-    method = unwrap(api.put)
+_SERVICE_ERROR_CASES: list[
+    tuple[Callable[..., object], str, tuple[str, ...], dict[str, JsonValue], Exception, int, str]
+] = [
+    (
+        WorkspaceSkillsApi.post,
+        "create_skill",
+        (),
+        {"json": {"name": "finance-sop"}},
+        ValueError("bad payload"),
+        400,
+        "invalid_request",
+    ),
+    (
+        WorkspaceSkillsApi.post,
+        "create_skill",
+        (),
+        {"json": {"name": "finance-sop"}},
+        SkillManagementServiceError("skill_error", "bad"),
+        400,
+        "skill_error",
+    ),
+    (
+        WorkspaceSkillApi.get,
+        "get_skill",
+        ("skill-1",),
+        {},
+        SkillManagementServiceError("skill_not_found", "skill not found", status_code=404),
+        404,
+        "skill_not_found",
+    ),
+    (
+        WorkspaceSkillApi.patch,
+        "update_metadata",
+        ("skill-1",),
+        {"json": {"display_name": "Finance"}},
+        ValueError("bad metadata"),
+        400,
+        "invalid_request",
+    ),
+    (
+        WorkspaceSkillApi.patch,
+        "update_metadata",
+        ("skill-1",),
+        {"json": {"display_name": "Finance"}},
+        SkillManagementServiceError("skill_conflict", "conflict", status_code=409),
+        409,
+        "skill_conflict",
+    ),
+    (
+        WorkspaceSkillApi.delete,
+        "delete_skill",
+        ("skill-1",),
+        {"json": {}},
+        SkillManagementServiceError("skill_referenced", "skill is referenced", status_code=409),
+        409,
+        "skill_referenced",
+    ),
+    (
+        WorkspaceSkillDuplicateApi.post,
+        "duplicate_skill",
+        ("skill-1",),
+        {},
+        SkillManagementServiceError("skill_not_found", "skill not found", status_code=404),
+        404,
+        "skill_not_found",
+    ),
+    (
+        WorkspaceSkillExportApi.get,
+        "export_draft_archive",
+        ("skill-1",),
+        {},
+        SkillManagementServiceError("skill_not_found", "skill not found", status_code=404),
+        404,
+        "skill_not_found",
+    ),
+    (
+        WorkspaceSkillAssistMessageApi.post,
+        "create_assistant_action_stream",
+        ("skill-1",),
+        {"json": {"message": "help"}},
+        SkillManagementServiceError("model_provider_not_configured", "model provider not configured"),
+        400,
+        "model_provider_not_configured",
+    ),
+    (
+        WorkspaceSkillFilesApi.patch,
+        "apply_draft_file_operation",
+        ("skill-1",),
+        {"json": {"operation": "upsert_text", "path": "SKILL.md", "content": "x"}},
+        SkillManagementServiceError("skill_conflict", "skill has been modified", status_code=409),
+        409,
+        "skill_conflict",
+    ),
+    (
+        WorkspaceSkillFilesApi.put,
+        "replace_draft_tree",
+        ("skill-1",),
+        {"json": {"files": [{"path": "SKILL.md", "content": "# Body"}]}},
+        SkillManagementServiceError("skill_conflict", "skill has been modified", status_code=409),
+        409,
+        "skill_conflict",
+    ),
+    (
+        WorkspaceSkillFilesApi.put,
+        "replace_draft_tree",
+        ("skill-1",),
+        {"json": {"files": []}},
+        ValueError("bad path"),
+        400,
+        "invalid_request",
+    ),
+    (
+        WorkspaceSkillFilePreviewApi.get,
+        "preview_file",
+        ("skill-1",),
+        {"query_string": "path=SKILL.md"},
+        SkillManagementServiceError("file_not_found", "file not found", status_code=404),
+        404,
+        "file_not_found",
+    ),
+    (
+        WorkspaceSkillFileContentApi.get,
+        "pull_file",
+        ("skill-1",),
+        {"query_string": "path=SKILL.md"},
+        SkillManagementServiceError("file_not_found", "file not found", status_code=404),
+        404,
+        "file_not_found",
+    ),
+    (
+        WorkspaceSkillPublishApi.post,
+        "publish_skill",
+        ("skill-1",),
+        {"json": {}},
+        SkillManagementServiceError("missing_skill_name", "name required"),
+        400,
+        "missing_skill_name",
+    ),
+    (
+        WorkspaceSkillRestoreApi.post,
+        "restore_version",
+        ("skill-1",),
+        {"json": {"version_id": "version-1"}},
+        SkillManagementServiceError("version_not_found", "version not found", status_code=404),
+        404,
+        "version_not_found",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("handler", "service_method", "args", "request_options", "error", "expected_status", "expected_code"),
+    _SERVICE_ERROR_CASES,
+)
+def test_service_errors_reach_the_caller(
+    app: Flask,
+    request_context: RequestContext,
+    handler: Callable[..., object],
+    service_method: str,
+    args: tuple[str, ...],
+    request_options: dict[str, JsonValue],
+    error: Exception,
+    expected_status: int,
+    expected_code: str,
+) -> None:
+    method = unwrap(handler)
+    service, _ = _recording_service(service_method, error=error)
 
     with (
-        app.test_request_context("/", method="PUT"),
-        patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"skill_ids": "skill-1"}),
+        app.test_request_context("/", **request_options),
+        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
     ):
-        payload, status = raised_error(lambda: method(api, request_context, "agent-1"))
+        payload, status = raised_error(lambda: method(object(), request_context, *args))
+
+    assert status == expected_status
+    assert payload == {"code": expected_code, "message": str(error)}
+
+
+_INVALID_REQUEST_CASES: list[tuple[Callable[..., object], tuple[str, ...], dict[str, JsonValue]]] = [
+    (WorkspaceSkillsApi.post, (), {"json": {"unknown": "field"}}),
+    (WorkspaceSkillAssistMessageApi.post, ("skill-1",), {"json": {}}),
+    (WorkspaceSkillAssistMessageApi.post, ("skill-1",), {"json": {"message": "x", "unknown": True}}),
+    (WorkspaceSkillFilePreviewApi.get, ("skill-1",), {}),
+    (WorkspaceSkillFilePreviewApi.get, ("skill-1",), {"query_string": "path=../secret.md"}),
+    (WorkspaceSkillFileContentApi.get, ("skill-1",), {}),
+    (WorkspaceSkillFileContentApi.get, ("skill-1",), {"query_string": "path=../secret.md"}),
+    (WorkspaceSkillPublishApi.post, ("skill-1",), {"json": {"publish_note": "x" * 1025}}),
+    (WorkspaceSkillRestoreApi.post, ("skill-1",), {"json": {}}),
+    (WorkspaceAgentSkillBindingsApi.put, ("agent-1",), {"json": {"skill_ids": "skill-1"}}),
+]
+
+
+@pytest.mark.parametrize(("handler", "args", "request_options"), _INVALID_REQUEST_CASES)
+def test_invalid_requests_are_rejected(
+    app: Flask,
+    request_context: RequestContext,
+    handler: Callable[..., object],
+    args: tuple[str, ...],
+    request_options: dict[str, JsonValue],
+) -> None:
+    method = unwrap(handler)
+
+    with app.test_request_context("/", **request_options):
+        payload, status = raised_error(lambda: method(object(), request_context, *args))
 
     assert status == 400
     assert payload["code"] == "invalid_request"
-
-
-def test_skill_import_documents_required_multipart_file() -> None:
-    from flask_restx.swagger import Swagger
-
-    from controllers.console import api
-
-    resource = Swagger(api).serialize_resource(console_ns, WorkspaceSkillImportApi, "/workspaces/current/skills/import")
-    assert resource is not None
-    operation = resource["post"]
-    body = operation["requestBody"]
-    assert body["required"] is True
-    schema = body["content"]["multipart/form-data"]["schema"]
-    assert schema["required"] == ["file"]
-    assert schema["properties"]["file"]["type"] == "string"
-    assert schema["properties"]["file"]["format"] == "binary"

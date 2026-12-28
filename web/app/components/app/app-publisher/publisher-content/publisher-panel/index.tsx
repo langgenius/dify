@@ -1,4 +1,4 @@
-import type { PopoverChangeEventDetails } from '@langgenius/dify-ui/popover'
+import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { ComponentProps } from 'react'
 import type { AppPublisherProps } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -9,18 +9,17 @@ import { WorkflowLaunchDialog } from '@/app/components/app/overview/workflow-lau
 import { BuiltInPublisher } from '../../built-in-publisher'
 import { PublisherEnvironmentFlow } from '../../environment-deployment-flow'
 
-type PublisherPanelProps = Pick<AppPublisherProps, 'alignOffset' | 'disabled'> & {
-  builtInPublisher: Omit<ComponentProps<typeof BuiltInPublisher>, 'keyboardTarget'>
-  environmentPublisher: Omit<
-    ComponentProps<typeof PublisherEnvironmentFlow>,
-    'onConfigurationOpenChange'
-  >
-  environmentPublisherKey: string
-  open: boolean
-  showBuiltInPublisher: boolean
-  workflowLaunch: ComponentProps<typeof WorkflowLaunchDialog>
-  onOpenChange: (open: boolean) => void
-}
+type PublisherPanelProps = Pick<AppPublisherProps, 'alignOffset' | 'disabled'> &
+  Required<Pick<PopoverProps, 'open' | 'onOpenChange'>> & {
+    builtInPublisher: Omit<ComponentProps<typeof BuiltInPublisher>, 'keyboardTarget'>
+    environmentPublisher: Omit<
+      ComponentProps<typeof PublisherEnvironmentFlow>,
+      'onConfigurationOpenChange'
+    >
+    environmentPublisherKey: string
+    showBuiltInPublisher: boolean
+    workflowLaunch: ComponentProps<typeof WorkflowLaunchDialog>
+  }
 
 export function PublisherPanel({
   builtInPublisher,
@@ -36,7 +35,7 @@ export function PublisherPanel({
   const popupRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['workflow'])
   const [deploymentConfigurationOpen, setDeploymentConfigurationOpen] = useState(false)
-  const handleOpenChange = (nextOpen: boolean, eventDetails: PopoverChangeEventDetails) => {
+  const handleOpenChange: NonNullable<PopoverProps['onOpenChange']> = (nextOpen, eventDetails) => {
     const isOutsideDismiss =
       eventDetails.reason === 'outside-press' || eventDetails.reason === 'focus-out'
     if (!nextOpen && deploymentConfigurationOpen && isOutsideDismiss) {
@@ -45,7 +44,7 @@ export function PublisherPanel({
     }
 
     if (!nextOpen) setDeploymentConfigurationOpen(false)
-    onOpenChange(nextOpen)
+    onOpenChange(nextOpen, eventDetails)
   }
 
   return (

@@ -15,10 +15,8 @@ import {
   createModelCreditsFixture,
   createProviderSummaryFixture,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderConsole,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderConsole } from '@/test/console/render'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import ModelParameterModal from '../index'
 
@@ -227,7 +225,7 @@ describe('Plugin model configuration', () => {
         <ModelParameterModal
           {...defaults}
           isAdvancedMode={isAdvancedMode}
-          value={{ completion_params: { temperature: 0.5, unsupported: 2, stop: ['END'] } }}
+          value={{ completion_params: { temperature: 0.5, top_p: 0.9, stop: ['END'] } }}
           setModel={setModel}
         />,
       )
@@ -243,11 +241,9 @@ describe('Plugin model configuration', () => {
         params: { provider: 'openai' },
         query: { model: 'gpt-4' },
       })
-      expect(requests.warning).toHaveBeenCalledWith(
-        expect.stringContaining('unsupported (unsupported)'),
-      )
-      expect(requests.warning.mock.calls[0]![0].includes('stop (unsupported)')).toBe(
-        !isAdvancedMode,
+      const parameters = isAdvancedMode ? 'top_p' : 'top_p, stop'
+      expect(requests.warning).toHaveBeenCalledExactlyOnceWith(
+        `modelProvider.modelProvider.parametersInvalidRemoved:${JSON.stringify({ parameters })}`,
       )
     },
   )

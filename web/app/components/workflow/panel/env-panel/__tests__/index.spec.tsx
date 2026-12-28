@@ -154,13 +154,12 @@ vi.mock(
     return {
       ...actual,
       isDefaultSocketUrl: () => true,
-      webSocketClient: {
-        ...actual.webSocketClient,
+      webSocketClient: Object.assign(new actual.WebSocketClient(), {
         connect: (appId: string) => mockConnectSocket(appId),
         disconnect: (appId: string) => mockDisconnectSocket(appId),
         getSocket: (appId: string) => mockGetSocket(appId),
         isConnected: (appId: string) => mockIsSocketConnected(appId),
-      },
+      }),
     }
   },
 )

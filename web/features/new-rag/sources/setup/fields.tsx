@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { InstalledSourceProviderOption, SourceProviderOption } from './provider-options'
 import type { NewKnowledgeSourceDraft, NewKnowledgeSourceType } from './source-draft'
@@ -10,12 +8,12 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import PluginIdentityIcon, {
   PluginIdentityArtwork,
 } from '@/app/components/plugins/marketplace/plugin-identity-icon'
-import Link from '@/next/link'
 import { NEW_KNOWLEDGE_SOURCE_NAME_MAX_LENGTH } from './source-draft'
 import { SyncPolicyField } from './sync-policy-field'
 
@@ -42,9 +40,7 @@ export function SourceTypeSelector({
 
   return (
     <Fieldset disabled={disabled}>
-      <FieldsetLegend
-        className={cn('py-0 system-sm-medium', appearance === 'embedded' ? 'mb-1.25' : 'mb-1.5')}
-      >
+      <FieldsetLegend className={appearance === 'embedded' ? 'mb-1.25' : 'mb-1.5'}>
         {t(($) => $.sourceTypeLabel, { ns: 'knowledgeSources' })}
       </FieldsetLegend>
       <RadioGroup<NewKnowledgeSourceType>
@@ -61,7 +57,7 @@ export function SourceTypeSelector({
             className={cn(
               'relative flex items-center justify-center gap-1.5 rounded-md system-xs-medium text-text-tertiary outline-hidden data-disabled:cursor-not-allowed',
               appearance === 'embedded' ? 'min-h-7 px-2' : 'h-7',
-              'hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+              'hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               appearance === 'embedded'
                 ? 'data-checked:bg-components-option-card-option-selected-bg data-checked:text-text-primary data-checked:shadow-xs data-disabled:opacity-60'
                 : 'data-checked:bg-background-default data-checked:text-text-primary data-checked:shadow-xs',
@@ -116,7 +112,7 @@ export function SourceProviderRadioGroup<T extends string>({
             'relative flex items-center justify-center gap-1.5 rounded-lg border border-divider-subtle system-xs-medium text-text-secondary outline-hidden',
             size === 'medium' ? 'h-8.5 px-2.5' : 'h-7.5 px-3',
             surface === 'default' && 'bg-background-default',
-            'hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+            'hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             'data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:text-text-primary',
             'data-disabled:cursor-not-allowed data-disabled:opacity-60',
           )}
@@ -222,17 +218,15 @@ export function SourceProviderSelector({
           appearance === 'embedded' ? 'mb-2' : 'mb-1.5',
         )}
       >
-        <FieldsetLegend className="py-0 system-sm-medium">
-          {t(($) => $.providerLabel)}
-        </FieldsetLegend>
+        <FieldsetLegend>{t(($) => $.providerLabel)}</FieldsetLegend>
         <Link
           aria-disabled={disabled || undefined}
           className={cn(
-            buttonVariants({ variant: 'ghost-accent', size: 'small' }),
+            buttonVariants({ variant: 'ghost-accent', size: 'sm' }),
             'gap-1 ps-2.25 pe-1.5 text-[13px] leading-4 font-normal active:bg-state-accent-active',
           )}
           data-disabled={disabled ? '' : undefined}
-          href={buildIntegrationPath('data-source')}
+          to={buildIntegrationPath('data-source')}
           rel="noopener noreferrer"
           tabIndex={disabled ? -1 : undefined}
           target="_blank"
@@ -322,7 +316,7 @@ export function SourceSyncPolicyField({
   className?: string
   disabled?: boolean
   draft: NewKnowledgeSourceDraft
-  size?: 'large' | 'medium'
+  size?: 'lg' | 'md'
   triggerClassName?: string
   onDraftChange: (draft: NewKnowledgeSourceDraft) => void
 }) {

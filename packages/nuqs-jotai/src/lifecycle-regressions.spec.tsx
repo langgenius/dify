@@ -10,13 +10,15 @@ import {
   useQueryState,
 } from 'nuqs'
 import { enableHistorySync, NuqsAdapter } from 'nuqs/adapters/react'
-import { Activity, StrictMode, useLayoutEffect } from 'react'
+import { Activity, StrictMode, useEffectEvent, useLayoutEffect } from 'react'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { createQueryGroup, QueryStateProvider } from './index'
 import { QueryTestingAdapter } from './testing'
 
 afterEach(() => {
-  act(() => window.dispatchEvent(new PopStateEvent('popstate')))
+  act(() => {
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
   cleanup()
   vi.useRealTimers()
 })
@@ -160,8 +162,11 @@ it('reads the current URL in the first layout effect after Activity reveal', asy
   const seen: number[] = []
   function Reader() {
     const value = useAtomValueRawSync(page)
-    useLayoutEffect(() => {
+    const recordValue = useEffectEvent(() => {
       seen.push(value)
+    })
+    useLayoutEffect(() => {
+      recordValue()
     }, [])
     return <p>Page {value}</p>
   }
@@ -282,8 +287,11 @@ it('refreshes a hidden reader while its URL bridge remains mounted', async () =>
   const seen: number[] = []
   function Consumer() {
     const value = useAtomValueRawSync(page)
-    useLayoutEffect(() => {
+    const recordValue = useEffectEvent(() => {
       seen.push(value)
+    })
+    useLayoutEffect(() => {
+      recordValue()
     }, [])
     return <p>{value}</p>
   }
