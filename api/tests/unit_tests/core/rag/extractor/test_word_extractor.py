@@ -723,9 +723,11 @@ def test_parse_docx_falls_back_to_direct_xml_when_rels_stripped(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     stripped_bytes = _rewrite_docx_zip(_make_base_docx_bytes(), drop=["_rels/.rels"])
-    # Sanity: python-docx itself cannot open the package without root rels.
-    with pytest.raises(KeyError, match="officeDocument"):
-        Document(io.BytesIO(stripped_bytes))
+    # The fixture really has no root relationships part, while the document
+    # part the fallback reads is still there.
+    with zipfile.ZipFile(io.BytesIO(stripped_bytes)) as package:
+        assert "_rels/.rels" not in package.namelist()
+        assert "word/document.xml" in package.namelist()
 
     path = tmp_path / "stripped.docx"
     path.write_bytes(stripped_bytes)
@@ -825,7 +827,11 @@ def test_parse_docx_legacy_conversion_uses_renamed_output(monkeypatch: pytest.Mo
     monkeypatch.setattr(we.shutil, "which", lambda _name: "/usr/bin/soffice")
 
     def _convert_with_renamed_output(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        outdir = Path(cmd[5])
+        # Only a real conversion request earns the manufactured output: the
+        # target must be docx and the input must be the legacy file itself.
+        assert cmd[cmd.index("--convert-to") + 1] == "docx"
+        assert cmd[-1] == str(path)
+        outdir = Path(cmd[cmd.index("--outdir") + 1])
         (outdir / "converted.docx").write_bytes(_make_base_docx_bytes())
         return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
 
