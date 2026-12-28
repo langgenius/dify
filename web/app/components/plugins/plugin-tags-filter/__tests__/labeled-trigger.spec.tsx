@@ -1,5 +1,5 @@
 import type { Tag } from '../../hooks'
-import { Popover } from '@langgenius/dify-ui/popover'
+import { Select } from '@langgenius/dify-ui/select'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
@@ -13,33 +13,20 @@ const tagsMap: Record<string, Tag> = {
 }
 
 describe('LabeledTrigger', () => {
-  it('shows all-tags text when no tags are selected', () => {
-    render(
-      <Popover>
-        <LabeledTrigger tags={[]} tagsMap={tagsMap} onTagsChange={vi.fn()} />
-      </Popover>,
-    )
-
-    expect(screen.getByRole('button', { name: 'pluginTags.allTags' })).toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: /^pluginTags\.clearSelectedTags/ }),
-    ).not.toBeInTheDocument()
-  })
-
   it('shows selected tag labels and overflow count', () => {
     render(
-      <Popover>
+      <Select<string, true> multiple>
         <LabeledTrigger
           tags={['agent', 'rag', 'search']}
           tagsMap={tagsMap}
           onTagsChange={vi.fn()}
         />
-      </Popover>,
+      </Select>,
     )
 
     expect(screen.getByText('Agent,RAG')).toBeInTheDocument()
     expect(screen.getByText('+1')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Agent, RAG, Search' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Agent, RAG, Search' })).toBeInTheDocument()
   })
 
   it('clears selected tags from a separate button', async () => {
@@ -47,15 +34,15 @@ describe('LabeledTrigger', () => {
     function Harness() {
       const [tags, setTags] = useState(['agent'])
       return (
-        <Popover>
+        <Select<string, true> multiple value={tags} onValueChange={setTags}>
           <LabeledTrigger tags={tags} tagsMap={tagsMap} onTagsChange={setTags} />
-        </Popover>
+        </Select>
       )
     }
 
     render(<Harness />)
 
-    const trigger = screen.getByRole('button', { name: 'Agent' })
+    const trigger = screen.getByRole('combobox', { name: 'Agent' })
     const clearButton = screen.getByRole('button', { name: /^pluginTags\.clearSelectedTags/ })
     expect(trigger).not.toContainElement(clearButton)
 
@@ -64,23 +51,6 @@ describe('LabeledTrigger', () => {
     expect(
       screen.queryByRole('button', { name: /^pluginTags\.clearSelectedTags/ }),
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'pluginTags.allTags' })).toHaveFocus()
-  })
-
-  it('reflects the actual popover state on the trigger', async () => {
-    const user = userEvent.setup()
-
-    render(
-      <Popover>
-        <LabeledTrigger tags={[]} tagsMap={tagsMap} onTagsChange={vi.fn()} />
-      </Popover>,
-    )
-
-    const trigger = screen.getByRole('button', { name: 'pluginTags.allTags' })
-    expect(trigger).not.toHaveAttribute('data-popup-open')
-
-    await user.click(trigger)
-
-    expect(trigger).toHaveAttribute('data-popup-open', '')
+    expect(screen.getByRole('combobox', { name: 'pluginTags.allTags' })).toHaveFocus()
   })
 })

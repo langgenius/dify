@@ -34,6 +34,8 @@ jobs:
         with:
           cancel_others: 'true'
           concurrent_skipping: same_content_newer
+          # Coverage checks must be generated for each new commit, even with an unchanged tree.
+          skip_after_successful_duplicate: 'false'
 
   # Check which paths were changed to determine which tests to run
   check-changes:
@@ -46,11 +48,15 @@ jobs:
       web-changed: ${{ steps.changes.outputs.web }}
       vdb-changed: ${{ steps.changes.outputs.vdb }}
       migration-changed: ${{ steps.changes.outputs.migration }}
+      mysql-transaction-changed: ${{ steps.changes.outputs.mysql-transaction }}
       sandbox-runtime-changed: ${{ steps.changes.outputs.sandbox-runtime }}
       dify-agent-changed: ${{ steps.changes.outputs.dify-agent }}
+      dify-ui-docs-changed: ${{ steps.changes.outputs.dify-ui-docs }}
       python-style-changed: ${{ steps.changes.outputs.python-style }}
       dify-agent-style-changed: ${{ steps.changes.outputs.dify-agent-style }}
       web-style-changed: ${{ steps.changes.outputs.web-style }}
+      web-build-changed: ${{ steps.changes.outputs.web-build }}
+      dify-ui-changed: ${{ steps.changes.outputs.dify-ui }}
       ts-common-style-changed: ${{ steps.changes.outputs.ts-common-style }}
       superlinter-changed: ${{ steps.changes.outputs.superlinter }}
     steps:
@@ -58,21 +64,20 @@ jobs:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: changes
         with:
+          # A file matches when it matches any pattern and no `!` pattern of the same filter.
+          predicate-quantifier: some-with-excludes
           filters: |
             api:
               - 'api/**'
-              - 'scripts/ast_grep_guard.py'
-              - 'scripts/check_no_new_getattr.py'
-              - 'scripts/check_no_spec_mock.py'
-              - 'scripts/check_no_new_controller_sqlalchemy.py'
-              - 'scripts/lint_controller_sqlalchemy.py'
-              - 'scripts/ast_grep_rules/no_new_getattr.yml'
-              - 'scripts/ast_grep_rules/no_spec_mock.yml'
-              - 'scripts/ast_grep_rules/no_new_controller_sqlalchemy.yml'
-              - 'scripts/ast_grep_rules/no_new_session_mock.yml'
+              - 'dify-agent/pyproject.toml'
+              - 'scripts/*.py'
+              - 'scripts/ast_grep_rules/**'
               - '.github/workflows/style.yml'
               - '.github/workflows/main-ci.yml'
               - '.github/workflows/api-tests.yml'
+              # A contract test compares the image types in these two files.
+              - '.github/workflows/image-resources.yml'
+              - 'packages/image-resources/check-image-resources.ts'
               - 'docker/.env.example'
               - 'docker/envs/middleware.env.example'
               - 'docker/docker-compose.middleware.yaml'
@@ -80,27 +85,38 @@ jobs:
               - 'docker/generate_docker_compose'
               - 'docker/ssrf_proxy/**'
               - 'docker/volumes/sandbox/conf/**'
+              # Tests read the generated `api/openapi/markdown/*.md`; guides have upper-case names.
+              - '!api/**/[A-Z]*.md'
             cli:
               - 'cli/**'
               - 'skills/**'
-              - 'packages/contracts/**'
+              - 'packages/dev-proxy/**'
               - 'packages/tsconfig/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
-              - 'lint.config.ts'
-              - '.npmrc'
+              - 'patches/**'
+              - 'packages/tooling/**'
               - '.github/workflows/cli-tests.yml'
               - '.github/actions/setup-web/**'
+              - '!cli/**/*.md'
             web:
               - 'web/**'
+              # The request error codes spec reads its console messages from these sources.
+              - 'api/controllers/console/wraps.py'
+              - 'api/services/knowledge_rate_limit_service.py'
               - 'packages/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
+              - 'patches/**'
               - '.github/workflows/main-ci.yml'
               - '.github/workflows/web-tests.yml'
               - '.github/actions/setup-web/**'
+              - '!web/**/*.md'
+              - '!packages/**/*.md'
+              - '!packages/dify-ui-docs/**'
+              - '!packages/image-resources/**'
             e2e:
               - 'api/**'
               - 'e2e/**'
@@ -109,6 +125,7 @@ jobs:
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
+              - 'patches/**'
               - 'docker/docker-compose.middleware.yaml'
               - 'docker/envs/middleware.env.example'
               - 'docker/ssrf_proxy/**'
@@ -117,12 +134,26 @@ jobs:
               - '.github/workflows/main-ci.yml'
               - '.github/actions/setup-web/**'
               - '.github/actions/wait-e2e-web-build/**'
+              # E2E runs the real API and Web app, which load neither tests nor documentation.
+              # Dotfiles stay included: E2E reads `api/tests/e2e_tests/middleware/.env.example`.
+              - '!api/tests/**/[^.]*'
+              - '!api/providers/**/tests/**'
+              - '!api/**/*.md'
+              - '!web/**/__tests__/**'
+              - '!web/**/__mocks__/**'
+              - '!web/**/*.{spec,test}.*'
+              - '!packages/**/__tests__/**'
+              - '!packages/**/*.{spec,test}.*'
+              - '!web/**/*.md'
+              - '!packages/**/*.md'
+              - '!packages/dify-ui-docs/**'
+              - '!packages/image-resources/**'
             vdb:
               - 'api/core/rag/datasource/**'
-              - 'api/tests/integration_tests/vdb/**'
+              - 'api/tests/e2e_tests/middleware/vdb/**'
               - 'api/conftest.py'
               - 'api/tests/pytest_dify.py'
-              - 'api/providers/vdb/*/tests/**'
+              - 'api/providers/vdb/**'
               - '.github/workflows/vdb-tests.yml'
               - 'docker/.env.example'
               - 'docker/envs/middleware.env.example'
@@ -142,12 +173,24 @@ jobs:
               - 'docker/volumes/**'
               - 'api/uv.lock'
               - 'api/pyproject.toml'
+              - '!api/**/*.md'
             sandbox-runtime:
               - 'dify-agent-runtime/**'
               - '.github/workflows/sandbox-runtime-tests.yml'
             dify-agent:
               - 'dify-agent/**'
               - '.github/workflows/dify-agent-tests.yml'
+            dify-ui-docs:
+              - 'packages/dify-ui/**'
+              - 'packages/dify-ui-docs/**'
+              - 'packages/tsconfig/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
+              - '.github/actions/setup-web/**'
+              - '.github/workflows/main-ci.yml'
+              - '.github/workflows/dify-ui-docs-tests.yml'
             migration:
               - 'api/migrations/**'
               - 'api/.env.example'
@@ -159,20 +202,43 @@ jobs:
               - 'docker/generate_docker_compose'
               - 'docker/ssrf_proxy/**'
               - 'docker/volumes/sandbox/conf/**'
+            mysql-transaction:
+              # Whole layers instead of single files: the tests reach most of them through imports.
+              - 'api/core/**'
+              - 'api/domain/**'
+              - 'api/extensions/**'
+              - 'api/libs/**'
+              - 'api/migrations/**'
+              - 'api/models/**'
+              - 'api/repositories/**'
+              - 'api/services/**'
+              - 'api/tasks/**'
+              - 'api/tests/helpers/unit/**'
+              - '.github/workflows/main-ci.yml'
+              - 'api/tests/mysql_integration_tests/**'
+              - 'api/conftest.py'
+              - 'api/tests/pytest_dify.py'
+              - 'api/pyproject.toml'
+              - 'api/uv.lock'
+              - 'api/.env.example'
+              - '.github/workflows/mysql-transaction-tests.yml'
+              - 'docker/.env.example'
+              - 'docker/envs/middleware.env.example'
+              - 'docker/docker-compose.middleware.yaml'
+              - 'docker/docker-compose-template.yaml'
+              - 'docker/generate_docker_compose'
+              - 'docker/ssrf_proxy/**'
+              - 'docker/volumes/sandbox/conf/**'
+              - '!api/**/*.md'
             python-style:
               - 'api/**'
               - 'scripts/ast_grep_guard.py'
-              - 'scripts/check_no_new_getattr.py'
-              - 'scripts/check_no_spec_mock.py'
-              - 'scripts/check_no_new_controller_sqlalchemy.py'
-              - 'scripts/check_no_new_session_mock.py'
+              - 'scripts/check_no_*.py'
               - 'scripts/lint_controller_sqlalchemy.py'
-              - 'scripts/ast_grep_rules/no_new_getattr.yml'
-              - 'scripts/ast_grep_rules/no_spec_mock.yml'
-              - 'scripts/ast_grep_rules/no_new_controller_sqlalchemy.yml'
-              - 'scripts/ast_grep_rules/no_new_session_mock.yml'
+              - 'scripts/ast_grep_rules/**'
               - '.github/workflows/style.yml'
               - '.github/workflows/main-ci.yml'
+              - '!api/**/*.md'
             dify-agent-style:
               - 'dify-agent/**'
               - '.github/workflows/style.yml'
@@ -185,41 +251,82 @@ jobs:
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
+              - 'patches/**'
               - 'knip.config.ts'
-              - 'scripts/check-web-production-unused-after-knip-fix.mjs'
-              - '.npmrc'
               - '.github/workflows/main-ci.yml'
               - '.github/workflows/web-bundle-size.yml'
               - '.github/workflows/style.yml'
               - '.github/actions/setup-web/**'
+              - '!web/**/*.md'
+              - '!packages/**/*.md'
+            # Inputs of the production Web bundle; a subset of `web-style`.
+            web-build:
+              - 'web/**'
+              - 'packages/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
+              - '.github/workflows/main-ci.yml'
+              - '.github/workflows/web-bundle-size.yml'
+              - '.github/workflows/style.yml'
+              - '.github/actions/setup-web/**'
+              - '!web/**/__tests__/**'
+              - '!web/**/__mocks__/**'
+              - '!web/**/*.{spec,test}.*'
+              - '!packages/**/__tests__/**'
+              - '!packages/**/*.{spec,test}.*'
+              - '!web/**/*.md'
+              - '!packages/**/*.md'
+              - '!packages/dify-ui-docs/**'
+              - '!packages/image-resources/**'
+            dify-ui:
+              - 'packages/dify-ui/**'
+              - 'packages/tsconfig/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
+              - '.github/workflows/main-ci.yml'
+              - '.github/workflows/web-tests.yml'
+              - '.github/actions/setup-web/**'
+              - '!packages/dify-ui/**/*.md'
             ts-common-style:
               - 'web/**'
               - 'cli/**'
               - 'skills/**'
+              - 'connectors/**'
               - 'e2e/**'
+              - 'openspec/**'
               - 'sdks/nodejs-client/**'
               - 'packages/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
+              - 'patches/**'
               - 'tsconfig.json'
               - 'vite.config.ts'
-              - 'lint.config.ts'
               - 'eslint.config.mjs'
               - 'knip.config.ts'
-              - 'scripts/check-web-production-unused-after-knip-fix.mjs'
               - 'oxlint-suppressions.json'
-              - 'eslint-suppressions.json'
               - '.vscode/**'
               - '.github/**'
             superlinter:
-              - '**.sh'
-              - '**.yaml'
-              - '**.yml'
-              - '**Dockerfile'
+              - '**/*.sh'
+              - '**/*.yaml'
+              - '**/*.yml'
+              - '**/Dockerfile'
               - 'dev/**'
               - '.editorconfig'
               - '.vite-hooks/**'
+
+      # Fail here so that a renamed file cannot silently disable the jobs that watch it.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+          python-version: '3.13'
+      - name: Check workflow path patterns
+        run: uv run --script scripts/check_workflow_paths.py
 
   # Finalizers report unchanged paths directly, avoiding separate skip-only jobs.
   # Keep each required check name stable and fail closed if classification fails.
@@ -338,6 +445,8 @@ jobs:
       - check-changes
     if: needs.pre_job.outputs.should_skip != 'true' && needs.check-changes.outputs.web-changed == 'true'
     uses: ./.github/workflows/web-tests.yml
+    with:
+      run-dify-ui: ${{ needs.check-changes.outputs.dify-ui-changed == 'true' }}
     secrets: inherit
 
   web-tests:
@@ -454,6 +563,7 @@ jobs:
       run-python-style: ${{ needs.check-changes.outputs.python-style-changed == 'true' }}
       run-dify-agent-style: ${{ needs.check-changes.outputs.dify-agent-style-changed == 'true' }}
       run-web-style: ${{ needs.check-changes.outputs.web-style-changed == 'true' }}
+      run-web-build: ${{ needs.check-changes.outputs.web-build-changed == 'true' }}
       run-ts-common-style: ${{ needs.check-changes.outputs.ts-common-style-changed == 'true' }}
       run-superlinter: ${{ needs.check-changes.outputs.superlinter-changed == 'true' }}
       skip-checks: ${{ needs.pre_job.outputs.should_skip == 'true' }}
@@ -564,6 +674,59 @@ jobs:
           echo "Unexpected test state: changed=$TESTS_CHANGED, result=$RUN_RESULT" >&2
           exit 1
 
+  mysql-transaction-tests-run:
+    name: Run MySQL Transaction Tests
+    needs:
+      - pre_job
+      - check-changes
+    if: needs.pre_job.outputs.should_skip != 'true' && needs.check-changes.outputs.mysql-transaction-changed == 'true'
+    uses: ./.github/workflows/mysql-transaction-tests.yml
+
+  mysql-transaction-tests:
+    name: MySQL Transaction Tests
+    if: ${{ always() }}
+    needs:
+      - pre_job
+      - check-changes
+      - mysql-transaction-tests-run
+    runs-on: depot-ubuntu-24.04
+    steps:
+      - name: Finalize MySQL Transaction Tests status
+        env:
+          SHOULD_SKIP_WORKFLOW: ${{ needs.pre_job.outputs.should_skip }}
+          TESTS_CHANGED: ${{ needs.check-changes.outputs.mysql-transaction-changed }}
+          RUN_RESULT: ${{ needs.mysql-transaction-tests-run.result }}
+          PRE_JOB_RESULT: ${{ needs.pre_job.result }}
+          CHANGES_RESULT: ${{ needs.check-changes.result }}
+        run: |
+          if [[ "$SHOULD_SKIP_WORKFLOW" == 'true' ]]; then
+            echo "MySQL transaction tests were skipped because this workflow run duplicated a successful or newer run."
+            exit 0
+          fi
+
+          if [[ "$PRE_JOB_RESULT" != 'success' || "$CHANGES_RESULT" != 'success' ]]; then
+            echo "Cannot finalize tests: duplicate check=$PRE_JOB_RESULT, change detection=$CHANGES_RESULT" >&2
+            exit 1
+          fi
+
+          if [[ "$TESTS_CHANGED" == 'true' ]]; then
+            if [[ "$RUN_RESULT" == 'success' ]]; then
+              echo "MySQL transaction tests ran successfully."
+              exit 0
+            fi
+
+            echo "MySQL transaction tests were required but finished with result: $RUN_RESULT" >&2
+            exit 1
+          fi
+
+          if [[ "$TESTS_CHANGED" == 'false' && "$RUN_RESULT" == 'skipped' ]]; then
+            echo "MySQL transaction tests were skipped because no MySQL transaction-related files changed."
+            exit 0
+          fi
+
+          echo "Unexpected test state: changed=$TESTS_CHANGED, result=$RUN_RESULT" >&2
+          exit 1
+
   sandbox-runtime-tests-run:
     name: Run Sandbox Runtime Tests
     needs:
@@ -666,6 +829,60 @@ jobs:
 
           if [[ "$TESTS_CHANGED" == 'false' && "$RUN_RESULT" == 'skipped' ]]; then
             echo "Dify agent tests were skipped because no dify-agent-related files changed."
+            exit 0
+          fi
+
+          echo "Unexpected test state: changed=$TESTS_CHANGED, result=$RUN_RESULT" >&2
+          exit 1
+
+  dify-ui-docs-tests-run:
+    name: Run Dify UI Docs Tests
+    needs:
+      - pre_job
+      - check-changes
+    if: needs.pre_job.outputs.should_skip != 'true' && needs.check-changes.outputs.dify-ui-docs-changed == 'true'
+    uses: ./.github/workflows/dify-ui-docs-tests.yml
+    secrets: inherit
+
+  dify-ui-docs-tests:
+    name: Dify UI Docs Tests
+    if: ${{ always() }}
+    needs:
+      - pre_job
+      - check-changes
+      - dify-ui-docs-tests-run
+    runs-on: depot-ubuntu-24.04
+    steps:
+      - name: Finalize Dify UI Docs Tests status
+        env:
+          SHOULD_SKIP_WORKFLOW: ${{ needs.pre_job.outputs.should_skip }}
+          TESTS_CHANGED: ${{ needs.check-changes.outputs.dify-ui-docs-changed }}
+          RUN_RESULT: ${{ needs.dify-ui-docs-tests-run.result }}
+          PRE_JOB_RESULT: ${{ needs.pre_job.result }}
+          CHANGES_RESULT: ${{ needs.check-changes.result }}
+        run: |
+          if [[ "$SHOULD_SKIP_WORKFLOW" == 'true' ]]; then
+            echo "Dify UI docs tests were skipped because this workflow run duplicated a successful or newer run."
+            exit 0
+          fi
+
+          if [[ "$PRE_JOB_RESULT" != 'success' || "$CHANGES_RESULT" != 'success' ]]; then
+            echo "Cannot finalize tests: duplicate check=$PRE_JOB_RESULT, change detection=$CHANGES_RESULT" >&2
+            exit 1
+          fi
+
+          if [[ "$TESTS_CHANGED" == 'true' ]]; then
+            if [[ "$RUN_RESULT" == 'success' ]]; then
+              echo "Dify UI docs tests ran successfully."
+              exit 0
+            fi
+
+            echo "Dify UI docs tests were required but finished with result: $RUN_RESULT" >&2
+            exit 1
+          fi
+
+          if [[ "$TESTS_CHANGED" == 'false' && "$RUN_RESULT" == 'skipped' ]]; then
+            echo "Dify UI docs tests were skipped because no dify-ui-docs-related files changed."
             exit 0
           fi
 

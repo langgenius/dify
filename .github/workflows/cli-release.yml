@@ -121,6 +121,9 @@ jobs:
       - name: Generate sha256 checksum file
         run: scripts/release-write-checksums.sh
 
+      - name: Smoke the runner-arch binary
+        run: scripts/release-smoke.sh "./dist/bin/$(node scripts/release-naming.mjs asset "$version" linux-x64)"
+
       - name: Attach difyctl assets to Dify release
         if: ${{ !inputs.dry_run }}
         env:
@@ -145,3 +148,13 @@ jobs:
                         --repo "$GITHUB_REPOSITORY" --yes
                 fi
               done
+
+  plugin:
+    name: publish the Claude Code / Codex plugin
+    needs: [validate, release]
+    if: github.event_name == 'release'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/agent-plugin-release.yml
+    with:
+      release_tag: ${{ needs.validate.outputs.dify_tag }}

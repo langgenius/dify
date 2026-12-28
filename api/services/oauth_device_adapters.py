@@ -1,7 +1,6 @@
 """Outer adapters for the OAuth device external-SSO use cases."""
 
 import logging
-import os
 import secrets
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
@@ -10,7 +9,7 @@ from typing import Protocol, override
 from pydantic import BaseModel, Field, ValidationError
 
 from configs import dify_config
-from constants.oauth_bearer import TokenType
+from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL, TokenType
 from extensions.ext_redis import RedisClientWrapper
 from libs import jws
 from libs.device_flow_security import (
@@ -20,9 +19,8 @@ from libs.device_flow_security import (
     mint_approval_grant,
     verify_approval_grant,
 )
+from libs.hashing import sha256_hex
 from libs.helper import RateLimiter
-from libs.oauth_bearer import sha256_hex
-from libs.rate_limit import LIMIT_APPROVE_EXT_PER_EMAIL
 from services.entities.account_entities import AccountSnapshot
 from services.oauth_device_application_service import (
     ExternalApprovalLimiter,
@@ -33,7 +31,6 @@ from services.oauth_device_application_service import (
     OAuthDeviceTokenTTLPolicy,
 )
 from services.oauth_device_contracts import (
-    ACCOUNT_ISSUER_SENTINEL,
     ExternalApprovalGrant,
     ExternalSubjectAssertion,
     InvalidApprovalSessionError,
@@ -46,11 +43,10 @@ from services.oauth_device_contracts import (
 logger = logging.getLogger(__name__)
 
 _EMAIL_FIELD = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+$")
-_DEFAULT_OAUTH_TTL_DAYS = 14
-_MIN_OAUTH_TTL_DAYS = 1
-_MAX_OAUTH_TTL_DAYS = 365
-_TTL_ENV_VAR = "OAUTH_TTL_DAYS"
 _OAUTH_TOKEN_BODY_BYTES = 32
+# External-SSO approvals one subject email may make per window.
+EXTERNAL_APPROVALS_PER_EMAIL = 10
+EXTERNAL_APPROVAL_WINDOW = timedelta(hours=1)
 _RESERVE_APPROVAL_NONCE_LUA = """
 local current = redis.call('GET', KEYS[1])
 if current == ARGV[1] then return 1 end
@@ -92,28 +88,9 @@ class EnvironmentOAuthDeviceTokenTTLPolicy(OAuthDeviceTokenTTLPolicy):
     @override
     def ttl_days(self, workspace_id: str | None) -> int:
         # Reserved for a future tenant-specific policy, which should take
-        # precedence over the deployment-wide environment value.
+        # precedence over the deployment-wide setting.
         _ = workspace_id
-        raw = os.environ.get(_TTL_ENV_VAR)
-        if raw is None:
-            return _DEFAULT_OAUTH_TTL_DAYS
-        try:
-            value = int(raw)
-        except ValueError:
-            logger.warning(
-                "%s=%r is not an int; falling back to %d",
-                _TTL_ENV_VAR,
-                raw,
-                _DEFAULT_OAUTH_TTL_DAYS,
-            )
-            return _DEFAULT_OAUTH_TTL_DAYS
-        if value < _MIN_OAUTH_TTL_DAYS:
-            logger.warning("%s=%d below min %d; clamping", _TTL_ENV_VAR, value, _MIN_OAUTH_TTL_DAYS)
-            return _MIN_OAUTH_TTL_DAYS
-        if value > _MAX_OAUTH_TTL_DAYS:
-            logger.warning("%s=%d above max %d; clamping", _TTL_ENV_VAR, value, _MAX_OAUTH_TTL_DAYS)
-            return _MAX_OAUTH_TTL_DAYS
-        return value
+        return dify_config.OAUTH_TTL_DAYS
 
 
 class OAuthDeviceTokenIssuanceGateway(OAuthDeviceTokenIssuer):
@@ -196,6 +173,10 @@ class OAuthDeviceTokenIssuanceGateway(OAuthDeviceTokenIssuer):
     @override
     def rollback_token(self, token: IssuedOAuthToken) -> bool:
         return self._tokens.rollback_rotation(token.rotation)
+
+    @override
+    def token_is_live(self, *, token_id: str, token: str) -> bool:
+        return self._tokens.is_live(token_id=token_id, token_hash=sha256_hex(token))
 
 
 class _ExternalSubjectAssertionPayload(BaseModel):
@@ -322,8 +303,8 @@ class RedisExternalApprovalLimiter(ExternalApprovalLimiter):
     def __init__(self, *, redis: RedisClientWrapper) -> None:
         self._rate_limiter = RateLimiter(
             prefix="rl:subject_email",
-            max_attempts=LIMIT_APPROVE_EXT_PER_EMAIL.limit,
-            time_window=int(LIMIT_APPROVE_EXT_PER_EMAIL.window.total_seconds()),
+            max_attempts=EXTERNAL_APPROVALS_PER_EMAIL,
+            time_window=int(EXTERNAL_APPROVAL_WINDOW.total_seconds()),
             redis_client=redis,
         )
 

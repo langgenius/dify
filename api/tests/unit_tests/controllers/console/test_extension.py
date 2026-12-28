@@ -3,6 +3,7 @@ from __future__ import annotations
 import builtins
 import uuid
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -11,13 +12,6 @@ import pytest
 from flask import Flask
 from flask.views import MethodView as FlaskMethodView
 from werkzeug.exceptions import UnprocessableEntity
-
-from tests.unit_tests.config_override import apply_config_overrides
-
-_NEEDS_METHOD_VIEW_CLEANUP = False
-if not hasattr(builtins, "MethodView"):
-    builtins.__dict__["MethodView"] = FlaskMethodView
-    _NEEDS_METHOD_VIEW_CLEANUP = True
 
 import controllers.console.extension as module
 from constants import HIDDEN_VALUE
@@ -28,9 +22,7 @@ from controllers.console.extension import (
     CodeBasedExtensionAPI,
 )
 from enums import DeploymentEdition
-
-if _NEEDS_METHOD_VIEW_CLEANUP:
-    del builtins.__dict__["MethodView"]
+from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant
 from services.api_based_extension_application_service import (
@@ -40,6 +32,16 @@ from services.api_based_extension_application_service import (
     APIBasedExtensionRecord,
     APIBasedExtensionUpdate,
 )
+from services.code_based_extension_service import CodeBasedExtensionService, ExtensionMetadata
+from tests.helpers.unit.config_override import apply_config_overrides
+
+_NEEDS_METHOD_VIEW_CLEANUP = False
+if not hasattr(builtins, "MethodView"):
+    builtins.__dict__["MethodView"] = FlaskMethodView
+    _NEEDS_METHOD_VIEW_CLEANUP = True
+
+if _NEEDS_METHOD_VIEW_CLEANUP:
+    del builtins.__dict__["MethodView"]
 
 
 def unwrap(func: Callable[..., object]) -> Callable[..., object]:
@@ -119,23 +121,34 @@ def extensions_service() -> Iterator[MagicMock]:
         yield service
 
 
-def test_code_based_extension_get_returns_service_data(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    service_result = [{"entrypoint": "main:agent"}]
-    service_mock = MagicMock(return_value=service_result)
-    monkeypatch.setattr(
-        "controllers.console.extension.CodeBasedExtensionService.get_code_based_extension",
-        service_mock,
-    )
+def test_code_based_extension_get_returns_service_data(
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After admission the response must exclude runtime metadata and builtins."""
 
-    with app.test_request_context(
-        "/console/api/code-based-extension",
-        method="GET",
-        query_string={"module": "workflow.tools"},
-    ):
+    def lookup(module: str) -> tuple[ExtensionMetadata, ...]:
+        assert module == "workflow.tools"
+        return (ExtensionMetadata(name="custom_tool", label={"en-US": "Custom tool"}, form_schema=[], builtin=False),)
+
+    services = replace(application_service_graph, code_based_extensions=CodeBasedExtensionService(lookup))
+    monkeypatch.setitem(app.extensions, "application_services", services)
+    with app.test_request_context("/console/api/code-based-extension?module=workflow.tools"):
         response = CodeBasedExtensionAPI().get()
 
-    assert response == {"module": "workflow.tools", "data": service_result}
-    service_mock.assert_called_once_with("workflow.tools")
+    assert response == {
+        "module": "workflow.tools",
+        "data": [{"name": "custom_tool", "label": {"en-US": "Custom tool"}, "form_schema": []}],
+    }
+
+
+def test_code_based_extension_unknown_module(
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The composed query raises the original validation error for unknown modules."""
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+    with app.test_request_context("/console/api/code-based-extension?module=unknown"):
+        with pytest.raises(ValueError, match="^Extension Module unknown not found$"):
+            CodeBasedExtensionAPI().get()
 
 
 def test_code_based_extension_get_rejects_a_missing_module(app: Flask) -> None:
@@ -176,7 +189,7 @@ class TestAPIBasedExtensionAPI:
         )
 
         with app.test_request_context("/console/api/api-based-extension", method="POST"):
-            response, status = unwrap(APIBasedExtensionAPI().post)(APIBasedExtensionAPI(), payload, request_context)
+            result = unwrap(APIBasedExtensionAPI().post)(APIBasedExtensionAPI(), payload, request_context)
 
         extensions_service.create_extension.assert_called_once_with(
             request_context,
@@ -184,7 +197,10 @@ class TestAPIBasedExtensionAPI:
                 name="Docs API", api_endpoint="https://docs.example.com/hook", api_key="plain-secret"
             ),
         )
+        assert isinstance(result, tuple)
+        response, status = result
         assert status == 201
+        assert isinstance(response, dict)
         assert response["id"] == created.id
         assert response["name"] == "Docs API"
         assert response["api_key"] == _masked_api_key("plain-secret")
@@ -214,6 +230,7 @@ class TestAPIBasedExtensionDetailAPI:
             )
 
         extensions_service.get_extension.assert_called_once_with(request_context, str(extension_id))
+        assert isinstance(response, dict)
         assert response["id"] == extension.id
         assert response["name"] == "Docs API"
         assert response["api_key"] == _masked_api_key("abcdefg12345")
@@ -248,6 +265,7 @@ class TestAPIBasedExtensionDetailAPI:
             str(extension_id),
             APIBasedExtensionUpdate(name="Docs API Updated", api_endpoint="https://docs.example.com/v2", api_key=None),
         )
+        assert isinstance(response, dict)
         assert response["name"] == "Docs API Updated"
         assert response["api_key"] == _masked_api_key("keep-me")
 
@@ -268,6 +286,7 @@ class TestAPIBasedExtensionDetailAPI:
 
         update = extensions_service.update_extension.call_args.args[2]
         assert update.api_key == "new-secret"
+        assert isinstance(response, dict)
         assert response["api_key"] == _masked_api_key("new-secret")
 
     def test_delete_removes_extension(
@@ -276,11 +295,13 @@ class TestAPIBasedExtensionDetailAPI:
         extension_id = uuid.uuid4()
 
         with app.test_request_context(f"/console/api/api-based-extension/{extension_id}", method="DELETE"):
-            response, status = unwrap(APIBasedExtensionDetailAPI().delete)(
+            result = unwrap(APIBasedExtensionDetailAPI().delete)(
                 APIBasedExtensionDetailAPI(), request_context, extension_id
             )
 
         extensions_service.delete_extension.assert_called_once_with(request_context, str(extension_id))
+        assert isinstance(result, tuple)
+        response, status = result
         assert status == 204
         assert response == ""
 

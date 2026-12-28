@@ -35,9 +35,29 @@ class AliyunOssStorage(BaseStorage):
         self.client.put_object(self.__wrapper_folder_filename(filename), data)
 
     @override
+    def save_if_absent(self, filename: str, data: bytes) -> bool:
+        """Require OSS no-overwrite support; preserve an existing object atomically."""
+        try:
+            self.client.put_object(
+                self.__wrapper_folder_filename(filename), data, headers={"x-oss-forbid-overwrite": "true"}
+            )
+        except aliyun_s3.exceptions.ServerError as error:
+            if error.code == "FileAlreadyExists":
+                return False
+            raise OSError("OSS atomic creation failed") from None
+        except aliyun_s3.exceptions.OssError:
+            raise OSError("OSS atomic creation failed") from None
+        return True
+
+    @override
     def load_once(self, filename: str) -> bytes:
-        obj = self.client.get_object(self.__wrapper_folder_filename(filename))
-        data = obj.read()
+        try:
+            obj = self.client.get_object(self.__wrapper_folder_filename(filename))
+            data = obj.read()
+        except aliyun_s3.exceptions.NoSuchKey:
+            raise FileNotFoundError("File not found") from None
+        except aliyun_s3.exceptions.OssError:
+            raise OSError("OSS read failed") from None
         if not isinstance(data, bytes):
             return b""
         return data
@@ -59,6 +79,13 @@ class AliyunOssStorage(BaseStorage):
     @override
     def delete(self, filename: str):
         self.client.delete_object(self.__wrapper_folder_filename(filename))
+
+    @override
+    def scan(self, path: str, files: bool = True, directories: bool = False) -> list[str]:
+        prefix = self.__wrapper_folder_filename(path)
+        folder_prefix = self.folder.rstrip("/") + "/" if self.folder else ""
+        keys = (obj.key.removeprefix(folder_prefix) for obj in aliyun_s3.ObjectIterator(self.client, prefix=prefix))
+        return self._filter_scan_keys(keys, files, directories)
 
     def __wrapper_folder_filename(self, filename: str) -> str:
         return posixpath.join(self.folder, filename) if self.folder else filename

@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { BASE_URL, ChatClient, DifyClient, WorkflowClient, routes } from './index'
+import { BASE_URL, ChatClient, DifyClient, routes, WorkflowClient } from './index'
 
 const stubFetch = (): ReturnType<typeof vi.fn> => {
   const fetchMock = vi.fn()
@@ -8,13 +8,16 @@ const stubFetch = (): ReturnType<typeof vi.fn> => {
   return fetchMock
 }
 
+const toHeaderRecord = (headers: HeadersInit | undefined): Record<string, string> =>
+  Object.fromEntries(new Headers(headers).entries())
+
 const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =>
   new Response(JSON.stringify(body), {
     status: 200,
     ...init,
     headers: {
       'content-type': 'application/json',
-      ...init.headers,
+      ...toHeaderRecord(init.headers),
     },
   })
 
@@ -68,9 +71,9 @@ describe('Send Requests', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe(`${BASE_URL}${endpoint}`)
     expect(init.method).toBe(method)
-    expect(init.headers).toMatchObject({
-      Authorization: 'Bearer test',
-      'User-Agent': 'dify-client-node',
+    expect(Object.fromEntries(new Headers(init.headers).entries())).toMatchObject({
+      authorization: 'Bearer test',
+      'user-agent': 'dify-client-node',
     })
   })
 
@@ -84,8 +87,8 @@ describe('Send Requests', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe(`${BASE_URL}${routes.getMeta.url()}?user=end-user`)
     expect(init.method).toBe(routes.getMeta.method)
-    expect(init.headers).toMatchObject({
-      Authorization: 'Bearer test',
+    expect(Object.fromEntries(new Headers(init.headers).entries())).toMatchObject({
+      authorization: 'Bearer test',
     })
   })
 })
@@ -111,13 +114,13 @@ describe('File uploads', () => {
     } as unknown as typeof FormData
   })
 
-  afterAll(() => {
-    globalThis.FormData = OriginalFormData
-  })
-
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  afterAll(() => {
+    globalThis.FormData = OriginalFormData
   })
 
   it('does not override multipart boundary headers for legacy FormData', async () => {
@@ -131,8 +134,8 @@ describe('File uploads', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe(`${BASE_URL}${routes.fileUpload.url()}`)
     expect(init.method).toBe(routes.fileUpload.method)
-    expect(init.headers).toMatchObject({
-      Authorization: 'Bearer test',
+    expect(Object.fromEntries(new Headers(init.headers).entries())).toMatchObject({
+      authorization: 'Bearer test',
       'content-type': 'multipart/form-data; boundary=test',
     })
     expect(init.body).not.toBe(form)
@@ -156,9 +159,9 @@ describe('Workflow client', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe(`${BASE_URL}${routes.stopWorkflow.url('task-1')}`)
     expect(init.method).toBe(routes.stopWorkflow.method)
-    expect(init.headers).toMatchObject({
-      Authorization: 'Bearer test',
-      'Content-Type': 'application/json',
+    expect(Object.fromEntries(new Headers(init.headers).entries())).toMatchObject({
+      authorization: 'Bearer test',
+      'content-type': 'application/json',
     })
     expect(init.body).toBe(JSON.stringify({ user: 'end-user' }))
   })
@@ -205,8 +208,8 @@ describe('Chat client', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe(`${BASE_URL}${routes.getSuggested.url('msg-1')}?user=end-user`)
     expect(init.method).toBe(routes.getSuggested.method)
-    expect(init.headers).toMatchObject({
-      Authorization: 'Bearer test',
+    expect(Object.fromEntries(new Headers(init.headers).entries())).toMatchObject({
+      authorization: 'Bearer test',
     })
   })
 

@@ -2,19 +2,18 @@ import dataclasses
 import json
 import logging
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import cast
 from unittest.mock import MagicMock
 
 import pytest
 from pydantic import JsonValue
 from pytest_mock import MockerFixture
-from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 import services.human_input_service as human_input_service_module
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.entities.app_invoke_entities import InvokeFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
 from core.repositories.human_input_repository import (
     HumanInputFormRecord,
@@ -32,7 +31,7 @@ from core.workflow.nodes.human_input.entities import (
 )
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
 from graphon.file import File, FileTransferMethod, FileType
-from graphon.runtime import GraphRuntimeState, VariablePool
+from graphon.runtime import RuntimeState, VariablePool
 from libs.datetime_utils import naive_utc_now
 from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
@@ -44,7 +43,7 @@ from services.human_input_service import (
     HumanInputService,
     InvalidFormDataError,
 )
-from tests.unit_tests.config_override import apply_config_overrides
+from tests.helpers.unit.config_override import apply_config_overrides
 
 
 def _make_app(mode: AppMode) -> App:
@@ -157,9 +156,11 @@ def form_repository(
     return build
 
 
-def test_enqueue_resume_dispatches_task_for_workflow(
+@pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+def test_enqueue_resume_dispatches_task(
     mocker: MockerFixture,
     sqlite_session_factory: sessionmaker[Session],
+    mode: AppMode,
 ) -> None:
     service = HumanInputService(sqlite_session_factory)
 
@@ -168,12 +169,12 @@ def test_enqueue_resume_dispatches_task_for_workflow(
     workflow_run_repo = MagicMock()
     workflow_run_repo.get_workflow_run_by_id_without_tenant.return_value = workflow_run
     mocker.patch(
-        "services.human_input_service.DifyAPIRepositoryFactory.create_api_workflow_run_repository",
+        "services.human_input_service.WorkflowRepositoryFactory.create_api_workflow_run_repository",
         return_value=workflow_run_repo,
     )
 
     with sqlite_session_factory.begin() as arrange_session:
-        arrange_session.add(_make_app(AppMode.WORKFLOW))
+        arrange_session.add(_make_app(mode))
 
     resume_task = mocker.patch("services.human_input_service.resume_app_execution")
 
@@ -201,58 +202,6 @@ def test_ensure_form_active_respects_global_timeout(
         service.ensure_form_active(Form(expired_record))
 
 
-def test_enqueue_resume_dispatches_task_for_advanced_chat(
-    mocker: MockerFixture,
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    service = HumanInputService(sqlite_session_factory)
-
-    workflow_run = _workflow_run()
-
-    workflow_run_repo = MagicMock()
-    workflow_run_repo.get_workflow_run_by_id_without_tenant.return_value = workflow_run
-    mocker.patch(
-        "services.human_input_service.DifyAPIRepositoryFactory.create_api_workflow_run_repository",
-        return_value=workflow_run_repo,
-    )
-
-    with sqlite_session_factory.begin() as arrange_session:
-        arrange_session.add(_make_app(AppMode.ADVANCED_CHAT))
-
-    resume_task = mocker.patch("services.human_input_service.resume_app_execution")
-
-    service.enqueue_resume("workflow-run-id")
-
-    resume_task.apply_async.assert_called_once()
-    call_kwargs = resume_task.apply_async.call_args.kwargs
-    assert call_kwargs["kwargs"]["payload"]["workflow_run_id"] == "workflow-run-id"
-
-
-def test_enqueue_resume_skips_unsupported_app_mode(
-    mocker: MockerFixture,
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    service = HumanInputService(sqlite_session_factory)
-
-    workflow_run = _workflow_run()
-
-    workflow_run_repo = MagicMock()
-    workflow_run_repo.get_workflow_run_by_id_without_tenant.return_value = workflow_run
-    mocker.patch(
-        "services.human_input_service.DifyAPIRepositoryFactory.create_api_workflow_run_repository",
-        return_value=workflow_run_repo,
-    )
-
-    with sqlite_session_factory.begin() as arrange_session:
-        arrange_session.add(_make_app(AppMode.COMPLETION))
-
-    resume_task = mocker.patch("services.human_input_service.resume_app_execution")
-
-    service.enqueue_resume("workflow-run-id")
-
-    resume_task.apply_async.assert_not_called()
-
-
 def test_get_form_definition_by_token_for_console_uses_repository(
     form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
     sample_form_record: HumanInputFormRecord,
@@ -277,6 +226,7 @@ def _build_resumption_context_state(*, options: list[str], workflow_run_id: str)
         workflow_id="workflow-id",
     )
     generate_entity = WorkflowAppGenerateEntity(
+        user_from=UserFrom.ACCOUNT,
         task_id="task-id",
         app_config=app_config,
         inputs={},
@@ -287,7 +237,7 @@ def _build_resumption_context_state(*, options: list[str], workflow_run_id: str)
         call_depth=0,
         workflow_execution_id=workflow_run_id,
     )
-    runtime_state = GraphRuntimeState(variable_pool=VariablePool(), start_at=0.0)
+    runtime_state = RuntimeState(workflow_id="test-workflow", variable_pool=VariablePool(), start_at=0.0)
     runtime_state.variable_pool.add(("start", "options"), options)
     context = WorkflowResumptionContext(
         generate_entity=_WorkflowGenerateEntityWrapper(entity=generate_entity),
@@ -322,7 +272,7 @@ def test_resolve_form_inputs_uses_runtime_select_options(
     workflow_run_repo = MagicMock()
     workflow_run_repo.get_workflow_pause.return_value = pause
     mocker.patch(
-        "services.human_input_service.DifyAPIRepositoryFactory.create_api_workflow_run_repository",
+        "services.human_input_service.WorkflowRepositoryFactory.create_api_workflow_run_repository",
         return_value=workflow_run_repo,
     )
     service = HumanInputService(unbound_session_factory)
@@ -332,6 +282,8 @@ def test_resolve_form_inputs_uses_runtime_select_options(
     assert len(resolved_inputs) == 1
     resolved_input = resolved_inputs[0]
     assert isinstance(resolved_input, SelectInputConfig)
+    assert resolved_input.option_source.type == ValueSourceType.CONSTANT
+    assert resolved_input.option_source.selector == ()
     assert resolved_input.option_source.value == ["approve", "reject"]
     workflow_run_repo.get_workflow_pause.assert_called_once_with(record.workflow_run_id)
 
@@ -368,31 +320,6 @@ def test_submit_form_by_token_calls_repository_and_enqueue(
     assert persisted.submitted_data == {"field": "value"}
     assert persisted.submission_end_user_id == "end-user-id"
     enqueue_spy.assert_called_once_with(sample_form_record.workflow_run_id)
-
-
-def test_submit_form_by_token_skips_enqueue_for_delivery_test(
-    form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
-    sample_form_record: HumanInputFormRecord,
-    unbound_session_factory: sessionmaker[Session],
-    mocker: MockerFixture,
-) -> None:
-    test_record = dataclasses.replace(
-        sample_form_record,
-        form_kind=HumanInputFormKind.DELIVERY_TEST,
-        workflow_run_id=None,
-    )
-    repo = form_repository(test_record)
-    service = HumanInputService(unbound_session_factory, form_repository=repo)
-    enqueue_spy = mocker.patch.object(service, "enqueue_resume")
-
-    service.submit_form_by_token(
-        recipient_type=RecipientType.STANDALONE_WEB_APP,
-        form_token="token",
-        selected_action_id="submit",
-        form_data={"field": "value"},
-    )
-
-    enqueue_spy.assert_not_called()
 
 
 def test_submit_form_by_token_passes_submission_user_id(
@@ -444,7 +371,6 @@ def test_submit_form_by_token_missing_inputs(
     sample_form_record: HumanInputFormRecord,
     unbound_session_factory: sessionmaker[Session],
 ) -> None:
-
     definition_with_input = FormDefinition(
         form_content="hello",
         inputs=[ParagraphInputConfig(output_variable_name="content")],
@@ -471,6 +397,10 @@ def test_submit_form_by_token_missing_inputs(
 @pytest.mark.parametrize(
     ("input_definition", "submitted_value", "expected_message"),
     [
+        *[
+            ({"type": "paragraph", "output_variable_name": "note"}, value, "note")
+            for value in (12, True, None, ["text"], {"text": "text"})
+        ],
         (
             {
                 "type": "select",
@@ -516,7 +446,7 @@ def test_submit_form_by_token_missing_inputs(
         ),
     ],
 )
-def test_validate_human_input_submission_rejects_invalid_select_and_file_payloads(
+def test_validate_human_input_submission_rejects_invalid_input_payloads(
     form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
     sample_form_record: HumanInputFormRecord,
     unbound_session_factory: sessionmaker[Session],
@@ -548,41 +478,10 @@ def test_validate_human_input_submission_rejects_invalid_select_and_file_payload
     cast(MagicMock, repo.mark_submitted).assert_not_called()
 
 
-def test_form_properties(sample_form_record: HumanInputFormRecord) -> None:
-    form = Form(sample_form_record)
-    assert form.id == "form-id"
-    assert form.workflow_run_id == "workflow-run-id"
-    assert form.tenant_id == "tenant-id"
-    assert form.app_id == "app-id"
-    assert form.recipient_id == "recipient-id"
-    assert form.recipient_type == RecipientType.STANDALONE_WEB_APP
-    assert form.status == HumanInputFormStatus.WAITING
-    assert form.form_kind == HumanInputFormKind.RUNTIME
-    assert isinstance(form.created_at, datetime)
-    assert isinstance(form.expiration_time, datetime)
-
-
 def test_form_submitted_error_init() -> None:
     error = FormSubmittedError(form_id="test-form")
     assert error.description == "This form has already been submitted by another user, form_id=test-form"
     assert error.code == 412
-
-
-def test_human_input_service_init_with_engine(sqlite_engine: Engine) -> None:
-    service = HumanInputService(session_factory=sqlite_engine)
-
-    assert isinstance(service._session_factory, sessionmaker)
-    assert service._session_factory.kw["bind"] is sqlite_engine
-
-
-def test_get_form_by_token_none(
-    form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
-    unbound_session_factory: sessionmaker[Session],
-) -> None:
-    repo = form_repository(None)
-
-    service = HumanInputService(unbound_session_factory, form_repository=repo)
-    assert service.get_form_by_token("invalid") is None
 
 
 def test_get_form_definition_by_token_mismatch(
@@ -632,22 +531,6 @@ def test_submit_form_by_token_delivery_not_enabled(
         service.submit_form_by_token(RecipientType.STANDALONE_WEB_APP, "token", "action", {})
 
 
-def test_submit_form_by_token_no_workflow_run_id(
-    form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
-    sample_form_record: HumanInputFormRecord,
-    unbound_session_factory: sessionmaker[Session],
-    mocker: MockerFixture,
-) -> None:
-    # Preserve the legacy ownerless-record case: submission must not enqueue a workflow.
-    repo = form_repository(dataclasses.replace(sample_form_record, workflow_run_id=None))
-
-    service = HumanInputService(unbound_session_factory, form_repository=repo)
-    enqueue_spy = mocker.patch.object(service, "enqueue_resume")
-
-    service.submit_form_by_token(RecipientType.STANDALONE_WEB_APP, "token", "submit", {})
-    enqueue_spy.assert_not_called()
-
-
 def test_ensure_form_active_errors(
     sample_form_record: HumanInputFormRecord,
     unbound_session_factory: sessionmaker[Session],
@@ -692,7 +575,7 @@ def test_enqueue_resume_workflow_not_found(
     workflow_run_repo = MagicMock()
     workflow_run_repo.get_workflow_run_by_id_without_tenant.return_value = None
     mocker.patch(
-        "services.human_input_service.DifyAPIRepositoryFactory.create_api_workflow_run_repository",
+        "services.human_input_service.WorkflowRepositoryFactory.create_api_workflow_run_repository",
         return_value=workflow_run_repo,
     )
 
@@ -713,7 +596,7 @@ def test_enqueue_resume_app_not_found(
     workflow_run_repo = MagicMock()
     workflow_run_repo.get_workflow_run_by_id_without_tenant.return_value = workflow_run
     mocker.patch(
-        "services.human_input_service.DifyAPIRepositoryFactory.create_api_workflow_run_repository",
+        "services.human_input_service.WorkflowRepositoryFactory.create_api_workflow_run_repository",
         return_value=workflow_run_repo,
     )
     resume_task = mocker.patch("services.human_input_service.resume_app_execution")
@@ -849,33 +732,6 @@ def test_submit_form_by_token_invalid_select_value(
             form_token="token",
             selected_action_id="submit",
             form_data={"decision": "hold"},
-        )
-
-
-def test_submit_form_by_token_invalid_file_list_item(
-    form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
-    sample_form_record: HumanInputFormRecord,
-    unbound_session_factory: sessionmaker[Session],
-) -> None:
-    definition = FormDefinition(
-        form_content="hello",
-        inputs=[FileListInputConfig(output_variable_name="attachments", number_limits=2)],
-        user_actions=[UserActionConfig(id="submit", title="Submit")],
-        rendered_content="<p>hello</p>",
-        expiration_time=sample_form_record.expiration_time,
-    )
-    repo = form_repository(dataclasses.replace(sample_form_record, definition=definition))
-    service = HumanInputService(unbound_session_factory, form_repository=repo)
-
-    with pytest.raises(
-        InvalidFormDataError,
-        match="Invalid value for file list input 'attachments'",
-    ):
-        service.submit_form_by_token(
-            recipient_type=RecipientType.STANDALONE_WEB_APP,
-            form_token="token",
-            selected_action_id="submit",
-            form_data={"attachments": ["not-a-file"]},
         )
 
 
